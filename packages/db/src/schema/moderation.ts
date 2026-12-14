@@ -112,20 +112,13 @@ export type CaseQaVerdict = (typeof CASE_QA_VERDICTS)[number];
 export const REVERIFICATION_STATUSES = ['open', 'completed', 'cancelled'] as const;
 export type ReverificationStatus = (typeof REVERIFICATION_STATUSES)[number];
 
-/**
- * `moderation_cases.priority` CHECK (`BETWEEN 1 AND 5`). Higher is more urgent: one direction for
- * cases and tickets (v3.4 B33, OD-27), so queues sort `priority DESC` (`idx_cases_queue`). An
- * escalated case goes back at `highest` (TRX-280).
- */
-export const CASE_PRIORITY = { lowest: 1, highest: 5 } as const;
-
 const uuidV7 = sql`uuid_v7()`;
 
 /**
  * One queue for every human decision (reports, badge and media reviews, appeals, restriction
  * reviews, safety escalations, abuse rule hits, payment risk). One case per kind and source row
  * (UNIQUE). A claimed case has `claimed_by`; a decided one has `decided_at` and `decision`.
- * `priority` is `CASE_PRIORITY` (higher is more urgent). PII: personal.
+ * `priority` is 1–5. PII: personal.
  */
 export const moderationCases = pgTable('moderation_cases', {
   id: uuid().primaryKey().default(uuidV7),
