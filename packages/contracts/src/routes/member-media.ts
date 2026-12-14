@@ -67,7 +67,9 @@ export const mediaCompleteRoute = createRoute({
     "The member's own upload only (404 otherwise). The object must be in quarantine with the " +
     'declared size and type, and its SHA-256, read from the stored object, must equal the ' +
     'declared `sha256`; otherwise 409 `upload_mismatch` (with `cause` `missing`, ' +
-    '`size_mismatch`, `type_mismatch` or `hash_mismatch`) and the asset stays as it was. Then the ' +
+    '`size_mismatch`, `type_mismatch` or `hash_mismatch`) and the asset stays as it was. ' +
+    'Evidence must also start with its declared type\'s file signature (JPEG, PNG, HEIC, PDF), ' +
+    'else `type_mismatch`, so a renamed file is refused. Then the ' +
     'asset moves to `processing`, a photo or clip takes the next free slot of its kind (never ' +
     'the main photo), and `media.process` is queued. Completing again answers the current state.',
   request: { params: MediaIdParamsSchema },

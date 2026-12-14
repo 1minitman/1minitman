@@ -58,8 +58,10 @@ describe.skipIf(!ready)('migration 0052: media upload limits', () => {
     const [row] = await api<{ types: Record<string, string[]>; sizes: Record<string, number> }[]>`
       SELECT (SELECT value FROM remote_config WHERE key = 'media.upload.mime_types') AS types,
              (SELECT value FROM remote_config WHERE key = 'media.upload.max_bytes') AS sizes`;
-    expect(Object.keys(row!.types).sort()).toEqual([...KINDS].sort());
-    expect(Object.keys(row!.sizes).sort()).toEqual([...KINDS].sort());
+    // 0052's own kinds; a later migration may add another (0111: `evidence`, proved in its own
+    // test, which may also be a PDF).
+    expect(Object.keys(row!.types)).toEqual(expect.arrayContaining([...KINDS]));
+    expect(Object.keys(row!.sizes)).toEqual(expect.arrayContaining([...KINDS]));
     for (const kind of KINDS) {
       expect(row!.types[kind]!.length).toBeGreaterThan(0);
       for (const type of row!.types[kind]!) expect(type).toMatch(MIME_CHECK);
@@ -67,6 +69,10 @@ describe.skipIf(!ready)('migration 0052: media upload limits', () => {
       expect(row!.sizes[kind]!).toBeGreaterThan(0);
       expect(row!.sizes[kind]!).toBeLessThanOrEqual(104_857_600);
     }
-    expect(row!.sizes).toEqual({ photo: 15_728_640, clip: 104_857_600, voice_prompt: 2_097_152 });
+    expect(Object.fromEntries(KINDS.map((kind) => [kind, row!.sizes[kind]]))).toEqual({
+      photo: 15_728_640,
+      clip: 104_857_600,
+      voice_prompt: 2_097_152,
+    });
   });
 });

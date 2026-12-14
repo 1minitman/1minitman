@@ -133,3 +133,33 @@ export const planMain = (photos: readonly SlotRef[], mediaId: string): string[] 
 /** True when the ids are already the slots' order (nothing to write). */
 export const sameOrder = (slots: readonly SlotRef[], ids: readonly string[]): boolean =>
   slots.length === ids.length && slots.every((slot, index) => slot.media_id === ids[index]);
+
+const ascii = (text: string) => Array.from(text, (char) => char.charCodeAt(0));
+const startsAt = (head: Uint8Array, at: number, expected: readonly number[]) =>
+  head.length >= at + expected.length && expected.every((byte, i) => head[at + i] === byte);
+/** ISO base media brands of a HEIC or HEIF still image (`ftyp` box, bytes 8 to 11). */
+const HEIF_BRANDS = ['heic', 'heix', 'hevc', 'hevx', 'heim', 'heis', 'mif1', 'msf1'];
+
+/**
+ * The file signatures (magic bytes) of the types an evidence upload may declare. A renamed file
+ * (a PDF sent as `image/jpeg`, a script sent as `application/pdf`) does not start like its type.
+ */
+const SIGNATURES: Readonly<Record<string, (head: Uint8Array) => boolean>> = {
+  'image/jpeg': (head) => startsAt(head, 0, [0xff, 0xd8, 0xff]),
+  'image/png': (head) => startsAt(head, 0, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+  'image/webp': (head) => startsAt(head, 0, ascii('RIFF')) && startsAt(head, 8, ascii('WEBP')),
+  'image/heic': (head) =>
+    startsAt(head, 4, ascii('ftyp')) &&
+    HEIF_BRANDS.some((brand) => startsAt(head, 8, ascii(brand))),
+  'image/heif': (head) =>
+    startsAt(head, 4, ascii('ftyp')) &&
+    HEIF_BRANDS.some((brand) => startsAt(head, 8, ascii(brand))),
+  'application/pdf': (head) => startsAt(head, 0, ascii('%PDF-')),
+};
+
+/**
+ * Whether an object's first bytes match its declared type. A type with no known signature does
+ * not match: the evidence check fails closed (coordinator, 14 Dec 2026; GAP-MOD04-43).
+ */
+export const matchesSignature = (mime: string, head: Uint8Array): boolean =>
+  SIGNATURES[mime.trim().toLowerCase()]?.(head) ?? false;

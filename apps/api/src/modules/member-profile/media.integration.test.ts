@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { createDatabase, type Database } from '@1minitman/db';
+import { withRemoteConfigForTest } from '@1minitman/db/test-support';
 import { createEntitlementResolver } from '@1minitman/entitlements';
 import { startLocalS3, type LocalS3 } from '@1minitman/storage/testing';
 import { sql } from 'drizzle-orm';
@@ -51,6 +52,19 @@ const START = new Date('2026-12-12T09:00:00.000Z');
 
 const sha = (body: Uint8Array) => createHash('sha256').update(body).digest('hex');
 const bodyOf = (bytes: number, seed = 1) => new Uint8Array(bytes).map((_, i) => (i * seed) % 251);
+/** The first bytes of each evidence type (the signature checked on complete, GAP-MOD04-43). */
+const SIGNATURES: Record<string, number[]> = {
+  'image/jpeg': [0xff, 0xd8, 0xff, 0xe0],
+  'image/png': [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+  'image/heic': [0, 0, 0, 0x18, ...Array.from('ftypheic', (c) => c.charCodeAt(0))],
+  'application/pdf': Array.from('%PDF-1.7', (c) => c.charCodeAt(0)),
+};
+/** A body that starts like `mime` (or like nothing, for a type with no signature here). */
+const signedBody = (mime: string, bytes: number, seed = 1) => {
+  const body = bodyOf(bytes, seed);
+  body.set(SIGNATURES[mime] ?? [], 0);
+  return body;
+};
 
 describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
   'member media on PostgreSQL and R2 (MOD-04-API-04)',
@@ -226,10 +240,10 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       fetch(grant.url, { method: 'PUT', headers: grant.headers, body });
     /** Upload-url, PUT through the presigned URL, complete: the asset's id. */
     const upload = async (member: string, kind = 'photo', seed = n * 7 + 3) => {
-      const body = bodyOf(1000, seed);
       const mime =
         kind === 'clip' ? 'video/mp4' : kind === 'voice_prompt' ? 'audio/ogg' : 'image/jpeg';
-      // Evidence takes the photo's type here: the test's evidence entry accepts image/jpeg.
+      // Evidence is a JPEG here, which starts like one (its signature is checked on complete).
+      const body = kind === 'evidence' ? signedBody(mime, 1000, seed) : bodyOf(1000, seed);
       const { res } = await askUrl(member, { kind, mime_type: mime }, body);
       expect(res.status).toBe(200);
       const grant = (await res.json()) as Grant;
@@ -490,51 +504,81 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
         expect(enqueued).toEqual([`media.process:${grant.media_id}`]);
       });
 
-      test('evidence (P-0503): 503 until its limits are set; then no consent, no slot, queued; not a profile medium', async () => {
+      test('evidence (P-0503): 503 while its limits are cleared; at the owner values no consent, no slot, queued; not a profile medium', async () => {
         const member = await newMember({ consent: false });
-        const body = bodyOf(1000, 31);
-        const before = await askUrl(member, { kind: 'evidence', mime_type: 'image/jpeg' }, body);
+        const body = signedBody('image/jpeg', 1000, 31);
         const [saved] = await admin.db.execute<{ types: string; sizes: string }>(sql`
           SELECT (SELECT value::text FROM remote_config WHERE key = 'media.upload.mime_types') AS types,
                  (SELECT value::text FROM remote_config WHERE key = 'media.upload.max_bytes') AS sizes`);
-        const setEvidence = (types: string, sizes: string) =>
-          admin.db.execute(sql`
-            UPDATE remote_config SET value = CASE key
-                WHEN 'media.upload.mime_types' THEN ${types}::text::jsonb
-                ELSE ${sizes}::text::jsonb END
-             WHERE key IN ('media.upload.mime_types', 'media.upload.max_bytes')`);
-        try {
-          await setEvidence(
-            JSON.stringify({
-              ...JSON.parse(saved!.types),
-              evidence: ['image/jpeg', 'application/pdf'],
-            }),
-            JSON.stringify({ ...JSON.parse(saved!.sizes), evidence: 5_000_000 }),
-          );
-          const wrongType = await askUrl(
-            member,
-            { kind: 'evidence', mime_type: 'video/mp4' },
-            body,
-          );
-          const id = await upload(member, 'evidence', 32);
-          expect({
-            before: [before.res.status, (await json(before.res)).reason],
-            wrongType: wrongType.res.status,
-            asset: (await assetRow(id)).status,
-            slots: await slotsOf(member),
-            queued: enqueued.includes(`media.process:${id}`),
-            remove: (await call(member, 'DELETE', `/v1/me/media/${id}`)).status,
-          }).toEqual({
-            before: [503, 'dependency_unavailable'],
-            wrongType: 415,
-            asset: 'processing',
-            slots: [],
-            queued: true,
-            remove: 404,
-          });
-        } finally {
-          await setEvidence(saved!.types, saved!.sizes);
+        const before = await withRemoteConfigForTest(
+          {
+            'media.upload.mime_types': { ...JSON.parse(saved!.types), evidence: null },
+            'media.upload.max_bytes': { ...JSON.parse(saved!.sizes), evidence: null },
+          },
+          () => askUrl(member, { kind: 'evidence', mime_type: 'image/jpeg' }, body),
+        );
+        const wrongType = await askUrl(member, { kind: 'evidence', mime_type: 'video/mp4' }, body);
+        const tooLarge = await askUrl(
+          member,
+          { kind: 'evidence', mime_type: 'image/jpeg', bytes: 10_485_761 },
+          body,
+        );
+        const id = await upload(member, 'evidence', 32);
+        expect({
+          before: [before.res.status, (await json(before.res)).reason],
+          wrongType: wrongType.res.status,
+          tooLarge: tooLarge.res.status,
+          asset: (await assetRow(id)).status,
+          slots: await slotsOf(member),
+          queued: enqueued.includes(`media.process:${id}`),
+          remove: (await call(member, 'DELETE', `/v1/me/media/${id}`)).status,
+        }).toEqual({
+          before: [503, 'dependency_unavailable'],
+          wrongType: 415,
+          tooLarge: 413,
+          asset: 'processing',
+          slots: [],
+          queued: true,
+          remove: 404,
+        });
+      });
+
+      test('evidence at the owner values (14 Dec 2026): JPEG, PNG, HEIC and PDF complete; a file not starting like its type is refused and discarded', async () => {
+        const member = await newMember({ consent: false });
+        const send = async (mime: string, body: ReturnType<typeof bodyOf>) => {
+          const { res } = await askUrl(member, { kind: 'evidence', mime_type: mime }, body);
+          expect(res.status).toBe(200);
+          const grant = (await res.json()) as Grant;
+          expect((await put(grant, body)).status).toBe(200);
+          const done = await call(member, 'POST', `/v1/media/${grant.media_id}/complete`);
+          return {
+            status: done.status,
+            cause: done.status === 200 ? null : (await json(done)).cause,
+            asset: (await assetRow(grant.media_id)).status,
+          };
+        };
+        const seen: Record<string, unknown> = {};
+        for (const [index, mime] of [
+          'image/jpeg',
+          'image/png',
+          'image/heic',
+          'application/pdf',
+        ].entries()) {
+          seen[mime] = await send(mime, signedBody(mime, 2000, 40 + index));
         }
+        // A PDF sent as a JPEG, and a JPEG sent as a PDF.
+        seen.pdfAsJpeg = await send('image/jpeg', signedBody('application/pdf', 2000, 50));
+        seen.jpegAsPdf = await send('application/pdf', signedBody('image/jpeg', 2000, 51));
+        const ok = { status: 200, cause: null, asset: 'processing' };
+        const refused = { status: 409, cause: 'type_mismatch', asset: 'quarantine' };
+        expect(seen).toEqual({
+          'image/jpeg': ok,
+          'image/png': ok,
+          'image/heic': ok,
+          'application/pdf': ok,
+          pdfAsJpeg: refused,
+          jpegAsPdf: refused,
+        });
       });
 
       test('a voice prompt moves to processing with no slot', async () => {

@@ -50,6 +50,8 @@ const EXTENSIONS: Record<string, string> = {
   'image/png': 'png',
   'image/webp': 'webp',
   'image/heic': 'heic',
+  // Evidence only (0111); the real transcoder must sanitise a PDF first (GAP-MOD04-43).
+  'application/pdf': 'pdf',
   'video/mp4': 'mp4',
   'video/quicktime': 'mov',
   'audio/mp4': 'm4a',
