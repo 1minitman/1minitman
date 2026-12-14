@@ -101,11 +101,16 @@ import {
 } from '../modules/media-moderation';
 import type { IdempotencyStore } from '../platform/idempotency';
 import {
+  mountChatListRoutes,
+  mountIntroRoutes,
+  type ChatReads,
+  type IntroService,
+} from '../modules/messaging';
+import {
   mountBadgeAdminRoutes,
   type BadgeAdminRoutesDeps,
   type BadgeReview,
 } from '../modules/verification';
-import { mountIntroRoutes, type IntroService } from '../modules/messaging';
 import type { RateLimits } from '../platform/rate-limit';
 import type { AdminStreamHub, WebSocketGateway } from '../platform/realtime';
 import { emptyAdminSearch, mountAdminSearchRoute, type AdminSearch } from '../platform/search';
@@ -281,6 +286,8 @@ export interface SurfaceDeps {
   /** MOD-03-API-03b: `PATCH /v1/me/onboarding`, `POST /v1/me/onboarding/complete`. Absent, 503. */
   memberOnboarding?: Onboarding;
   memberSetup?: MemberSetup;
+  /** MOD-08-API-05: the chat reads (list and search mounted). */
+  memberChat?: ChatReads;
   /** MOD-06-API-02: the badge overview and the member's vibes. Absent, the routes answer 503. */
   memberBadge?: BadgeStore;
   /** MOD-06-API-06: PM4; `verificationWithdrawn` runs after a withdrawal commits. */
@@ -384,6 +391,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.member,
       rateLimits: deps.rateLimits,
       ...(deps.discoveryReactions ? { reactions: deps.discoveryReactions } : {}),
+    });
+    // MOD-08-API-05: the chat list and search.
+    mountChatListRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberChat ? { chat: deps.memberChat } : {}),
     });
     // MOD-06-API-02: B0 and B7.
     mountBadgeRoutes(router, {
