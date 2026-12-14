@@ -137,6 +137,45 @@ describe.skipIf(!ready)('migration 0093: the message purge', () => {
     expect(seen).toEqual({ off: 2, left: 2, body: 'first' });
   });
 
+  test('the seeded values (owner, 14 Dec 2026): closed 90 days ago goes, just under stays; deleted 30 days ago is erased, just under stays', async () => {
+    const seen = await inRollback(async (tx) => {
+      // No setDays: the values as 0093 seeds them.
+      const past = await closedThread(tx, 1);
+      await tx`UPDATE conversations SET closed_at = now() - interval '90 days' - interval '1 hour'
+                WHERE id = ${past.conversation}`;
+      const under = await closedThread(tx, 1);
+      await tx`UPDATE conversations SET closed_at = now() - interval '90 days' + interval '1 hour'
+                WHERE id = ${under.conversation}`;
+      const erased = await closedThread(tx, 1);
+      await tx`UPDATE messages SET deleted_at = now() - interval '30 days' - interval '1 hour'
+                WHERE id = ${erased.messages[0]!}`;
+      const kept = await closedThread(tx, 1);
+      await tx`UPDATE messages SET deleted_at = now() - interval '30 days' + interval '1 hour'
+                WHERE id = ${kept.messages[0]!}`;
+      const result = await purge(tx);
+      const [bodies] = await tx<{ erased: string | null; kept: string | null }[]>`
+        SELECT (SELECT body FROM messages WHERE id = ${erased.messages[0]!}) AS erased,
+               (SELECT body FROM messages WHERE id = ${kept.messages[0]!}) AS kept`;
+      return {
+        off: result.o_off,
+        past: await left(tx, past.conversation),
+        under: await left(tx, under.conversation),
+        bodies: bodies,
+      };
+    });
+    expect(seen).toEqual({ off: 0, past: 0, under: 2, bodies: { erased: null, kept: 'first' } });
+  });
+
+  test('the seeded 90 days never override a hold: a held conversation closed long ago keeps its messages', async () => {
+    const seen = await inRollback(async (tx) => {
+      const t = await closedThread(tx, 400);
+      await hold(tx, 'user', t.a);
+      await purge(tx);
+      return await left(tx, t.conversation);
+    });
+    expect(seen).toBe(2);
+  });
+
   test('a key holding anything but a number (a JSON string) turns its pass off too', async () => {
     const seen = await inRollback(async (tx) => {
       await tx`UPDATE remote_config SET value = '"90"'::jsonb WHERE key = 'chat.closed_purge_days'`;
@@ -425,7 +464,7 @@ describe.skipIf(!ready)('migration 0093: the message purge', () => {
     });
   });
 
-  test('the four keys: group chat, none public; the member-content ones not set', async () => {
+  test("the four keys: group chat, none public; the member-content ones at the owner's 90 and 30 days", async () => {
     const rows = await owner<
       { key: string; value: unknown; is_public: boolean; group_key: string }[]
     >`
@@ -434,8 +473,8 @@ describe.skipIf(!ready)('migration 0093: the message purge', () => {
                      'chat.failures_retention_days') ORDER BY key`;
     expect([...rows]).toEqual([
       { key: 'chat.client_ids_retention_days', value: 7, is_public: false, group_key: 'chat' },
-      { key: 'chat.closed_purge_days', value: null, is_public: false, group_key: 'chat' },
-      { key: 'chat.deleted_erase_days', value: null, is_public: false, group_key: 'chat' },
+      { key: 'chat.closed_purge_days', value: 90, is_public: false, group_key: 'chat' },
+      { key: 'chat.deleted_erase_days', value: 30, is_public: false, group_key: 'chat' },
       { key: 'chat.failures_retention_days', value: 30, is_public: false, group_key: 'chat' },
     ]);
   });

@@ -25,10 +25,11 @@
 --    A key that is not set (JSON null) turns its pass off. Returns the rows of each pass, the held
 --    rows passed over (counted up to one batch), and the passes that were off. EXECUTE: app_worker
 --    only (roles.sql).
--- 3. Config keys, group chat, none public. The two that delete members' messages are seeded NOT
---    SET: their values are the owner's (a legal and privacy decision; GAP-MOD08-40), and until then
---    nothing of a member's is purged. The two operational ones are set (7 and 30 days, as the
---    tables' comments say).
+-- 3. Config keys, group chat, none public. The two that delete members' messages carry the owner's
+--    decision of 14 Dec 2026 (GAP-MOD08-40, closed): messages go 90 days after their conversation
+--    closes, a deleted message's body 30 days after the delete. Setting either key to null turns
+--    its pass off again. The two operational ones are set (7 and 30 days, as the tables' comments
+--    say).
 --
 -- Run notes
 --   * Run `pnpm db:roles` straight after this file: EXECUTE on purge_messages() is granted there.
@@ -190,8 +191,8 @@ REVOKE ALL ON FUNCTION purge_messages(int) FROM PUBLIC;
 -- 3. Config keys (group chat, none public).
 -- ---------------------------------------------------------------------------------------------
 INSERT INTO remote_config (key, value, value_type, description, is_public, source_ref, group_key) VALUES
-  ('chat.closed_purge_days', 'null', 'int', 'Days after a conversation closes before its messages are deleted. Not set: nothing is deleted (owner to decide, GAP-MOD08-40)', false, 'TRX-268', 'chat'),
-  ('chat.deleted_erase_days', 'null', 'int', 'Days after a message is deleted before its body is erased. Not set: nothing is erased (owner to decide, GAP-MOD08-40)', false, 'TRX-268', 'chat'),
+  ('chat.closed_purge_days', '90', 'int', 'Days after a conversation closes before its messages are deleted (owner decision 14 Dec 2026: 90; GAP-MOD08-40). Not set (null): nothing is deleted', false, 'TRX-268', 'chat'),
+  ('chat.deleted_erase_days', '30', 'int', 'Days after a message is deleted before its body is erased (owner decision 14 Dec 2026: 30; GAP-MOD08-40). Not set (null): nothing is erased', false, 'TRX-268', 'chat'),
   ('chat.client_ids_retention_days', '7', 'int', 'Days a message idempotency key is kept', false, 'TRX-268', 'chat'),
   ('chat.failures_retention_days', '30', 'int', 'Days a message failure row (ES6) is kept', false, 'TRX-268', 'chat')
 ON CONFLICT (key) DO NOTHING;

@@ -18,7 +18,7 @@ export interface MessagesPurgeOutcome {
   held: number;
   clientIds: number;
   failures: number;
-  /** Passes off because their key is not set (the two member-content passes until the owner sets them). */
+  /** Passes off because their key is set to null (the two member-content passes, if an admin unsets them). */
   off: number;
   batches: number;
 }
