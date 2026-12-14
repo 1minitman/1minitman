@@ -23055,6 +23055,7 @@ export interface components {
             failure_message: string | null;
             attempts: number;
             store_guided: boolean;
+            attention: string | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */

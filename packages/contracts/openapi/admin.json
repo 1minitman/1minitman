@@ -5573,6 +5573,12 @@
           "store_guided": {
             "type": "boolean"
           },
+          "attention": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -5600,6 +5606,7 @@
           "failure_message",
           "attempts",
           "store_guided",
+          "attention",
           "created_at",
           "completed_at"
         ]
