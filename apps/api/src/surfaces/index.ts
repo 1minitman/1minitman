@@ -5,6 +5,8 @@ import {
   type VerificationStore,
 } from '../modules/verification';
 import { registerDocsOnlyMemberRoutes } from './docs-only';
+import { mountMemberBillingRoutes, type MemberBillingStore } from '../modules/billing';
+import type { Bucket, ObjectStorage } from '../platform/storage';
 import { SURFACES, WEBHOOKS_BASE_PATH, type SurfaceName } from '@1minitman/contracts';
 import { mountAdminAccessRoutes, type AdminAccessRoutesDeps } from '../modules/admin-access';
 import {
@@ -14,14 +16,7 @@ import {
   type MemberOptionsSource,
 } from '../modules/catalogues';
 import { mountEventRoutes, type EventIngest } from '../modules/analytics';
-import {
-  mountHideRoutes,
-  mountLikesRoutes,
-  mountReactionRoutes,
-  type HideList,
-  type LikesSettings,
-  type Reactions,
-} from '../modules/discovery';
+import { mountReactionRoutes, type Reactions } from '../modules/discovery';
 import { mountMemberAdminRoutes, type MemberReveals } from '../modules/member-administration';
 import {
   mountMember360Routes,
@@ -99,14 +94,12 @@ import {
   type Moderation,
   type ModerationRoutesDeps,
 } from '../modules/media-moderation';
-import { mountWebBillingRoutes, type WebCheckout } from '../modules/billing';
 import type { IdempotencyStore } from '../platform/idempotency';
 import {
   mountBadgeAdminRoutes,
   type BadgeAdminRoutesDeps,
   type BadgeReview,
 } from '../modules/verification';
-import { mountIntroRoutes, type IntroService } from '../modules/messaging';
 import type { RateLimits } from '../platform/rate-limit';
 import type { AdminStreamHub, WebSocketGateway } from '../platform/realtime';
 import { emptyAdminSearch, mountAdminSearchRoute, type AdminSearch } from '../platform/search';
@@ -272,8 +265,6 @@ export interface SurfaceDeps {
    * no database), the routes answer 503 after their guards.
    */
   memberMedia?: MediaService;
-  /** MOD-10-API-04a: web checkout through Flutterwave (`/v1/billing/flutterwave/*`); absent, 503. */
-  webCheckout?: WebCheckout;
   /**
    * MOD-03-API-03a: email sign-up (`POST /v1/auth/email/start`, `/verify`). Absent, both answer
    * 503.
@@ -289,8 +280,10 @@ export interface SurfaceDeps {
   /** MOD-06-API-06: PM4; `verificationWithdrawn` runs after a withdrawal commits. */
   memberVerification?: VerificationStore;
   verificationWithdrawn?: (memberId: string) => Promise<void>;
-  /** MOD-08-API-03: intro open and message. Absent, both routes answer 503. */
-  memberIntros?: IntroService;
+  /** MOD-10-API-05a: BL1 and BL2. Absent, the three routes answer 503. */
+  memberBilling?: MemberBillingStore;
+  /** The receipt PDFs' storage; absent, `GET /v1/me/invoices/{id}/pdf` answers 503. */
+  invoiceStorage?: { storage: ObjectStorage; bucket: Bucket };
   /** MOD-03-API-07: phone sign-in (P1). Absent, both routes answer 503. */
   memberPhone?: PhoneSignIn;
   /** MOD-03-API-06b: D17's sign-in methods. Absent, the three routes answer 503. */
@@ -322,10 +315,6 @@ export interface SurfaceDeps {
    * reveal naming a row.
    */
   member360?: { reads?: Member360Reads; rowReveals?: RowReveals };
-  /** MOD-07-API-05: the hide list (H5); the spec profile read is mounted by the follow-up. */
-  discoveryHideList?: HideList;
-  /** MOD-07-API-06: the likes summary and filter. */
-  discoveryLikesSettings?: LikesSettings;
 }
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
@@ -358,12 +347,6 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.member,
       rateLimits: deps.rateLimits,
       ...(deps.memberMedia ? { media: deps.memberMedia } : {}),
-    });
-    mountWebBillingRoutes(router, {
-      guards: deps.auth.member,
-      rateLimits: deps.rateLimits,
-      idempotency: deps.idempotency,
-      ...(deps.webCheckout ? { checkout: deps.webCheckout } : {}),
     });
     mountSignInRoutes(router, {
       guards: deps.auth.member,
@@ -405,21 +388,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       ...(deps.memberVerification ? { verification: deps.memberVerification } : {}),
       ...(deps.verificationWithdrawn ? { afterWithdraw: deps.verificationWithdrawn } : {}),
     });
-    // MOD-07-API-05: hide and unhide (rule 22).
-    mountHideRoutes(router, {
-      guards: deps.auth.member,
-      ...(deps.discoveryHideList ? { hideList: deps.discoveryHideList } : {}),
-    });
-    // MOD-07-API-06: the likes summary and filter.
-    mountLikesRoutes(router, {
-      guards: deps.auth.member,
-      ...(deps.discoveryLikesSettings ? { settings: deps.discoveryLikesSettings } : {}),
-    });
-    // MOD-08-API-03: intro open and message.
-    mountIntroRoutes(router, {
+    // MOD-10-API-05a: BL1, BL2 and the receipt PDF.
+    mountMemberBillingRoutes(router, {
       guards: deps.auth.member,
       rateLimits: deps.rateLimits,
-      ...(deps.memberIntros ? { intros: deps.memberIntros } : {}),
+      ...(deps.memberBilling ? { billing: deps.memberBilling } : {}),
+      ...(deps.invoiceStorage ? { invoices: deps.invoiceStorage } : {}),
     });
     // Not built yet: in the document only, 404 at runtime (docs-only.ts).
     registerDocsOnlyMemberRoutes(router);
