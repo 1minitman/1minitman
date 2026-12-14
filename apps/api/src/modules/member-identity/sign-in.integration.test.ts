@@ -1380,6 +1380,53 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     redisKeys.add(reauthKey(pairSession)).add(sessionDenyKey(pairSession));
   });
 
+  // P-0517: a pending sign-in stored before the change has no kind; its session is app, the safe
+  // side (web checkout then needs a fresh web sign-in), in its row and its token.
+  test('P-0517: a pending sign-in stored without a kind completes as an app session', async () => {
+    const { email } = await newMember();
+    // An address of its own, so this sign-in stays out of the file's `login.ip` budget.
+    const ip = `198.19.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
+    redisKeys.add(`rl:login.ip:${ip}`).add(`lock:login.ip:${ip}`);
+    const own = { 'cf-connecting-ip': ip };
+    const first = await post(
+      '/auth/password/login',
+      { email, password: PASSWORD, device_id: `device-${run}-oldpending` },
+      own,
+    );
+    expect(first.status).toBe(200);
+    const pending = (await first.json()) as { pending_token: string };
+    trackPending(pending.pending_token);
+    const key = pendingSignInKey(pending.pending_token);
+    const stored = JSON.parse((await redis.get(key))!) as Record<string, unknown>;
+    expect(stored.clientKind).toBe('app');
+    delete stored.clientKind;
+    await redis.set(key, JSON.stringify(stored));
+    await redis.del(otpCooldownKey(destinationHash('email', email)));
+    expect(
+      (
+        await post(
+          '/auth/device/start',
+          { pending_token: pending.pending_token, channel: 'email' },
+          own,
+        )
+      ).status,
+    ).toBe(202);
+    const verified = await post(
+      '/auth/device/verify',
+      { pending_token: pending.pending_token, code: lastCode() },
+      own,
+    );
+    expect(verified.status).toBe(200);
+    const token = ((await verified.json()) as { access_token: string }).access_token;
+    const principal = (await access.verify(token))!;
+    redisKeys.add(reauthKey(principal.sessionId)).add(sessionDenyKey(principal.sessionId));
+    expect(principal.clientKind).toBe('app');
+    const [row] = await admin.db.execute<{ kind: string }>(
+      sql`SELECT client_kind AS kind FROM sessions WHERE id = ${principal.sessionId}::uuid`,
+    );
+    expect(row?.kind).toBe('app');
+  });
+
   test('signInMember with deviceProven confirms an unseen device in the same step', async () => {
     const { id } = await newMember();
     const [otp] = await admin.db.execute<{ id: string }>(sql`

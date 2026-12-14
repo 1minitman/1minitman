@@ -277,6 +277,8 @@ export const createOAuthSignIn = (deps: OAuthSignInDeps) => {
         platform: device.platform,
         integrity: device.integrity,
         ip: device.ip,
+        // The kind of the request that asked for the link: the session the link opens has it.
+        clientKind: device.clientKind,
         // The linked device gets what the client and the edge sent (TRX-182, P-0316).
         model: device.model ?? null,
         osVersion: device.osVersion ?? null,
