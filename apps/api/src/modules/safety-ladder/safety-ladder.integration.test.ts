@@ -16,7 +16,7 @@ import { createAdminGuards } from '../../platform/auth';
 import { testAppDeps } from '../../platform/observability/test-support';
 import { createAdminAccess, type AdminAccess } from '../admin-access';
 import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
-import { LADDER_KEY, ladderExecutor } from './index';
+import { LADDER_KEY, ladderExecutor, priorSanctions } from './index';
 
 // MOD-09-API-08 (P-0494) on PostgreSQL: the sanctions ladder's read and its change under
 // approval (rule 27; TRX-284). The ladder is a shared key: every change here runs inside
@@ -225,6 +225,41 @@ describe.skipIf(!url)('the sanctions ladder on PostgreSQL', () => {
         'sanctions.ladder.update',
       ]);
     });
+  });
+
+  test('rule 26: earlier sanctions count in their category, inside the look-back, unless reversed', async () => {
+    // The ledger is append-only, so this member and its rows stay, synthetic and unread.
+    const [user] = await database.db.execute<{ id: string }>(sql`
+      INSERT INTO users (email) VALUES (${`prior.${run}@example.test`}) RETURNING id::text AS id`);
+    const memberId = user!.id;
+    const add = async (
+      action: string,
+      reason: string,
+      daysAgo: number,
+      reverses: string | null = null,
+    ) => {
+      const [made] = await database.db.execute<{ id: string }>(sql`
+        INSERT INTO moderation_actions (actor_kind, admin_id, target_user_id, target_type,
+                                        target_id, action, reason_code, reverses_action_id,
+                                        created_at)
+        VALUES ('admin', ${lead.adminId}::uuid, ${memberId}::uuid, 'users', ${memberId}::uuid,
+                ${action}::moderation_action_t, ${reason}, ${reverses}::uuid,
+                now() - make_interval(days => ${daysAgo}))
+        RETURNING id::text AS id`);
+      return made!.id;
+    };
+    const count = (category: string, lookback: number | null) =>
+      withAdminTx(database, (tx) => priorSanctions(tx, memberId, category, lookback));
+    await add('warn', 'harassment', 10); // counts
+    await add('restrict', 'harassment', 200); // outside a 180-day look-back
+    const overturned = await add('suspend', 'harassment', 20);
+    await add('dismiss', 'harassment', 5, overturned); // the overturn reverses it
+    await add('warn', 'fake_identity', 3); // another category
+    expect(await count('harass', 180)).toBe(1);
+    // All time takes the old one too; still not the reversed one or the other category.
+    expect(await count('harass', null)).toBe(2);
+    expect(await count('fake', 180)).toBe(1);
+    expect(await count('money', null)).toBe(0);
   });
 
   test('a request against a version that moved on is not approved', async () => {

@@ -2,6 +2,8 @@ import { SANCTION_CATEGORIES, type SanctionsLadder } from '@1minitman/contracts'
 import { describe, expect, test } from 'bun:test';
 import {
   isSanctionCategory,
+  LADDER_KEY,
+  ladderExecutor,
   offLadder,
   parseStoredLadder,
   stripLadderDocs,
@@ -37,6 +39,25 @@ describe('the stored ladder', () => {
     expect(isSanctionCategory('harass')).toBe(true);
     expect(isSanctionCategory('nonsense')).toBe(false);
     expect(isSanctionCategory(null)).toBe(false);
+  });
+});
+
+describe('the ladder executor', () => {
+  test('it changes the ladder key and nothing else', async () => {
+    const refused = await ladderExecutor.check!({} as never, 'notifications.quiet_start', {
+      ladder: {} as never,
+    });
+    expect(refused).toEqual({
+      code: 'illegal_state',
+      details: { detail: 'Only the sanctions ladder changes here.' },
+    });
+    expect(
+      await ladderExecutor.check!({} as never, LADDER_KEY, { ladder: {} as never }),
+    ).toBeNull();
+    expect(
+      await ladderExecutor.current({} as never, 'notifications.quiet_start', {} as never),
+    ).toBeNull();
+    expect(ladderExecutor.parse({ ladder: { version: 1 } })).toBeNull();
   });
 });
 

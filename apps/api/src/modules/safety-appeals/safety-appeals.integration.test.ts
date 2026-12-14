@@ -33,6 +33,8 @@ describe.skipIf(!url)('A16 appeals on PostgreSQL', () => {
   let app: ReturnType<typeof createApp>;
   /** The same routes with MOD-05's lift and a credit port that books, as stubs. */
   let liftApp: ReturnType<typeof createApp>;
+  /** MOD-05's unban as a stub: it files a real approval row and answers pending (rule 25). */
+  let pendingApp: ReturnType<typeof createApp>;
   const run = crypto.randomUUID().slice(0, 8);
   const letters = run.replace(/[0-9]/g, (digit) => 'abcdefghij'[Number(digit)] ?? 'a');
   const admins: string[] = [];
@@ -41,6 +43,7 @@ describe.skipIf(!url)('A16 appeals on PostgreSQL', () => {
   const lifted: string[] = [];
   const credited: { days: number; restrictionId: string }[] = [];
   let owed = 0;
+  let creditFails = false;
   let original: Who;
   let decider: Who;
   let other: Who;
@@ -186,6 +189,7 @@ describe.skipIf(!url)('A16 appeals on PostgreSQL', () => {
     const credits: CreditPort = {
       owedDays: () => Promise.resolve(owed),
       credit: (_tx, window) => {
+        if (creditFails) return Promise.reject(new Error('credit refused'));
         credited.push({ days: window.days, restrictionId: window.restrictionId });
         return Promise.resolve();
       },
@@ -211,6 +215,23 @@ describe.skipIf(!url)('A16 appeals on PostgreSQL', () => {
       });
     app = build();
     liftApp = build({ lift, credits });
+    const unban: LiftPort = {
+      lift: async (tx, actor) => {
+        const [approval] = await tx.execute<{ id: string; expires_at: string }>(sql`
+          INSERT INTO admin_approvals (permission_key, action, target_type, reason, requested_by)
+          VALUES ('users.ban', 'member.unban', 'users', 'an unban from an appeal, for review',
+                  ${actor.adminId}::uuid)
+          RETURNING id::text AS id,
+                    to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+                      AS expires_at`);
+        return {
+          kind: 'pending_approval',
+          approvalId: approval!.id,
+          expiresAt: approval!.expires_at,
+        };
+      },
+    };
+    pendingApp = build({ lift: unban, credits });
   });
 
   afterAll(async () => {
@@ -229,6 +250,8 @@ describe.skipIf(!url)('A16 appeals on PostgreSQL', () => {
             DELETE FROM users u WHERE u.id = ANY(${ids})
                AND NOT EXISTS (SELECT 1 FROM moderation_actions a WHERE a.target_user_id = u.id)
                AND NOT EXISTS (SELECT 1 FROM moderation_cases c WHERE c.subject_user_id = u.id)`);
+          const adminIds = sql`${`{${admins.join(',')}}`}::uuid[]`;
+          await tx.execute(sql`DELETE FROM admin_approvals WHERE requested_by = ANY(${adminIds})`);
           await tx.delete(adminUserRoles).where(inArray(adminUserRoles.adminId, admins));
           await tx
             .delete(adminRolePermissions)
@@ -345,9 +368,24 @@ describe.skipIf(!url)('A16 appeals on PostgreSQL', () => {
       claimed_by: decider.adminId,
     });
     expect((await claim(other, one.appealId)).status).toBe(409);
-    // The queue scope no longer sees someone else's claim.
+    // The queue scope no longer sees someone else's claim, in the list or by id, nor claims it.
     expect((await call(queue, 'GET', `/appeals/${one.appealId}`)).status).toBe(404);
+    expect((await ids(queue)).map((item) => item.id)).not.toContain(one.appealId);
+    expect((await claim(queue, one.appealId)).status).toBe(404);
     expect(await auditOf(one.appealId)).toEqual(['appeal.claim']);
+  });
+
+  test('rule 24 at decide: the original decider is refused even holding the claim', async () => {
+    const one = await appealed('suspended');
+    expect((await claim(decider, one.appealId)).status).toBe(200);
+    // Claim refuses the original decider, so the claim is moved to them directly.
+    await database.db.execute(sql`
+      UPDATE moderation_cases SET claimed_by = ${original.adminId}::uuid
+       WHERE id = (SELECT case_id FROM appeals WHERE id = ${one.appealId}::uuid)`);
+    const refused = await decide(original, one.appealId, 'uphold');
+    expect(refused.status).toBe(409);
+    expect(JSON.stringify(await json(refused))).toContain('original_decider');
+    expect(await appealOf(one.appealId)).toMatchObject({ status: 'in_review' });
   });
 
   test('uphold: closes the appeal and its case (dismiss) and sends N28', async () => {
@@ -425,6 +463,58 @@ describe.skipIf(!url)('A16 appeals on PostgreSQL', () => {
     expect((await claim(decider, ban.appealId, liftApp)).status).toBe(200);
     expect((await decide(decider, ban.appealId, 'overturn', liftApp)).status).toBe(200);
     expect(await appealOf(ban.appealId)).toMatchObject({ case_decision: 'unban' });
+  });
+
+  test('rule 25: a ban overturn waits for its unban; while it waits, no second decision', async () => {
+    const ban = await appealed('banned');
+    owed = 0;
+    expect((await claim(decider, ban.appealId, pendingApp)).status).toBe(200);
+    const asked = await decide(decider, ban.appealId, 'overturn', pendingApp);
+    expect(asked.status).toBe(202);
+    const approvalId = (await json(asked)).approval_id as string;
+    const [kase] = await database.db.execute<{ pending: string | null }>(sql`
+      SELECT c.pending_approval_id::text AS pending FROM appeals a
+        JOIN moderation_cases c ON c.id = a.case_id WHERE a.id = ${ban.appealId}::uuid`);
+    expect(kase!.pending).toBe(approvalId);
+    expect(await appealOf(ban.appealId)).toMatchObject({ status: 'in_review' });
+    expect(await n28Of(ban.userId)).toBe(0);
+    // A second decision would file a second unban (and credit twice): refused.
+    const again = await decide(decider, ban.appealId, 'overturn', pendingApp);
+    expect(again.status).toBe(409);
+    expect(JSON.stringify(await json(again))).toContain('approval_pending');
+    expect((await decide(decider, ban.appealId, 'uphold', pendingApp)).status).toBe(409);
+  });
+
+  test('rule 25: a ban overturn that owes paid days is refused until the unban can carry them', async () => {
+    const ban = await appealed('banned');
+    owed = 4;
+    const before = credited.length;
+    expect((await claim(decider, ban.appealId, pendingApp)).status).toBe(200);
+    const res = await decide(decider, ban.appealId, 'overturn', pendingApp);
+    expect(res.status).toBe(503);
+    expect(credited.length).toBe(before);
+    // Rolled back: no approval was left pending and the appeal waits as it was.
+    const [kase] = await database.db.execute<{ pending: string | null }>(sql`
+      SELECT c.pending_approval_id::text AS pending FROM appeals a
+        JOIN moderation_cases c ON c.id = a.case_id WHERE a.id = ${ban.appealId}::uuid`);
+    expect(kase!.pending).toBeNull();
+    expect(await appealOf(ban.appealId)).toMatchObject({ status: 'in_review' });
+    owed = 0;
+  });
+
+  test('rule 25: a lift and its credit commit together; a credit that fails undoes the overturn', async () => {
+    const one = await appealed('suspended');
+    owed = 2;
+    creditFails = true;
+    try {
+      expect((await claim(decider, one.appealId, liftApp)).status).toBe(200);
+      expect((await decide(decider, one.appealId, 'overturn', liftApp)).status).toBe(500);
+    } finally {
+      creditFails = false;
+      owed = 0;
+    }
+    expect(await appealOf(one.appealId)).toMatchObject({ status: 'in_review' });
+    expect(await auditOf(one.userId)).not.toContain('member.credit.create');
   });
 
   test('GAP-MOD09-57: the placeholder owes nothing without a subscription and never books', async () => {

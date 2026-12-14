@@ -76,6 +76,7 @@ type Row = {
   text: string;
   case_id: string | null;
   claimed_by: string | null;
+  pending_approval_id: string | null;
   sla_due_at: string;
   overdue: boolean;
   claimed_at: string | null;
@@ -99,7 +100,7 @@ const columns = (slaHours: number) => sql`a.id, a.public_ref, a.status::text AS 
   COALESCE(o.reason_code, r.reason_code) AS original_reason,
   o.admin_id AS original_admin, od.display_name AS original_admin_name,
   ${iso(sql`COALESCE(o.created_at, r.starts_at)`)} AS original_at, o.note AS original_note,
-  a.text, a.case_id, c.claimed_by,
+  a.text, a.case_id, c.claimed_by, c.pending_approval_id,
   ${iso(sql`COALESCE(c.sla_due_at, a.created_at + make_interval(hours => ${slaHours}))`)}
     AS sla_due_at,
   (a.status IN ('submitted', 'in_review')
@@ -383,6 +384,12 @@ export const postgresAppealStore = (deps: AppealStoreDeps): AppealStore => {
         if (row.status !== 'in_review' || !row.case_id) {
           throw new ProblemError('illegal_state', { detail: 'Claim the appeal before deciding.' });
         }
+        if (row.pending_approval_id) {
+          throw new ProblemError('illegal_state', {
+            cause: 'approval_pending',
+            detail: 'An unban for this appeal is waiting for its second admin.',
+          });
+        }
         if (row.claimed_by !== actor.adminId) {
           if (row.claimed_by) throw new ProblemError('already_claimed');
           throw new ProblemError('illegal_state', { detail: 'Claim the appeal before deciding.' });
@@ -434,9 +441,6 @@ export const postgresAppealStore = (deps: AppealStoreDeps): AppealStore => {
           endsAt: row.lifted_at ?? new Date().toISOString(),
         };
         const days = await deps.credits.owedDays(tx, window);
-        if (days > 0) {
-          await deps.credits.credit(tx, { ...window, days, reason: 'suspension_overturned' });
-        }
         const lifted = await deps.lift.lift(tx, actor, {
           appealId: row.id,
           caseId: row.case_id,
@@ -447,6 +451,15 @@ export const postgresAppealStore = (deps: AppealStoreDeps): AppealStore => {
           reason: input.reason,
         });
         if (lifted.kind === 'pending_approval') {
+          // The credit belongs to the unban's execution: booked now, a denied or expired approval
+          // would leave it for a ban that stands. Until the unban carries it, a ban overturn that
+          // owes paid days is refused, and the rollback withdraws the approval request too.
+          if (days > 0) {
+            throw new ProblemError('dependency_unavailable', {
+              detail:
+                'Paid days owed for an overturned ban are credited when the unban runs; that is not available yet.',
+            });
+          }
           // Rule 25: a ban's overturn goes through the unban approval; the appeal waits for it.
           await tx.execute(sql`
             UPDATE moderation_cases SET pending_approval_id = ${lifted.approvalId}::uuid
@@ -465,7 +478,10 @@ export const postgresAppealStore = (deps: AppealStoreDeps): AppealStore => {
             expiresAt: lifted.expiresAt,
           };
         }
+        // Lifted in this transaction: its owed days are booked in it too, so a credit that fails
+        // undoes the lift (strict while MOD-10's command is missing: 503 whenever days are owed).
         if (days > 0) {
+          await deps.credits.credit(tx, { ...window, days, reason: 'suspension_overturned' });
           await audit({
             action: 'member.credit.create',
             targetType: 'users',
