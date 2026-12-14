@@ -46,11 +46,18 @@ export const exportErrors = (draft: ExportDraft): Partial<Record<ExportField, Me
   else if (draft.from !== '' && draft.to >= yearAfter(draft.from)) {
     errors.to = 'admin.audit_export.too_long';
   }
-  const reason = [...draft.reason.trim()].length;
-  if (reason === 0) errors.reason = 'admin.audit_export.reason_required';
-  else if (reason < LIMITS.reason.min) errors.reason = 'admin.audit_export.reason_too_short';
-  else if (reason > LIMITS.reason.max) errors.reason = 'admin.audit_export.reason_too_long';
+  const reason = exportReasonError(draft.reason);
+  if (reason) errors.reason = reason;
   return errors;
+};
+
+/** What is wrong with an export's reason, if anything: every export asks 5 to 2,000 characters. */
+export const exportReasonError = (text: string): MessageKey | undefined => {
+  const reason = [...text.trim()].length;
+  if (reason === 0) return 'admin.audit_export.reason_required';
+  if (reason < LIMITS.reason.min) return 'admin.audit_export.reason_too_short';
+  if (reason > LIMITS.reason.max) return 'admin.audit_export.reason_too_long';
+  return undefined;
 };
 
 /** The request: the two days as instants in the admin's zone, the list's filters, the reason. */
