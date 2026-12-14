@@ -589,6 +589,8 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
             status: done.status,
             cause: done.status === 200 ? null : (await json(done)).cause,
             asset: (await assetRow(grant.media_id)).status,
+            // A refused upload is discarded from quarantine, as a size or hash mismatch is.
+            inQuarantine: local.objects.has(`${QUARANTINE}/u/${member}/${grant.media_id}`),
           };
         };
         const seen: Record<string, unknown> = {};
@@ -603,8 +605,13 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
         // A PDF sent as a JPEG, and a JPEG sent as a PDF.
         seen.pdfAsJpeg = await send('image/jpeg', signedBody('application/pdf', 2000, 50));
         seen.jpegAsPdf = await send('application/pdf', signedBody('image/jpeg', 2000, 51));
-        const ok = { status: 200, cause: null, asset: 'processing' };
-        const refused = { status: 409, cause: 'type_mismatch', asset: 'quarantine' };
+        const ok = { status: 200, cause: null, asset: 'processing', inQuarantine: true };
+        const refused = {
+          status: 409,
+          cause: 'type_mismatch',
+          asset: 'quarantine',
+          inQuarantine: false,
+        };
         expect(seen).toEqual({
           'image/jpeg': ok,
           'image/png': ok,
