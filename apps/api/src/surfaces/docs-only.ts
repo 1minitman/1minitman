@@ -1,4 +1,15 @@
 import {
+  abuseRulePackRoute,
+  ageCheckSubmitRoute,
+  badgeFixRoute,
+  badgeLivenessResultRoute,
+  badgeLivenessSessionRoute,
+  badgePhoneConfirmRoute,
+  badgePhoneStartRoute,
+  badgeStatusRoute,
+  badgeSubmitRoute,
+  blockCreateRoute,
+  blockDeleteRoute,
   BUILD_STATUS_EXTENSION,
   callAnswerRoute,
   callDeclineRoute,
@@ -14,6 +25,8 @@ import {
   directSpecCreateRoute,
   discoveryDeckRoute,
   introDecisionRoute,
+  introMessageRoute,
+  introOpenRoute,
   introSkipRoute,
   matchesListRoute,
   matchUnmatchRoute,
@@ -24,35 +37,15 @@ import {
   requestAcceptRoute,
   requestDeclineRoute,
   requestsListRoute,
-  likesFilterRoute,
   likesListRoute,
-  likesSummaryRoute,
   matchViewRoute,
   memberStatusRoute,
-  reactionCreateRoute,
-  reactionRewindRoute,
-  reactionUndoRoute,
-  specHideRoute,
-  specProfileRoute,
-  specUnhideRoute,
-  spotlightOptOutRoute,
-  spotlightViewRoute,
-  abuseRulePackRoute,
-  ageCheckSubmitRoute,
-  badgeFixRoute,
-  badgeLivenessResultRoute,
-  badgeLivenessSessionRoute,
-  badgePhoneConfirmRoute,
-  badgePhoneStartRoute,
-  badgeStatusRoute,
-  badgeSubmitRoute,
-  blockCreateRoute,
-  blockDeleteRoute,
   myBlockedRoute,
   myReportsRoute,
-  myVerificationRoute,
   reportCreateRoute,
-  withdrawFaceRoute,
+  specProfileRoute,
+  spotlightOptOutRoute,
+  spotlightViewRoute,
 } from '@1minitman/contracts/routes';
 import type { Router } from '../platform/http/router';
 
@@ -67,20 +60,33 @@ import type { Router } from '../platform/http/router';
 
 /** The routes registered docs-only, by the task that builds each handler. */
 export const DOCS_ONLY_MEMBER_ROUTES = [
+  // MOD-06-API-03
+  badgePhoneStartRoute,
+  badgePhoneConfirmRoute,
+  // MOD-06-API-04
+  badgeLivenessSessionRoute,
+  badgeLivenessResultRoute,
+  // MOD-06-API-05
+  badgeSubmitRoute,
+  badgeStatusRoute,
+  badgeFixRoute,
+  // MOD-09-API-02 (the client rule pack, GAP-MOD09-12)
+  abuseRulePackRoute,
+  // MOD-09-API-03
+  blockCreateRoute,
+  blockDeleteRoute,
+  myBlockedRoute,
+  // MOD-09-API-04
+  reportCreateRoute,
+  myReportsRoute,
+  // MOD-09-API-05 (the age-check upload, GAP-MOD09-02)
+  ageCheckSubmitRoute,
   // MOD-07-API-02
   discoveryDeckRoute,
-  // MOD-07-API-04
-  reactionCreateRoute,
-  reactionUndoRoute,
-  reactionRewindRoute,
   // MOD-07-API-05
   specProfileRoute,
-  specHideRoute,
-  specUnhideRoute,
   // MOD-07-API-06
   likesListRoute,
-  likesSummaryRoute,
-  likesFilterRoute,
   matchViewRoute,
   // MOD-07-API-07
   memberStatusRoute,
@@ -89,6 +95,9 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   spotlightOptOutRoute,
   // MOD-08-API-02
   matchesListRoute,
+  // MOD-08-API-03
+  introOpenRoute,
+  introMessageRoute,
   // MOD-08-API-04
   introDecisionRoute,
   introSkipRoute,
@@ -118,30 +127,6 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   callDeclineRoute,
   callEndRoute,
   callFeedbackRoute,
-  // MOD-06-API-03
-  badgePhoneStartRoute,
-  badgePhoneConfirmRoute,
-  // MOD-06-API-04
-  badgeLivenessSessionRoute,
-  badgeLivenessResultRoute,
-  // MOD-06-API-05
-  badgeSubmitRoute,
-  badgeStatusRoute,
-  badgeFixRoute,
-  // MOD-06-API-06
-  myVerificationRoute,
-  withdrawFaceRoute,
-  // MOD-09-API-02 (the client rule pack, GAP-MOD09-12)
-  abuseRulePackRoute,
-  // MOD-09-API-03
-  blockCreateRoute,
-  blockDeleteRoute,
-  myBlockedRoute,
-  // MOD-09-API-04
-  reportCreateRoute,
-  myReportsRoute,
-  // MOD-09-API-05 (the age-check upload, GAP-MOD09-02)
-  ageCheckSubmitRoute,
 ] as const;
 
 /** Registers the docs-only routes in `router`'s OpenAPI registry; mounts no handler. */
