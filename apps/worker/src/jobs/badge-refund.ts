@@ -1,10 +1,11 @@
 import type { Database } from '@1minitman/db';
 import { defineJob } from '../platform/job';
 import type { Logger } from '../platform/logger';
+import { billingBadgeRefunds } from '../billing/port-adapters';
+import { createWorkerSystemRefunds } from '../billing/refund-request';
 import {
   BADGE_REFUND_KEY_PREFIX,
   BadgePaymentError,
-  placeholderBadgeRefunds,
   type BadgeRefunds,
 } from '../verification/badge-payment';
 
@@ -126,4 +127,5 @@ export const createBadgeRefund = (options: { refunds: (database: Database) => Ba
 
 /** The placeholder port until MOD-10's adapter (GAP-MOD06-23). */
 export const badgeRefundsFromProcess = (database: Database): BadgeRefunds =>
-  placeholderBadgeRefunds(process.env.APP_ENV?.trim() || 'local', database);
+  // P-0522 (TRX-310): MOD-10's refund over P-0519's system refund command (GAP-MOD06-23).
+  billingBadgeRefunds(createWorkerSystemRefunds(database), database);

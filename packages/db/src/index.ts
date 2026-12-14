@@ -100,6 +100,14 @@ export type {
   BadgeDecider,
 } from './badge-approval';
 export { grantEntitlement, revokeEntitlement } from './entitlement-grants';
+export {
+  applyBillingCredit,
+  claimBadgePayment,
+  paidDaysBetween,
+  recordBillingCredit,
+  requestWebBillingHandoff,
+} from './billing-ports';
+export type { BillingEnvironment, WebBillingHandoff } from './billing-ports';
 export type { GrantActor, GrantInput, GrantSource } from './entitlement-grants';
 export type { RemoteConfigKey, RemoteConfigValue } from './generated/remote-config-keys';
 export type {
