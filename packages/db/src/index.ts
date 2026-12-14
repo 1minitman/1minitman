@@ -152,44 +152,6 @@ export type {
   UnmatchResult,
 } from './messaging';
 export {
-  dailySpecCap,
-  DiscoveryGuardError,
-  recordReaction,
-  spendSpecView,
-  undoReaction,
-} from './discovery';
-export type {
-  ReactionOutcome,
-  ReactionRefusal,
-  RecordReactionInput,
-  RecordReactionResult,
-  SpendSpecViewInput,
-  SpendSpecViewResult,
-  UndoReactionInput,
-  UndoReactionResult,
-} from './discovery';
-export {
-  decideIntro,
-  isBlockedPair,
-  MessagingGuardError,
-  sendIntroMessage,
-  unmatch,
-} from './messaging';
-export type {
-  DecideIntroInput,
-  DecideIntroOutcome,
-  DecideIntroResult,
-  IntroMessageRow,
-  SendIntroMessageInput,
-  SendIntroMessageRefusal,
-  SendIntroMessageResult,
-  UnmatchInput,
-  UnmatchResult,
-} from './messaging';
-// MOD-08-API-03 (P-0446, TRX-247): opening the intro through `open_intro()` (migration 0079).
-export { openIntro } from './messaging';
-export type { OpenIntroInput, OpenIntroResult } from './messaging';
-export {
   DEFAULT_STRENGTH_WEIGHTS,
   parseStrengthWeights,
   profileStrength,
@@ -230,3 +192,6 @@ export {
   expireIntroSession,
 } from './messaging-expiry';
 export type { EndedIntro, ExpiredDmRequest, ExpiredIntro } from './messaging-expiry';
+// MOD-08-API-03 (P-0446, TRX-247): opening the intro through `open_intro()` (migration 0079).
+export { openIntro } from './messaging';
+export type { OpenIntroInput, OpenIntroResult } from './messaging';
