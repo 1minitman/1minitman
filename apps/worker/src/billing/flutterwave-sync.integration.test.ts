@@ -28,13 +28,15 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for Flutterw
     verifyByReference: (ref) => Promise.resolve(payments.get(ref) ?? null),
     // Flutterwave's subscription ids are integers.
     subscriptionOf: (id) => Promise.resolve(`9${id}`),
-    cancelSubscription: (id) => {
+    cancelSubscription: (id, email) => {
       if (cancelFails) return Promise.reject(new FlutterwaveQueryError(500));
       cancelled.push(id);
+      cancelledFor.push(email ?? null);
       return Promise.resolve();
     },
   };
   const cancelled: string[] = [];
+  const cancelledFor: (string | null)[] = [];
   let cancelFails = false;
   const revenueCat = { subscriber: () => Promise.resolve(null) };
   const logger = recordingLogger();
@@ -278,6 +280,16 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for Flutterw
       { code: null, pending: false },
       { code: 'subscription_exists', pending: true },
     ]);
+    // The refused payment started its own recurring subscription at Flutterwave: it is stopped,
+    // with the address that payment was made with.
+    const [refused] = await worker.sql<{ provider: string }[]>`
+      SELECT provider_transaction_id AS provider FROM transactions
+       WHERE user_id = ${user}::uuid AND failure_code = 'subscription_exists'`;
+    const stop = await stopEvent(`9${refused!.provider}`);
+    expect(stop).not.toBeNull();
+    expect(await run([stop!])).toMatchObject({ processed: 1 });
+    expect(cancelled.at(-1)).toBe(`9${refused!.provider}`);
+    expect(cancelledFor.at(-1)).toBe(`FWS-${user}@example.invalid`);
   });
 
   test('GAP-MOD10-60: two plan checkouts completing at once give one subscription; the other payment is kept', async () => {
@@ -466,6 +478,11 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for Flutterw
       credit: 167,
       code: 'subscription_changed',
     });
+    // The Gold subscription that payment started is stopped too.
+    const [late] = await worker.sql<{ provider: string }[]>`
+      SELECT provider_transaction_id AS provider FROM transactions
+       WHERE user_id = ${user}::uuid AND failure_code = 'subscription_changed'`;
+    expect(await stopEvent(`9${late!.provider}`)).not.toBeNull();
     expect((await subRow(user))[0]?.plan).toBe('premium');
     expect((await state(user)).grants).toEqual(['premium']);
   });

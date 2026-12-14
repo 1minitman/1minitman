@@ -185,6 +185,45 @@ describe('the Flutterwave client', () => {
     await expect(down.cancelSubscription('77')).rejects.toBeInstanceOf(FlutterwaveQueryError);
   });
 
+  test('P-0516: a refused cancel of a subscription already cancelled counts as done', async () => {
+    const pages = [
+      Response.json({
+        data: [{ id: 12, status: 'cancelled' }],
+        meta: { page_info: { total_pages: 2 } },
+      }),
+      Response.json({
+        data: [{ id: 77, status: 'cancelled' }],
+        meta: { page_info: { total_pages: 2 } },
+      }),
+    ];
+    const calls: string[] = [];
+    const fetcher = ((url: string, init?: RequestInit) => {
+      calls.push(`${init?.method ?? 'GET'} ${url}`);
+      if (init?.method === 'PUT') return Promise.resolve(new Response('{}', { status: 400 }));
+      return Promise.resolve(pages.shift() ?? Response.json({ data: [] }));
+    }) as typeof fetch;
+    const client = createFlutterwaveClient({ secretKey: TEST_KEY, fetch: fetcher });
+    await client.cancelSubscription('77', 'member+x@example.test');
+    expect(calls).toEqual([
+      'PUT https://api.flutterwave.com/v3/subscriptions/77/cancel',
+      'GET https://api.flutterwave.com/v3/subscriptions?email=member%2Bx%40example.test&status=cancelled&page=1',
+      'GET https://api.flutterwave.com/v3/subscriptions?email=member%2Bx%40example.test&status=cancelled&page=2',
+    ]);
+    // Not among them, or the list itself fails: the refusal stands.
+    for (const list of [Response.json({ data: [{ id: 5 }] }), new Response('', { status: 500 })]) {
+      const other = createFlutterwaveClient({
+        secretKey: TEST_KEY,
+        fetch: ((_url: string, init?: RequestInit) =>
+          Promise.resolve(
+            init?.method === 'PUT' ? new Response('{}', { status: 400 }) : list.clone(),
+          )) as typeof fetch,
+      });
+      await expect(other.cancelSubscription('77', 'a@example.test')).rejects.toBeInstanceOf(
+        FlutterwaveQueryError,
+      );
+    }
+  });
+
   test('no key: no request, unavailable; errors, unreadable bodies and timeouts are query errors', async () => {
     const { calls, fetcher } = recorder(Response.json({}));
     const off = createFlutterwaveClient({ secretKey: '', fetch: fetcher });

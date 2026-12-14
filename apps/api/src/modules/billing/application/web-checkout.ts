@@ -233,6 +233,15 @@ export const createWebCheckout = (deps: WebCheckoutDeps): WebCheckout => {
         periodEnd: live.periodEnd,
         at: now(),
       });
+      // Flutterwave cannot take a payment of nothing; prices are admin-managed (A21), so a new
+      // price at or below the unused credit is refused rather than started free.
+      if (dueUsdCents <= 0) {
+        throw new ProblemError('validation', {
+          errors: [
+            { path: 'plan', code: 'not_allowed', message: 'Nothing is due for this change' },
+          ],
+        });
+      }
       const started = await link(
         caller,
         client,

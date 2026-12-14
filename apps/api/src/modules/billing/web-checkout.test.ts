@@ -277,6 +277,15 @@ describe('changing a web plan (P-0516)', () => {
       },
     ]);
     expect(changes).toEqual([]);
+    // A price at or below the unused credit leaves nothing to pay: refused, never started free.
+    const cheap = harness({
+      prices: {
+        ...GOLD,
+        gold_monthly: { priceId: 'p-gm', amountUsdCents: 100, providerProductId: '902' },
+      },
+    });
+    expect(await reasonOf(cheap.checkout.change(caller, 'gold'))).toBe('validation');
+    expect(cheap.links).toEqual([]);
     // The Gold payment plan not loaded yet: 503.
     expect(await reasonOf(harness().checkout.change(caller, 'gold'))).toBe(
       'dependency_unavailable',

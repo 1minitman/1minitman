@@ -67,8 +67,12 @@ export interface FlutterwaveClient {
   verifyByReference(txRef: string): Promise<VerifiedPayment | null>;
   /** The subscription a payment-plan payment started, or null. */
   subscriptionOf(transactionId: string): Promise<string | null>;
-  /** Stops a subscription renewing (`PUT /subscriptions/{id}/cancel`; P-0516). */
-  cancelSubscription(subscriptionId: string): Promise<void>;
+  /**
+   * Stops a subscription renewing (`PUT /subscriptions/{id}/cancel`; P-0516). When Flutterwave
+   * refuses, the customer's cancelled subscriptions are listed (`GET /subscriptions?email=&status=
+   * cancelled`): one already cancelled counts as done, so a retried cancel always completes.
+   */
+  cancelSubscription(subscriptionId: string, customerEmail?: string | null): Promise<void>;
 }
 
 /** No secret key: nothing is created or believed (503). */
@@ -173,6 +177,24 @@ export const createFlutterwaveClient = ({
       throw new FlutterwaveQueryError(0);
     }
   };
+  /** Whether the customer's cancelled subscriptions include this one (at most 10 pages). */
+  const alreadyCancelled = async (subscriptionId: string, email: string) => {
+    for (let page = 1; page <= 10; page += 1) {
+      const res = await call(
+        `/subscriptions?email=${encodeURIComponent(email)}&status=cancelled&page=${page}`,
+      );
+      if (!res.ok) return false;
+      const body = (await res.json().catch(() => null)) as {
+        data?: unknown;
+        meta?: { page_info?: { total_pages?: unknown } };
+      } | null;
+      const items = Array.isArray(body?.data) ? (body.data as Raw[]) : [];
+      if (items.some((item) => String(item.id) === subscriptionId)) return true;
+      const pages = Number(body?.meta?.page_info?.total_pages ?? 1);
+      if (!(page < pages)) return false;
+    }
+    return false;
+  };
   return {
     environment: environmentOfKey(secretKey),
     async createPaymentLink(input) {
@@ -216,11 +238,13 @@ export const createFlutterwaveClient = ({
       if (!parsed) throw new FlutterwaveQueryError(res.status);
       return parsed;
     },
-    async cancelSubscription(subscriptionId) {
+    async cancelSubscription(subscriptionId, customerEmail) {
       // Flutterwave's subscription ids are integers; anything else was never theirs.
       if (!/^[0-9]+$/.test(subscriptionId)) throw new FlutterwaveQueryError(404);
       const res = await call(`/subscriptions/${subscriptionId}/cancel`, { method: 'PUT' });
-      if (!res.ok) throw new FlutterwaveQueryError(res.status);
+      if (res.ok) return;
+      if (customerEmail && (await alreadyCancelled(subscriptionId, customerEmail))) return;
+      throw new FlutterwaveQueryError(res.status);
     },
     async subscriptionOf(transactionId) {
       const res = await call(`/subscriptions?transaction_id=${encodeURIComponent(transactionId)}`);
