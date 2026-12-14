@@ -15,7 +15,7 @@ import { testAppDeps } from '../../platform/observability/test-support';
 import type { ObjectRef, ObjectStorage } from '../../platform/storage';
 import { createAdminAccess, type AdminAccess } from '../admin-access';
 import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
-import { createAdminBillingStore } from './index';
+import { createAdminBillingStore, createAdminBillingWrites, resyncEventId } from './index';
 
 // MOD-10-API-10a (P-0523; [ADM A19], [ADM A21], [ADM A22], [ADM A23]; TRX-311) on PostgreSQL,
 // through the routes with a real admin session. Every billing row is synthetic and this run's own,
@@ -42,6 +42,8 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
   let finance: Who;
   let analyst: Who;
   let outsider: Who;
+  let ops: Who;
+  let reconciler: Who;
   let n = 0;
 
   const makeAdmin = async (label: string, permissions: string[]): Promise<Who> => {
@@ -118,6 +120,7 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
         ...(withBilling
           ? {
               adminBilling: createAdminBillingStore(database),
+              adminBillingWrites: createAdminBillingWrites(database),
               invoiceStorage: { storage, bucket: 'exports' as const },
             }
           : {}),
@@ -131,6 +134,8 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
     finance = await makeAdmin('finance', ['billing.read']);
     analyst = await makeAdmin('analyst', ['analytics.read', 'offers.read', 'offers.publish']);
     outsider = await makeAdmin('outsider', ['media.moderate']);
+    ops = await makeAdmin('ops', ['billing.read', 'billing.webhooks_replay']);
+    reconciler = await makeAdmin('reconciler', ['billing.reconcile']);
     app = makeApp(true);
     bare = makeApp(false);
   });
@@ -151,6 +156,11 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
         await tx.execute(
           sql`DELETE FROM reconciliation_runs WHERE id = ANY(${`{${runs.join(',')}}`}::uuid[])`,
         );
+      }
+      if (members.length > 0) {
+        await tx.execute(sql`DELETE FROM webhook_events
+                              WHERE provider = 'revenuecat'
+                                AND event_id LIKE ANY(${`{${members.map((m) => `restore:${m}:%`).join(',')}}`}::text[])`);
       }
       if (webhooks.length > 0) {
         await tx.execute(
@@ -228,6 +238,7 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
       failure?: string;
       pending?: boolean;
       environment?: string;
+      kind?: string;
     } = {},
   ) => {
     n += 1;
@@ -239,7 +250,7 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
                                 amount_usd_cents, payment_method, failure_code,
                                 fulfilment_pending_at, environment, occurred_at)
       VALUES (${user}::uuid, ${over.subscription ?? null}::uuid, ${p.product_id}, ${p.id}::uuid,
-              ${provider}::payment_provider_t, ${`txn-${run}-${n}`}, ${`k-${run}-${n}`}, 'purchase',
+              ${provider}::payment_provider_t, ${`txn-${run}-${n}`}, ${`k-${run}-${n}`}, ${over.kind ?? 'purchase'}::transaction_kind_t,
               'succeeded', 975, ${provider === 'flutterwave' ? 'card' : 'store'}::pay_method_t,
               ${over.failure ?? null}, ${over.pending ? sql`now() - make_interval(mins => ${n})` : sql`NULL`},
               ${over.environment ?? 'production'}, now() + make_interval(secs => ${n}))
@@ -335,6 +346,7 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
                     expiry: '09/32',
                   },
                   ip: '203.0.113.7',
+                  contacts: [{ email: 'second@example.test', role: 'billing' }],
                   subscriber_attributes: {
                     $email: { value: 'synthetic@example.test' },
                     $displayName: { value: 'Syn' },
@@ -394,6 +406,7 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
             expiry: '[masked]',
           },
           ip: '[masked]',
+          contacts: [{ email: '[masked]', role: 'billing' }],
           subscriber_attributes: {
             $email: '[masked]',
             $displayName: '[masked]',
@@ -430,6 +443,13 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
       product: 'black_badge',
       provider: 'google_play',
     });
+    // A Black Badge row with a code A19 does not know is shown as `other`, never as a badge.
+    const unknown = await payment(user, {
+      pending: true,
+      product: 'black_badge',
+      provider: 'google_play',
+      failure: 'provider_mismatch',
+    });
     await payment(user); // settled: not listed
     const found: Json[] = [];
     let cursor: string | null = null;
@@ -443,6 +463,7 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
     } while (cursor);
     const mine = found.filter((r) => (r.transaction as Json).user_id === user);
     expect(mine.map((r) => [(r.transaction as Json).id, r.cause, r.refund_path])).toEqual([
+      [unknown, 'other', '/admin/v1/billing/refunds'],
       [badge, 'badge_unfulfilled', '/admin/v1/billing/refunds'],
       [changed, 'subscription_changed', '/admin/v1/billing/refunds'],
       [doubled, 'subscription_exists', '/admin/v1/billing/refunds'],
@@ -520,6 +541,8 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
   test('A23 revenue: the daily view, or the ledger with sandbox rows', async () => {
     const user = await member();
     await payment(user, { environment: 'sandbox' });
+    // A sandbox chargeback counts in the ledger's refunds column, beside the purchase.
+    await payment(user, { environment: 'sandbox', kind: 'chargeback' });
     const today = new Date().toISOString().slice(0, 10);
     const view = await get(analyst, `/reports/revenue?from=${today}&to=${today}`);
     expect(view.status).toBe(200);
@@ -528,7 +551,9 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
       analyst,
       `/reports/revenue?from=${today}&to=${today}&include_sandbox=true`,
     );
-    expect((ledger.body.rows as Json[]).some((r) => r.product === 'gold_monthly')).toBe(true);
+    const gold = (ledger.body.rows as Json[]).filter((r) => r.product === 'gold_monthly');
+    expect(gold.length).toBeGreaterThan(0);
+    expect(gold.some((r) => Number(r.refunds_usd_cents) >= 975)).toBe(true);
     const wide = await get(analyst, '/reports/revenue?from=2025-01-01&to=2026-12-31');
     expect(wide.status).toBe(422);
   });
@@ -551,5 +576,128 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
     expect((await get(finance, '/reports/revenue?from=2026-12-01&to=2026-12-02')).status).toBe(403);
     expect((await get(finance, '/offers')).status).toBe(403);
     expect((await get(analyst, '/billing/subscriptions')).status).toBe(403);
+  });
+
+  // ---------------------------------------------------------------- P-0524: the A19 writes
+
+  const post = async (who: Who, path: string, body: unknown, key = crypto.randomUUID()) => {
+    const res = await app.request(`/admin/v1${path}`, {
+      method: 'POST',
+      headers: {
+        cookie: who.cookie,
+        'cf-connecting-ip': '203.0.113.9',
+        'idempotency-key': key,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    });
+    return { status: res.status, body: (await res.json()) as Json };
+  };
+  const reason = 'checked against the provider dashboard';
+  const statusOf = async (id: string) =>
+    (
+      await database.db.execute<{ status: string; log: Json[] }>(sql`
+        SELECT status, attempt_log AS log FROM webhook_events WHERE id = ${id}::uuid`)
+    )[0]!;
+
+  test('A19 replay: a failed signed event goes back to received, audited; any other is 409 and unchanged', async () => {
+    const failed = await webhook({ permanent: true });
+    const done = await post(ops, `/billing/webhooks/${failed}/replay`, { reason });
+    expect(done).toEqual({ status: 200, body: { id: failed, status: 'received' } });
+    const after = await statusOf(failed);
+    expect(after.status).toBe('received');
+    // The new last attempt carries no permanent mark, so the retry and the admin agree.
+    expect(after.log.at(-1)).toMatchObject({ replayed_by: ops.adminId });
+    expect(after.log.at(-1)).not.toHaveProperty('permanent');
+    expect(await auditOf(failed)).toEqual(['billing.webhook.replay']);
+
+    const others: [string, string][] = [];
+    for (const [label, status, signed] of [
+      ['processed', 'processed', true],
+      ['ignored', 'ignored', true],
+      ['unsigned', 'failed', false],
+      ['in flight', 'received', true],
+    ] as const) {
+      const [row] = await database.db.execute<{ id: string }>(sql`
+        INSERT INTO webhook_events (provider, event_id, event_type, signature_valid, payload, status)
+        VALUES ('revenuecat', ${`rp-${run}-${crypto.randomUUID()}`}, 'RENEWAL', ${signed}, '{}'::jsonb, ${status})
+        RETURNING id::text AS id`);
+      webhooks.push(row!.id);
+      others.push([label, row!.id]);
+    }
+    for (const [label, id] of others) {
+      const refused = await post(ops, `/billing/webhooks/${id}/replay`, { reason });
+      expect({ label, status: refused.status, reason: reasonOf(refused.body) }).toEqual({
+        label,
+        status: 409,
+        reason: 'illegal_state',
+      });
+      expect(await auditOf(id)).toEqual([]);
+    }
+    const processed = await post(ops, `/billing/webhooks/${others[0]![1]}/replay`, { reason });
+    expect(String(processed.body.detail)).toContain('resync');
+    expect((await statusOf(others[0]![1])).status).toBe('processed');
+    expect(
+      (await post(ops, `/billing/webhooks/${crypto.randomUUID()}/replay`, { reason })).status,
+    ).toBe(404);
+    // A replay needs billing.webhooks_replay and a reason.
+    expect((await post(finance, `/billing/webhooks/${failed}/replay`, { reason })).status).toBe(
+      403,
+    );
+    expect((await post(ops, `/billing/webhooks/${failed}/replay`, {})).status).toBe(422);
+  });
+
+  test('A19 resync: the role is recomputed and one store re-read recorded per request; no purchase keeps the role', async () => {
+    const user = await member();
+    const key = crypto.randomUUID();
+    const first = await post(ops, `/billing/drift/${user}/resync`, { reason }, key);
+    expect(first.status).toBe(200);
+    expect(first.body).toMatchObject({ user_id: user, store_resync: 'requested' });
+    expect(first.body.role_after).toBe(first.body.role_before);
+    // The same request again: the same answer, still one re-read and one audit row.
+    const again = await post(ops, `/billing/drift/${user}/resync`, { reason }, key);
+    expect(again).toEqual(first);
+    const reads = await database.db.execute<{ event_id: string; status: string }>(sql`
+      SELECT event_id, status FROM webhook_events
+       WHERE provider = 'revenuecat' AND event_id LIKE ${`restore:${user}:%`}`);
+    expect([...reads].map((r) => ({ ...r }))).toEqual([
+      { event_id: resyncEventId(user, key), status: 'received' },
+    ]);
+    expect(await auditOf(user)).toEqual(['billing.drift.resync']);
+    expect(
+      (await post(ops, `/billing/drift/${crypto.randomUUID()}/resync`, { reason })).status,
+    ).toBe(404);
+  });
+
+  test('A19 explain: an open difference is explained with its note once; billing.reconcile is required', async () => {
+    const [runRow] = await database.db.execute<{ id: string }>(sql`
+      INSERT INTO reconciliation_runs (provider, range_from, range_to, status, finished_at)
+      VALUES ('flutterwave', now() - interval '1 day', now(), 'completed', now())
+      RETURNING id::text AS id`);
+    runs.push(runRow!.id);
+    const [item] = await database.db.execute<{ id: string }>(sql`
+      INSERT INTO reconciliation_items (first_run_id, provider, kind, provider_transaction_id)
+      VALUES (${runRow!.id}::uuid, 'flutterwave', 'amount_mismatch', ${`fx-${run}`})
+      RETURNING id::text AS id`);
+    const note = 'Flutterwave fee shown gross on their side';
+    expect(
+      (await post(ops, `/billing/reconciliation/items/${item!.id}/explain`, { reason, note }))
+        .status,
+    ).toBe(403);
+    const done = await post(reconciler, `/billing/reconciliation/items/${item!.id}/explain`, {
+      reason,
+      note,
+    });
+    expect(done.status).toBe(200);
+    expect(done.body).toMatchObject({ id: item!.id, status: 'explained', note });
+    expect(await auditOf(item!.id)).toEqual(['billing.reconciliation.explain']);
+    const twice = await post(reconciler, `/billing/reconciliation/items/${item!.id}/explain`, {
+      reason,
+      note,
+    });
+    expect([twice.status, reasonOf(twice.body)]).toEqual([409, 'illegal_state']);
+    const [stored] = await database.db.execute<{ status: string; note: string; by: string }>(sql`
+      SELECT status, note, explained_by::text AS by FROM reconciliation_items WHERE id = ${item!.id}::uuid`);
+    expect({ ...stored }).toEqual({ status: 'explained', note, by: reconciler.adminId });
   });
 });

@@ -86,6 +86,22 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     writes: [[]],
     proof: `${BILLING}A22: offers are read-only; publishing is 409 offers_disabled and writes nothing`,
   },
+  // MOD-10 A19 writes (MOD-10-API-10b, P-0524, TRX-311): each one audit action with the reason.
+  'POST /admin/v1/billing/webhooks/{id}/replay': {
+    module: 'MOD-10',
+    writes: [['billing.webhook.replay']],
+    proof: `${BILLING}A19 replay: a failed signed event goes back to received, audited; any other is 409 and unchanged`,
+  },
+  'POST /admin/v1/billing/drift/{user_id}/resync': {
+    module: 'MOD-10',
+    writes: [['billing.drift.resync']],
+    proof: `${BILLING}A19 resync: the role is recomputed and one store re-read recorded per request; no purchase keeps the role`,
+  },
+  'POST /admin/v1/billing/reconciliation/items/{id}/explain': {
+    module: 'MOD-10',
+    writes: [['billing.reconciliation.explain']],
+    proof: `${BILLING}A19 explain: an open difference is explained with its note once; billing.reconcile is required`,
+  },
   // A02 · authentication and own account.
   'POST /admin/v1/auth/password': {
     module: 'MOD-01',
@@ -695,7 +711,7 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
   test('every admin write in the OpenAPI document has a row, and every row a write', () => {
     const doc = buildOpenApiDocument(testAppDeps(), 'admin');
     const writes = adminWrites(doc);
-    expect(writes.length).toBe(115);
+    expect(writes.length).toBe(118);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

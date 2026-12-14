@@ -9,6 +9,7 @@ import {
   mountAdminBillingRoutes,
   mountMemberBillingRoutes,
   type AdminBillingStore,
+  type AdminBillingWrites,
   type MemberBillingStore,
 } from '../modules/billing';
 import type { Bucket, ObjectStorage } from '../platform/storage';
@@ -222,6 +223,8 @@ export interface SurfaceDeps {
    */
   /** MOD-10-API-10a: the admin billing reads (A19, A21–A23). Absent, each answers 503. */
   adminBilling?: AdminBillingStore;
+  /** MOD-10-API-10b: the A19 writes. Absent, each answers 503 after its guard. */
+  adminBillingWrites?: AdminBillingWrites;
   mediaModeration?: {
     moderation: Moderation;
     scopesOf: ModerationRoutesDeps['scopesOf'];
@@ -545,6 +548,8 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.admin,
       ...(deps.adminBilling ? { billing: deps.adminBilling } : {}),
       ...(deps.invoiceStorage ? { invoices: deps.invoiceStorage } : {}),
+      ...(deps.adminBillingWrites ? { writes: deps.adminBillingWrites } : {}),
+      idempotency: deps.idempotency,
     });
     mountModerationRoutes(router, {
       guards: deps.auth.admin,

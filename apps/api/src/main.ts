@@ -143,6 +143,7 @@ import { createConsoleRepository } from './modules/console';
 import { postgresBadgeStore, postgresVerificationStore } from './modules/verification';
 import {
   createAdminBillingStore,
+  createAdminBillingWrites,
   createMemberBillingStore,
   invoiceStorageFromEnv,
 } from './modules/billing';
@@ -651,6 +652,7 @@ const app = createApp({
     webCheckout: createWebCheckoutModule({ database, env }),
     // MOD-10-API-10a: A19, A21–A23 reads on the admin login.
     adminBilling: createAdminBillingStore(adminDatabase),
+    adminBillingWrites: createAdminBillingWrites(adminDatabase),
     mediaModeration: {
       moderation: mediaModeration,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),

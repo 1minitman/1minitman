@@ -160,6 +160,12 @@ const A13_WRITE =
  * stops succeeding, fails the gate until it is driven to success or named here.
  */
 export const NO_SUCCESS: Record<string, string> = {
+  'POST /billing/webhooks/{id}/replay':
+    'needs a failed, signed billing webhook event; the scan stores none (MOD-10-API-10b, proved in admin-billing.integration.test.ts)',
+  'POST /billing/drift/{user_id}/resync':
+    'needs a member id; the scan names no member, so it is 404 (MOD-10-API-10b, proved in admin-billing.integration.test.ts)',
+  'POST /billing/reconciliation/items/{id}/explain':
+    'needs an open reconciliation difference; the scan stores none (MOD-10-API-10b, proved in admin-billing.integration.test.ts)',
   'POST /offers/{id}/publish':
     'A22 is deferred (OD-01): publishing always answers 409 offers_disabled (MOD-10-API-10a)',
   'POST /break-glass/close':
