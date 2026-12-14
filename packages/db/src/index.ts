@@ -78,6 +78,27 @@ export {
 } from './otp-sms';
 export type { FailoverState, OtpSmsSettings, QuerySql } from './otp-sms';
 export { PUBLIC_REMOTE_CONFIG_KEYS, REMOTE_CONFIG_KEYS } from './generated/remote-config-keys';
+export {
+  CLAIM_TIMEOUT_DEFAULT_MINUTES,
+  CLAIM_TIMEOUT_KEY,
+  claimTimeoutMinutes,
+  releaseStaleClaims,
+} from './review-claims';
+export type { ReleasedClaim } from './review-claims';
+export {
+  approvalRefusal,
+  approveBadgeApplication,
+  BADGE_REVIEW_CASE_KIND,
+  BADGE_REVIEWABLE_STATUSES,
+  badgeApprovedDedupeKey,
+} from './badge-approval';
+export type {
+  BadgeApprovalInput,
+  BadgeApprovalRefusal,
+  BadgeApprovalResult,
+  BadgeApproved,
+  BadgeDecider,
+} from './badge-approval';
 export type { RemoteConfigKey, RemoteConfigValue } from './generated/remote-config-keys';
 export type {
   RemoteConfigKeySpec,
@@ -94,6 +115,31 @@ export {
   partitionName,
 } from './analytics';
 export type { PartitionCoverage, PartitionMonth } from './analytics';
+export {
+  dailySpecCap,
+  DiscoveryGuardError,
+  recordReaction,
+  spendSpecView,
+  undoReaction,
+} from './discovery';
+export type {
+  ReactionOutcome,
+  ReactionRefusal,
+  RecordReactionInput,
+  RecordReactionResult,
+  SpendSpecViewInput,
+  SpendSpecViewResult,
+  UndoReactionInput,
+  UndoReactionResult,
+} from './discovery';
+export { decideIntro, isBlockedPair, MessagingGuardError, unmatch } from './messaging';
+export type {
+  DecideIntroInput,
+  DecideIntroOutcome,
+  DecideIntroResult,
+  UnmatchInput,
+  UnmatchResult,
+} from './messaging';
 export {
   DEFAULT_STRENGTH_WEIGHTS,
   parseStrengthWeights,
@@ -115,3 +161,14 @@ export type {
   StrengthPlan,
   StrengthWeights,
 } from './profile-strength';
+// MOD-07-WRK-02 (P-0436, TRX-240): Spotlight's eligibility, on/off switch and live key, shared with
+// MOD-07-API-08.
+export {
+  parsePeakWindow,
+  spotlightConfig,
+  spotlightConfigured,
+  spotlightEligible,
+  spotlightEligibleSql,
+  spotlightLiveKey,
+} from './spotlight';
+export type { PeakWindow, SpotlightConfig } from './spotlight';
