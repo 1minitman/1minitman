@@ -1,0 +1,135 @@
+import { sql } from 'drizzle-orm';
+import type { IntroDecision, IntroOutcome } from './schema/messaging';
+import type { Tx } from './transactions';
+
+// MOD-08-DB-01: typed wrappers of the intro and chat functions of migrations 0001 and 0007
+// (MOD-08 plan §3.1, §4.3 rules 6 and 19). An intro decision is written only through
+// `decide_intro()`, an unmatch only through `unmatch()`. Both run as definer with the 0007 actor
+// guard: the member API calls them in `withMemberTx` with the acting member as `userId`; the
+// worker calls them with no member context; the admin API holds no grant. Each wrapper runs in
+// the caller's transaction, inside a savepoint, so a refusal comes back as a typed result and the
+// caller's transaction stays usable. A guard refusal (a programming fault) is thrown as
+// `MessagingGuardError`; anything unexpected is thrown as it came.
+
+/** The SQLSTATE and message of a PostgreSQL error, through Drizzle's wrapper (`cause`). */
+const pgError = (error: unknown): { code: string; message: string } | null => {
+  for (let e: unknown = error; e; e = (e as { cause?: unknown }).cause) {
+    const { code, message } = e as { code?: unknown; message?: unknown };
+    if (typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code)) {
+      return { code, message: typeof message === 'string' ? message : '' };
+    }
+  }
+  return null;
+};
+
+/**
+ * The 0007 actor guard of `decide_intro()` and `unmatch()` refused the call (42501):
+ * `actor_mismatch` (`userId` is not `app.user_id`) or `member_context_required` (the member API
+ * login with no `app.user_id`). Never a member's input: the actor comes from the access token.
+ */
+export class MessagingGuardError extends Error {
+  override readonly name = 'MessagingGuardError';
+  constructor(
+    readonly reason: 'actor_mismatch' | 'member_context_required',
+    options?: { cause?: unknown },
+  ) {
+    super(`messaging call refused: ${reason}`, options);
+  }
+}
+
+/**
+ * Maps a failed call: throws the guard error, returns `not_participant` for the body's own
+ * 42501 (no such row, or the member is not one of its pair), and rethrows anything else.
+ */
+const refusalOf = (error: unknown): 'not_participant' => {
+  const pg = pgError(error);
+  if (pg?.code === '42501') {
+    if (pg.message === 'actor mismatch')
+      throw new MessagingGuardError('actor_mismatch', { cause: error });
+    if (pg.message === 'member context required')
+      throw new MessagingGuardError('member_context_required', { cause: error });
+    if (pg.message === 'not a participant') return 'not_participant';
+  }
+  throw error;
+};
+
+export interface DecideIntroInput {
+  sessionId: string;
+  /** The member deciding: the access token's subject, never a request value. */
+  userId: string;
+  decision: IntroDecision;
+}
+
+/**
+ * What `decide_intro()` returned:
+ * - `waiting`: this member kept and the other has not decided yet;
+ * - `both_keep`: both kept; the match conversation and both participant rows were created and
+ *   the intro messages marked kept (rule 6);
+ * - `moved_on`: a member moved on; the match ended (`moved_on`) and both pair cooldowns were
+ *   written for `discovery.pass_memory_days`;
+ * - for a session already decided or expired, its stored outcome is returned and nothing is
+ *   written: one of the above, `expired` or `skipped_to_chat`, or null for an expired session
+ *   with no outcome recorded.
+ */
+export type DecideIntroOutcome = 'waiting' | IntroOutcome;
+
+export type DecideIntroResult =
+  | { ok: true; outcome: DecideIntroOutcome | null }
+  /** No such session, or the member is not one of its pair (42501). Nothing was written. */
+  | { ok: false; refusal: 'not_participant' };
+
+/**
+ * `decide_intro(p_session, p_user, p_decision)` [TR §8.2], MF3: records the member's blind,
+ * final decision (a repeat is ignored, never an update: `trg_intro_decisions_final`), then
+ * settles the intro when both have kept or either has moved on.
+ */
+export const decideIntro = async (tx: Tx, input: DecideIntroInput): Promise<DecideIntroResult> => {
+  try {
+    const rows = await tx.transaction((savepoint) =>
+      savepoint.execute<{ outcome: DecideIntroOutcome | null }>(sql`
+        SELECT decide_intro(${input.sessionId}::uuid, ${input.userId}::uuid,
+                            ${input.decision}::intro_decision_t) AS outcome`),
+    );
+    return { ok: true, outcome: rows[0]!.outcome };
+  } catch (error) {
+    return { ok: false, refusal: refusalOf(error) };
+  }
+};
+
+export interface UnmatchInput {
+  matchId: string;
+  /** The member unmatching: the access token's subject, never a request value. */
+  userId: string;
+}
+
+export type UnmatchResult =
+  | { ok: true }
+  /** No such match, or the member is not one of its pair (42501). Nothing was written. */
+  | { ok: false; refusal: 'not_participant' };
+
+/**
+ * `unmatch(p_match, p_user)` [TR §8.2], rule 19: ends an active match (`unmatched`), closes its
+ * live conversation (`closed_reason` `unmatched`) and writes the `unmatched` pair cooldown both
+ * ways for `unmatch.cooldown_days`. A match that is no longer active is left as it is (`ok`).
+ */
+export const unmatch = async (tx: Tx, input: UnmatchInput): Promise<UnmatchResult> => {
+  try {
+    await tx.transaction((savepoint) =>
+      savepoint.execute(sql`SELECT unmatch(${input.matchId}::uuid, ${input.userId}::uuid)`),
+    );
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, refusal: refusalOf(error) };
+  }
+};
+
+/**
+ * `is_blocked_pair(p_a, p_b)`: true while either member has an active block on the other
+ * (definer, so a block placed by the other member counts too). Order does not matter.
+ */
+export const isBlockedPair = async (tx: Tx, a: string, b: string): Promise<boolean> => {
+  const rows = await tx.execute<{ blocked: boolean }>(
+    sql`SELECT is_blocked_pair(${a}::uuid, ${b}::uuid) AS blocked`,
+  );
+  return rows[0]!.blocked;
+};

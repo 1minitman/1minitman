@@ -177,5 +177,26 @@ export const AdminConfigChangedDataSchema = z.strictObject({
 });
 export type AdminConfigChangedData = z.infer<typeof AdminConfigChangedDataSchema>;
 
+/**
+ * MOD-04 `case.claimed` (MOD-04-API-05, TRX-206, [ADM §1.6]): a review case was claimed or released
+ * (`claimed_by` null), so open queues update the row. Sent to holders of the queue's permission,
+ * scoped by the case's country and queue.
+ */
+export const ADMIN_CASE_CLAIMED = 'case.claimed';
+export const AdminCaseClaimedDataSchema = z.strictObject({
+  queue: z.string().min(1).max(60),
+  case_ids: z.array(z.uuid()).min(1),
+  media_id: z.uuid().nullable(),
+  claimed_by: z.uuid().nullable(),
+});
+
+/**
+ * MOD-04 `queue.counts` (MOD-04-API-05, TRX-206, [ADM §1.6]): a queue's open count changed (a
+ * decision). It carries the queue only: counts depend on each admin's scope, so the console
+ * refetches its own instead of reading another country's volume from the event.
+ */
+export const ADMIN_QUEUE_COUNTS = 'queue.counts';
+export const AdminQueueCountsDataSchema = z.strictObject({ queue: z.string().min(1).max(60) });
+
 /** The client falls back to polling this often while the stream is down [ADM §1.6]. */
 export const ADMIN_STREAM_POLL_SECONDS = 30;
