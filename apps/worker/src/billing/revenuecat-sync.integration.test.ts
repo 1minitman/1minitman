@@ -545,6 +545,96 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
     expect((await eventRow(id)).status).toBe('processed');
   });
 
+  const customers = async (user: string) =>
+    (
+      await owner<{ provider: string }[]>`
+        SELECT provider::text AS provider FROM billing_customers
+         WHERE user_id = ${user}::uuid ORDER BY provider`
+    ).map((r) => r.provider);
+  const restoreLog = (id: string) =>
+    logger.lines.find(
+      (l) => l.message === 'billing.sync restored a member' && l.fields?.event === id,
+    )?.fields;
+
+  test('P-0511 restore: a Google Play subscription is refreshed, and its customer row written', async () => {
+    const user = await member();
+    const PLAY = 'TBD:premium_monthly:google_play';
+    const play = (extra: Partial<ProviderSubscription> = {}) =>
+      sub({ store: 'play_store', ...extra });
+    provider.set(user, {
+      subscriptions: { [PLAY]: play({ expiresAt: '2026-12-10T00:00:00Z' }) },
+      purchases: {},
+    });
+    await run([
+      await stored({
+        type: 'EXPIRATION',
+        store: 'PLAY_STORE',
+        app_user_id: user,
+        product_id: PLAY,
+        original_transaction_id: `gpa-${user}`,
+      }),
+    ]);
+    expect((await state(user)).sub).toMatchObject({ status: 'lapsed' });
+    // The webhook wrote the customer row; take it away so the restore must write it.
+    await owner`DELETE FROM billing_customers WHERE user_id = ${user}::uuid`;
+    provider.set(user, { subscriptions: { [PLAY]: play() }, purchases: {} });
+    const id = await restoreRow(user);
+    expect(await run([id])).toEqual({ processed: 1, failed: 0, waiting: false });
+    expect((await state(user)).sub).toMatchObject({ status: 'active', plan: 'premium' });
+    expect(restoreLog(id)).toMatchObject({ restored: 1, skipped: [] });
+    expect(await customers(user)).toEqual(['google_play']);
+  });
+
+  test('P-0511 restore: a record from another store never matches a held row of this store', async () => {
+    const user = await member();
+    const base = { app_user_id: user, product_id: PREMIUM, original_transaction_id: `otx-${user}` };
+    provider.set(user, { subscriptions: { [PREMIUM]: sub() }, purchases: {} });
+    await run([await stored({ type: 'INITIAL_PURCHASE', ...base, transaction_id: `t-${user}` })]);
+    const before = await state(user);
+    // RevenueCat names the App Store product under Google Play: we hold no Play row for it.
+    provider.set(user, {
+      subscriptions: { [PREMIUM]: sub({ store: 'play_store', expiresAt: '2026-12-10T00:00:00Z' }) },
+      purchases: {},
+    });
+    const id = await restoreRow(user);
+    expect(await run([id])).toEqual({ processed: 1, failed: 0, waiting: false });
+    expect(restoreLog(id)).toMatchObject({ restored: 0, skipped: ['not_held'] });
+    expect((await state(user)).sub).toEqual(before.sub);
+  });
+
+  test("P-0511 restore: another member's row for the same product never stands in for this one's", async () => {
+    const user = await member();
+    const other = await member();
+    provider.set(user, {
+      subscriptions: { [PREMIUM]: sub({ expiresAt: '2026-12-10T00:00:00Z' }) },
+      purchases: {},
+    });
+    await run([
+      await stored({
+        type: 'EXPIRATION',
+        app_user_id: user,
+        product_id: PREMIUM,
+        original_transaction_id: `mine-${user}`,
+      }),
+    ]);
+    // Another member's row for the same product, newer.
+    provider.set(other, { subscriptions: { [PREMIUM]: sub() }, purchases: {} });
+    await run([
+      await stored({
+        type: 'INITIAL_PURCHASE',
+        app_user_id: other,
+        product_id: PREMIUM,
+        transaction_id: `theirs-${other}`,
+        original_transaction_id: `theirs-${other}`,
+      }),
+    ]);
+    provider.set(user, { subscriptions: { [PREMIUM]: sub() }, purchases: {} });
+    const id = await restoreRow(user);
+    expect(await run([id])).toEqual({ processed: 1, failed: 0, waiting: false });
+    expect(restoreLog(id)).toMatchObject({ restored: 1, skipped: [] });
+    expect((await state(user)).sub).toMatchObject({ status: 'active' });
+  });
+
   test('P-0511 restore: a subscription we do not hold is left to its webhook (GAP-MOD10-54)', async () => {
     const user = await member();
     provider.set(user, { subscriptions: { [GOLD]: sub() }, purchases: {} });
