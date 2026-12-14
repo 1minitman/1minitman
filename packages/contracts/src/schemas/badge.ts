@@ -282,6 +282,8 @@ export const BadgeQueueItemSchema = z
     sla_due_at: z.iso.datetime().nullable(),
     claimed_by: z.uuid().nullable(),
     auto_decided: z.boolean(),
+    /** MOD-06-API-07: the `badge_review` case, which claim and the QA verdict act on. */
+    case_id: z.uuid(),
   })
   .openapi('BadgeQueueItem');
 
@@ -298,6 +300,12 @@ export const BadgeDecisionSchema = z
     member_message_key: z.string().max(120).optional(),
     note: z.string().max(2000).optional(),
     is_fraud: z.boolean().optional(),
+    /**
+     * MOD-06-API-07, rule 16: with `not_approved` and `is_fraud`, ask for a ban through A11's
+     * approval (`member.ban`) after the decision commits. Asked only when the decider holds
+     * `users.ban` (with re-auth); the answer's `ban_requested` says whether it was.
+     */
+    also_ban: z.boolean().optional(),
     reason: AdminReasonSchema,
   })
   .strict()
@@ -316,6 +324,34 @@ export const BadgeQaVerdictRecordedSchema = z
   })
   .openapi('BadgeQaVerdictRecorded');
 
+/** The `badge_review` case of an application (MOD-06-API-07). */
+export const BadgeReviewCaseSchema = z
+  .object({
+    id: z.uuid(),
+    status: z.enum(['queued', 'claimed', 'awaiting_member', 'decided', 'closed']),
+    sla_due_at: z.iso.datetime(),
+    claimed_by: z.uuid().nullable(),
+    claimed_at: z.iso.datetime().nullable(),
+    decided_at: z.iso.datetime().nullable(),
+    decision: z.string().nullable(),
+    auto_decided: z.boolean(),
+    sampled_for_qa: z.boolean(),
+    qa_verdict: z.enum(['agree', 'disagree']).nullable(),
+    pending_approval_id: z.uuid().nullable().openapi({
+      description: 'The `member.ban` approval an "Also ban" opened (rule 16), else null.',
+    }),
+  })
+  .openapi('BadgeReviewCase');
+
+/** Why "Also ban" asked for nothing (rule 16; GAP-MOD06-13). */
+export const BadgeBanCauseSchema = z
+  .string()
+  .regex(/^[a-z][a-z0-9_]{1,48}$/)
+  .openapi('BadgeBanCause', {
+    description:
+      "`permission` or `reauth_required` (the decider does not hold `users.ban` now, with re-auth), `unavailable` (no `member.ban` executor yet, GAP-MOD06-13), or the approval engine's problem code.",
+  });
+
 export const BadgeReviewSchema = z
   .object({
     application: BadgeApplicationSchema,
@@ -328,8 +364,64 @@ export const BadgeReviewSchema = z
         kind: z.enum(['email', 'phone', 'liveness', 'face_match', 'carrier', 'manual_review']),
         result: z.enum(['pending', 'pass', 'fail', 'review', 'expired']),
         score: z.string().nullable(),
+        /** MOD-06-API-07: the vendor's reason codes; never a vendor reference. */
+        reason_codes: z.array(z.string()),
         created_at: z.iso.datetime(),
       }),
     ),
+    // MOD-06-API-07 (GAP-MOD06-07, [ADM A12] review screen). PII masked; never a liveness video,
+    // a vendor session id or face template content (rule 19).
+    case: BadgeReviewCaseSchema.nullable(),
+    member: z.object({
+      nickname: z.string().nullable(),
+      age: z.number().int().nonnegative().nullable(),
+      country: z.string().nullable(),
+      phone: z
+        .object({
+          masked: z.string(),
+          country: z.string(),
+          number_type: z.string(),
+          verified_at: z.iso.datetime().nullable(),
+        })
+        .nullable(),
+    }),
+    decision: z.object({
+      fix_step: BadgeStepSchema.nullable(),
+      reason_code: z.string().nullable(),
+      member_message_key: z.string().nullable(),
+      note: z.string().nullable(),
+      is_fraud: z.boolean(),
+      reviewer_admin_id: z.uuid().nullable(),
+      decided_at: z.iso.datetime().nullable(),
+      refund_id: z.uuid().nullable(),
+    }),
+    payment: z
+      .object({
+        transaction_id: z.uuid(),
+        status: z.string().nullable().openapi({
+          description: "The transaction's status; null when no such transaction exists.",
+        }),
+        provider: z.string().nullable(),
+      })
+      .nullable(),
+    liveness: z.array(
+      z.object({
+        attempt_no: z.number().int().min(1),
+        status: z.enum(['pending', 'pass', 'fail', 'review', 'expired']),
+        sent_to_manual_review: z.boolean(),
+        video_deleted: z.boolean(),
+        created_at: z.iso.datetime(),
+        completed_at: z.iso.datetime().nullable(),
+      }),
+    ),
+    consent: z
+      .object({ version: z.string(), granted_at: z.iso.datetime() })
+      .nullable()
+      .openapi({ description: 'The latest biometric consent the member granted.' }),
+    pending_action: PendingActionSummarySchema.nullable(),
+    /** Decide only, when `also_ban` was sent (rule 16). */
+    ban_requested: z.boolean().optional(),
+    ban_cause: BadgeBanCauseSchema.nullable().optional(),
+    ban_approval_id: z.uuid().nullable().optional(),
   })
   .openapi('BadgeReview');
