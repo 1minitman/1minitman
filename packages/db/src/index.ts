@@ -85,6 +85,20 @@ export {
   releaseStaleClaims,
 } from './review-claims';
 export type { ReleasedClaim } from './review-claims';
+export {
+  approvalRefusal,
+  approveBadgeApplication,
+  BADGE_REVIEW_CASE_KIND,
+  BADGE_REVIEWABLE_STATUSES,
+  badgeApprovedDedupeKey,
+} from './badge-approval';
+export type {
+  BadgeApprovalInput,
+  BadgeApprovalRefusal,
+  BadgeApprovalResult,
+  BadgeApproved,
+  BadgeDecider,
+} from './badge-approval';
 export type { RemoteConfigKey, RemoteConfigValue } from './generated/remote-config-keys';
 export type {
   RemoteConfigKeySpec,
@@ -118,14 +132,6 @@ export type {
   UndoReactionInput,
   UndoReactionResult,
 } from './discovery';
-export { decideIntro, isBlockedPair, MessagingGuardError, unmatch } from './messaging';
-export type {
-  DecideIntroInput,
-  DecideIntroOutcome,
-  DecideIntroResult,
-  UnmatchInput,
-  UnmatchResult,
-} from './messaging';
 export {
   DEFAULT_STRENGTH_WEIGHTS,
   parseStrengthWeights,
