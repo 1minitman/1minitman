@@ -14,3 +14,4 @@ export * from './platform';
 export * from './profile';
 export * from './types';
 export * from './webhooks';
+export * from './billing';
