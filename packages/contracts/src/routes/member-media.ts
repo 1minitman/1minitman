@@ -69,8 +69,8 @@ export const mediaCompleteRoute = createRoute({
     'declared size and type, and its SHA-256, read from the stored object, must equal the ' +
     'declared `sha256`; otherwise 409 `upload_mismatch` (with `cause` `missing`, ' +
     '`size_mismatch`, `type_mismatch` or `hash_mismatch`) and the asset stays as it was. ' +
-    "Evidence must also start with its declared type's file signature (JPEG, PNG, HEIC, PDF), " +
-    'else `type_mismatch`, so a renamed file is refused. Then the ' +
+    "Every upload must also start with its declared type's file signature (P-0518, TRX-304), " +
+    'else `type_mismatch` and the object is discarded, so a renamed file is refused. Then the ' +
     'asset moves to `processing`, a photo or clip takes the next free slot of its kind (never ' +
     'the main photo), and `media.process` is queued. Completing again answers the current state.',
   request: { params: MediaIdParamsSchema },

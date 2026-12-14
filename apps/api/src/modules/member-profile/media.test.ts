@@ -283,6 +283,32 @@ describe('matchesSignature (evidence on complete, GAP-MOD04-43)', () => {
     ]).toEqual(Array(14).fill(true));
   });
 
+  test('P-0518: the clip and voice types match their own signatures and not each other', () => {
+    const mp4 = bytes([0, 0, 0, 0x18], 'ftypisom');
+    const mov = bytes([0, 0, 0, 0x14], 'ftypqt  ');
+    const ogg = bytes('OggS', [0, 2]);
+    const adts = bytes([0xff, 0xf1, 0x50, 0x80]);
+    const adif = bytes('ADIF');
+    expect([
+      matchesSignature('video/mp4', mp4),
+      matchesSignature('video/quicktime', mov),
+      matchesSignature('audio/mp4', mp4),
+      matchesSignature('audio/ogg', ogg),
+      matchesSignature('audio/opus', ogg),
+      matchesSignature('audio/aac', adts),
+      matchesSignature('audio/aac', bytes([0xff, 0xf9])),
+      matchesSignature('audio/aac', adif),
+    ]).toEqual(Array(8).fill(true));
+    expect([
+      matchesSignature('video/mp4', ogg),
+      matchesSignature('audio/ogg', mp4),
+      matchesSignature('audio/aac', bytes([0xff, 0xe1])),
+      matchesSignature('audio/aac', bytes([0xff, 0xf3])),
+      matchesSignature('audio/aac', bytes([0xff])),
+      matchesSignature('video/quicktime', bytes([0, 0, 0, 0x14], 'moov')),
+    ]).toEqual(Array(6).fill(false));
+  });
+
   test('a renamed, truncated or unknown file does not match', () => {
     expect([
       matchesSignature('image/jpeg', pdf),

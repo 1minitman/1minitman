@@ -275,9 +275,9 @@ export const createMediaService = (deps: MediaServiceDeps) => {
       await discard(asset.storage_key);
       throw mismatch('hash_mismatch');
     }
-    // Evidence (an ID, an appeal's screenshot or PDF) is opened by a person: its first bytes must
-    // be those of its declared type, so a renamed file is refused here (GAP-MOD04-43).
-    if (asset.kind === 'evidence' && !matchesSignature(asset.mime_type, digest.head)) {
+    // Every upload's first bytes must be those of its declared type, so a renamed file is refused
+    // here and never reaches the transcoder or a person (GAP-MOD04-43; P-0518, TRX-304).
+    if (!matchesSignature(asset.mime_type, digest.head)) {
       await discard(asset.storage_key);
       throw mismatch('type_mismatch');
     }
