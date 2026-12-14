@@ -1,3 +1,10 @@
+import {
+  mountBadgeRoutes,
+  mountVerificationRoutes,
+  type BadgeStore,
+  type VerificationStore,
+} from '../modules/verification';
+import { registerDocsOnlyMemberRoutes } from './docs-only';
 import { SURFACES, WEBHOOKS_BASE_PATH, type SurfaceName } from '@1minitman/contracts';
 import { mountAdminAccessRoutes, type AdminAccessRoutesDeps } from '../modules/admin-access';
 import {
@@ -7,6 +14,20 @@ import {
   type MemberOptionsSource,
 } from '../modules/catalogues';
 import { mountEventRoutes, type EventIngest } from '../modules/analytics';
+import {
+  mountHideRoutes,
+  mountLikesRoutes,
+  mountReactionRoutes,
+  type HideList,
+  type LikesSettings,
+  type Reactions,
+} from '../modules/discovery';
+import { mountMemberAdminRoutes, type MemberReveals } from '../modules/member-administration';
+import {
+  mountMember360Routes,
+  type Member360Reads,
+  type RowReveals,
+} from '../modules/member-administration';
 import {
   mountAccountRoutes,
   mountMemberSetupRoutes,
@@ -73,12 +94,30 @@ import {
 } from '../modules/translations';
 import type { AdminGuards, MemberGuards } from '../platform/auth';
 import { createRouter, type Router } from '../platform/http/router';
+import {
+  mountModerationRoutes,
+  type Moderation,
+  type ModerationRoutesDeps,
+} from '../modules/media-moderation';
 import type { IdempotencyStore } from '../platform/idempotency';
+import {
+  mountBadgeAdminRoutes,
+  type BadgeAdminRoutesDeps,
+  type BadgeReview,
+} from '../modules/verification';
 import type { RateLimits } from '../platform/rate-limit';
 import type { AdminStreamHub, WebSocketGateway } from '../platform/realtime';
 import { emptyAdminSearch, mountAdminSearchRoute, type AdminSearch } from '../platform/search';
 import { mountConsoleRoutes, type ConsoleRepository } from '../modules/console';
-import { mountProfileRoutes, type ProfileService } from '../modules/member-profile';
+import { mountPromptRoutes, type Prompts } from '../modules/profile-prompts';
+import {
+  mountMediaRoutes,
+  mountPreferencesRoutes,
+  mountProfileRoutes,
+  type MediaService,
+  type PreferencesService,
+  type ProfileService,
+} from '../modules/member-profile';
 import { mountWebhookRoutes, type WebhookIntake } from '../platform/webhooks';
 
 /**
@@ -169,6 +208,23 @@ export interface SurfaceDeps {
    */
   adminSearch?: AdminSearch;
   /**
+   * MOD-04-API-05: A13 media and prompt moderation. Left out, the routes exist and answer 503;
+   * `scopesOf` reads an admin's scopes for a permission (`adminScopes`).
+   */
+  mediaModeration?: {
+    moderation: Moderation;
+    scopesOf: ModerationRoutesDeps['scopesOf'];
+  };
+  /**
+   * MOD-06-API-07: A12, the Black Badge review. Left out, the routes exist and answer 503;
+   * `adminChecks` (the admin pipeline's ports) decides whether "Also ban" may be asked.
+   */
+  badgeReview?: {
+    review: BadgeReview;
+    scopesOf: NonNullable<BadgeAdminRoutesDeps['scopesOf']>;
+    adminChecks?: BadgeAdminRoutesDeps['adminChecks'];
+  };
+  /**
    * MOD-00 stage B: the shell's notifications and saved views (GAP-MOD00-07). Left out, those
    * routes answer 503.
    */
@@ -207,6 +263,13 @@ export interface SurfaceDeps {
     Omit<AccountRoutesDeps, 'guards'>;
   /** MOD-04-API-01: the member's own profile (`GET /v1/me` blocks, `PATCH /v1/me/profile`). */
   memberProfile?: ProfileService;
+  /** MOD-04-API-02: answers, partner preferences and the pool count. */
+  profilePreferences?: PreferencesService;
+  /**
+   * MOD-04-API-04: the member's media (`/v1/media/*`, `/v1/me/media/*`). Absent (no storage or
+   * no database), the routes answer 503 after their guards.
+   */
+  memberMedia?: MediaService;
   /**
    * MOD-03-API-03a: email sign-up (`POST /v1/auth/email/start`, `/verify`). Absent, both answer
    * 503.
@@ -217,10 +280,17 @@ export interface SurfaceDeps {
   /** MOD-03-API-03b: `PATCH /v1/me/onboarding`, `POST /v1/me/onboarding/complete`. Absent, 503. */
   memberOnboarding?: Onboarding;
   memberSetup?: MemberSetup;
+  /** MOD-06-API-02: the badge overview and the member's vibes. Absent, the routes answer 503. */
+  memberBadge?: BadgeStore;
+  /** MOD-06-API-06: PM4; `verificationWithdrawn` runs after a withdrawal commits. */
+  memberVerification?: VerificationStore;
+  verificationWithdrawn?: (memberId: string) => Promise<void>;
   /** MOD-03-API-07: phone sign-in (P1). Absent, both routes answer 503. */
   memberPhone?: PhoneSignIn;
   /** MOD-03-API-06b: D17's sign-in methods. Absent, the three routes answer 503. */
   memberSignInMethods?: SignInMethods;
+  /** PM8 prompts (MOD-04-API-03). */
+  memberPrompts?: Prompts;
   /** MOD-11-API-05c-b: the member's announcements. Absent, both routes answer 503. */
   memberAnnouncements?: MemberAnnouncements;
   memberPushTokens?: MemberPushTokens;
@@ -233,6 +303,23 @@ export interface SurfaceDeps {
   inboxChanged?: (memberId: string) => Promise<void>;
   /** MOD-18-API-02: `POST /v1/events`. Absent, it answers 503 after its guards. */
   analyticsEvents?: EventIngest;
+  /** MOD-07-API-04: `POST /v1/reactions`, `/undo`, `/rewind`. Absent, each answers 503. */
+  discoveryReactions?: Reactions;
+  /**
+   * MOD-05 member administration on the admin login. API-01: the PII reveal
+   * (`POST /admin/v1/members/{id}/pii/reveal`). Absent, it answers 503 after its guard.
+   */
+  memberAdmin?: { reveals?: MemberReveals };
+  /**
+   * MOD-05-API-03a: Member 360 (`GET /admin/v1/members/{id}` and its 03a tabs) and the row-level
+   * reveal on the reveal route. Absent, the reads answer 503 after their guard, and so does a
+   * reveal naming a row.
+   */
+  member360?: { reads?: Member360Reads; rowReveals?: RowReveals };
+  /** MOD-07-API-05: the hide list (H5); the spec profile read is mounted by the follow-up. */
+  discoveryHideList?: HideList;
+  /** MOD-07-API-06: the likes summary and filter. */
+  discoveryLikesSettings?: LikesSettings;
 }
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
@@ -256,6 +343,15 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountProfileRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberProfile ? { profile: deps.memberProfile } : {}),
+    });
+    mountPreferencesRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.profilePreferences ? { preferences: deps.profilePreferences } : {}),
+    });
+    mountMediaRoutes(router, {
+      guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
+      ...(deps.memberMedia ? { media: deps.memberMedia } : {}),
     });
     mountSignInRoutes(router, {
       guards: deps.auth.member,
@@ -281,6 +377,34 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.member,
       ...(deps.memberSetup ? { setup: deps.memberSetup } : {}),
     });
+    mountReactionRoutes(router, {
+      guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
+      ...(deps.discoveryReactions ? { reactions: deps.discoveryReactions } : {}),
+    });
+    // MOD-06-API-02: B0 and B7.
+    mountBadgeRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberBadge ? { badge: deps.memberBadge } : {}),
+    });
+    // MOD-06-API-06: PM4 and biometric consent withdrawal.
+    mountVerificationRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberVerification ? { verification: deps.memberVerification } : {}),
+      ...(deps.verificationWithdrawn ? { afterWithdraw: deps.verificationWithdrawn } : {}),
+    });
+    // MOD-07-API-05: hide and unhide (rule 22).
+    mountHideRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.discoveryHideList ? { hideList: deps.discoveryHideList } : {}),
+    });
+    // MOD-07-API-06: the likes summary and filter.
+    mountLikesRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.discoveryLikesSettings ? { settings: deps.discoveryLikesSettings } : {}),
+    });
+    // Not built yet: in the document only, 404 at runtime (docs-only.ts).
+    registerDocsOnlyMemberRoutes(router);
     mountPhoneSignInRoutes(router, {
       rateLimits: deps.rateLimits,
       ...(deps.memberPhone ? { phone: deps.memberPhone } : {}),
@@ -290,6 +414,10 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.member,
       rateLimits: deps.rateLimits,
       ...(deps.memberSignInMethods ? { methods: deps.memberSignInMethods } : {}),
+    });
+    mountPromptRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberPrompts ? { prompts: deps.memberPrompts } : {}),
     });
     mountAnnouncementMemberRoutes(router, {
       guards: deps.auth.member,
@@ -374,6 +502,19 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       idempotency: deps.idempotency,
       ...(deps.notificationLogs ? { logs: deps.notificationLogs } : {}),
     });
+    mountModerationRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      scopesOf: deps.mediaModeration?.scopesOf ?? (() => Promise.resolve([])),
+      ...(deps.mediaModeration ? { moderation: deps.mediaModeration.moderation } : {}),
+    });
+    mountBadgeAdminRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.badgeReview ? { scopesOf: deps.badgeReview.scopesOf } : {}),
+      ...(deps.badgeReview?.adminChecks ? { adminChecks: deps.badgeReview.adminChecks } : {}),
+      ...(deps.badgeReview ? { review: deps.badgeReview.review } : {}),
+    });
     mountBroadcastAdminRoutes(router, {
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
@@ -397,6 +538,15 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
         ? { repository: deps.notificationAnnouncements.repository }
         : {}),
       ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+    });
+    mountMemberAdminRoutes(router, {
+      guards: deps.auth.admin,
+      ...(deps.memberAdmin?.reveals ? { reveals: deps.memberAdmin.reveals } : {}),
+      ...(deps.member360?.rowReveals ? { rowReveals: deps.member360.rowReveals } : {}),
+    });
+    mountMember360Routes(router, {
+      guards: deps.auth.admin,
+      ...(deps.member360?.reads ? { reads: deps.member360.reads } : {}),
     });
     mountPlatformAdminRoutes(router, {
       guards: deps.auth.admin,

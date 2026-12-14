@@ -107,6 +107,12 @@ export const MediaSlotSchema = z
     face_match: z.enum(FACE_MATCHES),
     moderation_status: z.enum(MODERATION_STATUSES),
     hidden_reason: z.enum(PROFILE_MEDIA_HIDDEN_REASONS).nullable(),
+    /**
+     * A short-lived signed GET of the processed rendition (`media.variant_url_ttl_seconds`);
+     * null while the media is still processing. Never cache it past `url_expires_at` (P-0407).
+     */
+    url: z.string().nullable(),
+    url_expires_at: z.iso.datetime().nullable(),
   })
   .openapi('MediaSlot');
 
