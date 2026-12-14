@@ -1,4 +1,5 @@
 import type { Tx } from '@1minitman/db';
+import { CASE_PRIORITY } from '@1minitman/db/schema';
 import { sql, type SQL } from 'drizzle-orm';
 import type { QueueReassigner } from '../../admin-access';
 import type { Scope } from '../../admin-access';
@@ -35,6 +36,14 @@ const CASE_COLUMNS = sql`id, kind::text AS kind, status::text AS status, priorit
   claimed_by,
   to_char(claimed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS claimed_at,
   to_char(escalated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS escalated_at`;
+
+/**
+ * The one queue order of every review queue on `moderation_cases` (OD-27, [ADM A14] rule 13):
+ * the most urgent first (higher `priority`, B33), then the earliest SLA, then the id. Escalated
+ * cases sit at `CASE_PRIORITY.highest`, so they come out first (TRX-280). Matches
+ * `idx_cases_queue`.
+ */
+export const CASE_QUEUE_ORDER: SQL = sql`priority DESC, sla_due_at ASC, id ASC`;
 
 /** The open (queued or claimed) cases of one source row, locked for the transaction. */
 export const openCasesFor = (
@@ -96,11 +105,15 @@ export const decideCases = (tx: Tx, ids: readonly string[], decision: string): P
      WHERE id = ANY(${uuidArray(ids)}) AND status IN ('queued', 'claimed')
     RETURNING ${CASE_COLUMNS}`);
 
-/** Sends `ids` back to the queue at priority 1, marked escalated. */
+/**
+ * Sends `ids` back to the queue at the highest priority (higher is more urgent, B33), marked
+ * escalated, so they come out first in the queue order (TRX-280, amending TRX-206 (4)).
+ */
 export const escalateCases = (tx: Tx, ids: readonly string[]): Promise<CaseRow[]> =>
   tx.execute<CaseRow>(sql`
     UPDATE moderation_cases
-       SET status = 'queued', claimed_by = NULL, claimed_at = NULL, priority = 1,
+       SET status = 'queued', claimed_by = NULL, claimed_at = NULL,
+           priority = ${CASE_PRIORITY.highest},
            escalated_at = now()
      WHERE id = ANY(${uuidArray(ids)}) AND status IN ('queued', 'claimed')
     RETURNING ${CASE_COLUMNS}`);

@@ -4,6 +4,7 @@ import { INBOX_CHANGED_EVENT } from '@1minitman/contracts';
 import { RedisClient } from 'bun';
 import { createApp } from './app';
 import { loadEnv } from './config/env';
+import { createPromptsModule } from './modules/profile-prompts';
 import {
   createAdminAccess,
   createPasskeyVerifier,
@@ -16,7 +17,6 @@ import {
   onAuditCommitted,
 } from './modules/admin-access';
 import { createModerationModule } from './modules/media-moderation';
-import { banRequesterFrom, createBadgeReviewModule } from './modules/verification';
 import { createQueueRegistry, moderationCaseReassigner } from './modules/review-queue';
 import { createRangeBreachCheck, dummyPasswordHash } from './platform/passwords';
 import { createFieldCipher, fieldKeySourceFromEnv } from './platform/crypto';
@@ -84,10 +84,13 @@ import {
 } from './modules/member-identity';
 import {
   createMediaService,
+  createPreferencesService,
   createProfileService,
   pendingRowMediaQueue,
   postgresMediaStore,
+  postgresPreferencesStore,
   postgresProfileStore,
+  createVariantSigner,
 } from './modules/member-profile';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
 import { MAX_BODY_BYTES } from './platform/body-limit';
@@ -125,6 +128,18 @@ import {
 } from './platform/rate-limit';
 import { createAdminSearch, createAdminSearchRegistry } from './platform/search';
 import { createConsoleRepository } from './modules/console';
+import {
+  ENTITLEMENTS_CHANGED_EVENT,
+  postgresBadgeStore,
+  postgresVerificationStore,
+} from './modules/verification';
+import { entitlementCacheKey } from './modules/member-identity';
+import { createMemberReveals, createRevealStore } from './modules/member-administration';
+import {
+  createMember360Store,
+  createRowReveals,
+  createRowRevealStore,
+} from './modules/member-administration';
 import {
   createWebhookIntake,
   pendingRowWebhookQueue,
@@ -443,9 +458,22 @@ const memberEntitlements = createEntitlementResolver({
       error: error instanceof Error ? error.message : String(error),
     }),
 });
+// MOD-04-API-02: answers, partner preferences and the pool count (P-0385).
+const profilePreferences = createPreferencesService({
+  store: postgresPreferencesStore(database),
+  entitlements: memberEntitlements,
+});
+// P-0407: signed GETs of processed media renditions (variants bucket only), for the member's own
+// slots; without storage the slots carry no URL.
+const variantSigner = exportsStorage
+  ? createVariantSigner({
+      storage: exportsStorage,
+      ttlSeconds: () => platformConfig.remoteConfig.getOr('media.variant_url_ttl_seconds', 300),
+    })
+  : undefined;
 // MOD-04-API-01: the member's own profile; bio, job title and employer through the abuse rules.
 const memberProfile = createProfileService({
-  store: postgresProfileStore(database),
+  store: postgresProfileStore(database, variantSigner ? { signer: variantSigner } : {}),
   entitlements: memberEntitlements,
   abuse: createAbuseRuleEvaluator({
     source: postgresAbuseRuleSource(database),
@@ -458,7 +486,7 @@ const memberProfile = createProfileService({
 // `processing` rows (MOD-04-WRK-01): the API's login cannot reach the pg-boss schema.
 const memberMedia = exportsStorage
   ? createMediaService({
-      store: postgresMediaStore(database),
+      store: postgresMediaStore(database, variantSigner ? { signer: variantSigner } : {}),
       storage: exportsStorage,
       entitlements: memberEntitlements,
       queue: pendingRowMediaQueue,
@@ -481,17 +509,6 @@ const mediaModeration = createModerationModule({
   appEnv: env.APP_ENV,
   adminStream,
   ...(exportsStorage ? { storage: exportsStorage } : {}),
-  logger,
-  registry: reviewQueues,
-});
-// MOD-06-API-07: A12, the Black Badge review, on the same registry and claim rules. "Also ban"
-// goes through A11's approval (`member.ban`), asked only by a decider who holds `users.ban`.
-// Refunds are the worker's `badge.refund` (rule 15), never a decision's.
-const badgeReview = createBadgeReviewModule({
-  database: adminDatabase,
-  config: platformConfig.remoteConfig,
-  adminStream,
-  ban: banRequesterFrom(adminAccess),
   logger,
   registry: reviewQueues,
 });
@@ -537,6 +554,8 @@ const memberPhone = memberSignIn
     })
   : null;
 // MOD-03-API-06b: D17's sign-in methods, beside the providers they link.
+// MOD-04-API-03: PM8 prompts. Profile strength (API-01) is recomputed on each change once it lands.
+const memberPrompts = createPromptsModule({ database, config: platformConfig, logger });
 const memberSignInMethods = memberOAuth
   ? createSignInMethodsModule({
       database,
@@ -571,15 +590,11 @@ const app = createApp({
     configBootstrap,
     readOnlyGate,
     memberProfile,
+    profilePreferences,
     ...(memberMedia ? { memberMedia } : {}),
     mediaModeration: {
       moderation: mediaModeration,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
-    },
-    badgeReview: {
-      review: badgeReview,
-      scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
-      adminChecks: adminAccess.ports,
     },
     memberIdentity: {
       reset: memberRecovery,
@@ -612,8 +627,25 @@ const app = createApp({
     ...(memberOAuth ? { memberOAuth } : {}),
     memberOnboarding,
     memberSetup,
+    // MOD-06-API-02: B0 and B7.
+    memberBadge: postgresBadgeStore(database),
+    // MOD-06-API-06: PM4; after a withdrawal, the entitlement cache goes and the sockets hear it.
+    memberVerification: postgresVerificationStore(database),
+    verificationWithdrawn: async (memberId) => {
+      await withTimeout(
+        redis.del(entitlementCacheKey(memberId)),
+        REALTIME_REDIS_TIMEOUT_MS,
+        'ent clear',
+      );
+      await withTimeout(
+        gateway.publishToUser(memberId, { type: ENTITLEMENTS_CHANGED_EVENT, data: {} }),
+        REALTIME_REDIS_TIMEOUT_MS,
+        'publish',
+      );
+    },
     ...(memberPhone ? { memberPhone } : {}),
     ...(memberSignInMethods ? { memberSignInMethods } : {}),
+    memberPrompts,
     memberAnnouncements: createMemberAnnouncements(database),
     memberPushTokens: createMemberPushTokens(database),
     memberPreferences: createMemberPreferences(database),
@@ -665,6 +697,13 @@ const app = createApp({
     notificationAnnouncements: { repository: createAnnouncementRepository(adminDatabase) },
     notificationLogs: createDeliveryLogs({ database: adminDatabase }),
     console: { repository: createConsoleRepository(adminDatabase) },
+    // MOD-05-API-01: the PII reveal on the admin pool.
+    memberAdmin: { reveals: createMemberReveals({ store: createRevealStore(adminDatabase) }) },
+    // MOD-05-API-03a: Member 360 and the row-level reveal on the admin pool.
+    member360: {
+      reads: createMember360Store(adminDatabase),
+      rowReveals: createRowReveals({ store: createRowRevealStore(adminDatabase) }),
+    },
     configAdmin: {
       repository: createConfigAdminRepository(adminDatabase),
       dropFlagCache: async () => {

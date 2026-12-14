@@ -292,21 +292,7 @@ export const adminBadgeClaimRoute = createRoute({
   summary: 'Claim an application',
   request: { params: idParams, headers: IdempotencyHeadersSchema },
   responses: {
-    ...problemResponses(...ADMIN_WRITE, 'already_claimed', 'illegal_state'),
-    200: { description: 'Claimed.', content: json(BadgeReviewSchema) },
-  },
-});
-
-/** MOD-06-API-07: [ADM A12] "Claim next", the oldest unclaimed application in the admin's scope. */
-export const adminBadgeClaimNextRoute = createRoute({
-  ...admin,
-  method: 'post',
-  path: '/badges/claim-next',
-  summary: 'Claim the oldest unclaimed application in scope ("Claim next")',
-  description: "Oldest by `sla_due_at`; 404 `not_found` when none waits in the admin's scope.",
-  request: { headers: IdempotencyHeadersSchema },
-  responses: {
-    ...problemResponses(...ADMIN_WRITE),
+    ...problemResponses(...ADMIN_WRITE, 'already_claimed'),
     200: { description: 'Claimed.', content: json(BadgeReviewSchema) },
   },
 });
@@ -318,7 +304,7 @@ export const adminBadgeReleaseRoute = createRoute({
   summary: 'Release a claim',
   request: { params: idParams, headers: IdempotencyHeadersSchema },
   responses: {
-    ...problemResponses(...ADMIN_WRITE, 'already_claimed', 'illegal_state'),
+    ...problemResponses(...ADMIN_WRITE),
     200: { description: 'Released.', content: json(BadgeReviewSchema) },
   },
 });
@@ -334,13 +320,7 @@ export const adminBadgeDecideRoute = createRoute({
     body: { content: json(BadgeDecisionSchema), required: true },
   },
   responses: {
-    ...problemResponses(
-      ...ADMIN_WRITE,
-      'vendor_result_pending',
-      'payment_required',
-      'already_claimed',
-      'illegal_state',
-    ),
+    ...problemResponses(...ADMIN_WRITE, 'vendor_result_pending', 'payment_required'),
     200: { description: 'Decided.', content: json(BadgeReviewSchema) },
   },
 });
@@ -368,7 +348,7 @@ export const adminBadgeQaVerdictRoute = createRoute({
     body: { content: json(BadgeQaVerdictSchema), required: true },
   },
   responses: {
-    ...problemResponses(...ADMIN_WRITE, 'illegal_state'),
+    ...problemResponses(...ADMIN_WRITE),
     200: { description: 'Recorded.', content: json(BadgeQaVerdictRecordedSchema) },
   },
 });
@@ -378,7 +358,6 @@ export const BADGE_ADMIN_ROUTES = [
   adminBadgeQueueRoute,
   adminBadgeDetailRoute,
   adminBadgeClaimRoute,
-  adminBadgeClaimNextRoute,
   adminBadgeReleaseRoute,
   adminBadgeDecideRoute,
   adminBadgeQaRoute,
