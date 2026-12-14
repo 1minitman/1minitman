@@ -3,8 +3,12 @@ import type { JobDefinition } from '../platform/job';
 import { adminBreakGlassExpire } from './admin-break-glass-expire';
 import { adminGrantsExpireAudit } from './admin-grants-expire-audit';
 import { approvalsExpire } from './approvals-expire';
+import { badgeAutodecide } from './badge-autodecide';
 import { auditVerifyChain } from './audit-verify-chain';
+import { badgeReminders } from './badge-reminders';
+import { badgeRefundsFromProcess, createBadgeRefund } from './badge-refund';
 import { casesReleaseStale } from './cases-release-stale';
+import { createLivenessPurge, livenessVendorFromProcess } from './liveness-purge';
 import { authDeviceChallengesExpire } from './auth-device-challenges-expire';
 import { authOnboardingPurge } from './auth-onboarding-purge';
 import { createBackupsDump } from './backups-dump';
@@ -12,9 +16,15 @@ import { createExportsAdminBuild } from './exports-admin-build';
 import { createExportsAdminPurge } from './exports-admin-purge';
 import { createI18nPublishCheck, snapshotSourceFromProcess } from './i18n-publish';
 import { exportStorageFromProcess } from '../exports/settings';
-import { placeholderProvidersFromProcess } from '../media/placeholders';
+import { createFaceTemplateDelete, faceTemplateDeleteFromProcess } from './face-template-delete';
+import {
+  placeholderFaceMatcherFromProcess,
+  placeholderProvidersFromProcess,
+} from '../media/placeholders';
 import { mediaStorageFromProcess } from '../media/settings';
+import { createLivenessTemplate } from './liveness-template';
 import { createMediaProcess } from './media-process';
+import { livenessTemplateSettingsFromProcess } from '../verification/liveness-template';
 import { deliverySettingsFromProcess } from '../notifications/settings';
 import { createNotificationsDeliver } from './notifications-deliver';
 import { partitionsEnsure } from './partitions-ensure';
@@ -34,6 +44,12 @@ export const jobs: JobDefinition[] = [
     storage: mediaStorageFromProcess,
     providers: placeholderProvidersFromProcess,
   }) as JobDefinition,
+  // P-0423: the face template after a passed check (PLACEHOLDER source, GAP-MOD06-19).
+  createLivenessTemplate({
+    settings: livenessTemplateSettingsFromProcess,
+    storage: mediaStorageFromProcess,
+    faceMatcher: placeholderFaceMatcherFromProcess,
+  }) as JobDefinition,
   partitionsEnsure,
   partitionsRetain,
   // Settings are read when the job runs, so a worker without them still starts.
@@ -43,6 +59,8 @@ export const jobs: JobDefinition[] = [
   }),
   auditVerifyChain,
   approvalsExpire,
+  // MOD-06-WRK-01 (P-0418, TRX-230): the Black Badge auto-decision sweep.
+  badgeAutodecide,
   // Member auth (MOD-03-WRK-01).
   authDeviceChallengesExpire,
   authOnboardingPurge,
@@ -64,4 +82,11 @@ export const jobs: JobDefinition[] = [
   createI18nPublishCheck({ source: snapshotSourceFromProcess }),
   // The shared stale-claim release of every review queue (MOD-04-API-05, TRX-206; R16, R29).
   casesReleaseStale,
+  // Rule 21 at the vendor after a biometric consent withdrawal (MOD-06-API-06, TRX-225).
+  createFaceTemplateDelete({ deps: faceTemplateDeleteFromProcess }),
+  // Black Badge (MOD-06-WRK-02, TRX-231): the reminders, the refund of a refused application (the
+  // only refund path) and the liveness video purge; each port is read when each run starts.
+  badgeReminders,
+  createBadgeRefund({ refunds: badgeRefundsFromProcess }),
+  createLivenessPurge({ vendor: livenessVendorFromProcess }),
 ];

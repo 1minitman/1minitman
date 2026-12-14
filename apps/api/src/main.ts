@@ -1,4 +1,9 @@
 import { createAnalyticsModule } from './modules/analytics';
+import {
+  createDiscoveryModule,
+  noPendingActionCapture,
+  postgresRestrictionCheck,
+} from './modules/discovery';
 import { assertAppEnv, createDatabase } from '@1minitman/db';
 import { INBOX_CHANGED_EVENT } from '@1minitman/contracts';
 import { RedisClient } from 'bun';
@@ -17,6 +22,7 @@ import {
   onAuditCommitted,
 } from './modules/admin-access';
 import { createModerationModule } from './modules/media-moderation';
+import { banRequesterFrom, createBadgeReviewModule } from './modules/verification';
 import { createQueueRegistry, moderationCaseReassigner } from './modules/review-queue';
 import { createRangeBreachCheck, dummyPasswordHash } from './platform/passwords';
 import { createFieldCipher, fieldKeySourceFromEnv } from './platform/crypto';
@@ -128,7 +134,12 @@ import {
 } from './platform/rate-limit';
 import { createAdminSearch, createAdminSearchRegistry } from './platform/search';
 import { createConsoleRepository } from './modules/console';
-import { postgresBadgeStore } from './modules/verification';
+import {
+  ENTITLEMENTS_CHANGED_EVENT,
+  postgresBadgeStore,
+  postgresVerificationStore,
+} from './modules/verification';
+import { entitlementCacheKey } from './modules/member-identity';
 import { createMemberReveals, createRevealStore } from './modules/member-administration';
 import {
   createMember360Store,
@@ -486,6 +497,7 @@ const memberMedia = exportsStorage
       entitlements: memberEntitlements,
       queue: pendingRowMediaQueue,
       logger,
+      appEnv: env.APP_ENV,
     })
   : null;
 if (!memberMedia) {
@@ -507,6 +519,17 @@ const mediaModeration = createModerationModule({
   logger,
   registry: reviewQueues,
 });
+// MOD-06-API-07: A12, the Black Badge review, on the same registry and claim rules. "Also ban"
+// goes through A11's approval (`member.ban`), asked only by a decider who holds `users.ban`.
+// Refunds are the worker's `badge.refund` (rule 15), never a decision's.
+const badgeReview = createBadgeReviewModule({
+  database: adminDatabase,
+  config: platformConfig.remoteConfig,
+  adminStream,
+  ban: banRequesterFrom(adminAccess),
+  logger,
+  registry: reviewQueues,
+});
 // Product events (MOD-18-API-02). Answers 503 until the owner sets `analytics.batch_max_events`
 // (GAP-MOD18-18).
 const analytics = createAnalyticsModule({
@@ -514,6 +537,20 @@ const analytics = createAnalyticsModule({
   redis,
   logger,
   remoteConfig: platformConfig.remoteConfig,
+});
+// Reactions, Undo and Rewind (MOD-07-API-04): the Redis served set, the restriction read, the
+// N01–N03 outbox and the match events after commit. A refused Like's pending action is not stored until MOD-06's store
+// is wired (PLACEHOLDER, GAP-MOD07-18).
+const discovery = createDiscoveryModule({
+  database,
+  redis,
+  outbox: notifications.outbox,
+  publish: (memberId, frame) =>
+    withTimeout(gateway.publishToUser(memberId, frame), REALTIME_REDIS_TIMEOUT_MS, 'publish'),
+  logger,
+  pendingCapture: noPendingActionCapture,
+  // GAP-MOD07-21: a member restricted from discovery or new conversations cannot react.
+  restrictionCheckFor: postgresRestrictionCheck,
 });
 
 // Google and Apple sign-in (MOD-03-API-06a) on the same core and sign-in step. The S2 code e-mail
@@ -591,6 +628,11 @@ const app = createApp({
       moderation: mediaModeration,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
     },
+    badgeReview: {
+      review: badgeReview,
+      scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
+      adminChecks: adminAccess.ports,
+    },
     memberIdentity: {
       reset: memberRecovery,
       // MOD-03-API-09: the billing web app's cookie session; writes only from allowed origins.
@@ -624,6 +666,20 @@ const app = createApp({
     memberSetup,
     // MOD-06-API-02: B0 and B7.
     memberBadge: postgresBadgeStore(database),
+    // MOD-06-API-06: PM4; after a withdrawal, the entitlement cache goes and the sockets hear it.
+    memberVerification: postgresVerificationStore(database),
+    verificationWithdrawn: async (memberId) => {
+      await withTimeout(
+        redis.del(entitlementCacheKey(memberId)),
+        REALTIME_REDIS_TIMEOUT_MS,
+        'ent clear',
+      );
+      await withTimeout(
+        gateway.publishToUser(memberId, { type: ENTITLEMENTS_CHANGED_EVENT, data: {} }),
+        REALTIME_REDIS_TIMEOUT_MS,
+        'publish',
+      );
+    },
     ...(memberPhone ? { memberPhone } : {}),
     ...(memberSignInMethods ? { memberSignInMethods } : {}),
     memberPrompts,
@@ -647,6 +703,7 @@ const app = createApp({
       }
     },
     analyticsEvents: analytics.ingest,
+    discoveryReactions: discovery.reactions,
     adminAccess: {
       readMe: adminAccess.readMe,
       ...(adminAccess.signIn ? { signIn: adminAccess.signIn } : {}),

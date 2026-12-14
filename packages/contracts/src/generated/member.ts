@@ -1698,7 +1698,7 @@ export interface paths {
         put?: never;
         /**
          * Ask for an upload URL (PM1, PM2, PM8, P4, GD4)
-         * @description Checks, in order: the `media.upload` rate limit (429); the type against `media.upload.mime_types` for the kind (415 `unsupported_media_type`); the size against `media.upload.max_bytes` (413 `payload_too_large`, with `limit`); for a photo or clip, the member's biometric consent (403 `consent_missing`, rule 7); for a photo or clip, the plan's cap, counting the slots and the uploads not yet completed (403 `entitlement` with the `upsell` target, rule 6). Answers a presigned `PUT` to the quarantine bucket (rule 8) that accepts exactly the declared `Content-Type` and `Content-Length`, the headers to send, and when the URL expires (`media.upload.url_ttl_seconds`). The same kind and `sha256` while that upload is not completed returns the same `media_id` with a fresh URL.
+         * @description Checks, in order: the `media.upload` rate limit (429); the type against `media.upload.mime_types` for the kind (415 `unsupported_media_type`); in production, PDF evidence until it can be sanitised (422 `validation` on `mime_type`, GAP-MOD04-43); the size against `media.upload.max_bytes` (413 `payload_too_large`, with `limit`); for a photo or clip, the member's biometric consent (403 `consent_missing`, rule 7); for a photo or clip, the plan's cap, counting the slots and the uploads not yet completed (403 `entitlement` with the `upsell` target, rule 6). Answers a presigned `PUT` to the quarantine bucket (rule 8) that accepts exactly the declared `Content-Type` and `Content-Length`, the headers to send, and when the URL expires (`media.upload.url_ttl_seconds`). The same kind and `sha256` while that upload is not completed returns the same `media_id` with a fresh URL.
          */
         post: {
             parameters: {
@@ -1813,7 +1813,7 @@ export interface paths {
         put?: never;
         /**
          * Finish an upload
-         * @description The member's own upload only (404 otherwise). The object must be in quarantine with the declared size and type, and its SHA-256, read from the stored object, must equal the declared `sha256`; otherwise 409 `upload_mismatch` (with `cause` `missing`, `size_mismatch`, `type_mismatch` or `hash_mismatch`) and the asset stays as it was. Then the asset moves to `processing`, a photo or clip takes the next free slot of its kind (never the main photo), and `media.process` is queued. Completing again answers the current state.
+         * @description The member's own upload only (404 otherwise). The object must be in quarantine with the declared size and type, and its SHA-256, read from the stored object, must equal the declared `sha256`; otherwise 409 `upload_mismatch` (with `cause` `missing`, `size_mismatch`, `type_mismatch` or `hash_mismatch`) and the asset stays as it was. Evidence must also start with its declared type's file signature (JPEG, PNG, HEIC, PDF), else `type_mismatch`, so a renamed file is refused. Then the asset moves to `processing`, a photo or clip takes the next free slot of its kind (never the main photo), and `media.process` is queued. Completing again answers the current state.
          */
         post: {
             parameters: {
@@ -4198,6 +4198,297 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/reactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * React to a card: Like, Somewhat or Pass (D1, D4)
+         * @description Written only through `record_reaction()` (rules 1–8). `client_id` is the outbox key: a replay returns the first outcome with `replayed: true` and writes nothing. Pass is open to everyone and returns `undo_until`; Like and Somewhat need the Black Badge (403 `entitlement`, upsell `B0`; the pending action is stored). `match` is set when this reaction completed or upgraded the pair’s match. The target must be a card served to the member that local day or the day before (`feed:served:*`), else 404 `not_found`; 503 `dependency_unavailable` when that cannot be checked. 404 `not_found` too for a target that is not active or is hidden. 403 `restricted` for a member restricted from `discovery` or `new_conversations` (MOD-07-API-04).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ReactionRequest"];
+                };
+            };
+            responses: {
+                /** @description The reaction. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ReactionResult"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `entitlement`: Entitlement required; `blocked`: Blocked; `restricted`: Account restricted */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/reactions/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo a Pass inside the Undo window (D1)
+         * @description Inside `undo_until` only; the card returns and the pass cooldown is removed (rule 9). 409 `nothing_to_undo` when the window has passed or there is no Pass. Naturally idempotent.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ReactionTarget"];
+                };
+            };
+            responses: {
+                /** @description Undone. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ReactionUndone"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `nothing_to_undo`: Nothing to undo */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/reactions/rewind": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rewind a Pass at any time (Gold)
+         * @description Needs `discovery.rewind` (403 `entitlement`, upsell `D15` Gold); removes the pass cooldown (rule 9). 409 `nothing_to_undo` when there is no Pass. Naturally idempotent.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ReactionTarget"];
+                };
+            };
+            responses: {
+                /** @description Rewound. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ReactionUndone"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `entitlement`: Entitlement required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `nothing_to_undo`: Nothing to undo */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/badge": {
         parameters: {
             query?: never;
@@ -4377,6 +4668,133 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/verification": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My verification (PM4) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The member’s checks. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MyVerification"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/verification/face": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Withdraw biometric consent (PM4)
+         * @description Needs a sign-in within the last 5 minutes. Deletes the face template, withdraws the consent and removes the badge. Naturally idempotent.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Withdrawn. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `reauth_required`: Re-authentication required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `illegal_state`: Illegal state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
         options?: never;
         head?: never;
         patch?: never;
@@ -4987,14 +5405,1008 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/me/verification": {
+    "/v1/abuse-rules/pack": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** My verification (PM4) */
+        /**
+         * The client abuse-rule pack
+         * @description Active `block_inline` keyword and regex rules, for instant feedback on nickname, bio and notes (GAP-MOD09-12). The server applies the same rules again; `flag`, `warn_receiver` and `auto_restrict` rules never appear. Answered with an `ETag` (the pack `version`); a matching `If-None-Match` is 304.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: {
+                    "if-none-match"?: string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The pack. */
+                200: {
+                    headers: {
+                        ETag: string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AbuseRulePack"];
+                    };
+                };
+                /** @description Not changed since the `If-None-Match` version. */
+                304: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/blocks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Block a member (H4)
+         * @description Instant and silent (rule 9): the pair stop seeing each other at once; the irreversible close (match blocked, conversation closed) runs once `undo_until` passes (TRX-004). Oneself is 422 `validation` (`self`); a member who does not exist to the caller is 404, the same answer whether or not the person exists. A pair already blocked by the caller answers the live block (200).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["BlockCreate"];
+                };
+            };
+            responses: {
+                /** @description Already blocked: the live block. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Block"];
+                    };
+                };
+                /** @description Blocked; Undo until `undo_until`. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Block"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/blocks/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Undo a block, or unblock (H4, H5)
+         * @description The caller's own block only (404 otherwise). Before `undo_until` it is an Undo (`undo_toast`): everything comes back and no wait is written. After it, an unblock (`blocked_list`): the pair can meet again in discovery after `block.rematch_hours` (rule 11). A repeat is a no-op.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Unblocked. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/blocked": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The people the caller blocked (H5)
+         * @description Live blocks the caller made, newest first. The hidden list is MOD-07's `GET /v1/me/hidden`.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    limit?: number;
+                    cursor?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description One page of blocked members. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BlockedMemberPage"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Report a person or content (H3)
+         * @description Rule 6: 20 a day (`reports.user`, 429); never oneself (422 `validation`, field code `self`). An unknown or inactive `reason_key` is 422 `validation` (`not_allowed`). A subject the caller cannot see, including one hidden by a block by the reported member, is 404 `not_found`; a member the caller has blocked can still be reported. Each screenshot is the caller's own completed `evidence` upload (404 otherwise; 409 `media_not_ready` while it is processing). Rules 2–5: severity and due time come from the reason; a report from a chat with `include_messages` freezes the last `reports.evidence_message_count` (50) messages, a call report its time and duration only; the report creates or joins one case. Rule 7: `also_block` files the report with `also_blocked` and blocks the reported member in the same transaction. An `Idempotency-Key` makes a retry answer the first report. The reported member is never told, by any channel (rule 1).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    "idempotency-key"?: string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ReportCreate"];
+                };
+            };
+            responses: {
+                /** @description Filed. Quote `public_ref` to support. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ReportCreated"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `media_not_ready`: Media not ready; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The caller's reports (H2, Safety centre)
+         * @description The caller's own reports, newest first: reference, reason, status and dates. A report never names the member it was about here.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    limit?: number;
+                    cursor?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description One page of reports. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MyReportPage"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/age-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send ID for an age check
+         * @description Rule 19: answers an open age-check request on the caller's account with an ID image, the caller's own completed `evidence` upload (404 otherwise; 409 `media_not_ready` while it is processing). No open request is 409 `illegal_state`; an ID already sent and waiting for review is 409 `already_requested`. The case goes back to the queue for a reviewer.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AgeCheckSubmit"];
+                };
+            };
+            responses: {
+                /** @description Sent; the request is under review. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AgeCheck"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `media_not_ready`: Media not ready; `illegal_state`: Illegal state; `already_requested`: Already requested */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/discovery/deck": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The discovery deck (D1)
+         * @description Up to 10 cards for the tab, the daily counter, and the scarcity, empty or opening-soon block when it applies (rules 12–17). At the daily cap: 402 `quota_exhausted` with `limit`, `used` and `upsell` (`B0` for unverified, `D15` Premium for verified Free; rule 11). `international` needs `discovery.international` (Gold).
+         */
+        get: {
+            parameters: {
+                query?: {
+                    tab?: components["schemas"]["DeckTab"];
+                    cursor?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description One page of the deck. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Deck"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `quota_exhausted`: Quota exhausted */
+                402: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `entitlement`: Entitlement required; `restricted`: Account restricted */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/specs/{userId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A spec profile (D4)
+         * @description The profile shaped by the viewer’s role (rule 18). Without the Black Badge: 403 `entitlement` (upsell `B0`; the pending action `open_profile` is stored). 404 for a blocked, hidden, restricted or unknown member.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    userId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The profile. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SpecProfile"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `entitlement`: Entitlement required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/specs/{userId}/hide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Hide a member from My Specs (D4)
+         * @description The member is not told; reversible in H5 (rule 22). Naturally idempotent.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    userId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Hidden. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/hidden/{userId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Show a hidden member again (H5)
+         * @description Naturally idempotent.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    userId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Shown again. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/likes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Likes received or sent (D7)
+         * @description Received likes without `likes.see_who` come as a count and blurred items only, never an identity or a sharp image (rule 19). `sort` and `kinds` need `likes.sort_filter` (403 `entitlement`, upsell `D15` Premium). Reading a received page sets `seen_by_target_at` (rule 21).
+         */
+        get: {
+            parameters: {
+                query: {
+                    direction: components["schemas"]["LikesDirection"];
+                    sort?: components["schemas"]["LikesSort"];
+                    kinds?: string;
+                    cursor?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description One page. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LikesPage"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `entitlement`: Entitlement required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/likes/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** New likes and counts per kind (D1 tab badge, D7F) */
         get: {
             parameters: {
                 query?: never;
@@ -5004,13 +6416,13 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description The member’s checks. */
+                /** @description The summary. */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["MyVerification"];
+                        "application/json": components["schemas"]["LikesSummary"];
                     };
                 };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
@@ -5041,7 +6453,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/me/verification/face": {
+    "/v1/me/likes-filter": {
         parameters: {
             query?: never;
             header?: never;
@@ -5049,27 +6461,31 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put?: never;
-        post?: never;
         /**
-         * Withdraw biometric consent (PM4)
-         * @description Needs a sign-in within the last 5 minutes. Deletes the face template, withdraws the consent and removes the badge. Naturally idempotent.
+         * Save the likes sort and filter (D7F)
+         * @description Needs `likes.sort_filter` (rule 20). Naturally idempotent.
          */
-        delete: {
+        put: {
             parameters: {
                 query?: never;
                 header?: never;
                 path?: never;
                 cookie?: never;
             };
-            requestBody?: never;
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["LikesFilter"];
+                };
+            };
             responses: {
-                /** @description Withdrawn. */
-                204: {
+                /** @description Saved. */
+                200: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["LikesFilter"];
+                    };
                 };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
                 401: {
@@ -5080,7 +6496,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `reauth_required`: Re-authentication required */
+                /** @description `entitlement`: Entitlement required */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -5089,8 +6505,8 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `illegal_state`: Illegal state */
-                409: {
+                /** @description `validation`: Validation failed */
+                422: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -5109,6 +6525,327 @@ export interface paths {
                 };
             };
         };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/matches/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A match or maybe match (D5, MF1)
+         * @description The match, the other member’s card, `intro_expires_at` and the intro session id. Reading it sets the reader’s `seen_by_*_at` (rule 21). 404 when the reader is not a participant.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The match. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MatchView"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `entitlement`: Entitlement required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set presence and the status note (D2)
+         * @description `invisible` needs `presence.invisible` (403 `entitlement`, upsell `D15` Gold). The note is at most 40 characters and passes the contact-detail filter (422 `validation`, field codes `too_long`, `contact_details`; rule 24). Naturally idempotent.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["MemberStatus"];
+                };
+            };
+            responses: {
+                /** @description Saved. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberStatusSaved"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `entitlement`: Entitlement required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/spotlight": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My Spotlight turn (MF6)
+         * @description The live or next turn and its stats, for paid tiers (403 `entitlement` for Free, with the upsell). 404 `feature_disabled` while `spotlight.enabled` is off.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The turn and the opt-out. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SpotlightView"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `entitlement`: Entitlement required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `feature_disabled`: Feature disabled */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/spotlight": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Opt out of Spotlight (MF6)
+         * @description `profiles.spotlight_opt_out`. 404 `feature_disabled` while `spotlight.enabled` is off. Naturally idempotent.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SpotlightOptOut"];
+                };
+            };
+            responses: {
+                /** @description Saved. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SpotlightOptOut"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `entitlement`: Entitlement required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `feature_disabled`: Feature disabled */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -7281,7 +9018,7 @@ export interface components {
         };
         MediaUploadRequest: {
             /** @enum {string} */
-            kind: "photo" | "clip" | "voice_prompt";
+            kind: "photo" | "clip" | "voice_prompt" | "evidence";
             mime_type: string;
             bytes: number;
             sha256: string;
@@ -7290,7 +9027,7 @@ export interface components {
             /** Format: uuid */
             media_id: string;
             /** @enum {string} */
-            kind: "photo" | "clip" | "voice_prompt";
+            kind: "photo" | "clip" | "voice_prompt" | "evidence";
             /** @enum {string} */
             status: "quarantine" | "processing" | "active" | "hidden" | "rejected" | "deleted";
             /** @enum {string} */
@@ -7644,6 +9381,43 @@ export interface components {
         };
         /** @enum {string} */
         LegalKind: "terms" | "privacy" | "guidelines" | "biometric_notice" | "cookies" | "accessibility" | "offer_terms" | "refund_policy";
+        ReactionResult: {
+            /** Format: uuid */
+            reaction_id: string;
+            replayed: boolean;
+            match?: components["schemas"]["ReactionMatch"];
+            /** Format: date-time */
+            undo_until?: string;
+        };
+        ReactionMatch: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["MatchKind"];
+            /** Format: uuid */
+            intro_session_id: string | null;
+        };
+        /** @enum {string} */
+        MatchKind: "match" | "maybe";
+        ReactionRequest: {
+            /** Format: uuid */
+            target_id: string;
+            kind: components["schemas"]["ReactionKind"];
+            /** Format: uuid */
+            client_id: string;
+            surface: components["schemas"]["FeedSurface"];
+        };
+        /** @enum {string} */
+        ReactionKind: "like" | "somewhat" | "pass";
+        /** @enum {string} */
+        FeedSurface: "for_you" | "nearby" | "new" | "international" | "spotlight" | "likes" | "profile" | "group";
+        ReactionUndone: {
+            /** Format: uuid */
+            reaction_id: string;
+        };
+        ReactionTarget: {
+            /** Format: uuid */
+            target_id: string;
+        };
         BadgeOverview: {
             application: components["schemas"]["BadgeApplication"];
             price: components["schemas"]["BadgePrice"];
@@ -7713,6 +9487,32 @@ export interface components {
         VibeSuggestions: {
             vibe_tag_ids: number[];
         };
+        MyVerification: {
+            phone: {
+                masked: string;
+                /** Format: date-time */
+                verified_at: string | null;
+            } | null;
+            face_check: {
+                /** @enum {string} */
+                result: "pass" | "fail" | "review";
+                /** Format: date-time */
+                checked_at: string;
+            } | null;
+            template_held: {
+                held: boolean;
+                /** Format: date-time */
+                since: string | null;
+            };
+            /** Format: date-time */
+            verified_since: string | null;
+            /** @description Present only while `verification.carrier_check` is on. */
+            carrier?: {
+                result: string;
+                /** Format: date-time */
+                checked_at: string;
+            } | null;
+        };
         BadgePhoneChallenge: {
             /** Format: uuid */
             challenge_id: string;
@@ -7773,31 +9573,252 @@ export interface components {
             /** @description True when the refund must be asked of Apple (store purchase). */
             apple_guidance: boolean;
         } | null;
-        MyVerification: {
-            phone: {
-                masked: string;
-                /** Format: date-time */
-                verified_at: string | null;
-            } | null;
-            face_check: {
-                /** @enum {string} */
-                result: "pass" | "fail" | "review";
-                /** Format: date-time */
-                checked_at: string;
-            } | null;
-            template_held: {
-                held: boolean;
-                /** Format: date-time */
-                since: string | null;
-            };
+        AbuseRulePack: {
+            version: string;
+            rules: components["schemas"]["AbuseRulePackRule"][];
+        };
+        AbuseRulePackRule: {
+            key: string;
+            /** @enum {string} */
+            kind: "keyword" | "regex";
+            pattern: string;
+            applies_to: ("nickname" | "first_name" | "bio" | "job_title" | "message_early" | "message" | "group_name" | "group_rule" | "dm_note" | "prompt_text" | "status_note" | "report" | "email")[];
+            locales: ("en" | "pcm" | "fr")[];
+        };
+        Block: {
+            /** Format: uuid */
+            id: string;
             /** Format: date-time */
-            verified_since: string | null;
-            /** @description Present only while `verification.carrier_check` is on. */
-            carrier?: {
-                result: string;
-                /** Format: date-time */
-                checked_at: string;
-            } | null;
+            undo_until: string;
+        };
+        BlockCreate: {
+            /** Format: uuid */
+            blocked_user_id: string;
+            /** @enum {string} */
+            surface: "chat_actions" | "spec_profile" | "dm_thread" | "call_ended" | "group" | "report";
+        };
+        BlockedMemberPage: {
+            items: components["schemas"]["BlockedMember"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        BlockedMember: {
+            /** Format: uuid */
+            block_id: string;
+            /** Format: uuid */
+            user_id: string;
+            nickname: string | null;
+            photo_url: string | null;
+            /** Format: date-time */
+            photo_url_expires_at: string | null;
+            /** Format: date-time */
+            blocked_at: string;
+            /** Format: date-time */
+            undo_until: string;
+        };
+        ReportCreated: {
+            public_ref: string;
+            /** @enum {string} */
+            status: "open" | "triaged" | "in_review" | "actioned" | "dismissed" | "duplicate";
+        };
+        ReportCreate: {
+            /** @enum {string} */
+            subject_type: "user" | "message" | "group" | "group_message" | "media" | "call" | "meetup" | "dm_request";
+            /** Format: uuid */
+            subject_id?: string;
+            /** Format: uuid */
+            reported_user_id?: string;
+            /** @enum {string} */
+            context: "chat_actions" | "spec_profile" | "call" | "call_feedback" | "cancel_plan" | "group_info" | "dm_thread" | "meetup_after" | "safety_centre" | "block_sheet" | "delete_account" | "new_sign_in";
+            reason_key: string;
+            details?: string;
+            /** @default true */
+            include_messages: boolean;
+            /** @default false */
+            also_block: boolean;
+            /** @default [] */
+            screenshot_media_ids: string[];
+        };
+        MyReportPage: {
+            items: components["schemas"]["MyReport"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        MyReport: {
+            public_ref: string;
+            reason_key: string;
+            reason_label_key: string;
+            /** @enum {string} */
+            status: "open" | "triaged" | "in_review" | "actioned" | "dismissed" | "duplicate";
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            resolved_at: string | null;
+        };
+        AgeCheck: {
+            /** @enum {string} */
+            status: "open" | "passed" | "failed" | "expired";
+            /** Format: date-time */
+            due_at: string | null;
+            /** Format: date-time */
+            submitted_at: string | null;
+        };
+        AgeCheckSubmit: {
+            /** Format: uuid */
+            media_id: string;
+        };
+        Deck: {
+            tab: components["schemas"]["DeckTab"];
+            cards: components["schemas"]["SpecCard"][];
+            quota: components["schemas"]["DeckQuota"];
+            next_cursor: string | null;
+            scarcity?: components["schemas"]["DeckScarcity"];
+            empty?: components["schemas"]["DeckEmpty"];
+            opening_soon?: components["schemas"]["DeckOpeningSoon"];
+        };
+        /** @enum {string} */
+        DeckTab: "for_you" | "nearby" | "new" | "international";
+        SpecCard: {
+            /** Format: uuid */
+            user_id: string;
+            nickname: string;
+            age: number;
+            is_verified: boolean;
+            /** Format: uri */
+            photo_url: string | null;
+            distance_band: string | null;
+            shared_specs: string[];
+            active_now: boolean;
+        };
+        DeckQuota: {
+            used: number;
+            limit: number | null;
+        };
+        DeckScarcity: {
+            specs_left: number;
+            joined_this_week: number;
+            city_id: number;
+            suggested_distance_km: number | null;
+        };
+        DeckEmpty: {
+            /** @enum {string} */
+            reason: "no_candidates" | "seen_all_today";
+            filters: {
+                max_distance_km: number;
+                age_min: number;
+                age_max: number;
+            };
+        };
+        DeckOpeningSoon: {
+            waitlist_count: number;
+        };
+        SpecProfile: {
+            /** Format: uuid */
+            user_id: string;
+            nickname: string;
+            age: number;
+            is_verified: boolean;
+            intention: components["schemas"]["Intention"] & (string | null);
+            photo_urls: string[];
+            interests: string[];
+            bio: string | null;
+            distance_band: string | null;
+            shared_specs: string[];
+        };
+        LikesPage: {
+            items: components["schemas"]["LikeItem"][];
+            count: number;
+            next_cursor: string | null;
+            has_more: boolean;
+        };
+        LikeItem: {
+            /** @enum {boolean} */
+            blurred: false;
+            /** Format: uuid */
+            user_id: string;
+            nickname: string;
+            age: number;
+            /** Format: uri */
+            photo_url: string | null;
+            kind: components["schemas"]["LikesKind"];
+            /** Format: date-time */
+            created_at: string;
+        } | {
+            /** @enum {boolean} */
+            blurred: true;
+            /** Format: uri */
+            blurred_photo_url: string | null;
+            kind: components["schemas"]["LikesKind"];
+            /** Format: date-time */
+            created_at: string;
+        };
+        /** @enum {string} */
+        LikesKind: "like" | "somewhat" | "direct";
+        /** @enum {string} */
+        LikesDirection: "received" | "sent";
+        /** @enum {string} */
+        LikesSort: "new" | "near" | "specs";
+        LikesSummary: {
+            new_likes: number;
+            counts: {
+                like: number;
+                somewhat: number;
+                direct: number;
+            };
+        };
+        LikesFilter: {
+            sort: components["schemas"]["LikesSort"];
+            kinds: components["schemas"]["LikesKind"][];
+        };
+        MatchView: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["MatchKind"];
+            status: components["schemas"]["MatchStatus"];
+            /** Format: uuid */
+            intro_session_id: string | null;
+            /** Format: date-time */
+            intro_expires_at: string;
+            /** Format: date-time */
+            created_at: string;
+            other: components["schemas"]["SpecCard"];
+        };
+        /** @enum {string} */
+        MatchStatus: "active" | "intro_expired" | "moved_on" | "unmatched" | "blocked" | "closed";
+        MemberStatusSaved: {
+            presence: components["schemas"]["Presence"];
+            note: string | null;
+        };
+        /** @enum {string} */
+        Presence: "online" | "away" | "dnd" | "invisible";
+        MemberStatus: {
+            presence: components["schemas"]["Presence"];
+            note?: string | null;
+        };
+        SpotlightView: {
+            turn: components["schemas"]["SpotlightTurn"];
+            opt_out: boolean;
+        };
+        SpotlightTurn: {
+            /** Format: uuid */
+            id: string;
+            status: components["schemas"]["SpotlightStatus"];
+            /** Format: date-time */
+            starts_at: string;
+            /** Format: date-time */
+            ends_at: string;
+            impressions: number;
+            likes_received: number;
+            somewhats_received: number;
+        } | null;
+        /** @enum {string} */
+        SpotlightStatus: "scheduled" | "live" | "done" | "skipped" | "cancelled";
+        SpotlightOptOut: {
+            opt_out: boolean;
         };
         PhoneCodeSent: components["schemas"]["CodeSent"] & {
             /** Format: uuid */

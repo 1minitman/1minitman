@@ -87,7 +87,8 @@ describe('the generated registry', () => {
     // 0052 adds media.upload.mime_types and media.upload.max_bytes (TRX-204); 0055 adds the public
     // appeals.restricted_text_max (GAP-MOD05-05); 0057's admin.member360_overview_items is not
     // public (GAP-MOD05-11).
-    expect(PUBLIC_REMOTE_CONFIG_KEYS).toHaveLength(51);
+    // 52: 0111 (P-0503) adds appeals.evidence_max, public.
+    expect(PUBLIC_REMOTE_CONFIG_KEYS).toHaveLength(52);
     expect(PUBLIC_REMOTE_CONFIG_KEYS).toContain('prompts.remove_undo_seconds');
     expect(PUBLIC_REMOTE_CONFIG_KEYS).not.toContain('admin.member360_overview_items');
     expect(PUBLIC_REMOTE_CONFIG_KEYS).toContain('appeals.restricted_text_max');
