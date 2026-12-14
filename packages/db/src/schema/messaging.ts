@@ -137,13 +137,15 @@ export type IntroOutcome = (typeof INTRO_OUTCOMES)[number];
 export const CONVERSATION_OPENED_VIAS = ['both_keep', 'skip_intro', 'dm_accepted'] as const;
 export type ConversationOpenedVia = (typeof CONVERSATION_OPENED_VIAS)[number];
 
-/** `conversations.closed_reason` CHECK. */
+/** `conversations.closed_reason` CHECK (migration 0072 adds `expired`). */
 export const CONVERSATION_CLOSED_REASONS = [
   'unmatched',
   'blocked',
   'account_deleted',
   'moderation',
   'declined',
+  // GAP-MOD08-20 (migration 0072): an intro or request that expired.
+  'expired',
 ] as const;
 export type ConversationClosedReason = (typeof CONVERSATION_CLOSED_REASONS)[number];
 
@@ -241,8 +243,9 @@ export const conversations = pgTable('conversations', {
 
 /**
  * Per-member thread state. `holds_slot` exactly while `slot_acquired_at` is set (CHECK).
- * `send_read_receipts` null inherits `user_settings`. Row-level security (`cp_own`): a member
- * reads and writes only their own row.
+ * `send_read_receipts` null inherits `user_settings`. Row-level security (`cp_member_read`,
+ * `cp_member_update`, migration 0071): a member reads and updates only their own row, and only
+ * the columns roles.sql grants; rows are inserted and deleted by definer functions and the worker.
  */
 export const conversationParticipants = pgTable(
   'conversation_participants',
