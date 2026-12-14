@@ -9,6 +9,7 @@ export {
   type QueueRegistry,
 } from './domain/registry';
 export {
+  CASE_QUEUE_ORDER,
   casesFor,
   claimCases,
   decideCases,

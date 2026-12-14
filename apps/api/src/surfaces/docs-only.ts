@@ -1,17 +1,19 @@
 import {
+  abuseRulePackRoute,
+  ageCheckSubmitRoute,
   badgeFixRoute,
   badgeLivenessResultRoute,
   badgeLivenessSessionRoute,
-  badgeOverviewRoute,
   badgePhoneConfirmRoute,
   badgePhoneStartRoute,
   badgeStatusRoute,
   badgeSubmitRoute,
+  blockCreateRoute,
+  blockDeleteRoute,
   BUILD_STATUS_EXTENSION,
-  myVerificationRoute,
-  vibeSuggestionsRoute,
-  vibesPutRoute,
-  withdrawFaceRoute,
+  myBlockedRoute,
+  myReportsRoute,
+  reportCreateRoute,
 } from '@1minitman/contracts/routes';
 import type { Router } from '../platform/http/router';
 
@@ -25,10 +27,6 @@ import type { Router } from '../platform/http/router';
 
 /** The routes registered docs-only, by the task that builds each handler. */
 export const DOCS_ONLY_MEMBER_ROUTES = [
-  // MOD-06-API-02 (P-0410)
-  badgeOverviewRoute,
-  vibesPutRoute,
-  vibeSuggestionsRoute,
   // MOD-06-API-03
   badgePhoneStartRoute,
   badgePhoneConfirmRoute,
@@ -39,9 +37,17 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   badgeSubmitRoute,
   badgeStatusRoute,
   badgeFixRoute,
-  // MOD-06-API-06
-  myVerificationRoute,
-  withdrawFaceRoute,
+  // MOD-09-API-02 (the client rule pack, GAP-MOD09-12)
+  abuseRulePackRoute,
+  // MOD-09-API-03
+  blockCreateRoute,
+  blockDeleteRoute,
+  myBlockedRoute,
+  // MOD-09-API-04
+  reportCreateRoute,
+  myReportsRoute,
+  // MOD-09-API-05 (the age-check upload, GAP-MOD09-02)
+  ageCheckSubmitRoute,
 ] as const;
 
 /** Registers the docs-only routes in `router`'s OpenAPI registry; mounts no handler. */

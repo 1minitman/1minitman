@@ -142,7 +142,10 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
     test('GET /v1/me: identity fields; deletion date only while deletion is pending', async () => {
       const id = await newMember();
       const pair = await signIn(id);
-      const me = await json(await call(pair, 'GET', '/me'));
+      const res = await call(pair, 'GET', '/me');
+      // The media slots carry short-lived signed URLs (P-0407): never cached.
+      expect(res.headers.get('cache-control')).toBe('no-store');
+      const me = await json(res);
       expect(me).toEqual({
         id,
         email: `account.${run}.${n}@example.test`,
