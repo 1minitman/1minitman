@@ -60,7 +60,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
   const keysOf = async (rows: Promise<{ key: string }[]>) =>
     (await rows).map((row) => row.key).sort();
 
-  test('remote_config: 139 keys, 51 public, 13 not set', async () => {
+  test('remote_config: 142 keys, 53 public, 13 not set', async () => {
     // 86 in the baseline, 11 added by 0007 (TRX change set), 13 by 0009 (admin access), 4 by
     // 0014 (admin sign-in alerts, none public); 0018 (MOD-03) removes 3 (one public,
     // login.lockout_minutes) and adds 2, neither public; 0025 (MOD-02-WRK-01) adds 3, none public;
@@ -76,9 +76,10 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // (GAP-MOD05-11) adds admin.member360_overview_items, not public; 0058 (TRX-219, P-0407) adds
     // media.variant_url_ttl_seconds, not public; 0062
     // (GAP-MOD07-05, TRX-227) adds the three Spotlight schedule keys, none public, two not set
-    // (spotlight.peak_window, spotlight.turn_minutes).
+    // (spotlight.peak_window, spotlight.turn_minutes); 0084 (P-0450, GAP-MOD08-28) adds the three
+    // chat PLACEHOLDER keys, all set, two of them public (the composer caps).
     // Public: 41 in the baseline, 4 of the added keys, and 2 SLA keys made public by 0007 (SC-11),
-    // less the one 0018 removes, plus 0030's, 0051's, 0052's two and 0055's.
+    // less the one 0018 removes, plus 0030's, 0051's, 0052's two, 0055's and 0084's two.
     const [row] = await admin.db
       .select({
         all: count(),
@@ -87,7 +88,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       })
       .from(remoteConfig)
       .where(sql`NOT starts_with(${remoteConfig.key}, ${TEST_KEY_PREFIX})`);
-    expect(row).toEqual({ all: 139, public: 51, notSet: 13 });
+    expect(row).toEqual({ all: 142, public: 53, notSet: 13 });
     const [snooze] = await admin.db
       .select()
       .from(remoteConfig)
@@ -131,28 +132,26 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       .select({ key: rateLimitPolicies.key })
       .from(rateLimitPolicies)
       .where(sql`NOT starts_with(${rateLimitPolicies.key}, ${TEST_KEY_PREFIX})`);
-    expect(await keysOf(seeded)).toEqual(
-      [
-        'admin.login',
-        'admin.search',
-        'export.user',
-        'login.account',
-        'login.ip',
-        'media.upload',
-        'messages.daily',
-        'messages.user',
-        'otp.phone_start.ip',
-        'otp.send',
-        'otp.send.email',
-        'otp.verify.email',
-        'otp.verify.sms',
-        'public.forms',
-        'reactions.user',
-        'reports.user',
-        'signup.device',
-        'signup.ip',
-      ],
-    );
+    expect(await keysOf(seeded)).toEqual([
+      'admin.login',
+      'admin.search',
+      'export.user',
+      'login.account',
+      'login.ip',
+      'media.upload',
+      'messages.daily',
+      'messages.user',
+      'otp.phone_start.ip',
+      'otp.send',
+      'otp.send.email',
+      'otp.verify.email',
+      'otp.verify.sms',
+      'public.forms',
+      'reactions.user',
+      'reports.user',
+      'signup.device',
+      'signup.ip',
+    ]);
   });
 
   test('vendor_settings: 13 vendors, no secret referenced, carrier off', async () => {
@@ -208,11 +207,12 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       url,
     );
     expect(rows).toHaveLength(34);
-    expect(rows.filter((row) => row.isAppLocale).map((row) => row.code).sort()).toEqual([
-      'en',
-      'fr',
-      'pcm',
-    ]);
+    expect(
+      rows
+        .filter((row) => row.isAppLocale)
+        .map((row) => row.code)
+        .sort(),
+    ).toEqual(['en', 'fr', 'pcm']);
   }, 120_000);
 
   test('catalogues: option sets, options, prompts, message effects, report reasons', async () => {
