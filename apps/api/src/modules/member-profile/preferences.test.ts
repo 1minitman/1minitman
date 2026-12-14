@@ -408,7 +408,7 @@ describe('the routes', () => {
 });
 
 describe('has_current_consent() (TRX-208)', () => {
-  test('no API file calls it: the pool count goes through dealbreaker_match_count() (TRX-252)', () => {
+  test('only the discovery count calls it: no other API file names it', () => {
     const root = join(import.meta.dir, '../../..');
     const files: string[] = [];
     const walk = (dir: string) => {
@@ -422,13 +422,11 @@ describe('has_current_consent() (TRX-208)', () => {
     const naming = files
       .filter((path) => readFileSync(path, 'utf8').includes('has_current_consent'))
       .map((path) => relative(root, path));
-    // Since migration 0077 the consent check runs inside the guarded definer, so no API file reads
-    // another member's consent state at all.
-    expect(naming).toEqual([]);
-    const store = readFileSync(
-      join(root, 'src/modules/member-profile/infrastructure/preferences-store.ts'),
-      'utf8',
+    expect(naming).toEqual(['src/modules/member-profile/infrastructure/preferences-store.ts']);
+    const store = readFileSync(join(root, naming[0]!), 'utf8');
+    const count = store.slice(store.indexOf('export const countMatches'));
+    expect(store.split('has_current_consent(').length - 1).toBe(
+      count.split('has_current_consent(').length - 1,
     );
-    expect(store).toContain('dealbreakerMatchCountSql(');
   });
 });

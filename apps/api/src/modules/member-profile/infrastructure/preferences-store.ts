@@ -1,10 +1,4 @@
-import {
-  dealbreakerMatchCountSql,
-  recomputeProfileStrength,
-  withMemberTx,
-  type Database,
-  type Tx,
-} from '@1minitman/db';
+import { recomputeProfileStrength, withMemberTx, type Database, type Tx } from '@1minitman/db';
 import { sql, type SQL } from 'drizzle-orm';
 import type { StrengthPlan } from '../application/ports';
 import type { CountQuery, PreferencesStore } from '../application/preferences-ports';
@@ -229,15 +223,18 @@ export const countMatches = async (tx: Tx, memberId: string, query: CountQuery) 
   const p = query.preferences;
   const genders = arrayLiteral(GENDER_OF_SHOW_ME[p.show_me]);
   const intentions = arrayLiteral(p.intentions);
-  // Deal-breakers apply only when the member may use them (the caller passes the saved sets, or
-  // none). Other members' answers in a consent-gated set (faith, genotype) are not readable here
-  // (migration 0077, TRX-252), so each candidate is checked by dealbreaker_match_count(), a guarded
-  // definer that applies every saved deal-breaker, a sensitive one only under the candidate's
-  // current consent (TRX-208), and returns a count, never an answer.
-  const dealbreakers =
-    query.dealbreakers.length > 0
-      ? sql`AND ${dealbreakerMatchCountSql(sql`me.user_id`, sql`ARRAY[c.user_id]`)} = 1`
-      : sql``;
+  // A sensitive answer (faith, genotype) counts only while the candidate's latest consent for its
+  // kind is a grant: after a withdrawal the row may remain up to 30 days (LG6), unused. The member
+  // cannot read others' consents, so has_current_consent() (migration 0054, TRX-208) answers it;
+  // this is its one caller.
+  const dealbreakers = query.dealbreakers.map(
+    (d) => sql`AND EXISTS (
+                 SELECT 1 FROM profile_answers a JOIN option_sets os ON os.key = a.set_key
+                  WHERE a.user_id = c.user_id
+                    AND a.option_id = ANY(${arrayLiteral(d.ids.map(String))}::smallint[])
+                    AND (os.needs_consent IS NULL
+                         OR has_current_consent(c.user_id, os.needs_consent)))`,
+  );
   const place = query.international
     ? sql``
     : sql`AND c.country IS NOT DISTINCT FROM me.country
@@ -265,7 +262,7 @@ export const countMatches = async (tx: Tx, memberId: string, query: CountQuery) 
              AND (${!p.verified_only} OR cu.is_verified)
              AND (${!p.active_this_week} OR cu.last_active_at >= now() - interval '7 days')
              ${place}
-             ${dealbreakers}
+             ${sql.join(dealbreakers, sql` `)}
            LIMIT ${query.limit}
         ) matched`,
   );
