@@ -98,6 +98,7 @@ describe('the Flutterwave client', () => {
       memberId: 'm-1',
       priceId: 'p-1',
       metaEmail: 'member@example.test',
+      change: null,
       createdAt: '2026-12-14T10:00:00.000Z',
     });
     expect(calls[0]?.url).toBe(
@@ -120,6 +121,68 @@ describe('the Flutterwave client', () => {
       fetch: recorder(new Response('', { status: 500 })).fetcher,
     });
     await expect(down.subscriptionOf('1')).rejects.toBeInstanceOf(FlutterwaveQueryError);
+  });
+
+  test('P-0516: a change carries its kind, the subscription it changes and the amount due in meta', async () => {
+    const { calls, fetcher } = recorder(
+      Response.json({ data: { link: 'https://checkout.example/2' } }),
+    );
+    const client = createFlutterwaveClient({ secretKey: TEST_KEY, fetch: fetcher });
+    await client.createPaymentLink({
+      txRef: 'fw.up',
+      amountUsdCents: 808,
+      redirectUrl: 'https://web.example/billing/return',
+      customerEmail: 'member@example.test',
+      paymentPlan: '3807',
+      memberId: 'm-1',
+      priceId: 'p-gold',
+      change: { kind: 'upgrade', fromSubscription: 's-1', amountDueUsdCents: 808 },
+    });
+    expect((calls[0]?.body as { meta: unknown; amount: number }).meta).toEqual({
+      member_id: 'm-1',
+      price_id: 'p-gold',
+      customer_email: 'member@example.test',
+      change: 'upgrade',
+      from_subscription: 's-1',
+      amount_due: '808',
+    });
+    const change = (meta: Record<string, unknown>) =>
+      parseVerified(verifiedBody({ meta: { member_id: 'm-1', price_id: 'p-1', ...meta } }))?.change;
+    expect(change({ change: 'renewal', from_subscription: 's-2', amount_due: '250' })).toEqual({
+      kind: 'renewal',
+      fromSubscription: 's-2',
+      amountDueUsdCents: 250,
+    });
+    for (const bad of [
+      {},
+      { change: 'refund', from_subscription: 's', amount_due: '1' },
+      { change: 'upgrade', amount_due: '1' },
+      { change: 'upgrade', from_subscription: 's', amount_due: '0' },
+      { change: 'upgrade', from_subscription: 's', amount_due: '1.5' },
+    ]) {
+      expect(change(bad)).toBeNull();
+    }
+  });
+
+  test('P-0516: a subscription is cancelled by its Flutterwave id; any other id is never sent', async () => {
+    const { calls, fetcher } = recorder(Response.json({ status: 'success' }));
+    const client = createFlutterwaveClient({ secretKey: TEST_KEY, fetch: fetcher });
+    await client.cancelSubscription('77');
+    expect(calls).toEqual([
+      expect.objectContaining({
+        url: 'https://api.flutterwave.com/v3/subscriptions/77/cancel',
+        method: 'PUT',
+      }),
+    ]);
+    await expect(client.cancelSubscription('fw-tx:9')).rejects.toBeInstanceOf(
+      FlutterwaveQueryError,
+    );
+    expect(calls).toHaveLength(1);
+    const down = createFlutterwaveClient({
+      secretKey: TEST_KEY,
+      fetch: recorder(new Response('', { status: 400 })).fetcher,
+    });
+    await expect(down.cancelSubscription('77')).rejects.toBeInstanceOf(FlutterwaveQueryError);
   });
 
   test('no key: no request, unavailable; errors, unreadable bodies and timeouts are query errors', async () => {

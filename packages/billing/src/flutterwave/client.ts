@@ -28,7 +28,16 @@ export interface PaymentLinkInput {
    */
   memberId: string;
   priceId: string;
+  /**
+   * A change to a live web subscription (MOD-10-API-04b, P-0516): an upgrade, whose first payment
+   * is the prorated amount due, or a renewal retried in grace. The subscription it changes and the
+   * amount we asked for travel in `meta`, so the worker checks the payment against them.
+   */
+  change?: { kind: PaymentChangeKind; fromSubscription: string; amountDueUsdCents: number };
 }
+
+/** What a payment changes on a live web subscription (P-0516); absent for a new purchase. */
+export type PaymentChangeKind = 'upgrade' | 'renewal';
 
 /** What `verify_by_reference` says about a payment; card fields only as Flutterwave masks them. */
 export interface VerifiedPayment {
@@ -45,6 +54,8 @@ export interface VerifiedPayment {
   priceId: string | null;
   /** The e-mail address the checkout was made out to (absent on links made before P-0512's fix). */
   metaEmail?: string | null;
+  /** Set for an upgrade or a renewal retry (P-0516), from our `meta`. */
+  change?: { kind: PaymentChangeKind; fromSubscription: string; amountDueUsdCents: number } | null;
   createdAt: string | null;
 }
 
@@ -56,6 +67,8 @@ export interface FlutterwaveClient {
   verifyByReference(txRef: string): Promise<VerifiedPayment | null>;
   /** The subscription a payment-plan payment started, or null. */
   subscriptionOf(transactionId: string): Promise<string | null>;
+  /** Stops a subscription renewing (`PUT /subscriptions/{id}/cancel`; P-0516). */
+  cancelSubscription(subscriptionId: string): Promise<void>;
 }
 
 /** No secret key: nothing is created or believed (503). */
@@ -73,6 +86,16 @@ export class FlutterwaveQueryError extends Error {
 
 type Raw = Record<string, unknown>;
 const str = (v: unknown): string | null => (typeof v === 'string' && v.length > 0 ? v : null);
+
+/** Our change marker from `meta`, or null when it is absent or not ours. */
+const changeOf = (meta: Raw | null): VerifiedPayment['change'] => {
+  const kind = meta?.change;
+  const from = str(meta?.from_subscription);
+  const due = Number(meta?.amount_due);
+  if ((kind !== 'upgrade' && kind !== 'renewal') || !from) return null;
+  if (!Number.isSafeInteger(due) || due <= 0) return null;
+  return { kind, fromSubscription: from, amountDueUsdCents: due };
+};
 
 /** Major units to cents, without float drift (2.5 → 250). */
 export const toCents = (amount: unknown): number | null =>
@@ -115,6 +138,7 @@ export const parseVerified = (body: unknown): VerifiedPayment | null => {
     memberId: str(meta?.member_id),
     priceId: str(meta?.price_id),
     metaEmail: str(meta?.customer_email),
+    change: changeOf(meta),
     createdAt: str(data.created_at),
   };
 };
@@ -164,6 +188,13 @@ export const createFlutterwaveClient = ({
             member_id: input.memberId,
             price_id: input.priceId,
             customer_email: input.customerEmail,
+            ...(input.change
+              ? {
+                  change: input.change.kind,
+                  from_subscription: input.change.fromSubscription,
+                  amount_due: String(input.change.amountDueUsdCents),
+                }
+              : {}),
           },
           payment_options: 'card, banktransfer, ussd',
           ...(input.paymentPlan ? { payment_plan: input.paymentPlan } : {}),
@@ -184,6 +215,12 @@ export const createFlutterwaveClient = ({
       const parsed = parseVerified(await res.json().catch(() => null));
       if (!parsed) throw new FlutterwaveQueryError(res.status);
       return parsed;
+    },
+    async cancelSubscription(subscriptionId) {
+      // Flutterwave's subscription ids are integers; anything else was never theirs.
+      if (!/^[0-9]+$/.test(subscriptionId)) throw new FlutterwaveQueryError(404);
+      const res = await call(`/subscriptions/${subscriptionId}/cancel`, { method: 'PUT' });
+      if (!res.ok) throw new FlutterwaveQueryError(res.status);
     },
     async subscriptionOf(transactionId) {
       const res = await call(`/subscriptions?transaction_id=${encodeURIComponent(transactionId)}`);
