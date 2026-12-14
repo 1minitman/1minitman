@@ -409,7 +409,7 @@ describe.skipIf(!ready)('MOD-04 profile models on PostgreSQL', () => {
 
     // Every column the catalogue holds, so a column a later migration adds without its grant in
     // roles.sql fails here rather than at run time (P-0485; the vendor_deleted_at grant #416 had missed).
-    test('app_api and app_admin_api read every column but vendor_template_ref_enc; the worker reads them all', async () => {
+    test('app_api and app_admin_api read every column but vendor_template_ref_enc (app_api not dedupe_fingerprint either); the worker reads them all', async () => {
       const columns = (
         await owner<{ name: string }[]>`
           SELECT column_name AS name FROM information_schema.columns
@@ -425,7 +425,11 @@ describe.skipIf(!ready)('MOD-04 profile models on PostgreSQL', () => {
         expected[role] = {};
         for (const column of columns) {
           seen[role][column] = await can(role, column);
-          expected[role][column] = role === 'app_worker' || column !== 'vendor_template_ref_enc';
+          // 0077 (TRX-252): the member API does not read the dedupe fingerprint either.
+          expected[role][column] =
+            role === 'app_worker' ||
+            (column !== 'vendor_template_ref_enc' &&
+              !(role === 'app_api' && column === 'dedupe_fingerprint'));
         }
       }
       expect(seen).toEqual(expected);
