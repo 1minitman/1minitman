@@ -91,6 +91,7 @@ import {
   type Moderation,
   type ModerationRoutesDeps,
 } from '../modules/media-moderation';
+import { mountRulePackRoutes, type RulePackSource } from '../modules/safety';
 import type { IdempotencyStore } from '../platform/idempotency';
 import {
   mountBadgeAdminRoutes,
@@ -283,6 +284,8 @@ export interface SurfaceDeps {
   memberSignInMethods?: SignInMethods;
   /** PM8 prompts (MOD-04-API-03). */
   memberPrompts?: Prompts;
+  /** MOD-09-API-02b: the client abuse-rule pack. Absent, the route answers 503. */
+  memberRulePack?: RulePackSource;
   /** MOD-11-API-05c-b: the member's announcements. Absent, both routes answer 503. */
   memberAnnouncements?: MemberAnnouncements;
   memberPushTokens?: MemberPushTokens;
@@ -373,6 +376,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.member,
       ...(deps.memberVerification ? { verification: deps.memberVerification } : {}),
       ...(deps.verificationWithdrawn ? { afterWithdraw: deps.verificationWithdrawn } : {}),
+    });
+    // MOD-09-API-02b: the client abuse-rule pack (GAP-MOD09-12).
+    mountRulePackRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberRulePack ? { pack: deps.memberRulePack } : {}),
     });
     // Not built yet: in the document only, 404 at runtime (docs-only.ts).
     registerDocsOnlyMemberRoutes(router);
