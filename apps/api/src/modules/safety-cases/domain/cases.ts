@@ -1,0 +1,86 @@
+import type { CASE_DECISIONS } from '@1minitman/contracts';
+import type { Scope } from '../../admin-access';
+
+// A14 cases as rules without a database (MOD-09-API-06, P-0487; plan §4.3 rules 13–15, 18–21;
+// TRX-279). The claim mechanics are the shared review queue's (MOD-04-API-05, R29).
+
+/** The case kinds A14 reviews, each its own queue (key = kind = the `queue` scope value). */
+export const SAFETY_CASE_KINDS = ['report', 'safety_escalation', 'abuse_rule_hit'] as const;
+export type SafetyCaseKind = (typeof SAFETY_CASE_KINDS)[number];
+
+export const isSafetyCaseKind = (kind: string): kind is SafetyCaseKind =>
+  (SAFETY_CASE_KINDS as readonly string[]).includes(kind);
+
+/** The permission a reviewer holds to work an A14 queue (also the routes' claim permission). */
+export const QUEUE_PERMISSION = 'cases.claim';
+
+/** What the visibility rule reads of a case. */
+export interface CaseScopeTarget {
+  kind: string;
+  status: string;
+  country: string | null;
+  claimedBy: string | null;
+}
+
+/**
+ * Rule 15: a queue-scoped reviewer sees only their queue's unclaimed cases and their own claims; a
+ * country-scoped admin sees only that country; `own` sees the admin's own claims; a city scope
+ * sees no case (cases carry no city). Anything else is 404 to the caller.
+ */
+export const caseVisible = (
+  scopes: readonly Scope[],
+  target: CaseScopeTarget,
+  adminId: string,
+): boolean =>
+  isSafetyCaseKind(target.kind) &&
+  scopes.some((scope) => {
+    switch (scope.kind) {
+      case 'global':
+        return true;
+      case 'country':
+        return scope.value !== null && target.country === scope.value;
+      case 'queue':
+        return (
+          scope.value !== null &&
+          target.kind === scope.value &&
+          (target.claimedBy === null || target.claimedBy === adminId)
+        );
+      case 'own':
+        return target.claimedBy === adminId;
+      case 'city':
+        return false;
+    }
+  });
+
+export type CaseDecision = (typeof CASE_DECISIONS)[number];
+
+/** How a decision is carried out. */
+export type DecisionRoute =
+  /** Closed here: the case decided, a `moderation_actions` row, the report resolved (rule 18). */
+  | { kind: 'close'; action: 'dismiss' }
+  /** Back to the queue at the top priority (TRX-280). */
+  | { kind: 'escalate' }
+  /** A sanction through MOD-05's commands (the RestrictionPort; GAP-MOD09-40). */
+  | { kind: 'sanction'; action: 'warn' | 'restrict' | 'suspend' | 'ban' }
+  /** No owning command yet: 422 `validation`, field code `not_allowed` (GAP-MOD09-41). */
+  | { kind: 'not_allowed' };
+
+export const routeDecision = (decision: CaseDecision): DecisionRoute => {
+  switch (decision) {
+    case 'dismiss':
+      return { kind: 'close', action: 'dismiss' };
+    case 'escalate':
+      return { kind: 'escalate' };
+    case 'warn':
+    case 'restrict':
+    case 'suspend':
+    case 'ban':
+      return { kind: 'sanction', action: decision };
+    case 'hide_content':
+    case 'remove_content':
+    case 'approve_group':
+    case 'remove_group':
+    case 'refund':
+      return { kind: 'not_allowed' };
+  }
+};

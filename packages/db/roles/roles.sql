@@ -41,6 +41,13 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public
 -- Append-only ledgers: nobody edits or deletes history.
 REVOKE UPDATE, DELETE ON admin_audit_log, consent_records, moderation_actions FROM app_api, app_admin_api, app_worker;
 REVOKE UPDATE, DELETE ON content_revisions, consent_receipts FROM app_api, app_admin_api, app_worker;
+-- Evidence (migration 0097, TRX-273, 1MM-DB-05): frozen copies. The member API only adds them, to
+-- its own report or appeal (RLS), and reads none back, so it inserts app-made ids without
+-- RETURNING; the admin API only reads them (the evidence viewer, audited in code); the worker reads
+-- and deletes them (the 12-month purge). Nobody updates one (also refused by a trigger).
+REVOKE SELECT, UPDATE, DELETE ON report_evidence, appeal_evidence FROM app_api;
+REVOKE INSERT, UPDATE, DELETE ON report_evidence, appeal_evidence FROM app_admin_api;
+REVOKE INSERT, UPDATE ON report_evidence, appeal_evidence FROM app_worker;
 -- Admin / worker only: the member API never sees these.
 REVOKE ALL ON admin_recovery_codes, vendor_settings, offer_codes, offer_claims, waitlist_entries FROM app_api;
 -- An admin's own test destinations (migration 0033, GAP-MOD11-02).

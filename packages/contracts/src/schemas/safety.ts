@@ -97,6 +97,7 @@ export const DECISION_REASON_DOMAINS = [
   'badge_fix',
   'badge_not_approved',
   'media_reject',
+  'age_check',
 ] as const;
 /** `case_kind_t` (as `CASE_KINDS` in packages/db). */
 export const CASE_KINDS = [

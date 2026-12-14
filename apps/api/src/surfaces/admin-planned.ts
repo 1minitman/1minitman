@@ -1,5 +1,20 @@
 import { SURFACES } from '@1minitman/contracts';
-import { ADMIN_SAFETY_ROUTES } from '@1minitman/contracts/routes';
+import {
+  ADMIN_SAFETY_ROUTES,
+  adminAgeCheckDecideRoute,
+  adminAgeCheckDocumentRoute,
+  adminCaseAgeCheckRoute,
+  adminCaseAssignRoute,
+  adminCaseClaimNextRoute,
+  adminCaseClaimRoute,
+  adminCaseDecideRoute,
+  adminCaseGetRoute,
+  adminCaseListRoute,
+  adminCaseQaRoute,
+  adminCaseReleaseRoute,
+  adminCaseUnwatchRoute,
+  adminCaseWatchRoute,
+} from '@1minitman/contracts/routes';
 import { createRouter } from '../platform/http/router';
 
 // Planned admin routes (coordinator, 13 Dec 2026; MOD-09-API-01b, P-0483; TRX-276): their
@@ -9,8 +24,27 @@ import { createRouter } from '../platform/http/router';
 // builds one mounts it on the admin surface and takes it out of this list in the same change;
 // `admin-planned.test.ts` fails while a route is in both.
 
+/** The routes whose handlers are served now, by the task that mounted them. */
+const BUILT: ReadonlySet<(typeof ADMIN_SAFETY_ROUTES)[number]> = new Set([
+  // MOD-09-API-06 (P-0487): A14 cases.
+  adminCaseListRoute,
+  adminCaseGetRoute,
+  adminCaseClaimNextRoute,
+  adminCaseClaimRoute,
+  adminCaseReleaseRoute,
+  adminCaseAssignRoute,
+  adminCaseDecideRoute,
+  // MOD-09-API-06b (P-0490): watch, QA and the age check.
+  adminCaseWatchRoute,
+  adminCaseUnwatchRoute,
+  adminCaseQaRoute,
+  adminCaseAgeCheckRoute,
+  adminAgeCheckDecideRoute,
+  adminAgeCheckDocumentRoute,
+]);
+
 /** The planned admin routes, by the task that builds each handler (MOD-09-API-06 to -09). */
-export const ADMIN_PLANNED_ROUTES = [...ADMIN_SAFETY_ROUTES] as const;
+export const ADMIN_PLANNED_ROUTES = ADMIN_SAFETY_ROUTES.filter((route) => !BUILT.has(route));
 
 /** The OpenAPI document of the planned admin routes alone, under the admin base path. */
 export const buildAdminPlannedDocument = (version: string) => {
