@@ -16,6 +16,16 @@ import {
 // times are relative to the injected `now`, and the config key is set only through
 // withRemoteConfigForTest. Members are removed under the shared lock.
 
+/**
+ * A call that does not answer, but gives up by itself after `ms` (well above the job's 5 s bound):
+ * should the bound ever go, a test fails at that point instead of hanging the run.
+ */
+const neverAnswers = (ms = 10_000) =>
+  new Promise<never>((_, reject) => {
+    const timer = setTimeout(() => reject(new Error('stand-in gave up')), ms);
+    (timer as { unref?: () => void }).unref?.();
+  });
+
 const memoryStore = (options: { failOn?: string } = {}) => {
   const deletes: string[] = [];
   const objects: EvidenceObjects = {
@@ -57,12 +67,13 @@ describe.skipIf(!databaseTestsReady)('media.evidence_purge', () => {
   };
 
   /** An evidence asset `daysAgo` days before the injected now. */
-  const evidence = async (user: string, daysAgo: number) => {
+  const evidence = async (user: string, daysAgo: number, status = 'active') => {
     const key = `test/p0505/${crypto.randomUUID()}`;
     const at = new Date(now.getTime() - daysAgo * 86_400_000).toISOString();
     const [row] = await worker.sql<{ id: string }[]>`
       INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status, created_at)
-      VALUES (${user}::uuid, 'evidence', ${key}, 'image/jpeg', 100, 'active', ${at}::timestamptz)
+      VALUES (${user}::uuid, 'evidence', ${key}, 'image/jpeg', 100, ${status}::media_status_t,
+              ${at}::timestamptz)
       RETURNING id::text AS id`;
     return { id: row!.id, key };
   };
@@ -134,6 +145,50 @@ describe.skipIf(!databaseTestsReady)('media.evidence_purge', () => {
       purgeUnattachedEvidence(worker, { objects: healthy.objects, now, onlyIds: [a.id, b.id] }),
     );
     expect(again).toMatchObject({ deleted: 0, batches: 0 });
+  });
+
+  test('a storage call that never answers is cut at the bound; the batch rolls back', async () => {
+    const user = await member();
+    const old = await evidence(user, 40);
+    const hung: EvidenceObjects = { delete: () => neverAnswers() };
+    const started = Date.now();
+    await expect(
+      withRemoteConfigForTest({ [EVIDENCE_PURGE_DAYS_KEY]: 30 }, () =>
+        purgeUnattachedEvidence(worker, {
+          objects: hung,
+          now,
+          onlyIds: [old.id],
+          deleteTimeoutMs: 300,
+        }),
+      ),
+    ).rejects.toThrow('timed out');
+    // Cut at the 300 ms bound, long before the stand-in gives up at 10 s.
+    expect(Date.now() - started).toBeLessThan(7_000);
+    expect(await exists(old.id)).toBe(true);
+    // A hard test timeout well above the 5 s bound: should the bound ever go, this fails in
+    // seconds instead of hanging the run (and the shared heavy lock) on a call that never answers.
+  }, 15_000);
+
+  test('an upload abandoned in quarantine or processing past the age goes, with its quarantine object; inside the age it stays', async () => {
+    const user = await member();
+    const quarantined = await evidence(user, 40, 'quarantine');
+    const processing = await evidence(user, 40, 'processing');
+    const fresh = await evidence(user, 5, 'quarantine');
+    const { objects, deletes } = memoryStore();
+    const outcome = await withRemoteConfigForTest({ [EVIDENCE_PURGE_DAYS_KEY]: 30 }, () =>
+      purgeUnattachedEvidence(worker, {
+        objects,
+        now,
+        onlyIds: [quarantined.id, processing.id, fresh.id],
+      }),
+    );
+    expect(outcome).toMatchObject({ deleted: 2 });
+    expect(await exists(quarantined.id)).toBe(false);
+    expect(await exists(processing.id)).toBe(false);
+    expect(await exists(fresh.id)).toBe(true);
+    expect(deletes).toContain(`quarantine/${quarantined.key}`);
+    expect(deletes).toContain(`quarantine/${processing.key}`);
+    expect(deletes.some((d) => d.endsWith(fresh.key))).toBe(false);
   });
 
   test('a run goes batch by batch until none is left', async () => {

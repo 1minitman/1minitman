@@ -9,6 +9,13 @@ export const EVIDENCE_PURGE_DAYS_KEY = 'media.evidence_unattached_days';
 export const EVIDENCE_PURGE_DAYS_MIN = 1;
 export const EVIDENCE_PURGE_DAYS_MAX = 3650;
 
+/**
+ * The bound on one storage delete (1MM-STD-16 §6: every outbound call has a timeout). The rows are
+ * locked while the objects go, so a hung call must not hold them: it fails the batch, which rolls
+ * back. 5 s, as the worker's other object-store calls (backups.dump, i18n.publish).
+ */
+export const EVIDENCE_DELETE_TIMEOUT_MS = 5_000;
+
 /** Assets per transaction, and at most this many transactions in one run. */
 export const EVIDENCE_PURGE_BATCH = 50;
 export const EVIDENCE_PURGE_MAX_BATCHES = 40;
@@ -59,12 +66,41 @@ export const parseEvidencePurgeDays = (value: unknown): number | null => {
   );
 };
 
+/**
+ * Runs one storage call under `timeoutMs` (and the job's own signal): the call gets the combined
+ * signal, and the wait ends when it fires even if the call ignores it, so a hung store can never
+ * hold the batch's row locks past the bound.
+ */
+export const bounded = async <T>(
+  call: (signal: AbortSignal) => Promise<T>,
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<T> => {
+  const timeout = AbortSignal.timeout(timeoutMs);
+  const bound = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  if (bound.aborted) throw new Error('storage delete aborted');
+  let stop = () => {};
+  const aborted = new Promise<never>((_, reject) => {
+    const onAbort = () =>
+      reject(new Error(timeout.aborted ? 'storage delete timed out' : 'storage delete aborted'));
+    bound.addEventListener('abort', onAbort, { once: true });
+    stop = () => bound.removeEventListener('abort', onAbort);
+  });
+  try {
+    return await Promise.race([call(bound), aborted]);
+  } finally {
+    stop();
+  }
+};
+
 export interface EvidencePurgeOptions {
   objects: EvidenceObjects;
   now?: Date;
   signal?: AbortSignal;
   /** Tests only: assets per transaction. */
   batchSize?: number;
+  /** Tests only: the bound on one storage delete. */
+  deleteTimeoutMs?: number;
   /** Tests only: consider these assets and no others (the suites share a database). */
   onlyIds?: readonly string[];
 }
@@ -100,6 +136,7 @@ export const purgeUnattachedEvidence = async (
   const batch = options.batchSize ?? EVIDENCE_PURGE_BATCH;
   const only = options.onlyIds ? `{${options.onlyIds.join(',')}}` : null;
   const signal = options.signal;
+  const timeoutMs = options.deleteTimeoutMs ?? EVIDENCE_DELETE_TIMEOUT_MS;
   for (let i = 0; i < EVIDENCE_PURGE_MAX_BATCHES; i += 1) {
     if (signal?.aborted) break;
     const claimed = await withWorkerTx(database, async (tx) => {
@@ -111,8 +148,13 @@ export const purgeUnattachedEvidence = async (
       }[];
       if (rows.length === 0) return 0;
       for (const row of rows) {
-        await options.objects.delete('originals', row.key, signal ? { signal } : {});
-        await options.objects.delete('quarantine', row.key, signal ? { signal } : {});
+        for (const bucket of ['originals', 'quarantine'] as const) {
+          await bounded(
+            (bound) => options.objects.delete(bucket, row.key, { signal: bound }),
+            timeoutMs,
+            signal,
+          );
+        }
       }
       const ids = `{${rows.map((row) => row.id).join(',')}}`;
       const [done] = (await tx.execute(sql`
@@ -133,7 +175,7 @@ export interface EvidencePurgeDeps {
   objects: () => EvidenceObjectsResult;
   appEnv: string;
   /** Tests only: run options (the database is shared in CI). */
-  run?: Pick<EvidencePurgeOptions, 'now' | 'batchSize' | 'onlyIds'>;
+  run?: Pick<EvidencePurgeOptions, 'now' | 'batchSize' | 'onlyIds' | 'deleteTimeoutMs'>;
 }
 
 /** `media.evidence_purge`: daily (`worker_jobs.cron`, migration 0114). Logs counts only. */

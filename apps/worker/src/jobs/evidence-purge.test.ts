@@ -1,10 +1,21 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  bounded,
   EVIDENCE_PURGE_DAYS_KEY,
   evidenceObjectsFrom,
   evidenceObjectsFromProcess,
   parseEvidencePurgeDays,
 } from './evidence-purge';
+
+/**
+ * A call that does not answer, but gives up by itself after `ms` (well above the job's 5 s bound):
+ * should the bound ever go, a test fails at that point instead of hanging the run.
+ */
+const neverAnswers = (ms = 10_000) =>
+  new Promise<never>((_, reject) => {
+    const timer = setTimeout(() => reject(new Error('stand-in gave up')), ms);
+    (timer as { unref?: () => void }).unref?.();
+  });
 
 describe('parseEvidencePurgeDays', () => {
   test('not set purges nothing; whole days from 1 to 3650 are taken', () => {
@@ -61,4 +72,35 @@ describe('evidenceObjectsFrom', () => {
   test('the process reader validates the environment first', () => {
     expect(() => evidenceObjectsFromProcess({})).toThrow();
   });
+});
+
+describe('bounded', () => {
+  test('a call that answers in time gives its answer and gets the bound signal', async () => {
+    let seen: AbortSignal | null = null;
+    const value = await bounded(async (signal) => {
+      seen = signal;
+      return 7;
+    }, 1_000);
+    expect(value).toBe(7);
+    expect(seen).not.toBeNull();
+  });
+
+  test('a call that never answers is cut at the bound, even if it ignores the signal', async () => {
+    const started = Date.now();
+    await expect(bounded(() => neverAnswers(), 50)).rejects.toThrow('timed out');
+    expect(Date.now() - started).toBeLessThan(7_000);
+    // A hard test timeout: should the bound go, this fails in seconds instead of hanging.
+  }, 15_000);
+
+  test("the job's own signal stops it too, before or during the call", async () => {
+    const done = new AbortController();
+    done.abort();
+    await expect(bounded(async () => 1, 1_000, done.signal)).rejects.toThrow('aborted');
+    const stop = new AbortController();
+    const started = Date.now();
+    const pending = bounded(() => neverAnswers(), 30_000, stop.signal);
+    stop.abort();
+    await expect(pending).rejects.toThrow('aborted');
+    expect(Date.now() - started).toBeLessThan(7_000);
+  }, 15_000);
 });

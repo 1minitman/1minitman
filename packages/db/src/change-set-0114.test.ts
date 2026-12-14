@@ -216,7 +216,7 @@ describe.skipIf(!ready)('migration 0114: the unattached-evidence purge', () => {
     expect(seen).toMatchObject({ deleted: 1, old: false, young: true });
   });
 
-  test('every terminal state is taken; quarantine and processing are not; other kinds are not', async () => {
+  test('every state is taken past the age, abandoned quarantine and processing included; other kinds are not', async () => {
     const seen = await inRollback(async (tx) => {
       const user = await member(tx);
       const ids: Record<string, string> = {};
@@ -248,10 +248,20 @@ describe.skipIf(!ready)('migration 0114: the unattached-evidence purge', () => {
       hidden: true,
       rejected: true,
       deleted: true,
-      quarantine: false,
-      processing: false,
+      quarantine: true,
+      processing: true,
       photo: false,
     });
+  });
+
+  test('a stuck quarantine or processing upload inside the age is kept', async () => {
+    const seen = await inRollback(async (tx) => {
+      const user = await member(tx);
+      const q = await evidence(tx, user, 2, 'quarantine');
+      const p = await evidence(tx, user, 2, 'processing');
+      return claim(tx, [q.id, p.id]);
+    });
+    expect(seen).toEqual([]);
   });
 
   for (const ref of EVIDENCE_PURGE_REFERENCES) {

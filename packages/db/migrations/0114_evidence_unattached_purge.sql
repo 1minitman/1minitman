@@ -10,7 +10,9 @@
 --    purges nothing.
 -- 2. `worker_jobs` row `media.evidence_purge`, daily at 04:10. Destructive, so never run on demand.
 -- 3. claim_unattached_evidence(p_before, p_batch, p_only): locks up to p_batch evidence assets in
---    a terminal state (`active`, `hidden`, `rejected`, `deleted`) created before p_before and
+--    any state created before p_before (each state listed: `quarantine` and `processing` too, as
+--    media.process finishes in minutes, so an upload still there after the configured days was
+--    abandoned; no other job removes abandoned member uploads) and
 --    referenced by nothing, with FOR UPDATE OF m SKIP LOCKED, and returns their ids and storage
 --    keys. Every table with a foreign key to media_assets is listed by name below (no catalogue
 --    lookup at run time); change-set-0114.test.ts compares this list with pg_constraint, so a
@@ -82,7 +84,7 @@ BEGIN
     SELECT m.id, m.storage_key
       FROM media_assets m
      WHERE m.kind = 'evidence'
-       AND m.status IN ('active', 'hidden', 'rejected', 'deleted')
+       AND m.status IN ('quarantine', 'processing', 'active', 'hidden', 'rejected', 'deleted')
        AND m.created_at < p_before
        AND (p_only IS NULL OR m.id = ANY (p_only))
        AND evidence_purge_unreferenced(m.id, m.user_id)
@@ -91,7 +93,7 @@ BEGIN
        FOR UPDATE OF m SKIP LOCKED;
 END $$;
 COMMENT ON FUNCTION claim_unattached_evidence(timestamptz, int, uuid[]) IS
-  'media.evidence_purge, step 1 (P-0505, migration 0114): locks up to p_batch evidence assets in a terminal state, created before p_before, that nothing references (evidence_purge_unreferenced), FOR UPDATE SKIP LOCKED, and returns their ids and storage keys. p_only narrows to those ids (tests). app_worker only.';
+  'media.evidence_purge, step 1 (P-0505, migration 0114): locks up to p_batch evidence assets in any listed state (abandoned quarantine and processing uploads included), created before p_before, that nothing references (evidence_purge_unreferenced), FOR UPDATE SKIP LOCKED, and returns their ids and storage keys. p_only narrows to those ids (tests). app_worker only.';
 REVOKE ALL ON FUNCTION claim_unattached_evidence(timestamptz, int, uuid[]) FROM PUBLIC;
 
 -- 4 ------------------------------------------------------------------------------------------
@@ -107,7 +109,7 @@ BEGIN
     DELETE FROM media_assets m
      WHERE m.id = ANY (p_ids)
        AND m.kind = 'evidence'
-       AND m.status IN ('active', 'hidden', 'rejected', 'deleted')
+       AND m.status IN ('quarantine', 'processing', 'active', 'hidden', 'rejected', 'deleted')
        AND m.created_at < p_before
        AND evidence_purge_unreferenced(m.id, m.user_id)
     RETURNING 1
