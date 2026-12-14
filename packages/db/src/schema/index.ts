@@ -2,11 +2,15 @@
 // Start from `pnpm db:pull` (writes .introspected/), copy the tables you need, tidy them.
 export * from './admin';
 export * from './analytics';
+export * from './badge';
 export * from './catalogues';
 export * from './discovery';
 export * from './i18n-publishes';
 export * from './identity';
+export * from './messaging';
+export * from './moderation';
 export * from './notifications';
 export * from './platform';
+export * from './profile';
 export * from './types';
 export * from './webhooks';
