@@ -1,3 +1,4 @@
+import { mountBadgeRoutes, type BadgeStore } from '../modules/verification';
 import { registerDocsOnlyMemberRoutes } from './docs-only';
 import { SURFACES, WEBHOOKS_BASE_PATH, type SurfaceName } from '@1minitman/contracts';
 import { mountAdminAccessRoutes, type AdminAccessRoutesDeps } from '../modules/admin-access';
@@ -8,6 +9,12 @@ import {
   type MemberOptionsSource,
 } from '../modules/catalogues';
 import { mountEventRoutes, type EventIngest } from '../modules/analytics';
+import { mountMemberAdminRoutes, type MemberReveals } from '../modules/member-administration';
+import {
+  mountMember360Routes,
+  type Member360Reads,
+  type RowReveals,
+} from '../modules/member-administration';
 import {
   mountAccountRoutes,
   mountMemberSetupRoutes,
@@ -74,19 +81,31 @@ import {
 } from '../modules/translations';
 import type { AdminGuards, MemberGuards } from '../platform/auth';
 import { createRouter, type Router } from '../platform/http/router';
+import {
+  mountModerationRoutes,
+  type Moderation,
+  type ModerationRoutesDeps,
+} from '../modules/media-moderation';
 import type { IdempotencyStore } from '../platform/idempotency';
 import {
   mountChatListRoutes,
   mountIntroRoutes,
-  mountSendRoutes,
   type ChatReads,
-  type MessageSender,
   type IntroService,
 } from '../modules/messaging';
 import type { RateLimits } from '../platform/rate-limit';
 import type { AdminStreamHub, WebSocketGateway } from '../platform/realtime';
 import { emptyAdminSearch, mountAdminSearchRoute, type AdminSearch } from '../platform/search';
 import { mountConsoleRoutes, type ConsoleRepository } from '../modules/console';
+import { mountPromptRoutes, type Prompts } from '../modules/profile-prompts';
+import {
+  mountMediaRoutes,
+  mountPreferencesRoutes,
+  mountProfileRoutes,
+  type MediaService,
+  type PreferencesService,
+  type ProfileService,
+} from '../modules/member-profile';
 import { mountWebhookRoutes, type WebhookIntake } from '../platform/webhooks';
 
 /**
@@ -177,6 +196,14 @@ export interface SurfaceDeps {
    */
   adminSearch?: AdminSearch;
   /**
+   * MOD-04-API-05: A13 media and prompt moderation. Left out, the routes exist and answer 503;
+   * `scopesOf` reads an admin's scopes for a permission (`adminScopes`).
+   */
+  mediaModeration?: {
+    moderation: Moderation;
+    scopesOf: ModerationRoutesDeps['scopesOf'];
+  };
+  /**
    * MOD-00 stage B: the shell's notifications and saved views (GAP-MOD00-07). Left out, those
    * routes answer 503.
    */
@@ -213,6 +240,15 @@ export interface SurfaceDeps {
    */
   memberIdentity?: TokenRoutesDeps & { signIn?: SignInModule } & ResetRoutesDeps &
     Omit<AccountRoutesDeps, 'guards'>;
+  /** MOD-04-API-01: the member's own profile (`GET /v1/me` blocks, `PATCH /v1/me/profile`). */
+  memberProfile?: ProfileService;
+  /** MOD-04-API-02: answers, partner preferences and the pool count. */
+  profilePreferences?: PreferencesService;
+  /**
+   * MOD-04-API-04: the member's media (`/v1/media/*`, `/v1/me/media/*`). Absent (no storage or
+   * no database), the routes answer 503 after their guards.
+   */
+  memberMedia?: MediaService;
   /**
    * MOD-03-API-03a: email sign-up (`POST /v1/auth/email/start`, `/verify`). Absent, both answer
    * 503.
@@ -227,12 +263,14 @@ export interface SurfaceDeps {
   memberIntros?: IntroService;
   /** MOD-08-API-05: the chat reads (list and search mounted). */
   memberChat?: ChatReads;
-  /** MOD-08-API-06: the chat send. */
-  memberSend?: MessageSender;
+  /** MOD-06-API-02: the badge overview and the member's vibes. Absent, the routes answer 503. */
+  memberBadge?: BadgeStore;
   /** MOD-03-API-07: phone sign-in (P1). Absent, both routes answer 503. */
   memberPhone?: PhoneSignIn;
   /** MOD-03-API-06b: D17's sign-in methods. Absent, the three routes answer 503. */
   memberSignInMethods?: SignInMethods;
+  /** PM8 prompts (MOD-04-API-03). */
+  memberPrompts?: Prompts;
   /** MOD-11-API-05c-b: the member's announcements. Absent, both routes answer 503. */
   memberAnnouncements?: MemberAnnouncements;
   memberPushTokens?: MemberPushTokens;
@@ -245,6 +283,17 @@ export interface SurfaceDeps {
   inboxChanged?: (memberId: string) => Promise<void>;
   /** MOD-18-API-02: `POST /v1/events`. Absent, it answers 503 after its guards. */
   analyticsEvents?: EventIngest;
+  /**
+   * MOD-05 member administration on the admin login. API-01: the PII reveal
+   * (`POST /admin/v1/members/{id}/pii/reveal`). Absent, it answers 503 after its guard.
+   */
+  memberAdmin?: { reveals?: MemberReveals };
+  /**
+   * MOD-05-API-03a: Member 360 (`GET /admin/v1/members/{id}` and its 03a tabs) and the row-level
+   * reveal on the reveal route. Absent, the reads answer 503 after their guard, and so does a
+   * reveal naming a row.
+   */
+  member360?: { reads?: Member360Reads; rowReveals?: RowReveals };
 }
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
@@ -260,7 +309,24 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     });
     mountTokenRoutes(router, deps.memberIdentity ?? {});
     mountResetRoutes(router, deps.memberIdentity ?? {});
-    mountAccountRoutes(router, { ...deps.memberIdentity, guards: deps.auth.member });
+    mountAccountRoutes(router, {
+      ...deps.memberIdentity,
+      guards: deps.auth.member,
+      ...(deps.memberProfile ? { profile: deps.memberProfile } : {}),
+    });
+    mountProfileRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberProfile ? { profile: deps.memberProfile } : {}),
+    });
+    mountPreferencesRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.profilePreferences ? { preferences: deps.profilePreferences } : {}),
+    });
+    mountMediaRoutes(router, {
+      guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
+      ...(deps.memberMedia ? { media: deps.memberMedia } : {}),
+    });
     mountSignInRoutes(router, {
       guards: deps.auth.member,
       rateLimits: deps.rateLimits,
@@ -296,10 +362,10 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.member,
       ...(deps.memberChat ? { chat: deps.memberChat } : {}),
     });
-    // MOD-08-API-06: the chat send.
-    mountSendRoutes(router, {
+    // MOD-06-API-02: B0 and B7.
+    mountBadgeRoutes(router, {
       guards: deps.auth.member,
-      ...(deps.memberSend ? { sender: deps.memberSend } : {}),
+      ...(deps.memberBadge ? { badge: deps.memberBadge } : {}),
     });
     // Not built yet: in the document only, 404 at runtime (docs-only.ts).
     registerDocsOnlyMemberRoutes(router);
@@ -312,6 +378,10 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.member,
       rateLimits: deps.rateLimits,
       ...(deps.memberSignInMethods ? { methods: deps.memberSignInMethods } : {}),
+    });
+    mountPromptRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberPrompts ? { prompts: deps.memberPrompts } : {}),
     });
     mountAnnouncementMemberRoutes(router, {
       guards: deps.auth.member,
@@ -396,6 +466,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       idempotency: deps.idempotency,
       ...(deps.notificationLogs ? { logs: deps.notificationLogs } : {}),
     });
+    mountModerationRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      scopesOf: deps.mediaModeration?.scopesOf ?? (() => Promise.resolve([])),
+      ...(deps.mediaModeration ? { moderation: deps.mediaModeration.moderation } : {}),
+    });
     mountBroadcastAdminRoutes(router, {
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
@@ -419,6 +495,15 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
         ? { repository: deps.notificationAnnouncements.repository }
         : {}),
       ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+    });
+    mountMemberAdminRoutes(router, {
+      guards: deps.auth.admin,
+      ...(deps.memberAdmin?.reveals ? { reveals: deps.memberAdmin.reveals } : {}),
+      ...(deps.member360?.rowReveals ? { rowReveals: deps.member360.rowReveals } : {}),
+    });
+    mountMember360Routes(router, {
+      guards: deps.auth.admin,
+      ...(deps.member360?.reads ? { reads: deps.member360.reads } : {}),
     });
     mountPlatformAdminRoutes(router, {
       guards: deps.auth.admin,
