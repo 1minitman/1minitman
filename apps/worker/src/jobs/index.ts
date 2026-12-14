@@ -13,9 +13,14 @@ import { createExportsAdminPurge } from './exports-admin-purge';
 import { createI18nPublishCheck, snapshotSourceFromProcess } from './i18n-publish';
 import { exportStorageFromProcess } from '../exports/settings';
 import { createFaceTemplateDelete, faceTemplateDeleteFromProcess } from './face-template-delete';
-import { placeholderProvidersFromProcess } from '../media/placeholders';
+import {
+  placeholderFaceMatcherFromProcess,
+  placeholderProvidersFromProcess,
+} from '../media/placeholders';
 import { mediaStorageFromProcess } from '../media/settings';
+import { createLivenessTemplate } from './liveness-template';
 import { createMediaProcess } from './media-process';
+import { livenessTemplateSettingsFromProcess } from '../verification/liveness-template';
 import { deliverySettingsFromProcess } from '../notifications/settings';
 import { createNotificationsDeliver } from './notifications-deliver';
 import { partitionsEnsure } from './partitions-ensure';
@@ -34,6 +39,12 @@ export const jobs: JobDefinition[] = [
   createMediaProcess({
     storage: mediaStorageFromProcess,
     providers: placeholderProvidersFromProcess,
+  }) as JobDefinition,
+  // P-0423: the face template after a passed check (PLACEHOLDER source, GAP-MOD06-19).
+  createLivenessTemplate({
+    settings: livenessTemplateSettingsFromProcess,
+    storage: mediaStorageFromProcess,
+    faceMatcher: placeholderFaceMatcherFromProcess,
   }) as JobDefinition,
   partitionsEnsure,
   partitionsRetain,
