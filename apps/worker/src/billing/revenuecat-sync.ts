@@ -1,12 +1,17 @@
 import type { Database } from '@1minitman/db';
 import type postgres from 'postgres';
 import type { Logger } from '../platform/logger';
+import { applyFlutterwave } from './flutterwave-sync';
+import { BillingSyncRefusal, memberOf } from './sync-common';
 import {
+  FlutterwaveUnavailableError,
   eventOf,
   LIVE_STATUSES,
   RevenueCatUnavailableError,
   statusOf,
   transactionKindOf,
+  type FlutterwaveClient,
+  type FlutterwaveEnvironment,
   type ProviderSubscriber,
   type RevenueCatClient,
 } from '@1minitman/billing';
@@ -26,6 +31,10 @@ type Tx = postgres.TransactionSql;
 export interface BillingSyncDeps {
   database: Database;
   revenueCat: RevenueCatClient;
+  /** Absent or null while `FLUTTERWAVE_SECRET_KEY` is unset: Flutterwave events wait. */
+  flutterwave?: FlutterwaveClient | null;
+  /** Which Flutterwave environment this deployment accepts payments from. */
+  deployment?: FlutterwaveEnvironment;
   logger: Logger;
   /** After the commit: clears `ent:{member}` and publishes `entitlements.changed`. */
   notify(memberId: string): Promise<void>;
@@ -50,16 +59,6 @@ interface RcEvent {
   environment?: string;
 }
 
-/** A refusal that fails the event for an admin (never retried into success by waiting). */
-export class BillingSyncRefusal extends Error {
-  override readonly name = 'BillingSyncRefusal';
-  constructor(readonly code: string) {
-    super(code);
-  }
-}
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 const STORES: Record<string, 'app_store' | 'google_play'> = {
   APP_STORE: 'app_store',
   PLAY_STORE: 'google_play',
@@ -80,16 +79,6 @@ interface SubscriptionRow {
   plan_code: 'premium' | 'gold';
   status: string;
 }
-
-/** Q3: the app user is our member, alive; otherwise the event fails for an admin. */
-const memberOf = async (tx: Tx, appUserId: string | undefined): Promise<string> => {
-  if (!appUserId || !UUID.test(appUserId)) throw new BillingSyncRefusal('unknown_member');
-  const [user] = await tx<{ id: string }[]>`
-    SELECT id::text AS id FROM users
-     WHERE id = ${appUserId}::uuid AND deleted_at IS NULL AND status <> 'deleted'`;
-  if (!user) throw new BillingSyncRefusal('unknown_member');
-  return user.id;
-};
 
 /** The current price of a store product (GAP-MOD10-12: the ids are the owner's to load). */
 const priceOf = async (
@@ -338,24 +327,42 @@ const markFailed = async (database: Database, id: string, code: string) => {
 };
 
 /** One event in its own transaction; true when processed, false when failed. */
+type Provider = 'revenuecat' | 'flutterwave';
+
 const processOne = async (
   deps: BillingSyncDeps,
   scope: readonly string[] | null,
   now: () => Date,
-): Promise<'done' | 'empty' | 'failed' | 'waiting'> => {
+  providers: readonly Provider[],
+): Promise<'done' | 'empty' | 'failed' | { waiting: Provider }> => {
   let member: string | null = null;
   let claimedId: string | null = null;
   try {
     const result = await deps.database.sql.begin(async (tx) => {
-      const [claimed] = await tx<Claimed[]>`
-        SELECT id::text AS id, payload FROM webhook_events
-         WHERE provider = 'revenuecat' AND status = 'received' AND signature_valid
+      const [claimed] = await tx<(Claimed & { provider: Provider })[]>`
+        SELECT id::text AS id, provider, payload FROM webhook_events
+         WHERE provider = ANY(${[...providers]}::text[]) AND status = 'received' AND signature_valid
            ${scope ? tx`AND id = ANY(${[...scope]}::uuid[])` : tx``}
          ORDER BY received_at, id
          LIMIT 1
          FOR UPDATE SKIP LOCKED`;
       if (!claimed) return 'empty' as const;
       claimedId = claimed.id;
+      if (claimed.provider === 'flutterwave') {
+        if (!deps.flutterwave) throw new FlutterwaveUnavailableError('not configured');
+        member = await applyFlutterwave(
+          tx,
+          deps.flutterwave,
+          deps.deployment ?? 'sandbox',
+          claimed.payload as { data?: { tx_ref?: unknown } },
+          now(),
+        );
+        await tx`
+          UPDATE webhook_events SET status = 'processed', processed_at = now(),
+                 attempts = attempts + 1
+           WHERE id = ${claimed.id}::uuid`;
+        return 'done' as const;
+      }
       const event = claimed.payload.event;
       if (!event?.type) throw new BillingSyncRefusal('unreadable_event');
       // Q4 (coordinator, 14 Dec 2026): a transfer is recorded and left for an admin.
@@ -385,7 +392,8 @@ const processOne = async (
     if (result === 'done' && member) await deps.notify(member).catch(() => undefined);
     return result;
   } catch (error) {
-    if (error instanceof RevenueCatUnavailableError) return 'waiting';
+    if (error instanceof RevenueCatUnavailableError) return { waiting: 'revenuecat' };
+    if (error instanceof FlutterwaveUnavailableError) return { waiting: 'flutterwave' };
     const code =
       error instanceof BillingSyncRefusal
         ? error.code
@@ -397,8 +405,8 @@ const processOne = async (
 };
 
 /**
- * Processes up to `BILLING_SYNC_BATCH` received RevenueCat events. Without the secret key the run
- * stops at once and every event waits (nothing is granted unverified).
+ * Processes up to `BILLING_SYNC_BATCH` received RevenueCat and Flutterwave events. A provider
+ * without its secret key waits (nothing is granted unverified) while the other's go on.
  */
 export const syncRevenueCatEvents = async (
   deps: BillingSyncDeps,
@@ -414,13 +422,16 @@ export const syncRevenueCatEvents = async (
   } = {},
 ): Promise<BillingSyncOutcome> => {
   const outcome: BillingSyncOutcome = { processed: 0, failed: 0, waiting: false };
+  // A provider that is not configured waits; the other's events are still processed.
+  let providers: Provider[] = ['revenuecat', 'flutterwave'];
   for (let i = 0; i < BILLING_SYNC_BATCH; i += 1) {
-    if (signal?.aborted) break;
-    const result = await processOne(deps, onlyEvents ?? null, now);
+    if (signal?.aborted || providers.length === 0) break;
+    const result = await processOne(deps, onlyEvents ?? null, now, providers);
     if (result === 'empty') break;
-    if (result === 'waiting') {
+    if (typeof result === 'object') {
       outcome.waiting = true;
-      break;
+      providers = providers.filter((p) => p !== result.waiting);
+      continue;
     }
     if (result === 'done') outcome.processed += 1;
     else outcome.failed += 1;
