@@ -181,8 +181,6 @@ export const introSessions = pgTable('intro_sessions', {
   createdAt: timestamp('created_at', TIMESTAMPTZ).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', TIMESTAMPTZ).notNull().defaultNow(),
   decideBy: timestamp('decide_by', TIMESTAMPTZ),
-  /** When both members were told the expired intro ended (migration 0083, TRX-256). */
-  decidedAnnouncedAt: timestamp('decided_announced_at', TIMESTAMPTZ),
 });
 
 /**
@@ -203,7 +201,7 @@ export const introMessages = pgTable('intro_messages', {
   kept: boolean().notNull().default(false),
   deleteAfter: timestamp('delete_after', TIMESTAMPTZ)
     .notNull()
-    .default(sql`now() + interval '30 days'`),
+    .default(sql`(now() + '30 days'::interval)`),
   createdAt: timestamp('created_at', TIMESTAMPTZ).notNull().defaultNow(),
 });
 
@@ -372,7 +370,7 @@ export const dmRequests = pgTable('dm_requests', {
   respondedAt: timestamp('responded_at', TIMESTAMPTZ),
   expiresAt: timestamp('expires_at', TIMESTAMPTZ)
     .notNull()
-    .default(sql`now() + interval '14 days'`),
+    .default(sql`(now() + '14 days'::interval)`),
   repliedPromptAnswerId: uuid('replied_prompt_answer_id'),
 });
 
