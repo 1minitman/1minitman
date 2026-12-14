@@ -32,7 +32,12 @@ const tokens = (expires?: () => Date | undefined): AccessTokenVerifier => ({
     const [kind, memberId, sessionId] = token.split(':');
     if (kind !== 'tok' || !memberId || !sessionId) return Promise.resolve(null);
     const expiresAt = expires ? expires() : inMinutes(15);
-    return Promise.resolve({ memberId, sessionId, ...(expiresAt ? { expiresAt } : {}) });
+    return Promise.resolve({
+      memberId,
+      sessionId,
+      clientKind: 'app' as const,
+      ...(expiresAt ? { expiresAt } : {}),
+    });
   },
 });
 const revoked = new Set<string>();

@@ -1335,6 +1335,18 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     const l1Session = (await access.verify(l1.access_token as string))!.sessionId;
     redisKeys.add(reauthKey(l1Session)).add(sessionDenyKey(l1Session));
 
+    // P-0517: both sessions began in web mode, so each is a web session, in its row and its token.
+    for (const [token, session] of [
+      [l3.access_token, l3Session],
+      [l1.access_token, l1Session],
+    ] as const) {
+      expect(await access.verify(token as string)).toMatchObject({ clientKind: 'web' });
+      const [row] = await admin.db.execute<{ kind: string }>(
+        sql`SELECT client_kind AS kind FROM sessions WHERE id = ${session}::uuid`,
+      );
+      expect(row?.kind).toBe('web');
+    }
+
     // The cookie L3 set is the session's refresh token: the refresh reads it and rotates it.
     const refreshed = await webPost(
       '/auth/refresh',
@@ -1400,6 +1412,7 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
         device: {
           fingerprintHash: sha(`device-${run}-l`),
           platform: 'android',
+          clientKind: 'app',
           integrity: 'meets_device',
           ip: '192.0.2.7',
         },
