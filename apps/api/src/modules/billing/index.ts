@@ -1,3 +1,8 @@
+export {
+  invoiceStorageFromEnv,
+  type InvoiceStorage,
+  type InvoiceStorageEnv,
+} from './infrastructure/invoice-storage';
 export { bannerOf, billedViaOf, type LiveSubscription } from './domain/banner';
 export {
   createMemberBillingStore,

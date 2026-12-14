@@ -87,6 +87,12 @@ const EnvSchema = z
      */
     R2_BUCKET_I18N_SNAPSHOTS: z.string().default(''),
     /**
+     * The private bucket for receipt PDFs (`<env>-invoice-documents`, no expiry; GAP-MOD10-36,
+     * P-0510). Set, the receipt route signs links there with the `R2_*` credentials above; empty,
+     * it answers 503 for a rendered receipt.
+     */
+    R2_BUCKET_INVOICES: z.string().default(''),
+    /**
      * Messaging vendors (MOD-11-API-01, slice A). All optional: without the Resend or Termii
      * settings the sender prints on `local` and refuses every send elsewhere, and a webhook whose
      * signing secret is empty has no route. `infra/README.md` ("Messaging vendors") has the steps.
