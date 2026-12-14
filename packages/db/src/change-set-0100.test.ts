@@ -193,6 +193,53 @@ describe.skipIf(!ready)('migration 0100: report evidence freeze', () => {
     expect(await sqlState(() => freeze(reporter, id))).toBe('55000');
   });
 
+  test('rule 3: of the two conversations of a pair, a message report freezes only its own', async () => {
+    const [reporter, reported] = await people();
+    const older = await conversation(reporter, reported, [{ from: reported, body: 'older chat' }], {
+      closed: true,
+    });
+    await conversation(reporter, reported, [{ from: reported, body: 'newer chat' }]);
+    const id = await report(reporter, reported, {
+      subjectType: 'message',
+      subjectId: older.ids[0]!,
+    });
+    await freeze(reporter, id);
+    const [row] = await snapshotOf(id);
+    expect(row!.conversation_id).toBe(older.id);
+    expect(row!.snapshot.map((m) => m.body)).toEqual(['older chat']);
+  });
+
+  test('rule 3: of the two conversations of a pair, a DM request report freezes only its own', async () => {
+    const [reporter, reported] = await people();
+    await conversation(reporter, reported, [{ from: reported, body: 'older chat' }], {
+      closed: true,
+    });
+    const requested = await conversation(reporter, reported, [
+      { from: reported, body: 'request chat' },
+    ]);
+    const request = crypto.randomUUID();
+    await withWorkerTx(worker, (tx) =>
+      tx.execute(sql`INSERT INTO dm_requests (id, conversation_id, sender_id, recipient_id, kind, note)
+                     VALUES (${request}::uuid, ${requested.id}::uuid, ${reported}::uuid,
+                             ${reporter}::uuid, 'direct_spec', 'hello')`),
+    );
+    const id = await report(reporter, reported, { subjectType: 'dm_request', subjectId: request });
+    await freeze(reporter, id);
+    const [row] = await snapshotOf(id);
+    expect(row!.conversation_id).toBe(requested.id);
+    expect(row!.snapshot.map((m) => m.body)).toEqual(['request chat']);
+  });
+
+  test('the guard: a member cannot freeze for another member, even the reporter of the report', async () => {
+    const [reporter, reported, stranger] = await people();
+    await conversation(reporter, reported, [{ from: reported, body: 'x' }]);
+    const id = await report(reporter, reported);
+    // The member context is the stranger; the actor named is the reporter.
+    expect(await sqlState(() => freeze(stranger, id, reporter))).toBe('42501');
+    expect([...(await snapshotOf(id))]).toEqual([]);
+    expect([...(await freeze(reporter, id))]).toEqual([{ frozen: 1 }]);
+  });
+
   test('the guard: only the reporter, as themselves, for a report that asked for messages', async () => {
     const [reporter, reported, stranger] = await people();
     await conversation(reporter, reported, [{ from: reported, body: 'x' }]);
