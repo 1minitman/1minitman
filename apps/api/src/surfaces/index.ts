@@ -5,6 +5,13 @@ import {
   type VerificationStore,
 } from '../modules/verification';
 import { registerDocsOnlyMemberRoutes } from './docs-only';
+import {
+  mountAdminBillingRoutes,
+  mountMemberBillingRoutes,
+  type AdminBillingStore,
+  type MemberBillingStore,
+} from '../modules/billing';
+import type { Bucket, ObjectStorage } from '../platform/storage';
 import { SURFACES, WEBHOOKS_BASE_PATH, type SurfaceName } from '@1minitman/contracts';
 import { mountAdminAccessRoutes, type AdminAccessRoutesDeps } from '../modules/admin-access';
 import {
@@ -213,6 +220,8 @@ export interface SurfaceDeps {
    * MOD-04-API-05: A13 media and prompt moderation. Left out, the routes exist and answer 503;
    * `scopesOf` reads an admin's scopes for a permission (`adminScopes`).
    */
+  /** MOD-10-API-10a: the admin billing reads (A19, A21–A23). Absent, each answers 503. */
+  adminBilling?: AdminBillingStore;
   mediaModeration?: {
     moderation: Moderation;
     scopesOf: ModerationRoutesDeps['scopesOf'];
@@ -291,6 +300,10 @@ export interface SurfaceDeps {
   verificationWithdrawn?: (memberId: string) => Promise<void>;
   /** MOD-08-API-03: intro open and message. Absent, both routes answer 503. */
   memberIntros?: IntroService;
+  /** MOD-10-API-05a: BL1 and BL2. Absent, the three routes answer 503. */
+  memberBilling?: MemberBillingStore;
+  /** The receipt PDFs' storage; absent, `GET /v1/me/invoices/{id}/pdf` answers 503. */
+  invoiceStorage?: { storage: ObjectStorage; bucket: Bucket };
   /** MOD-03-API-07: phone sign-in (P1). Absent, both routes answer 503. */
   memberPhone?: PhoneSignIn;
   /** MOD-03-API-06b: D17's sign-in methods. Absent, the three routes answer 503. */
@@ -421,6 +434,13 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       rateLimits: deps.rateLimits,
       ...(deps.memberIntros ? { intros: deps.memberIntros } : {}),
     });
+    // MOD-10-API-05a: BL1, BL2 and the receipt PDF.
+    mountMemberBillingRoutes(router, {
+      guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
+      ...(deps.memberBilling ? { billing: deps.memberBilling } : {}),
+      ...(deps.invoiceStorage ? { invoices: deps.invoiceStorage } : {}),
+    });
     // Not built yet: in the document only, 404 at runtime (docs-only.ts).
     registerDocsOnlyMemberRoutes(router);
     mountPhoneSignInRoutes(router, {
@@ -519,6 +539,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
       ...(deps.notificationLogs ? { logs: deps.notificationLogs } : {}),
+    });
+    // MOD-10-API-10a: the admin billing reads.
+    mountAdminBillingRoutes(router, {
+      guards: deps.auth.admin,
+      ...(deps.adminBilling ? { billing: deps.adminBilling } : {}),
+      ...(deps.invoiceStorage ? { invoices: deps.invoiceStorage } : {}),
     });
     mountModerationRoutes(router, {
       guards: deps.auth.admin,

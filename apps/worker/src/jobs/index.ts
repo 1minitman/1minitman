@@ -3,6 +3,7 @@ import type { JobDefinition } from '../platform/job';
 import { adminBreakGlassExpire } from './admin-break-glass-expire';
 import { adminGrantsExpireAudit } from './admin-grants-expire-audit';
 import { approvalsExpire } from './approvals-expire';
+import { billingGrace, billingTrialReminder, webhooksRetry } from './billing-jobs';
 import { billingSync } from './billing-sync';
 import { badgeAutodecide } from './badge-autodecide';
 import { spotlightSchedule } from './spotlight-schedule';
@@ -71,6 +72,11 @@ export const jobs: JobDefinition[] = [
   approvalsExpire,
   // MOD-10-API-03 (P-0508, TRX-296): RevenueCat events, polled every minute (0116).
   billingSync,
+  // MOD-10-WRK-01 (P-0521, TRX-309): grace reminders and lapse, store trial reminders, and the
+  // retry of failed billing webhook events.
+  billingGrace,
+  billingTrialReminder,
+  webhooksRetry,
   // MOD-06-WRK-01 (P-0418, TRX-230): the Black Badge auto-decision sweep.
   badgeAutodecide,
   // MOD-07-WRK-02 (P-0436, TRX-240): Spotlight planning and turns.
