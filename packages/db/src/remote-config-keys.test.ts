@@ -87,12 +87,14 @@ describe('the generated registry', () => {
     // 0052 adds media.upload.mime_types and media.upload.max_bytes (TRX-204); 0055 adds the public
     // appeals.restricted_text_max (GAP-MOD05-05); 0057's admin.member360_overview_items is not
     // public (GAP-MOD05-11); 0066 adds the public
-    // discovery.distance_bands_km (TRX-233).
-    expect(PUBLIC_REMOTE_CONFIG_KEYS).toHaveLength(52);
+    // discovery.distance_bands_km (TRX-233); 0084 adds chat.voice_max_seconds and
+    // chat.images_per_message_max (P-0450).
+    expect(PUBLIC_REMOTE_CONFIG_KEYS).toHaveLength(54);
     expect(PUBLIC_REMOTE_CONFIG_KEYS).toContain('prompts.remove_undo_seconds');
     expect(PUBLIC_REMOTE_CONFIG_KEYS).not.toContain('admin.member360_overview_items');
     expect(PUBLIC_REMOTE_CONFIG_KEYS).toContain('appeals.restricted_text_max');
     expect(PUBLIC_REMOTE_CONFIG_KEYS).toContain('discovery.distance_bands_km');
+    expect(PUBLIC_REMOTE_CONFIG_KEYS).toContain('chat.voice_max_seconds');
     expect(PUBLIC_REMOTE_CONFIG_KEYS).toContain('site.help_cache_limit');
     expect(PUBLIC_REMOTE_CONFIG_KEYS).toContain('app.recommended_update_snooze_days');
     expect(PUBLIC_REMOTE_CONFIG_KEYS).not.toContain('admin.invite_valid_hours');
