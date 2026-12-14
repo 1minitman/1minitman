@@ -70,10 +70,15 @@ const SEEDED: [string, string, number, number, number | null][] = [
   ['public.forms', 'ip', 10, 3600, null],
   ['admin.login', 'account_ip', 10, 900, 1800],
   ['admin.search', 'account', 60, 60, null],
+  // GAP-MOD10-09 (0113): owner decision 14 Dec 2026.
+  ['billing.checkout', 'account', 10, 3600, null],
+  ['billing.restore', 'account', 5, 3600, null],
+  ['billing.trial', 'account', 5, 86400, null],
+  ['billing.reads', 'account', 60, 60, null],
 ];
 
 describe.skipIf(!ready)('policies from PostgreSQL', () => {
-  test('the 18 seeded policies load with their seeded values', async () => {
+  test('the 22 seeded policies load with their seeded values', async () => {
     const rows = await postgresPolicySource(database!).load();
     const seeded = rows
       .filter((r) => !r.key.startsWith('test.'))
