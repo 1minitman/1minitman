@@ -158,6 +158,20 @@ const revokeAll = async (tx: Tx, subscriptionId: string, reason: string) => {
   }
 };
 
+/**
+ * Until when access lasts: the period's end, or in grace (rule 9) the later of that and the end of
+ * grace, so a billing issue never shortens access and one after expiry extends it.
+ */
+export const endOfAccess = (
+  status: string,
+  expiresAt: string | null,
+  graceEnds: string | null,
+): string | null => {
+  if (status !== 'grace' || !graceEnds) return expiresAt;
+  if (!expiresAt) return graceEnds;
+  return new Date(graceEnds) > new Date(expiresAt) ? graceEnds : expiresAt;
+};
+
 /** A subscription event: the provider's record decides the row, the event names what happened. */
 const recordSubscription = async (
   tx: Tx,
@@ -274,21 +288,36 @@ const recordSubscription = async (
     }
   }
 
-  // Rule 4: grants only through the entitlement service.
+  // Rule 4: grants only through the entitlement service. A live grant whose plan or end no longer
+  // matches the provider (a plan change, or grace extending access past the period) is replaced:
+  // the new grant is written first and the stale one revoked after, so the member always holds a
+  // live grant and the role never passes through Free (no role_history churn). The service keys a
+  // grant on its start, so a replacement for a grant with the same start starts now.
   if (LIVE_STATUSES.has(status)) {
-    const live = await tx<{ id: string; plan: string }[]>`
-      SELECT id::text AS id, plan_code::text AS plan FROM entitlement_grants
+    const ends = endOfAccess(status, state.expiresAt, graceEnds);
+    const live = await tx<{ id: string; plan: string; starts: string; ends: string | null }[]>`
+      SELECT id::text AS id, plan_code::text AS plan, starts_at::text AS starts,
+             ends_at::text AS ends
+        FROM entitlement_grants
        WHERE source_id = ${subscriptionId}::uuid AND source IN ('subscription', 'trial')
          AND revoked_at IS NULL`;
-    for (const grant of live.filter((g) => g.plan !== planNow)) {
-      await tx`SELECT revoke_entitlement(${grant.id}::uuid, 'plan_changed'::text)`;
-    }
-    const ends = status === 'grace' ? graceEnds : state.expiresAt;
+    const [wanted] = await tx<{ starts: string; ends: string | null }[]>`
+      SELECT ${state.purchasedAt}::timestamptz::text AS starts,
+             ${ends}::timestamptz::text AS ends`;
+    const stale = live.filter(
+      (grant) =>
+        grant.plan !== planNow || (grant.starts === wanted!.starts && grant.ends !== wanted!.ends),
+    );
+    const startsNow = stale.some((grant) => grant.starts === wanted!.starts);
     await tx`
       SELECT grant_entitlement(${member}::uuid, ${trial ? 'trial' : 'subscription'}::grant_source_t,
                                ${subscriptionId}::uuid, ${planNow}::plan_t,
-                               ${state.purchasedAt}::timestamptz, ${ends}::timestamptz,
+                               ${startsNow ? null : state.purchasedAt}::timestamptz,
+                               ${ends}::timestamptz,
                                ${`revenuecat:${event.type.toLowerCase()}`}::text)`;
+    for (const grant of stale) {
+      await tx`SELECT revoke_entitlement(${grant.id}::uuid, ${grant.plan !== planNow ? 'plan_changed' : 'period_changed'}::text)`;
+    }
   } else {
     await revokeAll(tx, subscriptionId, `revenuecat:${event.type.toLowerCase()}`);
   }

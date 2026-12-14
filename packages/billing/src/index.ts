@@ -6,6 +6,7 @@ export {
   createRevenueCatClient,
   parseSubscriber,
   RevenueCatQueryError,
+  REVENUECAT_TIMEOUT_MS,
   RevenueCatUnavailableError,
   type ProviderPurchase,
   type ProviderSubscriber,

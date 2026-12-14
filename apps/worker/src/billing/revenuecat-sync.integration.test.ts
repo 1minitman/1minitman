@@ -221,6 +221,50 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
     expect(now.history).toEqual(['trial_started', 'trial_converted', 'grace_started', 'lapsed']);
   });
 
+  test('review hold: a billing issue after expiry keeps access through grace (rule 9)', async () => {
+    const user = await member();
+    const real = Date.now();
+    const at = (days: number) => new Date(real + days * 86_400_000).toISOString();
+    const base = { app_user_id: user, product_id: PREMIUM, original_transaction_id: `otx-${user}` };
+    // Bought a month ago; the period ended yesterday. The grant ends at that expiry.
+    const period = { purchasedAt: at(-31), expiresAt: at(-1) };
+    provider.set(user, { subscriptions: { [PREMIUM]: sub(period) }, purchases: {} });
+    const bought = await stored({ type: 'INITIAL_PURCHASE', ...base, transaction_id: `g-${user}` });
+    await syncRevenueCatEvents(
+      { database: worker, revenueCat, logger, notify: () => Promise.resolve() },
+      { onlyEvents: [bought], now: () => new Date(real - 2 * 86_400_000) },
+    );
+    // Now the store reports a billing issue with grace for six more days: same purchase date.
+    provider.set(user, {
+      subscriptions: {
+        [PREMIUM]: sub({ ...period, billingIssueAt: at(-1), gracePeriodExpiresAt: at(6) }),
+      },
+      purchases: {},
+    });
+    const historyOf = async () =>
+      (
+        await worker.sql<{ step: string }[]>`
+          SELECT coalesce(from_plan::text, '-') || '>' || to_plan::text AS step FROM role_history
+           WHERE user_id = ${user}::uuid ORDER BY id`
+      ).map((r) => r.step);
+    const before = await historyOf();
+    const issue = await stored({ type: 'BILLING_ISSUE', ...base });
+    await syncRevenueCatEvents(
+      { database: worker, revenueCat, logger, notify: () => Promise.resolve() },
+      { onlyEvents: [issue], now: () => new Date(real) },
+    );
+    const now = await state(user);
+    expect(now.sub?.status).toBe('grace');
+    expect(now.plan).toBe('premium');
+    expect(now.grants.filter((g) => g.live)).toEqual([
+      { plan: 'premium', source: 'subscription', live: true },
+    ]);
+    // The period had already ended (the grant lapsed by the database clock), so grace restores
+    // Premium in one step; the replacement is written before the stale grant is revoked, so no
+    // Premium, Free, Premium churn is ever written.
+    expect(await historyOf()).toEqual([...before, 'free>premium']);
+  });
+
   test('rule 7: an upgrade applies at once; a downgrade waits for period end', async () => {
     const user = await member();
     const base = { app_user_id: user, original_transaction_id: `otx-${user}` };
@@ -249,6 +293,13 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
       { plan: 'gold', source: 'subscription', live: true },
     ]);
     expect(now.money.map((m) => m.kind)).toEqual(['purchase', 'upgrade']);
+    const steps = (
+      await worker.sql<{ step: string }[]>`
+        SELECT coalesce(from_plan::text, '-') || '>' || to_plan::text AS step FROM role_history
+         WHERE user_id = ${user}::uuid ORDER BY id`
+    ).map((r) => r.step);
+    // Premium to Gold directly: the new grant first, the old one revoked after.
+    expect(steps.slice(-2)).toEqual(['free>premium', 'premium>gold']);
     provider.set(user, { subscriptions: { [PREMIUM]: sub() }, purchases: {} });
     await run([
       await stored({ type: 'PRODUCT_CHANGE', ...base, product_id: GOLD, new_product_id: PREMIUM }),
@@ -319,6 +370,96 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
       subscription_id: null,
     });
     expect((await state(user)).grants).toEqual([]);
+  });
+
+  test('only events whose signature was valid are claimed', async () => {
+    const user = await member();
+    provider.set(user, { subscriptions: { [PREMIUM]: sub() }, purchases: {} });
+    const id = await stored({
+      type: 'INITIAL_PURCHASE',
+      app_user_id: user,
+      product_id: PREMIUM,
+      transaction_id: `sv-${user}`,
+      original_transaction_id: `osv-${user}`,
+    });
+    await worker.sql`UPDATE webhook_events SET signature_valid = false WHERE id = ${id}::uuid`;
+    expect(await run([id])).toEqual({ processed: 0, failed: 0, waiting: false });
+    expect(await eventRow(id)).toMatchObject({ status: 'received', attempts: 0 });
+    expect((await state(user)).grants).toEqual([]);
+  });
+
+  test('a subscription stored for one member never moves to another (member_mismatch)', async () => {
+    const a = await member();
+    const b = await member();
+    const shared = `oshared-${a}`;
+    provider.set(a, { subscriptions: { [PREMIUM]: sub() }, purchases: {} });
+    provider.set(b, { subscriptions: { [PREMIUM]: sub() }, purchases: {} });
+    await run([
+      await stored({
+        type: 'INITIAL_PURCHASE',
+        app_user_id: a,
+        product_id: PREMIUM,
+        transaction_id: `m1-${a}`,
+        original_transaction_id: shared,
+      }),
+    ]);
+    const other = await stored({
+      type: 'RENEWAL',
+      app_user_id: b,
+      product_id: PREMIUM,
+      transaction_id: `m2-${a}`,
+      original_transaction_id: shared,
+    });
+    expect(await run([other])).toMatchObject({ failed: 1 });
+    expect((await eventRow(other)).log.at(-1)?.error).toBe('member_mismatch');
+    expect((await state(b)).grants).toEqual([]);
+  });
+
+  test('a non-renewing purchase must be the one-off product and in the provider record', async () => {
+    const user = await member();
+    provider.set(user, {
+      subscriptions: {},
+      purchases: {
+        [PREMIUM]: [
+          {
+            storeTransactionId: `nr-${user}`,
+            purchasedAt: '2026-12-14T10:00:00Z',
+            store: 'app_store',
+            sandbox: true,
+          },
+        ],
+        [BADGE]: [
+          {
+            storeTransactionId: `other-${user}`,
+            purchasedAt: '2026-12-14T10:00:00Z',
+            store: 'app_store',
+            sandbox: true,
+          },
+        ],
+      },
+    });
+    const notOneOff = await stored({
+      type: 'NON_RENEWING_PURCHASE',
+      app_user_id: user,
+      product_id: PREMIUM,
+      transaction_id: `nr-${user}`,
+    });
+    const missing = await stored({
+      type: 'NON_RENEWING_PURCHASE',
+      app_user_id: user,
+      product_id: BADGE,
+      transaction_id: `absent-${user}`,
+    });
+    for (const [id, code] of [
+      [notOneOff, 'not_a_one_off_product'],
+      [missing, 'not_in_provider_state'],
+    ] as const) {
+      expect(await run([id])).toMatchObject({ failed: 1 });
+      expect((await eventRow(id)).log.at(-1)?.error).toBe(code);
+    }
+    const [count] = await worker.sql<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM transactions WHERE user_id = ${user}::uuid`;
+    expect(count?.n).toBe(0);
   });
 
   test('refusals fail the event for an admin: transfer, unknown or deleted member, product, state', async () => {

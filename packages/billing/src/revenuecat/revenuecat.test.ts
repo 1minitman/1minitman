@@ -3,6 +3,7 @@ import {
   createRevenueCatClient,
   parseSubscriber,
   RevenueCatQueryError,
+  REVENUECAT_TIMEOUT_MS,
   RevenueCatUnavailableError,
   type ProviderSubscription,
 } from './client';
@@ -110,9 +111,21 @@ describe('the RevenueCat client', () => {
   });
 });
 
+test('a call that never answers times out as a query error (1MM-STD-16 §6)', async () => {
+  expect(REVENUECAT_TIMEOUT_MS).toBe(5_000);
+  const hanging = ((_url: string, init?: RequestInit) =>
+    new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+    })) as typeof fetch;
+  const client = createRevenueCatClient({ apiKey: KEY, fetch: hanging, timeoutMs: 20 });
+  await expect(client.subscriber('u')).rejects.toBeInstanceOf(RevenueCatQueryError);
+});
+
 describe('what the provider record means now', () => {
   test('refund, pause, grace, hold, lapse, trial and active', () => {
     expect(statusOf(sub({ refundedAt: '2026-12-10T00:00:00Z' }), NOW, false)).toBe('refunded');
+    // A refund wins over a pause.
+    expect(statusOf(sub({ refundedAt: '2026-12-10T00:00:00Z' }), NOW, true)).toBe('refunded');
     expect(statusOf(sub(), NOW, true)).toBe('paused');
     expect(
       statusOf(

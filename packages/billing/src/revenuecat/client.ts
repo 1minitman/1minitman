@@ -50,6 +50,9 @@ export class RevenueCatQueryError extends Error {
 
 const BASE = 'https://api.revenuecat.com/v1';
 
+/** Every call has a timeout (1MM-STD-16 §6): it runs inside a transaction holding a row lock. */
+export const REVENUECAT_TIMEOUT_MS = 5_000;
+
 type Raw = Record<string, unknown>;
 const str = (v: unknown): string | null => (typeof v === 'string' && v.length > 0 ? v : null);
 
@@ -109,15 +112,24 @@ export const parseSubscriber = (body: unknown): ProviderSubscriber | null => {
 export const createRevenueCatClient = ({
   apiKey,
   fetch: fetcher = fetch,
+  timeoutMs = REVENUECAT_TIMEOUT_MS,
 }: {
   apiKey: string;
   fetch?: typeof fetch;
+  timeoutMs?: number;
 }): RevenueCatClient => ({
   async subscriber(appUserId) {
     if (!apiKey) throw new RevenueCatUnavailableError('REVENUECAT_SECRET_API_KEY is not set');
-    const res = await fetcher(`${BASE}/subscribers/${encodeURIComponent(appUserId)}`, {
-      headers: { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' },
-    });
+    let res: Response;
+    try {
+      res = await fetcher(`${BASE}/subscribers/${encodeURIComponent(appUserId)}`, {
+        headers: { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' },
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch {
+      // A timeout, a refused connection or a reset: the event fails and is retried later.
+      throw new RevenueCatQueryError(0);
+    }
     if (res.status === 404) return null;
     if (!res.ok) throw new RevenueCatQueryError(res.status);
     const parsed = parseSubscriber(await res.json().catch(() => null));
