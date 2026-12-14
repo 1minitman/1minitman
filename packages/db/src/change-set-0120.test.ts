@@ -113,6 +113,12 @@ describe.skipIf(!ready)('0120 · role_after_lapse()', () => {
       await grant(tx, comped, 'admin_comp', 'premium', null);
       out.compKept = await after(tx, comped, sub);
 
+      // Only the subscription's own grants drop: another source naming the same id stays.
+      const sameId = await member(tx);
+      await grant(tx, sameId, 'subscription', 'premium', sub);
+      await grant(tx, sameId, 'admin_comp', 'gold', sub);
+      out.otherSourceSameIdKept = await after(tx, sameId, sub);
+
       const stale = await member(tx);
       await grant(tx, stale, 'subscription', 'gold', sub);
       await grant(tx, stale, 'admin_comp', 'premium', null, { ends: "now() - interval '1 day'" });
@@ -138,6 +144,7 @@ describe.skipIf(!ready)('0120 · role_after_lapse()', () => {
       premiumLapsed: 'ACTIVE/free',
       otherSubscriptionKept: 'SUPER/gold',
       compKept: 'CLASSIC/premium',
+      otherSourceSameIdKept: 'SUPER/gold',
       endedAndRevokedIgnored: 'ACTIVE/free',
       compBeforeItsEnd: 'CLASSIC/premium',
       compAfterItsEnd: 'ACTIVE/free',

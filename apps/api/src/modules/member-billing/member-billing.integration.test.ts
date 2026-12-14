@@ -53,7 +53,12 @@ describe.skipIf(!memberUrl || !ownerUrl)('member billing on PostgreSQL (MOD-10-A
   };
 
   /** A Premium member whose subscription lapses at `lapseAt` (grace or a period-end cancel). */
-  const lapsingPremium = async (lapseAt: Date, grace = false, environment = 'production') => {
+  const lapsingPremium = async (
+    lapseAt: Date,
+    grace = false,
+    environment = 'production',
+    renewing = false,
+  ) => {
     const member = await newMember();
     const { grantId } = await setMemberRoleForTest(member, {
       role: 'CLASSIC',
@@ -67,7 +72,7 @@ describe.skipIf(!memberUrl || !ownerUrl)('member billing on PostgreSQL (MOD-10-A
                                  cancel_at_period_end, grace_ends_at, environment)
       VALUES (${member}, 'premium', ${price!.id}, 'flutterwave', ${`sub-${run}-${n}`},
               ${grace ? 'grace' : 'active'}, now() - interval '20 days',
-              ${grace ? new Date(Date.now() - DAY) : lapseAt}, ${!grace},
+              ${grace ? new Date(Date.now() - DAY) : lapseAt}, ${!grace && !renewing},
               ${grace ? lapseAt : null}, ${environment})
       RETURNING id::text AS id`;
     // The grant names its subscription, as billing.sync writes it (no end date).
@@ -96,8 +101,8 @@ describe.skipIf(!memberUrl || !ownerUrl)('member billing on PostgreSQL (MOD-10-A
     return ids;
   };
 
-  /** An open conversation in which `member` holds a chat slot. */
-  const openChat = async (member: string) => {
+  /** An open conversation of `member`'s, holding a chat slot unless `holds` is false. */
+  const openChat = async (member: string, holds = true) => {
     const other = await newMember();
     const [a, b] = [member, other].sort();
     const [chat] = await owner<{ id: string }[]>`
@@ -105,7 +110,8 @@ describe.skipIf(!memberUrl || !ownerUrl)('member billing on PostgreSQL (MOD-10-A
       RETURNING id::text AS id`;
     await owner`
       INSERT INTO conversation_participants (conversation_id, user_id, holds_slot, slot_acquired_at)
-      VALUES (${chat!.id}, ${member}, true, now()), (${chat!.id}, ${other}, false, NULL)`;
+      VALUES (${chat!.id}, ${member}, ${holds}, ${holds ? new Date() : null}),
+             (${chat!.id}, ${other}, false, NULL)`;
     return chat!.id;
   };
 
@@ -153,11 +159,18 @@ describe.skipIf(!memberUrl || !ownerUrl)('member billing on PostgreSQL (MOD-10-A
     });
   });
 
-  test('BL6 refusals: no lapse coming, over a limit, the main photo dropped, not own media or chat', async () => {
+  test('BL6 refusals: no lapse coming (none, or renewing), over a limit, the main photo dropped, not own media or open chat', async () => {
     const { member } = await lapsingPremium(new Date(Date.now() + 5 * DAY));
     const [main, p2, p3, p4] = await media(member, 4);
     const chat = await openChat(member);
+    const slotless = await openChat(member, false);
     const stranger = await newMember();
+    const { member: renewing } = await lapsingPremium(
+      new Date(Date.now() + 5 * DAY),
+      false,
+      'production',
+      true,
+    );
     const [theirs] = await media(stranger, 1);
     const nobody = await newMember();
     const keep = (kept_media_ids: string[], kept_conversation_ids: string[] = []) =>
@@ -171,6 +184,12 @@ describe.skipIf(!memberUrl || !ownerUrl)('member billing on PostgreSQL (MOD-10-A
       chat: await keep([main!], [chat]),
       theirs: await keep([main!, theirs!]),
       notMyChat: await keep([main!], [crypto.randomUUID()]),
+      // A conversation the member is in but holds no slot for is not an open one to keep.
+      slotless: await keep([main!], [slotless]),
+      // An active subscription that renews is no lapse coming.
+      renewing: await refusal(
+        billing.saveLapseChoices(renewing, { kept_media_ids: [], kept_conversation_ids: [] }),
+      ),
     }).toEqual({
       noLapse: 'illegal_state',
       fourPhotos: 'validation:out_of_range',
@@ -178,6 +197,8 @@ describe.skipIf(!memberUrl || !ownerUrl)('member billing on PostgreSQL (MOD-10-A
       chat: 'validation:out_of_range',
       theirs: 'not_found',
       notMyChat: 'not_found',
+      slotless: 'not_found',
+      renewing: 'illegal_state',
     });
   });
 
