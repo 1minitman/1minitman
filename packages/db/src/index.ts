@@ -206,3 +206,6 @@ export type { EndedIntro, ExpiredDmRequest, ExpiredIntro } from './messaging-exp
 // MOD-08-API-03 (P-0446, TRX-247): opening the intro through `open_intro()` (migration 0079).
 export { openIntro } from './messaging';
 export type { OpenIntroInput, OpenIntroResult } from './messaging';
+// MOD-08-API-04 (P-0448, TRX-258): the intro skip through `skip_intro()` (migration 0085).
+export { skipIntro } from './messaging';
+export type { SkipIntroInput, SkipIntroResult } from './messaging';

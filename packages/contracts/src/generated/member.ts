@@ -5586,6 +5586,191 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/intros/{id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Keep talking or move on (MF3)
+         * @description Blind and final (rule 5): a repeat returns the stored outcome. `waiting` until both have chosen; `both_keep` creates the conversation and keeps the intro messages (`conversation_id`, and the fair-use `notice` past the Gold soft cap, TRX-001); `moved_on` ends the match and hides the pair both ways (rule 6). 409 `intro_not_ended` before the intro has ended. A verified Free member’s Keep is recorded, and after `both_keep` they get 403 `entitlement` (`chat.full`, upsell `D15` Premium; the intro is saved; rule 7).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["IntroDecisionRequest"];
+                };
+            };
+            responses: {
+                /** @description The outcome so far. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["IntroDecisionResult"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `entitlement`: Entitlement required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `intro_not_ended`: Intro not ended */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/intros/{id}/skip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Skip the intro and go straight to chat (D5)
+         * @description Needs `chat.skip_intro` (Premium and Gold; 403 `entitlement`, upsell `D15` Premium; rule 10). Uses a conversation slot: 403 `conversation_limit` at the open-conversations limit (upsell `D15` Premium or Gold). 409 `already_decided` once decided. One live thread per pair (`uq_conv_live_pair`). Carries the fair-use `notice` past the Gold soft cap (TRX-001).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The conversation. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["IntroSkipResult"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `entitlement`: Entitlement required; `conversation_limit`: Conversation limit */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `already_decided`: Already decided */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/verification/phone/start": {
         parameters: {
             query?: never;
@@ -7443,191 +7628,6 @@ export interface paths {
         };
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/intros/{id}/decision": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Keep talking or move on (MF3)
-         * @description Blind and final (rule 5): a repeat returns the stored outcome. `waiting` until both have chosen; `both_keep` creates the conversation and keeps the intro messages (`conversation_id`, and the fair-use `notice` past the Gold soft cap, TRX-001); `moved_on` ends the match and hides the pair both ways (rule 6). 409 `intro_not_ended` before the intro has ended. A verified Free member’s Keep is recorded, and after `both_keep` they get 403 `entitlement` (`chat.full`, upsell `D15` Premium; the intro is saved; rule 7).
-         */
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    id: string;
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["IntroDecisionRequest"];
-                };
-            };
-            responses: {
-                /** @description The outcome so far. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["IntroDecisionResult"];
-                    };
-                };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `entitlement`: Entitlement required */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `not_found`: Not found */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `intro_not_ended`: Intro not ended */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `validation`: Validation failed */
-                422: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `internal`: Internal error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/intros/{id}/skip": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Skip the intro and go straight to chat (D5)
-         * @description Needs `chat.skip_intro` (Premium and Gold; 403 `entitlement`, upsell `D15` Premium; rule 10). Uses a conversation slot: 403 `conversation_limit` at the open-conversations limit (upsell `D15` Premium or Gold). 409 `already_decided` once decided. One live thread per pair (`uq_conv_live_pair`). Carries the fair-use `notice` past the Gold soft cap (TRX-001).
-         */
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    id: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description The conversation. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["IntroSkipResult"];
-                    };
-                };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `entitlement`: Entitlement required; `conversation_limit`: Conversation limit */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `not_found`: Not found */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `already_decided`: Already decided */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `internal`: Internal error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-            };
-        };
         delete?: never;
         options?: never;
         head?: never;
@@ -11754,6 +11754,29 @@ export interface components {
             /** Format: uuid */
             media_id: string;
         };
+        IntroDecisionResult: {
+            /** @enum {string} */
+            outcome: "waiting" | "both_keep" | "moved_on";
+            /** Format: uuid */
+            conversation_id?: string;
+            notice?: components["schemas"]["FairUseNotice"];
+        };
+        FairUseNotice: {
+            /** @enum {string} */
+            key: "chat.fair_use";
+        };
+        IntroDecisionRequest: {
+            decision: components["schemas"]["IntroDecision"];
+        };
+        /** @enum {string} */
+        IntroDecision: "keep" | "move_on";
+        IntroSkipResult: {
+            /** @enum {string} */
+            outcome: "skipped_to_chat";
+            /** Format: uuid */
+            conversation_id: string;
+            notice?: components["schemas"]["FairUseNotice"];
+        };
         BadgePhoneChallenge: {
             /** Format: uuid */
             challenge_id: string;
@@ -12065,29 +12088,6 @@ export interface components {
             intro_status: components["schemas"]["IntroStatus"] & (string | null);
             /** Format: date-time */
             decide_by: string | null;
-        };
-        IntroDecisionResult: {
-            /** @enum {string} */
-            outcome: "waiting" | "both_keep" | "moved_on";
-            /** Format: uuid */
-            conversation_id?: string;
-            notice?: components["schemas"]["FairUseNotice"];
-        };
-        FairUseNotice: {
-            /** @enum {string} */
-            key: "chat.fair_use";
-        };
-        IntroDecisionRequest: {
-            decision: components["schemas"]["IntroDecision"];
-        };
-        /** @enum {string} */
-        IntroDecision: "keep" | "move_on";
-        IntroSkipResult: {
-            /** @enum {string} */
-            outcome: "skipped_to_chat";
-            /** Format: uuid */
-            conversation_id: string;
-            notice?: components["schemas"]["FairUseNotice"];
         };
         ThreadPage: {
             participant: components["schemas"]["ParticipantState"];
