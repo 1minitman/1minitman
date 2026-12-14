@@ -96,6 +96,9 @@ import {
   type ModerationRoutesDeps,
 } from '../modules/media-moderation';
 import { mountSafetyCaseRoutes, type SafetyCases } from '../modules/safety-cases';
+import { mountLadderRoutes } from '../modules/safety-ladder';
+import { mountAppealRoutes, type SafetyAppeals } from '../modules/safety-appeals';
+import type { Database } from '@1minitman/db';
 import type { IdempotencyStore } from '../platform/idempotency';
 import type { RateLimits } from '../platform/rate-limit';
 import type { AdminStreamHub, WebSocketGateway } from '../platform/realtime';
@@ -216,6 +219,16 @@ export interface SurfaceDeps {
    */
   safetyCases?: {
     cases: SafetyCases;
+    scopesOf: ModerationRoutesDeps['scopesOf'];
+  };
+  /**
+   * MOD-09-API-08: the sanctions ladder (read, and change under approval). Left out, the routes
+   * answer 503.
+   */
+  safetyLadder?: { database: Database };
+  /** MOD-09-API-08: A16 appeals. Left out, the routes answer 503. */
+  safetyAppeals?: {
+    appeals: SafetyAppeals;
     scopesOf: ModerationRoutesDeps['scopesOf'];
   };
   /**
@@ -486,6 +499,18 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       idempotency: deps.idempotency,
       scopesOf: deps.safetyCases?.scopesOf ?? noScopes,
       ...(deps.safetyCases ? { cases: deps.safetyCases.cases } : {}),
+    });
+    mountLadderRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.safetyLadder ? { database: deps.safetyLadder.database } : {}),
+      ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+    });
+    mountAppealRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      scopesOf: deps.safetyAppeals?.scopesOf ?? noScopes,
+      ...(deps.safetyAppeals ? { appeals: deps.safetyAppeals.appeals } : {}),
     });
     mountBroadcastAdminRoutes(router, {
       guards: deps.auth.admin,
