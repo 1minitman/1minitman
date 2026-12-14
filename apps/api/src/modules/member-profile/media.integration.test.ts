@@ -581,6 +581,26 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
         });
       });
 
+      test('P-0518: a type an admin allows but with no known signature is refused at upload-url (415), before any upload', async () => {
+        const member = await newMember();
+        const [saved] = await admin.db.execute<{ types: string }>(sql`
+          SELECT value::text AS types FROM remote_config WHERE key = 'media.upload.mime_types'`);
+        const types = JSON.parse(saved!.types) as Record<string, string[]>;
+        const asked = await withRemoteConfigForTest(
+          {
+            'media.upload.mime_types': {
+              ...types,
+              voice_prompt: [...types.voice_prompt!, 'audio/mpeg'],
+            },
+          },
+          () => askUrl(member, { kind: 'voice_prompt', mime_type: 'audio/mpeg' }, bodyOf(500, 81)),
+        );
+        expect([asked.res.status, (await json(asked.res)).reason]).toEqual([
+          415,
+          'unsupported_media_type',
+        ]);
+      });
+
       test('P-0518: a photo, clip or voice prompt not starting like its declared type is refused and discarded; each real one completes', async () => {
         const member = await newMember({ role: 'CLASSIC' }); // Premium: room for 3 photos and 2 clips
         const send = async (kind: string, mime: string, body: ReturnType<typeof bodyOf>) => {

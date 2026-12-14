@@ -34,7 +34,8 @@ export const mediaUploadUrlRoute = createRoute({
   summary: 'Ask for an upload URL (PM1, PM2, PM8, P4, GD4)',
   description:
     'Checks, in order: the `media.upload` rate limit (429); the type against ' +
-    '`media.upload.mime_types` for the kind (415 `unsupported_media_type`); in production, PDF ' +
+    '`media.upload.mime_types` for the kind, and one whose file signature is known (415 ' +
+    '`unsupported_media_type`); in production, PDF ' +
     'evidence until it can be sanitised (422 `validation` on `mime_type`, GAP-MOD04-43); the size against ' +
     '`media.upload.max_bytes` (413 `payload_too_large`, with `limit`); for a photo or clip, the ' +
     "member's biometric consent (403 `consent_missing`, rule 7); for a photo or clip, the plan's " +

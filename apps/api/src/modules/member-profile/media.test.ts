@@ -14,6 +14,7 @@ import { pendingRowMediaQueue } from './application/media';
 import {
   isSlotted,
   limitsOfKind,
+  hasSignature,
   matchesSignature,
   PDF_SANITISER_READY,
   pdfEvidenceRefused,
@@ -347,5 +348,29 @@ describe('pdfEvidenceRefused (GAP-MOD04-43)', () => {
       photo: false,
       closed: false,
     });
+  });
+});
+
+describe('hasSignature (P-0518)', () => {
+  test('every type the seeds allow has one; another type does not', () => {
+    const seeded = [
+      'image/jpeg',
+      'image/png',
+      'image/heic',
+      'image/heif',
+      'video/mp4',
+      'video/quicktime',
+      'audio/ogg',
+      'audio/opus',
+      'audio/mp4',
+      'audio/aac',
+      'application/pdf',
+    ];
+    expect(seeded.every(hasSignature)).toBe(true);
+    expect([
+      hasSignature(' Image/JPEG '),
+      hasSignature('audio/mpeg'),
+      hasSignature('toString'),
+    ]).toEqual([true, false, false]);
   });
 });

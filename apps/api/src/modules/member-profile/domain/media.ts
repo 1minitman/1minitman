@@ -176,6 +176,14 @@ export const matchesSignature = (mime: string, head: Uint8Array): boolean =>
   SIGNATURES[mime.trim().toLowerCase()]?.(head) ?? false;
 
 /**
+ * Whether a type has a known signature. `media.upload.mime_types` is admin-edited: a type added
+ * there without one is refused at upload-url (415), before the member uploads anything, rather
+ * than failing every complete as `type_mismatch` (P-0518, review).
+ */
+export const hasSignature = (mime: string): boolean =>
+  Object.hasOwn(SIGNATURES, mime.trim().toLowerCase());
+
+/**
  * GAP-MOD04-43 (SECURITY): no transcoder sanitises a PDF yet (scripts, attachments, metadata), so
  * PDF evidence is refused in production. Closing the gap, with a sanitiser in `media.process`, is
  * what turns this to true; staging and development take PDFs already, through the placeholder.
