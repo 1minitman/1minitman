@@ -148,7 +148,7 @@ export const pendingActions = pgTable('pending_actions', {
   completedAt: timestamp('completed_at', TIMESTAMPTZ),
   expiresAt: timestamp('expires_at', TIMESTAMPTZ)
     .notNull()
-    .default(sql`now() + interval '30 days'`),
+    .default(sql`(now() + '30 days'::interval)`),
 });
 
 /** Every check's outcome (no raw biometrics: vendor references and scores only). */
@@ -210,24 +210,4 @@ export const carrierChecks = pgTable('carrier_checks', {
   holdUntil: timestamp('hold_until', TIMESTAMPTZ),
   nextCheckDueAt: timestamp('next_check_due_at', TIMESTAMPTZ).notNull(),
   createdAt: timestamp('created_at', TIMESTAMPTZ).notNull().defaultNow(),
-});
-
-/** `reverification_requests.status` CHECK. */
-export const REVERIFICATION_STATUSES = ['open', 'completed', 'cancelled'] as const;
-export type ReverificationStatus = (typeof REVERIFICATION_STATUSES)[number];
-
-/** An admin's forced re-verification (A11, AD-13); one open per member (`uq_reverify_open`). */
-export const reverificationRequests = pgTable('reverification_requests', {
-  id: uuid().primaryKey().default(uuidV7),
-  userId: uuid('user_id').notNull(),
-  requestedBy: uuid('requested_by').notNull(),
-  reasonCode: text('reason_code').notNull(),
-  note: text(),
-  caseId: uuid('case_id'),
-  badgeApplicationId: uuid('badge_application_id'),
-  status: text().$type<ReverificationStatus>().notNull().default('open'),
-  dueAt: timestamp('due_at', TIMESTAMPTZ),
-  createdAt: timestamp('created_at', TIMESTAMPTZ).notNull().defaultNow(),
-  completedAt: timestamp('completed_at', TIMESTAMPTZ),
-  cancelledAt: timestamp('cancelled_at', TIMESTAMPTZ),
 });

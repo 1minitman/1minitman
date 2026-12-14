@@ -28,6 +28,19 @@ describe.skipIf(!ready)('migration 0060: face template deletion at the vendor', 
     expect(column).toEqual({ type: 'timestamp with time zone', nullable: 'YES' });
   });
 
+  test('the API roles may read vendor_deleted_at, and still not the sealed template reference', async () => {
+    const rows = await owner<{ role: string; deleted: boolean; sealed: boolean }[]>`
+      SELECT r AS role,
+             has_column_privilege(r, 'face_templates', 'vendor_deleted_at', 'SELECT') AS deleted,
+             has_column_privilege(r, 'face_templates', 'vendor_template_ref_enc', 'SELECT') AS sealed
+        FROM unnest(ARRAY['app_api', 'app_admin_api']) AS r ORDER BY r`;
+    // Spread: the RowList carries extra fields toEqual's types do not accept.
+    expect([...rows]).toEqual([
+      { role: 'app_admin_api', deleted: true, sealed: false },
+      { role: 'app_api', deleted: true, sealed: false },
+    ]);
+  });
+
   test('the job queue index holds only deleted templates still waiting for the vendor', async () => {
     expect(await indexDef('idx_face_templates_vendor_delete')).toBe(
       'CREATE INDEX idx_face_templates_vendor_delete ON public.face_templates USING btree (deleted_at) WHERE ((deleted_at IS NOT NULL) AND (vendor_deleted_at IS NULL))',
