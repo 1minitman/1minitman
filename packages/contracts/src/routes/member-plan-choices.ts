@@ -6,7 +6,7 @@ import {
   LapseChoicesSchema,
   SafetyBriefingAckPutSchema,
   SafetyBriefingAckSchema,
-} from '../schemas/member-billing';
+} from '../schemas/member-plan-choices';
 import { MEMBER_TOKEN_SECURITY, problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operation';
 
 // MOD-10-API-07 (P-0514; TRX-301; MOD-10 plan §4.1, §4.3 rules 10, 11 and 21). None of these writes
@@ -97,7 +97,7 @@ export const safetyBriefingAckRoute = createRoute({
 });
 
 /** Every route of this file. */
-export const MEMBER_BILLING_ROUTES = [
+export const MEMBER_PLAN_CHOICES_ROUTES = [
   lapseChoicesPutRoute,
   internationalPutRoute,
   safetyBriefingAckRoute,

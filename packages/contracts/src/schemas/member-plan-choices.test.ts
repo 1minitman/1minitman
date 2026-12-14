@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { MEMBER_BILLING_ROUTES } from '../routes/member-billing';
+import { MEMBER_PLAN_CHOICES_ROUTES } from '../routes/member-plan-choices';
 import {
   INTERNATIONAL_COUNTRIES_MAX,
   InternationalPutSchema,
@@ -7,7 +7,7 @@ import {
   LapseChoicesPutSchema,
   SAFETY_BRIEFING_CARDS,
   SafetyBriefingAckPutSchema,
-} from './member-billing';
+} from './member-plan-choices';
 
 // MOD-10-API-07 (P-0514): the request bodies of BL6, GD2 and GD3, and the routes' place.
 
@@ -56,7 +56,7 @@ describe('member billing bodies', () => {
 
   test('the three member routes, no rate-limit policy named yet (GAP-MOD10-09)', () => {
     expect(
-      MEMBER_BILLING_ROUTES.map((route) => ({
+      MEMBER_PLAN_CHOICES_ROUTES.map((route) => ({
         call: `${route.method.toUpperCase()} ${route.path}`,
         policy: (route as Record<string, unknown>)['x-rate-limit-policy'],
       })),

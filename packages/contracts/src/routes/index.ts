@@ -30,7 +30,7 @@ export * from './member-me';
 export * from './member-prompts';
 export * from './member-profile';
 export * from './member-preferences';
-export * from './member-billing';
+export * from './member-plan-choices';
 export * from './member-media';
 export * from './member-setup';
 export * from './badge';

@@ -53,7 +53,14 @@ const CHOICE_COLUMNS = sql`subscription_id::text AS subscription_id, to_role::te
 const ACK_COLUMNS = sql`briefing_version::int AS briefing_version, cards_viewed::int[] AS cards_viewed,
   ${iso(sql`acknowledged_at`)} AS acknowledged_at, ${iso(sql`expires_at`)} AS expires_at`;
 
-const billingTx = (tx: Tx, memberId: string): MemberBillingTx => ({
+/** The subscription environments a lapse can come from (GAP-MOD10-35: production only in production). */
+export type SubscriptionEnvironment = 'production' | 'sandbox';
+
+const billingTx = (
+  tx: Tx,
+  memberId: string,
+  environments: readonly SubscriptionEnvironment[],
+): MemberBillingTx => ({
   async lockMedia() {
     await tx.execute(
       sql`SELECT pg_advisory_xact_lock(hashtextextended(${`media:${memberId}`}, 0))`,
@@ -67,6 +74,7 @@ const billingTx = (tx: Tx, memberId: string): MemberBillingTx => ({
                  ${iso(sql`CASE WHEN status = 'grace' THEN grace_ends_at ELSE current_period_end END`)} AS lapse_at
             FROM subscriptions
            WHERE user_id = ${memberId}::uuid AND plan_code IN ('premium', 'gold')
+             AND environment = ANY(${texts(environments)})
              AND ((status = 'active' AND cancel_at_period_end) OR status = 'grace')
            ORDER BY 3, id
            LIMIT 1`,
@@ -211,7 +219,10 @@ const billingTx = (tx: Tx, memberId: string): MemberBillingTx => ({
   },
 });
 
-export const postgresMemberBillingStore = (database: Database): MemberBillingStore => ({
+export const postgresMemberBillingStore = (
+  database: Database,
+  options: { environments: readonly SubscriptionEnvironment[] },
+): MemberBillingStore => ({
   inTransaction: (memberId, run) =>
-    withMemberTx(database, memberId, (tx) => run(billingTx(tx, memberId))),
+    withMemberTx(database, memberId, (tx) => run(billingTx(tx, memberId, options.environments))),
 });

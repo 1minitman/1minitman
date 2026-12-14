@@ -73,16 +73,22 @@ afterAll(async () => {
 });
 
 describe.skipIf(!ready)('0120 · role_after_lapse()', () => {
-  test('read-only, not a definer, a pinned search path; the member API may call it', async () => {
+  test('read-only, not a definer, a pinned search path; the member API and the worker may call it, not PUBLIC', async () => {
     const [fn] = await owner<Record<string, unknown>[]>`
       SELECT p.prosecdef AS definer, p.provolatile AS volatility, p.proconfig AS config,
-             has_function_privilege('app_api', p.oid, 'EXECUTE') AS api_execute
+             has_function_privilege('public', p.oid, 'EXECUTE') AS public_execute,
+             has_function_privilege('app_api', p.oid, 'EXECUTE') AS api_execute,
+             has_function_privilege('app_worker', p.oid, 'EXECUTE') AS worker_execute,
+             has_function_privilege('app_admin_api', p.oid, 'EXECUTE') AS admin_execute
         FROM pg_proc p WHERE p.proname = 'role_after_lapse'`;
     expect({ ...fn }).toEqual({
       definer: false,
       volatility: 's',
       config: ['search_path=public, pg_temp'],
+      public_execute: false,
       api_execute: true,
+      worker_execute: true,
+      admin_execute: false,
     });
   });
 

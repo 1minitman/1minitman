@@ -11,7 +11,10 @@ export {
   LAPSE_HIDE_CEILING_DAYS,
   type MemberBilling,
 } from './application/member-billing';
-export { postgresMemberBillingStore } from './infrastructure/member-billing-store';
+export {
+  postgresMemberBillingStore,
+  type SubscriptionEnvironment,
+} from './infrastructure/member-billing-store';
 export {
   mountMemberBillingRoutes,
   type MemberBillingRoutesDeps,

@@ -684,7 +684,12 @@ const app = createApp({
     memberAnnouncements: createMemberAnnouncements(database),
     memberPushTokens: createMemberPushTokens(database),
     memberPreferences: createMemberPreferences(database),
-    memberBilling: createMemberBilling({ store: postgresMemberBillingStore(database) }),
+    memberBilling: createMemberBilling({
+      store: postgresMemberBillingStore(database, {
+        // GAP-MOD10-35 (TRX-298): a production lapse only in production; testers see sandbox too.
+        environments: env.APP_ENV === 'production' ? ['production'] : ['production', 'sandbox'],
+      }),
+    }),
     memberActivity: createMemberActivity(database),
     // D16 read-all: as the worker after an inbox row (TRX-151 (3)), the cached count first.
     inboxChanged: async (memberId) => {

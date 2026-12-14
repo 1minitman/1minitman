@@ -7,7 +7,8 @@
 -- (`media.photos_max`, `media.clips_max`, `chat.open_conversations` in role_entitlements).
 --
 -- Read-only and not a definer: it reads `users`, `entitlement_grants`, `plans` and
--- `badge_applications`, which every login already reads. Nothing here changes a role or a grant;
+-- `badge_applications`, which the logins already read. EXECUTE is taken from PUBLIC; roles/roles.sql
+-- grants it to the member API (BL6) and the worker (billing.grace). Nothing here changes a role or a grant;
 -- the lapse itself is billing.grace's (MOD-10-WRK-01), through the entitlement service.
 
 CREATE OR REPLACE FUNCTION role_after_lapse(p_user uuid, p_subscription uuid, p_at timestamptz)
@@ -35,4 +36,5 @@ LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
     CASE WHEN u.is_verified THEN coalesce((SELECT plan_code FROM best), 'free'::plan_t) ELSE 'free'::plan_t END
   FROM u;
 $$;
+REVOKE EXECUTE ON FUNCTION role_after_lapse(uuid, uuid, timestamptz) FROM PUBLIC;
 COMMENT ON FUNCTION role_after_lapse(uuid, uuid, timestamptz) IS 'The role and plan at p_at once subscription p_subscription has lapsed: compute_member_role() without that subscription''s grants (MOD-10 rules 10 and 11, BL6 limits, P-0514, TRX-301). Read-only.';

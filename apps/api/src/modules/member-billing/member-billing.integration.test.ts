@@ -21,12 +21,18 @@ describe.skipIf(!memberUrl || !ownerUrl)('member billing on PostgreSQL (MOD-10-A
   let database: Database;
   let owner: postgres.Sql;
   let billing: MemberBilling;
+  let production: MemberBilling;
   let n = 0;
 
   beforeAll(() => {
     database = createDatabase({ url: memberUrl!, surface: 'member', appEnv: 'local' });
     owner = postgres(ownerUrl!, { max: 1, onnotice: () => {} });
-    billing = createMemberBilling({ store: postgresMemberBillingStore(database) });
+    billing = createMemberBilling({
+      store: postgresMemberBillingStore(database, { environments: ['production', 'sandbox'] }),
+    });
+    production = createMemberBilling({
+      store: postgresMemberBillingStore(database, { environments: ['production'] }),
+    });
   });
 
   afterAll(async () => {
@@ -47,7 +53,7 @@ describe.skipIf(!memberUrl || !ownerUrl)('member billing on PostgreSQL (MOD-10-A
   };
 
   /** A Premium member whose subscription lapses at `lapseAt` (grace or a period-end cancel). */
-  const lapsingPremium = async (lapseAt: Date, grace = false) => {
+  const lapsingPremium = async (lapseAt: Date, grace = false, environment = 'production') => {
     const member = await newMember();
     const { grantId } = await setMemberRoleForTest(member, {
       role: 'CLASSIC',
@@ -58,11 +64,11 @@ describe.skipIf(!memberUrl || !ownerUrl)('member billing on PostgreSQL (MOD-10-A
     const [sub] = await owner<{ id: string }[]>`
       INSERT INTO subscriptions (user_id, plan_code, price_id, provider, provider_subscription_id,
                                  status, current_period_start, current_period_end,
-                                 cancel_at_period_end, grace_ends_at)
+                                 cancel_at_period_end, grace_ends_at, environment)
       VALUES (${member}, 'premium', ${price!.id}, 'flutterwave', ${`sub-${run}-${n}`},
               ${grace ? 'grace' : 'active'}, now() - interval '20 days',
               ${grace ? new Date(Date.now() - DAY) : lapseAt}, ${!grace},
-              ${grace ? lapseAt : null})
+              ${grace ? lapseAt : null}, ${environment})
       RETURNING id::text AS id`;
     // The grant names its subscription, as billing.sync writes it (no end date).
     await owner`UPDATE entitlement_grants SET source_id = ${sub!.id} WHERE id = ${grantId}`;
@@ -185,6 +191,16 @@ describe.skipIf(!memberUrl || !ownerUrl)('member billing on PostgreSQL (MOD-10-A
     });
     expect(Math.round((Date.parse(saved.hide_until) - graceEnd.getTime()) / DAY)).toBe(88);
     expect(saved.to_role).toBe('ACTIVE');
+  });
+
+  test('GAP-MOD10-35: in production a sandbox subscription is no lapse to choose for; elsewhere it is', async () => {
+    const { member } = await lapsingPremium(new Date(Date.now() + 4 * DAY), false, 'sandbox');
+    const [main] = await media(member, 1);
+    const input = { kept_media_ids: [main!], kept_conversation_ids: [] };
+    expect({
+      production: await refusal(production.saveLapseChoices(member, input)),
+      staging: await refusal(billing.saveLapseChoices(member, input)),
+    }).toEqual({ production: 'illegal_state', staging: 'ok' });
   });
 
   test('GD2: a Black Badge member saves NG; a closed market or an unverified member is refused; the Gold step is recorded', async () => {
