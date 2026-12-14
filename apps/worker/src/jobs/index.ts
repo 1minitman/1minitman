@@ -12,9 +12,15 @@ import { createExportsAdminBuild } from './exports-admin-build';
 import { createExportsAdminPurge } from './exports-admin-purge';
 import { createI18nPublishCheck, snapshotSourceFromProcess } from './i18n-publish';
 import { exportStorageFromProcess } from '../exports/settings';
-import { placeholderProvidersFromProcess } from '../media/placeholders';
+import { createFaceTemplateDelete, faceTemplateDeleteFromProcess } from './face-template-delete';
+import {
+  placeholderFaceMatcherFromProcess,
+  placeholderProvidersFromProcess,
+} from '../media/placeholders';
 import { mediaStorageFromProcess } from '../media/settings';
+import { createLivenessTemplate } from './liveness-template';
 import { createMediaProcess } from './media-process';
+import { livenessTemplateSettingsFromProcess } from '../verification/liveness-template';
 import { deliverySettingsFromProcess } from '../notifications/settings';
 import { createNotificationsDeliver } from './notifications-deliver';
 import { partitionsEnsure } from './partitions-ensure';
@@ -33,6 +39,12 @@ export const jobs: JobDefinition[] = [
   createMediaProcess({
     storage: mediaStorageFromProcess,
     providers: placeholderProvidersFromProcess,
+  }) as JobDefinition,
+  // P-0423: the face template after a passed check (PLACEHOLDER source, GAP-MOD06-19).
+  createLivenessTemplate({
+    settings: livenessTemplateSettingsFromProcess,
+    storage: mediaStorageFromProcess,
+    faceMatcher: placeholderFaceMatcherFromProcess,
   }) as JobDefinition,
   partitionsEnsure,
   partitionsRetain,
@@ -64,4 +76,6 @@ export const jobs: JobDefinition[] = [
   createI18nPublishCheck({ source: snapshotSourceFromProcess }),
   // The shared stale-claim release of every review queue (MOD-04-API-05, TRX-206; R16, R29).
   casesReleaseStale,
+  // Rule 21 at the vendor after a biometric consent withdrawal (MOD-06-API-06, TRX-225).
+  createFaceTemplateDelete({ deps: faceTemplateDeleteFromProcess }),
 ];
