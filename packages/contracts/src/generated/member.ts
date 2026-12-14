@@ -9018,7 +9018,7 @@ export interface components {
         };
         MediaUploadRequest: {
             /** @enum {string} */
-            kind: "photo" | "clip" | "voice_prompt";
+            kind: "photo" | "clip" | "voice_prompt" | "evidence";
             mime_type: string;
             bytes: number;
             sha256: string;
@@ -9027,7 +9027,7 @@ export interface components {
             /** Format: uuid */
             media_id: string;
             /** @enum {string} */
-            kind: "photo" | "clip" | "voice_prompt";
+            kind: "photo" | "clip" | "voice_prompt" | "evidence";
             /** @enum {string} */
             status: "quarantine" | "processing" | "active" | "hidden" | "rejected" | "deleted";
             /** @enum {string} */
