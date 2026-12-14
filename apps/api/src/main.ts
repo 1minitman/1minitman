@@ -135,6 +135,7 @@ import {
 import { createAdminSearch, createAdminSearchRegistry } from './platform/search';
 import { createConsoleRepository } from './modules/console';
 import { postgresBadgeStore, postgresVerificationStore } from './modules/verification';
+import { createMemberBillingStore } from './modules/billing';
 import { createMemberReveals, createRevealStore } from './modules/member-administration';
 import {
   createMember360Store,
@@ -672,6 +673,11 @@ const app = createApp({
     memberBadge: postgresBadgeStore(database),
     // MOD-06-API-06: PM4; after a withdrawal, the entitlement cache goes and the sockets hear it.
     memberVerification: postgresVerificationStore(database),
+    // MOD-10-API-05a: BL1 and BL2; sandbox rows never show in production (GAP-MOD10-35). The receipt
+    // PDF's bucket is not decided yet (GAP-MOD10-36), so its route answers 503 for a rendered one.
+    memberBilling: createMemberBillingStore(database, {
+      environments: env.APP_ENV === 'production' ? ['production'] : ['production', 'sandbox'],
+    }),
     verificationWithdrawn: (memberId) => entitlementSignal.changed(memberId),
     ...(memberPhone ? { memberPhone } : {}),
     ...(memberSignInMethods ? { memberSignInMethods } : {}),
