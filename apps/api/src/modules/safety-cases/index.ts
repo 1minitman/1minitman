@@ -34,3 +34,15 @@ export { CASES_ASSIGN, CASES_CLAIM, CASES_READ, type CaseRoutesDeps } from './ht
 export { mountSafetyCaseRoutes, type SafetyCaseRoutesDeps } from './http/routes';
 export { caseInScope, caseRow } from './infrastructure/case-store';
 export { unavailableRestrictions } from './infrastructure/restrictions';
+export type {
+  AgeCheckDecideAnswer,
+  AgeCheckRequestInput,
+  AgeCheckView,
+  CaseExtras,
+  QaInput,
+} from './application/case-extras';
+export {
+  createCaseExtras,
+  listWatchers,
+  watchersOnDecide,
+} from './infrastructure/case-extras-store';
