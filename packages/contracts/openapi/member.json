@@ -4035,6 +4035,24 @@
           "verified_since"
         ]
       },
+      "BillingRestore": {
+        "type": "object",
+        "properties": {
+          "restore": {
+            "type": "string",
+            "enum": [
+              "requested"
+            ]
+          },
+          "billing": {
+            "$ref": "#/components/schemas/MemberBilling"
+          }
+        },
+        "required": [
+          "restore",
+          "billing"
+        ]
+      },
       "MemberBilling": {
         "type": "object",
         "properties": {
@@ -12412,6 +12430,86 @@
             "description": "`internal`: Internal error",
             "x-problem-codes": [
               "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/billing/restore": {
+      "post": {
+        "tags": [
+          "Member billing"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": "billing.restore",
+        "summary": "Restore store purchases",
+        "description": "BL1 \"Restore purchases\": the member's RevenueCat record is re-read by the worker within a minute and applied as its webhooks would be; the app re-reads BL1 on `entitlements.changed`. A store subscription is refreshed only if it is already known (GAP-MOD10-54). Idempotent: a repeat within the hour records nothing new. 202 with BL1 as it stands now.",
+        "responses": {
+          "202": {
+            "description": "The restore is requested.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingRestore"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`restricted`: Account restricted",
+            "x-problem-codes": [
+              "restricted"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
             ],
             "content": {
               "application/problem+json": {
