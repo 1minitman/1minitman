@@ -374,6 +374,42 @@ describe.skipIf(!url)('A17 reason codes and A14 safety macros on PostgreSQL', ()
       switchedOff.headers.get('etag')!,
     );
     expect(renamed.status).toBe(200);
+    // Switched back on while its reason is retired: refused, though the reason did not change.
+    const back = await call(
+      lead,
+      'PATCH',
+      `/macros/${macroId}`,
+      { is_active: true, reason },
+      renamed.headers.get('etag')!,
+    );
+    expect(back.status).toBe(422);
+    expect(JSON.stringify(await json(back))).toContain('reason_code');
+  });
+
+  test('GAP-MOD09-74: a stored key no longer in the catalogue does not block other edits', async () => {
+    const code = `${prefix}_legacy`;
+    await database.db.execute(sql`
+      INSERT INTO decision_reasons (domain, code, category, label_key, member_message_key, sort)
+      VALUES ('sanction', ${code}, 'other', 'reason.sanction.withdrawn_copy',
+              'sanction.withdrawn_copy', 950)`);
+    const path = `/sanctions/reasons/${code}`;
+    const asked = await call(lead, 'PATCH', path, { sort: 951, reason }, await etagOf(code));
+    expect(asked.status).toBe(202);
+    const id = (await json(asked)).approval_id as string;
+    expect((await access.approvals.approve(actor(second), id, null)).ok).toBe(true);
+    expect(await reasonOf(code)).toMatchObject({
+      sort: 951,
+      label_key: 'reason.sanction.withdrawn_copy',
+    });
+    // Setting such a key is still refused.
+    const set = await call(
+      lead,
+      'PATCH',
+      path,
+      { label_key: 'reason.sanction.other_withdrawn', reason },
+      await etagOf(code),
+    );
+    expect(set.status).toBe(422);
   });
 
   test('macros: create, list, change with If-Match, each audited; cases.read reads only', async () => {
@@ -430,6 +466,17 @@ describe.skipIf(!url)('A17 reason codes and A14 safety macros on PostgreSQL', ()
     ]);
     expect(await ours('?case_kind=appeal')).toEqual([`Every kind ${letters}`]);
     expect(await ours('?case_kind=report&active=true')).toEqual([`Warn harassment ${letters}`]);
+    // Support macros are MOD-15's: never listed or changed here.
+    const [support] = await database.db.execute<{ id: string }>(sql`
+      INSERT INTO admin_macros (domain, name, case_kinds, decision, reason_code, body, is_active)
+      VALUES ('support', ${`Support reply ${letters}`}, '{report}', 'warn', 'harassment',
+              '{"en": "Thanks"}'::jsonb, true)
+      RETURNING id::text AS id`);
+    const all = await call(reader, 'GET', '/macros?case_kind=report');
+    const listedItems = (await json(all)).items as Json[];
+    expect(listedItems.map((item) => item.name)).not.toContain(`Support reply ${letters}`);
+    expect(listedItems.every((item) => item.domain === 'safety')).toBe(true);
+    expect((await call(lead, 'DELETE', `/macros/${support!.id}`, { reason })).status).toBe(404);
     expect((await call(reader, 'POST', '/macros', macro('Reader'))).status).toBe(403);
 
     const path = `/macros/${made.id as string}`;
