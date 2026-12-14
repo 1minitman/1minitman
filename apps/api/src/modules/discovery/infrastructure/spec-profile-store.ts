@@ -95,9 +95,9 @@ export const postgresSpecProfileReader = (database: Database): SpecProfileReader
         ).map((row) => row.slug),
       ),
     sharedSpecKeys: (viewerId, targetId) =>
-      // The other member's consent-gated answers are not readable through profile_answers
-      // (migration 0077): shared_spec_keys() (migration 0123, TRX-306) returns the keys both hold,
-      // a consent-gated one only under both members' current consent, in the order shown.
+      // shared_spec_keys() (migration 0123, TRX-306) with no match: the keys both hold in sets
+      // shown on the profile, in the order shown. Consent-gated sets are shared only on a match
+      // (the match view), never on the spec profile.
       as(viewerId, async (tx) => {
         const [row] = await rows<{ keys: string[] | null }>(
           tx,

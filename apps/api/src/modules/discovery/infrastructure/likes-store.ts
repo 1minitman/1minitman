@@ -39,8 +39,8 @@ const ORDER: Record<LikesSort, SQL> = {
   new: sql`l.created_at DESC, l.from_user_id`,
   // From coarse points only; a member who hides distance sorts last, so the order reveals nothing.
   near: sql`distance_km ASC NULLS LAST, l.created_at DESC, l.from_user_id`,
-  // The count orders only: sensitive answers are never shown by it. It is shared_spec_keys()
-  // (migration 0123, TRX-306): a consent-gated key counts only under both members' consent.
+  // The count orders only. It is shared_spec_keys() (migration 0123, TRX-306) with no match, so
+  // consent-gated sets never count here: they are shared only on a match.
   specs: sql`shared DESC, l.created_at DESC, l.from_user_id`,
 };
 

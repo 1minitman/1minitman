@@ -55,8 +55,9 @@ export const postgresMatchReader = (database: Database): MatchReader => {
                    LIMIT 1) AS main_photo,
                  CASE WHEN p.show_distance AND p.location IS NOT NULL AND v.location IS NOT NULL
                       THEN ST_Distance(p.location, v.location) / 1000 END AS distance_km,
-                 -- Migration 0123 (TRX-306): consent-gated keys only under both consents.
-                 shared_spec_keys(${memberId}::uuid, m.other) AS shared,
+                 -- Migration 0123 (TRX-306): consent-gated keys only on this live match, under
+                 -- both consents, while my answer is older than the match.
+                 shared_spec_keys(${memberId}::uuid, m.other, m.id) AS shared,
                  p.presence_pref = 'invisible' AS invisible
             FROM m
             JOIN profiles p ON p.user_id = m.other

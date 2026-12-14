@@ -1,22 +1,32 @@
 -- 0123 · MOD-04-DB-followup-shared-spec-keys (P-0463; TRX-306): GAP-MOD04-18 part (2). Phase:
--- expand. One function is added; nothing is dropped or changed.
+-- expand. One function is added; nothing else is dropped or changed.
 --
 -- Migration 0077 (TRX-252) made other members' answers in consent-gated sets (faith, genotype)
 -- unreadable through profile_answers, so the three readers of shared specs (the spec profile's
 -- sharedSpecKeys, the likes list's specs order and the match view's shared specs) never saw a
--- shared consent-gated answer. The coordinator's 12 Dec 2026 ruling shows one while both members
--- hold that consent now.
+-- shared consent-gated answer. The coordinator's rulings (12 Dec 2026; privacy ruling on #506,
+-- 14 Dec 2026) show one only on the match, and only so that a viewer cannot probe a target's faith
+-- or genotype by changing their own answer.
 --
--- shared_spec_keys(viewer, target) returns the keys (`<set_key>:<option_key>`) of the answers both
--- members hold, as the readers compute them today, now read with the owner's rights:
+-- shared_spec_keys(viewer, target, match DEFAULT NULL) returns the keys (`<set_key>:<option_key>`)
+-- of the answers both members hold, read with the owner's rights:
 --   * the viewer's answers that the target also holds, never a prefer-not-to-say option;
 --   * a set that needs no consent only when it is shown on the profile (show_on_profile), exactly
---     what 0077's cross-member read lets the readers see today;
---   * a set that needs consent (faith, genotype) only while both members' latest consent of its
---     kind is a grant (has_current_consent(), migration 0054). Such sets are not shown on the
---     profile (show_on_profile false, premium rules P3), so that flag does not apply to them: the
---     shared spec is the ruled exception, shown only under both consents (the application's
---     visibleSpecKeys() checks the same consents again);
+--     what 0077's cross-member read lets the readers see today; with or without a match;
+--   * a set that needs consent (faith, genotype) only when all of these hold:
+--       - a match is named, and it is a live match (status 'active') between exactly the viewer
+--         and the target (user_a, user_b as LEAST, GREATEST); the match view passes its match, the
+--         spec profile and the likes list pass none, so they never show such a key;
+--       - both members' latest consent of the set's kind is a grant (has_current_consent(), 0054);
+--       - the viewer's answer in that set was last changed before the match was created. Answers
+--         are written by deleting and re-inserting a changed set (preferences-store
+--         replaceAnswers; an unchanged set is left alone), so max(created_at) of the viewer's rows
+--         in the set is its last change. A change after the match hides the key for that match for
+--         good, even when changed back. The target's own changes do not enter the viewer's rule.
+--     Such sets are not shown on the profile (show_on_profile false, premium rules P3), so that
+--     flag does not apply to them. The seeded gated sets are single-select (multi_select false):
+--     a future multi-select gated set needs its own ruling, since selecting every option before
+--     matching would reveal the target's answer;
 --   * only for a target the viewer may see: not the viewer, the profile not hidden, the account
 --     active and no block either way (member_profile_shown() of 0077, with the viewer named).
 --     Otherwise the result is empty, so a blocked or hidden member cannot be probed through it.
@@ -26,10 +36,14 @@
 -- Run notes
 --   * Run `pnpm db:roles` straight after this file: the EXECUTE grant (app_api only; the worker
 --     reads no shared spec) lives there.
---   * Safe to run a second time (CREATE OR REPLACE).
+--   * Safe to run a second time. The two-argument form of an earlier draft of this unmerged file
+--     is dropped, so no overload is left beside the three-argument one.
 
-CREATE OR REPLACE FUNCTION shared_spec_keys(p_viewer uuid, p_target uuid)
+DROP FUNCTION IF EXISTS shared_spec_keys(uuid, uuid);
+CREATE OR REPLACE FUNCTION shared_spec_keys(p_viewer uuid, p_target uuid, p_match uuid DEFAULT NULL)
 RETURNS text[] LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  v_matched_at timestamptz;
 BEGIN
   -- 0007 actor guard (see the header of 0007).
   IF app_current_user_id() IS NOT NULL THEN
@@ -48,6 +62,14 @@ BEGIN
   THEN
     RETURN '{}'::text[];
   END IF;
+  -- The named match, only when it is live and between exactly these two members.
+  IF p_match IS NOT NULL THEN
+    SELECT m.created_at INTO v_matched_at
+      FROM matches m
+     WHERE m.id = p_match
+       AND m.status = 'active'
+       AND m.user_a = LEAST(p_viewer, p_target) AND m.user_b = GREATEST(p_viewer, p_target);
+  END IF;
   RETURN ARRAY(
     SELECT mine.set_key || ':' || o.key
       FROM profile_answers mine
@@ -58,11 +80,15 @@ BEGIN
        AND NOT o.is_prefer_not_to_say
        -- A set without consent: only one shown on the profile, as 0077's cross-member read.
        AND ((s.needs_consent IS NULL AND s.show_on_profile)
-            -- A set that needs consent: only while both members hold that consent now.
+            -- A set that needs consent: on a live match of the two, both consenting now, and
+            -- the viewer's answer unchanged since the match was created.
             OR (s.needs_consent IS NOT NULL
+                AND v_matched_at IS NOT NULL
+                AND (SELECT max(c.created_at) FROM profile_answers c
+                      WHERE c.user_id = p_viewer AND c.set_key = s.key) < v_matched_at
                 AND has_current_consent(p_viewer, s.needs_consent)
                 AND has_current_consent(p_target, s.needs_consent)))
      ORDER BY mine.set_key, o.sort, o.key);
 END $$;
-COMMENT ON FUNCTION shared_spec_keys(uuid, uuid) IS 'The keys (set_key:option_key) of the answers p_viewer and p_target both hold, never prefer-not-to-say: in sets without consent that are shown on the profile, and in sets that need consent only while both members hold that consent now. Empty unless p_target is another member p_viewer may see (not hidden, active, no block either way). 0007 actor guard. Migration 0123 (TRX-306, GAP-MOD04-18).';
-REVOKE ALL ON FUNCTION shared_spec_keys(uuid, uuid) FROM PUBLIC;
+COMMENT ON FUNCTION shared_spec_keys(uuid, uuid, uuid) IS 'The keys (set_key:option_key) of the answers p_viewer and p_target both hold, never prefer-not-to-say: in sets without consent that are shown on the profile; in sets that need consent only for p_match, a live match of exactly the two, while both hold that consent now and the viewer''s answer in the set is older than the match. Empty unless p_target is another member p_viewer may see (not hidden, active, no block either way). 0007 actor guard. Migration 0123 (TRX-306, GAP-MOD04-18).';
+REVOKE ALL ON FUNCTION shared_spec_keys(uuid, uuid, uuid) FROM PUBLIC;

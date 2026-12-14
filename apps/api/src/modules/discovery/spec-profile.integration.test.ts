@@ -199,7 +199,7 @@ describe.skipIf(!ready)('the spec profile on PostgreSQL (MOD-07-API-05)', () => 
     expect(await reader().config('discovery.distance_bands_km')).toBeDefined();
   });
 
-  test('a shared consent-gated spec shows only while both members consent now (GAP-MOD04-18)', async () => {
+  test('a shared consent-gated spec never shows on the spec profile, even under both consents (GAP-MOD04-18)', async () => {
     const viewer = await member();
     const target = await member();
     for (const id of [viewer, target]) {
@@ -224,10 +224,11 @@ describe.skipIf(!ready)('the spec profile on PostgreSQL (MOD-07-API-05)', () => 
     const both = await keys();
     await consent(target, 'withdrawn');
     const withdrawn = await keys();
+    // Consent-gated sets are shared only on a match (the match view), never here.
     expect({ neither, viewerOnly, both, withdrawn }).toEqual({
       neither: [`${SET}:never`],
       viewerOnly: [`${SET}:never`],
-      both: [`${FAITH}:christian`, `${SET}:never`],
+      both: [`${SET}:never`],
       withdrawn: [`${SET}:never`],
     });
   });

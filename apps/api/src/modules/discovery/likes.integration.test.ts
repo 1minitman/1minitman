@@ -4,6 +4,7 @@ import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { RedisClient } from 'bun';
 import { sql } from 'drizzle-orm';
 import postgres from 'postgres';
+import { postgresPreferencesStore } from '../member-profile';
 import {
   postgresLikesReader,
   postgresMatchReader,
@@ -268,17 +269,12 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl || !ownerUrl)(
       expect(await reader.config('discovery.distance_bands_km')).toBeDefined();
     });
 
-    test('a shared consent-gated spec counts in the specs order and shows on the match only under both consents (GAP-MOD04-18)', async () => {
+    test('a shared consent-gated spec never counts in the specs order; on the match only under both consents, while my answer predates the match (GAP-MOD04-18)', async () => {
       const me = await member();
       const sharer = await member();
       const newer = await member();
       await react(sharer, me, 'like', 20);
       await react(newer, me, 'like', 10);
-      const [a, b] = me < sharer ? [me, sharer] : [sharer, me];
-      const [m] = await admin.db.execute<{ id: string }>(sql`
-        INSERT INTO matches (user_a, user_b, kind, intro_expires_at)
-        VALUES (${a}::uuid, ${b}::uuid, 'match', now() + interval '1 day')
-        RETURNING id::text AS id`);
       // Consent-gated (faith) and not shown on the profile, like the seeded faith set.
       const FAITH = `t_${run.replace(/[0-9]/g, (d) => 'abcdefghij'[Number(d)]!)}_lkfaith`;
       await admin.db.execute(sql`
@@ -286,14 +282,22 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl || !ownerUrl)(
                                  can_be_dealbreaker, show_on_profile)
         VALUES (${FAITH}, 'test.faith', 'faith', false, false, false, false)`);
       try {
-        const [opt] = await admin.db.execute<{ id: number }>(sql`
+        const opts = await admin.db.execute<{ id: number; key: string }>(sql`
           INSERT INTO options (set_key, key, label_key, sort)
-          VALUES (${FAITH}, 'christian', 'test.christian', 1) RETURNING id`);
+          VALUES (${FAITH}, 'christian', 'test.christian', 1), (${FAITH}, 'muslim', 'test.muslim', 2)
+          RETURNING id, key`);
+        const option = Object.fromEntries(opts.map((o) => [o.key, Number(o.id)]));
+        // Both answer before the match is made.
         for (const user of [me, sharer]) {
           await admin.db.execute(sql`
             INSERT INTO profile_answers (user_id, option_id, set_key)
-            VALUES (${user}::uuid, ${Number(opt!.id)}, ${FAITH})`);
+            VALUES (${user}::uuid, ${option.christian!}, ${FAITH})`);
         }
+        const [a, b] = me < sharer ? [me, sharer] : [sharer, me];
+        const [m] = await admin.db.execute<{ id: string }>(sql`
+          INSERT INTO matches (user_a, user_b, kind, intro_expires_at)
+          VALUES (${a}::uuid, ${b}::uuid, 'match', now() + interval '1 day')
+          RETURNING id::text AS id`);
         // Each record a second after the one before, so the latest never ties.
         let tick = 0;
         const consent = (id: string, action: 'granted' | 'withdrawn') => {
@@ -303,6 +307,11 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl || !ownerUrl)(
             VALUES (${id}::uuid, 'faith', ${action}::consent_action_t, 'v1', 'P2',
                     now() + make_interval(secs => ${tick}::int))`);
         };
+        /** My faith answer saved through the member profile's store (PUT /v1/me/answers). */
+        const save = (key: 'christian' | 'muslim') =>
+          postgresPreferencesStore(database).inTransaction(me, (store) =>
+            store.replaceAnswers([{ setKey: FAITH, optionIds: [option[key]!] }]),
+          );
         const seen = async () => ({
           specs: (await likes().received(me, { ...page, sort: 'specs' })).rows.map((r) => r.userId),
           match: (await postgresMatchReader(database).match(me, m!.id))!.other.sharedSpecs,
@@ -313,11 +322,22 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl || !ownerUrl)(
         const both = await seen();
         await consent(me, 'withdrawn');
         const withdrawn = await seen();
-        expect({ oneSide, both, withdrawn }).toEqual({
-          // No shared key counts: the newest like first.
-          oneSide: { specs: [newer, sharer], match: [] },
-          both: { specs: [sharer, newer], match: [`${FAITH}:christian`] },
-          withdrawn: { specs: [newer, sharer], match: [] },
+        await consent(me, 'granted');
+        // Re-saving the same answer after the match changes nothing.
+        await save('christian');
+        const resaved = await seen();
+        // A real change after the match hides it for this match, even once changed back.
+        await save('muslim');
+        await save('christian');
+        const changedBack = await seen();
+        // The specs order never counts the gated key: the newest like stays first throughout.
+        const order = [newer, sharer];
+        expect({ oneSide, both, withdrawn, resaved, changedBack }).toEqual({
+          oneSide: { specs: order, match: [] },
+          both: { specs: order, match: [`${FAITH}:christian`] },
+          withdrawn: { specs: order, match: [] },
+          resaved: { specs: order, match: [`${FAITH}:christian`] },
+          changedBack: { specs: order, match: [] },
         });
       } finally {
         await admin.db.execute(sql`DELETE FROM profile_answers WHERE set_key = ${FAITH}`);
