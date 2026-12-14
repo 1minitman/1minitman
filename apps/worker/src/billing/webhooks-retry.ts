@@ -43,16 +43,6 @@ export const parseRetrySetting = (key: string, value: unknown): number => {
   throw new Error(`${key} must be a whole number from ${min} to ${max}`);
 };
 
-/** When an event that failed at `lastAt` after `attempts` attempts may be tried again. */
-export const nextAttemptAt = (lastAt: Date, attempts: number, backoffSeconds: number): Date =>
-  new Date(lastAt.getTime() + backoffSeconds * 1000 * 2 ** Math.max(0, attempts - 1));
-
-interface AttemptEntry {
-  at?: string;
-  error?: string;
-  permanent?: boolean;
-}
-
 const setting = async (database: Database, key: string): Promise<number> => {
   const rows = await database.sql<{ value: unknown }[]>`
     SELECT value FROM remote_config WHERE key = ${key}`;
@@ -76,45 +66,43 @@ export const retryFailedWebhooks = async (
   const maxAttempts = await setting(database, MAX_ATTEMPTS_KEY);
   const backoff = await setting(database, BACKOFF_KEY);
   const outcome: RetryOutcome = { requeued: 0, exhausted: 0, permanent: 0 };
-  const exhausted: string[] = [];
 
-  await database.sql.begin(async (tx) => {
-    const scoped = onlyEvents ? tx`AND id = ANY(${[...onlyEvents]}::uuid[])` : tx``;
-    const failed = await tx<
-      { id: string; attempts: number; received_at: string; log: AttemptEntry[] }[]
-    >`
-      SELECT id::text AS id, attempts::int AS attempts, received_at::text AS received_at,
-             attempt_log AS log
-        FROM webhook_events
-       WHERE status = 'failed' AND signature_valid
-         AND provider = ANY(${[...RETRY_PROVIDERS]}::text[]) ${scoped}
-       ORDER BY received_at, id
-       LIMIT ${RETRY_BATCH}
-       FOR UPDATE SKIP LOCKED`;
-    const due: string[] = [];
-    for (const row of failed) {
-      const last = row.log.at(-1);
-      if (last?.permanent === true) {
-        outcome.permanent += 1;
-        continue;
-      }
-      if (row.attempts >= maxAttempts) {
-        exhausted.push(row.id);
-        continue;
-      }
-      const lastAt = new Date(last?.at ?? row.received_at);
-      if (nextAttemptAt(lastAt, row.attempts, backoff) <= now) due.push(row.id);
-    }
-    if (due.length > 0) {
-      await tx`
-        UPDATE webhook_events SET status = 'received'
-         WHERE id = ANY(${due}::uuid[]) AND status = 'failed'`;
-    }
-    outcome.requeued = due.length;
-  });
+  const scoped = onlyEvents
+    ? database.sql`AND id = ANY(${[...onlyEvents]}::uuid[])`
+    : database.sql``;
+  // Every filter is in SQL, so events that will never be retried (permanent, or at the cap) never
+  // fill a batch ahead of one that will (review of #510).
+  const retryable = database.sql`
+    status = 'failed' AND signature_valid
+    AND provider = ANY(${[...RETRY_PROVIDERS]}::text[])
+    AND NOT COALESCE((attempt_log -> -1 ->> 'permanent')::boolean, false) ${scoped}`;
 
-  for (const id of exhausted) {
-    // One console notification per event, however often the job sees it.
+  outcome.requeued = (
+    await database.sql<{ id: string }[]>`
+      WITH due AS (
+        SELECT id FROM webhook_events
+         WHERE ${retryable} AND attempts < ${maxAttempts}
+           AND COALESCE((attempt_log -> -1 ->> 'at')::timestamptz, received_at)
+               + make_interval(secs => ${backoff} * power(2, GREATEST(attempts - 1, 0)))
+               <= ${now.toISOString()}::timestamptz
+         ORDER BY received_at, id
+         LIMIT ${RETRY_BATCH}
+         FOR UPDATE SKIP LOCKED)
+      UPDATE webhook_events w SET status = 'received'
+        FROM due WHERE w.id = due.id
+      RETURNING w.id::text AS id`
+  ).length;
+
+  // At the cap and not yet alerted: one console notification each (the notifier's dedupe key is
+  // `job.failed:webhooks.retry:<id>`, so an alerted event is not considered again).
+  const exhausted = await database.sql<{ id: string }[]>`
+    SELECT id::text AS id FROM webhook_events
+     WHERE ${retryable} AND attempts >= ${maxAttempts}
+       AND NOT EXISTS (SELECT 1 FROM admin_notifications n
+                        WHERE n.dedupe_key = 'job.failed:webhooks.retry:' || webhook_events.id::text)
+     ORDER BY received_at, id
+     LIMIT ${RETRY_BATCH}`;
+  for (const { id } of exhausted) {
     await deps.notifier.jobFailed({
       job: 'webhooks.retry',
       jobId: id,
@@ -122,5 +110,12 @@ export const retryFailedWebhooks = async (
     });
     outcome.exhausted += 1;
   }
+
+  const [permanent] = await database.sql<{ n: number }[]>`
+    SELECT count(*)::int AS n FROM webhook_events
+     WHERE status = 'failed' AND signature_valid
+       AND provider = ANY(${[...RETRY_PROVIDERS]}::text[])
+       AND COALESCE((attempt_log -> -1 ->> 'permanent')::boolean, false) ${scoped}`;
+  outcome.permanent = permanent?.n ?? 0;
   return outcome;
 };

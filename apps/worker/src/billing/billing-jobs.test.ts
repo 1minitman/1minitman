@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { graceDayOf, parseGraceDays, reminderDayOf } from './grace';
 import { usd } from './trial-reminder';
-import { BACKOFF_KEY, MAX_ATTEMPTS_KEY, nextAttemptAt, parseRetrySetting } from './webhooks-retry';
+import { BACKOFF_KEY, MAX_ATTEMPTS_KEY, parseRetrySetting } from './webhooks-retry';
 
 // MOD-10-WRK-01 (P-0521): the pure parts of the three jobs. The SQL is proved in
 // billing-jobs.integration.test.ts.
@@ -23,13 +23,7 @@ describe('billing.grace days', () => {
   });
 });
 
-describe('webhooks.retry settings and backoff', () => {
-  test('each wait doubles the last', () => {
-    const at = new Date('2027-03-01T00:00:00Z');
-    expect(
-      [1, 2, 3, 4].map((n) => (nextAttemptAt(at, n, 60).getTime() - at.getTime()) / 1000),
-    ).toEqual([60, 120, 240, 480]);
-  });
+describe('webhooks.retry settings', () => {
   test('the bounds: attempts 1 to 10, backoff 10 to 3600 seconds', () => {
     expect(parseRetrySetting(MAX_ATTEMPTS_KEY, 5)).toBe(5);
     expect(parseRetrySetting(BACKOFF_KEY, 60)).toBe(60);

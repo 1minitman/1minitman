@@ -16,7 +16,11 @@ import type { Logger } from '../platform/logger';
 // provider re-query (rule 3). An erased member's access is ended, but nothing is sent to them.
 
 /** Subscriptions considered per pass and run. */
-export const GRACE_BATCH = 200;
+export let GRACE_BATCH = 200;
+/** Tests only: a small page proves the paging. */
+export const setGraceBatchForTest = (n: number) => {
+  GRACE_BATCH = n;
+};
 
 /** The days of grace on which N15 goes out [TR §4.6], [DD §1] ("day 1, 4, 6"). */
 export const REMINDER_DAYS = [1, 4, 6] as const;
@@ -158,36 +162,55 @@ export const runBillingGrace = async (
   const outcome: GraceOutcome = { reminded: 0, lapsed: 0, onHold: 0 };
   const days = await graceDays(database);
 
-  const inGrace = await database.sql<GraceRow[]>`
-    SELECT s.id::text AS id, s.user_id::text AS user_id, s.plan_code::text AS plan,
-           s.provider::text AS provider, s.grace_ends_at::text AS grace_ends_at, true AS alive
-      FROM subscriptions s JOIN users u ON u.id = s.user_id
-     WHERE s.status = 'grace' AND s.grace_ends_at > ${now.toISOString()}::timestamptz
-       AND u.deleted_at IS NULL AND u.status <> 'deleted' ${scoped}
-     ORDER BY s.grace_ends_at, s.id LIMIT ${GRACE_BATCH}`;
-  for (const row of inGrace) {
-    if (signal?.aborted) return outcome;
-    const day = reminderDayOf(graceDayOf(new Date(row.grace_ends_at), days, now));
-    if (day === null) continue;
-    if (await withWorkerTx(database, (tx) => remind(tx, row, day, days))) outcome.reminded += 1;
+  // Every subscription in grace is considered, page by page on (grace_ends_at, id), so the batch
+  // size never skips a reminder (review of #510).
+  let afterAt: string | null = null;
+  let afterId: string | null = null;
+  for (;;) {
+    const page: GraceRow[] = await database.sql<GraceRow[]>`
+      SELECT s.id::text AS id, s.user_id::text AS user_id, s.plan_code::text AS plan,
+             s.provider::text AS provider, s.grace_ends_at::text AS grace_ends_at, true AS alive
+        FROM subscriptions s JOIN users u ON u.id = s.user_id
+       WHERE s.status = 'grace' AND s.grace_ends_at > ${now.toISOString()}::timestamptz
+         AND u.deleted_at IS NULL AND u.status <> 'deleted' ${scoped}
+         AND (${afterAt}::timestamptz IS NULL
+              OR (s.grace_ends_at, s.id) > (${afterAt}::timestamptz, ${afterId}::uuid))
+       ORDER BY s.grace_ends_at, s.id LIMIT ${GRACE_BATCH}`;
+    for (const row of page) {
+      if (signal?.aborted) return outcome;
+      const day = reminderDayOf(graceDayOf(new Date(row.grace_ends_at), days, now));
+      if (day === null) continue;
+      if (await withWorkerTx(database, (tx) => remind(tx, row, day, days))) outcome.reminded += 1;
+    }
+    if (page.length < GRACE_BATCH) break;
+    const last: GraceRow = page.at(-1)!;
+    afterAt = last.grace_ends_at;
+    afterId = last.id;
   }
 
-  const ended = await database.sql<{ id: string }[]>`
-    SELECT s.id::text AS id FROM subscriptions s
-     WHERE s.status = 'grace' AND s.grace_ends_at <= ${now.toISOString()}::timestamptz ${scoped}
-     ORDER BY s.grace_ends_at, s.id LIMIT ${GRACE_BATCH}`;
-  for (const { id } of ended) {
-    if (signal?.aborted) return outcome;
-    const done = await lapseOne(database, id, now);
-    if (!done) continue;
-    if (done.state === 'lapsed') outcome.lapsed += 1;
-    else outcome.onHold += 1;
-    await deps.notify(done.memberId).catch(() => undefined);
-    await deps.afterLapse(done.memberId, now).catch((error: unknown) =>
-      deps.logger.warn('billing.grace lapse port failed', {
-        error: error instanceof Error ? error.name : 'error',
-      }),
-    );
+  // Each lapse moves its row out of grace, so the same query is read until a page makes no
+  // progress (rows another run holds are skipped and stay for it).
+  for (;;) {
+    const ended = await database.sql<{ id: string }[]>`
+      SELECT s.id::text AS id FROM subscriptions s
+       WHERE s.status = 'grace' AND s.grace_ends_at <= ${now.toISOString()}::timestamptz ${scoped}
+       ORDER BY s.grace_ends_at, s.id LIMIT ${GRACE_BATCH}`;
+    let progressed = 0;
+    for (const { id } of ended) {
+      if (signal?.aborted) return outcome;
+      const done = await lapseOne(database, id, now);
+      if (!done) continue;
+      progressed += 1;
+      if (done.state === 'lapsed') outcome.lapsed += 1;
+      else outcome.onHold += 1;
+      await deps.notify(done.memberId).catch(() => undefined);
+      await deps.afterLapse(done.memberId, now).catch((error: unknown) =>
+        deps.logger.warn('billing.grace lapse port failed', {
+          error: error instanceof Error ? error.name : 'error',
+        }),
+      );
+    }
+    if (ended.length < GRACE_BATCH || progressed === 0) break;
   }
   return outcome;
 };

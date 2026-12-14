@@ -6,9 +6,9 @@ import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-da
 import { recordingLogger } from '../platform/test-support';
 import type { FailureNotifier, JobFailure } from '../platform/failure-notifier';
 import { billingTrialReminder, createBillingGrace, webhooksRetry } from '../jobs/billing-jobs';
-import { runBillingGrace } from './grace';
+import { runBillingGrace, setGraceBatchForTest } from './grace';
 import { runTrialReminders } from './trial-reminder';
-import { retryFailedWebhooks } from './webhooks-retry';
+import { RETRY_BATCH, retryFailedWebhooks } from './webhooks-retry';
 
 // MOD-10-WRK-01 (P-0521; TRX-309) on PostgreSQL with 0115's grant functions and a moved clock:
 // grace days 1 to 8, store trial reminders, and the retry of failed billing webhook events. Every
@@ -216,6 +216,22 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('MOD-10 billing jobs', () 
       expect(await sent(user, 'N17')).toEqual([]);
     });
 
+    test('a page smaller than the members in grace still reaches every one', async () => {
+      setGraceBatchForTest(2);
+      try {
+        const users = [await member(), await member(), await member()];
+        for (const u of users) {
+          await subscription(u, { status: 'grace', graceEnds: new Date(T0.getTime() + 7 * DAY) });
+        }
+        const day1 = new Date(T0.getTime() + HOUR);
+        expect((await graceRun(users, day1)).reminded).toBe(3);
+        const day8 = new Date(T0.getTime() + 7 * DAY + HOUR);
+        expect((await graceRun(users, day8)).lapsed).toBe(3);
+      } finally {
+        setGraceBatchForTest(200);
+      }
+    });
+
     test('a run stopped before its batch leaves everything for the next run', async () => {
       const user = await member();
       const id = await subscription(user, {
@@ -349,6 +365,27 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('MOD-10 billing jobs', () 
       expect(alerts).toEqual([
         { job: 'webhooks.retry', jobId: capped, reason: 'retries_exhausted' },
       ]);
+    });
+
+    test('more than a batch of dead events never hides a retryable one behind them', async () => {
+      alerts.length = 0;
+      const dead = await owner<{ id: string }[]>`
+        INSERT INTO webhook_events (provider, event_id, event_type, signature_valid, payload,
+                                    status, attempts, attempt_log, received_at)
+        SELECT 'revenuecat', ${`wrd-${crypto.randomUUID()}-`} || g, 'RENEWAL', true, '{}'::jsonb,
+               'failed', CASE WHEN g % 2 = 0 THEN 1 ELSE 5 END,
+               jsonb_build_array(jsonb_build_object('at', ${new Date(NOW.getTime() - DAY).toISOString()}::text,
+                 'error', 'x', 'permanent', g % 2 = 0)),
+               ${new Date(NOW.getTime() - 2 * DAY)}::timestamptz + make_interval(secs => g)
+          FROM generate_series(1, ${2 * RETRY_BATCH + 2}) AS g
+        RETURNING id::text AS id`;
+      events.push(...dead.map((d) => d.id));
+      const live = await failed({ attempts: 1, lastAgoSeconds: 3600 });
+      const outcome = await run([...dead.map((d) => d.id), live]);
+      expect(outcome.requeued).toBe(1);
+      expect(outcome.permanent).toBe(RETRY_BATCH + 1);
+      expect(outcome.exhausted).toBe(RETRY_BATCH);
+      expect(await status(live)).toBe('received');
     });
 
     test('unsigned events and other providers are never touched', async () => {
