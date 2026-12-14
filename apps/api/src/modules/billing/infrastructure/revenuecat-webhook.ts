@@ -28,6 +28,9 @@ export const REVENUECAT_EVENT_TYPES = [
 
 const handled = new Set<string>(REVENUECAT_EVENT_TYPES);
 
+/** The prefix of the member API's restore rows (`restore:<member>:<hour>`; P-0511). */
+export const RESTORE_EVENT_PREFIX = 'restore:';
+
 /**
  * `secret` is `REVENUECAT_WEBHOOK_AUTH`. Empty, the port is not available: the route answers 503
  * and stores nothing (GAP-MOD10-25), so no event is ever accepted unverified.
@@ -44,6 +47,9 @@ export const createRevenueCatWebhookVendor = ({ secret }: { secret: string }): W
     const body = JSON.parse(new TextDecoder().decode(rawBody)) as { event?: unknown };
     const event = body.event as { id?: unknown; type?: unknown } | undefined;
     if (!event || typeof event.id !== 'string' || typeof event.type !== 'string') return null;
+    // `restore:` ids are the member API's own restore rows (P-0511): an outside body never takes one,
+    // so it can neither act as a restore nor hold a member's id for the hour.
+    if (event.id.startsWith(RESTORE_EVENT_PREFIX)) return null;
     return { eventId: event.id, eventType: event.type, payload: body };
   },
   handles: (type) => handled.has(type),

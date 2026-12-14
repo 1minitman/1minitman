@@ -43,7 +43,8 @@ const setup = (secret: string, appEnv = 'staging') => {
     },
   };
   const { logger, warned } = quietLogger();
-  const intake = createWebhookIntake({ store: createMemoryWebhookStore(), queue, logger });
+  const store = createMemoryWebhookStore();
+  const intake = createWebhookIntake({ store, queue, logger });
   registerBillingWebhooks({
     env: { APP_ENV: appEnv, REVENUECAT_WEBHOOK_AUTH: secret },
     webhooks: intake,
@@ -54,7 +55,7 @@ const setup = (secret: string, appEnv = 'staging') => {
   app.onError(errorHandler);
   app.notFound(notFoundHandler);
   app.route('/', mountWebhookRoutes(createRouter().basePath('/webhooks') as Router, intake));
-  return { app, intake, enqueued, warned };
+  return { app, intake, enqueued, warned, store };
 };
 
 const body = (id: string, type = 'INITIAL_PURCHASE') =>
@@ -119,6 +120,27 @@ describe('RevenueCat webhooks (rule 3)', () => {
     expect(
       (await post(app, JSON.stringify({ event: { id: 7, type: 'RENEWAL' } }), SECRET)).status,
     ).toBe(400);
+  });
+
+  test('P-0511: an outside RESTORE is stored as ignored and never processed; a restore: id is refused', async () => {
+    const { app, enqueued, store } = setup(SECRET);
+    const other = '01936f8e-0000-7000-8000-0000000000aa';
+    const outside = JSON.stringify({
+      api_version: '1.0',
+      event: { id: 'evt_restore', type: 'RESTORE', app_user_id: other },
+    });
+    expect((await post(app, outside, SECRET)).status).toBe(200);
+    expect(enqueued).toEqual([]);
+    expect([...store.rows.values()].map((r) => [r.eventId, r.eventType, r.status])).toEqual([
+      ['evt_restore', 'RESTORE', 'ignored'],
+    ]);
+    // A body taking the member API's own id form is refused, so it holds no member's hour.
+    const squat = JSON.stringify({
+      api_version: '1.0',
+      event: { id: `restore:${other}:1`, type: 'RESTORE', app_user_id: other },
+    });
+    expect((await post(app, squat, SECRET)).status).toBe(400);
+    expect(store.rows.size).toBe(1);
   });
 
   test('the port: provider, path and availability follow the secret', () => {
