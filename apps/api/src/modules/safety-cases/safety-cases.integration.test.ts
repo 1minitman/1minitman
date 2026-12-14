@@ -18,11 +18,12 @@ import { testAppDeps } from '../../platform/observability/test-support';
 import { adminScopes, createAdminAccess, type AdminAccess } from '../admin-access';
 import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
 import { createQueueRegistry } from '../review-queue';
-import { createSafetyCasesModule, type RestrictionPort } from './index';
+import { caseScopeSql, createSafetyCasesModule, type RestrictionPort } from './index';
 
 // MOD-09-API-06 (P-0487) on PostgreSQL: A14 cases, rules 13–15 and 18–21 (TRX-279). Every row is
 // synthetic and this run's own (its members, reports and cases), removed after. Ordering tests run
-// in a country no other suite uses (AQ), so other suites' cases never take part.
+// in a country no other suite uses, so other suites' cases never take part.
+// HM is reserved for safety-cases (AQ, BV and TF are the worker broadcast suite's).
 
 const url = process.env.ADMIN_DATABASE_URL;
 
@@ -35,6 +36,8 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
   let app: ReturnType<typeof createApp>;
   /** The same routes with a RestrictionPort that applies (or sends a ban for approval). */
   let sanctionApp: ReturnType<typeof createApp>;
+  /** A RestrictionPort that sends a ban for a second admin, with a real approval row. */
+  let banApp: ReturnType<typeof createApp>;
   const run = crypto.randomUUID().slice(0, 8);
   const letters = run.replace(/[0-9]/g, (digit) => 'abcdefghij'[Number(digit)] ?? 'a');
   const admins: string[] = [];
@@ -50,9 +53,11 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
   }[] = [];
   let global: Who;
   let other: Who;
-  let antarctica: Who;
-  let antarctica2: Who;
+  let heardIsland: Who;
+  let heardIsland2: Who;
   let reportQueue: Who;
+  let lagos: Who;
+  let resting: Who;
   let mediaQueue: Who;
   let n = 0;
 
@@ -172,9 +177,13 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
     access = createAdminAccess({ appEnv: 'local', database });
     global = await makeAdmin('global', { kind: 'global' });
     other = await makeAdmin('other', { kind: 'global' });
-    antarctica = await makeAdmin('aq', { kind: 'country', value: 'AQ' });
-    antarctica2 = await makeAdmin('aqtwo', { kind: 'country', value: 'AQ' });
+    heardIsland = await makeAdmin('hm', { kind: 'country', value: 'HM' });
+    heardIsland2 = await makeAdmin('hmtwo', { kind: 'country', value: 'HM' });
     reportQueue = await makeAdmin('reports', { kind: 'queue', value: 'report' });
+    lagos = await makeAdmin('lagos', { kind: 'city', value: 'Lagos' });
+    resting = await makeAdmin('resting', { kind: 'global' });
+    await database.db.execute(sql`
+      UPDATE admin_users SET status = 'suspended' WHERE id = ${resting.adminId}::uuid`);
     mediaQueue = await makeAdmin('media', { kind: 'queue', value: 'media_review' });
     const base = testAppDeps();
     const config = { getOr: (_key: string, fallback: unknown) => Promise.resolve(fallback) };
@@ -226,6 +235,22 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
       });
     app = build();
     sanctionApp = build(restrictions);
+    banApp = build({
+      apply: async (tx, actor) => {
+        const [approval] = await tx.execute<{ id: string; expires_at: string }>(sql`
+          INSERT INTO admin_approvals (permission_key, action, target_type, reason, requested_by)
+          VALUES ('users.ban', 'member.ban', 'users', 'a ban from a case, for a second admin',
+                  ${actor.adminId}::uuid)
+          RETURNING id::text AS id,
+                    to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+                      AS expires_at`);
+        return {
+          kind: 'pending_approval',
+          approvalId: approval!.id,
+          expiresAt: approval!.expires_at,
+        };
+      },
+    });
   });
 
   afterAll(async () => {
@@ -251,6 +276,7 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
                AND NOT EXISTS (SELECT 1 FROM moderation_cases c WHERE c.subject_user_id = u.id)
                AND NOT EXISTS (SELECT 1 FROM reports r
                                 WHERE r.reporter_id = u.id OR r.reported_user_id = u.id)`);
+          await tx.execute(sql`DELETE FROM admin_approvals WHERE requested_by = ANY(${adminIds})`);
           await tx.delete(adminUserRoles).where(inArray(adminUserRoles.adminId, admins));
           await tx
             .delete(adminRolePermissions)
@@ -322,18 +348,20 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
     );
 
   test('rule 13: claim-next takes harass and escalated cases before an older, lower-priority case', async () => {
-    const older = await reportCase({ country: 'AQ', reason: 'fake', dueMinutes: 5 });
-    const harass = await reportCase({ country: 'AQ', reason: 'harass', dueMinutes: 30 });
-    const escalated = await reportCase({ country: 'AQ', reason: 'other', dueMinutes: 90 });
-    expect((await claim(antarctica, escalated.caseId)).status).toBe(200);
-    expect((await decide(antarctica, escalated.caseId, { decision: 'escalate' })).status).toBe(200);
+    const older = await reportCase({ country: 'HM', reason: 'fake', dueMinutes: 5 });
+    const harass = await reportCase({ country: 'HM', reason: 'harass', dueMinutes: 30 });
+    const escalated = await reportCase({ country: 'HM', reason: 'other', dueMinutes: 90 });
+    expect((await claim(heardIsland, escalated.caseId)).status).toBe(200);
+    expect((await decide(heardIsland, escalated.caseId, { decision: 'escalate' })).status).toBe(
+      200,
+    );
     expect(await caseOf(escalated.caseId)).toMatchObject({
       status: 'queued',
       priority: CASE_PRIORITY.highest,
       escalated: true,
     });
     const next = async () => {
-      const res = await call(antarctica, 'POST', '/cases/claim-next', { kind: 'report', reason });
+      const res = await call(heardIsland, 'POST', '/cases/claim-next', { kind: 'report', reason });
       expect(res.status).toBe(200);
       return (await json(res)).id;
     };
@@ -345,26 +373,84 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
     ]);
     // None left in scope: 404. Another kind is never an A14 queue.
     expect(
-      (await call(antarctica, 'POST', '/cases/claim-next', { kind: 'report', reason })).status,
+      (await call(heardIsland, 'POST', '/cases/claim-next', { kind: 'report', reason })).status,
     ).toBe(404);
     expect(
-      (await call(antarctica, 'POST', '/cases/claim-next', { kind: 'media_review', reason }))
+      (await call(heardIsland, 'POST', '/cases/claim-next', { kind: 'media_review', reason }))
         .status,
     ).toBe(404);
     expect(await auditOf(harass.caseId)).toEqual(['case.claim']);
   });
 
   test('rule 13: two reviewers claiming next at once never get the same case', async () => {
-    const one = await reportCase({ country: 'AQ', reason: 'minor', dueMinutes: 10 });
-    const two = await reportCase({ country: 'AQ', reason: 'minor', dueMinutes: 20 });
+    const one = await reportCase({ country: 'HM', reason: 'minor', dueMinutes: 10 });
+    const two = await reportCase({ country: 'HM', reason: 'minor', dueMinutes: 20 });
     const [a, b] = await Promise.all([
-      call(antarctica, 'POST', '/cases/claim-next', { kind: 'report', reason }),
-      call(antarctica2, 'POST', '/cases/claim-next', { kind: 'report', reason }),
+      call(heardIsland, 'POST', '/cases/claim-next', { kind: 'report', reason }),
+      call(heardIsland2, 'POST', '/cases/claim-next', { kind: 'report', reason }),
     ]);
     expect([a.status, b.status]).toEqual([200, 200]);
     const ids = [(await json(a)).id, (await json(b)).id];
     expect(new Set(ids).size).toBe(2);
     expect(ids.sort()).toEqual([one.caseId, two.caseId].sort());
+  });
+
+  test('rule 13: claim-next skips a case another transaction holds, without waiting for it', async () => {
+    const first = await reportCase({ country: 'HM', reason: 'minor', dueMinutes: 1 });
+    const second = await reportCase({ country: 'HM', reason: 'minor', dueMinutes: 2 });
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let locked!: () => void;
+    const lockTaken = new Promise<void>((resolve) => (locked = resolve));
+    // Another transaction holds the first case's row until released.
+    const holder = database.db.transaction(async (tx) => {
+      await tx.execute(
+        sql`SELECT id FROM moderation_cases WHERE id = ${first.caseId}::uuid FOR UPDATE`,
+      );
+      locked();
+      await held;
+    });
+    await lockTaken;
+    try {
+      const answer = await Promise.race([
+        call(heardIsland, 'POST', '/cases/claim-next', { kind: 'report', reason }),
+        Bun.sleep(3_000).then(() => null),
+      ]);
+      // It answered at once, with the next case, while the first stayed locked.
+      expect(answer?.status).toBe(200);
+      expect((await json(answer!)).id).toBe(second.caseId);
+    } finally {
+      release();
+      await holder;
+    }
+    expect(await caseOf(first.caseId)).toMatchObject({ status: 'queued' });
+  });
+
+  test('rule 15: a city scope sees no case and claims none', async () => {
+    const kase = await reportCase();
+    expect(await listIds(lagos)).toEqual([]);
+    expect((await call(lagos, 'GET', `/cases/${kase.caseId}`)).status).toBe(404);
+    expect(
+      (await call(lagos, 'POST', '/cases/claim-next', { kind: 'report', reason })).status,
+    ).toBe(404);
+  });
+
+  test("rule 15: an own scope (as SQL) sees only the admin's own claims", async () => {
+    const mine = await reportCase({ claimedBy: other.adminId, claimedMinutesAgo: 1 });
+    const theirs = await reportCase({ claimedBy: global.adminId, claimedMinutesAgo: 1 });
+    const open = await reportCase();
+    const seen = await database.db.execute<{ id: string }>(sql`
+      SELECT id FROM moderation_cases
+       WHERE id IN (${mine.caseId}::uuid, ${theirs.caseId}::uuid, ${open.caseId}::uuid)
+         AND ${caseScopeSql([{ kind: 'own', value: null }], other.adminId)}`);
+    expect(seen.map((row) => row.id)).toEqual([mine.caseId]);
+    expect(
+      (
+        await database.db.execute<{ id: string }>(sql`
+          SELECT id FROM moderation_cases WHERE id = ${open.caseId}::uuid
+             AND ${caseScopeSql([{ kind: 'city', value: 'Lagos' }], other.adminId)}`)
+      ).length,
+    ).toBe(0);
   });
 
   test('rule 14: a live claim is 409; one idle past the timeout may be taken', async () => {
@@ -392,10 +478,10 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
     // Another queue's reviewer sees no report case; a country scope only its country.
     expect(await listIds(mediaQueue)).not.toContain(open.caseId);
     expect((await call(mediaQueue, 'GET', `/cases/${open.caseId}`)).status).toBe(404);
-    expect(await listIds(antarctica)).not.toContain(open.caseId);
-    expect((await call(antarctica, 'POST', `/cases/${open.caseId}/claim`, { reason })).status).toBe(
-      404,
-    );
+    expect(await listIds(heardIsland)).not.toContain(open.caseId);
+    expect(
+      (await call(heardIsland, 'POST', `/cases/${open.caseId}/claim`, { reason })).status,
+    ).toBe(404);
   });
 
   test('A13 cases never show here (other queues are 404)', async () => {
@@ -481,6 +567,37 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
     expect(await auditOf(kase.caseId)).toEqual(['case.assign']);
     // The assignee now holds it: another reviewer cannot decide it.
     expect((await decide(global, kase.caseId, { decision: 'dismiss' })).status).toBe(409);
+  });
+
+  test('assign: never to an admin who is not active (422 not_allowed)', async () => {
+    const kase = await reportCase();
+    const res = await call(global, 'POST', `/cases/${kase.caseId}/assign`, {
+      admin_id: resting.adminId,
+      reason,
+    });
+    expect(res.status).toBe(422);
+    expect(JSON.stringify(await json(res))).toContain('not_allowed');
+    expect(await caseOf(kase.caseId)).toMatchObject({ status: 'queued', claimed_by: null });
+  });
+
+  test('rule 20: a ban sent for approval answers 202 and keeps the case claimed', async () => {
+    const kase = await reportCase();
+    expect((await claim(global, kase.caseId, banApp)).status).toBe(200);
+    const res = await decide(
+      global,
+      kase.caseId,
+      { decision: 'ban', member_message_key: 'sanction.harassment' },
+      banApp,
+    );
+    expect(res.status).toBe(202);
+    const body = await json(res);
+    expect(body.status).toBe('pending');
+    const [row] = await database.db.execute<{ status: string; pending: string | null }>(sql`
+      SELECT status::text AS status, pending_approval_id::text AS pending
+        FROM moderation_cases WHERE id = ${kase.caseId}::uuid`);
+    expect(row).toEqual({ status: 'claimed', pending: body.approval_id as string });
+    expect(await reportOf(kase.reportId)).toMatchObject({ status: 'open', notified: false });
+    expect(await auditOf(kase.caseId)).toEqual(['case.claim', 'case.decide']);
   });
 
   test('rules 18 and 21: dismiss closes the case and the report, writes the ledger, sends no N22', async () => {
