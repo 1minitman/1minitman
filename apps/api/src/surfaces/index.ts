@@ -14,6 +14,7 @@ import {
   type MemberOptionsSource,
 } from '../modules/catalogues';
 import { mountEventRoutes, type EventIngest } from '../modules/analytics';
+import { mountReactionRoutes, type Reactions } from '../modules/discovery';
 import { mountMemberAdminRoutes, type MemberReveals } from '../modules/member-administration';
 import {
   mountMember360Routes,
@@ -295,6 +296,8 @@ export interface SurfaceDeps {
   inboxChanged?: (memberId: string) => Promise<void>;
   /** MOD-18-API-02: `POST /v1/events`. Absent, it answers 503 after its guards. */
   analyticsEvents?: EventIngest;
+  /** MOD-07-API-04: `POST /v1/reactions`, `/undo`, `/rewind`. Absent, each answers 503. */
+  discoveryReactions?: Reactions;
   /**
    * MOD-05 member administration on the admin login. API-01: the PII reveal
    * (`POST /admin/v1/members/{id}/pii/reveal`). Absent, it answers 503 after its guard.
@@ -362,6 +365,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountMemberSetupRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberSetup ? { setup: deps.memberSetup } : {}),
+    });
+    mountReactionRoutes(router, {
+      guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
+      ...(deps.discoveryReactions ? { reactions: deps.discoveryReactions } : {}),
     });
     // MOD-06-API-02: B0 and B7.
     mountBadgeRoutes(router, {
