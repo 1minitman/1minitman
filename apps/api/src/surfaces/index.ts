@@ -6,11 +6,7 @@ import {
 } from '../modules/verification';
 import { registerDocsOnlyMemberRoutes } from './docs-only';
 import { SURFACES, WEBHOOKS_BASE_PATH, type SurfaceName } from '@1minitman/contracts';
-import {
-  mountAdminAccessRoutes,
-  type AdminAccessRoutesDeps,
-  type Scope,
-} from '../modules/admin-access';
+import { mountAdminAccessRoutes, type AdminAccessRoutesDeps } from '../modules/admin-access';
 import {
   mountCatalogueAdminRoutes,
   mountMemberOptionRoutes,
@@ -95,8 +91,12 @@ import {
   type Moderation,
   type ModerationRoutesDeps,
 } from '../modules/media-moderation';
-import { mountSafetyCaseRoutes, type SafetyCases } from '../modules/safety-cases';
 import type { IdempotencyStore } from '../platform/idempotency';
+import {
+  mountBadgeAdminRoutes,
+  type BadgeAdminRoutesDeps,
+  type BadgeReview,
+} from '../modules/verification';
 import type { RateLimits } from '../platform/rate-limit';
 import type { AdminStreamHub, WebSocketGateway } from '../platform/realtime';
 import { emptyAdminSearch, mountAdminSearchRoute, type AdminSearch } from '../platform/search';
@@ -122,9 +122,6 @@ import { mountWebhookRoutes, type WebhookIntake } from '../platform/webhooks';
  * Build order for every feature: API route here -> admin console -> website -> app.
  * Register module routers inside the matching function below.
  */
-/** A scoped module left out: its routes answer 503 before any scope is read. */
-const noScopes = (): Promise<Scope[]> => Promise.resolve([]);
-
 /** What modules receive. It grows as modules are added (database, use cases, ...). */
 export interface SurfaceDeps {
   /**
@@ -211,12 +208,13 @@ export interface SurfaceDeps {
     scopesOf: ModerationRoutesDeps['scopesOf'];
   };
   /**
-   * MOD-09-API-06: A14 cases. Left out, the routes exist and answer 503; `scopesOf` reads an
-   * admin's scopes for a permission (`adminScopes`).
+   * MOD-06-API-07: A12, the Black Badge review. Left out, the routes exist and answer 503;
+   * `adminChecks` (the admin pipeline's ports) decides whether "Also ban" may be asked.
    */
-  safetyCases?: {
-    cases: SafetyCases;
-    scopesOf: ModerationRoutesDeps['scopesOf'];
+  badgeReview?: {
+    review: BadgeReview;
+    scopesOf: NonNullable<BadgeAdminRoutesDeps['scopesOf']>;
+    adminChecks?: BadgeAdminRoutesDeps['adminChecks'];
   };
   /**
    * MOD-00 stage B: the shell's notifications and saved views (GAP-MOD00-07). Left out, those
@@ -478,14 +476,15 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountModerationRoutes(router, {
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
-      scopesOf: deps.mediaModeration?.scopesOf ?? noScopes,
+      scopesOf: deps.mediaModeration?.scopesOf ?? (() => Promise.resolve([])),
       ...(deps.mediaModeration ? { moderation: deps.mediaModeration.moderation } : {}),
     });
-    mountSafetyCaseRoutes(router, {
+    mountBadgeAdminRoutes(router, {
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
-      scopesOf: deps.safetyCases?.scopesOf ?? noScopes,
-      ...(deps.safetyCases ? { cases: deps.safetyCases.cases } : {}),
+      ...(deps.badgeReview ? { scopesOf: deps.badgeReview.scopesOf } : {}),
+      ...(deps.badgeReview?.adminChecks ? { adminChecks: deps.badgeReview.adminChecks } : {}),
+      ...(deps.badgeReview ? { review: deps.badgeReview.review } : {}),
     });
     mountBroadcastAdminRoutes(router, {
       guards: deps.auth.admin,
