@@ -8,6 +8,7 @@ import {
   type RefundState,
   type RevenueCatRefunds,
 } from '@1minitman/billing';
+import type { Database } from '@1minitman/db';
 import type postgres from 'postgres';
 import { queueStop } from './flutterwave-sync';
 
@@ -23,6 +24,8 @@ import { queueStop } from './flutterwave-sync';
 type Tx = postgres.TransactionSql;
 
 export interface RefundDeps {
+  /** For the submitted marker, committed on its own connection before a provider is asked. */
+  database: Database;
   /** Flutterwave, to re-verify a web payment; null while `FLUTTERWAVE_SECRET_KEY` is unset. */
   flutterwave: FlutterwaveClient | null;
   flutterwaveRefunds: FlutterwaveRefunds | null;
@@ -65,7 +68,11 @@ interface HeldRefund {
   subscription_id: string | null;
 }
 
-const held = async (tx: Tx, refundId: unknown): Promise<HeldRefund | null> => {
+/**
+ * The refund and its payment; locked unless `lock` is false (a request is read unlocked: its
+ * marker is written on another connection, and the conditional marker keeps two runs apart).
+ */
+const held = async (tx: Tx, refundId: unknown, lock = true): Promise<HeldRefund | null> => {
   if (typeof refundId !== 'string' || !/^[0-9a-f-]{36}$/i.test(refundId)) return null;
   const [row] = await tx<HeldRefund[]>`
     SELECT r.id::text AS id, r.public_ref, r.status, r.amount_usd_cents::int AS amount,
@@ -76,17 +83,8 @@ const held = async (tx: Tx, refundId: unknown): Promise<HeldRefund | null> => {
            t.subscription_id::text AS subscription_id
       FROM refunds r JOIN transactions t ON t.id = r.transaction_id
      WHERE r.id = ${refundId}::uuid
-     FOR UPDATE OF r`;
+     ${lock ? tx`FOR UPDATE OF r` : tx``}`;
   return row ?? null;
-};
-
-/** A provider refusal (4xx) ends the refund as failed; anything else is retried. */
-const refused = (error: unknown) => {
-  const status =
-    error instanceof FlutterwaveQueryError || error instanceof RevenueCatQueryError
-      ? error.status
-      : null;
-  return status !== null && status >= 400 && status < 500 ? status : null;
 };
 
 const fail = async (tx: Tx, refund: HeldRefund, message: string) => {
@@ -173,66 +171,174 @@ const record = async (tx: Tx, refund: HeldRefund, providerId: string, state: Ref
   if (state === 'pending') await checkLater(tx, refund, refund.attempts + 1);
 };
 
-/** Applies one refund event; answers the member it concerned, or null when nothing was due. */
+/** The refund waits for an admin (A19, A20): its provider answer was lost or unclear. */
+const attend = async (tx: Tx, refundId: string, reason: string) => {
+  await tx`UPDATE refunds SET attention = ${reason} WHERE id = ${refundId}::uuid`;
+};
+
+/** A provider refusal (4xx) is certain; anything else (a timeout, a 5xx) is not. */
+const statusOf = (error: unknown) =>
+  error instanceof FlutterwaveQueryError || error instanceof RevenueCatQueryError
+    ? error.status
+    : null;
+
+interface Pending {
+  status: string;
+  submitted: string | null;
+  attention: string | null;
+}
+
+/**
+ * Applies one refund event; answers the member it concerned, or null when nothing was due.
+ *
+ * A refund is asked of the provider at most once (reviewer and coordinator, 14 Dec 2026): before
+ * the call, `submitted_at` is committed on its own connection, so a lost answer cannot roll it
+ * back. A clear answer is recorded; a refusal (4xx) fails the refund and frees its amount. Once the
+ * marker is set, a retry never asks again: it looks the refund up (Flutterwave, by our reference),
+ * and when the lookup cannot answer for certain the refund waits for an admin (`attention`).
+ */
 export const applyRefund = async (
   tx: Tx,
   deps: RefundDeps,
   event: StoredRefundEvent,
 ): Promise<string | null> => {
-  const refund = await held(tx, event.data?.refund_id);
-  if (!refund) return null;
-  if (event.source === 'refund-check') {
-    if (refund.status !== 'processing' || !refund.provider_refund_id) return null;
-    if (!deps.flutterwaveRefunds) throw new FlutterwaveUnavailableError('not configured');
-    const state = await deps.flutterwaveRefunds.refundState(refund.provider_refund_id);
-    if (state === null) {
-      await fail(tx, refund, 'provider_has_no_refund');
-    } else if (state === 'pending') {
-      if (refund.old) await fail(tx, refund, 'provider_no_answer');
-      else {
-        await tx`UPDATE refunds SET attempts = attempts + 1 WHERE id = ${refund.id}::uuid`;
-        await checkLater(tx, refund, refund.attempts + 1);
-      }
-    } else if (state === 'failed') {
-      await fail(tx, refund, 'provider_failed');
-    } else {
-      await settle(tx, refund);
+  if (event.source === 'refund-check') return checkRefund(tx, deps, event);
+  const refundId = event.data?.refund_id;
+  if (typeof refundId !== 'string' || !/^[0-9a-f-]{36}$/i.test(refundId)) return null;
+  const [now] = await tx<Pending[]>`
+    SELECT status, submitted_at::text AS submitted, attention FROM refunds
+     WHERE id = ${refundId}::uuid`;
+  // Applied already, cancelled, or waiting for an admin.
+  if (!now || now.status !== 'pending' || now.attention) return null;
+  const before = await held(tx, refundId, false);
+  if (!before) return null;
+
+  if (before.provider === 'flutterwave') {
+    if (!deps.flutterwave || !deps.flutterwaveRefunds) {
+      throw new FlutterwaveUnavailableError('not configured');
     }
-    return refund.user_id;
-  }
-  // Applied already, or cancelled.
-  if (refund.status !== 'pending') return null;
-  try {
-    if (refund.provider === 'flutterwave') {
-      if (!deps.flutterwave || !deps.flutterwaveRefunds) {
-        throw new FlutterwaveUnavailableError('not configured');
-      }
-      if (!(await stillPaid(deps.flutterwave, refund))) {
-        await fail(tx, refund, 'not_in_provider_state');
-        return refund.user_id;
-      }
-      const { refundId, state } = await deps.flutterwaveRefunds.refund({
-        flutterwaveTransactionId: refund.provider_transaction_id ?? '',
-        amountUsdCents: refund.amount,
-        comment: refund.public_ref,
+    if (now.submitted) return lookUp(tx, deps.flutterwaveRefunds, before, now.submitted);
+    if (!(await stillPaid(deps.flutterwave, before))) {
+      await fail(tx, before, 'not_in_provider_state');
+      return before.user_id;
+    }
+    if (!(await mark(deps, refundId))) return null;
+    try {
+      const { refundId: providerId, state } = await deps.flutterwaveRefunds.refund({
+        flutterwaveTransactionId: before.provider_transaction_id ?? '',
+        amountUsdCents: before.amount,
+        comment: before.public_ref,
       });
-      await record(tx, refund, refundId, state);
-    } else if (refund.provider === 'google_play') {
-      if (!deps.revenueCatRefunds) throw new RevenueCatUnavailableError('not configured');
+      await record(tx, before, providerId, state);
+    } catch (error) {
+      const status = statusOf(error);
+      if (status !== null && status >= 400 && status < 500) {
+        await fail(tx, before, `provider_refused_${status}`);
+      } else if (status !== null && status >= 200 && status < 300) {
+        // Flutterwave answered yes without a readable refund: never asked again.
+        await attend(tx, refundId, 'provider_answer_unreadable');
+      } else {
+        // Lost (a timeout, a 5xx): the marker stays; the retry looks it up.
+        throw error;
+      }
+    }
+    return before.user_id;
+  }
+
+  if (before.provider === 'google_play') {
+    if (!deps.revenueCatRefunds) throw new RevenueCatUnavailableError('not configured');
+    // RevenueCat answers no lookup for a refund: a lost answer waits for an admin.
+    if (now.submitted) {
+      await attend(tx, refundId, 'provider_answer_lost');
+      return before.user_id;
+    }
+    if (!(await mark(deps, refundId))) return null;
+    try {
       // RevenueCat refunds and revokes the store transaction at once (rule 13; GAP-MOD10-61).
       await deps.revenueCatRefunds.refundGooglePurchase(
-        refund.user_id,
-        refund.provider_transaction_id ?? '',
+        before.user_id,
+        before.provider_transaction_id ?? '',
       );
-      await record(tx, refund, `revenuecat:${refund.provider_transaction_id}`, 'succeeded');
-    } else {
-      // Rule 13: the App Store refunds, never us; and no other provider is ours to refund.
-      await fail(tx, refund, 'store_billed');
+      await record(tx, before, `revenuecat:${before.provider_transaction_id}`, 'succeeded');
+    } catch (error) {
+      const status = statusOf(error);
+      if (status !== null && status >= 400 && status < 500) {
+        await fail(tx, before, `provider_refused_${status}`);
+      } else {
+        throw error;
+      }
     }
+    return before.user_id;
+  }
+
+  // Rule 13: the App Store refunds, never us; and no other provider is ours to refund.
+  await fail(tx, before, 'store_billed');
+  return before.user_id;
+};
+
+/**
+ * Commits `submitted_at` on its own connection before the provider is asked; false when another
+ * run marked it first (that run asks).
+ */
+const mark = async (deps: RefundDeps, refundId: string) => {
+  const [marked] = await deps.database.sql<{ id: string }[]>`
+    UPDATE refunds SET submitted_at = now()
+     WHERE id = ${refundId}::uuid AND status = 'pending' AND submitted_at IS NULL
+       AND attention IS NULL
+    RETURNING id::text AS id`;
+  return marked !== undefined;
+};
+
+/** A retry of a request whose answer was lost: found and recorded, or left to an admin. */
+const lookUp = async (
+  tx: Tx,
+  refunds: FlutterwaveRefunds,
+  refund: HeldRefund,
+  submitted: string,
+): Promise<string> => {
+  const from = new Date(new Date(submitted).getTime() - 86_400_000).toISOString().slice(0, 10);
+  try {
+    const found = await refunds.findRefund({
+      flutterwaveTransactionId: refund.provider_transaction_id ?? '',
+      reference: refund.public_ref,
+      from,
+    });
+    if (found) await record(tx, refund, found.refundId, found.state);
+    else await attend(tx, refund.id, 'provider_answer_lost');
   } catch (error) {
-    const status = refused(error);
-    if (status === null) throw error;
-    await fail(tx, refund, `provider_refused_${status}`);
+    const status = statusOf(error);
+    if (status !== null && status >= 400 && status < 500) {
+      await attend(tx, refund.id, 'provider_lookup_refused');
+    } else {
+      throw error;
+    }
+  }
+  return refund.user_id;
+};
+
+/** A later look at a refund Flutterwave has not finished. */
+const checkRefund = async (
+  tx: Tx,
+  deps: RefundDeps,
+  event: StoredRefundEvent,
+): Promise<string | null> => {
+  const refund = await held(tx, event.data?.refund_id);
+  if (!refund || refund.status !== 'processing' || !refund.provider_refund_id) return null;
+  if (!deps.flutterwaveRefunds) throw new FlutterwaveUnavailableError('not configured');
+  const state = await deps.flutterwaveRefunds.refundState(refund.provider_refund_id);
+  if (state === null) {
+    // Flutterwave no longer shows it: never failed (which would free the amount), left to an admin.
+    await attend(tx, refund.id, 'provider_has_no_refund');
+  } else if (state === 'pending') {
+    if (refund.old) await attend(tx, refund.id, 'provider_no_answer');
+    else {
+      await tx`UPDATE refunds SET attempts = attempts + 1 WHERE id = ${refund.id}::uuid`;
+      await checkLater(tx, refund, refund.attempts + 1);
+    }
+  } else if (state === 'failed') {
+    await fail(tx, refund, 'provider_failed');
+  } else {
+    await settle(tx, refund);
   }
   return refund.user_id;
 };

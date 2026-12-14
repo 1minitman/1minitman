@@ -383,6 +383,10 @@ export const refunds = pgTable('refunds', {
   accessAction: text('access_action'),
   /** 0125 (P-0519): an App Store refund the member asks Apple for; we never call a provider. */
   storeGuided: boolean('store_guided').notNull().default(false),
+  /** 0125: when the provider was first asked; a retry looks the refund up, never asks again. */
+  submittedAt: timestamp('submitted_at', TIMESTAMPTZ),
+  /** 0125: why the refund waits for an admin (an unclear provider answer); null otherwise. */
+  attention: text(),
 });
 
 export const disputes = pgTable('disputes', {

@@ -97,6 +97,60 @@ describe('Flutterwave refunds', () => {
     expect(calls).toEqual([]);
   });
 
+  test('a lost answer: our refund is found by its reference on the transaction, over the pages; or not', async () => {
+    const pages = [
+      Response.json({
+        data: [{ id: 1, comment: 'RF-7', transaction_id: 999, status: 'completed' }],
+        meta: { page_info: { total_pages: 2 } },
+      }),
+      Response.json({
+        data: [{ id: 9001, comments: 'RF-7', tx_id: 4242, status: 'pending' }],
+        meta: { page_info: { total_pages: 2 } },
+      }),
+    ];
+    const urls: string[] = [];
+    const refunds = createFlutterwaveRefunds({
+      secretKey: KEY,
+      fetch: ((url: string) => {
+        urls.push(url);
+        return Promise.resolve(pages.shift() ?? Response.json({ data: [] }));
+      }) as typeof fetch,
+    });
+    expect(
+      await refunds.findRefund({
+        flutterwaveTransactionId: '4242',
+        reference: 'RF-7',
+        from: '2026-12-13',
+      }),
+    ).toEqual({ refundId: '9001', state: 'pending' });
+    expect(urls).toEqual([
+      'https://api.flutterwave.com/v3/refunds?from=2026-12-13&page=1',
+      'https://api.flutterwave.com/v3/refunds?from=2026-12-13&page=2',
+    ]);
+    const none = createFlutterwaveRefunds({
+      secretKey: KEY,
+      fetch: record(Response.json({ data: [{ id: 2, comment: 'RF-8', transaction_id: 4242 }] }))
+        .fetcher,
+    });
+    expect(
+      await none.findRefund({
+        flutterwaveTransactionId: '4242',
+        reference: 'RF-7',
+        from: '2026-12-13',
+      }),
+    ).toBeNull();
+    for (const answer of [new Response('', { status: 503 }), Response.json({ data: 'x' })]) {
+      const broken = createFlutterwaveRefunds({ secretKey: KEY, fetch: record(answer).fetcher });
+      await expect(
+        broken.findRefund({
+          flutterwaveTransactionId: '4242',
+          reference: 'RF-7',
+          from: '2026-12-13',
+        }),
+      ).rejects.toBeInstanceOf(FlutterwaveQueryError);
+    }
+  });
+
   test('states: done, failed, otherwise still pending', () => {
     expect(
       ['successful', 'Completed', 'completed-mpgs', 'failed', 'pending', 7, null].map(

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import {
   FlutterwaveQueryError,
+  RevenueCatQueryError,
   type FlutterwaveClient,
   type FlutterwaveRefunds,
   type RefundState,
@@ -28,9 +29,15 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for refunds'
   const events: string[] = [];
   const payments = new Map<string, VerifiedPayment>();
   const asked: { id: string; cents: number }[] = [];
-  let answer: RefundState | 'refuse' = 'succeeded';
+  /** How the fake answers a refund: a state, a refusal, a lost answer, or a yes with no id. */
+  let answer: RefundState | 'refuse' | 'lost' | 'noid' = 'succeeded';
   let later: RefundState | null = 'succeeded';
+  /** Whether a lookup finds the refund it made, finds none, or fails. */
+  let lookup: 'found' | 'none' | 'fail' = 'found';
+  /** The refunds the fake Flutterwave made, by our reference. */
+  const made = new Map<string, { refundId: string; state: RefundState }>();
   const googleRefunds: [string, string][] = [];
+  let google: 'ok' | 'lost' | 'refuse' = 'ok';
   const flutterwave: FlutterwaveClient = {
     environment: 'sandbox',
     createPaymentLink: () => Promise.reject(new Error('not used')),
@@ -39,16 +46,30 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for refunds'
     cancelSubscription: () => Promise.resolve(),
   };
   const flutterwaveRefunds: FlutterwaveRefunds = {
-    refund: ({ flutterwaveTransactionId, amountUsdCents }) => {
+    refund: ({ flutterwaveTransactionId, amountUsdCents, comment }) => {
       if (answer === 'refuse') return Promise.reject(new FlutterwaveQueryError(400));
       asked.push({ id: flutterwaveTransactionId, cents: amountUsdCents });
-      return Promise.resolve({ refundId: `77${asked.length}`, state: answer });
+      const refund = {
+        refundId: `77${asked.length}`,
+        state: (['lost', 'noid'].includes(answer) ? 'succeeded' : answer) as RefundState,
+      };
+      made.set(comment, refund);
+      // The refund exists at Flutterwave either way; only its answer is lost or unreadable.
+      if (answer === 'lost') return Promise.reject(new FlutterwaveQueryError(0));
+      if (answer === 'noid') return Promise.reject(new FlutterwaveQueryError(200));
+      return Promise.resolve(refund);
     },
     refundState: () => Promise.resolve(later),
+    findRefund: ({ reference }) => {
+      if (lookup === 'fail') return Promise.reject(new FlutterwaveQueryError(503));
+      return Promise.resolve(lookup === 'found' ? (made.get(reference) ?? null) : null);
+    },
   };
   const revenueCatRefunds: RevenueCatRefunds = {
     refundGooglePurchase: (user, tx) => {
+      if (google === 'refuse') return Promise.reject(new RevenueCatQueryError(400));
       googleRefunds.push([user, tx]);
+      if (google === 'lost') return Promise.reject(new RevenueCatQueryError(0));
       return Promise.resolve();
     },
   };
@@ -374,5 +395,135 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for refunds'
       access: 'not_applicable',
       handed: false,
     });
+  });
+
+  // --------------------------------------------------------------------------------------------
+  // Never asked twice (reviewer and coordinator, 14 Dec 2026)
+  // --------------------------------------------------------------------------------------------
+  const again = async (eventId: string) => {
+    await owner`UPDATE webhook_events SET status = 'received' WHERE id = ${eventId}::uuid`;
+    return run([eventId]);
+  };
+  const marked = async (id: string) =>
+    (
+      await worker.sql<{ status: string; submitted: boolean; attention: string | null }[]>`
+        SELECT status, submitted_at IS NOT NULL AS submitted, attention FROM refunds
+         WHERE id = ${id}::uuid`
+    ).map((r) => ({ ...r }))[0];
+
+  test('a lost answer after a refund Flutterwave made: one refund only, found by our reference on the retry', async () => {
+    answer = 'lost';
+    lookup = 'found';
+    const paid = await subscribed();
+    const { refundId, eventId } = await requested(paid.transactionId, 250);
+    const before = asked.length;
+    expect(await run([eventId])).toMatchObject({ processed: 0, failed: 1 });
+    // The marker was committed before the call: the rolled-back run kept it.
+    expect(await marked(refundId)).toEqual({ status: 'pending', submitted: true, attention: null });
+    expect(await again(eventId)).toMatchObject({ processed: 1 });
+    expect(asked.length - before).toBe(1);
+    expect(await refund(refundId)).toMatchObject({ status: 'succeeded', done: true });
+    expect((await ledger(paid.user)).tx).toBe('refunded');
+    answer = 'succeeded';
+  });
+
+  test('a lost answer the lookup cannot place: left to an admin, never asked again', async () => {
+    answer = 'lost';
+    lookup = 'none';
+    const paid = await subscribed();
+    const { refundId, eventId } = await requested(paid.transactionId, 100);
+    const before = asked.length;
+    expect(await run([eventId])).toMatchObject({ failed: 1 });
+    // The lookup fails first: tried again later, still nothing sent.
+    lookup = 'fail';
+    expect(await again(eventId)).toMatchObject({ failed: 1 });
+    lookup = 'none';
+    expect(await again(eventId)).toMatchObject({ processed: 1 });
+    expect(await marked(refundId)).toEqual({
+      status: 'pending',
+      submitted: true,
+      attention: 'provider_answer_lost',
+    });
+    // Asked again: nothing more is sent while it waits for an admin.
+    expect(await again(eventId)).toMatchObject({ processed: 1 });
+    expect(asked.length - before).toBe(1);
+    answer = 'succeeded';
+    lookup = 'found';
+  });
+
+  test('a yes without a readable refund is never retried; it waits for an admin', async () => {
+    answer = 'noid';
+    const paid = await subscribed();
+    const { refundId, eventId } = await requested(paid.transactionId, 250);
+    const before = asked.length;
+    expect(await run([eventId])).toMatchObject({ processed: 1 });
+    expect(await marked(refundId)).toEqual({
+      status: 'pending',
+      submitted: true,
+      attention: 'provider_answer_unreadable',
+    });
+    expect(await again(eventId)).toMatchObject({ processed: 1 });
+    expect(asked.length - before).toBe(1);
+    answer = 'succeeded';
+  });
+
+  test('Google Play: a lost answer is left to an admin with no second call; a refusal fails', async () => {
+    const google_ = async () => {
+      const user = crypto.randomUUID();
+      await worker.sql`
+        INSERT INTO users (id, email, first_name, status, onboarding_step)
+        VALUES (${user}, ${`rfg2-${user}@example.invalid`}, 'Test', 'active', 10)`;
+      members.push(user);
+      const [price] = await owner<{ id: string; product: number }[]>`
+        SELECT pr.id::text AS id, p.id::int AS product FROM prices pr JOIN products p ON p.id = pr.product_id
+         WHERE p.code = 'black_badge' AND pr.provider = 'google_play' AND pr.valid_to IS NULL`;
+      const store = `GPA.${crypto.randomUUID().slice(0, 12)}`;
+      const [tx] = await owner<{ id: string }[]>`
+        INSERT INTO transactions (user_id, product_id, price_id, provider, provider_transaction_id,
+                                  idempotency_key, kind, status, amount_usd_cents, payment_method, environment)
+        VALUES (${user}::uuid, ${price!.product}::smallint, ${price!.id}::uuid, 'google_play', ${store},
+                ${`revenuecat:${store}`}, 'purchase', 'succeeded', 100, 'store', 'sandbox')
+        RETURNING id::text AS id`;
+      return requested(tx!.id, 100, 'not_applicable', 'revenuecat');
+    };
+    google = 'lost';
+    const lost = await google_();
+    const before = googleRefunds.length;
+    expect(await run([lost.eventId])).toMatchObject({ failed: 1 });
+    expect(await again(lost.eventId)).toMatchObject({ processed: 1 });
+    expect(await marked(lost.refundId)).toEqual({
+      status: 'pending',
+      submitted: true,
+      attention: 'provider_answer_lost',
+    });
+    expect(googleRefunds.length - before).toBe(1);
+    google = 'refuse';
+    const refused = await google_();
+    expect(await run([refused.eventId])).toMatchObject({ processed: 1 });
+    expect(await refund(refused.refundId)).toMatchObject({
+      status: 'failed',
+      failure: 'provider_refused_400',
+    });
+    google = 'ok';
+  });
+
+  test('a refund Flutterwave no longer shows is left to an admin, never failed', async () => {
+    answer = 'pending';
+    const paid = await subscribed();
+    const { refundId, eventId } = await requested(paid.transactionId, 250);
+    expect(await run([eventId])).toMatchObject({ processed: 1 });
+    const [check] = await worker.sql<{ id: string }[]>`
+      SELECT id::text AS id FROM webhook_events WHERE event_id = ${`refund-check:${refundId}:1`}`;
+    events.push(check!.id);
+    await owner`UPDATE webhook_events SET received_at = now() - interval '1 second' WHERE id = ${check!.id}::uuid`;
+    later = null;
+    expect(await run([check!.id])).toMatchObject({ processed: 1 });
+    expect(await marked(refundId)).toEqual({
+      status: 'processing',
+      submitted: true,
+      attention: 'provider_has_no_refund',
+    });
+    later = 'succeeded';
+    answer = 'succeeded';
   });
 });

@@ -43,6 +43,7 @@ const refund = {
   failure_message: null,
   attempts: 0,
   store_guided: false,
+  attention: null,
   created_at: '2026-12-14T10:00:00.000Z',
   completed_at: null,
 };
