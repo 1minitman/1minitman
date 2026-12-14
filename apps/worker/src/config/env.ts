@@ -41,6 +41,10 @@ const EnvSchema = z
     R2_ACCESS_KEY_ID: optional,
     R2_SECRET_ACCESS_KEY: optional,
     R2_BUCKET_EXPORTS: optional,
+    // MOD-04-WRK-01: uploads are read from quarantine; processed renditions go to variants.
+    R2_BUCKET_QUARANTINE: optional,
+    R2_BUCKET_ORIGINALS: optional,
+    R2_BUCKET_VARIANTS: optional,
     /**
      * The translation snapshots bucket (`<env>-i18n-snapshots`, P-0346): set, `i18n.publish` checks
      * the snapshots there with the media token above (P-0348); unset, it reads I18N_SNAPSHOT_DIR.

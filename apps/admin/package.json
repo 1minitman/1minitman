@@ -18,6 +18,7 @@
     "@1minitman/contracts": "workspace:*",
     "@1minitman/i18n": "workspace:*",
     "@1minitman/ui-web": "workspace:*",
+    "@formatjs/icu-messageformat-parser": "3.5.23",
     "@hookform/resolvers": "catalog:",
     "@simplewebauthn/browser": "14.0.0",
     "@tanstack/react-query": "catalog:",
