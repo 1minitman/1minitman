@@ -74,8 +74,8 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // limits, two of them public; 0053 (TRX-206, MOD-04-API-05) adds media.bulk_decide_max, not
     // public; 0055 (GAP-MOD05-05) adds 4, one public (appeals.restricted_text_max); 0057
     // (GAP-MOD05-11) adds admin.member360_overview_items, not public; 0058 (TRX-219, P-0407) adds
-    // media.variant_url_ttl_seconds, not public; 0097 (TRX-273, MOD-09-DB-01) adds
-    // evidence.viewer_idle_minutes and reports.evidence_message_count, neither public.
+    // media.variant_url_ttl_seconds, not public; 0098 (TRX-275, P-0482) adds trust.signal_weights and
+    // abuse_rules.max_active_regex_per_surface, neither public.
     // Public: 41 in the baseline, 4 of the added keys, and 2 SLA keys made public by 0007 (SC-11),
     // less the one 0018 removes, plus 0030's, 0051's, 0052's two and 0055's.
     const [row] = await admin.db
@@ -186,14 +186,14 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
   // job; the count is asserted below.
   test('worker_jobs: none both destructive and runnable now', async () => {
     // 66 in the baseline (54 + 12 in v3.4), 4 added by 0007, `i18n.publish` by 0015 (TRX-127),
-    // `admin.break_glass.expire` by 0016 (TRX-123), 2 by 0018 (TRX-131),
-    // `admin.grants.expire_audit` by 0047 (TRX-198) and `face_template.delete` by 0060 (TRX-225).
+    // `admin.break_glass.expire` by 0016 (TRX-123), 2 by 0018 (TRX-131) and
+    // `admin.grants.expire_audit` by 0047 (TRX-198).
     // Seeded jobs only: the API and worker tests add `test_wrk_` rows while this suite runs.
     const jobs = await admin.db
       .select()
       .from(workerJobs)
       .where(sql`NOT starts_with(${workerJobs.name}, ${TEST_JOB_PREFIX})`);
-    expect(jobs).toHaveLength(76);
+    expect(jobs).toHaveLength(75);
     expect(jobs.filter((job) => job.isDestructive && job.runNowAllowed)).toEqual([]);
   });
 
