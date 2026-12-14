@@ -11,6 +11,7 @@ import { casesReleaseStale } from './cases-release-stale';
 import { createLivenessPurge, livenessVendorFromProcess } from './liveness-purge';
 import { authDeviceChallengesExpire } from './auth-device-challenges-expire';
 import { authOnboardingPurge } from './auth-onboarding-purge';
+import { evidencePurge } from './evidence-purge';
 import { createBackupsDump } from './backups-dump';
 import { createExportsAdminBuild } from './exports-admin-build';
 import { createExportsAdminPurge } from './exports-admin-purge';
@@ -64,6 +65,8 @@ export const jobs: JobDefinition[] = [
   // Member auth (MOD-03-WRK-01).
   authDeviceChallengesExpire,
   authOnboardingPurge,
+  // Evidence uploads nothing uses, once media.evidence_unattached_days is set (P-0505, GAP-MOD04-28).
+  evidencePurge,
   // Console exports (MOD-01-WRK-02): settings read when each job runs.
   createExportsAdminBuild({ storage: exportStorageFromProcess }),
   createExportsAdminPurge({

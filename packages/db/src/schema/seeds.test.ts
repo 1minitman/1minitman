@@ -60,7 +60,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
   const keysOf = async (rows: Promise<{ key: string }[]>) =>
     (await rows).map((row) => row.key).sort();
 
-  test('remote_config: 141 keys, 52 public, 14 not set', async () => {
+  test('remote_config: 144 keys, 52 public, 14 not set', async () => {
     // 86 in the baseline, 11 added by 0007 (TRX change set), 13 by 0009 (admin access), 4 by
     // 0014 (admin sign-in alerts, none public); 0018 (MOD-03) removes 3 (one public,
     // login.lockout_minutes) and adds 2, neither public; 0025 (MOD-02-WRK-01) adds 3, none public;
@@ -77,8 +77,11 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // media.variant_url_ttl_seconds, not public; 0062
     // (GAP-MOD07-05, TRX-227) adds the three Spotlight schedule keys, none public, two not set
     // (spotlight.peak_window, spotlight.turn_minutes); 0063 (TRX-230, MOD-06-WRK-01) adds
-    // badge.autodecide_rules, not public and not set; 0111 (TRX-292, P-0503) adds
-    // appeals.evidence_max, public, set to 5 (owner, 14 Dec 2026).
+    // badge.autodecide_rules, not public and not set; 0097 (TRX-273, MOD-09-DB-01) adds
+    // evidence.viewer_idle_minutes and reports.evidence_message_count, neither public; 0111
+    // (TRX-292, P-0503) adds appeals.evidence_max, public, set to 5 (owner, 14 Dec 2026); 0114
+    // (TRX-294, P-0505) adds media.evidence_unattached_days, not public, set to 7 (owner decision,
+    // 14 Dec 2026).
     // Public: 41 in the baseline, 4 of the added keys, and 2 SLA keys made public by 0007 (SC-11),
     // less the one 0018 removes, plus 0030's, 0051's, 0052's two, 0055's and 0111's.
     const [row] = await admin.db
@@ -89,7 +92,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       })
       .from(remoteConfig)
       .where(sql`NOT starts_with(${remoteConfig.key}, ${TEST_KEY_PREFIX})`);
-    expect(row).toEqual({ all: 141, public: 52, notSet: 14 });
+    expect(row).toEqual({ all: 144, public: 52, notSet: 14 });
     const [snooze] = await admin.db
       .select()
       .from(remoteConfig)
@@ -191,13 +194,13 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // 66 in the baseline (54 + 12 in v3.4), 4 added by 0007, `i18n.publish` by 0015 (TRX-127),
     // `admin.break_glass.expire` by 0016 (TRX-123), 2 by 0018 (TRX-131),
     // `admin.grants.expire_audit` by 0047 (TRX-198), `face_template.delete` by 0060 (TRX-225) and
-    // `liveness.template` by 0061 (TRX-226).
+    // `liveness.template` by 0061 (TRX-226) and `media.evidence_purge` by 0114 (TRX-294).
     // Seeded jobs only: the API and worker tests add `test_wrk_` rows while this suite runs.
     const jobs = await admin.db
       .select()
       .from(workerJobs)
       .where(sql`NOT starts_with(${workerJobs.name}, ${TEST_JOB_PREFIX})`);
-    expect(jobs).toHaveLength(77);
+    expect(jobs).toHaveLength(78);
     expect(jobs.filter((job) => job.isDestructive && job.runNowAllowed)).toEqual([]);
   });
 
