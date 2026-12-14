@@ -138,17 +138,27 @@ describe.skipIf(!ready)('notifications.deliver: throttles (rule 10)', () => {
     };
     return { deps, emails: recording.emails };
   };
-  /** Delivers until `id` was taken (other due rows may come first); its outcome. */
+  /**
+   * Delivers `id` if it is due; its outcome, else null. Only that row is claimed (`onlyNotificationIds`,
+   * P-0495): delivery otherwise takes the oldest due row of the whole table, and rows other suites
+   * left queued came first (this file's are dated 2027).
+   */
   const deliverRow = async (deps: DeliveryDeps, id: string) => {
-    const skip: string[] = [];
-    for (let i = 0; i < 20; i += 1) {
-      const delivered = await deliverOne(inTx, deps, skip);
-      if (!delivered) return null;
-      if (delivered.id === id) return delivered.outcome;
-      skip.push(delivered.id);
-    }
-    return null;
+    const delivered = await deliverOne(inTx, { ...deps, onlyNotificationIds: [id] });
+    return delivered?.id === id ? delivered.outcome : null;
   };
+
+  test('onlyNotificationIds claims only those rows; without it the oldest due row goes', async () => {
+    const a = await member();
+    const b = await member();
+    const older = await row(a, '1990-01-01T00:00:00Z');
+    const newer = await row(b, '1990-01-02T00:00:00Z');
+    const { deps } = at('1990-01-03T00:00:00Z');
+    expect((await deliverOne(inTx, { ...deps, onlyNotificationIds: [newer] }))?.id).toBe(newer);
+    // The default is the job's: the oldest due row of the whole table (a's 1990 row, older
+    // than any suite's).
+    expect((await deliverOne(inTx, deps))?.id).toBe(older);
+  });
 
   describe('batch (N01, N02: at most one an hour)', () => {
     test('the older like folds in at once; the newest is held to the end of the window across the hour', async () => {
