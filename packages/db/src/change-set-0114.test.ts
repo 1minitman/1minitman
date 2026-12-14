@@ -301,6 +301,30 @@ describe.skipIf(!ready)('migration 0114: the unattached-evidence purge', () => {
     expect(seen).toEqual([]);
   });
 
+  test('finish, as app_worker, never deletes another kind: an old unreferenced chat image stays', async () => {
+    const worker = postgres(urls.worker ?? '', { max: 1, onnotice: () => {} });
+    let user = '';
+    try {
+      const [image] = await owner.begin(async (tx) => {
+        user = await member(tx);
+        return tx<{ id: string }[]>`
+          INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status, created_at)
+          VALUES (${user}::uuid, 'chat_image', ${`test/p0505/${crypto.randomUUID()}`}, 'image/jpeg',
+                  100, 'active', now() - interval '40 days')
+          RETURNING id::text AS id`;
+      });
+      const [done] = await worker<{ n: number }[]>`
+        SELECT finish_evidence_purge(${`{${image!.id}}`}::uuid[],
+                                     now() - interval '7 days') AS n`;
+      const [row] = await owner<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM media_assets WHERE id = ${image!.id}::uuid`;
+      expect({ deleted: done!.n, kept: row!.n }).toEqual({ deleted: 0, kept: 1 });
+    } finally {
+      if (user) await owner`DELETE FROM users WHERE id = ${user}::uuid`;
+      await worker.end();
+    }
+  });
+
   test('finish checks again: a reference added after the claim keeps the row', async () => {
     const seen = await inRollback(async (tx) => {
       const user = await member(tx);
