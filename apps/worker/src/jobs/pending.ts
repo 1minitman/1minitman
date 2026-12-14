@@ -14,6 +14,7 @@ export const pendingJobs: readonly PendingJob[] = [
   { name: 'feed.refill', owner: 'MOD-07' },
   { name: 'intro.audio.purge', owner: 'MOD-08' },
   { name: 'messages.purge', owner: 'MOD-08', task: 'GAP-MOD00-33' },
+  { name: 'billing.disputes_sync', owner: 'MOD-10', task: 'MOD-10-API-08b (P-0520)' },
   { name: 'billing.grace', owner: 'MOD-10' },
   { name: 'billing.reconcile', owner: 'MOD-10' },
   { name: 'billing.trial_reminder', owner: 'MOD-10' },

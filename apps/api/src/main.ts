@@ -36,7 +36,12 @@ import {
   createMemberOptionsSource,
   registerCatalogueExecutors,
 } from './modules/catalogues';
-import { createWebCheckoutModule, registerBillingWebhooks } from './modules/billing';
+import {
+  createWebCheckoutModule,
+  postgresRefundReads,
+  registerBillingExecutors,
+  registerBillingWebhooks,
+} from './modules/billing';
 import {
   createAnnouncementRepository,
   createMemberAnnouncements,
@@ -361,6 +366,8 @@ registerPlatformExecutors(
 );
 // MOD-02-API-07: the catalogue changes that need a second admin.
 registerCatalogueExecutors(adminAccess.approvalRegistry);
+// MOD-10-API-08a: refunds wait for a second admin (rule 14).
+registerBillingExecutors(adminAccess.approvalRegistry);
 registerTemplateExecutors(adminAccess.approvalRegistry);
 registerBroadcastExecutors(adminAccess.approvalRegistry);
 registerAnnouncementExecutors(adminAccess.approvalRegistry);
@@ -778,6 +785,7 @@ const app = createApp({
     },
     platformAdmin: { repository: createPlatformAdminRepository(adminDatabase) },
     translations,
+    adminRefunds: postgresRefundReads(adminDatabase),
     catalogues: {
       repository: createCatalogueRepository(adminDatabase),
       memberOptions: createMemberOptionsSource(database),

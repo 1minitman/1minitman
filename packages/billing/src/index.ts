@@ -4,15 +4,19 @@
 
 export {
   createFlutterwaveClient,
+  createFlutterwaveRefunds,
   environmentOfKey,
   FLUTTERWAVE_TIMEOUT_MS,
   FlutterwaveQueryError,
   FlutterwaveUnavailableError,
   mismatchOf,
   parseVerified,
+  refundStateOf,
+  type RefundState,
   toCents,
   type FlutterwaveClient,
   type FlutterwaveEnvironment,
+  type FlutterwaveRefunds,
   type PaymentChangeKind,
   type PaymentLinkInput,
   type PendingPayment,
@@ -21,6 +25,7 @@ export {
 export { prorate, type Proration, type ProrationInput } from './proration';
 export {
   createRevenueCatClient,
+  createRevenueCatRefunds,
   parseSubscriber,
   RevenueCatQueryError,
   REVENUECAT_TIMEOUT_MS,
@@ -29,6 +34,7 @@ export {
   type ProviderSubscriber,
   type ProviderSubscription,
   type RevenueCatClient,
+  type RevenueCatRefunds,
 } from './revenuecat/client';
 export {
   eventOf,

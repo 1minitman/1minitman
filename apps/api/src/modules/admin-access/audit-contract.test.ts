@@ -17,10 +17,11 @@ import { createAdminAccess } from './index';
  *   as `file › title`; the title must be a plain `test(` in that file, not skipped. MOD-02's
  *   rows are mapped here only; their exact assertions are MOD-02's own gate (coordinator,
  *   9 Dec 2026), and MOD-11's and MOD-04's are their own. MOD-00's console rows name their proofs as MOD-01's
- *   do, as paths from this folder, and so do MOD-05's and MOD-06's (MOD-06-API-07).
+ *   do, as paths from this folder, and so do MOD-05's and MOD-06's (MOD-06-API-07) and MOD-10's
+ *   (MOD-10-API-08a).
  */
 interface Row {
-  module: 'MOD-00' | 'MOD-01' | 'MOD-02' | 'MOD-04' | 'MOD-05' | 'MOD-06' | 'MOD-11';
+  module: 'MOD-00' | 'MOD-01' | 'MOD-02' | 'MOD-04' | 'MOD-05' | 'MOD-06' | 'MOD-10' | 'MOD-11';
   writes: string[][];
   executes?: string;
   proof: string | string[];
@@ -79,6 +80,12 @@ const CONSOLE_VIEWS =
   '../console/console.test.ts › saved views: create, list, change with If-Match, delete; each write audited';
 
 const AUDIT_CONTRACT: Record<string, Row> = {
+  // MOD-10-API-08a (P-0519): an admin refund waits for a second admin (rule 14).
+  'POST /admin/v1/billing/refunds': gated(
+    'billing.refund.create',
+    '../billing/refunds.integration.test.ts › an admin refund: asked, approved by another admin, requested once; the worker does the rest',
+    'MOD-10',
+  ),
   // A02 · authentication and own account.
   'POST /admin/v1/auth/password': {
     module: 'MOD-01',
@@ -665,7 +672,7 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
   test('every admin write in the OpenAPI document has a row, and every row a write', () => {
     const doc = buildOpenApiDocument(testAppDeps(), 'admin');
     const writes = adminWrites(doc);
-    expect(writes.length).toBe(114);
+    expect(writes.length).toBe(115);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
@@ -707,7 +714,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
         row.module !== 'MOD-01' &&
         row.module !== 'MOD-00' &&
         row.module !== 'MOD-05' &&
-        row.module !== 'MOD-06'
+        row.module !== 'MOD-06' &&
+        row.module !== 'MOD-10'
       )
         continue;
       for (const proof of [row.proof].flat()) {
