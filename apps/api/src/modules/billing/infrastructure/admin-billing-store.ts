@@ -39,6 +39,26 @@ const numOrNull = (v: unknown): number | null => (v === null || v === undefined 
 
 const rows = async (tx: Tx, query: SQL) => (await tx.execute(query)) as unknown as Row[];
 
+/**
+ * A stored webhook payload is kept as the provider sent it: Flutterwave's carries the customer's
+ * e-mail, phone, name, card digits and IP, and RevenueCat's subscriber attributes may carry an
+ * e-mail, phone or display name. A19 shows the payload with every such field masked (review of
+ * #513): the identifiers, types and amounts stay.
+ */
+const PERSONAL_KEY =
+  /^\$?(e-?mail|customer_?email|phone|phone_?number|mobile|msisdn|name|full_?name|first_?name|last_?name|display_?name|customer_?name|account_?name|account_?number|ip|ip_?address|first_?6_?digits|last_?4_?digits|card_?number|bin|address|bvn|nin|dob|date_?of_?birth|birth_?date)$/i;
+export const MASKED = '[masked]';
+export const maskPayload = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(maskPayload);
+  if (value === null || typeof value !== 'object') return value;
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>).map(([key, inner]) => [
+      key,
+      PERSONAL_KEY.test(key) && inner !== null ? MASKED : maskPayload(inner),
+    ]),
+  );
+};
+
 /** A read the audited transaction found nothing for: rolled back, nothing audited, 404. */
 class NotFound extends Error {}
 
@@ -567,7 +587,7 @@ export const createAdminBillingStore = (database: Database) => {
           );
           return {
             webhook: webhookOf(base),
-            payload: raw!.payload,
+            payload: maskPayload(raw!.payload),
             attempt_log: raw!.attempt_log as Record<string, unknown>[],
           };
         },

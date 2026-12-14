@@ -319,7 +319,22 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
       INSERT INTO webhook_events (provider, event_id, event_type, signature_valid, payload, status,
                                   attempts, attempt_log)
       VALUES ('revenuecat', ${`ab-${run}-${crypto.randomUUID()}`}, 'RENEWAL', true,
-              ${JSON.stringify({ event: { type: 'RENEWAL', app_user_id: 'synthetic' } })}::text::jsonb,
+              ${JSON.stringify({
+                event: { type: 'RENEWAL', app_user_id: 'synthetic', price: 9.75 },
+                data: {
+                  customer: {
+                    email: 'synthetic@example.test',
+                    phone_number: '+2340000000',
+                    name: 'Synthetic Person',
+                  },
+                  card: { first_6digits: '539983', last_4digits: '4242', type: 'MASTERCARD' },
+                  ip: '203.0.113.7',
+                  subscriber_attributes: {
+                    $email: { value: 'synthetic@example.test' },
+                    $displayName: { value: 'Syn' },
+                  },
+                },
+              })}::text::jsonb,
               'failed', 1,
               ${JSON.stringify([{ at: new Date().toISOString(), error: 'unknown_member', ...(over.permanent ? { permanent: true } : {}) }])}::text::jsonb)
       RETURNING id::text AS id`);
@@ -355,7 +370,16 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
     const hook = await get(finance, `/billing/webhooks/${event}`);
     expect(hook.body).toMatchObject({
       webhook: { id: event },
-      payload: { event: { type: 'RENEWAL' } },
+      // Personal fields are masked; identifiers, types and amounts stay (review of #513).
+      payload: {
+        event: { type: 'RENEWAL', app_user_id: 'synthetic', price: 9.75 },
+        data: {
+          customer: { email: '[masked]', phone_number: '[masked]', name: '[masked]' },
+          card: { first_6digits: '[masked]', last_4digits: '[masked]', type: 'MASTERCARD' },
+          ip: '[masked]',
+          subscriber_attributes: { $email: '[masked]', $displayName: '[masked]' },
+        },
+      },
       attempt_log: [{ error: 'unknown_member' }],
     });
     expect(await auditOf(event)).toEqual(['billing.webhook.view']);
