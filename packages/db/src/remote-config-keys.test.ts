@@ -86,9 +86,9 @@ describe('the generated registry', () => {
     // site.help_cache_limit (TRX-170); 0051 adds the public prompts.remove_undo_seconds (TRX-203);
     // 0052 adds media.upload.mime_types and media.upload.max_bytes (TRX-204); 0055 adds the public
     // appeals.restricted_text_max (GAP-MOD05-05); 0057's admin.member360_overview_items is not
-    // public (GAP-MOD05-11); 0066 adds the public
-    // discovery.distance_bands_km (TRX-233).
-    expect(PUBLIC_REMOTE_CONFIG_KEYS).toHaveLength(52);
+    // public (GAP-MOD05-11); 0066 adds the public discovery.distance_bands_km (TRX-233); 0113 adds
+    // the three public store links (GAP-MOD10-08, TRX-293).
+    expect(PUBLIC_REMOTE_CONFIG_KEYS).toHaveLength(55);
     expect(PUBLIC_REMOTE_CONFIG_KEYS).toContain('prompts.remove_undo_seconds');
     expect(PUBLIC_REMOTE_CONFIG_KEYS).not.toContain('admin.member360_overview_items');
     expect(PUBLIC_REMOTE_CONFIG_KEYS).toContain('appeals.restricted_text_max');
