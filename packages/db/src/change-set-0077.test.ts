@@ -1128,7 +1128,7 @@ describe.skipIf(!ready)('0077 · badge_applications', () => {
       other: await rows(tx`
         UPDATE badge_applications SET steps_done = '{phone}' WHERE id = ${theirs.application} RETURNING 1`),
       submit: await rows(tx`
-        UPDATE badge_applications SET status = 'submitted', submitted_at = now(), sla_due_at = now(),
+        UPDATE badge_applications SET status = 'submitted', submitted_at = now(),
                payment_transaction_id = ${paid}, updated_at = now()
          WHERE id = ${own.application} RETURNING 1`),
       lockSubmitted: await rows(tx`
@@ -1168,7 +1168,7 @@ describe.skipIf(!ready)('0077 · badge_applications', () => {
     try {
       const seen = await asMember(a, async (tx) => ({
         resubmit: await rows(tx`
-          UPDATE badge_applications SET status = 'submitted', current_step = 'pay', sla_due_at = now()
+          UPDATE badge_applications SET status = 'submitted', current_step = 'pay'
            WHERE id = ${own.application} RETURNING 1`),
       }));
       expect(seen).toEqual({ resubmit: 1 });
@@ -1229,11 +1229,17 @@ describe.skipIf(!ready)('0077 · liveness_sessions and verification_records', ()
         INSERT INTO liveness_sessions (user_id, vendor, vendor_session_id, attempt_no)
         VALUES (${b}, 'test', ${`p0461-${randomUUID()}`}, 2)`,
       ),
-      complete: await rows(tx`
+      // Since migration 0088 (TRX-263) results and records go through its definers only.
+      complete: await attempt(
+        tx,
+        (i) => i`
         UPDATE liveness_sessions SET status = 'pass', completed_at = now(), sent_to_manual_review = false
-         WHERE user_id = ${a} RETURNING 1`),
-      completeOther: await rows(tx`
-        UPDATE liveness_sessions SET status = 'pass' WHERE user_id = ${b} RETURNING 1`),
+         WHERE user_id = ${a}`,
+      ),
+      completeOther: await attempt(
+        tx,
+        (i) => i`UPDATE liveness_sessions SET status = 'pass' WHERE user_id = ${b}`,
+      ),
       video: await attempt(
         tx,
         (i) => i`UPDATE liveness_sessions SET video_deleted_at = now() WHERE user_id = ${a}`,
@@ -1276,11 +1282,11 @@ describe.skipIf(!ready)('0077 · liveness_sessions and verification_records', ()
       start: 'ok',
       startPassed: '42501',
       startOther: '42501',
-      complete: 2,
-      completeOther: 0,
+      complete: '42501',
+      completeOther: '42501',
       video: '42501',
       removeSession: '42501',
-      record: 'ok',
+      record: '42501',
       recordOnOther: '42501',
       recordAsOther: '42501',
       recordUpdate: '42501',
@@ -1334,8 +1340,9 @@ describe.skipIf(!ready)('0077 · liveness_sessions results', () => {
         noTime: '42501',
         timeOnly: '42501',
         withdrawReview: '42501',
-        askReview: 'ok',
-        record: 'ok',
+        // Since migration 0088 (TRX-263) the member API has no UPDATE on liveness_sessions.
+        askReview: '42501',
+        record: '42501',
       });
     } finally {
       await worker`DELETE FROM liveness_sessions WHERE id IN (${done!.id}, ${open!.id})`;
