@@ -1,5 +1,6 @@
 import { createTestNotifications } from '../modules/notifications';
-import { SURFACE_NAMES } from '@1minitman/contracts';
+import { SURFACE_NAMES, SURFACES } from '@1minitman/contracts';
+import { SPLIT_DOCUMENTS, writeOpenApiDocument } from '@1minitman/contracts/openapi-parts';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildOpenApiDocument, type AppDeps } from '../app';
@@ -19,7 +20,8 @@ import {
   pendingRowWebhookQueue,
 } from '../platform/webhooks';
 
-// Writes one OpenAPI document per surface into packages/contracts/openapi/.
+// Writes one OpenAPI document per surface into packages/contracts/openapi/: one file, or parts
+// under openapi/<surface>/ for the large ones (SPLIT_DOCUMENTS, openapi-parts.mjs, P-0573).
 // Needs no database or Redis: documents are built from route definitions alone.
 const deps: AppDeps = {
   env: {
@@ -53,9 +55,9 @@ const deps: AppDeps = {
 const outDir = join(import.meta.dirname, '../../../../packages/contracts/openapi');
 mkdirSync(outDir, { recursive: true });
 for (const surface of SURFACE_NAMES) {
-  const file = join(outDir, `${surface}.json`);
-  writeFileSync(file, `${JSON.stringify(buildOpenApiDocument(deps, surface), null, 2)}\n`);
-  console.log(`wrote ${file}`);
+  const prefix = SPLIT_DOCUMENTS.includes(surface) ? `${SURFACES[surface].basePath}/` : null;
+  const files = writeOpenApiDocument(outDir, surface, buildOpenApiDocument(deps, surface), prefix);
+  console.log(`wrote ${files.length === 1 ? files[0] : `${files.length} parts of ${surface}`}`);
 }
 // Planned admin routes: contracts only, never served (admin-planned.ts). No client types are
 // generated from this document.

@@ -86,3 +86,103 @@ export const createDiscoveryModule = (
     }),
   };
 };
+
+// MOD-07-API-02: the deck (services, ports, cache; mounted by the follow-up) and the shared ports.
+export { createDeck, type Deck, type DeckDeps } from './application/deck';
+export type {
+  CandidateSource,
+  CardRow,
+  DeckCache,
+  DeckReader,
+  DeckTab,
+  EntitlementCheck,
+  PresenceReader,
+  QuotaPort,
+} from './application/deck-ports';
+export {
+  visibleSpecKeys,
+  type CardPhotoSigner,
+  type SpecConsent,
+} from './application/shared-ports';
+export {
+  DECK_CACHE_SIZE,
+  DECK_REFILL_BELOW,
+  distanceBand,
+  parseDistanceBands,
+  rankCandidates,
+  type DeckCandidate,
+} from './domain/deck';
+export { postgresDeckReader } from './infrastructure/deck-reader';
+export { redisDeckCache, redisPresence } from './infrastructure/redis-deck';
+export { visibleToViewer } from './infrastructure/visibility';
+
+// MOD-07-API-05 (P-0431, TRX-235): the spec profile (mounted by the follow-up) and the hide list.
+export {
+  createHideList,
+  createSpecProfiles,
+  type HiddenProfiles,
+  type HideList,
+  type SpecProfile,
+  type SpecProfileReader,
+  type SpecProfileRow,
+  type SpecProfiles,
+} from './application/spec-profile';
+export { canOpenFullProfile, FULL_PROFILE_ROLES, incognitoAllows } from './domain/spec-profile';
+export {
+  mountHideRoutes,
+  mountSpecProfileRoute,
+  type HideRoutesDeps,
+  type SpecProfileRoutesDeps,
+} from './http/spec-profile-routes';
+export {
+  postgresHiddenProfiles,
+  postgresSpecProfileReader,
+} from './infrastructure/spec-profile-store';
+
+// MOD-07-API-06 (P-0432, TRX-246): likes, the likes filter and the match read.
+export {
+  createLikes,
+  createLikesSettings,
+  type LikeItem,
+  type LikeRow,
+  type Likes,
+  type LikesFilter,
+  type LikesPage,
+  type LikesQuery,
+  type LikesReader,
+  type LikesSettings,
+  type LikesSummary,
+  type UnreadBadge,
+} from './application/likes';
+export {
+  createMatchViews,
+  type MatchCard,
+  type MatchReader,
+  type MatchRow,
+  type MatchView,
+  type MatchViews,
+} from './application/match-view';
+export {
+  decodeLikesCursor,
+  DEFAULT_LIKES_FILTER,
+  encodeLikesCursor,
+  LIKES_PAGE_SIZE,
+  parseKinds,
+  SEE_WHO_ENTITLEMENT,
+  SORT_FILTER_ENTITLEMENT,
+  SORT_FILTER_UPSELL,
+} from './domain/likes';
+export {
+  mountLikesListRoute,
+  mountLikesRoutes,
+  mountMatchViewRoute,
+  type LikesListRoutesDeps,
+  type LikesRoutesDeps,
+  type MatchViewRoutesDeps,
+} from './http/likes-routes';
+export {
+  postgresLikesReader,
+  redisUnreadBadge,
+  unreadBadgeKey,
+} from './infrastructure/likes-store';
+export { postgresMatchReader } from './infrastructure/match-store';
