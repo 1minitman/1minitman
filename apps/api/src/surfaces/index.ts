@@ -104,7 +104,7 @@ import {
   type ModerationRoutesDeps,
 } from '../modules/media-moderation';
 import { mountSafetyCaseRoutes, type SafetyCases } from '../modules/safety-cases';
-import { mountRiskRoutes, type SafetyRisk } from '../modules/safety-risk';
+import { mountReportRoutes, type SafetyReports } from '../modules/safety-reports';
 import type { IdempotencyStore } from '../platform/idempotency';
 import {
   mountActionsRoutes,
@@ -247,11 +247,11 @@ export interface SurfaceDeps {
     scopesOf: ModerationRoutesDeps['scopesOf'];
   };
   /**
-   * MOD-09-API-09b (P-0499): the A17 risk views and device bans. Left out, the reads answer 503;
-   * device ban and unban use `adminAccess.approvals`. `scopesOf` reads an admin's scopes.
+   * MOD-09-API-07 (P-0491): A14 reports and their frozen evidence. Left out, the routes exist and
+   * answer 503; `scopesOf` reads an admin's scopes for a permission (`adminScopes`).
    */
-  safetyRisk?: {
-    risk: SafetyRisk;
+  safetyReports?: {
+    reports: SafetyReports;
     scopesOf: ModerationRoutesDeps['scopesOf'];
   };
   /**
@@ -598,13 +598,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       scopesOf: deps.safetyCases?.scopesOf ?? noScopes,
       ...(deps.safetyCases ? { cases: deps.safetyCases.cases } : {}),
     });
-    // MOD-09-API-09b (P-0499): A17 risk views and device bans, its own registrar.
-    mountRiskRoutes(router, {
+    // MOD-09-API-07 (P-0491): A14 reports, its own registrar beside the case routes.
+    mountReportRoutes(router, {
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
-      scopesOf: deps.safetyRisk?.scopesOf ?? noScopes,
-      ...(deps.safetyRisk ? { risk: deps.safetyRisk.risk } : {}),
-      ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+      scopesOf: deps.safetyReports?.scopesOf ?? noScopes,
+      ...(deps.safetyReports ? { reports: deps.safetyReports.reports } : {}),
     });
     mountBadgeAdminRoutes(router, {
       guards: deps.auth.admin,
