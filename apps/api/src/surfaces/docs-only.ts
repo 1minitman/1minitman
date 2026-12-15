@@ -1,5 +1,4 @@
 import {
-  abuseRulePackRoute,
   ageCheckSubmitRoute,
   badgeFixRoute,
   badgeLivenessResultRoute,
@@ -21,6 +20,8 @@ import {
   likesListRoute,
   matchViewRoute,
   memberStatusRoute,
+  myReportsRoute,
+  reportCreateRoute,
   specProfileRoute,
   spotlightOptOutRoute,
   spotlightViewRoute,
@@ -48,8 +49,9 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   badgeSubmitRoute,
   badgeStatusRoute,
   badgeFixRoute,
-  // MOD-09-API-02 (the client rule pack, GAP-MOD09-12)
-  abuseRulePackRoute,
+  // MOD-09-API-04
+  reportCreateRoute,
+  myReportsRoute,
   // MOD-09-API-05 (the age-check upload, GAP-MOD09-02)
   ageCheckSubmitRoute,
   // MOD-07-API-02
