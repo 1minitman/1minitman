@@ -26,8 +26,8 @@ import {
   onAuditCommitted,
 } from './modules/admin-access';
 import { createModerationModule } from './modules/media-moderation';
-import { createSafetyCatalogueModule, registerReasonExecutors } from './modules/safety-catalogue';
 import { createSafetyCasesModule } from './modules/safety-cases';
+import { postgresSafetyRisk, registerRiskExecutors } from './modules/safety-risk';
 import { postgresSafetyReports } from './modules/safety-reports';
 import { banRequesterFrom, createBadgeReviewModule } from './modules/verification';
 import { createQueueRegistry, moderationCaseReassigner } from './modules/review-queue';
@@ -91,10 +91,8 @@ import {
   postgresAccountStatus,
   postgresEntitlementSource,
   redisEntitlementCache,
-  createAbuseRuleEvaluator,
-  postgresAbuseHitRecorder,
-  postgresAbuseRuleSource,
 } from './modules/member-identity';
+import { postgresAbuseRuleEvaluator } from './modules/safety';
 import {
   createMediaService,
   createPreferencesService,
@@ -380,8 +378,8 @@ registerCatalogueExecutors(adminAccess.approvalRegistry);
 registerTemplateExecutors(adminAccess.approvalRegistry);
 registerBroadcastExecutors(adminAccess.approvalRegistry);
 registerAnnouncementExecutors(adminAccess.approvalRegistry);
-// MOD-09-API-09c: sanction reason codes change only by approval (GAP-MOD09-72).
-registerReasonExecutors(adminAccess.approvalRegistry);
+// MOD-09-API-09b (P-0499): device ban and unban, four eyes under users.ban (GAP-MOD09-06).
+registerRiskExecutors(adminAccess.approvalRegistry);
 // Admin global search (MOD-00 stage B): modules register their result types here; each is read
 // only by the holders of its permission, checked by MOD-01's pipeline. None is registered yet
 // (members come with MOD-04).
@@ -513,11 +511,7 @@ const variantSigner = exportsStorage
 const memberProfile = createProfileService({
   store: postgresProfileStore(database, variantSigner ? { signer: variantSigner } : {}),
   entitlements: memberEntitlements,
-  abuse: createAbuseRuleEvaluator({
-    source: postgresAbuseRuleSource(database),
-    hits: postgresAbuseHitRecorder(database),
-    logger,
-  }),
+  abuse: postgresAbuseRuleEvaluator({ database, logger, limiter: rateLimits.limiter }),
 });
 // MOD-04-API-04: the member's media. Uploads go to the quarantine bucket with the same R2 token
 // as the export links; without storage the routes answer 503. `media.process` takes the
@@ -653,11 +647,7 @@ const memberIntros = createIntroService({
     source: postgresEntitlementSource(database),
     cache: redisEntitlementCache(redis),
   }),
-  abuse: createAbuseRuleEvaluator({
-    source: postgresAbuseRuleSource(database),
-    hits: postgresAbuseHitRecorder(database),
-    logger,
-  }),
+  abuse: postgresAbuseRuleEvaluator({ database, logger, limiter: rateLimits.limiter }),
   presence: redisIntroPresence(redis),
   publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
   logger,
@@ -684,11 +674,7 @@ const memberSend = createMessageSender({
     source: postgresEntitlementSource(database),
     cache: redisEntitlementCache(redis),
   }),
-  abuse: createAbuseRuleEvaluator({
-    source: postgresAbuseRuleSource(database),
-    hits: postgresAbuseHitRecorder(database),
-    logger,
-  }),
+  abuse: postgresAbuseRuleEvaluator({ database, logger, limiter: rateLimits.limiter }),
   limit: (policy, memberId) => checkRateLimit(rateLimits, policy, memberId, logger),
   publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
   logger,
@@ -742,9 +728,13 @@ const app = createApp({
       moderation: mediaModeration,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
     },
-    safetyCatalogue: createSafetyCatalogueModule({ database: adminDatabase }),
     safetyCases: {
       cases: safetyCases,
+      scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
+    },
+    // MOD-09-API-09b (P-0499): the A17 risk views; counts, ids and enums only.
+    safetyRisk: {
+      risk: postgresSafetyRisk({ database: adminDatabase, config: platformConfig.remoteConfig }),
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
     },
     safetyReports: {
@@ -824,11 +814,7 @@ const app = createApp({
         source: postgresEntitlementSource(database),
         cache: redisEntitlementCache(redis),
       }),
-      abuse: createAbuseRuleEvaluator({
-        source: postgresAbuseRuleSource(database),
-        hits: postgresAbuseHitRecorder(database),
-        logger,
-      }),
+      abuse: postgresAbuseRuleEvaluator({ database, logger, limiter: rateLimits.limiter }),
       signer: nullChatSigner,
       codec: requestsCodec(),
       publish: (userId, frame) => gateway.publishToUser(userId, frame as never),

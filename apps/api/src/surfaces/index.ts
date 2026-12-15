@@ -103,8 +103,8 @@ import {
   type Moderation,
   type ModerationRoutesDeps,
 } from '../modules/media-moderation';
-import { mountCatalogueRoutes, type SafetyCatalogue } from '../modules/safety-catalogue';
 import { mountSafetyCaseRoutes, type SafetyCases } from '../modules/safety-cases';
+import { mountRiskRoutes, type SafetyRisk } from '../modules/safety-risk';
 import { mountReportRoutes, type SafetyReports } from '../modules/safety-reports';
 import type { IdempotencyStore } from '../platform/idempotency';
 import {
@@ -247,8 +247,14 @@ export interface SurfaceDeps {
     cases: SafetyCases;
     scopesOf: ModerationRoutesDeps['scopesOf'];
   };
-  /** MOD-09-API-09c: A17 reason codes and A14 safety macros. Left out, the routes answer 503. */
-  safetyCatalogue?: SafetyCatalogue;
+  /**
+   * MOD-09-API-09b (P-0499): the A17 risk views and device bans. Left out, the reads answer 503;
+   * device ban and unban use `adminAccess.approvals`. `scopesOf` reads an admin's scopes.
+   */
+  safetyRisk?: {
+    risk: SafetyRisk;
+    scopesOf: ModerationRoutesDeps['scopesOf'];
+  };
   /**
    * MOD-09-API-07 (P-0491): A14 reports and their frozen evidence. Left out, the routes exist and
    * answer 503; `scopesOf` reads an admin's scopes for a permission (`adminScopes`).
@@ -601,10 +607,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       scopesOf: deps.safetyCases?.scopesOf ?? noScopes,
       ...(deps.safetyCases ? { cases: deps.safetyCases.cases } : {}),
     });
-    mountCatalogueRoutes(router, {
+    // MOD-09-API-09b (P-0499): A17 risk views and device bans, its own registrar.
+    mountRiskRoutes(router, {
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
-      ...(deps.safetyCatalogue ? { catalogue: deps.safetyCatalogue } : {}),
+      scopesOf: deps.safetyRisk?.scopesOf ?? noScopes,
+      ...(deps.safetyRisk ? { risk: deps.safetyRisk.risk } : {}),
       ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
     });
     // MOD-09-API-07 (P-0491): A14 reports, its own registrar beside the case routes.

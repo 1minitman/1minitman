@@ -516,23 +516,23 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   'POST /admin/v1/cases/{id}/assign': mod09(['case.assign']),
   'POST /admin/v1/cases/{id}/decide': mod09(['case.decide']),
 
-  // MOD-09 A17 reason codes (MOD-09-API-09c, TRX-290): every change is an approval request
-  // (GAP-MOD09-72); A14 safety macros are audited edits.
-  'POST /admin/v1/sanctions/reasons': {
+  // MOD-09-API-09b (P-0499, TRX-289): the related-account review, and device ban and unban, each
+  // an approval request under users.ban (GAP-MOD09-06); MOD-09's own tests drive them.
+  'PATCH /admin/v1/risk/identity-links/{id}': {
     module: 'MOD-09',
-    writes: [['sanction_reason.create.request']],
-    executes: 'sanction_reason.create',
-    proof: "MOD-09's own tests (safety-catalogue/safety-catalogue.integration.test.ts)",
+    writes: [['risk.identity_link.review']],
+    proof: "MOD-09's own tests (safety-risk/safety-risk.integration.test.ts)",
   },
-  'PATCH /admin/v1/sanctions/reasons/{code}': {
-    module: 'MOD-09',
-    writes: [['sanction_reason.update.request']],
-    executes: 'sanction_reason.update',
-    proof: "MOD-09's own tests (safety-catalogue/safety-catalogue.integration.test.ts)",
-  },
-  'POST /admin/v1/macros': mod09(['macro.create']),
-  'PATCH /admin/v1/macros/{id}': mod09(['macro.update']),
-  'DELETE /admin/v1/macros/{id}': mod09(['macro.delete']),
+  'POST /admin/v1/risk/devices/{hash}/ban': gated(
+    'risk.device.ban',
+    "MOD-09's own tests (safety-risk/safety-risk.integration.test.ts)",
+    'MOD-09',
+  ),
+  'POST /admin/v1/risk/devices/{hash}/unban': gated(
+    'risk.device.unban',
+    "MOD-09's own tests (safety-risk/safety-risk.integration.test.ts)",
+    'MOD-09',
+  ),
   // MOD-09 A14 reports (MOD-09-API-07, P-0491, TRX-283): each write one audit action; each evidence
   // open one `report.evidence.view` row with its reason (rule 16); a refusal writes none.
   'PATCH /admin/v1/reports/{id}': {
@@ -721,9 +721,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
   test('every admin write in the OpenAPI document has a row, and every row a write', () => {
     const doc = buildOpenApiDocument(testAppDeps(), 'admin');
     const writes = adminWrites(doc);
-    // 119 on develop, plus MOD-09-API-07's four report writes (P-0491) and MOD-09-API-09c's five
-    // reason-code and macro writes (P-0501).
-    expect(writes.length).toBe(128);
+    // 123 on develop, plus MOD-09-API-09b's three risk writes (P-0499).
+    expect(writes.length).toBe(126);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
