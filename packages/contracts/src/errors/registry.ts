@@ -146,6 +146,8 @@ export const PROBLEM_CODES = {
   trial_already_used: def('domain', 409, 'never', 'Trial already used'),
   verification_required: def('domain', 403, 'upgrade', 'Verification required'),
   web_only: def('domain', 403, 'never', 'Web checkout only'),
+  not_in_grace: def('domain', 409, 'never', 'Not in grace'),
+  subscription_ending: def('domain', 409, 'refresh', 'Subscription ending'),
   offers_disabled: def('domain', 409, 'never', 'Offers disabled'),
   not_rendered: def('domain', 409, 'backoff', 'Not rendered'),
   category_locked: def('domain', 409, 'never', 'Category locked'),

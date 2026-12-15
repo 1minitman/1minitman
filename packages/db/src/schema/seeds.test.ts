@@ -211,13 +211,14 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // `admin.break_glass.expire` by 0016 (TRX-123), 2 by 0018 (TRX-131),
     // `admin.grants.expire_audit` by 0047 (TRX-198), `face_template.delete` by 0060 (TRX-225),
     // `liveness.template` by 0061 (TRX-226), `blocks.finalize` by 0106 (TRX-286),
-    // `invoices.render` by 0113 (TRX-293) and `media.evidence_purge` by 0114 (TRX-294).
+    // `invoices.render` by 0113 (TRX-293), `media.evidence_purge` by 0114 (TRX-294) and
+    // `billing.disputes_sync` by 0125 (TRX-308).
     // Seeded jobs only: the API and worker tests add `test_wrk_` rows while this suite runs.
     const jobs = await admin.db
       .select()
       .from(workerJobs)
       .where(sql`NOT starts_with(${workerJobs.name}, ${TEST_JOB_PREFIX})`);
-    expect(jobs).toHaveLength(80);
+    expect(jobs).toHaveLength(81);
     expect(jobs.filter((job) => job.isDestructive && job.runNowAllowed)).toEqual([]);
   });
 

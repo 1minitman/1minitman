@@ -2,7 +2,9 @@ import { RedisClient } from 'bun';
 import type { EntitlementSignalRedis } from '@1minitman/entitlements';
 import {
   createFlutterwaveClient,
+  createFlutterwaveRefunds,
   createRevenueCatClient,
+  createRevenueCatRefunds,
   type FlutterwaveClient,
   type FlutterwaveEnvironment,
   type RevenueCatClient,
@@ -28,6 +30,8 @@ export const createBillingSync = (options: {
   redis: () => SignalRedis | null;
   /** The Flutterwave client and the environment this deployment accepts (P-0512). */
   flutterwave?: () => { flutterwave: FlutterwaveClient | null; deployment: FlutterwaveEnvironment };
+  /** The refund calls (P-0519). */
+  refunds?: () => NonNullable<Parameters<typeof syncRevenueCatEvents>[0]['refunds']>;
 }) =>
   defineJob({
     name: 'billing.sync',
@@ -42,6 +46,7 @@ export const createBillingSync = (options: {
             database,
             revenueCat: options.revenueCat(),
             ...flutterwave,
+            ...(options.refunds ? { refunds: options.refunds() } : {}),
             logger,
             notify: (memberId) => entitlements?.changed(memberId) ?? Promise.resolve(),
           },
@@ -83,8 +88,21 @@ export const flutterwaveFromProcess = () => {
   };
 };
 
+/** The refund calls from the process settings (P-0519): an empty key makes its refunds wait. */
+export const refundsFromProcess = () => {
+  const flutterwaveKey = process.env.FLUTTERWAVE_SECRET_KEY?.trim() ?? '';
+  const revenueCatKey = process.env.REVENUECAT_SECRET_API_KEY?.trim() ?? '';
+  return {
+    flutterwaveRefunds: flutterwaveKey
+      ? createFlutterwaveRefunds({ secretKey: flutterwaveKey })
+      : null,
+    revenueCatRefunds: revenueCatKey ? createRevenueCatRefunds({ apiKey: revenueCatKey }) : null,
+  };
+};
+
 export const billingSync = createBillingSync({
   revenueCat: revenueCatFromProcess,
   redis: signalRedisFromProcess,
   flutterwave: flutterwaveFromProcess,
+  refunds: refundsFromProcess,
 });

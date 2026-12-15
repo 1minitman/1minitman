@@ -1,7 +1,9 @@
 import {
   mountBadgeRoutes,
+  mountPhoneStepRoutes,
   mountVerificationRoutes,
   type BadgeStore,
+  type PhoneStep,
   type VerificationStore,
 } from '../modules/verification';
 import { registerDocsOnlyMemberRoutes } from './docs-only';
@@ -106,7 +108,12 @@ import {
   type Moderation,
   type ModerationRoutesDeps,
 } from '../modules/media-moderation';
-import { mountWebBillingRoutes, type WebCheckout } from '../modules/billing';
+import {
+  mountAdminBillingRoutes,
+  mountWebBillingRoutes,
+  type RefundReads,
+  type WebCheckout,
+} from '../modules/billing';
 import { mountCatalogueRoutes, type SafetyCatalogue } from '../modules/safety-catalogue';
 import { mountSafetyCaseRoutes, type CaseExtras, type SafetyCases } from '../modules/safety-cases';
 import { mountRuleRoutes, type SafetyRules } from '../modules/safety-rules';
@@ -343,6 +350,8 @@ export interface SurfaceDeps {
    * Absent, the routes are listed and refuse with 503.
    */
   catalogues?: { repository?: CatalogueRepository; memberOptions?: MemberOptionsSource };
+  /** MOD-10-API-08a: admin refunds. Absent, the reads answer 503 (the request needs approvals). */
+  adminRefunds?: RefundReads;
   /**
    * MOD-03: the member token service (`POST /v1/auth/refresh`), member sign-in (API-04, with
    * the bound `signInMember` that API-06a and API-07 call) and password reset (API-05); each
@@ -397,6 +406,8 @@ export interface SurfaceDeps {
   memberBilling?: MemberBillingStore;
   /** The receipt PDFs' storage; absent, `GET /v1/me/invoices/{id}/pdf` answers 503. */
   invoiceStorage?: { storage: ObjectStorage; bucket: Bucket };
+  /** MOD-06-API-03: the badge phone step (B1, B2). Absent, both routes answer 503. */
+  badgePhone?: PhoneStep;
   /** MOD-03-API-07: phone sign-in (P1). Absent, both routes answer 503. */
   memberPhone?: PhoneSignIn;
   /** MOD-03-API-06b: D17's sign-in methods. Absent, the three routes answer 503. */
@@ -521,6 +532,10 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       ...(deps.memberSend ? { sender: deps.memberSend } : {}),
     });
     // MOD-06-API-02: B0 and B7.
+    mountPhoneStepRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.badgePhone ? { phone: deps.badgePhone } : {}),
+    });
     mountBadgeRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberBadge ? { badge: deps.memberBadge } : {}),
@@ -666,6 +681,13 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       idempotency: deps.idempotency,
       ...(deps.catalogues?.repository ? { repository: deps.catalogues.repository } : {}),
       ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+    });
+    // MOD-10-API-08a: refunds, approved by a second admin (rule 14).
+    mountAdminBillingRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+      ...(deps.adminRefunds ? { reads: deps.adminRefunds } : {}),
     });
     mountConfigAdminRoutes(router, {
       guards: deps.auth.admin,

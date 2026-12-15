@@ -249,116 +249,6 @@
           "created_at"
         ]
       },
-      "BadgeApplication": {
-        "type": [
-          "object",
-          "null"
-        ],
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "status": {
-            "$ref": "#/components/schemas/BadgeStatus"
-          },
-          "steps_done": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/BadgeStep"
-            }
-          },
-          "current_step": {
-            "$ref": "#/components/schemas/BadgeStep"
-          },
-          "trigger_surface": {
-            "$ref": "#/components/schemas/BadgeTriggerSurface"
-          },
-          "fix_step": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/BadgeStep"
-              },
-              {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              }
-            ]
-          },
-          "submitted_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "sla_due_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "id",
-          "status",
-          "steps_done",
-          "current_step",
-          "trigger_surface",
-          "fix_step",
-          "submitted_at",
-          "sla_due_at"
-        ],
-        "description": "The open application, else the latest one, else null."
-      },
-      "BadgeStatus": {
-        "type": "string",
-        "enum": [
-          "draft",
-          "submitted",
-          "in_review",
-          "needs_fix",
-          "approved",
-          "not_approved",
-          "withdrawn"
-        ]
-      },
-      "BadgeStep": {
-        "type": "string",
-        "enum": [
-          "phone",
-          "consent",
-          "photo",
-          "face_check",
-          "about",
-          "vibe",
-          "media",
-          "pay"
-        ]
-      },
-      "BadgeTriggerSurface": {
-        "type": [
-          "string",
-          "null"
-        ],
-        "enum": [
-          "like",
-          "somewhat",
-          "open_profile",
-          "chat",
-          "likes_tab",
-          "banner",
-          "daily_limit",
-          "help_article",
-          "maybe_match",
-          "spotlight",
-          "verification_status",
-          null
-        ]
-      },
       "BadgeContext": {
         "type": "object",
         "properties": {
@@ -374,6 +264,22 @@
         ],
         "additionalProperties": false,
         "description": "TRX-220: read only when no application is open; that call then creates the draft and its pending action."
+      },
+      "BadgeTriggerSurface": {
+        "type": "string",
+        "enum": [
+          "like",
+          "somewhat",
+          "open_profile",
+          "chat",
+          "likes_tab",
+          "banner",
+          "daily_limit",
+          "help_article",
+          "maybe_match",
+          "spotlight",
+          "verification_status"
+        ]
       },
       "PendingActionInput": {
         "type": "object",
@@ -412,6 +318,105 @@
           "gate"
         ],
         "additionalProperties": false
+      },
+      "BadgeApplication": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "$ref": "#/components/schemas/BadgeStatus"
+          },
+          "steps_done": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BadgeStep"
+            }
+          },
+          "current_step": {
+            "$ref": "#/components/schemas/BadgeStep"
+          },
+          "trigger_surface": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BadgeTriggerSurface"
+              },
+              {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            ]
+          },
+          "fix_step": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BadgeStep"
+              },
+              {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            ]
+          },
+          "submitted_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "sla_due_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "steps_done",
+          "current_step",
+          "trigger_surface",
+          "fix_step",
+          "submitted_at",
+          "sla_due_at"
+        ]
+      },
+      "BadgeStatus": {
+        "type": "string",
+        "enum": [
+          "draft",
+          "submitted",
+          "in_review",
+          "needs_fix",
+          "approved",
+          "not_approved",
+          "withdrawn"
+        ]
+      },
+      "BadgeStep": {
+        "type": "string",
+        "enum": [
+          "phone",
+          "consent",
+          "photo",
+          "face_check",
+          "about",
+          "vibe",
+          "media",
+          "pay"
+        ]
       },
       "LikesSort": {
         "type": "string",

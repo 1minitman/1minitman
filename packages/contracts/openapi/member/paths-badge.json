@@ -345,7 +345,14 @@
         "type": "object",
         "properties": {
           "application": {
-            "$ref": "#/components/schemas/BadgeApplication"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BadgeApplication"
+              },
+              {
+                "description": "The open application, else the latest one, else null."
+              }
+            ]
           },
           "price": {
             "$ref": "#/components/schemas/BadgePrice"

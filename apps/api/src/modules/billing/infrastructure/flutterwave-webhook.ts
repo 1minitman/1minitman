@@ -17,6 +17,18 @@ const handled = new Set<string>(FLUTTERWAVE_EVENT_TYPES);
 /** The prefix of the verify route's hand-off rows (`verify:<tx_ref>`). */
 export const VERIFY_EVENT_PREFIX = 'verify:';
 
+/** Every id form our own hand-offs take: the verify route; P-0516's cancel and downgrade, and the
+ * worker's stop of an upgraded plan's old subscription. */
+export const HAND_OFF_PREFIXES = [
+  VERIFY_EVENT_PREFIX,
+  'cancel:',
+  'downgrade:',
+  'stop:',
+  // P-0519: a refund request, and a later look at it.
+  'refund:',
+  'refund-check:',
+] as const;
+
 /** `secret` is `FLUTTERWAVE_WEBHOOK_HASH`; empty, the route answers 503 and stores nothing. */
 export const createFlutterwaveWebhookVendor = ({ secret }: { secret: string }): WebhookVendor => ({
   provider: 'flutterwave',
@@ -37,9 +49,9 @@ export const createFlutterwaveWebhookVendor = ({ secret }: { secret: string }): 
     }
     if (typeof body.data?.tx_ref !== 'string') return null;
     const eventId = `${body.event}:${String(id)}`;
-    // `verify:` ids are the verify route's own hand-off rows: an outside body never takes one, so
-    // it cannot hold a member's reference ahead of the hand-off.
-    if (eventId.startsWith(VERIFY_EVENT_PREFIX)) return null;
+    // The hand-off ids are the API's own rows: an outside body never takes one, so it cannot hold
+    // a member's reference or subscription ahead of the hand-off.
+    if (HAND_OFF_PREFIXES.some((prefix) => eventId.startsWith(prefix))) return null;
     return { eventId, eventType: body.event, payload: body };
   },
   handles: (type) => handled.has(type),
