@@ -95,11 +95,13 @@ describe.skipIf(!ready)('billing and revenue exports', () => {
       VALUES (${email}, ${NAME}, 'active', 10) RETURNING id`;
     memberId = member!.id;
     // Three in range, two of them at the same instant (the keyset breaks the tie on id), with a
-    // failure code that a spreadsheet would run as a formula; one just after the range.
+    // failure code that a spreadsheet would run as a formula; one just after the range and one just before it.
     const first = await payment('2001-03-02T10:00:00Z');
     await payment('2001-03-15T12:00:00Z', { failure: '=HYPERLINK("http://x.invalid")' });
     await payment('2001-03-15T12:00:00Z', { kind: 'refund' });
     await payment('2001-04-01T00:00:00Z');
+    // And one the second before the range starts.
+    await payment('2001-02-28T23:59:59Z');
     await owner`
       INSERT INTO invoices (user_id, transaction_id, number, line_description, subtotal_usd_cents,
                             total_usd_cents, billed_via, issued_at)
@@ -151,6 +153,7 @@ describe.skipIf(!ready)('billing and revenue exports', () => {
     expect(lines[0]!.split(',')).toContain('975');
     expect(text).toContain('2001-03-15T12:00:00.000000Z');
     expect(text).not.toContain('2001-04-01');
+    expect(text).not.toContain('2001-02-28');
   });
 
   test('A19 subscriptions and invoices: the same file shape, no member detail', async () => {
@@ -192,6 +195,8 @@ describe.skipIf(!ready)('billing and revenue exports', () => {
   test('a stored billing or revenue request that does not hold fails instead of building', async () => {
     const cases = [
       [await queue('A19', 'billing_webhooks', RANGE), 'invalid_request:kind'],
+      // A19's kinds carry their prefix: a bare table name is not one.
+      [await queue('A19', 'transactions', RANGE), 'invalid_request:kind'],
       [
         await queue('A19', 'billing_transactions', { from: '2001-03-31', to: '2001-03-01' }),
         'invalid_request:range',
