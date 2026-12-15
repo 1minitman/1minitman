@@ -516,6 +516,21 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   'POST /admin/v1/cases/{id}/assign': mod09(['case.assign']),
   'POST /admin/v1/cases/{id}/decide': mod09(['case.decide']),
 
+  // MOD-09 A16 (MOD-09-API-08, TRX-284): the ladder changes only by approval; an appeal decision
+  // is one action, and an overturn that credits paid days also writes `member.credit.create`.
+  'PUT /admin/v1/sanctions/ladder': {
+    module: 'MOD-09',
+    writes: [['sanctions.ladder.update.request']],
+    executes: 'sanctions.ladder.update',
+    proof: "MOD-09's own tests (safety-ladder/safety-ladder.integration.test.ts)",
+  },
+  'POST /admin/v1/appeals/{id}/claim': mod09(['appeal.claim']),
+  'POST /admin/v1/appeals/{id}/decide': mod09(
+    ['appeal.overturn'],
+    ['appeal.overturn', 'member.credit.create'],
+    ['appeal.uphold'],
+  ),
+  'POST /admin/v1/appeals/{id}/evidence': mod09(['appeal.evidence.view']),
   // MOD-09 A14 reports (MOD-09-API-07, P-0491, TRX-283): each write one audit action; each evidence
   // open one `report.evidence.view` row with its reason (rule 16); a refusal writes none.
   'PATCH /admin/v1/reports/{id}': {
@@ -704,8 +719,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
   test('every admin write in the OpenAPI document has a row, and every row a write', () => {
     const doc = buildOpenApiDocument(testAppDeps(), 'admin');
     const writes = adminWrites(doc);
-    // 119 on develop, plus MOD-09-API-07's four report writes (P-0491).
-    expect(writes.length).toBe(123);
+    // 123 on develop, plus MOD-09-API-08's four ladder and appeal writes (P-0494).
+    expect(writes.length).toBe(127);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
