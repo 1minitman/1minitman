@@ -6,12 +6,13 @@ import { databaseReady } from './test-env';
 // upload limits `POST /v1/media/upload-url` reads, with their types, flags and ranges, and values
 // that the schema accepts (every media type fits the `media_assets.mime_type` CHECK and no size
 // is above `media_assets.bytes <= 104857600`). The API's use of them is proven in apps/api.
-const urls = { api: process.env.DATABASE_URL };
+// The bounds, unit and group are the console's columns (0095): the seeds are read as the admin API.
+const urls = { admin: process.env.ADMIN_DATABASE_URL };
 const ready = databaseReady(urls);
-const api = postgres(urls.api ?? '', { max: 1, onnotice: () => {} });
+const admin = postgres(urls.admin ?? '', { max: 1, onnotice: () => {} });
 
 afterAll(async () => {
-  await api.end();
+  await admin.end();
 });
 
 const KINDS = ['photo', 'clip', 'voice_prompt'];
@@ -20,7 +21,7 @@ const MIME_CHECK = /^(image|video|audio)\/[a-z0-9.+-]+$/;
 
 describe.skipIf(!ready)('migration 0052: media upload limits', () => {
   test('the three keys, as seeded', async () => {
-    const rows = await api<Record<string, unknown>[]>`
+    const rows = await admin<Record<string, unknown>[]>`
       SELECT key, value_type, is_public, min_value::float8 AS min, max_value::float8 AS max, unit,
              group_key FROM remote_config WHERE key LIKE 'media.upload.%' ORDER BY key`;
     expect([...rows]).toEqual([
@@ -55,13 +56,11 @@ describe.skipIf(!ready)('migration 0052: media upload limits', () => {
   });
 
   test('each upload kind has a list of types the schema accepts and a size within its ceiling', async () => {
-    const [row] = await api<{ types: Record<string, string[]>; sizes: Record<string, number> }[]>`
+    const [row] = await admin<{ types: Record<string, string[]>; sizes: Record<string, number> }[]>`
       SELECT (SELECT value FROM remote_config WHERE key = 'media.upload.mime_types') AS types,
              (SELECT value FROM remote_config WHERE key = 'media.upload.max_bytes') AS sizes`;
-    // 0052's own kinds; a later migration may add another (0111: `evidence`, proved in its own
-    // test, which may also be a PDF).
-    expect(Object.keys(row!.types)).toEqual(expect.arrayContaining([...KINDS]));
-    expect(Object.keys(row!.sizes)).toEqual(expect.arrayContaining([...KINDS]));
+    expect(Object.keys(row!.types).sort()).toEqual([...KINDS].sort());
+    expect(Object.keys(row!.sizes).sort()).toEqual([...KINDS].sort());
     for (const kind of KINDS) {
       expect(row!.types[kind]!.length).toBeGreaterThan(0);
       for (const type of row!.types[kind]!) expect(type).toMatch(MIME_CHECK);
@@ -69,10 +68,6 @@ describe.skipIf(!ready)('migration 0052: media upload limits', () => {
       expect(row!.sizes[kind]!).toBeGreaterThan(0);
       expect(row!.sizes[kind]!).toBeLessThanOrEqual(104_857_600);
     }
-    expect(Object.fromEntries(KINDS.map((kind) => [kind, row!.sizes[kind]]))).toEqual({
-      photo: 15_728_640,
-      clip: 104_857_600,
-      voice_prompt: 2_097_152,
-    });
+    expect(row!.sizes).toEqual({ photo: 15_728_640, clip: 104_857_600, voice_prompt: 2_097_152 });
   });
 });
