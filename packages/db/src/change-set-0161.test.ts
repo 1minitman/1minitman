@@ -596,21 +596,28 @@ describe.skipIf(!ready)('migration 0161: the paths the review of #552 pinned', (
     const seen = await rolledBack(async (tx) => {
       const w = await world(tx);
       const id = await accepted(tx, w);
+      // B's check-in is due, so an ok would close it; need_help would trip raise_escalation()'s own
+      // guard, so ok is what isolates answer_checkin()'s.
+      await tx`UPDATE safety_checkins SET due_at = now() - interval '5 minutes',
+                      respond_by = now() + interval '10 minutes'
+                WHERE meetup_id = ${id}::uuid AND user_id = ${w.B}::uuid`;
       const answerForB = await as(tx, w.A, 'SELECT answer_checkin($1::uuid, $2::uuid, $3)::text', [
         w.B,
         id,
-        'need_help',
+        'ok',
       ]);
+      const bStill = (await rowOf(tx, id, w.B)).status;
       const snoozeForB = await as(tx, w.A, 'SELECT snooze_checkin($1::uuid, $2::uuid)::text', [
         w.B,
         id,
       ]);
       await cancel(tx, w.A, id);
       const cancelled = await answer(tx, w.B, id, 'need_help');
-      return { answerForB, snoozeForB, cancelled };
+      return { answerForB, bStill, snoozeForB, cancelled };
     });
     expect(seen).toEqual({
       answerForB: '42501 actor mismatch',
+      bStill: 'scheduled',
       snoozeForB: '42501 actor mismatch',
       cancelled: '55000 not open',
     });
