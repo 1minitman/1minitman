@@ -58,6 +58,10 @@ const SIGNATURES: Record<string, number[]> = {
   'image/png': [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
   'image/heic': [0, 0, 0, 0x18, ...Array.from('ftypheic', (c) => c.charCodeAt(0))],
   'application/pdf': Array.from('%PDF-1.7', (c) => c.charCodeAt(0)),
+  // P-0518 (TRX-304): every upload kind's types are checked, so the profile bodies carry theirs.
+  'video/mp4': [0, 0, 0, 0x18, ...Array.from('ftypisom', (c) => c.charCodeAt(0))],
+  'video/quicktime': [0, 0, 0, 0x14, ...Array.from('ftypqt  ', (c) => c.charCodeAt(0))],
+  'audio/ogg': Array.from('OggS', (c) => c.charCodeAt(0)),
 };
 /** A body that starts like `mime` (or like nothing, for a type with no signature here). */
 const signedBody = (mime: string, bytes: number, seed = 1) => {
@@ -231,7 +235,7 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
     const askUrl = async (
       member: string,
       over: { kind?: string; mime_type?: string; bytes?: number; sha256?: string } = {},
-      body = bodyOf(over.bytes ?? 1000),
+      body = signedBody(over.mime_type ?? 'image/jpeg', over.bytes ?? 1000),
     ) => {
       const res = await call(member, 'POST', '/v1/media/upload-url', {
         kind: 'photo',
@@ -248,8 +252,8 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
     const upload = async (member: string, kind = 'photo', seed = n * 7 + 3) => {
       const mime =
         kind === 'clip' ? 'video/mp4' : kind === 'voice_prompt' ? 'audio/ogg' : 'image/jpeg';
-      // Evidence is a JPEG here, which starts like one (its signature is checked on complete).
-      const body = kind === 'evidence' ? signedBody(mime, 1000, seed) : bodyOf(1000, seed);
+      // Each body starts like its type: every upload's signature is checked on complete (TRX-304).
+      const body = signedBody(mime, 1000, seed);
       const { res } = await askUrl(member, { kind, mime_type: mime }, body);
       expect(res.status).toBe(200);
       const grant = (await res.json()) as Grant;
@@ -469,7 +473,7 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       test('a photo moves to processing, takes the next free slot (not main) and is queued', async () => {
         const member = await newMember();
         const first = await upload(member, 'photo', 21);
-        const body = bodyOf(1000, 22);
+        const body = signedBody('image/jpeg', 1000, 22);
         const grant = (await (await askUrl(member, {}, body)).res.json()) as Grant;
         expect((await put(grant, body)).status).toBe(200);
         enqueued = [];
@@ -495,7 +499,7 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
 
       test('the hand-off is in the completing transaction: when it fails, nothing moves', async () => {
         const member = await newMember();
-        const body = bodyOf(1000, 23);
+        const body = signedBody('image/jpeg', 1000, 23);
         const grant = (await (await askUrl(member, {}, body)).res.json()) as Grant;
         expect((await put(grant, body)).status).toBe(200);
         failEnqueue = true;
@@ -574,6 +578,59 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
           productionPdf: 'validation:mime_type',
           productionJpeg: 'ok',
           stagingPdf: 'ok',
+        });
+      });
+
+      test('P-0518: a type an admin allows but with no known signature is refused at upload-url (415), before any upload', async () => {
+        const member = await newMember();
+        const [saved] = await admin.db.execute<{ types: string }>(sql`
+          SELECT value::text AS types FROM remote_config WHERE key = 'media.upload.mime_types'`);
+        const types = JSON.parse(saved!.types) as Record<string, string[]>;
+        const asked = await withRemoteConfigForTest(
+          {
+            'media.upload.mime_types': {
+              ...types,
+              voice_prompt: [...types.voice_prompt!, 'audio/mpeg'],
+            },
+          },
+          () => askUrl(member, { kind: 'voice_prompt', mime_type: 'audio/mpeg' }, bodyOf(500, 81)),
+        );
+        expect([asked.res.status, (await json(asked.res)).reason]).toEqual([
+          415,
+          'unsupported_media_type',
+        ]);
+      });
+
+      test('P-0518: a photo, clip or voice prompt not starting like its declared type is refused and discarded; each real one completes', async () => {
+        const member = await newMember({ role: 'CLASSIC' }); // Premium: room for 3 photos and 2 clips
+        const send = async (kind: string, mime: string, body: ReturnType<typeof bodyOf>) => {
+          const { res } = await askUrl(member, { kind, mime_type: mime }, body);
+          expect(res.status).toBe(200);
+          const grant = (await res.json()) as Grant;
+          expect((await put(grant, body)).status).toBe(200);
+          const done = await call(member, 'POST', `/v1/media/${grant.media_id}/complete`);
+          return {
+            status: done.status,
+            cause: done.status === 200 ? null : (await json(done)).cause,
+            inQuarantine: local.objects.has(`${QUARANTINE}/u/${member}/${grant.media_id}`),
+          };
+        };
+        const ok = { status: 200, cause: null, inQuarantine: true };
+        const refused = { status: 409, cause: 'type_mismatch', inQuarantine: false };
+        expect({
+          photo: await send('photo', 'image/png', signedBody('image/png', 1500, 71)),
+          clip: await send('clip', 'video/mp4', signedBody('video/mp4', 1500, 72)),
+          voice: await send('voice_prompt', 'audio/ogg', signedBody('audio/ogg', 1500, 73)),
+          pngAsJpeg: await send('photo', 'image/jpeg', signedBody('image/png', 1500, 74)),
+          oggAsMp4: await send('clip', 'video/mp4', signedBody('audio/ogg', 1500, 75)),
+          noSignature: await send('photo', 'image/jpeg', bodyOf(1500, 76)),
+        }).toEqual({
+          photo: ok,
+          clip: ok,
+          voice: ok,
+          pngAsJpeg: refused,
+          oggAsMp4: refused,
+          noSignature: refused,
         });
       });
 
@@ -657,7 +714,7 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
           ],
         ];
         for (const [cause, arrange] of cases) {
-          const body = bodyOf(1000, cause.length + 30);
+          const body = signedBody('image/jpeg', 1000, cause.length + 30);
           const grant = (await (await askUrl(member, {}, body)).res.json()) as Grant;
           await arrange(grant, body);
           const res = await call(member, 'POST', `/v1/media/${grant.media_id}/complete`);
