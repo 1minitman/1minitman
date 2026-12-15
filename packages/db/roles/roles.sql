@@ -55,10 +55,6 @@ REVOKE ALL ON admin_test_destinations FROM app_api;
 -- Trust signals are never shown to members (MOD-09 rule 33, migration 0098, TRX-275): the member
 -- API only writes them; the admin API and the worker read them.
 REVOKE SELECT, UPDATE, DELETE ON trust_signals FROM app_api;
--- MOD-09-API-09 (P-0498, 0107): the A17 rule list view is the admin console's to read, nobody's to
--- write through; the member API and the worker do not read it.
-REVOKE ALL ON v_abuse_rules_admin FROM app_api, app_worker;
-REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON v_abuse_rules_admin FROM app_admin_api;
 -- The migration ledger belongs to the migration role alone.
 REVOKE ALL ON schema_migrations FROM app_api, app_admin_api, app_worker;
 -- Remote config (migration 0095, TRX-271, GAP-DB05-08): keys come from migrations; only the
