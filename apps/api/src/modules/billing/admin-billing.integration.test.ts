@@ -9,6 +9,7 @@ import {
   adminUsers,
 } from '@1minitman/db/schema';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import postgres from 'postgres';
 import { createApp } from '../../app';
 import { createAdminGuards } from '../../platform/auth';
 import { testAppDeps } from '../../platform/observability/test-support';
@@ -634,6 +635,16 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
       });
       expect(await auditOf(id)).toEqual([]);
     }
+    // A failed, signed event of another provider is not a billing event: 404, unchanged.
+    const [foreign] = await database.db.execute<{ id: string }>(sql`
+      INSERT INTO webhook_events (provider, event_id, event_type, signature_valid, payload, status)
+      VALUES ('resend', ${`rp-${run}-${crypto.randomUUID()}`}, 'email.bounced', true, '{}'::jsonb, 'failed')
+      RETURNING id::text AS id`);
+    webhooks.push(foreign!.id);
+    expect((await post(ops, `/billing/webhooks/${foreign!.id}/replay`, { reason })).status).toBe(
+      404,
+    );
+    expect((await statusOf(foreign!.id)).status).toBe('failed');
     const processed = await post(ops, `/billing/webhooks/${others[0]![1]}/replay`, { reason });
     expect(String(processed.body.detail)).toContain('resync');
     expect((await statusOf(others[0]![1])).status).toBe('processed');
@@ -667,6 +678,48 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
     expect(
       (await post(ops, `/billing/drift/${crypto.randomUUID()}/resync`, { reason })).status,
     ).toBe(404);
+    // Another request (another key) records its own re-read.
+    await post(ops, `/billing/drift/${user}/resync`, { reason }, crypto.randomUUID());
+    const [count] = await database.db.execute<{ n: number }>(sql`
+      SELECT count(*)::int AS n FROM webhook_events
+       WHERE provider = 'revenuecat' AND event_id LIKE ${`restore:${user}:%`}`);
+    expect(count!.n).toBe(2);
+  });
+
+  test('A19 resync corrects a drifted role; an erased member is 404 and writes nothing', async () => {
+    const owner = postgres(process.env.DATABASE_MIGRATION_URL ?? '', {
+      max: 1,
+      onnotice: () => {},
+    });
+    try {
+      const drifted = await member();
+      // The cached plan says gold while no grant backs it: the drift A19 lists.
+      await owner`UPDATE users SET plan = 'gold' WHERE id = ${drifted}::uuid`;
+      const [computed] = await database.db.execute<{ role: string; plan: string }>(sql`
+        SELECT computed_role::text AS role, cached_plan::text AS plan FROM v_role_drift
+         WHERE user_id = ${drifted}::uuid`);
+      expect(computed).toMatchObject({ plan: 'gold' });
+      const fixed = await post(ops, `/billing/drift/${drifted}/resync`, { reason });
+      expect(fixed.status).toBe(200);
+      expect(fixed.body).toMatchObject({ role_after: computed!.role });
+      const [plan] = await database.db.execute<{ plan: string }>(sql`
+        SELECT plan::text AS plan FROM users WHERE id = ${drifted}::uuid`);
+      expect(plan!.plan).toBe('free');
+      const [left] = await database.db.execute<{ n: number }>(sql`
+        SELECT count(*)::int AS n FROM v_role_drift WHERE user_id = ${drifted}::uuid`);
+      expect(left!.n).toBe(0);
+
+      const erased = await member();
+      await owner`UPDATE users SET deleted_at = now() WHERE id = ${erased}::uuid`;
+      const gone = await post(ops, `/billing/drift/${erased}/resync`, { reason });
+      expect(gone.status).toBe(404);
+      expect(await auditOf(erased)).toEqual([]);
+      const [reads] = await database.db.execute<{ n: number }>(sql`
+        SELECT count(*)::int AS n FROM webhook_events WHERE event_id LIKE ${`restore:${erased}:%`}`);
+      expect(reads!.n).toBe(0);
+    } finally {
+      await owner.end();
+    }
   });
 
   test('A19 explain: an open difference is explained with its note once; billing.reconcile is required', async () => {
