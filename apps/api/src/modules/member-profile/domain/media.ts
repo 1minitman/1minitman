@@ -141,7 +141,7 @@ const startsAt = (head: Uint8Array, at: number, expected: readonly number[]) =>
 const HEIF_BRANDS = ['heic', 'heix', 'hevc', 'hevx', 'heim', 'heis', 'mif1', 'msf1'];
 
 /**
- * The file signatures (magic bytes) of the types an evidence upload may declare. A renamed file
+ * The file signatures (magic bytes) of the types an upload may declare. A renamed file
  * (a PDF sent as `image/jpeg`, a script sent as `application/pdf`) does not start like its type.
  */
 const SIGNATURES: Readonly<Record<string, (head: Uint8Array) => boolean>> = {
@@ -155,14 +155,36 @@ const SIGNATURES: Readonly<Record<string, (head: Uint8Array) => boolean>> = {
     startsAt(head, 4, ascii('ftyp')) &&
     HEIF_BRANDS.some((brand) => startsAt(head, 8, ascii(brand))),
   'application/pdf': (head) => startsAt(head, 0, ascii('%PDF-')),
+  // ISO base media (MP4, QuickTime, M4A): an `ftyp` box first.
+  'video/mp4': (head) => startsAt(head, 4, ascii('ftyp')),
+  'video/quicktime': (head) => startsAt(head, 4, ascii('ftyp')),
+  'audio/mp4': (head) => startsAt(head, 4, ascii('ftyp')),
+  // Ogg pages (Vorbis or Opus).
+  'audio/ogg': (head) => startsAt(head, 0, ascii('OggS')),
+  'audio/opus': (head) => startsAt(head, 0, ascii('OggS')),
+  // AAC: an ADTS frame (12-bit sync, layer 0) or an ADIF header.
+  'audio/aac': (head) =>
+    (head.length >= 2 && head[0] === 0xff && (head[1]! & 0xf6) === 0xf0) ||
+    startsAt(head, 0, ascii('ADIF')),
 };
 
 /**
  * Whether an object's first bytes match its declared type. A type with no known signature does
- * not match: the evidence check fails closed (coordinator, 14 Dec 2026; GAP-MOD04-43).
+ * not match: the check fails closed for every kind (coordinator, 14 Dec 2026; GAP-MOD04-43, TRX-304).
  */
-export const matchesSignature = (mime: string, head: Uint8Array): boolean =>
-  SIGNATURES[mime.trim().toLowerCase()]?.(head) ?? false;
+export const matchesSignature = (mime: string, head: Uint8Array): boolean => {
+  const type = mime.trim().toLowerCase();
+  // Own keys only: an inherited name ('constructor') is no signature.
+  return Object.hasOwn(SIGNATURES, type) ? SIGNATURES[type]!(head) : false;
+};
+
+/**
+ * Whether a type has a known signature. `media.upload.mime_types` is admin-edited: a type added
+ * there without one is refused at upload-url (415), before the member uploads anything, rather
+ * than failing every complete as `type_mismatch` (P-0518, review).
+ */
+export const hasSignature = (mime: string): boolean =>
+  Object.hasOwn(SIGNATURES, mime.trim().toLowerCase());
 
 /**
  * GAP-MOD04-43 (SECURITY): no transcoder sanitises a PDF yet (scripts, attachments, metadata), so
