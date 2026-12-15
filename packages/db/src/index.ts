@@ -117,6 +117,18 @@ export {
 export type { PartitionCoverage, PartitionMonth } from './analytics';
 export { dealBreakerCount, dealbreakerMatchCountSql } from './dealbreakers';
 export {
+  recordLivenessResult,
+  recordVerification,
+  requestLivenessManualReview,
+  VerificationWriteRefused,
+  verificationWriteRefusal,
+} from './verification-writes';
+export type {
+  LivenessResult,
+  VerificationRecordInput,
+  VerificationWriteRefusal,
+} from './verification-writes';
+export {
   dailySpecCap,
   DiscoveryGuardError,
   recordReaction,
@@ -213,3 +225,13 @@ export type { OpenIntroInput, OpenIntroResult } from './messaging';
 // MOD-08-API-04 (P-0448, TRX-258): the intro skip through `skip_intro()` (migration 0085).
 export { skipIntro } from './messaging';
 export type { SkipIntroInput, SkipIntroResult } from './messaging';
+// MOD-08-API-08 (P-0452, TRX-264): Direct Specs and DM request answers (migration 0089).
+export { acceptDmRequest, declineDmRequest, sendDirectSpec } from './direct-specs';
+export type {
+  DirectSpecRow,
+  DmAnswerRefusal,
+  DmAnswerResult,
+  SendDirectSpecInput,
+  SendDirectSpecRefusal,
+  SendDirectSpecResult,
+} from './direct-specs';

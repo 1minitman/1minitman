@@ -50,10 +50,6 @@ const EXPECTED = [
   // MOD-08-API-06
   // MOD-08-API-07
   // MOD-08-API-08
-  'POST /v1/direct-specs',
-  'GET /v1/requests',
-  'POST /v1/requests/{id}/accept',
-  'POST /v1/requests/{id}/decline',
   // MOD-08-API-09
   'POST /v1/matches/{id}/unmatch',
   // MOD-08-API-11
