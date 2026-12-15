@@ -187,10 +187,11 @@ export type {
   AbuseHitRecorder,
   AbuseVerdict,
 } from './application/abuse-rules';
-// The evaluator for other surfaces (MOD-07-API-07: `status_note`).
+export { mountSignupRoutes, type SignupRoutesDeps } from './http/signup-routes';
+// The evaluator and its PostgreSQL ports, for the other modules that check member text
+// (MOD-04-API-01: bio, job title and employer; ruling R9: MOD-04's prompts use it on `prompt_text`).
 export { createAbuseRuleEvaluator } from './application/abuse-rules';
 export { postgresAbuseHitRecorder, postgresAbuseRuleSource } from './infrastructure/signup-store';
-export { mountSignupRoutes, type SignupRoutesDeps } from './http/signup-routes';
 
 // GAP-MOD03-62, GAP-MOD03-63: the account status the member guard reads.
 export { postgresAccountStatus } from './infrastructure/account-status';
@@ -270,3 +271,6 @@ export {
   mountSignInMethodsRoutes,
   type SignInMethodsRoutesDeps,
 } from './http/sign-in-methods-routes';
+
+// The member's entitlement cache key, for modules that change entitlements (MOD-06-API-06).
+export { entitlementCacheKey } from './infrastructure/onboarding-store';

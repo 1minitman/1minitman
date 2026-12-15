@@ -14,6 +14,14 @@ COPY packages/contracts/package.json packages/contracts/
 COPY packages/db/package.json packages/db/
 COPY packages/entitlements/package.json packages/entitlements/
 COPY packages/i18n/package.json packages/i18n/
+# Every workspace package a service depends on, directly or not, must be known to the install, or
+# pnpm links nothing for it and the bundle cannot resolve it later: the api and the worker use
+# messaging, redaction and storage, and messaging uses tokens (P-0339). A package added to a
+# service's dependencies needs its manifest here too.
+COPY packages/messaging/package.json packages/messaging/
+COPY packages/redaction/package.json packages/redaction/
+COPY packages/storage/package.json packages/storage/
+COPY packages/tokens/package.json packages/tokens/
 RUN pnpm install --frozen-lockfile --filter "@1minitman/${SERVICE}..."
 COPY tsconfig.base.json ./
 COPY packages packages

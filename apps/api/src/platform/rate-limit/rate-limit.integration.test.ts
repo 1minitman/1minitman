@@ -70,10 +70,21 @@ const SEEDED: [string, string, number, number, number | null][] = [
   ['public.forms', 'ip', 10, 3600, null],
   ['admin.login', 'account_ip', 10, 900, 1800],
   ['admin.search', 'account', 60, 60, null],
+  // GAP-MOD10-09 (0113): owner decision 14 Dec 2026.
+  ['billing.checkout', 'account', 10, 3600, null],
+  ['billing.restore', 'account', 5, 3600, null],
+  ['billing.trial', 'account', 5, 86400, null],
+  ['billing.reads', 'account', 60, 60, null],
+  // Migration 0090 (P-0454): the chat typing frames' burst cap.
+  ['chat.typing', 'account', 20, 10, null],
+  // Migration 0092 (P-0472): read marking, the settings patch, intro open and delete.
+  ['chat.actions', 'account', 120, 60, null],
+  // 0107 (GAP-MOD09-62): the A17 test panel.
+  ['admin.abuse_rule_test', 'account', 30, 60, null],
 ];
 
 describe.skipIf(!ready)('policies from PostgreSQL', () => {
-  test('the 18 seeded policies load with their seeded values', async () => {
+  test('the seeded policies load with their seeded values', async () => {
     const rows = await postgresPolicySource(database!).load();
     const seeded = rows
       .filter((r) => !r.key.startsWith('test.'))
