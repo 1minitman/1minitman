@@ -104,6 +104,7 @@ import {
   type ModerationRoutesDeps,
 } from '../modules/media-moderation';
 import { mountSafetyCaseRoutes, type SafetyCases } from '../modules/safety-cases';
+import { mountReportRoutes, type SafetyReports } from '../modules/safety-reports';
 import type { IdempotencyStore } from '../platform/idempotency';
 import {
   mountActionsRoutes,
@@ -243,6 +244,14 @@ export interface SurfaceDeps {
    */
   safetyCases?: {
     cases: SafetyCases;
+    scopesOf: ModerationRoutesDeps['scopesOf'];
+  };
+  /**
+   * MOD-09-API-07 (P-0491): A14 reports and their frozen evidence. Left out, the routes exist and
+   * answer 503; `scopesOf` reads an admin's scopes for a permission (`adminScopes`).
+   */
+  safetyReports?: {
+    reports: SafetyReports;
     scopesOf: ModerationRoutesDeps['scopesOf'];
   };
   /**
@@ -588,6 +597,13 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       idempotency: deps.idempotency,
       scopesOf: deps.safetyCases?.scopesOf ?? noScopes,
       ...(deps.safetyCases ? { cases: deps.safetyCases.cases } : {}),
+    });
+    // MOD-09-API-07 (P-0491): A14 reports, its own registrar beside the case routes.
+    mountReportRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      scopesOf: deps.safetyReports?.scopesOf ?? noScopes,
+      ...(deps.safetyReports ? { reports: deps.safetyReports.reports } : {}),
     });
     mountBadgeAdminRoutes(router, {
       guards: deps.auth.admin,
