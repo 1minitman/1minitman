@@ -23,3 +23,15 @@ export const memberOf = async (tx: Tx, appUserId: string | undefined): Promise<s
   if (!user) throw new BillingSyncRefusal('unknown_member');
   return user.id;
 };
+
+/**
+ * Purchase evidence (P-0535; TRX-319; ADM A20): the terms the member had accepted when they paid,
+ * as a subquery for a `transactions` insert: the document of their latest granted terms consent
+ * at or before `at`, or NULL when none names one.
+ */
+export const termsAcceptedAt = (tx: postgres.TransactionSql, member: string, at: string | null) =>
+  tx`(SELECT c.document_id FROM consent_records c
+       WHERE c.user_id = ${member}::uuid AND c.kind = 'terms' AND c.action = 'granted'
+         AND c.document_id IS NOT NULL
+         AND c.created_at <= COALESCE(${at}::timestamptz, now())
+       ORDER BY c.created_at DESC, c.id DESC LIMIT 1)`;

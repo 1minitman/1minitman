@@ -25,6 +25,11 @@ export interface WebCheckoutStore {
   applied(memberId: string, txRef: string): Promise<'succeeded' | 'failed' | null>;
   /** Hands a payment Flutterwave confirmed to `billing.sync` (once per reference). */
   handOff(txRef: string, flutterwaveId: string): Promise<void>;
+  /**
+   * The device the member's session was opened on, or null (P-0535; TRX-319): purchase evidence,
+   * carried in Flutterwave's `meta` to the payment row.
+   */
+  sessionDevice(memberId: string, sessionId: string): Promise<string | null>;
   /** The member's live subscription, whoever bills it (P-0516), or null. */
   livePlan(memberId: string): Promise<LivePlan | null>;
   /**
@@ -140,6 +145,7 @@ export const createWebCheckout = (deps: WebCheckoutDeps): WebCheckout => {
     change?: { kind: PaymentChangeKind; fromSubscription: string; amountDueUsdCents: number },
   ): Promise<CheckoutStarted> => {
     const txRef = newReference();
+    const deviceId = await deps.store.sessionDevice(caller.memberId, caller.sessionId);
     const url = await client.createPaymentLink({
       txRef,
       amountUsdCents: price.amountUsdCents,
@@ -147,6 +153,7 @@ export const createWebCheckout = (deps: WebCheckoutDeps): WebCheckout => {
       customerEmail: email,
       memberId: caller.memberId,
       priceId: price.priceId,
+      ...(deviceId ? { deviceId } : {}),
       ...(paymentPlan ? { paymentPlan } : {}),
       ...(change ? { change } : {}),
     });
