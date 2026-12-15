@@ -63,6 +63,7 @@ import {
   registerConfigExecutors,
   registerPlatformExecutors,
 } from './modules/platform-config';
+import { FORM_TIMING_KEYS, formTokensFor } from './modules/public-forms';
 import {
   accessTokenIssuer,
   accessTokenKeysFromEnv,
@@ -730,6 +731,25 @@ const app = createApp({
     webhooks,
     notifications,
     siteConfig: platformConfig.siteConfig,
+    // MOD-14-API-05 (P-0554, TRX-339): the public form pipeline's token, timings and origins.
+    publicForms: {
+      tokens: formTokensFor(env.APP_ENV, env.PUBLIC_FORM_TOKEN_KEY),
+      timings: async () => ({
+        minSubmitSeconds: Number(
+          await platformConfig.remoteConfig.getOr(
+            FORM_TIMING_KEYS.minSubmitSeconds[0],
+            FORM_TIMING_KEYS.minSubmitSeconds[1],
+          ),
+        ),
+        tokenTtlSeconds: Number(
+          await platformConfig.remoteConfig.getOr(
+            FORM_TIMING_KEYS.tokenTtlSeconds[0],
+            FORM_TIMING_KEYS.tokenTtlSeconds[1],
+          ),
+        ),
+      }),
+      allowedOrigins: env.CORS_ALLOWED_ORIGINS,
+    },
     configBootstrap,
     readOnlyGate,
     memberProfile,
