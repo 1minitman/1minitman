@@ -43,8 +43,9 @@ describe('the worker copy of matchRules', () => {
         rule({ key: 'broken', kind: 'regex', pattern: '(' }),
         rule({ key: 'velocity', kind: 'velocity', pattern: null }),
         rule({ key: 'word', pattern: 'admin' }),
-        // Rule 29: a pattern that can backtrack without bound never runs on a transcript.
-        rule({ key: 'nested', kind: 'regex', pattern: '(\\d+)+x' }),
+        // Rule 29: a pattern the complexity check refuses (here a repeat over 20) never runs on a
+        // transcript.
+        rule({ key: 'too_large', kind: 'regex', pattern: 'x{1,30}' }),
       ],
       'Text me on WhatsApp 08012345678, I play badminton',
       (r, reason) => bad.push([r.key, reason]),
@@ -52,7 +53,7 @@ describe('the worker copy of matchRules', () => {
     expect(matches.map((m) => m.key)).toEqual(['contact_details', 'digits']);
     expect(bad).toEqual([
       ['broken', 'compile'],
-      ['nested', 'complexity'],
+      ['too_large', 'complexity'],
     ]);
     expect(blocksInline(matches)).toBe(true);
     expect(blocksInline(matches.slice(0, 1))).toBe(false);
@@ -60,7 +61,7 @@ describe('the worker copy of matchRules', () => {
 
   test('compiles only rules that pass the check, and reads a velocity threshold', () => {
     expect(compileRule({ kind: 'keyword', pattern: 'whatsapp' })?.test('WhatsApp')).toBe(true);
-    expect(compileRule({ kind: 'regex', pattern: '(\\d+)+x' })).toBeNull();
+    expect(compileRule({ kind: 'regex', pattern: 'x{1,30}' })).toBeNull();
     expect(parseVelocityThreshold({ window_seconds: 60, count: 3 })).toEqual({
       windowSeconds: 60,
       count: 3,
