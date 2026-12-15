@@ -180,7 +180,12 @@ import {
 } from './platform/rate-limit';
 import { createAdminSearch, createAdminSearchRegistry } from './platform/search';
 import { createConsoleRepository } from './modules/console';
-import { postgresBadgeStore, postgresVerificationStore } from './modules/verification';
+import {
+  badgePaymentFor,
+  postgresBadgeStore,
+  postgresSubmissionStore,
+  postgresVerificationStore,
+} from './modules/verification';
 import { createMemberBillingStore, invoiceStorageFromEnv } from './modules/billing';
 import { createMemberReveals, createRevealStore } from './modules/member-administration';
 import {
@@ -848,6 +853,9 @@ const app = createApp({
     memberSetup,
     // MOD-06-API-02: B0 and B7.
     memberBadge: postgresBadgeStore(database),
+    // MOD-06-API-05: submit, status and fix; payment is the sandbox fake outside production and
+    // 503 in production until MOD-10.
+    memberBadgeSubmission: postgresSubmissionStore(database, badgePaymentFor(env.APP_ENV)),
     // MOD-06-API-06: PM4; after a withdrawal, the entitlement cache goes and the sockets hear it.
     memberVerification: postgresVerificationStore(database),
     // MOD-10-API-05a: BL1 and BL2; sandbox rows never show in production (GAP-MOD10-35). Receipt
