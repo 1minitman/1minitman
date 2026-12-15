@@ -47,6 +47,10 @@
 --    an emoji not in it is 'emoji not allowed' (22023). Removing always works; a paused group
 --    refuses setting ('group paused').
 -- 7. Seed: groups.reaction_set, json, public, not set (null) until the owner's list (GAP-MOD12-36).
+-- 8. group_message_audience(member, group, message) → user ids: who a frame about the message goes
+--    to: the group's active members not in a blocked pair with its sender (rule 19), whoever the
+--    actor is (a manager deleting someone's message is not the sender). The actor must reach the
+--    room. Read in a definer: a member's row security hides the actor's own blocked pairs instead.
 --
 -- Run notes
 --   * Run `pnpm db:roles` straight after this file: EXECUTE is granted there (app_api).
@@ -380,6 +384,42 @@ END $$;
 REVOKE ALL ON FUNCTION remove_group_reaction(uuid, uuid, uuid) FROM PUBLIC;
 COMMENT ON FUNCTION remove_group_reaction(uuid, uuid, uuid) IS
   'An active member takes back their reaction to a group message (P-0561, TRX-345; rule 20); always allowed, safe to repeat.';
+
+-- ---------------------------------------------------------------------------------------------
+-- 8. group_message_audience()
+-- ---------------------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION group_message_audience(p_member uuid, p_group uuid, p_message uuid)
+RETURNS TABLE (user_id uuid)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+#variable_conflict use_column
+DECLARE v_sender uuid; v_found boolean;
+BEGIN
+  IF app_current_user_id() IS NOT NULL THEN
+    IF p_member IS DISTINCT FROM app_current_user_id() THEN
+      RAISE EXCEPTION 'actor mismatch' USING ERRCODE = '42501';
+    END IF;
+  ELSIF NOT (pg_has_role(session_user, current_user, 'MEMBER')
+             OR EXISTS (SELECT 1 FROM pg_catalog.pg_roles x WHERE x.rolname = session_user AND x.rolbypassrls)) THEN
+    RAISE EXCEPTION 'member context required' USING ERRCODE = '42501';
+  END IF;
+  PERFORM group_message_room(p_member, p_group);
+  SELECT m.sender_id, true INTO v_sender, v_found FROM group_messages m
+   WHERE m.group_id = p_group AND m.id = p_message;
+  IF NOT coalesce(v_found, false) THEN
+    RETURN;
+  END IF;
+  -- Rule 19, with the pair test of is_blocked_pair() (0071): the actor need not be the sender.
+  RETURN QUERY
+  SELECT gm.user_id FROM group_members gm
+   WHERE gm.group_id = p_group AND gm.status = 'active'
+     AND (v_sender IS NULL
+          OR NOT EXISTS (SELECT 1 FROM blocks b WHERE b.unblocked_at IS NULL
+                          AND ((b.blocker_id = v_sender AND b.blocked_id = gm.user_id)
+                               OR (b.blocker_id = gm.user_id AND b.blocked_id = v_sender))));
+END $$;
+REVOKE ALL ON FUNCTION group_message_audience(uuid, uuid, uuid) FROM PUBLIC;
+COMMENT ON FUNCTION group_message_audience(uuid, uuid, uuid) IS
+  'Who a realtime frame about a group message goes to (P-0561, TRX-345; rule 19): the active members not in a blocked pair with its sender, whoever the acting member is.';
 
 -- ---------------------------------------------------------------------------------------------
 -- 7. groups.reaction_set: the owner's list (TRX-101); not set until then (GAP-MOD12-36).

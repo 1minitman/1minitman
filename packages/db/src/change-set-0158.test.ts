@@ -18,6 +18,7 @@ const DEFINERS = [
   'mark_group_read(uuid, uuid, uuid)',
   'set_group_reaction(uuid, uuid, uuid, text)',
   'remove_group_reaction(uuid, uuid, uuid)',
+  'group_message_audience(uuid, uuid, uuid)',
 ];
 const HELPERS = [
   'group_message_room(uuid, uuid)',
@@ -78,6 +79,8 @@ describe.skipIf(!ready)('0158 · the group message definers', () => {
             tx`SELECT set_group_reaction(${someone}::uuid, ${someone}::uuid, ${someone}::uuid, 'x')`,
           () =>
             tx`SELECT remove_group_reaction(${someone}::uuid, ${someone}::uuid, ${someone}::uuid)`,
+          () =>
+            tx`SELECT * FROM group_message_audience(${someone}::uuid, ${someone}::uuid, ${someone}::uuid)`,
         ]) {
           await tx`SAVEPOINT s`;
           try {
@@ -91,6 +94,6 @@ describe.skipIf(!ready)('0158 · the group message definers', () => {
         throw new Error('rollback');
       })
       .catch(() => undefined);
-    expect(codes).toEqual(['42501', '42501', '42501', '42501', '42501', '42501']);
+    expect(codes).toEqual(['42501', '42501', '42501', '42501', '42501', '42501', '42501']);
   });
 });

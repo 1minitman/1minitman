@@ -102,8 +102,11 @@ export interface GroupsMessagesStore {
     groupId: string,
     messageId: string,
   ): Promise<MessagesOutcome<GroupReaction[]>>;
-  /** The active members the caller can see (rule 19 hides a blocked pair), the caller included. */
-  audience(memberId: string, groupId: string): Promise<string[]>;
+  /**
+   * Who a frame about the message goes to: the active members not in a blocked pair with its sender
+   * (rule 19), whoever the acting member is (`group_message_audience()`, 0158).
+   */
+  audience(memberId: string, groupId: string, messageId: string): Promise<string[]>;
 }
 
 /** One counted hit of a rate-limit policy for the member (`checkRateLimit`). */
@@ -195,15 +198,16 @@ export const createGroupsMessages = (deps: GroupsMessagesDeps) => {
     }
   };
 
-  /** Best effort to each member the actor can see: a read of the list is the fallback (TR §4.2). */
+  /** Best effort to each member who may see the message: a read of the list is the fallback (TR §4.2). */
   const announce = async (
     memberId: string,
     groupId: string,
+    messageId: string,
     frame: { type: string; data: Record<string, unknown> },
   ) => {
     let audience: string[] = [];
     try {
-      audience = await deps.store.audience(memberId, groupId);
+      audience = await deps.store.audience(memberId, groupId, messageId);
     } catch (error) {
       deps.logger.warn('group frame audience not read', {
         error: error instanceof Error ? error.name : 'unknown',
@@ -280,7 +284,10 @@ export const createGroupsMessages = (deps: GroupsMessagesDeps) => {
       const message = groupMessageView(row);
       // A replay is the original: it was announced when it was first sent.
       if (!sent.replayed) {
-        await announce(memberId, groupId, { type: 'group.message.new', data: { message } });
+        await announce(memberId, groupId, message.id, {
+          type: 'group.message.new',
+          data: { message },
+        });
       }
       return { message, replayed: sent.replayed };
     },
@@ -313,7 +320,7 @@ export const createGroupsMessages = (deps: GroupsMessagesDeps) => {
       await enabled(memberId);
       const done = settled(await deps.store.remove(memberId, groupId, messageId));
       if (done.deleted) {
-        await announce(memberId, groupId, {
+        await announce(memberId, groupId, messageId, {
           type: 'group.message.deleted',
           data: { group_id: groupId, message_id: messageId, deleted_at: done.deletedAt },
         });

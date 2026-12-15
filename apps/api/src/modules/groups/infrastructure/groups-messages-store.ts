@@ -11,8 +11,9 @@ import type {
 import { iso, own, pgError } from './groups-store';
 
 // The group message paths on PostgreSQL (MOD-12-API-06, P-0561; TRX-345). Every write and the list
-// go through 0158's definers in the member's transaction; the single-message read, the post
-// context and the audience read under row security (0135: a blocked pair's rows are hidden, rule 19).
+// go through 0158's definers in the member's transaction, the audience of a frame too (it follows
+// the sender's blocks, not the actor's); the single-message read and the post context read under
+// row security (0135: a blocked pair's rows are hidden, rule 19).
 
 const rows = async <T>(tx: Tx, query: SQL) => (await tx.execute(query)) as unknown as T[];
 
@@ -212,13 +213,13 @@ export const postgresGroupsMessagesStore = (database: Database): GroupsMessagesS
           return reactionsOf(row!.r);
         }),
       ),
-    audience: (memberId, groupId) =>
+    audience: (memberId, groupId, messageId) =>
       as(memberId, async (tx) =>
         (
           await rows<{ user_id: string }>(
             tx,
-            sql`SELECT gm.user_id::text AS user_id FROM group_members gm
-                 WHERE gm.group_id = ${groupId}::uuid AND gm.status = 'active'`,
+            sql`SELECT a.user_id::text AS user_id
+                  FROM group_message_audience(${memberId}::uuid, ${groupId}::uuid, ${messageId}::uuid) a`,
           )
         ).map((row) => row.user_id),
       ),

@@ -225,7 +225,7 @@ describe.skipIf(!memberUrl || !ownerUrl)('group messages through the member logi
           byX: listedByX.ok && listedByX.value.map((m) => m.body),
           byA: listedByA.ok && listedByA.value.map((m) => m.body),
           reactionsSeenByA: mineByA?.reactions,
-          audienceOfA: (await s().audience(a, g)).includes(x),
+          audienceOfA: (await s().audience(a, g, fromA)).includes(x),
           unread: await unread(g, a, x, c),
           reactToHidden: result(reactToHidden),
         }).toEqual({
@@ -397,6 +397,44 @@ describe.skipIf(!memberUrl || !ownerUrl)('group messages through the member logi
       removedAgain: [{ emoji: '❤️', count: 1, mine: false }],
       onDeleted: 'not found',
     });
+  });
+
+  test("rule 19 for frames: the audience follows the sender's blocks, not the actor's (a manager deleting)", async () => {
+    const host = await person();
+    const [sender, admin, blockedWithAdmin, blockedWithSender, plain] = [
+      await person(),
+      await person(),
+      await person(),
+      await person(),
+      await person(),
+    ];
+    const g = await group(host);
+    await join(g, sender);
+    await join(g, admin, 'admin');
+    for (const m of [blockedWithAdmin, blockedWithSender, plain]) await join(g, m);
+    await block(admin, blockedWithAdmin);
+    await block(blockedWithSender, sender);
+    const m = idOf(await post(sender, g, 'to be removed'));
+    const bySender = await s().audience(sender, g, m);
+    await s().remove(admin, g, m);
+    const byAdmin = await s().audience(admin, g, m);
+    const outsider = await person();
+    const names = (ids: string[]) =>
+      [
+        ids.includes(host) && 'host',
+        ids.includes(sender) && 'sender',
+        ids.includes(admin) && 'admin',
+        ids.includes(blockedWithAdmin) && 'blockedWithAdmin',
+        ids.includes(blockedWithSender) && 'blockedWithSender',
+        ids.includes(plain) && 'plain',
+      ].filter(Boolean);
+    const all = ['host', 'sender', 'admin', 'blockedWithAdmin', 'plain'];
+    expect({
+      bySender: names(bySender),
+      byAdmin: names(byAdmin),
+      unknown: await s().audience(sender, g, crypto.randomUUID()),
+      outsider: await sqlState(s().audience(outsider, g, m)),
+    }).toEqual({ bySender: all, byAdmin: all, unknown: [], outsider: '42501' });
   });
 
   test('the post context: the post rule and an active role, else null', async () => {
