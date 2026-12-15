@@ -8,13 +8,6 @@ import {
   adminCaseGetRoute,
   adminCaseListRoute,
   adminCaseReleaseRoute,
-  adminMacroCreateRoute,
-  adminMacroDeleteRoute,
-  adminMacroListRoute,
-  adminMacroPatchRoute,
-  adminSanctionReasonCreateRoute,
-  adminSanctionReasonListRoute,
-  adminSanctionReasonPatchRoute,
 } from '@1minitman/contracts/routes';
 import { createRouter } from '../platform/http/router';
 
@@ -35,14 +28,6 @@ const BUILT: ReadonlySet<(typeof ADMIN_SAFETY_ROUTES)[number]> = new Set([
   adminCaseReleaseRoute,
   adminCaseAssignRoute,
   adminCaseDecideRoute,
-  // MOD-09-API-09c (P-0501): A17 reason codes and A14 safety macros.
-  adminSanctionReasonListRoute,
-  adminSanctionReasonCreateRoute,
-  adminSanctionReasonPatchRoute,
-  adminMacroListRoute,
-  adminMacroCreateRoute,
-  adminMacroPatchRoute,
-  adminMacroDeleteRoute,
 ]);
 
 /** The planned admin routes, by the task that builds each handler (MOD-09-API-06 to -09). */

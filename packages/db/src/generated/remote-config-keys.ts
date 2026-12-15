@@ -227,7 +227,7 @@ export const REMOTE_CONFIG_KEYS = {
     unit: null,
     min: null,
     max: null,
-    group: null,
+    group: 'platform',
   },
   'appeals.restricted_text_max': {
     valueType: 'int',
@@ -398,7 +398,7 @@ export const REMOTE_CONFIG_KEYS = {
     unit: null,
     min: null,
     max: null,
-    group: null,
+    group: 'chat',
   },
   'cases.claim_timeout_minutes': {
     valueType: 'int',
@@ -409,6 +409,51 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: 'safety',
   },
+  'chat.client_ids_retention_days': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'days',
+    min: 1,
+    max: 3650,
+    group: 'chat',
+  },
+  'chat.closed_purge_days': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'days',
+    min: 1,
+    max: 3650,
+    group: 'chat',
+  },
+  'chat.deleted_erase_days': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'days',
+    min: 1,
+    max: 3650,
+    group: 'chat',
+  },
+  'chat.early_message_count': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'messages',
+    min: 1,
+    max: 1000,
+    group: 'chat',
+  },
+  'chat.failures_retention_days': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'days',
+    min: 1,
+    max: 3650,
+    group: 'chat',
+  },
   'chat.gold_new_conversations_daily_soft_cap': {
     valueType: 'int',
     isPublic: false,
@@ -416,7 +461,16 @@ export const REMOTE_CONFIG_KEYS = {
     unit: null,
     min: null,
     max: null,
-    group: null,
+    group: 'chat',
+  },
+  'chat.images_per_message_max': {
+    valueType: 'int',
+    isPublic: true,
+    permissionKey: 'config.remote',
+    unit: 'images',
+    min: 1,
+    max: 10,
+    group: 'chat',
   },
   'chat.message_max_chars': {
     valueType: 'int',
@@ -425,7 +479,16 @@ export const REMOTE_CONFIG_KEYS = {
     unit: 'characters',
     min: 1,
     max: 2000,
-    group: null,
+    group: 'chat',
+  },
+  'chat.voice_max_seconds': {
+    valueType: 'int',
+    isPublic: true,
+    permissionKey: 'config.remote',
+    unit: 'seconds',
+    min: 5,
+    max: 300,
+    group: 'chat',
   },
   'checkin.max_snoozes': {
     valueType: 'int',
@@ -461,7 +524,7 @@ export const REMOTE_CONFIG_KEYS = {
     unit: null,
     min: null,
     max: null,
-    group: null,
+    group: 'support',
   },
   'contact.safety_sla_minutes.urgent': {
     valueType: 'int',
@@ -470,7 +533,7 @@ export const REMOTE_CONFIG_KEYS = {
     unit: null,
     min: null,
     max: null,
-    group: null,
+    group: 'support',
   },
   'deletion.grace_days': {
     valueType: 'int',
@@ -517,6 +580,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: 'discovery',
   },
+  'discovery.distance_bands_km': {
+    valueType: 'json',
+    isPublic: true,
+    permissionKey: 'config.remote',
+    unit: null,
+    min: null,
+    max: null,
+    group: 'discovery',
+  },
   'discovery.pass_memory_days': {
     valueType: 'int',
     isPublic: false,
@@ -551,7 +623,7 @@ export const REMOTE_CONFIG_KEYS = {
     unit: null,
     min: null,
     max: null,
-    group: null,
+    group: 'chat',
   },
   'email.footer.address': {
     valueType: 'string',
@@ -560,7 +632,7 @@ export const REMOTE_CONFIG_KEYS = {
     unit: null,
     min: null,
     max: null,
-    group: null,
+    group: 'notifications',
   },
   'email.footer.legal_name': {
     valueType: 'string',
@@ -569,7 +641,7 @@ export const REMOTE_CONFIG_KEYS = {
     unit: null,
     min: null,
     max: null,
-    group: null,
+    group: 'notifications',
   },
   'email.footer.registration': {
     valueType: 'string',
@@ -578,7 +650,7 @@ export const REMOTE_CONFIG_KEYS = {
     unit: null,
     min: null,
     max: null,
-    group: null,
+    group: 'notifications',
   },
   'email.logo_url': {
     valueType: 'string',
@@ -587,7 +659,7 @@ export const REMOTE_CONFIG_KEYS = {
     unit: null,
     min: null,
     max: null,
-    group: null,
+    group: 'notifications',
   },
   'evidence.viewer_idle_minutes': {
     valueType: 'int',
@@ -686,7 +758,7 @@ export const REMOTE_CONFIG_KEYS = {
     unit: 'days',
     min: 30,
     max: 730,
-    group: null,
+    group: 'support',
   },
   'intro.audio_retention_days': {
     valueType: 'int',
@@ -758,7 +830,7 @@ export const REMOTE_CONFIG_KEYS = {
     unit: null,
     min: null,
     max: null,
-    group: null,
+    group: 'platform',
   },
   'media.bulk_decide_max': {
     valueType: 'int',
@@ -866,7 +938,7 @@ export const REMOTE_CONFIG_KEYS = {
     unit: 'hours',
     min: 1,
     max: null,
-    group: null,
+    group: 'notifications',
   },
   'newsletter.unconfirmed_purge_days': {
     valueType: 'int',
@@ -875,7 +947,7 @@ export const REMOTE_CONFIG_KEYS = {
     unit: 'days',
     min: 1,
     max: 30,
-    group: null,
+    group: 'notifications',
   },
   'newsletter.unsubscribed_purge_days': {
     valueType: 'int',
@@ -884,7 +956,7 @@ export const REMOTE_CONFIG_KEYS = {
     unit: 'days',
     min: 1,
     max: 90,
-    group: null,
+    group: 'notifications',
   },
   'nickname.change_cooldown_days': {
     valueType: 'int',
@@ -974,7 +1046,7 @@ export const REMOTE_CONFIG_KEYS = {
     unit: null,
     min: null,
     max: null,
-    group: null,
+    group: 'privacy',
   },
   'privacy.sla_days.access': {
     valueType: 'int',
@@ -983,7 +1055,7 @@ export const REMOTE_CONFIG_KEYS = {
     unit: null,
     min: null,
     max: null,
-    group: null,
+    group: 'privacy',
   },
   'privacy.sla_days.erase_account': {
     valueType: 'int',
@@ -992,7 +1064,7 @@ export const REMOTE_CONFIG_KEYS = {
     unit: null,
     min: null,
     max: null,
-    group: null,
+    group: 'privacy',
   },
   'privacy.sla_days.erase_sensitive': {
     valueType: 'int',
@@ -1001,7 +1073,7 @@ export const REMOTE_CONFIG_KEYS = {
     unit: null,
     min: null,
     max: null,
-    group: null,
+    group: 'privacy',
   },
   'privacy.sla_days.export': {
     valueType: 'int',
@@ -1010,7 +1082,7 @@ export const REMOTE_CONFIG_KEYS = {
     unit: null,
     min: null,
     max: null,
-    group: null,
+    group: 'privacy',
   },
   'privacy.sla_days.object': {
     valueType: 'int',
@@ -1019,7 +1091,7 @@ export const REMOTE_CONFIG_KEYS = {
     unit: null,
     min: null,
     max: null,
-    group: null,
+    group: 'privacy',
   },
   'privacy.sla_days.rectify': {
     valueType: 'int',
@@ -1028,7 +1100,7 @@ export const REMOTE_CONFIG_KEYS = {
     unit: null,
     min: null,
     max: null,
-    group: null,
+    group: 'privacy',
   },
   'privacy.sla_days.restrict_processing': {
     valueType: 'int',
@@ -1037,7 +1109,7 @@ export const REMOTE_CONFIG_KEYS = {
     unit: null,
     min: null,
     max: null,
-    group: null,
+    group: 'privacy',
   },
   'profile.strength_weights': {
     valueType: 'json',
@@ -1046,7 +1118,7 @@ export const REMOTE_CONFIG_KEYS = {
     unit: null,
     min: null,
     max: null,
-    group: null,
+    group: 'presence',
   },
   'prompts.remove_undo_seconds': {
     valueType: 'int',
@@ -1056,6 +1128,15 @@ export const REMOTE_CONFIG_KEYS = {
     min: 5,
     max: 60,
     group: 'prompts',
+  },
+  'realtime.socket_frames_per_minute': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'frames',
+    min: 30,
+    max: 3000,
+    group: 'realtime',
   },
   'reports.evidence_message_count': {
     valueType: 'int',
@@ -1100,7 +1181,7 @@ export const REMOTE_CONFIG_KEYS = {
     unit: null,
     min: null,
     max: null,
-    group: null,
+    group: 'auth',
   },
   'security.detect.credential_stuffing': {
     valueType: 'json',
@@ -1109,7 +1190,7 @@ export const REMOTE_CONFIG_KEYS = {
     unit: null,
     min: null,
     max: null,
-    group: null,
+    group: 'auth',
   },
   'security.detect.error_spike': {
     valueType: 'json',
@@ -1118,7 +1199,7 @@ export const REMOTE_CONFIG_KEYS = {
     unit: null,
     min: null,
     max: null,
-    group: null,
+    group: 'auth',
   },
   'security.detect.otp_abuse': {
     valueType: 'json',
@@ -1127,7 +1208,7 @@ export const REMOTE_CONFIG_KEYS = {
     unit: null,
     min: null,
     max: null,
-    group: null,
+    group: 'auth',
   },
   'security.detect.password_spraying': {
     valueType: 'json',
@@ -1136,7 +1217,7 @@ export const REMOTE_CONFIG_KEYS = {
     unit: null,
     min: null,
     max: null,
-    group: null,
+    group: 'auth',
   },
   'security.detect.scraping': {
     valueType: 'json',
@@ -1145,7 +1226,7 @@ export const REMOTE_CONFIG_KEYS = {
     unit: null,
     min: null,
     max: null,
-    group: null,
+    group: 'auth',
   },
   'security.detect.signup_farming': {
     valueType: 'json',
@@ -1154,7 +1235,7 @@ export const REMOTE_CONFIG_KEYS = {
     unit: null,
     min: null,
     max: null,
-    group: null,
+    group: 'auth',
   },
   'security.detect.webhook_forgery': {
     valueType: 'json',
@@ -1163,7 +1244,7 @@ export const REMOTE_CONFIG_KEYS = {
     unit: null,
     min: null,
     max: null,
-    group: null,
+    group: 'auth',
   },
   'share_link.expiry_hours_after': {
     valueType: 'int',
@@ -1235,7 +1316,7 @@ export const REMOTE_CONFIG_KEYS = {
     unit: null,
     min: null,
     max: null,
-    group: null,
+    group: 'support',
   },
   'trusted_contacts.max': {
     valueType: 'int',
@@ -1253,7 +1334,7 @@ export const REMOTE_CONFIG_KEYS = {
     unit: null,
     min: null,
     max: null,
-    group: null,
+    group: 'chat',
   },
   'vendor.otp_failover_threshold': {
     valueType: 'int',

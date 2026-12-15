@@ -63,7 +63,6 @@ import {
 } from '../translations';
 import { createModerationModule } from '../media-moderation';
 import { createQueueRegistry } from '../review-queue';
-import { createSafetyCatalogueModule } from '../safety-catalogue';
 import { createSafetyCasesModule } from '../safety-cases';
 import { createBadgeReviewModule } from '../verification';
 import { newRecoveryCodes } from './domain/recovery-codes';
@@ -159,9 +158,6 @@ const A13_WRITE =
 const A14_WRITE =
   'a MOD-09 A14 case write: it needs a report, escalation or rule-hit case in a queue, which the scan does not create; its answer carries case, member-reference and admin display-name fields only, never session, factor or credential data (MOD-09’s own tests drive each to success); it answers here with 404';
 
-const CATALOGUE_WRITE =
-  'a MOD-09 A17 reason-code or A14 macro write: it needs a valid body (catalogue copy keys, an active reason code), If-Match on the row and, for a reason code, the approval engine; its answer carries reason, macro and approval fields only, never session, factor or credential data (MOD-09’s own tests drive each to success)';
-
 /**
  * The write operations the scan does not drive to a 2xx, each with the reason. The gate checks
  * that exactly these, and no other write, never answered 2xx: a new operation, or a write that
@@ -218,11 +214,6 @@ export const NO_SUCCESS: Record<string, string> = {
   'POST /cases/{id}/release': A14_WRITE,
   'POST /cases/{id}/assign': A14_WRITE,
   'POST /cases/{id}/decide': A14_WRITE,
-  'POST /sanctions/reasons': CATALOGUE_WRITE,
-  'PATCH /sanctions/reasons/{code}': CATALOGUE_WRITE,
-  'POST /macros': CATALOGUE_WRITE,
-  'PATCH /macros/{id}': CATALOGUE_WRITE,
-  'DELETE /macros/{id}': CATALOGUE_WRITE,
 };
 
 /** One argon2 hash of the test password for every fixture in this file: each hash costs
@@ -711,8 +702,6 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
         scopesOf: (adminId: string, permission: string) =>
           adminScopes(database, adminId, permission),
       },
-      // MOD-09-API-09c: A17 reason codes and A14 safety macros on the real store.
-      safetyCatalogue: createSafetyCatalogueModule({ database }),
       // MOD-09-API-06: A14 cases on the real store; config at its fallbacks, no stream.
       safetyCases: {
         cases: createSafetyCasesModule({
