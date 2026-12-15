@@ -27151,9 +27151,6 @@ export interface components {
             decision_note: string | null;
             member_message_key: string | null;
         };
-        AdminSafetyReason: {
-            reason: string;
-        };
         AdminAppealDecide: {
             /** @enum {string} */
             decision: "uphold" | "overturn";
