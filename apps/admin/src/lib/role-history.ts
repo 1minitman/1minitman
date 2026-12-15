@@ -93,7 +93,9 @@ export const historyWhat = (
           }
         : { key: 'admin.role.history_granted', values: { name, scope } };
     }
+    // Removed by an admin, or ended by its time limit (TRX-198): the board's same line.
     case 'grant.revoke':
+    case 'grant.expire':
       return { key: 'admin.role.history_ended', values: { name: granteeOf(entry, names) } };
     case 'grant.extend': {
       const name = granteeOf(entry, names);
@@ -116,9 +118,17 @@ export const historyWhat = (
 export const historyWho = (
   entry: Pick<
     RoleHistoryEntry,
-    'actor_kind' | 'admin_display_name' | 'requester_display_name' | 'approver_display_name'
+    | 'actor_kind'
+    | 'admin_display_name'
+    | 'action'
+    | 'requester_display_name'
+    | 'approver_display_name'
   >,
 ) => {
+  // A grant that reached its end time (TRX-198): board A05b's "System · time limit reached".
+  if (entry.action === 'grant.expire' && entry.actor_kind === 'system') {
+    return t('admin.role.history_time_limit');
+  }
   const { requester_display_name: requester, approver_display_name: approver } = entry;
   if (requester && approver) {
     return t('admin.role.history_who_approved', { who: requester, approver });
