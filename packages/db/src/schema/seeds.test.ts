@@ -60,7 +60,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
   const keysOf = async (rows: Promise<{ key: string }[]>) =>
     (await rows).map((row) => row.key).sort();
 
-  test('remote_config: 142 keys, 53 public, 13 not set', async () => {
+  test('remote_config: 144 keys, 54 public, 14 not set', async () => {
     // 86 in the baseline, 11 added by 0007 (TRX change set), 13 by 0009 (admin access), 4 by
     // 0014 (admin sign-in alerts, none public); 0018 (MOD-03) removes 3 (one public,
     // login.lockout_minutes) and adds 2, neither public; 0025 (MOD-02-WRK-01) adds 3, none public;
@@ -76,10 +76,13 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // (GAP-MOD05-11) adds admin.member360_overview_items, not public; 0058 (TRX-219, P-0407) adds
     // media.variant_url_ttl_seconds, not public; 0062
     // (GAP-MOD07-05, TRX-227) adds the three Spotlight schedule keys, none public, two not set
-    // (spotlight.peak_window, spotlight.turn_minutes); 0084 (P-0450, GAP-MOD08-28) adds the three
-    // chat PLACEHOLDER keys, all set, two of them public (the composer caps).
+    // (spotlight.peak_window, spotlight.turn_minutes); 0063 (TRX-230, MOD-06-WRK-01) adds
+    // badge.autodecide_rules, not public and not set;
+    // 0066 (GAP-MOD07-12, TRX-233) adds discovery.distance_bands_km, public; 0084 (P-0450,
+    // GAP-MOD08-28) adds the three chat PLACEHOLDER keys, all set, two of them public (the
+    // composer caps).
     // Public: 41 in the baseline, 4 of the added keys, and 2 SLA keys made public by 0007 (SC-11),
-    // less the one 0018 removes, plus 0030's, 0051's, 0052's two, 0055's and 0084's two.
+    // less the one 0018 removes, plus 0030's, 0051's, 0052's two, 0055's, 0066's and 0084's two.
     const [row] = await admin.db
       .select({
         all: count(),
@@ -88,7 +91,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       })
       .from(remoteConfig)
       .where(sql`NOT starts_with(${remoteConfig.key}, ${TEST_KEY_PREFIX})`);
-    expect(row).toEqual({ all: 142, public: 53, notSet: 13 });
+    expect(row).toEqual({ all: 144, public: 54, notSet: 14 });
     const [snooze] = await admin.db
       .select()
       .from(remoteConfig)
@@ -186,14 +189,15 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
   // job; the count is asserted below.
   test('worker_jobs: none both destructive and runnable now', async () => {
     // 66 in the baseline (54 + 12 in v3.4), 4 added by 0007, `i18n.publish` by 0015 (TRX-127),
-    // `admin.break_glass.expire` by 0016 (TRX-123), 2 by 0018 (TRX-131) and
-    // `admin.grants.expire_audit` by 0047 (TRX-198).
+    // `admin.break_glass.expire` by 0016 (TRX-123), 2 by 0018 (TRX-131),
+    // `admin.grants.expire_audit` by 0047 (TRX-198), `face_template.delete` by 0060 (TRX-225) and
+    // `liveness.template` by 0061 (TRX-226).
     // Seeded jobs only: the API and worker tests add `test_wrk_` rows while this suite runs.
     const jobs = await admin.db
       .select()
       .from(workerJobs)
       .where(sql`NOT starts_with(${workerJobs.name}, ${TEST_JOB_PREFIX})`);
-    expect(jobs).toHaveLength(75);
+    expect(jobs).toHaveLength(77);
     expect(jobs.filter((job) => job.isDestructive && job.runNowAllowed)).toEqual([]);
   });
 
