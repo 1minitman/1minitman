@@ -319,9 +319,12 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   },
   'POST /admin/v1/exports/{id}/download-link': {
     module: 'MOD-01',
-    writes: [['audit.export.download']],
-    proof:
+    // One action per page of the export: A07's audit log, A05's permission matrix (P-0538).
+    writes: [['audit.export.download'], ['role.matrix.export.download']],
+    proof: [
       'exports.test.ts › the link: a GET of the file, ending with the file, counted and audited, replayed by key',
+      'exports.test.ts › the link to a permission matrix export (A05): counted and audited role.matrix.export.download',
+    ],
   },
 
   // A08 · admins (approval, except a plain unlock).
