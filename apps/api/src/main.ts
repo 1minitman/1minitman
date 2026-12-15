@@ -176,6 +176,11 @@ import {
 } from './platform/rate-limit';
 import { createAdminSearch, createAdminSearchRegistry } from './platform/search';
 import { createConsoleRepository } from './modules/console';
+import {
+  createAppealService,
+  createStandingService,
+  postgresStandingStore,
+} from './modules/member-administration';
 import { postgresBadgeStore, postgresVerificationStore } from './modules/verification';
 import { createMemberReveals, createRevealStore } from './modules/member-administration';
 import {
@@ -896,6 +901,10 @@ const app = createApp({
     memberPrompts,
     // MOD-09-API-02b (TRX-281): the client abuse-rule pack.
     memberRulePack: postgresRulePackSource(database),
+    memberStanding: {
+      standing: createStandingService({ store: postgresStandingStore(database) }),
+      appeals: createAppealService({ store: postgresStandingStore(database) }),
+    },
     memberAnnouncements: createMemberAnnouncements(database),
     memberPushTokens: createMemberPushTokens(database),
     memberPreferences: createMemberPreferences(database),

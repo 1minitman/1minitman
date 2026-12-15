@@ -139,6 +139,11 @@ import type { RateLimits } from '../platform/rate-limit';
 import type { AdminStreamHub, WebSocketGateway } from '../platform/realtime';
 import { emptyAdminSearch, mountAdminSearchRoute, type AdminSearch } from '../platform/search';
 import { mountConsoleRoutes, type ConsoleRepository } from '../modules/console';
+import {
+  mountStandingRoutes,
+  type AppealService,
+  type StandingService,
+} from '../modules/member-administration';
 import { mountPromptRoutes, type Prompts } from '../modules/profile-prompts';
 import {
   mountMediaRoutes,
@@ -387,6 +392,8 @@ export interface SurfaceDeps {
   memberPrompts?: Prompts;
   /** MOD-09-API-02b: the client abuse-rule pack. Absent, the route answers 503. */
   memberRulePack?: RulePackSource;
+  /** MOD-05-API-07: standing (H6, AS1) and appeals. Absent, the routes answer 503. */
+  memberStanding?: { standing?: StandingService; appeals?: AppealService };
   /** MOD-11-API-05c-b: the member's announcements. Absent, both routes answer 503. */
   memberAnnouncements?: MemberAnnouncements;
   memberPushTokens?: MemberPushTokens;
@@ -565,6 +572,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.member,
       ...(deps.memberPrompts ? { prompts: deps.memberPrompts } : {}),
     });
+    mountStandingRoutes(router, { ...deps.memberStanding, guards: deps.auth.member });
     mountAnnouncementMemberRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberAnnouncements ? { announcements: deps.memberAnnouncements } : {}),

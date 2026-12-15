@@ -45,3 +45,24 @@ export { createRowReveals } from './application/row-reveal';
 export { createMember360Store, SECTION_SPECS } from './infrastructure/member-360-store';
 export { createRowRevealStore } from './infrastructure/row-reveal-store';
 export { mountMember360Routes, type Member360RoutesDeps } from './http/member-360-routes';
+// MOD-05-API-07: the member's standing and appeals, and the account signal.
+export {
+  createStandingService,
+  type AccountStanding,
+  type StandingService,
+  type StandingServiceDeps,
+} from './application/standing';
+export {
+  createAppealService,
+  type AppealService,
+  type AppealServiceDeps,
+} from './application/appeals';
+export type { AccountSignal } from './application/account-signal';
+export type { StandingStore, StandingTx } from './application/standing-ports';
+export { postgresStandingStore, standingTx } from './infrastructure/standing-store';
+export { createAccountSignal, type AccountSignalDeps } from './infrastructure/account-signal';
+export {
+  mountStandingRoutes,
+  STANDING_STATUSES,
+  type StandingRoutesDeps,
+} from './http/member-standing-routes';

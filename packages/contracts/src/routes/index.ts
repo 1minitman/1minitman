@@ -24,6 +24,7 @@ export * from './member-phone-signin';
 export * from './member-sign-in-methods';
 export * from './member-signin';
 export * from './member-signup';
+export * from './member-account-status';
 export * from './member-onboarding';
 export * from './member-recovery';
 export * from './member-me';
