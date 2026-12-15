@@ -12,5 +12,6 @@ export * from './moderation';
 export * from './notifications';
 export * from './platform';
 export * from './profile';
+export * from './support';
 export * from './types';
 export * from './webhooks';
