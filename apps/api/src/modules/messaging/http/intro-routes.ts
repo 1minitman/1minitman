@@ -1,11 +1,17 @@
-import { introMessageRoute, introOpenRoute } from '@1minitman/contracts/routes';
+import {
+  introDecisionRoute,
+  introMessageRoute,
+  introOpenRoute,
+  introSkipRoute,
+} from '@1minitman/contracts/routes';
 import { currentMember, type MemberGuards } from '../../../platform/auth/member';
 import { ProblemError } from '../../../platform/errors';
 import type { Router } from '../../../platform/http/router';
 import { rateLimit, type RateLimits } from '../../../platform/rate-limit';
 import type { IntroService } from '../infrastructure/intro-store';
 
-// `/v1` intro open and message (MOD-08-API-03, P-0446, TRX-247; plan §4.1). Active and restricted
+// `/v1` intro open and message (MOD-08-API-03, P-0446, TRX-247), the decision and the skip
+// (MOD-08-API-04, P-0448, TRX-258; plan §4.1). Active and restricted
 // members reach the handlers; opening checks the `new_conversations` restriction itself. The
 // message route carries the `messages.user` rate limit (rule 21).
 
@@ -26,8 +32,7 @@ export const mountIntroRoutes = (router: Router, deps: IntroRoutesDeps): Router 
     return deps.intros;
   };
   const member = deps.guards.requireMember();
-  // TRX-267 (P-0472): opening was unlimited.
-  router.on('POST', '/intros/:id/open', member, rateLimit(deps.rateLimits, 'chat.actions'));
+  router.on('POST', ['/intros/:id/open', '/intros/:id/decision', '/intros/:id/skip'], member);
   router.on('POST', '/intros/:id/message', member, rateLimit(deps.rateLimits, 'messages.user'));
 
   router.openapi(introOpenRoute, async (c) =>
@@ -43,6 +48,19 @@ export const mountIntroRoutes = (router: Router, deps: IntroRoutesDeps): Router 
       )) as never,
       200,
     ),
+  );
+  router.openapi(introDecisionRoute, async (c) =>
+    c.json(
+      (await need().decide(
+        currentMember(c).memberId,
+        c.req.valid('param').id,
+        c.req.valid('json').decision,
+      )) as never,
+      200,
+    ),
+  );
+  router.openapi(introSkipRoute, async (c) =>
+    c.json((await need().skip(currentMember(c).memberId, c.req.valid('param').id)) as never, 200),
   );
   return router;
 };
