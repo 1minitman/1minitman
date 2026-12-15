@@ -60,6 +60,7 @@ import {
   registerBroadcastExecutors,
   registerTemplateExecutors,
 } from './modules/notifications';
+import { createLegalRepository, registerLegalExecutors } from './modules/legal-documents';
 import {
   createConfigAdminRepository,
   createConfigBootstrapModule,
@@ -388,6 +389,8 @@ registerPlatformExecutors(
 // MOD-02-API-07: the catalogue changes that need a second admin.
 registerCatalogueExecutors(adminAccess.approvalRegistry);
 registerTemplateExecutors(adminAccess.approvalRegistry);
+// MOD-16-API-01 (P-0575): publishing a legal version, four eyes under legal.publish.
+registerLegalExecutors(adminAccess.approvalRegistry);
 registerBroadcastExecutors(adminAccess.approvalRegistry);
 registerAnnouncementExecutors(adminAccess.approvalRegistry);
 // MOD-09-API-09b (P-0499): device ban and unban, four eyes under users.ban (GAP-MOD09-06).
@@ -928,6 +931,7 @@ const app = createApp({
       adminDevices: adminAccess.adminDevices,
       breakGlass: adminAccess.breakGlass,
     },
+    legalDocuments: createLegalRepository(adminDatabase),
     notificationTemplates: {
       repository: createTemplateRepository(adminDatabase),
       // MOD-11-API-04b: preview and the e-mail test send, through the API's e-mail sender. Both

@@ -20,7 +20,16 @@ import { createAdminAccess } from './index';
  *   do, as paths from this folder, and so do MOD-05's and MOD-06's (MOD-06-API-07).
  */
 interface Row {
-  module: 'MOD-00' | 'MOD-01' | 'MOD-02' | 'MOD-04' | 'MOD-05' | 'MOD-06' | 'MOD-09' | 'MOD-11';
+  module:
+    | 'MOD-00'
+    | 'MOD-01'
+    | 'MOD-02'
+    | 'MOD-04'
+    | 'MOD-05'
+    | 'MOD-06'
+    | 'MOD-09'
+    | 'MOD-11'
+    | 'MOD-16';
   writes: string[][];
   executes?: string;
   proof: string | string[];
@@ -73,6 +82,7 @@ const testTitles = async (file: string): Promise<Set<string>> => {
 };
 
 const BADGE = '../verification/admin-review.integration.test.ts › ';
+const LEGAL_PROOF = "MOD-16's own tests (legal-documents/legal-admin.integration.test.ts)";
 const mod06 = (proof: string[], ...writes: string[][]): Row => ({
   module: 'MOD-06',
   writes,
@@ -587,6 +597,20 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     proof: `../safety-reports/safety-reports.integration.test.ts › rules 16–17: frozen evidence only, roles not names, signed media, no-store, one audit row per open with its reason`,
   },
 
+  // MOD-16 legal documents (MOD-16-API-01, P-0575, TRX-360): a draft create and edit, and the
+  // publish request under `legal.publish` (four eyes, step-up).
+  'POST /admin/v1/legal': {
+    module: 'MOD-16',
+    writes: [['legal.version.create']],
+    proof: LEGAL_PROOF,
+  },
+  'PATCH /admin/v1/legal/{id}': {
+    module: 'MOD-16',
+    writes: [['legal.version.update']],
+    proof: LEGAL_PROOF,
+  },
+  'POST /admin/v1/legal/{id}/publish': gated('legal.publish', LEGAL_PROOF, 'MOD-16'),
+
   // MOD-11 templates (MOD-11-API-04a, TRX-152): a create, and a PATCH that is either a direct
   // edit or, for `required_channels` alone, an approval request (GAP-MOD11-17).
   'POST /admin/v1/templates': {
@@ -754,8 +778,9 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     const writes = adminWrites(doc);
     // 123 on develop, plus MOD-09-API-09b's three risk writes (P-0499), P-0490's six
     // (MOD-09-API-06b): watch, unwatch, QA, the age check's two writes and the ID open, and
-    // MOD-09-API-08's four ladder and appeal writes (P-0494).
-    expect(writes.length).toBe(136);
+    // MOD-09-API-08's four ladder and appeal writes (P-0494), and MOD-16-API-01's three legal
+    // writes (P-0575).
+    expect(writes.length).toBe(139);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

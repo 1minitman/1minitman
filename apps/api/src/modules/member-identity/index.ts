@@ -253,6 +253,7 @@ export { mountOnboardingRoutes, type OnboardingRoutesDeps } from './http/onboard
 export { createMemberSetupModule, type MemberSetupModuleDeps } from './signup-module';
 export type { MemberSetup } from './application/member-setup';
 export { mountMemberSetupRoutes, type MemberSetupRoutesDeps } from './http/member-setup-routes';
+export { mountPublicLegalRoutes } from './http/public-legal-routes';
 
 // MOD-03-API-07: phone sign-in (P1; GAP-MOD03-34 to -40).
 export { createPhoneSignInModule, type PhoneSignInModuleDeps } from './phone-module';

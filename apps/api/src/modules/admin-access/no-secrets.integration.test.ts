@@ -68,6 +68,7 @@ import { postgresSafetyRisk, registerRiskExecutors } from '../safety-risk';
 import { postgresSafetyReports } from '../safety-reports';
 import { createBadgeReviewModule } from '../verification';
 import { createSafetyAppealsModule } from '../safety-appeals';
+import { createLegalRepository } from '../legal-documents';
 import { newRecoveryCodes } from './domain/recovery-codes';
 import { base32Decode, base32Encode, generateTotpSecret, totpCode, totpStep } from './domain/totp';
 import {
@@ -168,6 +169,9 @@ const A14_REPORT_WRITE =
 const A16_WRITE =
   'a MOD-09 A16 write: an appeal needs a member’s sanction and appeal, which the scan does not create (404), and a ladder change needs If-Match with the stored version (428); their answers carry appeal, ladder and approval fields only, never session, factor or credential data (MOD-09’s own tests drive each to success)';
 
+const LEGAL_WRITE =
+  'a MOD-16 legal write: a draft needs a valid body (kind, a two-part version, locale, title, Markdown body), a change needs If-Match on the row and a draft, and publishing files an approval request for a draft that passes the publish checks; the scan sends none of these; their answers carry legal-document and approval fields only, never session, factor or credential data (MOD-16-API-01’s own tests drive each to success)';
+
 /**
  * The write operations the scan does not drive to a 2xx, each with the reason. The gate checks
  * that exactly these, and no other write, never answered 2xx: a new operation, or a write that
@@ -242,6 +246,10 @@ export const NO_SUCCESS: Record<string, string> = {
   'POST /reports/{id}/resolve': A14_REPORT_WRITE,
   'POST /reports/{id}/duplicate': A14_REPORT_WRITE,
   'POST /reports/{id}/evidence': A14_REPORT_WRITE,
+  // MOD-16-API-01 (P-0575): legal authoring and publication.
+  'POST /legal': LEGAL_WRITE,
+  'PATCH /legal/{id}': LEGAL_WRITE,
+  'POST /legal/{id}/publish': LEGAL_WRITE,
 };
 
 /** One argon2 hash of the test password for every fixture in this file: each hash costs
@@ -787,6 +795,8 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
         scopesOf: (adminId: string, permission: string) =>
           adminScopes(database, adminId, permission),
       },
+      // MOD-16-API-01 (P-0575): legal authoring on the real store.
+      legalDocuments: createLegalRepository(database),
       // MOD-06-API-07: A12 on the real store.
       badgeReview: {
         review: createBadgeReviewModule({

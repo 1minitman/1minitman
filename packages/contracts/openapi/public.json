@@ -535,6 +535,92 @@
           "enabled"
         ]
       },
+      "LegalVersions": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/LegalKind"
+          },
+          "locale": {
+            "type": "string",
+            "enum": [
+              "en",
+              "pcm",
+              "fr"
+            ],
+            "description": "The locale actually served."
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LegalVersionItem"
+            },
+            "description": "Every published version, the newest publication first."
+          }
+        },
+        "required": [
+          "kind",
+          "locale",
+          "versions"
+        ]
+      },
+      "LegalKind": {
+        "type": "string",
+        "enum": [
+          "terms",
+          "privacy",
+          "guidelines",
+          "biometric_notice",
+          "cookies",
+          "accessibility",
+          "offer_terms",
+          "refund_policy"
+        ]
+      },
+      "LegalVersionItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "published_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "effective_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "is_material_change": {
+            "type": "boolean"
+          },
+          "change_summary": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "title",
+          "published_at",
+          "effective_at",
+          "is_material_change",
+          "change_summary"
+        ]
+      },
       "I18nCatalogue": {
         "type": "object",
         "properties": {
@@ -662,6 +748,106 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PublicSiteConfig"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/public/v1/legal/{kind}/versions": {
+      "get": {
+        "tags": [
+          "Website"
+        ],
+        "summary": "List the published versions of a legal document",
+        "description": "Every published version in the locale asked, else in English, newest publication first, including one published but not yet in effect. No drafts. Nothing published in either is 404. One version is read with `GET /v1/legal/{kind}?version=`. `Cache-Control: public, max-age=60`.",
+        "security": [],
+        "x-rate-limit-policy": null,
+        "parameters": [
+          {
+            "schema": {
+              "$ref": "#/components/schemas/LegalKind"
+            },
+            "required": true,
+            "name": "kind",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "pcm",
+                "fr"
+              ],
+              "description": "Defaults to `en`; a locale without the document falls back to `en` (GAP-MOD03-60)."
+            },
+            "required": false,
+            "description": "Defaults to `en`; a locale without the document falls back to `en` (GAP-MOD03-60).",
+            "name": "locale",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The versions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegalVersions"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }

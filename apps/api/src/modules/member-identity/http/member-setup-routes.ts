@@ -91,7 +91,8 @@ export const mountMemberSetupRoutes = (router: Router, deps: MemberSetupRoutesDe
   router.openapi(legalDocumentRoute, async (c) => {
     const setup = need();
     const { kind } = c.req.valid('param');
-    const document = await setup.readLegal(kind, c.req.valid('query').locale ?? 'en');
+    const { locale, version } = c.req.valid('query');
+    const document = await setup.readLegal(kind, locale ?? 'en', version);
     return c.json(
       {
         id: document.id,
@@ -104,6 +105,9 @@ export const mountMemberSetupRoutes = (router: Router, deps: MemberSetupRoutesDe
         status: document.status,
         published_at: document.publishedAt?.toISOString() ?? null,
         effective_at: document.effectiveAt?.toISOString() ?? null,
+        is_material_change: document.isMaterialChange,
+        reaccept_from: document.reacceptFrom?.toISOString() ?? null,
+        change_summary: document.changeSummary,
       },
       200,
     );

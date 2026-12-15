@@ -35,6 +35,7 @@ import {
 import {
   mountAccountRoutes,
   mountMemberSetupRoutes,
+  mountPublicLegalRoutes,
   mountOAuthRoutes,
   mountOnboardingRoutes,
   mountPhoneSignInRoutes,
@@ -74,6 +75,7 @@ import {
   type MemberActivity,
   type TemplateRepository,
 } from '../modules/notifications';
+import { mountLegalAdminRoutes, type LegalRepository } from '../modules/legal-documents';
 import {
   mountConfigAdminRoutes,
   mountConfigRoute,
@@ -305,6 +307,8 @@ export interface SurfaceDeps {
    * refuse with 503. `dropFlagCache` clears `cfg:flags` after a kill.
    */
   configAdmin?: { repository?: ConfigAdminRepository; dropFlagCache?: () => Promise<void> };
+  /** MOD-16-API-01: A30 legal documents; absent, the routes answer 503. */
+  legalDocuments?: LegalRepository;
   /** MOD-11 admin templates; absent, the routes answer 503. */
   notificationTemplates?: { repository?: TemplateRepository; preview?: TemplatePreview };
   /** MOD-11-API-06: the A26 logs and e-mail suppressions; absent, the routes answer 503. */
@@ -576,6 +580,8 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
   },
   public: (router, deps) => {
     mountSiteConfigRoutes(router, { siteConfig: deps.siteConfig ?? unavailableSiteConfig });
+    // MOD-16-API-01 (P-0575; GAP-MOD16-19, TRX-021): W35's version list.
+    mountPublicLegalRoutes(router, { ...(deps.memberSetup ? { setup: deps.memberSetup } : {}) });
     return mountCatalogueRoute(router, 'public', deps.translations ?? unwiredTranslations);
   },
   admin: (router, deps) => {
@@ -629,6 +635,13 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       ...(deps.notificationTemplates?.preview
         ? { preview: deps.notificationTemplates.preview }
         : {}),
+      ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+    });
+    // MOD-16-API-01 (P-0575): A30 legal documents; publishing through the approval engine.
+    mountLegalAdminRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.legalDocuments ? { repository: deps.legalDocuments } : {}),
       ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
     });
     mountLogAdminRoutes(router, {
