@@ -7,6 +7,7 @@ import {
   pgSchema,
   pgTable,
   text,
+  jsonb,
   timestamp,
   uuid,
   varchar,
@@ -19,14 +20,21 @@ import {
   type CatalogueColumn,
   collectTables,
   lintModels,
+  modelDefaultSql,
+  normaliseDefault,
   normaliseType,
   readCatalogue,
   typeMatches,
 } from './schema-lint';
 import { databaseReady } from './test-env';
 
-const col = (type: string, notNull = false, hasDefault = false, baseType: string | null = null) =>
-  ({ type, baseType, notNull, hasDefault }) satisfies CatalogueColumn;
+const col = (
+  type: string,
+  notNull = false,
+  hasDefault = false,
+  baseType: string | null = null,
+  defaultExpr: string | null = null,
+) => ({ type, baseType, notNull, hasDefault, defaultExpr }) satisfies CatalogueColumn;
 
 const catalogue = (tables: Record<string, Record<string, CatalogueColumn>>): Catalogue =>
   new Map(
@@ -166,6 +174,70 @@ describe('lintModels', () => {
     ]);
   });
 
+  test('a default both sides state differently is reported; a cosmetic difference is not', () => {
+    const db = catalogue({
+      'public.things': {
+        status: col('text', true, true, null, "'draft'::text"),
+        tags: col('text[]', true, true, null, "'{}'::text[]"),
+        meta: col('jsonb', true, true, null, '\'{"b": 1, "a": 2}\'::jsonb'),
+        made_at: col('timestamp with time zone', true, true, null, 'CURRENT_TIMESTAMP'),
+        tries: col('smallint', true, true, null, '0'),
+        live: col('boolean', true, true, null, 'true'),
+      },
+    });
+    const same = pgTable('things', {
+      status: text().notNull().default('draft'),
+      tags: text().array().notNull().default([]),
+      meta: jsonb().notNull().default({ a: 2, b: 1 }),
+      madeAt: timestamp('made_at', { withTimezone: true }).notNull().defaultNow(),
+      tries: integer().notNull().default(0),
+      live: boolean().notNull().default(true),
+    });
+    // smallint vs integer is a type finding, not a default one.
+    expect(lintModels([same], db).map((f) => f.problem)).toEqual(['type-mismatch']);
+    const drifted = pgTable('things', {
+      status: text().notNull().default('sent'),
+      live: boolean().notNull().default(false),
+    });
+    const findings = lintModels([drifted], db);
+    expect(findings.map((f) => [f.column, f.problem])).toEqual([
+      ['status', 'default-mismatch'],
+      ['live', 'default-mismatch'],
+    ]);
+    expect(findings[0]?.message).toBe(
+      "public.things.status defaults to 'draft'::text in the database but 'sent' in the model",
+    );
+  });
+
+  test('normaliseDefault drops casts, case, spacing and outer parentheses; keeps literals', () => {
+    const same = (a: string, b: string) => expect(normaliseDefault(a)).toBe(normaliseDefault(b));
+    same("'x'::text", "'x'");
+    same("'x'::character varying(8)", "'x'");
+    same('CURRENT_TIMESTAMP', 'now()');
+    same("(now() + '30 days'::interval)", "now() + '30 days'");
+    same("'0'::numeric", '0');
+    same('ARRAY[]::text[]', "'{}'::text[]");
+    same('\'{"a":1,"b":[1,2]}\'::jsonb', '\'{"b": [1, 2], "a": 1}\'');
+    same('GEN_RANDOM_UUID()', 'gen_random_uuid()');
+    expect(normaliseDefault("'Draft'")).not.toBe(normaliseDefault("'draft'"));
+    expect(normaliseDefault("('a'||'b')")).toBe("'a'||'b'");
+    expect(normaliseDefault("('a')||('b')")).toBe("('a')||('b')");
+    expect(normaliseDefault("'{a,b}'")).toBe("'{a,b}'");
+  });
+
+  test('modelDefaultSql renders what Drizzle would send, or nothing it cannot compare', () => {
+    expect(modelDefaultSql(raw`now()`)).toBe('now()');
+    expect(modelDefaultSql(raw`${'x'}`)).toBeUndefined();
+    expect(modelDefaultSql("it's")).toBe("'it''s'");
+    expect(modelDefaultSql(3)).toBe('3');
+    expect(modelDefaultSql(10n)).toBe('10');
+    expect(modelDefaultSql(false)).toBe('false');
+    expect(modelDefaultSql(['a', 'b c'], 'text[]')).toBe('\'{a,"b c"}\'');
+    expect(modelDefaultSql([], 'jsonb')).toBe("'[]'");
+    expect(modelDefaultSql([{ a: 1 }], 'text[]')).toBeUndefined();
+    expect(modelDefaultSql(undefined)).toBeUndefined();
+  });
+
   test('collectTables keeps only Drizzle tables', () => {
     const tables = collectTables({ peopleModel, col, answer: 42, nothing: null });
     expect(tables).toEqual([peopleModel]);
@@ -188,11 +260,31 @@ describe.skipIf(!ready)('schema lint against the migrated database', () => {
 
   test('the catalogue reads domains, enums, PostGIS and partitioned tables', async () => {
     const db = await readCatalogue(sql);
-    expect(db.get('public.users')?.get('locale')).toEqual(col('app_locale', true, true, 'text'));
+    expect(db.get('public.users')?.get('locale')).toMatchObject(
+      col('app_locale', true, true, 'text', db.get('public.users')?.get('locale')?.defaultExpr),
+    );
+    expect(db.get('public.remote_config')?.get('is_public')?.defaultExpr).toBe('false');
     expect(db.get('public.users')?.get('plan')?.type).toBe('plan_t');
     expect(db.get('public.users')?.get('email')?.type).toBe('citext');
     expect(db.has('public.messages')).toBe(true);
     expect(db.has('public.schema_migrations')).toBe(true);
+  });
+
+  test('a model whose default differs from the migration fails the lint', async () => {
+    const drifted = pgTable('remote_config', {
+      key: text().primaryKey(),
+      isPublic: boolean('is_public').notNull().default(true),
+      version: integer().notNull().default(1),
+    });
+    expect(lintModels([drifted], await readCatalogue(sql))).toEqual([
+      {
+        problem: 'default-mismatch',
+        table: 'public.remote_config',
+        column: 'is_public',
+        message:
+          'public.remote_config.is_public defaults to false in the database but true in the model',
+      },
+    ]);
   });
 
   test('a model naming a column the migration does not have fails the lint', async () => {

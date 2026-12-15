@@ -216,14 +216,41 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       expect(older[0]!.reactions).toEqual([
         { messageId: m1, userId: me, emoji: '👍', createdAt: expect.stringMatching(/Z$/) },
       ]);
+      // The partner's chat_image is in the media too, its owner from the message's sender: since
+      // 0077 the member API cannot read another member's chat media row, so the read never joins it.
       const shared = await reader().media(me, conv, undefined, 5);
-      expect(shared.map((r) => [r.mediaId, r.messageId, r.kind])).toEqual([
-        [media!.id, m1, 'text'],
+      expect(shared.map((r) => [r.mediaId, r.messageId, r.kind, r.ownerId])).toEqual([
+        [media!.id, m1, 'text', ada],
       ]);
       expect(await reader().participant(me, conv)).toMatchObject({ state: 'open', unreadCount: 0 });
       // Not a participant: no participant row, no messages.
       expect(await reader().participant(stranger, conv)).toBeNull();
       expect(await reader().thread(stranger, conv, undefined, 5)).toEqual([]);
+    });
+
+    test('an attachment on a message whose sender was erased is left out of the thread and the media', async () => {
+      const me = await member('Keeper');
+      const ada = await member('Erased');
+      const conv = await conversation(me, ada);
+      const m1 = await message(conv, ada, 'photo', 1);
+      const [media] = await admin.db.execute<{ id: string }>(sql`
+      INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status)
+      VALUES (${ada}::uuid, 'chat_image', ${`c/${run}/${conv}/erased`}, 'image/jpeg', 100, 'active')
+      RETURNING id::text AS id`);
+      await admin.db.execute(sql`
+      INSERT INTO message_attachments (conversation_id, message_id, message_created_at, media_id)
+      SELECT conversation_id, id, created_at, ${media!.id}::uuid FROM messages WHERE id = ${m1}::uuid`);
+      // Before the erasure the partner's photo is there.
+      const before = await reader().thread(me, conv, undefined, 5);
+      expect(before[0]!.attachments.map((a) => a.ownerId)).toEqual([ada]);
+      expect((await reader().media(me, conv, undefined, 5)).map((r) => r.mediaId)).toEqual([
+        media!.id,
+      ]);
+      // The erasure sets the sender to NULL (ON DELETE SET NULL): no owner, so no attachment.
+      await admin.db.execute(sql`UPDATE messages SET sender_id = NULL WHERE id = ${m1}::uuid`);
+      const after = await reader().thread(me, conv, undefined, 5);
+      expect(after.map((m) => [m.id, m.attachments])).toEqual([[m1, []]]);
+      expect(await reader().media(me, conv, undefined, 5)).toEqual([]);
     });
 
     test('the watermark: the other member when they send receipts; none in a request, when they do not, or when blocked', async () => {
