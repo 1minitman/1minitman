@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { contractBreaks, flattened } from '../../../scripts/check-contract-breaking.mjs';
+import {
+  baseFileReader,
+  contractBreaks,
+  documentOnBase,
+  flattened,
+} from '../../../scripts/check-contract-breaking.mjs';
 
 // CI's "No breaking API change" step (scripts/check-contract-breaking.mjs), tested here because
 // this workspace has the test runner. Unions (MOD-00-CI-followup-contract-checker-unions, P-0226):
@@ -254,4 +259,66 @@ test('flattened merges nested allOf through $ref, and leaves other schemas as th
   assert.deepEqual(merged.required.sort(), ['a', 'b']);
   assert.equal(merged.type, 'object');
   assert.deepEqual(flattened(nested, { type: 'string' }), { type: 'string' });
+});
+
+// Reading the base fails closed (P-0573): only a path git does not list on the base means "no
+// document"; any other failure stops the check instead of skipping the surface.
+
+/** A fake `git` over a map of files on one ref; `fail` makes `git show` of that path throw. */
+const fakeGit = (files, fail) => (args) => {
+  const [cmd] = args;
+  if (cmd === 'ls-tree') {
+    const path = args.at(-1);
+    return path in files ? `${path}\n` : '';
+  }
+  if (cmd === 'show') {
+    const path = args[1].slice(args[1].indexOf(':') + 1);
+    if (path === fail) throw Object.assign(new Error('spawnSync git ENOBUFS'), { code: 'ENOBUFS' });
+    return files[path];
+  }
+  throw new Error(`unexpected git ${cmd}`);
+};
+const O = 'packages/contracts/openapi';
+const partsDoc = {
+  [`${O}/admin/index.json`]: JSON.stringify({ parts: ['document.json', 'paths-a.json'] }),
+  [`${O}/admin/document.json`]: JSON.stringify({ openapi: '3.1.0', components: { schemas: {} } }),
+  [`${O}/admin/paths-a.json`]: JSON.stringify({ paths: { '/admin/v1/a': { get: {} } } }),
+};
+
+test('a base without the document reads as no document', () => {
+  assert.equal(documentOnBase(fakeGit({}), 'base', 'admin'), null);
+  assert.equal(baseFileReader(fakeGit({}), 'base')('admin.json'), null);
+});
+
+test('a base with the parts is assembled whole', () => {
+  const docOnBase = documentOnBase(fakeGit(partsDoc), 'base', 'admin');
+  assert.deepEqual(Object.keys(docOnBase.paths), ['/admin/v1/a']);
+});
+
+test('a read error on the base fails the check instead of skipping the surface', () => {
+  assert.throws(
+    () => documentOnBase(fakeGit(partsDoc, `${O}/admin/paths-a.json`), 'base', 'admin'),
+    /ENOBUFS/,
+  );
+  const single = { [`${O}/admin.json`]: '{}' };
+  assert.throws(
+    () => documentOnBase(fakeGit(single, `${O}/admin.json`), 'base', 'admin'),
+    /ENOBUFS/,
+  );
+});
+
+test('a bad base ref fails the check', () => {
+  const git = () => {
+    throw new Error("fatal: Not a valid object name 'nope'");
+  };
+  assert.throws(() => documentOnBase(git, 'nope', 'admin'), /Not a valid object name/);
+});
+
+test('a base whose index lists a missing part fails the check', () => {
+  const missing = { ...partsDoc };
+  delete missing[`${O}/admin/paths-a.json`];
+  assert.throws(
+    () => documentOnBase(fakeGit(missing), 'base', 'admin'),
+    /listed in its index but missing/,
+  );
 });
