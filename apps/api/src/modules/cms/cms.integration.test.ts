@@ -655,6 +655,17 @@ describe.skipIf(!url)('MOD-15-API-02: A28 pages, sections and blocks', () => {
           await tx
             .insert(adminUserRoles)
             .values({ adminId: reviewer.adminId, roleId: role!.id, scopeKind: 'global' });
+          // The editor holds the same role for one country only: rule 9 needs it globally.
+          await tx.insert(adminUserRoles).values({
+            adminId: editor.adminId,
+            roleId: role!.id,
+            scopeKind: 'country',
+            scopeValue: 'GH',
+          });
+          // A group whose only English row is a draft (this page): the fallback is not published.
+          const [draftGroup] = (await tx.execute(sql`
+            UPDATE site_pages SET translation_group_id = uuid_v7() WHERE id = ${String(page.id)}::uuid
+            RETURNING translation_group_id::text AS id`)) as unknown as { id: string }[];
 
           const facts = await publishFacts(tx, 'site_pages', {
             ...row!,
@@ -667,7 +678,7 @@ describe.skipIf(!url)('MOD-15-API-02: A28 pages, sections and blocks', () => {
             ...row!,
             approved_by: editor.adminId,
             fallback_to_en: true,
-            translation_group_id: crypto.randomUUID(),
+            translation_group_id: draftGroup!.id,
           });
           const prices = (await tx.execute(
             sql`SELECT DISTINCT amount_usd_cents AS cents FROM v_public_plan_prices`,
