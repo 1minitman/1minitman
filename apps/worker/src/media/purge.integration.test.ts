@@ -48,6 +48,8 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge media par
   const NOW = new Date();
   const DAY = 24 * 60 * 60 * 1000;
   let member: string;
+  let heldMember: string | null = null;
+  let holdAdmin: string | null = null;
 
   beforeAll(async () => {
     worker = createDatabase({ url: workerUrl!, surface: 'worker', appEnv: 'local' });
@@ -64,6 +66,11 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge media par
       await tx`DELETE FROM appeals WHERE user_id = ${member}::uuid`;
     });
     await owner`DELETE FROM reports WHERE reporter_id = ${member}::uuid`;
+    if (heldMember) {
+      await owner`DELETE FROM legal_holds WHERE scope_id = ${heldMember}::uuid`;
+      await owner`DELETE FROM users WHERE id = ${heldMember}::uuid`;
+    }
+    if (holdAdmin) await owner`DELETE FROM admin_users WHERE id = ${holdAdmin}::uuid`;
     await owner`DELETE FROM users WHERE id = ${member}::uuid`;
     await owner.end();
     await worker.close();
@@ -79,12 +86,15 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge media par
     deletedDaysAgo?: number | null;
     purgeInDays?: number | null;
     createdHoursAgo?: number;
+    /** Another member than the suite's (the legal hold test). */
+    user?: string;
   }) => {
     n += 1;
-    const key = `u/${member}/${run}-${n}/upload`;
+    const user = values.user ?? member;
+    const key = `u/${user}/${run}-${n}/upload`;
     const variants = {
-      review: { key: `u/${member}/${run}-${n}/review.jpg`, mime: 'image/jpeg', bytes: 9 },
-      w640: { key: `u/${member}/${run}-${n}/640.avif`, mime: 'image/avif', bytes: 9 },
+      review: { key: `u/${user}/${run}-${n}/review.jpg`, mime: 'image/jpeg', bytes: 9 },
+      w640: { key: `u/${user}/${run}-${n}/640.avif`, mime: 'image/avif', bytes: 9 },
     };
     const deleted =
       values.deletedDaysAgo === undefined || values.deletedDaysAgo === null
@@ -99,7 +109,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge media par
     const [row] = await owner<{ id: string }[]>`
       INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, duration_ms, status,
                                 variants, deleted_at, purge_after, created_at)
-      VALUES (${member}::uuid, ${kind}::media_kind_t, ${key},
+      VALUES (${user}::uuid, ${kind}::media_kind_t, ${key},
               ${kind === 'voice_prompt' ? 'audio/ogg' : 'image/jpeg'}, 9,
               ${kind === 'voice_prompt' ? 4000 : null},
               ${values.status ?? 'hidden'}::media_status_t, ${JSON.stringify(variants)}::jsonb,
@@ -279,6 +289,60 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge media par
     expect((await owner`SELECT 1 FROM prompt_answers WHERE id = ${removed!.id}::uuid`).length).toBe(
       1,
     );
+  });
+
+  test('a member under a legal hold (pending approval included) keeps every asset, upload and removed answer until it is released (GAP-MOD10-90)', async () => {
+    const [m] = await owner<{ id: string }[]>`
+      INSERT INTO users (email, first_name, status, onboarding_step)
+      VALUES (${`purge.held.${run}@example.test`}, 'Synthetic', 'active', 10) RETURNING id::text AS id`;
+    heldMember = m!.id;
+    const [a] = await owner<{ id: string }[]>`
+      INSERT INTO admin_users (email, full_name, display_name, status, password_hash)
+      VALUES (${`purge.hold.${run}@example.com`}, 'Test Admin', 'hold', 'active', 'not-a-real-hash')
+      RETURNING id::text AS id`;
+    holdAdmin = a!.id;
+    const ttl = await uploadTtlSeconds(worker);
+    const due = await asset({ user: heldMember, deletedDaysAgo: 31, purgeInDays: -1 });
+    const upload = await asset({
+      user: heldMember,
+      status: 'quarantine',
+      createdHoursAgo: ttl / 3600 + 26,
+    });
+    const [prompt] = await owner<{ id: number }[]>`SELECT id FROM prompts ORDER BY id LIMIT 1`;
+    const [text] = await owner<{ id: string }[]>`
+      INSERT INTO prompt_answers (user_id, prompt_id, position, kind, text_answer, removed_at)
+      VALUES (${heldMember}::uuid, ${prompt!.id}, 1, 'text', 'Synthetic answer',
+              ${new Date(NOW.getTime() - 40 * DAY)})
+      RETURNING id::text AS id`;
+    const [hold] = await owner<{ id: string }[]>`
+      INSERT INTO legal_holds (scope_kind, scope_id, reason, requested_by, review_at, status)
+      VALUES ('user', ${heldMember}::uuid, 'Synthetic hold', ${holdAdmin}::uuid,
+              now() + interval '30 days', 'pending_approval')
+      RETURNING id::text AS id`;
+    const answerKept = async () =>
+      (await owner`SELECT 1 FROM prompt_answers WHERE id = ${text!.id}::uuid`).length === 1;
+
+    const held = await purge();
+    expect(held!.held).toBeGreaterThanOrEqual(1);
+    expect(await exists(due.id)).toBe(true);
+    expect(has('media-quarantine', due.key)).toBe(true);
+    for (const key of due.variantKeys) expect(has('media-variants', key)).toBe(true);
+    expect((await state(upload.id))?.status).toBe('quarantine');
+    expect(has('media-quarantine', upload.key)).toBe(true);
+    expect(await answerKept()).toBe(true);
+
+    // Released: the next run purges what was due.
+    await owner`
+      UPDATE legal_holds SET status = 'released', released_at = now(), released_by = ${holdAdmin}::uuid
+       WHERE id = ${hold!.id}::uuid`;
+    await purge();
+    expect(await exists(due.id)).toBe(false);
+    expect(has('media-quarantine', due.key)).toBe(false);
+    expect(has('media-originals', due.key)).toBe(false);
+    for (const key of due.variantKeys) expect(has('media-variants', key)).toBe(false);
+    expect((await state(upload.id))?.status).toBe('deleted');
+    expect(has('media-quarantine', upload.key)).toBe(false);
+    expect(await answerKept()).toBe(false);
   });
 
   test('without storage settings: skipped with a warning in local, an error elsewhere; the part reports counts', async () => {

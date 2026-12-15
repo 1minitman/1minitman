@@ -28,10 +28,13 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /**
  * Held as evidence: a report or an appeal points at the asset. `report_evidence` would lose the link
  * (ON DELETE SET NULL) and `appeal_evidence` refuses the delete (RESTRICT), so the asset and its
- * objects stay until MOD-09 releases the case (TRX-207).
+ * objects stay until MOD-09 releases the case (TRX-207). Held under a legal hold on its member
+ * (`has_legal_hold('user', …)`, a hold waiting for approval included): retention jobs keep the
+ * data while it is live [SQL legal_holds] (GAP-MOD10-90, coordinator 15 Dec 2026).
  */
 const notHeld = sql`NOT EXISTS (SELECT 1 FROM report_evidence r WHERE r.media_id = m.id)
-                AND NOT EXISTS (SELECT 1 FROM appeal_evidence a WHERE a.media_id = m.id)`;
+                AND NOT EXISTS (SELECT 1 FROM appeal_evidence a WHERE a.media_id = m.id)
+                AND NOT has_legal_hold('user', m.user_id)`;
 
 /** Soft-deleted and past `purge_after`. */
 const softDeletedDue = (now: Date) =>
@@ -193,7 +196,7 @@ const abandonUploads = async (
 /**
  * Removed answers past the cutoff that no asset purge takes: text ones, and voice ones whose
  * recording is still on a live answer (the asset stays for it). A voice answer whose asset is
- * held as evidence keeps its row with it.
+ * held as evidence keeps its row with it; a member under a legal hold keeps every answer.
  */
 const purgeRemovedAnswers = async (database: Database, cutoff: Date, signal?: AbortSignal) => {
   let purged = 0;
@@ -203,6 +206,7 @@ const purgeRemovedAnswers = async (database: Database, cutoff: Date, signal?: Ab
       DELETE FROM prompt_answers WHERE id IN (
         SELECT id FROM prompt_answers
          WHERE removed_at < ${cutoff.toISOString()}::timestamptz
+           AND NOT has_legal_hold('user', prompt_answers.user_id)
            AND (kind = 'text'
                 OR EXISTS (SELECT 1 FROM prompt_answers live
                             WHERE live.media_id = prompt_answers.media_id
