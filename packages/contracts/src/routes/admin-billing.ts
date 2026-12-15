@@ -4,7 +4,6 @@ import { AdminApprovalAcceptedSchema } from '../schemas/admin';
 import {
   AdminDisputeAcceptSchema,
   AdminDisputeDetailSchema,
-  AdminDisputeEvidenceBuildSchema,
   AdminDisputeListSchema,
   AdminDisputeQuerySchema,
   AdminDisputeSchema,
@@ -175,37 +174,6 @@ export const adminDisputeSubmitRoute = createRoute({
   responses: decision('The decline'),
 });
 
-export const adminDisputeEvidenceRoute = createRoute({
-  ...disputes('billing.disputes'),
-  method: 'post',
-  path: '/billing/disputes/{id}/evidence-pack',
-  summary: 'Build the evidence pack',
-  description:
-    'Builds (or rebuilds) the evidence pack of an open, undecided dispute from what we hold about ' +
-    'the payment: facts and counts only, the purchase country only, support tickets by reference ' +
-    'only. The admin reviews it before declining. 409 `already_decided` once decided, ' +
-    '`not_pending` once no longer open. The PDF and its upload to Flutterwave follow ' +
-    '(GAP-MOD10-81, GAP-MOD10-82).',
-  request: {
-    headers: IdempotencyHeadersSchema,
-    params: z.object({ id: z.uuid() }),
-    body: { content: body(AdminDisputeEvidenceBuildSchema), required: true },
-  },
-  responses: {
-    ...problemResponses(
-      ...READ_PROBLEMS,
-      'validation',
-      'not_found',
-      'already_decided',
-      'not_pending',
-      'idempotency_key_required',
-      'idempotency_key_reused',
-      'idempotency_in_progress',
-    ),
-    200: { description: 'The dispute with its pack.', content: body(AdminDisputeDetailSchema) },
-  },
-});
-
 export const ADMIN_BILLING_ROUTES = [
   adminRefundCreateRoute,
   adminRefundListRoute,
@@ -214,5 +182,4 @@ export const ADMIN_BILLING_ROUTES = [
   adminDisputeGetRoute,
   adminDisputeAcceptRoute,
   adminDisputeSubmitRoute,
-  adminDisputeEvidenceRoute,
 ] as const;

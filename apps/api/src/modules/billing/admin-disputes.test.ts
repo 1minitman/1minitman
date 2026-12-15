@@ -61,7 +61,6 @@ const recording = () => {
         args[0] === ID
           ? {
               ...dispute,
-              evidence: [],
               transaction: {
                 kind: 'purchase',
                 status: 'succeeded',
@@ -72,20 +71,6 @@ const recording = () => {
             }
           : null,
       );
-    },
-    buildEvidence: (...args) => {
-      calls.push({ method: 'buildEvidence', args });
-      return Promise.resolve({
-        ...dispute,
-        evidence: [],
-        transaction: {
-          kind: 'purchase',
-          status: 'succeeded',
-          amount_usd_cents: 975,
-          product_code: 'premium_monthly',
-          occurred_at: null,
-        },
-      });
     },
     decide: (...args) => {
       calls.push({ method: 'decide', args });
@@ -208,49 +193,5 @@ describe('admin disputes', () => {
     expect(
       (await post(bare, `${ID}/accept`, { reason: 'the member made the charge' })).status,
     ).toBe(503);
-  });
-
-  test('the evidence pack is built with a reason as billing.disputes; a decline passes its sections', async () => {
-    const { store, calls } = recording();
-    const app = appWith(store);
-    const built = await post(app, `${ID}/evidence-pack`, { reason: 'reviewing the chargeback' });
-    expect(built.status).toBe(200);
-    expect(await built.json()).toMatchObject({ id: ID, evidence: [] });
-    const build = calls.find((c) => c.method === 'buildEvidence')!;
-    expect(build.args[1]).toBe(ID);
-    expect(build.args[0] as AuditContext).toMatchObject({
-      permissionKey: 'billing.disputes',
-      reason: 'reviewing the chargeback',
-    });
-    const declined = await post(app, `${ID}/submit`, {
-      reason: 'the plan was used all month',
-      comment: 'Service delivered and used daily.',
-      sections: ['receipt', 'service'],
-    });
-    expect(declined.status).toBe(202);
-    expect(calls.find((c) => c.method === 'decide')!.args[2]).toEqual({
-      action: 'decline',
-      comment: 'Service delivered and used daily.',
-      sections: ['receipt', 'service'],
-    });
-    for (const body of [{}, { reason: 'x' }, { reason: 'reviewing the chargeback', extra: 1 }]) {
-      expect((await post(app, `${ID}/evidence-pack`, body)).status).toBe(422);
-    }
-    expect(
-      (
-        await post(app, `${ID}/submit`, {
-          reason: 'the plan was used all month',
-          comment: 'Service delivered.',
-          sections: ['receipt', 'invoice_pdf'],
-        })
-      ).status,
-    ).toBe(422);
-    const denied = await post(
-      app,
-      `${ID}/evidence-pack`,
-      { reason: 'reviewing the chargeback' },
-      { 'Idempotency-Key': crypto.randomUUID(), 'x-test-deny': 'billing.disputes' },
-    );
-    expect(denied.status).toBe(403);
   });
 });

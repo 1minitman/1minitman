@@ -121,39 +121,9 @@ export const AdminDisputeSchema = z
   })
   .openapi('AdminDispute');
 
-/**
- * The evidence pack's sections (P-0525; ADM A20), in order: the receipt, the terms and privacy
- * notice accepted, the refund policy shown at purchase, proof of service (counts only), where and on
- * what it was bought (country and platform only), the 3-DS result, and the member's support tickets
- * by reference only.
- */
-export const EVIDENCE_SECTION_KEYS = [
-  'receipt',
-  'terms',
-  'refund_policy',
-  'service',
-  'purchase_context',
-  'three_ds',
-  'communications',
-] as const;
-
-export const AdminDisputeEvidenceSectionSchema = z
-  .object({
-    key: z.enum(EVIDENCE_SECTION_KEYS),
-    /** False when we hold nothing for it (the purchase-time fields are GAP-MOD10-83). */
-    recorded: z.boolean(),
-    /** Kept in the pack; a decline names the sections it keeps. */
-    included: z.boolean(),
-    /** The section's facts: values and counts, never a member's name, address or words. */
-    facts: z.record(z.string(), z.unknown()),
-  })
-  .openapi('AdminDisputeEvidenceSection');
-
 export const AdminDisputeDetailSchema = z
   .object({
     ...AdminDisputeSchema.shape,
-    /** The evidence pack as last built (`POST …/evidence-pack`); empty until built. */
-    evidence: z.array(AdminDisputeEvidenceSectionSchema),
     /** The disputed payment. */
     transaction: z.object({
       kind: z.string(),
@@ -188,14 +158,5 @@ export const AdminDisputeSubmitSchema = z
     /** Sent to Flutterwave with the decline; Flutterwave keeps at most 500 characters. */
     comment: z.string().trim().min(5).max(500),
     reason: AdminReasonSchema,
-    /**
-     * The evidence sections kept (data minimisation); the rest are left out of the pack. Absent,
-     * the pack stays as built. Flutterwave receives the comment only for now (GAP-MOD10-82).
-     */
-    sections: z.array(z.enum(EVIDENCE_SECTION_KEYS)).max(7).optional(),
   })
   .openapi('AdminDisputeSubmit');
-
-export const AdminDisputeEvidenceBuildSchema = z
-  .strictObject({ reason: AdminReasonSchema })
-  .openapi('AdminDisputeEvidenceBuild');
