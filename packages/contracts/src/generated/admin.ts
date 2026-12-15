@@ -15372,6 +15372,114 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/privacy/consents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A36 Consents
+         * @description Counts of members by their current consent, per kind, version and action (of `kind` when given); with `user_id`, that member’s current state per kind and their history (address and user agent masked). Consent state only: never a genotype or faith answer. `privacy.requests` is global only and asks for a fresh step-up. An unknown member is 404.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    limit?: number;
+                    cursor?: string;
+                    /** @description One member: their current state per kind and their history (paged). */
+                    user_id?: string;
+                    kind?: components["schemas"]["ConsentRecordKind"];
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Counts, and the member when asked. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminPrivacyConsents"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/notifications/logs": {
         parameters: {
             query?: never;
@@ -27665,6 +27773,69 @@ export interface components {
                 date: string;
                 accepted: number;
             }[];
+        };
+        AdminPrivacyConsents: {
+            /** @description Members by their current state (`v_current_consents`), per kind, version and action; of the `kind` asked when given. Counts only. */
+            aggregates: components["schemas"]["AdminConsentAggregate"][];
+            /** @description With `user_id` only; the history follows `limit` and `cursor`. */
+            member: {
+                /** Format: uuid */
+                user_id: string;
+                current: components["schemas"]["CurrentConsent"][];
+                history: {
+                    items: components["schemas"]["AdminConsentHistoryItem"][];
+                    next_cursor: string | null;
+                    prev_cursor: string | null;
+                    has_more: boolean;
+                    count_estimate?: number;
+                };
+            } | null;
+        };
+        AdminConsentAggregate: {
+            kind: components["schemas"]["ConsentRecordKind"];
+            version: string;
+            action: components["schemas"]["ConsentAction"];
+            members: number;
+        };
+        /** @enum {string} */
+        ConsentRecordKind: "age_18" | "terms" | "privacy" | "guidelines" | "biometric" | "genotype" | "faith" | "marketing" | "research" | "location" | "push" | "analytics" | "cross_border_safety" | "trusted_contact";
+        /** @enum {string} */
+        ConsentAction: "granted" | "withdrawn";
+        CurrentConsent: {
+            kind: components["schemas"]["ConsentRecordKind"];
+            action: components["schemas"]["ConsentAction"];
+            version: string;
+            /** @description The legal document the consent names, when it names one. */
+            document: {
+                kind: string;
+                version: string;
+                locale: string;
+            } | null;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description Genotype and faith only: while an `erase_sensitive` request opened by a withdrawal is open, the date by which `sensitive.erase` erases the answers given before it (its `due_at`, from `privacy.sla_days.erase_sensitive`); otherwise null.
+             */
+            erase_by: string | null;
+        };
+        AdminConsentHistoryItem: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["ConsentRecordKind"];
+            action: components["schemas"]["ConsentAction"];
+            version: string;
+            /** @description The legal document the consent names, when it names one. */
+            document: {
+                kind: string;
+                version: string;
+                locale: string;
+            } | null;
+            screen_code: string;
+            ip: string | null;
+            user_agent: string | null;
+            /** Format: date-time */
+            created_at: string;
         };
         AdminNotificationLogPage: {
             items: components["schemas"]["AdminNotificationLog"][];
