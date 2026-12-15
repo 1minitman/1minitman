@@ -27,6 +27,7 @@ import {
 } from './modules/admin-access';
 import { createModerationModule } from './modules/media-moderation';
 import { createSafetyCasesModule } from './modules/safety-cases';
+import { postgresSafetyReports } from './modules/safety-reports';
 import { banRequesterFrom, createBadgeReviewModule } from './modules/verification';
 import { createQueueRegistry, moderationCaseReassigner } from './modules/review-queue';
 import { createRangeBreachCheck, dummyPasswordHash } from './platform/passwords';
@@ -556,6 +557,13 @@ const safetyCases = createSafetyCasesModule({
   adminStream,
   logger,
 });
+// MOD-09-API-07 (P-0491): A14 reports and the frozen evidence viewer; evidence media is signed
+// with P-0407's signer for the console (at most 5 minutes), none without storage.
+const safetyReports = postgresSafetyReports({
+  database: adminDatabase,
+  config: platformConfig.remoteConfig,
+  ...(variantSigner ? { signer: variantSigner } : {}),
+});
 // MOD-06-API-07: A12, the Black Badge review, on the same registry and claim rules. "Also ban"
 // goes through A11's approval (`member.ban`), asked only by a decider who holds `users.ban`.
 // Refunds are the worker's `badge.refund` (rule 15), never a decision's.
@@ -733,6 +741,10 @@ const app = createApp({
     },
     safetyCases: {
       cases: safetyCases,
+      scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
+    },
+    safetyReports: {
+      reports: safetyReports,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
     },
     badgeReview: {
