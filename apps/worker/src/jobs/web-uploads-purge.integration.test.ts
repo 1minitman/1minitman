@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
 import postgres from 'postgres';
+import { withRemoteConfigForTest } from '@1minitman/db/test-support';
 import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
 import {
@@ -110,14 +111,16 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('web_uploads.purge', () =>
     const { store, objects } = memoryWebUploadStore();
     const older = await insertUpload(worker, made, objects, { bytes: bytes(), hoursAgo: 3 });
     const newer = await insertUpload(worker, made, objects, { bytes: bytes(), hoursAgo: 1 });
-    await owner`UPDATE remote_config SET value = '2'::jsonb WHERE key = 'web_uploads.orphan_hours'`;
-    try {
-      const outcome = await purgeWebUploads(worker, store, { onlyIds: [older.id, newer.id] });
-      expect(outcome).toMatchObject({ hours: 2, fallback: false, orphans: 1 });
-      expect([await exists(older.id), await exists(newer.id)]).toEqual([false, true]);
-    } finally {
-      await owner`UPDATE remote_config SET value = '24'::jsonb WHERE key = 'web_uploads.orphan_hours'`;
-    }
+    // withRemoteConfigForTest sets the key as the owner and puts the real prior value back.
+    await withRemoteConfigForTest(
+      { 'web_uploads.orphan_hours': 2 },
+      async () => {
+        const outcome = await purgeWebUploads(worker, store, { onlyIds: [older.id, newer.id] });
+        expect(outcome).toMatchObject({ hours: 2, fallback: false, orphans: 1 });
+        expect([await exists(older.id), await exists(newer.id)]).toEqual([false, true]);
+      },
+      migrationUrl,
+    );
   });
 
   test('infected and rejected_type uploads go at once, attached or not, and leave attachment_ids', async () => {
