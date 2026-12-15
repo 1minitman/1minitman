@@ -60,7 +60,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
   const keysOf = async (rows: Promise<{ key: string }[]>) =>
     (await rows).map((row) => row.key).sort();
 
-  test('remote_config: 155 keys, 55 public, 14 not set', async () => {
+  test('remote_config: 158 keys, 58 public, 14 not set', async () => {
     // 86 in the baseline, 11 added by 0007 (TRX change set), 13 by 0009 (admin access), 4 by
     // 0014 (admin sign-in alerts, none public); 0018 (MOD-03) removes 3 (one public,
     // login.lockout_minutes) and adds 2, neither public; 0025 (MOD-02-WRK-01) adds 3, none public;
@@ -90,6 +90,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // appeals.evidence_max, public, set to 5 (owner, 14 Dec 2026).
     // Public: 41 in the baseline, 4 of the added keys, and 2 SLA keys made public by 0007 (SC-11),
     // less the one 0018 removes, plus 0030's, 0051's, 0052's two, 0055's, 0066's, 0084's two and 0111's.
+    // 0113 (TRX-293) adds the three store links of GAP-MOD10-08, all public and set.
     const [row] = await admin.db
       .select({
         all: count(),
@@ -98,7 +99,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       })
       .from(remoteConfig)
       .where(sql`NOT starts_with(${remoteConfig.key}, ${TEST_KEY_PREFIX})`);
-    expect(row).toEqual({ all: 155, public: 55, notSet: 14 });
+    expect(row).toEqual({ all: 158, public: 58, notSet: 14 });
     const [snooze] = await admin.db
       .select()
       .from(remoteConfig)
@@ -135,9 +136,10 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
   });
 
   // 15 in the baseline [TR §13.3], otp.send.email from 0021 (GAP-MOD03-15) and
-  // otp.phone_start.ip from 0027 (GAP-MOD03-37), admin.search from 0028 (GAP-MOD00-81) and
-  // admin.abuse_rule_test from 0107 (GAP-MOD09-62).
-  test('rate_limit_policies: the 21 policies', async () => {
+  // otp.phone_start.ip from 0027 (GAP-MOD03-37), admin.search from 0028 (GAP-MOD00-81),
+  // admin.abuse_rule_test from 0107 (GAP-MOD09-62) and the four billing policies from 0113
+  // (GAP-MOD10-09, owner 14 Dec 2026).
+  test('rate_limit_policies: the 25 policies', async () => {
     // Seeded policies only: the API's rate-limit tests add `test.` policies while this suite runs.
     const seeded = admin.db
       .select({ key: rateLimitPolicies.key })
@@ -147,6 +149,10 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       'admin.abuse_rule_test',
       'admin.login',
       'admin.search',
+      'billing.checkout',
+      'billing.reads',
+      'billing.restore',
+      'billing.trial',
       'chat.actions',
       'chat.typing',
       'export.user',
@@ -202,13 +208,14 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // 66 in the baseline (54 + 12 in v3.4), 4 added by 0007, `i18n.publish` by 0015 (TRX-127),
     // `admin.break_glass.expire` by 0016 (TRX-123), 2 by 0018 (TRX-131),
     // `admin.grants.expire_audit` by 0047 (TRX-198), `face_template.delete` by 0060 (TRX-225),
-    // `liveness.template` by 0061 (TRX-226) and `blocks.finalize` by 0106 (TRX-286).
+    // `liveness.template` by 0061 (TRX-226), `blocks.finalize` by 0106 (TRX-286) and
+    // `invoices.render` by 0113 (TRX-293).
     // Seeded jobs only: the API and worker tests add `test_wrk_` rows while this suite runs.
     const jobs = await admin.db
       .select()
       .from(workerJobs)
       .where(sql`NOT starts_with(${workerJobs.name}, ${TEST_JOB_PREFIX})`);
-    expect(jobs).toHaveLength(78);
+    expect(jobs).toHaveLength(79);
     expect(jobs.filter((job) => job.isDestructive && job.runNowAllowed)).toEqual([]);
   });
 

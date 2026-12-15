@@ -69,6 +69,10 @@ GRANT SELECT (key, value, value_type, is_public) ON remote_config TO app_api;
 GRANT SELECT (key, value) ON remote_config TO app_worker;
 GRANT SELECT ON remote_config TO app_admin_api;
 GRANT UPDATE (value, version, approval_id, updated_by) ON remote_config TO app_admin_api;
+
+-- The invoice counter is one row, read and incremented, never added or removed (MOD-10-DB-01,
+-- P-0504, migration 0113; TRX-080).
+REVOKE INSERT, DELETE, TRUNCATE ON invoice_counter FROM app_api, app_admin_api, app_worker;
 -- The biometric template reference is read by the worker alone (TRX-199, P-0382): the two API
 -- roles may read every face_templates column but the sealed `vendor_template_ref_enc`. A column
 -- grant cannot narrow a table grant, so the table's SELECT is taken back and the other columns are
