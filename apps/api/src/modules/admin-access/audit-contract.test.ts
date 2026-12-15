@@ -47,10 +47,6 @@ const mod09 = (...writes: string[][]): Row => ({
   writes,
   proof: "MOD-09's own tests (safety-cases/safety-cases.integration.test.ts)",
 });
-const P0490_PROOF = [
-  "MOD-09's own tests (safety-cases/case-extras.integration.test.ts)",
-  "MOD-09's own tests (safety-cases/age-check.integration.test.ts)",
-];
 const catalogue = (resource: string, ...more: string[][]) => ({
   create: mod02([`catalogue.${resource}.create`]),
   patch: mod02([`catalogue.${resource}.update`], [`catalogue.${resource}.deactivate`], ...more),
@@ -520,18 +516,23 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   'POST /admin/v1/cases/{id}/assign': mod09(['case.assign']),
   'POST /admin/v1/cases/{id}/decide': mod09(['case.decide']),
 
-  // MOD-09-API-06b (P-0490, TRX-282): each write one audit action (MOD-01 rule 37, watching too).
-  // A failed check's ban runs MOD-05's command, which audits itself.
-  'PUT /admin/v1/cases/{id}/watch': { ...mod09(['case.watch']), proof: P0490_PROOF },
-  'DELETE /admin/v1/cases/{id}/watch': { ...mod09(['case.unwatch']), proof: P0490_PROOF },
-  'POST /admin/v1/cases/{id}/qa': { ...mod09(['case.qa']), proof: P0490_PROOF },
-  'POST /admin/v1/cases/{id}/age-check': { ...mod09(['case.decide']), proof: P0490_PROOF },
-  'POST /admin/v1/age-checks/{id}/decide': { ...mod09(['age_check.decide']), proof: P0490_PROOF },
-  // An ID open writes one evidence-view row, the field names only.
-  'POST /admin/v1/age-checks/{id}/document': {
-    ...mod09(['age_check.document.view']),
-    proof: P0490_PROOF,
+  // MOD-09-API-09b (P-0499, TRX-289): the related-account review, and device ban and unban, each
+  // an approval request under users.ban (GAP-MOD09-06); MOD-09's own tests drive them.
+  'PATCH /admin/v1/risk/identity-links/{id}': {
+    module: 'MOD-09',
+    writes: [['risk.identity_link.review']],
+    proof: "MOD-09's own tests (safety-risk/safety-risk.integration.test.ts)",
   },
+  'POST /admin/v1/risk/devices/{hash}/ban': gated(
+    'risk.device.ban',
+    "MOD-09's own tests (safety-risk/safety-risk.integration.test.ts)",
+    'MOD-09',
+  ),
+  'POST /admin/v1/risk/devices/{hash}/unban': gated(
+    'risk.device.unban',
+    "MOD-09's own tests (safety-risk/safety-risk.integration.test.ts)",
+    'MOD-09',
+  ),
   // MOD-09 A14 reports (MOD-09-API-07, P-0491, TRX-283): each write one audit action; each evidence
   // open one `report.evidence.view` row with its reason (rule 16); a refusal writes none.
   'PATCH /admin/v1/reports/{id}': {
@@ -720,9 +721,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
   test('every admin write in the OpenAPI document has a row, and every row a write', () => {
     const doc = buildOpenApiDocument(testAppDeps(), 'admin');
     const writes = adminWrites(doc);
-    // 123 on develop, plus P-0490's six (MOD-09-API-06b): watch, unwatch, QA, the age check's two
-    // writes and the ID open.
-    expect(writes.length).toBe(129);
+    // 123 on develop, plus MOD-09-API-09b's three risk writes (P-0499).
+    expect(writes.length).toBe(126);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
