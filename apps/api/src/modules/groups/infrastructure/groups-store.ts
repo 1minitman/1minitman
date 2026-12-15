@@ -2,6 +2,7 @@ import { withMemberTx, type Database, type Tx } from '@1minitman/db';
 import { sql, type SQL } from 'drizzle-orm';
 import { createCursorCodec } from '../../../platform/pagination';
 import type { GroupsCodecs } from '../application/groups';
+import type { GroupsWriter } from '../application/groups-create';
 import type {
   GroupDetailRow,
   GroupListFilter,
@@ -191,4 +192,81 @@ export const postgresGroupsReader = (database: Database): GroupsReader => {
     });
 
   return { list, detail };
+};
+
+/** The create path (MOD-12-API-03, P-0545): `create_group()` (0144) as the member. */
+export const postgresGroupsWriter = (database: Database): GroupsWriter => {
+  const as = <T>(memberId: string, run: (tx: Tx) => Promise<T>) =>
+    withMemberTx(database, memberId, run);
+  return {
+    locale: (memberId) =>
+      as(memberId, async (tx) => {
+        const [row] = await rows<{ locale: string | null }>(
+          tx,
+          sql`SELECT locale::text AS locale FROM users WHERE id = ${memberId}::uuid`,
+        );
+        return row?.locale ?? 'en';
+      }),
+    iconKeys: async () => {
+      const [row] = (await database.db.execute(
+        sql`SELECT value FROM remote_config WHERE key = 'groups.icon_keys'`,
+      )) as unknown as { value: unknown }[];
+      const value = row?.value;
+      return Array.isArray(value) && value.every((key) => typeof key === 'string')
+        ? (value as string[])
+        : null;
+    },
+    create: (memberId, input) =>
+      as(memberId, async (tx) => {
+        try {
+          const [row] = await tx.transaction((sp) =>
+            rows<{ id: string }>(
+              sp,
+              sql`SELECT create_group(${memberId}::uuid, ${input.name}, ${input.description ?? null},
+                                      ${input.topic}, ${input.icon_key ?? null},
+                                      ${input.join_rule}::group_join_rule_t,
+                                      ${input.post_rule}::group_post_rule_t,
+                                      ${`{${input.rules.map((r) => `"${r.replace(/["\\]/g, (c) => `\\${c}`)}"`).join(',')}}`}::text[])::text AS id`,
+            ),
+          );
+          return { ok: true as const, groupId: row!.id };
+        } catch (error) {
+          const pg = pgError(error);
+          if (pg?.code === '53400' && pg.message === 'own limit') {
+            return { ok: false as const, refusal: 'own_limit' as const };
+          }
+          if (pg?.code === '23514' && pg.constraint === 'ck_groups_name_contact') {
+            return { ok: false as const, refusal: 'name_contact' as const };
+          }
+          throw error;
+        }
+      }),
+  };
+};
+
+/** The PostgreSQL error behind a driver error (the cause chain). */
+const pgError = (
+  error: unknown,
+): { code?: string; message?: string; constraint?: string } | null => {
+  let current: unknown = error;
+  for (let depth = 0; current && depth < 5; depth += 1) {
+    const candidate = current as {
+      code?: unknown;
+      message?: string;
+      constraint_name?: string;
+      constraint?: string;
+      cause?: unknown;
+    };
+    if (typeof candidate.code === 'string' && /^[0-9A-Z]{5}$/.test(candidate.code)) {
+      return {
+        code: candidate.code,
+        ...(candidate.message !== undefined ? { message: candidate.message } : {}),
+        ...((candidate.constraint_name ?? candidate.constraint) !== undefined
+          ? { constraint: candidate.constraint_name ?? candidate.constraint }
+          : {}),
+      };
+    }
+    current = candidate.cause;
+  }
+  return null;
 };

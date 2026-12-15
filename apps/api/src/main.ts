@@ -1,4 +1,10 @@
-import { createGroupsReads, groupsCodecs, postgresGroupsReader } from './modules/groups';
+import {
+  createGroupsCreate,
+  createGroupsReads,
+  groupsCodecs,
+  postgresGroupsReader,
+  postgresGroupsWriter,
+} from './modules/groups';
 import { createAnalyticsModule } from './modules/analytics';
 import {
   createDiscoveryModule,
@@ -493,6 +499,12 @@ const variantSigner = exportsStorage
       ttlSeconds: () => platformConfig.remoteConfig.getOr('media.variant_url_ttl_seconds', 300),
     })
   : undefined;
+// MOD-12-API-02/03: the Groups reads, shared by the create path's answer.
+const groupsReads = createGroupsReads({
+  reader: postgresGroupsReader(database),
+  flags: platformConfig.flags,
+  codecs: groupsCodecs(),
+});
 // MOD-04-API-01: the member's own profile; bio, job title and employer through the abuse rules.
 const memberProfile = createProfileService({
   store: postgresProfileStore(database, variantSigner ? { signer: variantSigner } : {}),
@@ -712,10 +724,17 @@ const app = createApp({
       logger,
     }),
     // MOD-08-API-05 (TRX-255): the chat list and search, mounted; photos wait for #400's signer.
-    memberGroups: createGroupsReads({
-      reader: postgresGroupsReader(database),
+    memberGroups: groupsReads,
+    memberGroupsCreate: createGroupsCreate({
+      writer: postgresGroupsWriter(database),
+      reads: groupsReads,
       flags: platformConfig.flags,
-      codecs: groupsCodecs(),
+      entitlements: memberEntitlements,
+      abuse: createAbuseRuleEvaluator({
+        source: postgresAbuseRuleSource(database),
+        hits: postgresAbuseHitRecorder(database),
+        logger,
+      }),
     }),
     memberChat: createChatReads({
       reader: postgresChatReader(database),

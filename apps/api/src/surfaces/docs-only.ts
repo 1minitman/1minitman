@@ -42,6 +42,7 @@ import {
   spotlightOptOutRoute,
   spotlightViewRoute,
   GROUP_MEMBER_ROUTES,
+  groupCreateRoute,
   groupDetailRoute,
   groupsListRoute,
 } from '@1minitman/contracts/routes';
@@ -120,7 +121,10 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   callEndRoute,
   callFeedbackRoute,
   // MOD-12-API-03 to -08 (MOD-12-API-01, P-0533); MOD-12-API-02 mounted the list and the read
-  ...GROUP_MEMBER_ROUTES.filter((route) => route !== groupsListRoute && route !== groupDetailRoute),
+  ...GROUP_MEMBER_ROUTES.filter(
+    (route) =>
+      route !== groupsListRoute && route !== groupDetailRoute && route !== groupCreateRoute,
+  ),
 ] as const;
 
 /** Registers the docs-only routes in `router`'s OpenAPI registry; mounts no handler. */
