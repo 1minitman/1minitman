@@ -28,6 +28,7 @@ const fixedBatchLimit = (max: number | null): BatchLimit => ({ max: () => Promis
 const MEMBER = {
   memberId: '01936f8e-0000-7000-8000-000000000001',
   sessionId: '01936f8e-0000-7000-8000-000000000002',
+  clientKind: 'app' as const,
 };
 const CONTEXT: MemberEventContext = {
   platform: 'ios',

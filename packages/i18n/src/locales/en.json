@@ -239,6 +239,7 @@
   "error.maintenance": "We're doing some maintenance. Try again in a few minutes.",
   "error.duplicate": "That's already been added.",
   "error.illegal_state": "That has already changed. Refresh to see where it stands now.",
+  "error.not_rendered": "Your receipt isn't ready yet. Try again in a minute.",
   "error.already_claimed": "Someone else is working on this one. Pick another item.",
   "error.dependency_unavailable": "We can't reach our servers right now. Try again in a moment.",
   "error.provider_error": "A service we use isn't responding properly. Try again in a moment.",
