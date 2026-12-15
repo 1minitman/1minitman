@@ -2,6 +2,7 @@
   "parts": [
     "document.json",
     "paths-_root.json",
+    "paths-abuse-rules.json",
     "paths-admin-devices.json",
     "paths-admin-login-attempts.json",
     "paths-admin-sessions.json",
@@ -24,6 +25,7 @@
     "paths-i18n.json",
     "paths-invites.json",
     "paths-jobs.json",
+    "paths-macros.json",
     "paths-matrix.json",
     "paths-me.json",
     "paths-media.json",

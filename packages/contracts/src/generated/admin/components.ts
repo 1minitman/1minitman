@@ -132,6 +132,156 @@ export interface components {
                 };
             };
         };
+        AdminAbuseRulePage: {
+            items: components["schemas"]["AdminAbuseRule"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminAbuseRule: {
+            /** Format: uuid */
+            id: string;
+            key: string;
+            name: string;
+            /** @enum {string} */
+            kind: "keyword" | "regex" | "velocity" | "classifier";
+            pattern: string | null;
+            applies_to: ("nickname" | "first_name" | "bio" | "job_title" | "message_early" | "message" | "group_name" | "group_rule" | "dm_note" | "prompt_text" | "status_note" | "report" | "email")[];
+            /** @enum {string} */
+            action: "block_inline" | "warn_receiver" | "flag" | "auto_restrict";
+            threshold: {
+                [key: string]: unknown;
+            };
+            locales: ("en" | "pcm" | "fr")[];
+            is_active: boolean;
+            version: number;
+            hits_7d: number;
+            /** Format: uuid */
+            pending_approval_id: string | null;
+            updated_by: {
+                /** Format: uuid */
+                admin_id: string;
+                display_name: string;
+            } | null;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        AdminAbuseRuleHits: {
+            items: components["schemas"]["AdminAbuseRuleHit"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+            summary: {
+                by_day: {
+                    /** Format: date */
+                    day: string;
+                    count: number;
+                }[];
+                by_surface: {
+                    surface: string;
+                    count: number;
+                }[];
+                by_action: {
+                    /** @enum {string} */
+                    action: "block_inline" | "warn_receiver" | "flag" | "auto_restrict";
+                    count: number;
+                }[];
+                top_members: {
+                    member: {
+                        /** Format: uuid */
+                        user_id: string | null;
+                        nickname: string | null;
+                        country: string | null;
+                        erased: boolean;
+                    };
+                    count: number;
+                }[];
+            };
+        };
+        AdminAbuseRuleHit: {
+            id: string;
+            member: {
+                /** Format: uuid */
+                user_id: string | null;
+                nickname: string | null;
+                country: string | null;
+                erased: boolean;
+            } | null;
+            surface: string;
+            /** @enum {string} */
+            action_taken: "block_inline" | "warn_receiver" | "flag" | "auto_restrict";
+            /** Format: uuid */
+            subject_ref: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        AdminAbuseRuleTestResult: {
+            /** @enum {string} */
+            rule: "block_inline" | "warn_receiver" | "flag" | "no_match";
+            /** @enum {string} */
+            rule_set: "block_inline" | "warn_receiver" | "flag" | "no_match";
+            matched_rule_keys: string[];
+        };
+        AdminAbuseRuleTest: {
+            sample: string;
+            /** @enum {string} */
+            surface: "nickname" | "first_name" | "bio" | "job_title" | "message_early" | "message" | "group_name" | "group_rule" | "dm_note" | "prompt_text" | "status_note" | "report" | "email";
+            /** @enum {string} */
+            locale?: "en" | "pcm" | "fr";
+            draft?: {
+                /** @enum {string} */
+                kind: "keyword" | "regex" | "velocity" | "classifier";
+                pattern?: string;
+                /** @enum {string} */
+                action: "block_inline" | "warn_receiver" | "flag" | "auto_restrict";
+                applies_to: ("nickname" | "first_name" | "bio" | "job_title" | "message_early" | "message" | "group_name" | "group_rule" | "dm_note" | "prompt_text" | "status_note" | "report" | "email")[];
+                /** @default [] */
+                locales: ("en" | "pcm" | "fr")[];
+            };
+        };
+        AdminAbuseRuleCreate: {
+            key: string;
+            name: string;
+            /** @enum {string} */
+            kind: "keyword" | "regex" | "velocity" | "classifier";
+            pattern?: string;
+            applies_to: ("nickname" | "first_name" | "bio" | "job_title" | "message_early" | "message" | "group_name" | "group_rule" | "dm_note" | "prompt_text" | "status_note" | "report" | "email")[];
+            /** @enum {string} */
+            action: "block_inline" | "warn_receiver" | "flag" | "auto_restrict";
+            threshold?: {
+                window_seconds: number;
+                count: number;
+            } | {
+                min_score: number;
+            } | Record<string, never>;
+            /** @default [] */
+            locales: ("en" | "pcm" | "fr")[];
+            /** @default true */
+            is_active: boolean;
+            reason: string;
+        };
+        AdminAbuseRulePatch: {
+            name: string;
+            /** @enum {string} */
+            kind: "keyword" | "regex" | "velocity" | "classifier";
+            pattern?: string;
+            applies_to: ("nickname" | "first_name" | "bio" | "job_title" | "message_early" | "message" | "group_name" | "group_rule" | "dm_note" | "prompt_text" | "status_note" | "report" | "email")[];
+            /** @enum {string} */
+            action: "block_inline" | "warn_receiver" | "flag" | "auto_restrict";
+            threshold?: {
+                window_seconds: number;
+                count: number;
+            } | {
+                min_score: number;
+            } | Record<string, never>;
+            /** @default [] */
+            locales: ("en" | "pcm" | "fr")[];
+            /** @default true */
+            is_active: boolean;
+            reason: string;
+        };
         AdminDevicePage: {
             items: components["schemas"]["AdminDevice"][];
             next_cursor: string | null;
@@ -2252,6 +2402,54 @@ export interface components {
         AdminJobRunBody: {
             reason: string;
         };
+        AdminMacroList: {
+            items: components["schemas"]["AdminMacro"][];
+        };
+        AdminMacro: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            domain: "safety" | "support";
+            name: string;
+            case_kinds: ("report" | "badge_review" | "media_review" | "face_mismatch_review" | "group_review" | "appeal" | "restriction_review" | "safety_escalation" | "abuse_rule_hit" | "payment_risk")[];
+            /** @enum {string|null} */
+            decision: "warn" | "hide_content" | "remove_content" | "approve_media" | "reject_media" | "restrict" | "lift_restriction" | "suspend" | "unsuspend" | "ban" | "unban" | "approve_badge" | "badge_needs_fix" | "reject_badge" | "approve_group" | "remove_group" | "dismiss" | "escalate" | "refund" | "credit_days" | "request_age_check" | null;
+            reason_code: string | null;
+            member_message_key: string | null;
+            duration_hours: number | null;
+            restriction_scope: ("new_conversations" | "direct_specs" | "group_posts" | "discovery" | "spotlight")[] | null;
+            note_template: string | null;
+            is_active: boolean;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        AdminMacroCreate: {
+            name: string;
+            case_kinds: ("report" | "badge_review" | "media_review" | "face_mismatch_review" | "group_review" | "appeal" | "restriction_review" | "safety_escalation" | "abuse_rule_hit" | "payment_risk")[];
+            /** @enum {string} */
+            decision: "dismiss" | "warn" | "hide_content" | "remove_content" | "restrict" | "suspend" | "ban" | "escalate" | "approve_group" | "remove_group" | "refund";
+            reason_code: string;
+            member_message_key?: string | null;
+            duration_hours?: number | null;
+            restriction_scope?: ("new_conversations" | "direct_specs" | "group_posts" | "discovery" | "spotlight")[] | null;
+            note_template?: string | null;
+            /** @default true */
+            is_active: boolean;
+            reason: string;
+        };
+        AdminMacroPatch: {
+            name?: string;
+            case_kinds?: ("report" | "badge_review" | "media_review" | "face_mismatch_review" | "group_review" | "appeal" | "restriction_review" | "safety_escalation" | "abuse_rule_hit" | "payment_risk")[];
+            /** @enum {string} */
+            decision?: "dismiss" | "warn" | "hide_content" | "remove_content" | "restrict" | "suspend" | "ban" | "escalate" | "approve_group" | "remove_group" | "refund";
+            reason_code?: string;
+            member_message_key?: string | null;
+            duration_hours?: number | null;
+            restriction_scope?: ("new_conversations" | "direct_specs" | "group_posts" | "discovery" | "spotlight")[] | null;
+            note_template?: string | null;
+            is_active?: boolean;
+            reason: string;
+        };
         AdminRoleMatrix: {
             permissions: string[];
             roles: {
@@ -3936,6 +4134,41 @@ export interface components {
             reason: string;
             /** Format: uuid */
             approver_id?: string;
+        };
+        AdminSanctionReasonList: {
+            items: components["schemas"]["AdminSanctionReason"][];
+        };
+        AdminSanctionReason: {
+            code: string;
+            /** @enum {string} */
+            category: "minor" | "fake" | "harass" | "photos" | "money" | "offline" | "contact_details" | "other" | "abuse_rule" | "chargeback" | "ban_evasion";
+            label_key: string;
+            member_message_key: string | null;
+            is_permanent: boolean;
+            is_active: boolean;
+            sort: number;
+            etag: string;
+        };
+        AdminSanctionReasonCreate: {
+            code: string;
+            /** @enum {string} */
+            category: "minor" | "fake" | "harass" | "photos" | "money" | "offline" | "contact_details" | "other" | "abuse_rule" | "chargeback" | "ban_evasion";
+            label_key: string;
+            member_message_key?: string;
+            /** @default false */
+            is_permanent: boolean;
+            /** @default 0 */
+            sort: number;
+            reason: string;
+        };
+        AdminSanctionReasonPatch: {
+            /** @enum {string} */
+            category?: "minor" | "fake" | "harass" | "photos" | "money" | "offline" | "contact_details" | "other" | "abuse_rule" | "chargeback" | "ban_evasion";
+            label_key?: string;
+            member_message_key?: string | null;
+            is_active?: boolean;
+            sort?: number;
+            reason: string;
         };
         SanctionsLadder: {
             version: number;
