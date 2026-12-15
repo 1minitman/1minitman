@@ -6,6 +6,7 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { ProblemError, type ProblemDetails } from '../errors';
 import type { AppEnv } from './context';
 import { matchedRoutes } from 'hono/route';
+import { errorSummary, framesOnly } from '@1minitman/redaction';
 
 /** Builds the problem document for a registry code (1MM-STD-13 section 2.1). */
 export const buildProblem = (
@@ -81,6 +82,14 @@ export const errorHandler: ErrorHandler<AppEnv> = (error, c) => {
     const code = HTTP_EXCEPTION_CODES[error.status];
     if (code) return problemResponse(c, code);
   }
-  c.get('logger').error('unhandled error', { error: error.message, stack: error.stack });
+  // A failed query's message holds its parameters (P-0468): for one, only the driver code and the
+  // cause's class are logged, and the stack keeps its frames, not the message line.
+  const summary = errorSummary(error);
+  c.get('logger').error('unhandled error', {
+    error: summary.message ?? summary.name,
+    ...(summary.driver ? { driver: summary.driver } : {}),
+    ...(summary.cause ? { cause: summary.cause } : {}),
+    stack: summary.query ? framesOnly(error) : error.stack,
+  });
   return problemResponse(c, 'internal');
 };

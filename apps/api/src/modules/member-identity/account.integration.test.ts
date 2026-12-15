@@ -142,7 +142,10 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
     test('GET /v1/me: identity fields; deletion date only while deletion is pending', async () => {
       const id = await newMember();
       const pair = await signIn(id);
-      const me = await json(await call(pair, 'GET', '/me'));
+      const res = await call(pair, 'GET', '/me');
+      // The media slots carry short-lived signed URLs (P-0407): never cached.
+      expect(res.headers.get('cache-control')).toBe('no-store');
+      const me = await json(res);
       expect(me).toEqual({
         id,
         email: `account.${run}.${n}@example.test`,
@@ -157,6 +160,11 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
         onboarding_completed_at: null,
         locale: 'en',
         country: null,
+        // MOD-04-API-01's blocks: empty while no profile service is wired here.
+        profile: null,
+        media: [],
+        prompts: { count: 0, positions: [] },
+        upgrade_progress: { premium: [], gold: [] },
       });
       const pendingId = await newMember(true);
       const pending = await json(await call(await signIn(pendingId), 'GET', '/me'));
