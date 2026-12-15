@@ -1,13 +1,19 @@
 import { SURFACES } from '@1minitman/contracts';
 import {
   ADMIN_SAFETY_ROUTES,
+  adminAgeCheckDecideRoute,
+  adminAgeCheckDocumentRoute,
+  adminCaseAgeCheckRoute,
   adminCaseAssignRoute,
   adminCaseClaimNextRoute,
   adminCaseClaimRoute,
   adminCaseDecideRoute,
   adminCaseGetRoute,
   adminCaseListRoute,
+  adminCaseQaRoute,
   adminCaseReleaseRoute,
+  adminCaseUnwatchRoute,
+  adminCaseWatchRoute,
   adminReportDuplicateRoute,
   adminReportEvidenceRoute,
   adminReportListRoute,
@@ -33,6 +39,13 @@ const BUILT: ReadonlySet<(typeof ADMIN_SAFETY_ROUTES)[number]> = new Set([
   adminCaseReleaseRoute,
   adminCaseAssignRoute,
   adminCaseDecideRoute,
+  // MOD-09-API-06b (P-0490): watch, QA and the age check.
+  adminCaseWatchRoute,
+  adminCaseUnwatchRoute,
+  adminCaseQaRoute,
+  adminCaseAgeCheckRoute,
+  adminAgeCheckDecideRoute,
+  adminAgeCheckDocumentRoute,
   // MOD-09-API-07 (P-0491): A14 reports and the frozen evidence.
   adminReportListRoute,
   adminReportTriageRoute,

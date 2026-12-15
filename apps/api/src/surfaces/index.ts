@@ -103,7 +103,7 @@ import {
   type Moderation,
   type ModerationRoutesDeps,
 } from '../modules/media-moderation';
-import { mountSafetyCaseRoutes, type SafetyCases } from '../modules/safety-cases';
+import { mountSafetyCaseRoutes, type CaseExtras, type SafetyCases } from '../modules/safety-cases';
 import { mountReportRoutes, type SafetyReports } from '../modules/safety-reports';
 import type { IdempotencyStore } from '../platform/idempotency';
 import {
@@ -245,6 +245,8 @@ export interface SurfaceDeps {
   safetyCases?: {
     cases: SafetyCases;
     scopesOf: ModerationRoutesDeps['scopesOf'];
+    /** MOD-09-API-06b (P-0490): watch, QA and the age check. Left out, those routes answer 503. */
+    caseExtras?: CaseExtras;
   };
   /**
    * MOD-09-API-07 (P-0491): A14 reports and their frozen evidence. Left out, the routes exist and
@@ -597,6 +599,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       idempotency: deps.idempotency,
       scopesOf: deps.safetyCases?.scopesOf ?? noScopes,
       ...(deps.safetyCases ? { cases: deps.safetyCases.cases } : {}),
+      ...(deps.safetyCases?.caseExtras ? { caseExtras: deps.safetyCases.caseExtras } : {}),
     });
     // MOD-09-API-07 (P-0491): A14 reports, its own registrar beside the case routes.
     mountReportRoutes(router, {
