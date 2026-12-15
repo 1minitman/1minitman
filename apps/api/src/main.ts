@@ -288,8 +288,10 @@ const gateway = createWebSocketGateway({
   denyList: memberAuthPorts.denyList,
   relay,
   registry: createRedisConnectionRegistry(redis),
-  // Feature events that name a `rateLimitPolicy` (MOD-08 `messages.user`) consume it here.
+  // Feature events that name a `rateLimitPolicy` (MOD-08 `chat.actions`) consume it here.
   rateLimits,
+  // TRX-267 (P-0472): the per-socket frame cap, admin-managed; read once per socket per minute.
+  frameCap: () => platformConfig.remoteConfig.get('realtime.socket_frames_per_minute'),
   logger,
 });
 

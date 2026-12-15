@@ -44,6 +44,8 @@ export const WS_CLOSE_CODES = {
   invalid_frame: 4005,
   slow_consumer: 4006,
   dependency_unavailable: 4007,
+  /** The socket kept sending over its per-minute frame cap after an error frame (TRX-267). */
+  rate_limited: 4008,
 } as const;
 export type WsCloseReason = keyof typeof WS_CLOSE_CODES;
 

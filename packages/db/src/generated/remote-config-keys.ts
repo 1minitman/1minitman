@@ -1120,6 +1120,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: 60,
     group: 'prompts',
   },
+  'realtime.socket_frames_per_minute': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'frames',
+    min: 30,
+    max: 3000,
+    group: 'realtime',
+  },
   'safety.ack_target_minutes': {
     valueType: 'int',
     isPublic: false,

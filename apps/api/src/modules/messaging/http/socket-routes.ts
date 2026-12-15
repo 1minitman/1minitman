@@ -21,6 +21,7 @@ export const registerMessagingSocketEvents = (
     gateway.register({
       type: event.type,
       schema: event.schema,
+      ...('rateLimitPolicy' in event ? { rateLimitPolicy: event.rateLimitPolicy } : {}),
       handle: (context: SocketEventContext, data: unknown) =>
         (event.handle as (c: unknown, d: unknown) => Promise<void>)(
           {
