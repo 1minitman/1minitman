@@ -14782,7 +14782,7 @@ export interface paths {
         head?: never;
         /**
          * Edit a draft version
-         * @description A draft only: a published row is 409 `already_published`, any other state 409 `illegal_state` (rule 1). `If-Match` is the row's `etag`; a stale one is 412. An edit after a publish request makes that request refuse approval (409 `approval_target_changed`). Audited as `legal.version.update`.
+         * @description A draft only: a published row is 409 `already_published`, any other state 409 `illegal_state` (rule 1). `If-Match` is the row's `etag`; a stale one is 412. An edit voids the row's native review (`native_reviewed_by` and `native_reviewed_at` cleared), since the reviewed text changed. An edit after a publish request makes that request refuse approval (409 `approval_target_changed`). Audited as `legal.version.update`.
          */
         patch: {
             parameters: {
@@ -14912,6 +14912,134 @@ export interface paths {
                 };
             };
         };
+        trace?: never;
+    };
+    "/admin/v1/legal/{id}/native-review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record the native review of a version
+         * @description Rule 6 (MOD-16-API-01b; GAP-MOD16-18): a native speaker under `content.review` records that the pcm or fr text of a draft was reviewed; sets `native_reviewed_by` and `native_reviewed_at`. An `en` row, or a row that is not a draft, is 409 `illegal_state` (a published row 409 `already_published`). Any later edit voids the review. Changes the `etag`, so a publish request filed before it refuses approval. Audited as `legal.version.native_review`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "idempotency-key": string;
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AdminLegalNativeReview"];
+                };
+            };
+            responses: {
+                /** @description The reviewed draft. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminLegalDocument"];
+                    };
+                };
+                /** @description `idempotency_key_required`: Idempotency-Key required */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `already_published`: Already published; `illegal_state`: Illegal state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/admin/v1/legal/{id}/diff": {
@@ -27424,6 +27552,8 @@ export interface components {
             change_summary: string | null;
             counsel_review_ref: string | null;
             fallback_to_en: boolean;
+            /** Format: uuid */
+            native_reviewed_by: string | null;
             /** Format: date-time */
             native_reviewed_at: string | null;
             /** Format: uuid */
@@ -27475,6 +27605,9 @@ export interface components {
             change_summary?: string | null;
             counsel_review_ref?: string | null;
             fallback_to_en?: boolean;
+            reason: string;
+        };
+        AdminLegalNativeReview: {
             reason: string;
         };
         AdminLegalDiff: {
