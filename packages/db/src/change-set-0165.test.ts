@@ -330,4 +330,22 @@ describe.skipIf(!ready)('migration 0165: trusted contacts', () => {
       { name: 'remove_trusted_contact', ...write },
     ]);
   });
+
+  test('the channel is SMS or WhatsApp only; a repeated remove keeps the first removed_at', async () => {
+    const seen = await rolledBack(async (tx) => {
+      const w = await world(tx);
+      const voice = await add(tx, w.A, phone(1), 'voice');
+      const id = String(await add(tx, w.A, phone(2)));
+      await remove(tx, w.A, id);
+      const [first] = await tx<{ at: Date }[]>`
+        SELECT removed_at AS at FROM trusted_contacts WHERE id = ${id}::uuid`;
+      // Later in the same transaction now() would not move: set the first removal in the past.
+      await tx`UPDATE trusted_contacts SET removed_at = removed_at - interval '1 hour' WHERE id = ${id}::uuid`;
+      await remove(tx, w.A, id);
+      const [again] = await tx<{ at: Date }[]>`
+        SELECT removed_at AS at FROM trusted_contacts WHERE id = ${id}::uuid`;
+      return { voice, kept: again!.at.getTime() === first!.at.getTime() - 3_600_000 };
+    });
+    expect(seen).toEqual({ voice: '22023 invalid', kept: true });
+  });
 });
