@@ -69,15 +69,9 @@ const EXPECTED = [
   'POST /v1/calls/{id}/decline',
   'POST /v1/calls/{id}/end',
   'POST /v1/calls/{id}/feedback',
-  // MOD-12-API-03 to -08 (MOD-12-API-01, P-0533)
+  // MOD-12-API-07 and -08 (MOD-12-API-01, P-0533)
   'PATCH /v1/groups/{id}',
   'DELETE /v1/groups/{id}',
-  'GET /v1/groups/{id}/messages',
-  'POST /v1/groups/{id}/messages',
-  'DELETE /v1/groups/{id}/messages/{messageId}',
-  'PUT /v1/groups/{id}/messages/{messageId}/reaction',
-  'DELETE /v1/groups/{id}/messages/{messageId}/reaction',
-  'POST /v1/groups/{id}/read',
   'PUT /v1/groups/{id}/members/{userId}/role',
   'POST /v1/groups/{id}/transfer',
 ];

@@ -151,7 +151,16 @@ GRANT EXECUTE ON FUNCTION list_group_members(uuid, uuid, group_member_status_t, 
 -- the row): mute and the read position. Everything else on the row goes through the MOD-12 definers.
 REVOKE UPDATE ON group_members FROM app_api;
 GRANT UPDATE (muted, last_read_at) ON group_members TO app_api;
--- A member changes only the emoji of their own reaction (group_message_reactions_own_change).
+-- Migration 0158 (TRX-345): the group message paths, for the calling member only.
+GRANT EXECUTE ON FUNCTION send_group_message(uuid, uuid, uuid, text, uuid, text[]) TO app_api;
+GRANT EXECUTE ON FUNCTION list_group_messages(uuid, uuid, timestamptz, uuid, int) TO app_api;
+GRANT EXECUTE ON FUNCTION delete_group_message(uuid, uuid, uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION mark_group_read(uuid, uuid, uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION set_group_reaction(uuid, uuid, uuid, text) TO app_api;
+GRANT EXECUTE ON FUNCTION remove_group_reaction(uuid, uuid, uuid) TO app_api;
+-- A member changes only the emoji of their own reaction (group_message_reactions_own_change). The
+-- member API writes reactions through set_group_reaction() and remove_group_reaction() (0158),
+-- which hold the emoji to groups.reaction_set (GAP-MOD12-36).
 REVOKE UPDATE ON group_message_reactions FROM app_api;
 GRANT UPDATE (emoji) ON group_message_reactions TO app_api;
 -- Rule 22 (MOD-12 plan §4.3; ADM A18, AD-11): no admin route returns a group message body. The

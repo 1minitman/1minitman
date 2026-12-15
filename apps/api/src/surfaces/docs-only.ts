@@ -54,7 +54,13 @@ import {
   groupMemberDeclineRoute,
   groupMemberRemoveRoute,
   groupMembersRoute,
+  groupMessageDeleteRoute,
+  groupMessageSendRoute,
+  groupMessagesRoute,
   groupMuteRoute,
+  groupReactionDeleteRoute,
+  groupReactionSetRoute,
+  groupReadRoute,
   groupsListRoute,
   myGroupInvitesRoute,
 } from '@1minitman/contracts/routes';
@@ -69,7 +75,7 @@ import type { Router } from '../platform/http/router';
 // and from `docs-only.test.ts` in the same change. The test fails while a path is both listed
 // and mounted, and while the list and the document disagree.
 
-/** The Groups routes already mounted (MOD-12-API-02 to -04). */
+/** The Groups routes already mounted (MOD-12-API-02 to -06). */
 const GROUP_ROUTES_MOUNTED = [
   groupsListRoute,
   groupDetailRoute,
@@ -86,6 +92,12 @@ const GROUP_ROUTES_MOUNTED = [
   groupInviteAcceptRoute,
   groupInviteDeclineRoute,
   groupMembersRoute,
+  groupMessagesRoute,
+  groupMessageSendRoute,
+  groupMessageDeleteRoute,
+  groupReactionSetRoute,
+  groupReactionDeleteRoute,
+  groupReadRoute,
 ] as const;
 
 /** The routes registered docs-only, by the task that builds each handler. */
@@ -151,7 +163,7 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   callDeclineRoute,
   callEndRoute,
   callFeedbackRoute,
-  // MOD-12-API-05 to -08 (MOD-12-API-01, P-0533); MOD-12-API-02 to -04 mounted theirs
+  // MOD-12-API-07 and -08 (MOD-12-API-01, P-0533); MOD-12-API-02 to -06 mounted theirs
   ...GROUP_MEMBER_ROUTES.filter((route) => !GROUP_ROUTES_MOUNTED.includes(route as never)),
 ] as const;
 
