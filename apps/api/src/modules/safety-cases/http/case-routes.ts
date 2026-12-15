@@ -1,0 +1,143 @@
+import {
+  adminCaseAssignRoute,
+  adminCaseClaimNextRoute,
+  adminCaseClaimRoute,
+  adminCaseDecideRoute,
+  adminCaseGetRoute,
+  adminCaseListRoute,
+  adminCaseReleaseRoute,
+} from '@1minitman/contracts/routes';
+import type { Context } from 'hono';
+import { currentAdmin, type AdminGuards } from '../../../platform/auth/admin';
+import { ProblemError } from '../../../platform/errors';
+import type { AppEnv } from '../../../platform/http/context';
+import type { Router } from '../../../platform/http/router';
+import { idempotent, type IdempotencyStore } from '../../../platform/idempotency';
+import { auditContextFrom, type Scope } from '../../admin-access';
+import type { CaseActor, SafetyCases } from '../application/ports';
+
+// `/admin/v1` A14 cases (MOD-09-API-06, P-0487; plan §4.1, rules 13–15, 18–21; [ADM A14];
+// TRX-026, TRX-279): list, detail, claim next, claim, release, assign, decide. Each guard runs its
+// permission as a scoped one; the service matches the row against the admin's scopes (404 outside
+// them, rule 15) and lists filter by scope in the query.
+
+export const CASES_READ = 'cases.read';
+export const CASES_CLAIM = 'cases.claim';
+export const CASES_ASSIGN = 'cases.assign';
+
+export interface CaseRoutesDeps {
+  guards: AdminGuards;
+  idempotency: IdempotencyStore;
+  /** The admin's scopes for a permission (`adminScopes`). */
+  scopesOf: (adminId: string, permission: string) => Promise<Scope[]>;
+  /** Absent (documents, tests of other modules): every route answers 503. */
+  cases?: SafetyCases;
+}
+
+export const mountCaseRoutes = (router: Router, deps: CaseRoutesDeps): Router => {
+  const guard = (permission: string) => deps.guards.requireAdmin(permission, { scoped: true });
+  const write = (permission: string) => [guard(permission), idempotent(deps.idempotency)] as const;
+  router.on('GET', ['/cases', '/cases/:id'], guard(CASES_READ));
+  router.on(
+    'POST',
+    ['/cases/claim-next', '/cases/:id/claim', '/cases/:id/release', '/cases/:id/decide'],
+    ...write(CASES_CLAIM),
+  );
+  router.on('POST', '/cases/:id/assign', ...write(CASES_ASSIGN));
+
+  const service = (): SafetyCases => {
+    if (!deps.cases) throw new ProblemError('dependency_unavailable');
+    return deps.cases;
+  };
+  const actor = async (
+    c: Context<AppEnv>,
+    permission: string,
+    reason?: string,
+  ): Promise<CaseActor> => {
+    const admin = currentAdmin(c);
+    return {
+      context: auditContextFrom(c, { permissionKey: permission, reason }),
+      adminId: admin.adminId,
+      scopes: await deps.scopesOf(admin.adminId, permission),
+    };
+  };
+
+  router.openapi(adminCaseListRoute, async (c) => {
+    const cases = service();
+    return c.json(
+      (await cases.list(await actor(c, CASES_READ), c.req.valid('query'))) as never,
+      200,
+    );
+  });
+
+  router.openapi(adminCaseGetRoute, async (c) => {
+    const cases = service();
+    return c.json(
+      (await cases.detail(await actor(c, CASES_READ), c.req.valid('param').id)) as never,
+      200,
+    );
+  });
+
+  router.openapi(adminCaseClaimNextRoute, async (c) => {
+    const cases = service();
+    const input = c.req.valid('json');
+    return c.json(
+      (await cases.claimNext(await actor(c, CASES_CLAIM, input.reason), input)) as never,
+      200,
+    );
+  });
+
+  router.openapi(adminCaseClaimRoute, async (c) => {
+    const cases = service();
+    const { reason } = c.req.valid('json');
+    return c.json(
+      (await cases.claim(await actor(c, CASES_CLAIM, reason), c.req.valid('param').id)) as never,
+      200,
+    );
+  });
+
+  router.openapi(adminCaseReleaseRoute, async (c) => {
+    const cases = service();
+    const { reason } = c.req.valid('json');
+    return c.json(
+      (await cases.release(await actor(c, CASES_CLAIM, reason), c.req.valid('param').id)) as never,
+      200,
+    );
+  });
+
+  router.openapi(adminCaseAssignRoute, async (c) => {
+    const cases = service();
+    const input = c.req.valid('json');
+    return c.json(
+      (await cases.assign(
+        await actor(c, CASES_ASSIGN, input.reason),
+        c.req.valid('param').id,
+        input,
+      )) as never,
+      200,
+    );
+  });
+
+  router.openapi(adminCaseDecideRoute, async (c) => {
+    const cases = service();
+    const input = c.req.valid('json');
+    const answer = await cases.decide(
+      await actor(c, CASES_CLAIM, input.reason),
+      c.req.valid('param').id,
+      input,
+    );
+    if (answer.kind === 'pending_approval') {
+      return c.json(
+        {
+          approval_id: answer.approvalId,
+          status: 'pending' as const,
+          expires_at: answer.expiresAt,
+        } as never,
+        202,
+      );
+    }
+    return c.json(answer.case as never, 200);
+  });
+
+  return router;
+};

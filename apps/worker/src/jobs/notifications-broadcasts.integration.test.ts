@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import { createDatabase, withWorkerTx, type Database } from '@1minitman/db';
 import {
   acquireSharedTablesLock,
+  TEST_ADMIN_AREA_PREFIX,
   type TestTemplateCode,
   withSharedTablesLock,
 } from '@1minitman/db/test-support';
@@ -24,8 +25,10 @@ import { createNotificationsDeliver } from './notifications-deliver';
 
 // The broadcast fan-out of notifications.deliver (MOD-11-API-05b, TRX-167; GAP-MOD11-49 to -55)
 // as app_worker. Broadcasts of this file are due since 2000, so they are the oldest due whatever
-// else the database holds; audiences are narrowed to countries no other suite uses (AQ, BV, TF), and
-// every count is of this file's own members. Every address is synthetic.
+// else the database holds. Audiences are a country (AQ, BV, TF) and this run's own city, so no other
+// suite's member matches, whatever it leaves behind (P-0495: the fan-out takes audience members in
+// id order before it checks them, so older leftovers in a shared country filled the first batch).
+// Every count is of this file's own members. Every address is synthetic.
 
 describe('nextSlot (GAP-MOD11-51)', () => {
   const at = new Date('2026-12-10T10:00:00Z');
@@ -54,6 +57,8 @@ describe.skipIf(!ready)('broadcast fan-out', () => {
   const run = crypto.randomUUID().slice(0, 8);
   const users: string[] = [];
   const broadcasts: string[] = [];
+  /** This run's own city: every member lives in it and every audience names it. */
+  let cityId = 0;
   let approvalId = '';
   let adminId = '';
   let savedRate: unknown = null;
@@ -81,6 +86,13 @@ describe.skipIf(!ready)('broadcast fan-out', () => {
               'fan-out test', ${adminId})
       RETURNING id`;
     approvalId = approval!.id;
+    const [city] = await owner<{ id: number }[]>`
+      INSERT INTO cities (country, name, ascii_name, admin_area, centroid, timezone)
+      VALUES ('NG', ${`Fanout ${run}`}, ${`Fanout ${run}`}, ${`${TEST_ADMIN_AREA_PREFIX}${run}`},
+              ST_SetSRID(ST_MakePoint(${3 + Math.random()}, ${-(40 + Math.random() * 5)}), 4326)::geography,
+              'Africa/Lagos')
+      RETURNING id`;
+    cityId = city!.id;
     await owner`
       INSERT INTO notification_templates
         (code, category_key, channels, trigger_desc, title_key, body_key, deep_link, throttle_rule)
@@ -130,6 +142,7 @@ describe.skipIf(!ready)('broadcast fan-out', () => {
 
   afterAll(async () => {
     await owner`DELETE FROM notification_templates WHERE code = ${TEMPLATE}`;
+    await owner`DELETE FROM cities WHERE id = ${cityId}`;
     await owner`DELETE FROM admin_approvals WHERE id = ${approvalId}`;
     await owner`DELETE FROM admin_users WHERE id = ${adminId}`;
     await Promise.all([owner.end(), worker.close()]);
@@ -162,6 +175,9 @@ describe.skipIf(!ready)('broadcast fan-out', () => {
       RETURNING id`;
     const id = user!.id;
     users.push(id);
+    await owner`
+      INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention, city_id)
+      VALUES (${id}, ${`Fan${n}`}, DATE '1995-01-01', 'woman', 'men', 'long_term', ${cityId})`;
     await owner`
       INSERT INTO notification_preferences (user_id, category_key, channel, enabled)
       VALUES (${id}, 'likes', 'email', ${options.email ?? true}),
@@ -212,7 +228,7 @@ describe.skipIf(!ready)('broadcast fan-out', () => {
          scheduled_for, status, approval_id, created_by)
       VALUES ('fan-out test', ${options.category ?? 'likes'},
               ${owner.array(options.channels)}::notif_channel_t[],
-              ${owner.json({ countries: [options.country] })},
+              ${owner.json({ countries: [options.country], city_ids: [cityId] })},
               ${template ? TEMPLATE : null},
               ${template ? null : owner.json(content(options.channels) as never)},
               'D7-Likes', ${options.at ?? '2000-01-01T00:00:00Z'}::timestamptz, 'scheduled',
@@ -412,6 +428,31 @@ describe.skipIf(!ready)('broadcast fan-out', () => {
     const after = await campaign(id);
     expect(after.status).toBe('cancelled');
     expect(after.stats.by_channel.in_app?.en?.suppressed).toBe(2);
+  });
+
+  test('a batch of only ineligible members writes nothing, and the fan-out carries on to the end', async () => {
+    // P-0495: the fan-out takes audience members in id order and checks them afterwards, so a run
+    // of inactive members at the front costs a batch, never the broadcast.
+    const id = await broadcast({ country: 'AQ', channels: ['in_app'] });
+    for (let i = 0; i < 3; i += 1) await member('AQ', { status: 'suspended' });
+    await member('AQ');
+    await member('AQ');
+    const skip = async () =>
+      (
+        await owner<{ id: string }[]>`
+          SELECT id FROM broadcast_campaigns WHERE id <> ${id}
+             AND status IN ('scheduled', 'sending')`
+      ).map((row) => row.id);
+    const steps = [];
+    for (let i = 0; i < 3; i += 1)
+      steps.push(await inTx(async (tx) => fanOutNext(tx, await skip(), 2)));
+    expect(steps).toEqual([
+      { kind: 'batch', id, members: 2, written: 0, done: false },
+      { kind: 'batch', id, members: 2, written: 1, done: false },
+      { kind: 'batch', id, members: 1, written: 1, done: true },
+    ]);
+    expect(await rowsOf(id)).toHaveLength(2);
+    expect(await inTx(async (tx) => fanOutNext(tx, await skip(), 2))).toBeNull();
   });
 
   test('rate ceiling: no minute holds more than the ceiling across two concurrent broadcasts', async () => {

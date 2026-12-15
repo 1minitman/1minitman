@@ -1,17 +1,32 @@
 import {
+  ageCheckSubmitRoute,
   badgeLivenessResultRoute,
   badgeLivenessSessionRoute,
   badgePhoneConfirmRoute,
   badgePhoneStartRoute,
   BUILD_STATUS_EXTENSION,
-  myVerificationRoute,
-  withdrawFaceRoute,
+  callAnswerRoute,
+  callDeclineRoute,
+  callEndRoute,
+  callFeedbackRoute,
+  callStartRoute,
+  conversationMediaRoute,
+  conversationThreadRoute,
+  discoveryDeckRoute,
+  matchesListRoute,
+  likesListRoute,
+  matchViewRoute,
+  memberStatusRoute,
+  specProfileRoute,
+  spotlightOptOutRoute,
+  spotlightViewRoute,
 } from '@1minitman/contracts/routes';
 import type { Router } from '../platform/http/router';
 
 // Member routes in the OpenAPI document whose handlers are not built yet (coordinator,
-// 12 Dec 2026; MOD-06-API-01, P-0409). Each is registered for the document only, marked
-// `x-1mm-status: not-built`, and has no handler, so it answers 404: no stub endpoint is live.
+// 12 Dec 2026; MOD-06-API-01, P-0409; MOD-07-API-01, P-0425; MOD-08-API-01, P-0439). Each is registered for the
+// document only, marked `x-1mm-status: not-built`, and has no handler, so it answers 404: no
+// stub endpoint is live.
 //
 // A handler task that mounts one of these with `router.openapi(route, …)` deletes its entry here
 // and from `docs-only.test.ts` in the same change. The test fails while a path is both listed
@@ -25,9 +40,35 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   // MOD-06-API-04
   badgeLivenessSessionRoute,
   badgeLivenessResultRoute,
-  // MOD-06-API-06
-  myVerificationRoute,
-  withdrawFaceRoute,
+  // MOD-09-API-05 (the age-check upload, GAP-MOD09-02)
+  ageCheckSubmitRoute,
+  // MOD-07-API-02
+  discoveryDeckRoute,
+  // MOD-07-API-05
+  specProfileRoute,
+  // MOD-07-API-06
+  likesListRoute,
+  matchViewRoute,
+  // MOD-07-API-07
+  memberStatusRoute,
+  // MOD-07-API-08
+  spotlightViewRoute,
+  spotlightOptOutRoute,
+  // MOD-08-API-02
+  matchesListRoute,
+  // MOD-08-API-04
+  // MOD-08-API-05
+  conversationThreadRoute,
+  conversationMediaRoute,
+  // MOD-08-API-06
+  // MOD-08-API-07
+  // MOD-08-API-09
+  // MOD-08-API-11
+  callStartRoute,
+  callAnswerRoute,
+  callDeclineRoute,
+  callEndRoute,
+  callFeedbackRoute,
 ] as const;
 
 /** Registers the docs-only routes in `router`'s OpenAPI registry; mounts no handler. */
