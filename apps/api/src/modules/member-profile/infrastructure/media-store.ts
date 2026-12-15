@@ -48,7 +48,8 @@ const slotWrite = async (write: Promise<unknown>): Promise<void> => {
         detail: 'only a shown, active photo can be the main photo',
       });
     }
-    if (code === 'MP012') {
+    // MP015 (migration 0096): the photo's plan hide ran past its deletion date (BL6).
+    if (code === 'MP012' || code === 'MP015') {
       throw new ProblemError('media_not_ready', { detail: 'this media cannot take a slot' });
     }
     throw error;

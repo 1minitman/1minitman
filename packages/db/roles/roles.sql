@@ -84,6 +84,10 @@ REVOKE UPDATE ON profile_media, profile_answers, profile_languages, profile_vibe
 -- profile_media is written by the member only through the definer functions of migration 0086
 -- (TRX-259), which keep each slot's hide: no direct INSERT or DELETE either.
 REVOKE INSERT, DELETE ON profile_media FROM app_api;
+-- A removed slot's plan hide (migration 0096, TRX-272): written only by the slot definers; the
+-- worker may read and purge it.
+REVOKE ALL ON profile_media_removed_hides FROM app_api, app_admin_api, app_worker;
+GRANT SELECT, DELETE ON profile_media_removed_hides TO app_worker;
 REVOKE INSERT, UPDATE, DELETE ON prompt_answers FROM app_api;
 GRANT INSERT (user_id, prompt_id, position, kind, text_answer, media_id, voice_duration_ms)
   ON prompt_answers TO app_api;
