@@ -249,6 +249,9 @@ export type {
   SendDirectSpecResult,
 } from './direct-specs';
 export {
+  answerCheckin,
+  raiseEscalation,
+  snoozeCheckin,
   cancelMeetup,
   cancelMeetupsForPair,
   createMeetup,
@@ -258,6 +261,9 @@ export {
   respondMeetup,
 } from './meetup-writes';
 export type {
+  EscalationKind,
+  RaisedEscalation,
+  RaiseEscalationInput,
   CreateMeetupInput,
   MeetupRefusal,
   MeetupWrite,

@@ -364,6 +364,13 @@ GRANT EXECUTE ON FUNCTION respond_meetup(uuid, uuid, rsvp_status_t, boolean) TO 
 GRANT EXECUTE ON FUNCTION propose_meetup_time(uuid, uuid, timestamptz) TO app_api;
 GRANT EXECUTE ON FUNCTION cancel_meetup(uuid, uuid, text) TO app_api;
 GRANT EXECUTE ON FUNCTION cancel_meetups_for_pair(uuid, uuid) TO app_api;
+-- Check-ins and help (migration 0161, P-0563, TRX-348): the member's answer and snooze; the
+-- escalation write for the member's own help and, as raiseEscalation(), for MOD-09 and MOD-14 on the
+-- admin and worker logins. checkin_response_window() and meetup_checkins_sync() have no grant.
+GRANT EXECUTE ON FUNCTION answer_checkin(uuid, uuid, text) TO app_api;
+GRANT EXECUTE ON FUNCTION snooze_checkin(uuid, uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION raise_escalation(uuid, escalation_kind_t, uuid, uuid, uuid, uuid)
+  TO app_api, app_admin_api, app_worker;
 
 -- Analytics: aggregates only.
 GRANT SELECT ON mv_admin_daily_kpis, mv_revenue_daily, mv_moderation_sla, v_research_summary TO app_readonly;

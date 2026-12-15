@@ -57,15 +57,13 @@ const EXPECTED = [
   'POST /v1/calls/{id}/decline',
   'POST /v1/calls/{id}/end',
   'POST /v1/calls/{id}/feedback',
-  // MOD-13-API-04 to -07 (MOD-13-API-01, P-0548); MOD-13-API-02 mounted GET /v1/venues and
-  // MOD-13-API-03 the meet-up create, read, answer, proposal and cancel
-  'POST /v1/meetups/{id}/checkin',
-  'POST /v1/meetups/{id}/checkin/snooze',
+  // MOD-13-API-05 to -07 (MOD-13-API-01, P-0548); MOD-13-API-02 mounted GET /v1/venues,
+  // MOD-13-API-03 the meet-up create, read, answer, proposal and cancel, MOD-13-API-04 the
+  // check-in, snooze and help
   'POST /v1/meetups/{id}/feedback',
   'GET /v1/me/trusted-contacts',
   'POST /v1/me/trusted-contacts',
   'DELETE /v1/me/trusted-contacts/{id}',
-  'POST /v1/safety/help',
 ];
 
 /** The docs-only public routes (MOD-13-API-01, P-0548). */
