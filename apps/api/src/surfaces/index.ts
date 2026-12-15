@@ -111,6 +111,7 @@ import {
   unwiredFormTimings,
   type PublicFormDeps,
 } from '../modules/public-forms';
+import { mountNewsletterRoutes, type NewsletterStore } from '../modules/newsletter';
 import {
   mountActionsRoutes,
   mountChatListRoutes,
@@ -224,6 +225,8 @@ export interface SurfaceDeps {
    * Absent (tests of other surfaces, the document emitter): the token route answers 503.
    */
   publicForms?: Pick<PublicFormDeps, 'tokens' | 'timings' | 'allowedOrigins'>;
+  /** MOD-11-API-07 (P-0559, TRX-344): the website newsletter. Absent: its routes answer 503. */
+  newsletter?: NewsletterStore;
   // Absent in tests of other surfaces and in the document emitter: the route answers 503.
   /** MOD-01: what the admin-access routes read (`GET /admin/v1/me`). */
   adminAccess: {
@@ -538,6 +541,17 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
   },
   public: (router, deps) => {
     mountSiteConfigRoutes(router, { siteConfig: deps.siteConfig ?? unavailableSiteConfig });
+    mountNewsletterRoutes(router, {
+      forms: {
+        siteConfig: deps.siteConfig ?? unavailableSiteConfig,
+        rateLimits: deps.rateLimits,
+        idempotency: deps.idempotency,
+        allowedOrigins: deps.publicForms?.allowedOrigins ?? [],
+        tokens: deps.publicForms?.tokens ?? null,
+        timings: deps.publicForms?.timings ?? unwiredFormTimings,
+      },
+      ...(deps.newsletter ? { store: deps.newsletter } : {}),
+    });
     mountFormTokenRoute(router, {
       siteConfig: deps.siteConfig ?? unavailableSiteConfig,
       tokens: deps.publicForms?.tokens ?? null,
