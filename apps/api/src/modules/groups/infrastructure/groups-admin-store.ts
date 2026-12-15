@@ -90,9 +90,12 @@ const scopeFilter = (actor: GroupsAdminActor): SQL => {
 
 /** The group, locked for a write; 404 when unknown or out of the admin's scope (rule 21). */
 const loadForWrite = async (tx: Tx, actor: GroupsAdminActor, groupId: string) => {
-  const [row] = await rows<RowRaw & { review_note_key: string | null }>(
+  const [row] = await rows<
+    RowRaw & { review_note_key: string | null; paused_by_admin: string | null }
+  >(
     tx,
-    sql`SELECT ${ROW}, g.review_note_key FROM ${FROM} WHERE g.id = ${groupId}::uuid FOR UPDATE OF g`,
+    sql`SELECT ${ROW}, g.review_note_key, g.paused_by_admin::text AS paused_by_admin
+          FROM ${FROM} WHERE g.id = ${groupId}::uuid FOR UPDATE OF g`,
   );
   if (!row || !inScope(actor, row)) throw new ProblemError('not_found');
   return row;
@@ -183,7 +186,13 @@ const MOVES: Record<
     audit: 'group.approve',
     refusal: 'not_pending',
   },
-  pause: { from: ['active'], to: 'paused', audit: 'group.pause', refusal: 'illegal_state' },
+  // From paused too, to hold an owner's own pause (api-coordinator, 16 Dec 2026); never twice.
+  pause: {
+    from: ['active', 'paused'],
+    to: 'paused',
+    audit: 'group.pause',
+    refusal: 'illegal_state',
+  },
   resume: { from: ['paused'], to: 'active', audit: 'group.resume', refusal: 'illegal_state' },
   remove: {
     from: ['pending_review', 'active', 'paused'],
@@ -246,7 +255,10 @@ export const postgresGroupsAdminStore = (database: Database): GroupsAdminStore =
     audited(database, actor, async (tx, audit) => {
       const row = await loadForWrite(tx, actor, groupId);
       const move = MOVES[action];
-      if (!move.from.includes(row.status)) throw new ProblemError(move.refusal);
+      const held = row.paused_by_admin !== null;
+      if (!move.from.includes(row.status) || (action === 'pause' && held)) {
+        throw new ProblemError(move.refusal);
+      }
       await tx.execute(
         // 0179: an A18 pause holds the group for staff; every other move lifts the marker.
         sql`UPDATE groups SET status = ${move.to}::group_status_t,
@@ -325,10 +337,11 @@ export const postgresGroupsAdminStore = (database: Database): GroupsAdminStore =
         throw new ProblemError('not_found');
       }
       // Back to review, hidden, until the owner renames (api-coordinator, 16 Dec 2026); the review
-      // case stays open and undecided.
+      // case stays open and undecided. A staff pause ends here (0179): the owner is asked to
+      // rename, which update_group refuses while the marker stands.
       await tx.execute(sql`
         UPDATE groups SET status = 'pending_review', review_note_key = ${noteKey},
-                          rename_requested_at = now()
+                          rename_requested_at = now(), paused_by_admin = NULL
          WHERE id = ${groupId}::uuid`);
       await audit({
         action: 'group.reject_name',

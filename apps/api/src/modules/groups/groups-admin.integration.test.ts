@@ -212,6 +212,18 @@ describe.skipIf(!adminUrl || !ownerUrl || !memberUrl)(
       const ownPause = await edit({ status: 'paused' });
       const ownPaused = await state(g);
       const ownResume = await edit({ status: 'active' });
+      const afterOwnResume = (await state(g)).status;
+      // Staff may hold a group the owner already paused (api-coordinator, 16 Dec 2026): the marker
+      // is set, the owner can no longer lift it, and a second staff pause is refused.
+      await edit({ status: 'paused' });
+      const overOwn = await problem(s().act(global, g, 'pause'));
+      const heldOverOwn = await state(g);
+      const ownerResumeOverStaff = await edit({ status: 'active' });
+      const pauseHeld = await problem(s().act(global, g, 'pause'));
+      // A rename request clears the marker: the group goes to review, and the owner may rename.
+      await s().requestRename(global, g, 'groups.review.rename');
+      const toReview = await state(g);
+      const ownerRenames = await edit({ name: letters(`Renamed ${run} b`) });
       await problem(s().act(global, removedLater, 'pause'));
       await problem(s().act(global, removedLater, 'remove'));
       expect({
@@ -227,7 +239,13 @@ describe.skipIf(!adminUrl || !ownerUrl || !memberUrl)(
         ownPause,
         ownPaused: [ownPaused.status, ownPaused.by],
         ownResume,
-        afterOwnResume: (await state(g)).status,
+        afterOwnResume,
+        overOwn,
+        heldOverOwn: [heldOverOwn.status, heldOverOwn.by],
+        ownerResumeOverStaff,
+        pauseHeld,
+        toReview: [toReview.status, toReview.by],
+        ownerRenames,
         removed: [(await state(removedLater)).status, (await state(removedLater)).by],
       }).toEqual({
         staffPause: 'ok',
@@ -243,6 +261,12 @@ describe.skipIf(!adminUrl || !ownerUrl || !memberUrl)(
         ownPaused: ['paused', null],
         ownResume: 'ok',
         afterOwnResume: 'active',
+        overOwn: 'ok',
+        heldOverOwn: ['paused', adminId],
+        ownerResumeOverStaff: 'paused by staff',
+        pauseHeld: 'illegal_state',
+        toReview: ['pending_review', null],
+        ownerRenames: 'ok',
         removed: ['removed', null],
       });
     });
