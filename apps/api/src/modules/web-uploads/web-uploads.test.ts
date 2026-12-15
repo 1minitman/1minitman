@@ -71,7 +71,15 @@ describe('the limits', () => {
 });
 
 const setup = async (
-  options: { appEnv?: 'local' | 'production'; maintenance?: boolean; wired?: boolean } = {},
+  options: {
+    appEnv?: 'local' | 'production';
+    maintenance?: boolean;
+    wired?: boolean;
+    /** Limits as config would give them; the seeded values otherwise. */
+    limits?: Partial<typeof SEEDED>;
+    /** Limits wired, storage and store not. */
+    noStorage?: boolean;
+  } = {},
 ) => {
   let now = T0;
   const declared: { declaration: UploadDeclaration; ttl?: number }[] = [];
@@ -123,7 +131,10 @@ const setup = async (
     appEnv: options.appEnv ?? 'local',
     ...(options.wired === false
       ? {}
-      : { storage, store, limits: () => Promise.resolve(parseLimits(SEEDED)) }),
+      : {
+          limits: () => Promise.resolve(parseLimits({ ...SEEDED, ...options.limits })),
+          ...(options.noStorage ? {} : { storage, store }),
+        }),
   });
   app.route('/', site);
   const token = async (form: 'contact' | 'safety_report') => {
@@ -326,5 +337,33 @@ describe('POST /public/v1/uploads', () => {
     expect((await upload('{nope')).status).toBe(400);
     // Valid JSON without a purpose reaches the validator: 422.
     expect((await upload({})).status).toBe(422);
+  });
+
+  test('over the configured cap: 413, before any presign or row, even without storage', async () => {
+    const capped = await setup({ limits: { maxBytes: 1000 } });
+    const body = (form_token: string, bytes: number) => ({
+      form_token,
+      purpose: 'contact_attachment',
+      mime_type: 'image/png',
+      bytes,
+    });
+    expect((await capped.upload(body(await capped.token('contact'), 1001))).status).toBe(413);
+    expect([capped.declared.length, capped.rows.length]).toEqual([0, 0]);
+    expect((await capped.upload(body(await capped.token('contact'), 1000))).status).toBe(201);
+    const bare = await setup({ limits: { maxBytes: 1000 }, noStorage: true });
+    expect((await bare.upload(body(await bare.token('contact'), 1001))).status).toBe(413);
+    expect((await bare.upload(body(await bare.token('contact'), 1000))).status).toBe(503);
+  });
+
+  test('the presigned URL lives as long as web_uploads.url_ttl_seconds says', async () => {
+    const { token, upload, declared } = await setup({ limits: { urlTtlSeconds: 120 } });
+    const res = await upload({
+      form_token: await token('safety_report'),
+      purpose: 'safety_evidence',
+      mime_type: 'image/jpeg',
+      bytes: 10,
+    });
+    expect(res.status).toBe(201);
+    expect(declared[0]?.ttl).toBe(120);
   });
 });
