@@ -2,6 +2,7 @@ import type { Tx } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApprovalExecutor, ApprovalRegistry } from '../../admin-access';
+import { ProblemError } from '../../../platform/errors';
 import { publishRefusal } from '../domain/legal';
 
 // Publishing a legal version needs a second admin (MOD-16 plan §4.3 rule 3, [TR §7.1],
@@ -137,10 +138,14 @@ export const legalPublishExecutor: ApprovalExecutor<PublishChange> = {
     let policyVersion: string | undefined;
     if (before.kind === 'cookies') {
       // Rule 23: returning visitors are asked again ([WEB W03], [WEB §5.8]).
-      await tx.execute(sql`
+      const set = (await tx.execute(sql`
         UPDATE site_settings
            SET value = jsonb_set(value, '{policy_version}', to_jsonb(${before.version}::text))
-         WHERE key = 'consent'`);
+         WHERE key = 'consent'
+         RETURNING key`)) as unknown as unknown[];
+      // The baseline seeds the row; without it the banner would never ask again, so the publish
+      // is refused (the request is `failed` and can be retried once the row is back).
+      if (set.length !== 1) throw new ProblemError('illegal_state');
       policyVersion = before.version;
     }
     return {

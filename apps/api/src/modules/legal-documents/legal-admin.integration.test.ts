@@ -617,6 +617,50 @@ describe.skipIf(!ready)('A30 legal documents on PostgreSQL (MOD-16-API-01)', () 
     expect(consent?.policy_version).toBe(version(80));
   });
 
+  test('offer terms are not published while offers.enabled is off (OD-01): 409, still a draft', async () => {
+    const [flag] = (await database.db.execute(
+      sql`SELECT enabled FROM feature_flags WHERE key = 'offers.enabled'`,
+    )) as unknown as { enabled: boolean }[];
+    expect(flag?.enabled).toBe(false);
+    const en = await versionSet(82, { kind: 'offer_terms', counsel_review_ref: null });
+    const asked = await ask(en.id);
+    expect(asked.status).toBe(409);
+    expect(await json(asked)).toMatchObject({ reason: 'illegal_state' });
+    const [row] = (await database.db.execute(
+      sql`SELECT status FROM legal_documents WHERE id = ${en.id}::uuid`,
+    )) as unknown as { status: string }[];
+    expect(row?.status).toBe('draft');
+  });
+
+  test('rule 23: with no consent settings row a cookies version is not published (failed, retryable)', async () => {
+    const en = await versionSet(81, { kind: 'cookies', counsel_review_ref: null });
+    // The key has a CHECK on its values, so the row is taken away whole and put back as it was,
+    // as the owner, with triggers off for the restore (as afterAll does).
+    const owner = postgres(ownerUrl!, { max: 1, onnotice: () => {} });
+    const [held] = await owner<{ row: unknown }[]>`
+      DELETE FROM site_settings WHERE key = 'consent' RETURNING row_to_json(site_settings.*) AS row`;
+    try {
+      const asked = await ask(en.id);
+      expect(asked.status).toBe(202);
+      const approvalId = (await json(asked)).approval_id as string;
+      expect(await approve(approvalId)).toMatchObject({ ok: false, code: 'illegal_state' });
+      const [row] = (await database.db.execute(
+        sql`SELECT status FROM legal_documents WHERE id = ${en.id}::uuid`,
+      )) as unknown as { status: string }[];
+      expect(row?.status).not.toBe('published');
+    } finally {
+      // `row_to_json` may come back as text or already parsed; send the JSON as text (a json-typed
+      // parameter would be encoded a second time).
+      const rowJson = typeof held!.row === 'string' ? held!.row : JSON.stringify(held!.row);
+      await owner.begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = replica`;
+        await tx`INSERT INTO site_settings
+                 SELECT * FROM json_populate_record(NULL::site_settings, ${rowJson}::text::json)`;
+      });
+      await owner.end();
+    }
+  });
+
   test('diff: against the previous published version by default, or a named one of the same kind', async () => {
     const first = await versionSet(90, { body_md: '# Terms\nOne\nTwo' });
     await publish(first.id);
