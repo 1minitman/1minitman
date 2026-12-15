@@ -181,8 +181,13 @@ import {
 import { createAdminSearch, createAdminSearchRegistry } from './platform/search';
 import { createConsoleRepository } from './modules/console';
 import {
+  createAccountSignal,
   createAppealService,
+  createMemberActions,
   createStandingService,
+  noopBillingPort,
+  postgresMemberActionStore,
+  postgresMemberScope,
   postgresStandingStore,
 } from './modules/member-administration';
 import { postgresBadgeStore, postgresVerificationStore } from './modules/verification';
@@ -917,6 +922,23 @@ const app = createApp({
     memberPrompts,
     // MOD-09-API-02b (TRX-281): the client abuse-rule pack.
     memberRulePack: postgresRulePackSource(database),
+    // MOD-05-API-04: needs member-identity's session tokens (revoke); off when member tokens are.
+    ...(sessionTokens
+      ? {
+          memberActions: createMemberActions({
+            store: postgresMemberActionStore({ database: adminDatabase, sessions: sessionTokens }),
+            scope: postgresMemberScope(adminDatabase),
+            sessions: sessionTokens,
+            signal: createAccountSignal({
+              del: (key) => redis.del(key),
+              publishToUser: gateway.publishToUser,
+              logger,
+            }),
+            billing: noopBillingPort,
+            logger,
+          }),
+        }
+      : {}),
     memberStanding: {
       standing: createStandingService({ store: postgresStandingStore(database) }),
       appeals: createAppealService({ store: postgresStandingStore(database) }),
