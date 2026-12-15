@@ -3460,6 +3460,23 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "is_material_change": {
+            "type": "boolean"
+          },
+          "reaccept_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "From this time a member is asked to accept this version (rule 8)."
+          },
+          "change_summary": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -3472,7 +3489,10 @@
           "body_md",
           "status",
           "published_at",
-          "effective_at"
+          "effective_at",
+          "is_material_change",
+          "reaccept_from",
+          "change_summary"
         ]
       },
       "LegalKind": {
@@ -12692,7 +12712,7 @@
           "Member setup"
         ],
         "summary": "Read a legal document",
-        "description": "C5 and A5. The current version in the locale asked, else English (GAP-MOD03-60). Outside production the latest draft stands in while nothing is published.",
+        "description": "C5 and A5. The current version in the locale asked, else English (GAP-MOD03-60). Outside production the latest draft stands in while nothing is published. With `version`, that published version instead, in effect or not (GAP-MOD16-03, TRX-021; MOD-16-API-01); an unknown or unpublished version is 404.",
         "security": [],
         "x-rate-limit-policy": null,
         "parameters": [
@@ -12717,6 +12737,18 @@
             "required": false,
             "description": "Defaults to `en`; a locale without the document falls back to `en` (GAP-MOD03-60).",
             "name": "locale",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 20,
+              "pattern": "^[0-9]+\\.[0-9]+$",
+              "description": "One named published version instead of the one in effect (GAP-MOD16-03, TRX-021; MOD-16-API-01). The same locale fallback applies."
+            },
+            "required": false,
+            "description": "One named published version instead of the one in effect (GAP-MOD16-03, TRX-021; MOD-16-API-01). The same locale fallback applies.",
+            "name": "version",
             "in": "query"
           }
         ],
