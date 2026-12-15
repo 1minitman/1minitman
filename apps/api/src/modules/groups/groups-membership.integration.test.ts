@@ -248,6 +248,63 @@ describe.skipIf(!memberUrl || !ownerUrl)('group membership through the member lo
     });
   });
 
+  test("remove cancels the member's own open RSVPs on this group's upcoming events, nothing else", async () => {
+    const host = await person();
+    const [pub, elsewhere] = [await group(host), await group(host)];
+    const [gone, stays] = [await person(), await person()];
+    const w = postgresGroupsMembershipWriter(database);
+    for (const who of [gone, stays]) {
+      await w.join(who, pub);
+      await w.join(who, elsewhere);
+    }
+    const meetup = async (groupId: string, startsIn: string) =>
+      (
+        await owner<{ id: string }[]>`
+          INSERT INTO meetups (kind, title, created_by, venue_id, group_id, starts_at, ends_at, status)
+          SELECT 'group', 'Book swap', ${host}, v.id, ${groupId},
+                 now() + ${startsIn}::interval, now() + ${startsIn}::interval + interval '2 hours', 'scheduled'
+            FROM venues v ORDER BY v.id LIMIT 1
+          RETURNING id::text AS id`
+      )[0]!.id;
+    const [upcoming, closedOne, past, other] = [
+      await meetup(pub, '1 day'),
+      await meetup(pub, '2 days'),
+      await meetup(pub, '-3 hours'),
+      await meetup(elsewhere, '1 day'),
+    ];
+    const rsvp = (meetupId: string, userId: string, status: string) =>
+      owner`INSERT INTO meetup_rsvps (meetup_id, user_id, status) VALUES (${meetupId}, ${userId}, ${status}::rsvp_status_t)`;
+    await rsvp(upcoming, gone, 'going');
+    await rsvp(upcoming, stays, 'going');
+    await rsvp(closedOne, gone, 'declined');
+    await rsvp(past, gone, 'going');
+    await rsvp(other, gone, 'maybe');
+    const removed = await w.remove(host, pub, gone);
+    const rows = await owner<{ m: string; u: string; s: string; answered: boolean }[]>`
+      SELECT meetup_id::text AS m, user_id::text AS u, status::text AS s,
+             responded_at IS NOT NULL AS answered
+        FROM meetup_rsvps WHERE meetup_id IN (${upcoming}, ${closedOne}, ${past}, ${other})`;
+    const of = (m: string, u: string) => {
+      const row = rows.find((r) => r.m === m && r.u === u);
+      return row ? `${row.s}${row.answered ? '+at' : ''}` : null;
+    };
+    expect({
+      removed: result(removed),
+      upcoming: of(upcoming, gone),
+      othersUntouched: of(upcoming, stays),
+      alreadyClosed: of(closedOne, gone),
+      past: of(past, gone),
+      otherGroup: of(other, gone),
+    }).toEqual({
+      removed: 'ok',
+      upcoming: 'cancelled+at',
+      othersUntouched: 'going',
+      alreadyClosed: 'declined',
+      past: 'going',
+      otherGroup: 'maybe',
+    });
+  });
+
   test("mute: the member's own active membership only", async () => {
     const host = await person();
     const pub = await group(host);

@@ -30,7 +30,8 @@
 --   `removed`, `removed_by`, `left_at` (GAP-MOD12-27: they may ask again).
 -- remove_member(manager, group, user): the same manager check; only the owner removes an admin
 --   (GAP-MOD12-29); the owner is never removed ('owner cannot leave', 55000). Active →
---   `removed`, `removed_by`, `left_at` (count − 1).
+--   `removed`, `removed_by`, `left_at` (count − 1); their open RSVPs (invited, going, maybe,
+--   pending approval, waitlist) on the group's events not yet started become `cancelled`.
 --
 -- Run notes
 --   * Run `pnpm db:roles` straight after this file: EXECUTE is granted there (app_api).
@@ -228,7 +229,13 @@ BEGIN
   UPDATE group_members SET status = 'removed', removed_by = p_manager, left_at = now()
    WHERE group_id = p_group AND user_id = p_user;
   UPDATE groups SET member_count = member_count - 1 WHERE id = p_group;
+  -- Their open RSVPs on this group's upcoming events end with them (api-coordinator, 15 Dec 2026).
+  UPDATE meetup_rsvps r SET status = 'cancelled', responded_at = now()
+    FROM meetups m
+   WHERE r.meetup_id = m.id AND m.group_id = p_group AND r.user_id = p_user
+     AND m.starts_at > now()
+     AND r.status IN ('invited', 'going', 'maybe', 'pending_approval', 'waitlist');
   RETURN 'removed';
 END $$;
 REVOKE ALL ON FUNCTION remove_member(uuid, uuid, uuid) FROM PUBLIC;
-COMMENT ON FUNCTION remove_member(uuid, uuid, uuid) IS 'An active owner or admin removes an active member (P-0547, TRX-332; rule 17; GAP-MOD12-29: only the owner removes an admin; never the owner); the count in the same transaction.';
+COMMENT ON FUNCTION remove_member(uuid, uuid, uuid) IS 'An active owner or admin removes an active member (P-0547, TRX-332; rule 17; GAP-MOD12-29: only the owner removes an admin; never the owner); the count and their open RSVPs on the group''s upcoming events in the same transaction.';
