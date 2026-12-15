@@ -110,6 +110,8 @@ import {
   createDirectSpecs,
   createMessageSender,
   postgresDirectSpecStore,
+  createConversationCloser,
+  postgresCloseStore,
   postgresLocaleOf,
   postgresSendStore,
   registerMessagingSocketEvents,
@@ -796,6 +798,12 @@ const app = createApp({
       }),
       signer: nullChatSigner,
       codec: requestsCodec(),
+      publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
+      logger,
+    }),
+    // MOD-08-API-09 (TRX-266): unmatch through migration 0091's one close path.
+    memberCloser: createConversationCloser({
+      store: postgresCloseStore(database),
       publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
       logger,
     }),
