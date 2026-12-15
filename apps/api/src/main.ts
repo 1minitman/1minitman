@@ -38,7 +38,7 @@ import {
   createMemberOptionsSource,
   registerCatalogueExecutors,
 } from './modules/catalogues';
-import { postgresCmsStore } from './modules/cms';
+import { postgresCmsSettingsStore, postgresCmsStore, registerCmsExecutors } from './modules/cms';
 import {
   createAnnouncementRepository,
   createMemberAnnouncements,
@@ -377,6 +377,8 @@ registerPlatformExecutors(
 );
 // MOD-02-API-07: the catalogue changes that need a second admin.
 registerCatalogueExecutors(adminAccess.approvalRegistry);
+// MOD-15-API-04: the site settings that change through approval (TRX-364).
+registerCmsExecutors(adminAccess.approvalRegistry);
 registerTemplateExecutors(adminAccess.approvalRegistry);
 registerBroadcastExecutors(adminAccess.approvalRegistry);
 registerAnnouncementExecutors(adminAccess.approvalRegistry);
@@ -920,7 +922,10 @@ const app = createApp({
       memberOptions: createMemberOptionsSource(database),
     },
     // MOD-15-API-02: A28 pages, sections and blocks, as the admin API (never the member API, TRX-341).
-    cms: { store: postgresCmsStore(adminDatabase) },
+    cms: {
+      store: postgresCmsStore(adminDatabase),
+      settings: postgresCmsSettingsStore(adminDatabase),
+    },
   },
 });
 

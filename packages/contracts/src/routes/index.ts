@@ -42,3 +42,4 @@ export * from './events';
 export * from './member-safety';
 export * from './admin-safety';
 export * from './admin-cms';
+export * from './admin-cms-settings';
