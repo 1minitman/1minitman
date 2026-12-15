@@ -320,4 +320,19 @@ describe.skipIf(!ready)('migration 0172: shares on accept', () => {
       api: false,
     });
   });
+
+  test('rule 16 is for dates only: an accepted group event with sharing on makes no share and no message', async () => {
+    const seen = await rolledBack(async (tx) => {
+      const w = await world(tx);
+      await contact(tx, w.A, 1, 'active');
+      const ev = String(await event(tx, w, w.A));
+      // A group event is scheduled, never accepted; forced here so only the kind can stop it.
+      await tx`UPDATE meetups SET status = 'accepted', share_with_trusted = true WHERE id = ${ev}::uuid`;
+      return {
+        shares: (await sharesOf(tx, ev)).length,
+        messages: (await sharedMessages(tx, ev)).length,
+      };
+    });
+    expect(seen).toEqual({ shares: 0, messages: 0 });
+  });
 });
