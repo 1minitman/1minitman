@@ -193,6 +193,8 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('help admin on PostgreSQL'
     const submitted = await help().step(actor(editor), created.id, 'submit');
     expect(submitted).toMatchObject({ status: 'in_review', updated_by: editor });
     expect(submitted.submitted_at).not.toBeNull();
+    // Only a draft is submitted: a second submit is refused and writes nothing.
+    expect(await codeOf(help().step(actor(editor), created.id, 'submit'))).toBe('illegal_state');
 
     const approved = await help().step(actor(reviewer, 'content.review'), created.id, 'approve');
     expect(approved).toMatchObject({
@@ -307,6 +309,25 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('help admin on PostgreSQL'
       'help.article.publish',
     ]);
 
+    // An edit voids the native review: the text it approved is gone.
+    const pcm2 = await draft(editor, 'native-edit', { locale: 'pcm' });
+    await help().step(actor(editor), pcm2.id, 'submit');
+    const reviewed2 = await help().step(actor(native, 'content.review'), pcm2.id, 'native_review');
+    expect(reviewed2.native_reviewed_at).not.toBeNull();
+    const edited = await help().patchArticle(actor(editor), pcm2.id, String(reviewed2.version), {
+      title: 'Article native, changed',
+    });
+    expect(edited).toMatchObject({
+      status: 'draft',
+      native_reviewed_by: null,
+      native_reviewed_at: null,
+    });
+    await help().step(actor(editor), pcm2.id, 'submit');
+    expect(await codeOf(help().step(actor(reviewer, 'content.review'), pcm2.id, 'approve'))).toBe(
+      'illegal_state',
+    );
+    expect((await help().article(pcm2.id))!.native_reviewed_at).toBeNull();
+
     const en = await draft(editor, 'english');
     expect(await codeOf(help().step(actor(native, 'content.review'), en.id, 'native_review'))).toBe(
       'illegal_state',
@@ -355,6 +376,14 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('help admin on PostgreSQL'
     expect(
       await codeOf(
         help().patchArticle(actor(second), created.id, '2', { category_key: 'no_such_category' }),
+      ),
+    ).toBe('validation');
+    // A well-formed id that is no article.
+    expect(
+      await codeOf(
+        help().patchArticle(actor(second), created.id, '2', {
+          related_ids: ['00000000-0000-4000-8000-000000000000'],
+        }),
       ),
     ).toBe('validation');
     const other = await draft(editor, 'edit-other');

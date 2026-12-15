@@ -223,6 +223,7 @@ describe('macro text: only {nickname}, scanned in one pass', () => {
     expect(macroTextProblem('Hi {nickname')?.message).toBe('An opening brace with no closing one');
     expect(macroTextProblem('Hi }')?.message).toBe('A closing brace with no opening one');
     expect(macroTextProblem('{}')?.message).toBe('Only {nickname} may be used');
+    expect(macroTextProblem('Hi {a{nickname}}')).not.toBeNull();
   });
 
   test('is linear: a long hostile text is scanned at once', () => {
@@ -486,6 +487,16 @@ describe('help admin routes', () => {
     expect(refused.status).toBe(422);
     expect(((await json(refused)).errors as { path: string }[]).map((e) => e.path)).toEqual([
       'body.pcm',
+    ]);
+    // A brace inside the argument is nesting, not {nickname}.
+    const nested = await send(app, 'POST', '/support/macros', {
+      name: 'Nested',
+      body: { en: 'Hi {a{nickname}}' },
+      reason: REASON,
+    });
+    expect(nested.status).toBe(422);
+    expect(((await json(nested)).errors as { path: string }[]).map((e) => e.path)).toEqual([
+      'body.en',
     ]);
     expect(
       (
