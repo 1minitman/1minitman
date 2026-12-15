@@ -144,6 +144,7 @@ describe('newsletter routes', () => {
     for (const extra of [
       { email: 'not an address' },
       { email: 'two@@example.test' },
+      { email: 'a@b' },
       { age_confirmed: false },
       { topics: ['gossip'] },
       { topics: ['circle', 'circle'] },
@@ -167,7 +168,7 @@ describe('newsletter routes', () => {
     expect((await post('/newsletter/unsubscribe', { token: TOKEN })).status).toBe(200);
     expect(calls).toEqual([
       ['confirm', TOKEN],
-      ['preferences', TOKEN, { topics: undefined, locale: 'pcm' }],
+      ['preferences', TOKEN, { topics: undefined, locale: 'pcm', consentTextVersion: undefined }],
       ['unsubscribe', TOKEN],
     ]);
     expect((await post('/newsletter/confirm', { token: 'short' })).status).toBe(422);

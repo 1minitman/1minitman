@@ -52,7 +52,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('newsletter.purge', () => 
       VALUES (${id}, ${hash}, ${status}::subscriber_status_t, ${hash},
               now() - make_interval(days => ${days + 1}),
               now() - make_interval(days => ${days}),
-              ${status === 'unsubscribed' ? owner.sql`now() - make_interval(days => ${days})` : null})`;
+              ${status === 'pending' || status === 'confirmed' ? null : owner.sql`now() - make_interval(days => ${days})`})`;
     made.push(id);
     return id;
   };
@@ -70,6 +70,15 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('newsletter.purge', () => 
       bounced: await subscriber('bounced', 400),
       complained: await subscriber('complained', 400),
     };
+    // Bounced and complained rows carry an old e-mail and an old leave date too: only their
+    // status keeps them.
+    const audits = async () =>
+      Number(
+        (
+          await owner.sql<{ n: string }[]>`
+            SELECT count(*)::text AS n FROM admin_audit_log WHERE action = ${NEWSLETTER_PURGE_ACTION}`
+        )[0]!.n,
+      );
     const outcome = await purgeNewsletter(worker, { onlyIds: made, batchSize: 1 });
     expect(outcome).toEqual({ unconfirmed: 1, unsubscribed: 1 });
     expect({
@@ -97,10 +106,13 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('newsletter.purge', () => 
       actor: 'system',
       target: null,
     });
+    const before = await audits();
     expect(await purgeNewsletter(worker, { onlyIds: made })).toEqual({
       unconfirmed: 0,
       unsubscribed: 0,
     });
+    // Nothing deleted: no audit row.
+    expect(await audits()).toBe(before);
   });
 
   test('the job reads both ages and logs only counts (stopped at once, so it deletes nothing)', async () => {

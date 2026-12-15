@@ -7,6 +7,7 @@ import {
   addressHash,
   CONSENT_KEY,
   postgresNewsletterStore,
+  textHash,
   TOKEN_COLUMN,
   type NewsletterStore,
 } from '.';
@@ -34,6 +35,8 @@ describe.skipIf(!memberUrl || !ownerUrl)('the newsletter on PostgreSQL', () => {
   });
 
   afterAll(async () => {
+    await owner`DELETE FROM i18n_strings WHERE key = ${CONSENT_KEY} AND locale = 'fr'
+                 AND value LIKE ${`%${run}%`}`;
     for (const hash of hashes) {
       await owner`DELETE FROM notifications WHERE recipient_hash = ${hash}`;
       await owner`DELETE FROM newsletter_subscribers WHERE email_hash = ${hash}`;
@@ -85,6 +88,14 @@ describe.skipIf(!memberUrl || !ownerUrl)('the newsletter on PostgreSQL', () => {
                age_confirmed_at IS NOT NULL AS age
           FROM newsletter_subscribers WHERE email_hash = ${Buffer.from(addressHash(address(n)))}`
     )[0];
+
+  const consentOf = async (n: number) =>
+    (
+      await owner<{ version: string; at: string; hash: string }[]>`
+        SELECT consent_text_version AS version, consented_at::text AS at,
+               encode(consent_text_hash, 'hex') AS hash
+          FROM newsletter_subscribers WHERE email_hash = ${Buffer.from(addressHash(address(n)))}`
+    )[0]!;
 
   /** The W03 rows queued for an address, and the token the latest one carries, opened. */
   const mails = async (n: number) => {
@@ -144,10 +155,22 @@ describe.skipIf(!memberUrl || !ownerUrl)('the newsletter on PostgreSQL', () => {
     expect(await store().unsubscribe(manage)).toMatchObject({ status: 'unsubscribed' });
     expect(await store().unsubscribe(manage)).toMatchObject({ status: 'unsubscribed' });
     expect(await row(1)).toMatchObject({ status: 'unsubscribed', manage: true });
-    // Choosing topics again with the kept manage token subscribes again.
-    expect(await store().preferences(manage, { topics: ['circle'] })).toMatchObject({
-      status: 'confirmed',
-    });
+    // Choosing topics again with the kept manage token subscribes again, with a fresh consent:
+    // without the version it is refused; with it the consent fields are written anew.
+    expect(await codeOf(store().preferences(manage, { topics: ['circle'] }))).toBe('validation');
+    expect((await row(1))?.status).toBe('unsubscribed');
+    const before = await consentOf(1);
+    await Bun.sleep(5);
+    expect(
+      await store().preferences(manage, { topics: ['circle'], consentTextVersion: 'v2' }),
+    ).toMatchObject({ status: 'confirmed' });
+    const after = await consentOf(1);
+    expect(after.version).toBe('v2');
+    expect(after.at > before.at).toBe(true);
+    expect(after.hash).toBe(before.hash);
+    // Changing topics while subscribed needs no version and leaves the consent alone.
+    await store().preferences(manage, { topics: ['product_news'] });
+    expect(await consentOf(1)).toEqual(after);
     expect(await codeOf(store().preferences('x'.repeat(43), {}))).toBe('not_found');
     expect(await codeOf(store().unsubscribe('x'.repeat(43)))).toBe('not_found');
   });
@@ -201,5 +224,127 @@ describe.skipIf(!memberUrl || !ownerUrl)('the newsletter on PostgreSQL', () => {
     expect(consent?.status).toBe('draft');
     expect(await codeOf(signup(6, store({ appEnv: 'production' })))).toBe('dependency_unavailable');
     expect(await row(6)).toBeUndefined();
+  });
+
+  test('two first sign-ups at once for one address: both answer alike, one row, one e-mail', async () => {
+    const results = await Promise.allSettled([signup(7), signup(7), signup(7)]);
+    expect(results.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled', 'fulfilled']);
+    expect((await row(7))?.status).toBe('pending');
+    expect((await mails(7)).count).toBe(1);
+  });
+
+  test('subscribing again through preferences is closed in production on placeholder consent', async () => {
+    await signup(8);
+    const { manage_token } = await store().confirm((await mails(8)).token!);
+    await store().unsubscribe(manage_token);
+    expect(
+      await codeOf(
+        store({ appEnv: 'production' }).preferences(manage_token, {
+          topics: ['circle'],
+          consentTextVersion: 'v2',
+        }),
+      ),
+    ).toBe('dependency_unavailable');
+    expect((await row(8))?.status).toBe('unsubscribed');
+  });
+
+  test('the consent text hashed is the one for the locale, else English', async () => {
+    const french = `Consentement ${run}`;
+    await owner`INSERT INTO i18n_strings (key, locale, value, status, is_icu)
+                VALUES (${CONSENT_KEY}, 'fr', ${french}, 'draft', false)
+                ON CONFLICT (key, locale) DO NOTHING`;
+    const hashOf = async (n: number) =>
+      (
+        await owner<{ hash: string }[]>`
+          SELECT encode(consent_text_hash, 'hex') AS hash FROM newsletter_subscribers
+           WHERE email_hash = ${Buffer.from(addressHash(address(n)))}`
+      )[0]!.hash;
+    hashes.push(Buffer.from(addressHash(address(9))));
+    await store().signup({
+      email: address(9),
+      topics: ['circle'],
+      locale: 'fr',
+      consentTextVersion: 'v1',
+    });
+    await signup(10);
+    const [english] = await owner<{ value: string }[]>`
+      SELECT value FROM i18n_strings WHERE key = ${CONSENT_KEY} AND locale = 'en'`;
+    expect(await hashOf(9)).toBe(Buffer.from(textHash(french)).toString('hex'));
+    expect(await hashOf(10)).toBe(Buffer.from(textHash(english!.value)).toString('hex'));
+    // pcm has no text of its own: English is hashed.
+    hashes.push(Buffer.from(addressHash(address(11))));
+    await store().signup({
+      email: address(11),
+      topics: ['circle'],
+      locale: 'pcm',
+      consentTextVersion: 'v1',
+    });
+    expect(await hashOf(11)).toBe(await hashOf(10));
+  });
+
+  test('the re-send gate holds at 23.5 hours', async () => {
+    await signup(12);
+    await owner`UPDATE newsletter_subscribers SET last_confirm_sent_at = now() - interval '23 hours 30 minutes'
+                 WHERE email_hash = ${Buffer.from(addressHash(address(12)))}`;
+    await signup(12);
+    expect((await mails(12)).count).toBe(1);
+  });
+
+  test('a bounced or complained row: confirm 404, unsubscribe and locale changes leave the status', async () => {
+    for (const [n, status] of [
+      [13, 'bounced'],
+      [14, 'complained'],
+    ] as const) {
+      await signup(n);
+      const { token } = await mails(n);
+      const { manage_token } = await store().confirm(token!);
+      await signup(n + 100);
+      const pendingToken = (await mails(n + 100)).token!;
+      for (const m of [n, n + 100]) {
+        await owner`UPDATE newsletter_subscribers SET status = ${status}::subscriber_status_t
+                     WHERE email_hash = ${Buffer.from(addressHash(address(m)))}`;
+      }
+      expect(await codeOf(store().confirm(pendingToken))).toBe('not_found');
+      expect(await store().unsubscribe(manage_token)).toMatchObject({ status });
+      expect(await store().preferences(manage_token, { locale: 'fr' })).toMatchObject({ status });
+      expect((await row(n))?.status).toBe(status);
+    }
+  });
+
+  test('a language change alone keeps an unsubscribed address unsubscribed', async () => {
+    await signup(15);
+    const { manage_token } = await store().confirm((await mails(15)).token!);
+    await store().unsubscribe(manage_token);
+    const [{ left }] = (await owner<{ left: string }[]>`
+      SELECT unsubscribed_at::text AS left FROM newsletter_subscribers
+       WHERE email_hash = ${Buffer.from(addressHash(address(15)))}`) as unknown as [
+      { left: string },
+    ];
+    expect(await store().preferences(manage_token, { locale: 'pcm' })).toEqual({
+      status: 'unsubscribed',
+      topics: ['product_news', 'safety_tips'],
+      locale: 'pcm',
+    });
+    const [{ still }] = (await owner<{ still: string }[]>`
+      SELECT unsubscribed_at::text AS still FROM newsletter_subscribers
+       WHERE email_hash = ${Buffer.from(addressHash(address(15)))}`) as unknown as [
+      { still: string },
+    ];
+    expect(still).toBe(left);
+  });
+
+  test('the same address typed in another case is one row and one e-mail', async () => {
+    await signup(16);
+    await store().signup({
+      email: address(16).toUpperCase(),
+      topics: ['circle'],
+      locale: 'en',
+      consentTextVersion: 'v1',
+    });
+    const [{ n }] = (await owner<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM newsletter_subscribers
+       WHERE email_hash = ${Buffer.from(addressHash(address(16)))}`) as unknown as [{ n: number }];
+    expect(n).toBe(1);
+    expect((await mails(16)).count).toBe(1);
   });
 });
