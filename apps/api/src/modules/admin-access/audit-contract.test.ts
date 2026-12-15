@@ -520,6 +520,19 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   'POST /admin/v1/cases/{id}/assign': mod09(['case.assign']),
   'POST /admin/v1/cases/{id}/decide': mod09(['case.decide']),
 
+  // MOD-09 A17 rules (MOD-09-API-09, TRX-287): every change is an approval request (rule 28); the
+  // test panel's run is one audit row of counts (rule 31).
+  'POST /admin/v1/abuse-rules': {
+    module: 'MOD-09',
+    writes: [['abuse_rule.create.request']],
+    executes: 'abuse_rule.create',
+    proof: "MOD-09's own tests (safety-rules/safety-rules.integration.test.ts)",
+  },
+  'PATCH /admin/v1/abuse-rules/{id}': mod09(
+    ['abuse_rule.disable.request'],
+    ['abuse_rule.update.request'],
+  ),
+  'POST /admin/v1/abuse-rules/{id}/test': mod09(['abuse_rule.test']),
   // MOD-09 A17 reason codes (MOD-09-API-09c, TRX-290): every change is an approval request
   // (GAP-MOD09-72); A14 safety macros are audited edits.
   'POST /admin/v1/sanctions/reasons': {
@@ -769,10 +782,11 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
   test('every admin write in the OpenAPI document has a row, and every row a write', () => {
     const doc = buildOpenApiDocument(testAppDeps(), 'admin');
     const writes = adminWrites(doc);
-    // 136 on develop (123, MOD-09-API-09b's three risk writes (P-0499), P-0490's six
-    // (MOD-09-API-06b) and MOD-09-API-08's four ladder and appeal writes (P-0494)), plus
-    // MOD-09-API-09c's five reason-code and macro writes (P-0501).
-    expect(writes.length).toBe(141);
+    // 141 on develop (123, MOD-09-API-09b's three risk writes (P-0499), P-0490's six
+    // (MOD-09-API-06b), MOD-09-API-08's four ladder and appeal writes (P-0494) and MOD-09-API-09c's
+    // five reason-code and macro writes (P-0501)), plus MOD-09-API-09's three abuse-rule writes
+    // (P-0498).
+    expect(writes.length).toBe(144);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

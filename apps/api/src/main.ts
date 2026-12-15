@@ -105,6 +105,7 @@ import {
   postgresReportStore,
   postgresRulePackSource,
 } from './modules/safety';
+import { createSafetyRulesModule, registerRuleExecutors } from './modules/safety-rules';
 import {
   createMediaService,
   createPreferencesService,
@@ -391,6 +392,8 @@ registerCatalogueExecutors(adminAccess.approvalRegistry);
 registerTemplateExecutors(adminAccess.approvalRegistry);
 registerBroadcastExecutors(adminAccess.approvalRegistry);
 registerAnnouncementExecutors(adminAccess.approvalRegistry);
+// MOD-09-API-09: abuse rules change only by approval (rule 28).
+registerRuleExecutors(adminAccess.approvalRegistry);
 // MOD-09-API-09c: sanction reason codes change only by approval (GAP-MOD09-72).
 registerReasonExecutors(adminAccess.approvalRegistry);
 // MOD-09-API-09b (P-0499): device ban and unban, four eyes under users.ban (GAP-MOD09-06).
@@ -765,6 +768,7 @@ const app = createApp({
       moderation: mediaModeration,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
     },
+    safetyRules: createSafetyRulesModule({ database: adminDatabase, logger }),
     safetyCatalogue: createSafetyCatalogueModule({ database: adminDatabase }),
     safetyLadder: { database: adminDatabase },
     safetyAppeals: {
