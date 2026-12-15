@@ -116,6 +116,34 @@ describe.skipIf(!databaseTestsReady)('web_uploads.scan', () => {
     expect((await state(pdf.id))?.scanned).toBe(true);
   });
 
+  test('in production an image stays pending even when the scanner says clean; a PDF is marked clean', async () => {
+    const { store, objects, puts } = memoryWebUploadStore();
+    const photo = await insertUpload(worker, made, objects, { bytes: jpeg() });
+    const shot = await insertUpload(worker, made, objects, { mimeType: 'image/png', bytes: png() });
+    const doc = await insertUpload(worker, made, objects, {
+      mimeType: 'application/pdf',
+      bytes: new TextEncoder().encode('%PDF-1.4 synthetic'),
+    });
+    const outcome = await scanPendingUploads(worker, store, {
+      scanner: fixedScanner('clean').scanner,
+      appEnv: 'production',
+      onlyIds: [photo.id, shot.id, doc.id],
+    });
+    expect(outcome).toMatchObject({ clean: 1, unavailable: 2 });
+    expect(await state(photo.id)).toEqual({
+      scan_status: 'pending',
+      exif_stripped: false,
+      scanned: false,
+    });
+    expect(await state(shot.id)).toEqual({
+      scan_status: 'pending',
+      exif_stripped: false,
+      scanned: false,
+    });
+    expect(await state(doc.id)).toMatchObject({ scan_status: 'clean' });
+    expect(puts).toEqual([]);
+  });
+
   test('an infected file is marked infected, not clean', async () => {
     const { store, objects } = memoryWebUploadStore();
     const bad = await insertUpload(worker, made, objects, {

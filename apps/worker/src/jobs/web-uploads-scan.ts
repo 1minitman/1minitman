@@ -84,7 +84,11 @@ export const scanUpload = (
                 WHERE id = ${id}::uuid`;
       return 'infected';
     }
-    const strip = row.mime_type === 'image/jpeg' && appEnv !== 'production';
+    // Rule 20: an image is usable only with its metadata gone. Production has no re-encoder yet
+    // (`sharp`, DEC-036), so an image there stays pending even when the scanner says clean: a real
+    // scanner landing first must not open a photo with its GPS data (review of #558; GAP-MOD14-37).
+    if (appEnv === 'production' && row.mime_type.startsWith('image/')) return 'unavailable';
+    const strip = row.mime_type === 'image/jpeg';
     // The stored object is what staff will open: its size and SHA-256 are recorded with the clean
     // mark, after any rewrite (GAP-MOD14-40; coordinator, 15 Dec 2026).
     const stored = strip ? stripJpegMetadata(bytes) : bytes;

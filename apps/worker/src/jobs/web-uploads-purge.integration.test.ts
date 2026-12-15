@@ -91,6 +91,35 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('web_uploads.purge', () =>
     });
   });
 
+  test('a clean upload attached to a submission is kept however old it is', async () => {
+    const { store, objects, deletes } = memoryWebUploadStore();
+    const submission = await insertSubmission(worker, made);
+    const attached = await insertUpload(worker, made, objects, {
+      bytes: bytes(),
+      hoursAgo: 24 * 30,
+      status: 'clean',
+      attachTo: submission,
+    });
+    const outcome = await purgeWebUploads(worker, store, { onlyIds: [attached.id] });
+    expect(outcome).toMatchObject({ orphans: 0, infected: 0, rejectedType: 0 });
+    expect(await exists(attached.id)).toBe(true);
+    expect(deletes).toEqual([]);
+  });
+
+  test('the orphan age is read from web_uploads.orphan_hours: at 2, a 3-hour orphan goes and a 1-hour one stays', async () => {
+    const { store, objects } = memoryWebUploadStore();
+    const older = await insertUpload(worker, made, objects, { bytes: bytes(), hoursAgo: 3 });
+    const newer = await insertUpload(worker, made, objects, { bytes: bytes(), hoursAgo: 1 });
+    await owner`UPDATE remote_config SET value = '2'::jsonb WHERE key = 'web_uploads.orphan_hours'`;
+    try {
+      const outcome = await purgeWebUploads(worker, store, { onlyIds: [older.id, newer.id] });
+      expect(outcome).toMatchObject({ hours: 2, fallback: false, orphans: 1 });
+      expect([await exists(older.id), await exists(newer.id)]).toEqual([false, true]);
+    } finally {
+      await owner`UPDATE remote_config SET value = '24'::jsonb WHERE key = 'web_uploads.orphan_hours'`;
+    }
+  });
+
   test('infected and rejected_type uploads go at once, attached or not, and leave attachment_ids', async () => {
     const { store, objects } = memoryWebUploadStore();
     const submission = await insertSubmission(worker, made);
