@@ -26,6 +26,7 @@ import {
   onAuditCommitted,
 } from './modules/admin-access';
 import { createModerationModule } from './modules/media-moderation';
+import { createSafetyCatalogueModule, registerReasonExecutors } from './modules/safety-catalogue';
 import {
   createCaseExtras,
   createSafetyCasesModule,
@@ -390,6 +391,8 @@ registerCatalogueExecutors(adminAccess.approvalRegistry);
 registerTemplateExecutors(adminAccess.approvalRegistry);
 registerBroadcastExecutors(adminAccess.approvalRegistry);
 registerAnnouncementExecutors(adminAccess.approvalRegistry);
+// MOD-09-API-09c: sanction reason codes change only by approval (GAP-MOD09-72).
+registerReasonExecutors(adminAccess.approvalRegistry);
 // MOD-09-API-09b (P-0499): device ban and unban, four eyes under users.ban (GAP-MOD09-06).
 registerRiskExecutors(adminAccess.approvalRegistry);
 // MOD-09-API-08: the sanctions ladder changes only through its own executor (rule 27).
@@ -762,6 +765,7 @@ const app = createApp({
       moderation: mediaModeration,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
     },
+    safetyCatalogue: createSafetyCatalogueModule({ database: adminDatabase }),
     safetyLadder: { database: adminDatabase },
     safetyAppeals: {
       appeals: safetyAppeals,
