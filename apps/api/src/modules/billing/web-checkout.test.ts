@@ -20,7 +20,6 @@ import {
   type WebCheckout,
   type WebCheckoutStore,
 } from './index';
-import type { LivePlan, PlanChange } from './application/web-checkout';
 
 // MOD-10-API-04a (P-0512): web checkout through Flutterwave without a database (a fake store and a
 // fake Flutterwave client; no network, no vendor settings), and its routes over the real guards,
@@ -29,7 +28,7 @@ import type { LivePlan, PlanChange } from './application/web-checkout';
 const MEMBER = '00000000-0000-7000-8000-0000000000a1';
 const OTHER = '00000000-0000-7000-8000-0000000000b2';
 const SESSION = '00000000-0000-7000-8000-0000000000c3';
-const caller = { memberId: MEMBER, sessionId: SESSION };
+const caller = { memberId: MEMBER, sessionId: SESSION, clientKind: 'web' as const };
 
 type Facts = Awaited<ReturnType<WebCheckoutStore['facts']>>;
 
@@ -42,12 +41,10 @@ const harness = (
     web?: boolean;
     client?: boolean;
     webUrl?: string | null;
-    live?: Partial<LivePlan> | null;
   } = {},
 ) => {
   const links: PaymentLinkInput[] = [];
   const handedOff: [string, string][] = [];
-  const changes: PlanChange[] = [];
   const store: WebCheckoutStore = {
     facts: () =>
       Promise.resolve({
@@ -68,28 +65,6 @@ const harness = (
     applied: () => Promise.resolve(over.applied ?? null),
     handOff: (ref, id) => {
       handedOff.push([ref, id]);
-      return Promise.resolve();
-    },
-    livePlan: () =>
-      Promise.resolve(
-        over.live === null
-          ? null
-          : {
-              id: 'sub-1',
-              provider: 'flutterwave',
-              plan: 'premium' as const,
-              priceUsdCents: 250,
-              flutterwaveActionable: true,
-              status: 'active',
-              periodStart: new Date('2026-12-01T00:00:00Z'),
-              periodEnd: new Date('2026-12-31T00:00:00Z'),
-              cancelAtPeriodEnd: false,
-              scheduledPlan: null,
-              ...over.live,
-            },
-      ),
-    handOffChange: (change) => {
-      changes.push(change);
       return Promise.resolve();
     },
   };
@@ -119,7 +94,6 @@ const harness = (
             } as VerifiedPayment),
       ),
     subscriptionOf: () => Promise.resolve(null),
-    cancelSubscription: () => Promise.reject(new Error('the API never cancels at Flutterwave')),
   };
   let n = 0;
   const checkout = createWebCheckout({
@@ -128,10 +102,8 @@ const harness = (
     isWebSession: () => Promise.resolve(over.web ?? true),
     webUrl: over.webUrl === undefined ? 'https://web.example/' : over.webUrl,
     newReference: () => `fw.ref${(n += 1)}`,
-    // Ten of the period's thirty days used: the TRX-079 fixture.
-    now: () => new Date('2026-12-11T00:00:00Z'),
   });
-  return { checkout, links, handedOff, changes };
+  return { checkout, links, handedOff };
 };
 
 const reasonOf = (promise: Promise<unknown>) =>
@@ -246,151 +218,15 @@ describe('web checkout', () => {
   });
 });
 
-describe('changing a web plan (P-0516)', () => {
-  const GOLD = {
-    black_badge: { priceId: 'p-bb', amountUsdCents: 100, providerProductId: 'TBD:x' },
-    premium_monthly: { priceId: 'p-pm', amountUsdCents: 250, providerProductId: '901' },
-    gold_monthly: { priceId: 'p-gm', amountUsdCents: 975, providerProductId: '902' },
-  };
-
-  test('an upgrade is a checkout for the new plan whose first payment is the prorated amount: $9.75 − $1.67 = $8.08', async () => {
-    const { checkout, links, changes } = harness({ prices: GOLD });
-    expect(await checkout.change(caller, 'gold')).toEqual({
-      kind: 'upgrade',
-      checkout_url: 'https://checkout.example/fw.ref1',
-      tx_ref: 'fw.ref1',
-      due_usd_cents: 808,
-      credit_usd_cents: 167,
-      scheduled_plan: null,
-      effective_at: null,
-    });
-    expect(links).toEqual([
-      {
-        txRef: 'fw.ref1',
-        amountUsdCents: 808,
-        redirectUrl: 'https://web.example/billing/return',
-        customerEmail: 'member@example.test',
-        memberId: MEMBER,
-        priceId: 'p-gm',
-        paymentPlan: '902',
-        change: { kind: 'upgrade', fromSubscription: 'sub-1', amountDueUsdCents: 808 },
-      },
-    ]);
-    expect(changes).toEqual([]);
-    // A price at or below the unused credit leaves nothing to pay: refused, never started free.
-    const cheap = harness({
-      prices: {
-        ...GOLD,
-        gold_monthly: { priceId: 'p-gm', amountUsdCents: 100, providerProductId: '902' },
-      },
-    });
-    expect(await reasonOf(cheap.checkout.change(caller, 'gold'))).toBe('validation');
-    expect(cheap.links).toEqual([]);
-    // The Gold payment plan not loaded yet: 503.
-    expect(await reasonOf(harness().checkout.change(caller, 'gold'))).toBe(
-      'dependency_unavailable',
-    );
-  });
-
-  test('a downgrade is scheduled for the period end and handed to billing.sync; asking again answers the same', async () => {
-    const gold = { plan: 'gold' as const, priceUsdCents: 975 };
-    const { checkout, links, changes } = harness({ live: gold });
-    const scheduled = {
-      kind: 'downgrade',
-      checkout_url: null,
-      tx_ref: null,
-      due_usd_cents: null,
-      credit_usd_cents: null,
-      scheduled_plan: 'premium',
-      effective_at: '2026-12-31T00:00:00.000Z',
-    } as const;
-    expect(await checkout.change(caller, 'premium')).toEqual(scheduled);
-    expect(changes).toEqual([
-      { kind: 'downgrade', subscriptionId: 'sub-1', memberId: MEMBER, plan: 'premium' },
-    ]);
-    expect(links).toEqual([]);
-    const applied = harness({
-      live: { ...gold, cancelAtPeriodEnd: true, scheduledPlan: 'premium' },
-    });
-    expect(await applied.checkout.change(caller, 'premium')).toEqual(scheduled);
-    expect(applied.changes).toEqual([]);
-    // Flutterwave named no subscription for the plan: nothing to stop (GAP-MOD10-56).
-    expect(
-      await reasonOf(
-        harness({ live: { ...gold, flutterwaveActionable: false } }).checkout.change(
-          caller,
-          'premium',
-        ),
-      ),
-    ).toBe('dependency_unavailable');
-  });
-
-  test('change refusals: none, store-billed, grace, ending, the same plan, not web', async () => {
-    const cases: [Parameters<typeof harness>[0], string][] = [
-      [{ live: null }, 'not_found'],
-      [{ live: { provider: 'app_store' } }, 'store_billed'],
-      [{ live: { status: 'grace' } }, 'payment_declined'],
-      [{ live: { cancelAtPeriodEnd: true } }, 'subscription_ending'],
-      [{}, 'validation'],
-      [{ web: false }, 'web_only'],
-    ];
-    for (const [over, code] of cases) {
-      const target = over?.live === undefined && code === 'validation' ? 'premium' : 'gold';
-      expect(
-        await reasonOf(harness({ prices: GOLD, ...over }).checkout.change(caller, target)),
-      ).toBe(code);
-    }
-  });
-
-  test('cancel is handed to billing.sync with the reasons once each; access to the period end', async () => {
-    const { checkout, changes } = harness();
-    expect(await checkout.cancel(caller, ['cost', 'few', 'cost'])).toEqual({
-      cancel_at_period_end: true,
-      ends_at: '2026-12-31T00:00:00.000Z',
-    });
-    expect(changes).toEqual([
-      { kind: 'cancel', subscriptionId: 'sub-1', memberId: MEMBER, reasons: ['cost', 'few'] },
-    ]);
-    // In grace Flutterwave has stopped it already: our fallback id does not matter then.
-    const grace = harness({ live: { status: 'grace', flutterwaveActionable: false } });
-    expect(await reasonOf(grace.checkout.cancel(caller, []))).toBe('ok');
-    const cases: [Parameters<typeof harness>[0], string][] = [
-      [{ live: { flutterwaveActionable: false } }, 'dependency_unavailable'],
-      [{ live: null }, 'not_found'],
-      [{ live: { provider: 'google_play' } }, 'store_billed'],
-      [{ client: false }, 'dependency_unavailable'],
-      [{ web: false }, 'web_only'],
-    ];
-    for (const [over, code] of cases) {
-      expect(await reasonOf(harness(over).checkout.cancel(caller, ['other']))).toBe(code);
-    }
-  });
-
-  test('a renewal retry is a checkout for the plan at its price, in grace only (GAP-MOD10-51, -58)', async () => {
-    const { checkout, links } = harness({ live: { status: 'grace' } });
-    expect(await checkout.retryRenewal(caller)).toEqual({
-      checkout_url: 'https://checkout.example/fw.ref1',
-      tx_ref: 'fw.ref1',
-    });
-    expect(links[0]).toMatchObject({
-      amountUsdCents: 250,
-      paymentPlan: '901',
-      change: { kind: 'renewal', fromSubscription: 'sub-1', amountDueUsdCents: 250 },
-    });
-    expect(await reasonOf(harness().checkout.retryRenewal(caller))).toBe('not_in_grace');
-    expect(
-      await reasonOf(
-        harness({ live: { status: 'grace', plan: 'gold' } }).checkout.retryRenewal(caller),
-      ),
-    ).toBe('dependency_unavailable');
-  });
-});
-
 describe('routes', () => {
   const ports: MemberAuthPorts = {
     tokens: {
       verify: (token) =>
-        Promise.resolve(token === 'good' ? { memberId: MEMBER, sessionId: SESSION } : null),
+        Promise.resolve(
+          token === 'good'
+            ? { memberId: MEMBER, sessionId: SESSION, clientKind: 'web' as const }
+            : null,
+        ),
     },
     denyList: { isDenied: () => Promise.resolve(false) },
     recentAuth: { isRecent: () => Promise.resolve(false) },
@@ -470,33 +306,6 @@ describe('routes', () => {
     expect((await post(none, 'checkout', { product: 'black_badge' })).status).toBe(503);
   });
 
-  test('P-0516 routes: change 200, cancel 202, payment-method 200; idempotent; store-billed is 409', async () => {
-    const app = (await appWith(
-      harness({ live: { status: 'grace' } }).checkout,
-    )) as unknown as Router;
-    const cancel = await post(app, 'subscription/cancel', { reasons: ['met'] });
-    expect([cancel.status, await cancel.json()]).toEqual([
-      202,
-      { cancel_at_period_end: true, ends_at: '2026-12-31T00:00:00.000Z' },
-    ]);
-    const retry = await post(app, 'subscription/payment-method', {});
-    expect(retry.status).toBe(200);
-    expect((await post(app, 'subscription/cancel', { reasons: ['nope'] })).status).toBe(422);
-    const store = (await appWith(
-      harness({ live: { provider: 'app_store' } }).checkout,
-    )) as unknown as Router;
-    const res = await post(store, 'subscription/change', { plan: 'gold' });
-    expect([res.status, await reason(res)]).toEqual([409, 'store_billed']);
-    const gold = (await appWith(
-      harness({ live: { plan: 'gold', priceUsdCents: 975 } }).checkout,
-    )) as unknown as Router;
-    const down = await post(gold, 'subscription/change', { plan: 'premium' });
-    expect([down.status, ((await down.json()) as { kind: string }).kind]).toEqual([
-      200,
-      'downgrade',
-    ]);
-  });
-
   test('the status route; Flutterwave down is 502, not configured is 503', async () => {
     const app = (await appWith(harness().checkout)) as unknown as Router;
     const get = (a: Router) =>
@@ -509,9 +318,6 @@ describe('routes', () => {
       checkout: () => Promise.reject(status),
       subscribe: () => Promise.reject(status),
       status: () => Promise.reject(status),
-      change: () => Promise.reject(status),
-      cancel: () => Promise.reject(status),
-      retryRenewal: () => Promise.reject(status),
     });
     const down = (await appWith(failing(new FlutterwaveQueryError(500)))) as unknown as Router;
     expect((await get(down)).status).toBe(502);

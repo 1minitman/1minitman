@@ -28,16 +28,7 @@ export interface PaymentLinkInput {
    */
   memberId: string;
   priceId: string;
-  /**
-   * A change to a live web subscription (MOD-10-API-04b, P-0516): an upgrade, whose first payment
-   * is the prorated amount due, or a renewal retried in grace. The subscription it changes and the
-   * amount we asked for travel in `meta`, so the worker checks the payment against them.
-   */
-  change?: { kind: PaymentChangeKind; fromSubscription: string; amountDueUsdCents: number };
 }
-
-/** What a payment changes on a live web subscription (P-0516); absent for a new purchase. */
-export type PaymentChangeKind = 'upgrade' | 'renewal';
 
 /** What `verify_by_reference` says about a payment; card fields only as Flutterwave masks them. */
 export interface VerifiedPayment {
@@ -54,8 +45,6 @@ export interface VerifiedPayment {
   priceId: string | null;
   /** The e-mail address the checkout was made out to (absent on links made before P-0512's fix). */
   metaEmail?: string | null;
-  /** Set for an upgrade or a renewal retry (P-0516), from our `meta`. */
-  change?: { kind: PaymentChangeKind; fromSubscription: string; amountDueUsdCents: number } | null;
   createdAt: string | null;
 }
 
@@ -67,12 +56,6 @@ export interface FlutterwaveClient {
   verifyByReference(txRef: string): Promise<VerifiedPayment | null>;
   /** The subscription a payment-plan payment started, or null. */
   subscriptionOf(transactionId: string): Promise<string | null>;
-  /**
-   * Stops a subscription renewing (`PUT /subscriptions/{id}/cancel`; P-0516). When Flutterwave
-   * refuses, the customer's cancelled subscriptions are listed (`GET /subscriptions?email=&status=
-   * cancelled`): one already cancelled counts as done, so a retried cancel always completes.
-   */
-  cancelSubscription(subscriptionId: string, customerEmail?: string | null): Promise<void>;
 }
 
 /** No secret key: nothing is created or believed (503). */
@@ -90,16 +73,6 @@ export class FlutterwaveQueryError extends Error {
 
 type Raw = Record<string, unknown>;
 const str = (v: unknown): string | null => (typeof v === 'string' && v.length > 0 ? v : null);
-
-/** Our change marker from `meta`, or null when it is absent or not ours. */
-const changeOf = (meta: Raw | null): VerifiedPayment['change'] => {
-  const kind = meta?.change;
-  const from = str(meta?.from_subscription);
-  const due = Number(meta?.amount_due);
-  if ((kind !== 'upgrade' && kind !== 'renewal') || !from) return null;
-  if (!Number.isSafeInteger(due) || due <= 0) return null;
-  return { kind, fromSubscription: from, amountDueUsdCents: due };
-};
 
 /** Major units to cents, without float drift (2.5 → 250). */
 export const toCents = (amount: unknown): number | null =>
@@ -142,7 +115,6 @@ export const parseVerified = (body: unknown): VerifiedPayment | null => {
     memberId: str(meta?.member_id),
     priceId: str(meta?.price_id),
     metaEmail: str(meta?.customer_email),
-    change: changeOf(meta),
     createdAt: str(data.created_at),
   };
 };
@@ -177,24 +149,6 @@ export const createFlutterwaveClient = ({
       throw new FlutterwaveQueryError(0);
     }
   };
-  /** Whether the customer's cancelled subscriptions include this one (at most 10 pages). */
-  const alreadyCancelled = async (subscriptionId: string, email: string) => {
-    for (let page = 1; page <= 10; page += 1) {
-      const res = await call(
-        `/subscriptions?email=${encodeURIComponent(email)}&status=cancelled&page=${page}`,
-      );
-      if (!res.ok) return false;
-      const body = (await res.json().catch(() => null)) as {
-        data?: unknown;
-        meta?: { page_info?: { total_pages?: unknown } };
-      } | null;
-      const items = Array.isArray(body?.data) ? (body.data as Raw[]) : [];
-      if (items.some((item) => String(item.id) === subscriptionId)) return true;
-      const pages = Number(body?.meta?.page_info?.total_pages ?? 1);
-      if (!(page < pages)) return false;
-    }
-    return false;
-  };
   return {
     environment: environmentOfKey(secretKey),
     async createPaymentLink(input) {
@@ -210,13 +164,6 @@ export const createFlutterwaveClient = ({
             member_id: input.memberId,
             price_id: input.priceId,
             customer_email: input.customerEmail,
-            ...(input.change
-              ? {
-                  change: input.change.kind,
-                  from_subscription: input.change.fromSubscription,
-                  amount_due: String(input.change.amountDueUsdCents),
-                }
-              : {}),
           },
           payment_options: 'card, banktransfer, ussd',
           ...(input.paymentPlan ? { payment_plan: input.paymentPlan } : {}),
@@ -237,14 +184,6 @@ export const createFlutterwaveClient = ({
       const parsed = parseVerified(await res.json().catch(() => null));
       if (!parsed) throw new FlutterwaveQueryError(res.status);
       return parsed;
-    },
-    async cancelSubscription(subscriptionId, customerEmail) {
-      // Flutterwave's subscription ids are integers; anything else was never theirs.
-      if (!/^[0-9]+$/.test(subscriptionId)) throw new FlutterwaveQueryError(404);
-      const res = await call(`/subscriptions/${subscriptionId}/cancel`, { method: 'PUT' });
-      if (res.ok) return;
-      if (customerEmail && (await alreadyCancelled(subscriptionId, customerEmail))) return;
-      throw new FlutterwaveQueryError(res.status);
     },
     async subscriptionOf(transactionId) {
       const res = await call(`/subscriptions?transaction_id=${encodeURIComponent(transactionId)}`);

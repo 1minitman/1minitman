@@ -13,12 +13,10 @@ export {
   toCents,
   type FlutterwaveClient,
   type FlutterwaveEnvironment,
-  type PaymentChangeKind,
   type PaymentLinkInput,
   type PendingPayment,
   type VerifiedPayment,
 } from './flutterwave/client';
-export { prorate, type Proration, type ProrationInput } from './proration';
 export {
   createRevenueCatClient,
   parseSubscriber,
