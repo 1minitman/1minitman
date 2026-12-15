@@ -516,6 +516,46 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   'POST /admin/v1/cases/{id}/assign': mod09(['case.assign']),
   'POST /admin/v1/cases/{id}/decide': mod09(['case.decide']),
 
+  // MOD-09-API-09b (P-0499, TRX-289): the related-account review, and device ban and unban, each
+  // an approval request under users.ban (GAP-MOD09-06); MOD-09's own tests drive them.
+  'PATCH /admin/v1/risk/identity-links/{id}': {
+    module: 'MOD-09',
+    writes: [['risk.identity_link.review']],
+    proof: "MOD-09's own tests (safety-risk/safety-risk.integration.test.ts)",
+  },
+  'POST /admin/v1/risk/devices/{hash}/ban': gated(
+    'risk.device.ban',
+    "MOD-09's own tests (safety-risk/safety-risk.integration.test.ts)",
+    'MOD-09',
+  ),
+  'POST /admin/v1/risk/devices/{hash}/unban': gated(
+    'risk.device.unban',
+    "MOD-09's own tests (safety-risk/safety-risk.integration.test.ts)",
+    'MOD-09',
+  ),
+  // MOD-09 A14 reports (MOD-09-API-07, P-0491, TRX-283): each write one audit action; each evidence
+  // open one `report.evidence.view` row with its reason (rule 16); a refusal writes none.
+  'PATCH /admin/v1/reports/{id}': {
+    module: 'MOD-09',
+    writes: [['report.triage'], []],
+    proof: `../safety-reports/safety-reports.integration.test.ts › triage: If-Match is the report’s updated_at; a stale tag is 412, none is 428; the case priority moves`,
+  },
+  'POST /admin/v1/reports/{id}/resolve': {
+    module: 'MOD-09',
+    writes: [['report.resolve'], []],
+    proof: `../safety-reports/safety-reports.integration.test.ts › resolve dismissed: the case closes, no N22; a second resolve is 409`,
+  },
+  'POST /admin/v1/reports/{id}/duplicate': {
+    module: 'MOD-09',
+    writes: [['report.duplicate'], []],
+    proof: `../safety-reports/safety-reports.integration.test.ts › duplicate: links to an open primary; resolving the primary closes it and N22 reaches its reporter`,
+  },
+  'POST /admin/v1/reports/{id}/evidence': {
+    module: 'MOD-09',
+    writes: [['report.evidence.view'], []],
+    proof: `../safety-reports/safety-reports.integration.test.ts › rules 16–17: frozen evidence only, roles not names, signed media, no-store, one audit row per open with its reason`,
+  },
+
   // MOD-11 templates (MOD-11-API-04a, TRX-152): a create, and a PATCH that is either a direct
   // edit or, for `required_channels` alone, an approval request (GAP-MOD11-17).
   'POST /admin/v1/templates': {
@@ -681,7 +721,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
   test('every admin write in the OpenAPI document has a row, and every row a write', () => {
     const doc = buildOpenApiDocument(testAppDeps(), 'admin');
     const writes = adminWrites(doc);
-    expect(writes.length).toBe(119);
+    // 123 on develop, plus MOD-09-API-09b's three risk writes (P-0499).
+    expect(writes.length).toBe(126);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

@@ -8,6 +8,19 @@ import {
   adminCaseGetRoute,
   adminCaseListRoute,
   adminCaseReleaseRoute,
+  adminReportDuplicateRoute,
+  adminReportEvidenceRoute,
+  adminReportListRoute,
+  adminReportResolveRoute,
+  adminReportTriageRoute,
+  adminRiskBlocksRoute,
+  adminRiskCrossBorderRoute,
+  adminRiskDeviceBanRoute,
+  adminRiskDeviceUnbanRoute,
+  adminRiskDevicesRoute,
+  adminRiskIdentityLinkReviewRoute,
+  adminRiskIdentityLinksRoute,
+  adminRiskIpsRoute,
 } from '@1minitman/contracts/routes';
 import { createRouter } from '../platform/http/router';
 
@@ -28,6 +41,21 @@ const BUILT: ReadonlySet<(typeof ADMIN_SAFETY_ROUTES)[number]> = new Set([
   adminCaseReleaseRoute,
   adminCaseAssignRoute,
   adminCaseDecideRoute,
+  // MOD-09-API-09b (P-0499): A17 risk views and device bans.
+  adminRiskCrossBorderRoute,
+  adminRiskIdentityLinksRoute,
+  adminRiskIdentityLinkReviewRoute,
+  adminRiskBlocksRoute,
+  adminRiskDevicesRoute,
+  adminRiskDeviceBanRoute,
+  adminRiskDeviceUnbanRoute,
+  adminRiskIpsRoute,
+  // MOD-09-API-07 (P-0491): A14 reports and the frozen evidence.
+  adminReportListRoute,
+  adminReportTriageRoute,
+  adminReportResolveRoute,
+  adminReportDuplicateRoute,
+  adminReportEvidenceRoute,
 ]);
 
 /** The planned admin routes, by the task that builds each handler (MOD-09-API-06 to -09). */
