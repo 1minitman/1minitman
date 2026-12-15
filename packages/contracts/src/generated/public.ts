@@ -157,6 +157,72 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/public/v1/forms/{form_key}/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A token to send with a website form */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description A website form that runs the public form pipeline. */
+                    form_key: components["schemas"]["PublicFormKey"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The token. `Cache-Control: no-store`. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PublicFormToken"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `maintenance`: Maintenance; `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/public/v1/i18n/{locale}": {
         parameters: {
             query?: never;
@@ -362,6 +428,25 @@ export interface components {
             /** @description Offered on the website (DEC-011). */
             enabled: boolean;
         };
+        PublicFormToken: {
+            /** @description Sent back as `form_token` with the form; good for one form only. */
+            token: string;
+            /**
+             * Format: date-time
+             * @description After this the form answers 410 `expired`; ask for a new token.
+             */
+            expires_at: string;
+            /**
+             * Format: date-time
+             * @description Sent sooner, the form answers 409 `cooldown` (`forms.min_submit_seconds` after issue).
+             */
+            not_before: string;
+        };
+        /**
+         * @description A website form that runs the public form pipeline.
+         * @enum {string}
+         */
+        PublicFormKey: "contact" | "safety_report";
         I18nCatalogue: {
             /** @enum {string} */
             locale: "en" | "pcm" | "fr";
