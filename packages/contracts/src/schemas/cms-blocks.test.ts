@@ -418,6 +418,7 @@ describe('link targets ([WEB §6.4] rule 2)', () => {
       'https:///path',
       'https://u:p@x.test',
       'https://user@x.test',
+      'https://:p@x.test',
       'http://x.test',
       'javascript:alert(1)',
       'data:text/html,x',
