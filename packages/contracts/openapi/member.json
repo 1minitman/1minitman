@@ -3718,7 +3718,8 @@
           "already_member",
           "already_invited",
           "over_batch",
-          "unavailable"
+          "unavailable",
+          "declined_recently"
         ]
       },
       "GroupInviteRequest": {
