@@ -176,11 +176,14 @@ export const readStrengthWeights = async (tx: Tx): Promise<StrengthWeights> => {
   return parseStrengthWeights(row?.value);
 };
 
-/** Stores a recomputed strength; the profile's version stays (it names the member's edits). */
+/**
+ * Stores a recomputed strength; the profile's version stays (it names the member's edits). The
+ * member API may not write `profile_strength` itself (P-0459, TRX-251): the guarded definer
+ * `set_profile_strength` stores it, for the member of the transaction only (or for the worker,
+ * whose login passes the guard), from 0 to 100.
+ */
 export const writeStrength = async (tx: Tx, memberId: string, score: number): Promise<void> => {
-  await tx.execute(sql`
-    UPDATE profiles SET profile_strength = ${score}
-     WHERE user_id = ${memberId}::uuid AND profile_strength IS DISTINCT FROM ${score}`);
+  await tx.execute(sql`SELECT set_profile_strength(${memberId}::uuid, ${score}::smallint)`);
 };
 
 /**

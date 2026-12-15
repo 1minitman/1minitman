@@ -109,7 +109,7 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl || !ownerUrl)(
         sessionId: pair.sessionId,
       });
       // Only the digest is stored.
-      const [stored] = await admin.db.execute<{ n: number }>(sql`
+      const [stored] = await database.db.execute<{ n: number }>(sql`
         SELECT count(*)::int AS n FROM refresh_tokens
         WHERE session_id = ${pair.sessionId}::uuid AND token_hash = sha256(${pair.refreshToken}::bytea)`);
       expect(stored!.n).toBe(1);
@@ -189,7 +189,7 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl || !ownerUrl)(
       const { pair } = await start();
       // Another transaction holds the token row while all five start, so they really contend.
       let pending: Promise<unknown>[] = [];
-      await admin.db.transaction(async (tx) => {
+      await database.db.transaction(async (tx) => {
         await tx.execute(sql`
           SELECT id FROM refresh_tokens WHERE token_hash = sha256(${pair.refreshToken}::bytea)
           FOR UPDATE`);
