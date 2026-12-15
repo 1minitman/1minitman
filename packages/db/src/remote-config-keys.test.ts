@@ -101,8 +101,9 @@ describe('the generated registry', () => {
   });
 });
 
-const url = process.env.DATABASE_URL;
-const sql = databaseReady({ DATABASE_URL: url }) ? postgres(url ?? '', { max: 1 }) : null;
+// The registry reads every column, which only the admin login may (migration 0095).
+const url = process.env.ADMIN_DATABASE_URL;
+const sql = databaseReady({ ADMIN_DATABASE_URL: url }) ? postgres(url ?? '', { max: 1 }) : null;
 afterAll(() => sql?.end());
 
 describe.skipIf(!sql)('the registry on PostgreSQL', () => {

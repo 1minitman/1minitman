@@ -47,6 +47,14 @@ REVOKE ALL ON admin_recovery_codes, vendor_settings, offer_codes, offer_claims, 
 REVOKE ALL ON admin_test_destinations FROM app_api;
 -- The migration ledger belongs to the migration role alone.
 REVOKE ALL ON schema_migrations FROM app_api, app_admin_api, app_worker;
+-- Remote config (migration 0095, TRX-271, GAP-DB05-08): keys come from migrations; only the
+-- console changes a value, through the approval path; the member API and the worker read the
+-- columns they use. A table REVOKE also takes back column grants of earlier runs.
+REVOKE ALL ON remote_config FROM app_api, app_admin_api, app_worker;
+GRANT SELECT (key, value, value_type, is_public) ON remote_config TO app_api;
+GRANT SELECT (key, value) ON remote_config TO app_worker;
+GRANT SELECT ON remote_config TO app_admin_api;
+GRANT UPDATE (value, version, approval_id, updated_by) ON remote_config TO app_admin_api;
 -- The biometric template reference is read by the worker alone (TRX-199, P-0382): the two API
 -- roles may read every face_templates column but the sealed `vendor_template_ref_enc`. A column
 -- grant cannot narrow a table grant, so the table's SELECT is taken back and the other columns are
