@@ -535,6 +535,38 @@
           "enabled"
         ]
       },
+      "PublicFormToken": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "Sent back as `form_token` with the form; good for one form only."
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "After this the form answers 410 `expired`; ask for a new token."
+          },
+          "not_before": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Sent sooner, the form answers 409 `cooldown` (`forms.min_submit_seconds` after issue)."
+          }
+        },
+        "required": [
+          "token",
+          "expires_at",
+          "not_before"
+        ]
+      },
+      "PublicFormKey": {
+        "type": "string",
+        "enum": [
+          "contact",
+          "safety_report"
+        ],
+        "description": "A website form that runs the public form pipeline."
+      },
       "I18nCatalogue": {
         "type": "object",
         "properties": {
@@ -682,6 +714,79 @@
           "503": {
             "description": "`dependency_unavailable`: Dependency unavailable",
             "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/public/v1/forms/{form_key}/token": {
+      "get": {
+        "tags": [
+          "Website"
+        ],
+        "summary": "A token to send with a website form",
+        "security": [],
+        "x-rate-limit-policy": null,
+        "parameters": [
+          {
+            "schema": {
+              "$ref": "#/components/schemas/PublicFormKey"
+            },
+            "required": true,
+            "description": "A website form that runs the public form pipeline.",
+            "name": "form_key",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The token. `Cache-Control: no-store`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicFormToken"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`maintenance`: Maintenance; `dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "maintenance",
               "dependency_unavailable"
             ],
             "content": {
