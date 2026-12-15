@@ -32,7 +32,7 @@ test('no job is both handled and pending, and none is listed twice', () => {
   // admin.break_glass.expire from 0016 (TRX-123) + 2 from 0018 (TRX-131) +
   // admin.grants.expire_audit from 0047 (TRX-198) + face_template.delete from 0060 (TRX-225) +
   // liveness.template from 0061 (TRX-226) + blocks.finalize from 0106 (TRX-286) + invoices.render
-  // from 0113 (TRX-293); the database
-  // test checks the rows.
-  expect(names).toHaveLength(79);
+  // from 0113 (TRX-293) + media.evidence_purge from 0114 (TRX-294); the database test checks the
+  // rows.
+  expect(names).toHaveLength(80);
 });
