@@ -1,7 +1,7 @@
 import type { Database } from '@1minitman/db';
 import type postgres from 'postgres';
 import type { Logger } from '../platform/logger';
-import { applyFlutterwave } from './flutterwave-sync';
+import { applyFlutterwave, type StoredFlutterwaveEvent } from './flutterwave-sync';
 import { BillingSyncRefusal, memberOf } from './sync-common';
 import {
   FlutterwaveUnavailableError,
@@ -366,7 +366,7 @@ const processOne = async (
           tx,
           deps.flutterwave,
           deps.deployment ?? 'sandbox',
-          claimed.payload as { data?: { tx_ref?: unknown } },
+          claimed.payload as StoredFlutterwaveEvent,
           now(),
         );
         await tx`

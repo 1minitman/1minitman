@@ -501,6 +501,34 @@ export interface components {
             /** @enum {string} */
             status: "pending" | "succeeded" | "failed";
         };
+        SubscriptionChange: {
+            /** @enum {string} */
+            kind: "upgrade" | "downgrade";
+            /** Format: uri */
+            checkout_url: string | null;
+            tx_ref: string | null;
+            due_usd_cents: number | null;
+            credit_usd_cents: number | null;
+            /** @enum {string|null} */
+            scheduled_plan: "premium" | "gold" | null;
+            /** Format: date-time */
+            effective_at: string | null;
+        };
+        FlutterwaveSubscriptionChange: {
+            /** @enum {string} */
+            plan: "premium" | "gold";
+        };
+        SubscriptionCancel: {
+            /** @enum {boolean} */
+            cancel_at_period_end: true;
+            /** Format: date-time */
+            ends_at: string;
+        };
+        FlutterwaveSubscriptionCancel: {
+            reasons: components["schemas"]["CancelReason"][];
+        };
+        /** @enum {string} */
+        CancelReason: "cost" | "met" | "few" | "break" | "unsafe" | "other";
         Block: {
             /** Format: uuid */
             id: string;

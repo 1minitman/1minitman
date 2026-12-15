@@ -263,10 +263,13 @@ describe('Flutterwave webhooks (P-0512)', () => {
     expect(warnedFor(HASH, 'staging')).toEqual([]);
   });
 
-  test('a body taking the verify hand-off id form is refused, so it holds no reference', async () => {
+  test('a body taking a hand-off id form is refused, so it holds no reference or subscription', async () => {
     const { app, enqueued } = appWith(HASH);
-    const squat = JSON.stringify({ event: 'verify', data: { id: 'fw.abc', tx_ref: 'fw.abc' } });
-    expect((await send(app, squat, HASH)).status).toBe(400);
+    // P-0512's verify hand-off, and P-0516's cancel, downgrade and stop.
+    for (const event of ['verify', 'cancel', 'downgrade', 'stop']) {
+      const squat = JSON.stringify({ event, data: { id: 'fw.abc', tx_ref: 'fw.abc' } });
+      expect((await send(app, squat, HASH)).status).toBe(400);
+    }
     expect(enqueued).toEqual([]);
   });
 
