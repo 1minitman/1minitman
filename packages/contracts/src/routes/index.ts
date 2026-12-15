@@ -35,6 +35,8 @@ export * from './member-setup';
 export * from './badge';
 export * from './discovery';
 export * from './messaging';
+export * from './groups';
+export * from './admin-groups';
 export * from './admin-console';
 export * from './admin-members';
 export * from './admin-member-360';
