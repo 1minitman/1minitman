@@ -408,6 +408,29 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
         expect((await askUrl(basic, {}, bodyOf(10, 3))).res.status).toBe(200);
       });
 
+      // Every media write takes the member's advisory lock first, so two writes for one member (two
+      // upload URLs for the last place) are counted one after the other, never both on "2 of 3"
+      // (review of #385). Racing two requests did not overlap reliably enough to prove it, so the
+      // lock is held here from another connection: the request must wait for it, then go through.
+      test("a media write waits for the member's lock, then goes through", async () => {
+        const member = await newMember({ role: 'ACTIVE' });
+        let settled = false;
+        let pending: Promise<{ res: Response }> | undefined;
+        await admin.db.transaction(async (tx) => {
+          await tx.execute(
+            sql`SELECT pg_advisory_xact_lock(hashtextextended(${`media:${member}`}, 0))`,
+          );
+          pending = askUrl(member, {}, bodyOf(500, 25)).then((result) => {
+            settled = true;
+            return result;
+          });
+          await Bun.sleep(750);
+          expect(settled).toBe(false);
+        });
+        const { res } = await pending!;
+        expect(res.status).toBe(200);
+      });
+
       test('the media.upload rate limit comes first: 429 rate_limited', async () => {
         const member = await newMember({ consent: false });
         const limited = await appWith(1);
@@ -544,6 +567,8 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
         const { member, p1, p2, p3, c1 } = await gallery();
         const res = await call(member, 'PATCH', '/v1/me/media/order', { order: [c1, p1, p3, p2] });
         expect(res.status).toBe(200);
+        // Slots carry short-lived signed URLs (P-0407): the media answers are never cached.
+        expect(res.headers.get('cache-control')).toBe('no-store');
         // By position; a photo and a clip at the same position may come in either order.
         const media = (await json(res)).media as { media_id: string; kind: string }[];
         expect(media.filter((m) => m.kind === 'photo').map((m) => m.media_id)).toEqual([
@@ -565,6 +590,105 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
         const res = await call(member, 'PATCH', '/v1/me/media/order', { order: [p2, p1, p3, c1] });
         expect(res.status).toBe(409);
         expect((await json(res)).reason).toBe('main_photo_required');
+      });
+
+      // The slots of a kind are taken out and put back on every rewrite (reorder, delete, restore,
+      // main): what a row carries must come back with it. A moderation-hidden photo that lost its
+      // `hidden_reason` would be shown again (review of #385).
+      test('a hidden slot keeps hidden_reason and hidden_until through a reorder and a sibling delete', async () => {
+        const { member, p1, p2, p3, c1 } = await gallery();
+        const until = '2026-12-20T09:00:00.000Z';
+        await admin.db.execute(sql`
+        UPDATE profile_media SET hidden_reason = 'moderation', hidden_until = ${until}::timestamptz
+         WHERE media_id = ${p3}::uuid`);
+        const hiddenOf = async () => {
+          const [row] = await admin.db.execute<{
+            hidden_reason: string | null;
+            hidden_until: unknown;
+          }>(
+            sql`SELECT hidden_reason, hidden_until FROM profile_media WHERE media_id = ${p3}::uuid`,
+          );
+          return {
+            hidden_reason: row?.hidden_reason ?? null,
+            hidden_until: row?.hidden_until
+              ? new Date(row.hidden_until as string).toISOString()
+              : null,
+          };
+        };
+        const hidden = { hidden_reason: 'moderation', hidden_until: until };
+
+        const reordered = await call(member, 'PATCH', '/v1/me/media/order', {
+          order: [p1, p3, p2, c1],
+        });
+        expect(reordered.status).toBe(200);
+        expect(await hiddenOf()).toEqual(hidden);
+
+        expect((await call(member, 'DELETE', `/v1/me/media/${p2}`)).status).toBe(200);
+        expect(await hiddenOf()).toEqual(hidden);
+        expect((await slotsOf(member)).filter((s) => s.kind === 'photo')).toEqual([
+          { media_id: p1, kind: 'photo', position: 1, is_main: true },
+          { media_id: p3, kind: 'photo', position: 2, is_main: false },
+        ]);
+      });
+
+      // Migration 0086 (TRX-259): the rewrite runs in reorder_profile_media(), which reads each
+      // row's hide from the stored row; the member role cannot write a slot itself.
+      test('a plan, upgrade or member hide survives a reorder and a main change', async () => {
+        const { member, p1, p2, p3, c1 } = await gallery();
+        const p4 = await upload(member, 'photo', 46);
+        await activate(p4);
+        const until = '2027-03-01T00:00:00.000Z';
+        await admin.db.execute(sql`
+        UPDATE profile_media
+           SET hidden_reason = CASE media_id WHEN ${p2}::uuid THEN 'plan_lapsed'
+                                             WHEN ${p3}::uuid THEN 'pending_upgrade'
+                                             ELSE 'member' END,
+               hidden_until = CASE media_id WHEN ${p2}::uuid THEN ${until}::timestamptz END
+         WHERE media_id IN (${p2}::uuid, ${p3}::uuid, ${c1}::uuid)`);
+        const hides = async () =>
+          Object.fromEntries(
+            (
+              await admin.db.execute<{ id: string; reason: string | null; until: unknown }>(sql`
+              SELECT media_id::text AS id, hidden_reason AS reason, hidden_until AS until
+                FROM profile_media WHERE user_id = ${member}::uuid`)
+            ).map((row) => [
+              row.id,
+              [row.reason, row.until ? new Date(row.until as string).toISOString() : null],
+            ]),
+          );
+        const expected = {
+          [p1]: [null, null],
+          [p2]: ['plan_lapsed', until],
+          [p3]: ['pending_upgrade', null],
+          [p4]: [null, null],
+          [c1]: ['member', null],
+        };
+        const reordered = await call(member, 'PATCH', '/v1/me/media/order', {
+          order: [p1, p3, p4, p2, c1],
+        });
+        expect(reordered.status).toBe(200);
+        expect(await hides()).toEqual(expected);
+        expect((await call(member, 'PUT', '/v1/me/media/main', { media_id: p4 })).status).toBe(200);
+        expect(await hides()).toEqual(expected);
+        expect(
+          (await slotsOf(member)).filter((s) => s.kind === 'photo').map((s) => s.media_id),
+        ).toEqual([p4, p3, p1, p2]);
+      });
+
+      test('a photo hidden by moderation, deleted and restored, comes back hidden', async () => {
+        const { member, p3 } = await gallery();
+        await admin.db.execute(sql`
+        UPDATE media_assets SET status = 'hidden' WHERE id = ${p3}::uuid`);
+        await admin.db.execute(sql`
+        UPDATE profile_media SET hidden_reason = 'moderation' WHERE media_id = ${p3}::uuid`);
+        expect((await call(member, 'DELETE', `/v1/me/media/${p3}`)).status).toBe(200);
+        expect((await call(member, 'POST', `/v1/me/media/${p3}/restore`)).status).toBe(200);
+        const [row] = await admin.db.execute<{ reason: string | null; position: number }>(sql`
+        SELECT hidden_reason AS reason, position FROM profile_media WHERE media_id = ${p3}::uuid`);
+        expect({ reason: row?.reason, position: Number(row?.position) }).toEqual({
+          reason: 'moderation',
+          position: 3,
+        });
       });
 
       test('a list that is not exactly the slots is 422', async () => {

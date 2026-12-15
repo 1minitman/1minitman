@@ -15,7 +15,7 @@ import {
 import { startRunner } from './platform/runner';
 import { createShutdown } from './platform/shutdown';
 import { MEDIA_POLL_INTERVAL_MS, pollMediaPipeline } from './media/poller';
-import { pollTranscriptions, TRANSCRIBE_POLL_INTERVAL_MS } from './media/transcribe-poller';
+import { LIVENESS_POLL_INTERVAL_MS, pollLivenessTemplates } from './verification/poller';
 
 const env = loadEnv();
 const logger = createLogger(env.LOG_LEVEL, { service: 'worker' });
@@ -71,12 +71,12 @@ const mediaPipeline = startPollLoop({
   pass: () => pollMediaPipeline({ database, queue: boss }),
 });
 
-// MOD-04-WRK-02 (TRX-207): active voice prompts without a transcript become media.transcribe jobs.
-const transcriptions = startPollLoop({
-  name: 'media_transcribe',
-  intervalMs: TRANSCRIBE_POLL_INTERVAL_MS,
+// The face templates' feed (P-0423): sessions the API marked passed.
+const livenessTemplates = startPollLoop({
+  name: 'liveness_templates',
+  intervalMs: LIVENESS_POLL_INTERVAL_MS,
   logger,
-  pass: () => pollTranscriptions({ database, queue: boss }),
+  pass: () => pollLivenessTemplates({ database, queue: boss }),
 });
 
 const shutdown = createShutdown({
@@ -84,7 +84,7 @@ const shutdown = createShutdown({
   steps: [
     () => runRequests.stop(),
     () => mediaPipeline.stop(),
-    () => transcriptions.stop(),
+    () => livenessTemplates.stop(),
     () => boss.stop({ graceful: true, timeout: 20_000 }),
     () => reporter.flush(2_000),
     () => database.close(),
