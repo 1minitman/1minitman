@@ -163,7 +163,6 @@ export const DECISION_REASON_DOMAINS = [
   'badge_fix',
   'badge_not_approved',
   'media_reject',
-  'age_check',
 ] as const;
 export type DecisionReasonDomain = (typeof DECISION_REASON_DOMAINS)[number];
 
@@ -241,10 +240,7 @@ export const appealEvidence = pgTable('appeal_evidence', {
   createdAt: timestamp('created_at', TIMESTAMPTZ).notNull().defaultNow(),
 });
 
-/**
- * "Ask for age check" ([OD-33]); `media_id` and `submitted_at` from migration 0097,
- * `member_message_key` from 0102. PII: sensitive.
- */
+/** "Ask for age check" ([OD-33]); `media_id` and `submitted_at` from migration 0097. PII: sensitive. */
 export const ageVerificationRequests = pgTable('age_verification_requests', {
   id: uuid().primaryKey().default(uuidV7),
   userId: uuid('user_id').notNull(),
@@ -257,7 +253,6 @@ export const ageVerificationRequests = pgTable('age_verification_requests', {
   createdAt: timestamp('created_at', TIMESTAMPTZ).notNull().defaultNow(),
   mediaId: uuid('media_id'),
   submittedAt: timestamp('submitted_at', TIMESTAMPTZ),
-  memberMessageKey: text('member_message_key'),
 });
 
 /** The abuse-rule catalogue (A17). */
