@@ -9,7 +9,7 @@ import { mountAgeCheckSubmitRoutes, type AgeCheckSubmitter } from './index';
 
 // `POST /v1/me/age-check` (MOD-09-API-05, P-0502) without a database: sign-in first, 503 without
 // the service, the body checked against the contract, the service's answer and refusals as they are.
-// The SQL side is proven in member-age-check.integration.test.ts and change-set-0112.test.ts.
+// The SQL side is proven in member-age-check.integration.test.ts and change-set-0178.test.ts.
 
 const MEMBER = '0190a000-0000-7000-8000-000000000502';
 const MEDIA = '0190a000-0000-7000-8000-000000000503';

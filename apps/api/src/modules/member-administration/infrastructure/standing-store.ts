@@ -111,7 +111,7 @@ export const standingTx = (tx: Tx, memberId: string): StandingTx => ({
     return { public_ref: appeal.public_ref, status: appeal.status };
   },
   // MOD-09-API-05 (P-0502, TRX-291). `age_verification_requests` is read under its own-row policy
-  // (migration 0112); `moderation_actions`, `appeals` and `appeal_evidence` name the member.
+  // (migration 0178); `moderation_actions`, `appeals` and `appeal_evidence` name the member.
   async ageCheck() {
     const [row] = await tx.execute<Record<string, unknown>>(sql`
       SELECT status, due_at, submitted_at FROM age_verification_requests

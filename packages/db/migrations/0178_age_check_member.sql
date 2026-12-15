@@ -1,4 +1,4 @@
--- 0112 · MOD-09-API-05 (P-0502; TRX-291; GAP-MOD09-02, GAP-MOD09-61; coordinator 14 Dec 2026).
+-- 0178 · MOD-09-API-05 (P-0502; TRX-291; GAP-MOD09-02, GAP-MOD09-61; coordinator 14 Dec 2026).
 -- Phase: expand. The member's side of the age check: they send their ID through a guarded
 -- definer, and they read only their own requests.
 --
@@ -90,7 +90,7 @@ BEGIN
   RETURN QUERY SELECT r.status, r.due_at, r.submitted_at;
 END $$;
 REVOKE EXECUTE ON FUNCTION submit_age_check(uuid, uuid, text) FROM PUBLIC;
-COMMENT ON FUNCTION submit_age_check(uuid, uuid, text) IS 'The member sends their ID for an open age check (rule 19, GAP-MOD09-02, TRX-291, migration 0112): own processed evidence only; the case goes back to the admin who asked (still active, holding cases.claim) or to the queue, and that admin''s bell rings. MP101 to MP104 are the coded refusals.';
+COMMENT ON FUNCTION submit_age_check(uuid, uuid, text) IS 'The member sends their ID for an open age check (rule 19, GAP-MOD09-02, TRX-291, migration 0178): own processed evidence only; the case goes back to the admin who asked (still active, holding cases.claim) or to the queue, and that admin''s bell rings. MP101 to MP104 are the coded refusals.';
 
 -- 2 ------------------------------------------------------------------------------------------
 ALTER TABLE age_verification_requests ENABLE ROW LEVEL SECURITY;

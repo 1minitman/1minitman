@@ -1,6 +1,6 @@
 // The member's side of the age check (MOD-09-API-05, P-0502; rule 19, [OD-33]; GAP-MOD09-02,
 // TRX-037, TRX-291). The member sends their own processed `evidence` upload as the ID for their
-// open request; the guarded definer `submit_age_check()` (migration 0112) does the rest.
+// open request; the guarded definer `submit_age_check()` (migration 0178) does the rest.
 
 /** The request as the member sees it after sending (`AgeCheck`). */
 export interface AgeCheckState {

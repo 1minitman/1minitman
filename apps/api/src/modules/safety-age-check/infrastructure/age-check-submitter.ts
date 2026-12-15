@@ -4,7 +4,7 @@ import { sql } from 'drizzle-orm';
 import { ProblemError } from '../../../platform/errors';
 import type { AgeCheckState, AgeCheckSubmitter } from '../application/ports';
 
-// `submit_age_check()` (migration 0112) in the member's own transaction; its coded refusals become
+// `submit_age_check()` (migration 0178) in the member's own transaction; its coded refusals become
 // the contract's problems.
 
 const REFUSALS: Record<string, () => ProblemError> = {

@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import postgres from 'postgres';
 import { databaseReady } from './test-env';
 
-// Proves migration 0112_age_check_member.sql and its grants in roles/roles.sql (MOD-09-API-05,
+// Proves migration 0178_age_check_member.sql and its grants in roles/roles.sql (MOD-09-API-05,
 // P-0502, TRX-291) on a real database: `submit_age_check()` as the member API calls it (app_api,
 // with the member's context), its refusals, where the case goes and the bell, and the member's
 // own-row read of `age_verification_requests`. Every case runs in an owner transaction that is
@@ -121,7 +121,7 @@ afterAll(async () => {
   await owner.end();
 });
 
-describe.skipIf(!ready)('0112 · submit_age_check()', () => {
+describe.skipIf(!ready)('0178 · submit_age_check()', () => {
   test('a guarded definer with a pinned search path, callable by app_api, not by PUBLIC', async () => {
     const [fn] = await owner<Record<string, unknown>[]>`
       SELECT p.prosecdef AS definer, p.proconfig AS config,
@@ -272,7 +272,7 @@ describe.skipIf(!ready)('0112 · submit_age_check()', () => {
   });
 });
 
-describe.skipIf(!ready)('0112 · the member reads only their own age checks', () => {
+describe.skipIf(!ready)('0178 · the member reads only their own age checks', () => {
   test('row-level security on; app_api reads its own rows, the member columns only, and writes none', async () => {
     const seen = await rolledBack(async (tx) => {
       const subject = await member(tx);
