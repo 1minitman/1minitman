@@ -13920,6 +13920,18 @@ export interface components {
             position: number;
             text: string;
         };
+        CreateGroupRequest: {
+            name: string;
+            description?: string;
+            topic?: components["schemas"]["GroupTopic"];
+            icon_key?: string;
+            join_rule?: components["schemas"]["GroupJoinRule"];
+            post_rule?: components["schemas"]["GroupPostRule"];
+            /** @default [] */
+            rules: string[];
+            /** @enum {boolean} */
+            guidelines_accepted: true;
+        };
         ConversationsPage: {
             items: components["schemas"]["ConversationRow"][];
             next_cursor: string | null;
@@ -14683,18 +14695,6 @@ export interface components {
         };
         /** @enum {string} */
         CallFeeling: "great" | "ok" | "bad";
-        CreateGroupRequest: {
-            name: string;
-            description?: string;
-            topic?: components["schemas"]["GroupTopic"];
-            icon_key?: string;
-            join_rule?: components["schemas"]["GroupJoinRule"];
-            post_rule?: components["schemas"]["GroupPostRule"];
-            /** @default [] */
-            rules: string[];
-            /** @enum {boolean} */
-            guidelines_accepted: true;
-        };
         PatchGroupRequest: {
             name?: string;
             description?: string | null;
