@@ -26,6 +26,7 @@ import {
   onAuditCommitted,
 } from './modules/admin-access';
 import { createModerationModule } from './modules/media-moderation';
+import { createSafetyCasesModule } from './modules/safety-cases';
 import { banRequesterFrom, createBadgeReviewModule } from './modules/verification';
 import { createQueueRegistry, moderationCaseReassigner } from './modules/review-queue';
 import { createRangeBreachCheck, dummyPasswordHash } from './platform/passwords';
@@ -545,6 +546,16 @@ const mediaModeration = createModerationModule({
   logger,
   registry: reviewQueues,
 });
+// MOD-09-API-06: A14 cases on the same registry. Sanctions answer 503 until MOD-05's commands
+// merge (GAP-MOD09-40).
+const safetyCases = createSafetyCasesModule({
+  database: adminDatabase,
+  config: platformConfig.remoteConfig,
+  scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
+  registry: reviewQueues,
+  adminStream,
+  logger,
+});
 // MOD-06-API-07: A12, the Black Badge review, on the same registry and claim rules. "Also ban"
 // goes through A11's approval (`member.ban`), asked only by a decider who holds `users.ban`.
 // Refunds are the worker's `badge.refund` (rule 15), never a decision's.
@@ -718,6 +729,10 @@ const app = createApp({
     ...(memberMedia ? { memberMedia } : {}),
     mediaModeration: {
       moderation: mediaModeration,
+      scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
+    },
+    safetyCases: {
+      cases: safetyCases,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
     },
     badgeReview: {
