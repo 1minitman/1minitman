@@ -169,7 +169,7 @@ describe.skipIf(!ready)('the web checkout store on PostgreSQL', () => {
     };
     const user = await member();
     await payment(user, 'black_badge', 'succeeded');
-    const caller = { memberId: user, sessionId: crypto.randomUUID() };
+    const caller = { memberId: user, sessionId: crypto.randomUUID(), clientKind: 'web' as const };
     expect(await reasonOf(createWebCheckoutModule({ database, env }).checkout(caller))).toBe(
       'web_only',
     );
