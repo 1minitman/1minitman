@@ -368,6 +368,8 @@ GRANT EXECUTE ON FUNCTION cancel_meetups_for_pair(uuid, uuid) TO app_api;
 -- remove (live share links revoked); 0080's member policies stay the read path.
 GRANT EXECUTE ON FUNCTION add_trusted_contact(uuid, text, e164, otp_channel_t, text) TO app_api;
 GRANT EXECUTE ON FUNCTION remove_trusted_contact(uuid, uuid) TO app_api;
+-- A trusted contact's YES / STOP reply (migration 0180, P-0586, TRX-371): only the worker takes them.
+GRANT EXECUTE ON FUNCTION take_trusted_reply() TO app_worker;
 -- Check-ins and help (migration 0161, P-0563, TRX-348): the member's answer and snooze; the
 -- escalation write for the member's own help and, as raiseEscalation(), for MOD-09 and MOD-14 on the
 -- admin and worker logins. checkin_response_window() and meetup_checkins_sync() have no grant.

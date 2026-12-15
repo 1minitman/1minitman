@@ -8,11 +8,8 @@ import {
   type Outcome,
 } from '../notifications/deliver';
 import { checkReceipts, type ReceiptCounts } from '../notifications/receipts';
-import {
-  deliverTrustedContacts,
-  type TrustedKind,
-  type TrustedRenderer,
-} from '../notifications/trusted-contacts';
+import { type TrustedKind, type TrustedRenderer } from '../notifications/trusted-contacts';
+import { trustedContactsPass } from '../notifications/trusted-replies';
 import { defineJob } from '../platform/job';
 
 /** How long one run keeps polling for new rows; the next run starts on the minute (migration 0024). */
@@ -106,8 +103,11 @@ export const createNotificationsDeliver = (deps: DeliverJobDeps) =>
       // MOD-13-WRK-03 (P-0582): the trusted-contact messages, the second table this job drains
       // (TRX-058): at the start of the run and whenever a poll finds nothing due.
       const trustedCounts: Record<string, number> = {};
+      // MOD-13-API-07 (P-0586): the contacts' YES / STOP replies first, so a STOP stops what is
+      // queued for them before the sender takes it, and its confirmation goes out this run.
+      const replyCounts: Record<string, number> = {};
       const trusted = async () => {
-        const step = await deliverTrustedContacts(
+        const step = await trustedContactsPass(
           run,
           {
             smsVendor: settings.smsVendor,
@@ -119,7 +119,10 @@ export const createNotificationsDeliver = (deps: DeliverJobDeps) =>
           },
           () => Boolean(signal?.aborted) || now() >= end,
         );
-        for (const [key, count] of Object.entries(step)) {
+        for (const [key, count] of Object.entries(step.replies)) {
+          replyCounts[key] = (replyCounts[key] ?? 0) + count;
+        }
+        for (const [key, count] of Object.entries(step.messages)) {
           trustedCounts[key] = (trustedCounts[key] ?? 0) + count;
         }
       };
@@ -187,6 +190,10 @@ export const createNotificationsDeliver = (deps: DeliverJobDeps) =>
       }
       for (const [reason, codes] of waiting) {
         logger.warn('notifications left queued', { reason, templates: [...codes].sort() });
+      }
+      if (Object.keys(replyCounts).length > 0) {
+        // Counts by outcome only (rule 28).
+        logger.info('trusted-contact replies', replyCounts);
       }
       if (Object.keys(trustedCounts).length > 0) {
         // Counts and reasons only: never a number, a name or a token (rule 28).

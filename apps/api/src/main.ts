@@ -124,6 +124,7 @@ import {
 } from './modules/messaging';
 import {
   createMeetups,
+  createTwilioSmsWebhookVendor,
   createTrustedContacts,
   createSharePage,
   postgresShareStore,
@@ -315,6 +316,25 @@ const webhooks = createWebhookIntake({
 // Notifications (MOD-11-API-01): the enqueue port, the e-mail and SMS senders, and the Resend and
 // Termii webhooks on the intake above.
 const notifications = createNotifications({ env, webhooks, logger });
+
+// A trusted contact's YES / STOP reply by SMS (MOD-13-API-07, P-0586): `/webhooks/twilio-sms`, on
+// only with Twilio's auth token and the API's public URL (the signature covers the full URL);
+// otherwise 404, so nothing unsigned is ever taken. The worker applies the stored replies.
+if (env.TWILIO_AUTH_TOKEN && env.PUBLIC_API_URL) {
+  webhooks.register(
+    createTwilioSmsWebhookVendor({
+      authToken: env.TWILIO_AUTH_TOKEN,
+      publicApiUrl: env.PUBLIC_API_URL,
+    }),
+  );
+} else if (env.APP_ENV !== 'local') {
+  logger.warn('trusted-contact replies are off: Twilio webhook not configured', {
+    missing: [
+      ...(env.TWILIO_AUTH_TOKEN ? [] : ['TWILIO_AUTH_TOKEN']),
+      ...(env.PUBLIC_API_URL ? [] : ['PUBLIC_API_URL']),
+    ],
+  });
+}
 
 // Field encryption of `_enc` columns (TRX-057, 1MM-ADR-0083): KMS in production, the local
 // master key before it. Without a key every `_enc` read and write refuses (503).

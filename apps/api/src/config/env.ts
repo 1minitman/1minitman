@@ -149,6 +149,14 @@ const EnvSchema = z
       .default('')
       .refine((v) => v === '' || URL.canParse(v), { message: 'must be a URL' }),
     /**
+     * The API's public origin as vendors call it (MOD-13-API-07, P-0586): Twilio signs the full
+     * URL of `/webhooks/twilio-sms`, so the check rebuilds it from this. Empty: that route is off.
+     */
+    PUBLIC_API_URL: z
+      .string()
+      .default('')
+      .refine((v) => v === '' || URL.canParse(v), { message: 'must be a URL' }),
+    /**
      * Member access tokens (MOD-03-API-02, [TR §8.1]): the Ed25519 key pair as PEM, line breaks
      * written as `\n` (`.env.example` has the openssl steps). Set on the host only, never in the
      * repository. Empty on `local`: member sign-in is off and `/v1` routes answer 401 or 503.
