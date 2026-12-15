@@ -270,12 +270,17 @@ describe.skipIf(!url || !ownerUrl)('disputes on PostgreSQL', () => {
     await owner`
       INSERT INTO entitlement_grants (user_id, source, plan_code, starts_at, ends_at)
       VALUES (${d.user}::uuid, 'subscription', 'premium', '2026-12-01T10:00:05Z', '2026-12-31T10:00:05Z')`;
+    // A stale grant, long before the payment: never the one this payment gave.
+    await owner`
+      INSERT INTO entitlement_grants (user_id, source, plan_code, starts_at, ends_at)
+      VALUES (${d.user}::uuid, 'subscription', 'gold', '2026-10-01T00:00:00Z', '2026-10-31T00:00:00Z')`;
     for (const [metric, day, count] of [
       ['specs_viewed', '2026-12-02', 4],
       ['specs_viewed', '2026-12-03', 2],
       ['direct_specs_sent', '2026-12-03', 1],
-      // Before the plan: not counted.
+      // Before the plan, and after its use so far: not counted.
       ['specs_viewed', '2026-11-20', 9],
+      ['specs_viewed', '2027-01-05', 50],
     ] as const) {
       await owner`
         INSERT INTO usage_counters (user_id, metric, period_start, period_kind, count)
@@ -284,6 +289,21 @@ describe.skipIf(!url || !ownerUrl)('disputes on PostgreSQL', () => {
     await owner`
       INSERT INTO support_tickets (user_id, channel, subject)
       VALUES (${d.user}::uuid, 'email', 'About my charge')`;
+    // Messages sent: two in the plan's period, one before it (not counted).
+    const other = crypto.randomUUID();
+    await owner`
+      INSERT INTO users (id, email, first_name, status, onboarding_step)
+      VALUES (${other}, ${`dsp-${other}@example.invalid`}, 'Test', 'active', 10)`;
+    users.push(other);
+    const [a, b] = [d.user, other].sort() as [string, string];
+    const [conversation] = await owner<{ id: string }[]>`
+      INSERT INTO conversations (kind, user_a, user_b) VALUES ('direct_spec', ${a}::uuid, ${b}::uuid)
+      RETURNING id::text AS id`;
+    for (const at of ['2026-11-25T12:00:00Z', '2026-12-02T12:00:00Z', '2026-12-03T12:00:00Z']) {
+      await owner`
+        INSERT INTO messages (conversation_id, sender_id, body, created_at)
+        VALUES (${conversation!.id}::uuid, ${d.user}::uuid, 'Synthetic', ${at})`;
+    }
 
     const pack = await store.buildEvidence(context('reviewing the chargeback'), d.id);
     const facts = Object.fromEntries(pack.evidence.map((s) => [s.key, s]));
@@ -307,7 +327,7 @@ describe.skipIf(!url || !ownerUrl)('disputes on PostgreSQL', () => {
         revoked_at: null,
       },
       usage: { direct_specs_sent: 1, specs_viewed: 6 },
-      messages_sent: 0,
+      messages_sent: 2,
     });
     expect(facts.purchase_context!.facts).toEqual({ ip_country: 'NG', device_platform: 'android' });
     expect(facts.three_ds!.facts).toEqual({ result: 'passed' });
@@ -324,8 +344,9 @@ describe.skipIf(!url || !ownerUrl)('disputes on PostgreSQL', () => {
     expect(rows.at(-1)).toMatchObject({
       action: 'billing.dispute.evidence_build',
       permission_key: 'billing.disputes',
-      after: { recorded: [...pack.evidence.map((s) => s.key)] },
     });
+    // Exactly the section names, and nothing else.
+    expect(rows.at(-1)!.after).toEqual({ recorded: [...pack.evidence.map((s) => s.key)] });
     expect(JSON.stringify(rows)).not.toContain('Premium, 1 month');
 
     // A decline keeps the sections named; once decided the pack is not rebuilt.
@@ -364,6 +385,24 @@ describe.skipIf(!url || !ownerUrl)('disputes on PostgreSQL', () => {
       comment: 'Used daily.',
     });
     expect((await store.get(plain.id))!.evidence.every((s) => s.included)).toBe(true);
+  });
+
+  test('the evidence pack: terms withdrawn before the payment are not shown as accepted', async () => {
+    const store = postgresDisputeStore(database);
+    const d = await disputed();
+    for (const [action, at] of [
+      ['granted', '2026-11-01T00:00:00Z'],
+      ['withdrawn', '2026-11-20T00:00:00Z'],
+    ] as const) {
+      await owner`
+        INSERT INTO consent_records (user_id, kind, action, version, screen_code, created_at)
+        VALUES (${d.user}::uuid, 'terms', ${action}, '1.0', 'B1', ${at})`;
+    }
+    const pack = await store.buildEvidence(context('reviewing the chargeback'), d.id);
+    expect(pack.evidence.find((s) => s.key === 'terms')).toMatchObject({
+      recorded: false,
+      facts: { accepted: [] },
+    });
   });
 
   test('a decided dispute no longer open still answers already_decided, not not_pending', async () => {

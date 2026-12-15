@@ -75,15 +75,20 @@ export const buildEvidence = async (tx: Tx, paid: DisputedPayment): Promise<Evid
     invoice: invoice ?? null,
   });
 
-  // (2) The terms and privacy notice accepted, each the latest before the payment.
+  // (2) The terms and privacy notice in force when the member paid: of each kind, the latest
+  // consent before the payment, shown only when it was a grant (a later withdrawal ends it).
   const consents = await rows(
     tx,
     sql`
-      SELECT DISTINCT ON (kind) kind::text AS kind, version, ${iso(sql`created_at`)} AS accepted_at
-        FROM consent_records
-       WHERE user_id = ${paid.userId}::uuid AND kind IN ('terms', 'privacy')
-         AND action = 'granted' AND created_at <= ${at}::timestamptz
-       ORDER BY kind, created_at DESC`,
+      SELECT kind, version, accepted_at FROM (
+        SELECT DISTINCT ON (kind) kind::text AS kind, action::text AS action, version,
+               ${iso(sql`created_at`)} AS accepted_at
+          FROM consent_records
+         WHERE user_id = ${paid.userId}::uuid AND kind IN ('terms', 'privacy')
+           AND created_at <= ${at}::timestamptz
+         ORDER BY kind, created_at DESC, id DESC) latest
+       WHERE action = 'granted'
+       ORDER BY kind`,
   );
   const terms = section('terms', consents.length > 0, { accepted: consents });
 
