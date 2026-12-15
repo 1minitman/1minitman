@@ -302,6 +302,22 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('MOD-10-WRK-02 billing job
       });
     });
 
+    test('for one member, only the slot past hidden_until goes; one not yet due stays hidden', async () => {
+      const user = await member();
+      for (const position of [1, 2, 3]) await slot(user, position, null);
+      const due = await slot(user, 4, { until: new Date(NOW.getTime() - DAY) });
+      const later = await slot(user, 5, { until: new Date(NOW.getTime() + DAY) });
+      expect(await runLapsePurge(worker, { onlyUsers: [user] })).toMatchObject({
+        deleted: 1,
+        restored: 0,
+      });
+      const slots = await slotsOf(user);
+      expect(slots.some((s) => s.media_id === due)).toBe(false);
+      expect(slots.find((s) => s.media_id === later)?.hidden_reason).toBe('plan_lapsed');
+      expect(await deletedOf([due])).toEqual([due]);
+      expect(await deletedOf([later])).toEqual([]);
+    });
+
     test('extras not yet due stay hidden', async () => {
       const m = await lapsedMember(false);
       expect(await runLapsePurge(worker, { onlyUsers: [m.user] })).toMatchObject({
