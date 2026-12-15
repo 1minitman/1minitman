@@ -2420,6 +2420,207 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
       }
     });
 
+    // GAP-MOD01-64 and -66 (TRX-201): the filters, each alone and together, keyset pages through
+    // a filter, the refusals, and the admin's display name. The rows sit in one hour of a random
+    // day in 2097 under an IPv6 /48 of this run, so other rows in the table, matching or not,
+    // never change an answer: every query names this run's window, admin or network.
+    test('the sign-in log filters: alone, together, paged; display names; refusals', async () => {
+      const reader = await manager('log-filter', ['audit.read']);
+      const plain = await makeAdmin('log-filter-plain');
+      const a = await makeAdmin('log-filter-a', { factor: false });
+      const b = await makeAdmin('log-filter-b', { factor: false });
+      const c = await makeAdmin('log-filter-c', { factor: false });
+      const from = nextIp();
+      const readerSession = await signedIn(reader, from);
+
+      const t = new Date(
+        Date.UTC(2097, 0, 1) + Math.floor(Math.random() * 360) * 86_400_000 + 3_600_000,
+      );
+      const at = (seconds: number) => new Date(t.getTime() + seconds * 1000).toISOString();
+      const hour = at(3600);
+      // 2001:db8::/32 is for documentation (RFC 3849); the second group makes the /48 this run's.
+      const net = `2001:db8:${(parseInt(run.slice(0, 4), 16) || 1).toString(16)}`;
+      type Item = {
+        id: string;
+        created_at: string;
+        admin_id: string | null;
+        admin_display_name: string | null;
+        step: string;
+        success: boolean;
+        failure_reason: string | null;
+        ip: string | null;
+      };
+      type Page = { items: Item[]; next_cursor: string | null; prev_cursor: string | null };
+      const rows: [string, string | null, string, boolean, string | null, string | null][] = [
+        // key, admin, step, success, reason, ip; created at the offset in `offsets`
+        ['g', a.adminId, 'password', true, null, `${net}::4`],
+        ['a', a.adminId, 'password', true, null, `${net}::1`],
+        ['b', a.adminId, 'mfa', false, 'wrong_totp', `${net}::2`],
+        ['c', null, 'password', false, 'unknown_email', `${net}:1::5`],
+        ['d', b.adminId, 'invite', false, 'invite_expired', '203.0.113.77'],
+        ['e', a.adminId, 'password', false, 'wrong_password', null],
+        ['f', a.adminId, 'password', true, null, `${net}::3`],
+      ];
+      // `g` a second before `from`, `a` at `from` (inclusive), `f` at `to` (exclusive).
+      const offsets: Record<string, number> = { g: -1, a: 0, b: 1, c: 2, d: 3, e: 4, f: 3600 };
+      const idOf = new Map<string, string>();
+      const keysOf = (page: Page) =>
+        page.items.map((item) => [...idOf].find(([, id]) => id === item.id)?.[0] ?? item.id);
+      const list = async (query: string) => {
+        const res = await send('GET', `/admin-login-attempts?${query}`, from, readerSession);
+        expect(res.status).toBe(200);
+        return json<Page>(res);
+      };
+      const window = `from=${encodeURIComponent(at(0))}&to=${encodeURIComponent(hour)}`;
+      try {
+        await withAdminTx(database, async (tx) => {
+          for (const [key, adminId, step, success, reason, ip] of rows) {
+            const [row] = await tx.execute<{ id: string }>(sql`INSERT INTO admin_login_attempts
+              (email_hash, admin_id, ip, user_agent, step, success, failure_reason, created_at)
+              VALUES (digest(${`filter.${run}.${key}`}, 'sha256'), ${adminId}::uuid, ${ip}::inet,
+                      'synthetic agent', ${step}, ${success}, ${reason},
+                      ${at(offsets[key]!)}::timestamptz)
+              RETURNING id::text AS id`);
+            idOf.set(key, row!.id);
+          }
+          // Sixty steps of admin c, every second one failed, for paging through a filter.
+          await tx.execute(sql`INSERT INTO admin_login_attempts
+            (email_hash, admin_id, step, success, failure_reason, created_at)
+            SELECT digest(${`filter.${run}.c`} || i, 'sha256'), ${c.adminId}::uuid, 'password',
+                   i % 2 = 0, CASE WHEN i % 2 = 1 THEN 'wrong_password' END,
+                   ${at(100)}::timestamptz + i * interval '1 second'
+            FROM generate_series(1, 60) AS i`);
+        });
+
+        // The window alone: `from` inclusive, `to` exclusive, newest first. Admin c's sixty rows
+        // are newer than the others; a page of 100 holds them all.
+        const all = await list(`${window}&limit=100&sort=created_at:desc`);
+        expect(keysOf(all).filter((key) => key.length === 1)).toEqual(['e', 'd', 'c', 'b', 'a']);
+        // Each filter alone. Admin and network are this run's own, so the answer is exact.
+        expect(keysOf(await list(`admin_id=${a.adminId}`))).toEqual(['f', 'e', 'b', 'a', 'g']);
+        expect(keysOf(await list(`network=${encodeURIComponent(`${net}::/48`)}`))).toEqual([
+          'f',
+          'c',
+          'b',
+          'a',
+          'g',
+        ]);
+        expect(keysOf(await list(`network=${encodeURIComponent(`${net}::2`)}`))).toEqual(['b']);
+        expect(
+          keysOf(await list(`admin_id=${a.adminId}&from=${encodeURIComponent(at(0))}`)),
+        ).toEqual(['f', 'e', 'b', 'a']);
+        expect(keysOf(await list(`admin_id=${a.adminId}&to=${encodeURIComponent(hour)}`))).toEqual([
+          'e',
+          'b',
+          'a',
+          'g',
+        ]);
+        // `success` and `step` alone hold for every row they return.
+        const failed = await list('success=false&limit=100');
+        expect(failed.items.every((item) => !item.success)).toBe(true);
+        const succeeded = await list('success=true&limit=100');
+        expect(succeeded.items.every((item) => item.success)).toBe(true);
+        const invites = await list('step=invite&limit=100');
+        expect(invites.items.every((item) => item.step === 'invite')).toBe(true);
+        // Inside the window, and together.
+        const own = (page: Page) => keysOf(page).filter((key) => key.length === 1);
+        expect(own(await list(`${window}&success=false&limit=100`))).toEqual(['e', 'd', 'c', 'b']);
+        expect(own(await list(`${window}&success=true&limit=100`))).toEqual(['a']);
+        expect(own(await list(`${window}&step=mfa&limit=100`))).toEqual(['b']);
+        expect(own(await list(`${window}&step=invite&limit=100`))).toEqual(['d']);
+        expect(keysOf(await list(`${window}&admin_id=${a.adminId}`))).toEqual(['e', 'b', 'a']);
+        expect(
+          keysOf(await list(`${window}&network=${encodeURIComponent(`${net}:1::/64`)}`)),
+        ).toEqual(['c']);
+        expect(
+          keysOf(await list(`${window}&admin_id=${a.adminId}&success=false&step=password`)),
+        ).toEqual(['e']);
+
+        // The display name: the admin's, null with no admin, null once the admin is deleted
+        // (the foreign key sets the id to null).
+        const named = await list(`${window}&admin_id=${a.adminId}`);
+        expect(named.items.map((item) => item.admin_display_name)).toEqual([
+          'log-filter-a',
+          'log-filter-a',
+          'log-filter-a',
+        ]);
+        const anonymous = (await list(`${window}&network=${encodeURIComponent(`${net}::/48`)}`))
+          .items[0]!;
+        expect(anonymous).toMatchObject({ admin_id: null, admin_display_name: null });
+        expect(Object.keys(anonymous)).not.toContain('email_hash');
+        expect((await list(`${window}&step=invite`)).items).toContainEqual(
+          expect.objectContaining({ id: idOf.get('d'), admin_display_name: 'log-filter-b' }),
+        );
+        await withAdminTx(database, (tx) =>
+          tx.execute(sql`DELETE FROM admin_users WHERE id = ${b.adminId}::uuid`),
+        );
+        expect((await list(`${window}&step=invite`)).items).toContainEqual(
+          expect.objectContaining({ id: idOf.get('d'), admin_id: null, admin_display_name: null }),
+        );
+
+        // Keyset pages through a filter: 30 failures of admin c, 25 then 5, and back.
+        const filter = `admin_id=${c.adminId}&success=false&${window}`;
+        const first = await list(`${filter}&limit=25`);
+        expect(first.items).toHaveLength(25);
+        expect(first.next_cursor).not.toBeNull();
+        const second = await list(`${filter}&limit=25&cursor=${first.next_cursor}`);
+        expect(second.items).toHaveLength(5);
+        expect(second.next_cursor).toBeNull();
+        const pages = [...first.items, ...second.items];
+        expect(pages.every((item) => !item.success && item.admin_id === c.adminId)).toBe(true);
+        expect(new Set(pages.map((item) => item.id)).size).toBe(30);
+        expect(pages.map((item) => item.created_at)).toEqual(
+          [...pages.map((item) => item.created_at)].sort().reverse(),
+        );
+        const back = await list(`${filter}&limit=25&cursor=${second.prev_cursor}`);
+        expect(back.items.map((item) => item.id)).toEqual(first.items.map((item) => item.id));
+        // The cursor carries the position only: sent with other filters, it continues from that
+        // position through them (here, the successes after the 25th failure).
+        const moved = await list(
+          `admin_id=${c.adminId}&success=true&${window}&limit=25&cursor=${first.next_cursor}`,
+        );
+        const edge = first.items.at(-1)!.created_at;
+        expect(moved.items.length).toBeGreaterThan(0);
+        expect(moved.items.every((item) => item.success && item.created_at < edge)).toBe(true);
+
+        // Refusals: the standard validation problem, never a query.
+        for (const [query, path] of [
+          ['step=root', 'step'],
+          ['success=yes', 'success'],
+          ['admin_id=nobody', 'admin_id'],
+          ['network=10.0.0.0%2F33', 'network'],
+          ['network=not-a-network', 'network'],
+          ['network=fe80%3A%3A1%25eth0', 'network'],
+          ['from=yesterday', 'from'],
+          [`from=${encodeURIComponent(hour)}&to=${encodeURIComponent(at(0))}`, 'to'],
+          [`from=${encodeURIComponent(at(0))}&to=${encodeURIComponent(at(0))}`, 'to'],
+        ] as const) {
+          const refused = await send('GET', `/admin-login-attempts?${query}`, from, readerSession);
+          expect(refused.status).toBe(422);
+          const body = await json<{ reason: string; errors: { path: string }[] }>(refused);
+          expect(body.reason).toBe('validation');
+          expect(body.errors.map((error) => error.path)).toContain(path);
+        }
+        // Filters do not lift the permission.
+        const denied = await send(
+          'GET',
+          `/admin-login-attempts?admin_id=${a.adminId}&success=false`,
+          from,
+          await signedIn(plain, nextIp()),
+        );
+        expect(denied.status).toBe(403);
+        expect(await json(denied)).toMatchObject({
+          reason: 'permission',
+          permission: 'audit.read',
+        });
+      } finally {
+        await withAdminTx(database, (tx) =>
+          tx.execute(sql`DELETE FROM admin_login_attempts
+            WHERE created_at >= ${at(-60)}::timestamptz AND created_at <= ${at(3660)}::timestamptz`),
+        );
+      }
+    });
+
     test('end one: a reason and a key; refused on its next request; 409 and 404', async () => {
       const boss = await manager('as-one');
       const target = await makeAdmin('as-one-target');

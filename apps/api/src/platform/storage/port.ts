@@ -70,6 +70,19 @@ export interface ObjectRef {
   key: string;
 }
 
+/** How many leading bytes `digest` keeps, for a file-signature check (`head`). */
+export const DIGEST_HEAD_BYTES = 16;
+
+/**
+ * What `digest` read: the SHA-256 (hex), the size of the whole object, and its first
+ * `DIGEST_HEAD_BYTES` bytes (fewer when the object is shorter).
+ */
+export type ObjectDigest =
+  | { outcome: 'hashed'; sha256: string; bytes: number; head: Uint8Array }
+  | { outcome: 'missing' }
+  /** The object is larger than the caller's ceiling; reading stopped there. */
+  | { outcome: 'too_large' };
+
 export interface ObjectStorage {
   /** A URL that accepts one PUT of exactly the declared type and size into quarantine. */
   presignUpload(
@@ -77,9 +90,21 @@ export interface ObjectStorage {
     options?: { expiresInSeconds?: number },
   ): PresignedUpload;
   /** A short-lived GET. */
-  presignDownload(ref: ObjectRef, options?: { expiresInSeconds?: number }): PresignedDownload;
+  /**
+   * A short-lived GET. `responseContentType` is signed into the URL (`response-content-type`), so
+   * the store answers with exactly that type and the URL cannot be changed to ask for another.
+   */
+  presignDownload(
+    ref: ObjectRef,
+    options?: { expiresInSeconds?: number; responseContentType?: string },
+  ): PresignedDownload;
   /** The object's real size and type, or `null` when there is none. */
   head(ref: ObjectRef): Promise<StoredObject | null>;
+  /**
+   * Streams the object through SHA-256 with a signed GET, never holding it whole, and stops past
+   * `maxBytes`. The integrity check of `POST /v1/media/{id}/complete` (GAP-MOD04-11).
+   */
+  digest(ref: ObjectRef, options: { maxBytes: number }): Promise<ObjectDigest>;
   /** Server-side copy (quarantine → originals, ...); the bytes never pass through the API. */
   copy(from: ObjectRef, to: ObjectRef): Promise<void>;
   /** Deletes the object; deleting a missing object succeeds. */

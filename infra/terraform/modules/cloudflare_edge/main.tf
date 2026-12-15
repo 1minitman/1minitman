@@ -12,31 +12,58 @@ resource "cloudflare_zone_setting" "this" {
 
 # Origin lock [TR §4.3], 1MM-ADR-0022 rule 1, GAP-MOD00-37 (a): the edge sets the shared secret
 # that the API checks (`X-Origin-Secret`). The value is overwritten, so a client cannot supply it.
+#
+# The member caller's country (MOD-17-OPS-followup-member-edge-country, P-0536, TRX-320): on the
+# same API hosts (this phase holds one ruleset per zone, so the rules live here) the first rule
+# also removes any `X-Edge-Country` the client sent, and a second rule sets it from
+# `ip.src.country`, which Cloudflare derives at its edge, only when the edge has a country. So the
+# header reaching the origin is Cloudflare's or absent, never the client's, as the admin edge
+# Worker does for `X-Admin-Edge-Country` (TRX-185). The API reads it only with a matched origin
+# secret (a later task, GAP-MOD10-97).
 resource "cloudflare_ruleset" "origin_secret" {
   count = length(var.origin_hosts) > 0 ? 1 : 0
 
   zone_id     = var.zone_id
   name        = "origin-secret"
-  description = "Adds X-Origin-Secret to requests for the API hosts"
+  description = "Adds X-Origin-Secret and the edge's X-Edge-Country to requests for the API hosts"
   kind        = "zone"
   phase       = "http_request_late_transform"
 
-  rules = [
-    for env in sort(keys(var.origin_hosts)) : {
-      description = "X-Origin-Secret for ${env}"
-      expression  = "(http.host eq \"${var.origin_hosts[env]}\")"
-      action      = "rewrite"
-      enabled     = true
-      action_parameters = {
-        headers = {
-          "X-Origin-Secret" = {
-            operation = "set"
-            value     = var.origin_secrets[env]
+  rules = flatten([
+    for env in sort(keys(var.origin_hosts)) : [
+      {
+        description = "X-Origin-Secret for ${env}; a client's X-Edge-Country removed"
+        expression  = "(http.host eq \"${var.origin_hosts[env]}\")"
+        action      = "rewrite"
+        enabled     = true
+        action_parameters = {
+          headers = {
+            "X-Origin-Secret" = {
+              operation = "set"
+              value     = var.origin_secrets[env]
+            }
+            "X-Edge-Country" = {
+              operation = "remove"
+            }
           }
         }
-      }
-    }
-  ]
+      },
+      {
+        description = "X-Edge-Country from the edge for ${env}"
+        expression  = "(http.host eq \"${var.origin_hosts[env]}\" and ip.src.country ne \"\")"
+        action      = "rewrite"
+        enabled     = true
+        action_parameters = {
+          headers = {
+            "X-Edge-Country" = {
+              operation  = "set"
+              expression = "ip.src.country"
+            }
+          }
+        }
+      },
+    ]
+  ])
 
   lifecycle {
     precondition {

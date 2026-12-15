@@ -132,6 +132,11 @@ export interface PresignInput {
   now: Date;
   /** Headers the caller of the URL must send with exactly these values (`content-type`, ...). */
   signedHeaders?: Record<string, string>;
+  /**
+   * Query parameters signed into the URL, so they cannot be changed without breaking it: for a GET,
+   * `response-content-type` pins the type the store answers with (P-0407, TRX-219).
+   */
+  signedQuery?: Record<string, string>;
 }
 
 /** A query-string signed URL (the "presigned URL" of the S3 API). */
@@ -146,6 +151,7 @@ export const presignUrl = (credentials: SigningCredentials, input: PresignInput)
     'X-Amz-Date': amzDate,
     'X-Amz-Expires': String(input.expiresInSeconds),
     'X-Amz-SignedHeaders': signedHeaderNames,
+    ...input.signedQuery,
   };
   const { text } = canonicalRequest({
     method: input.method,
