@@ -108,7 +108,7 @@ import { mountRiskRoutes, type SafetyRisk } from '../modules/safety-risk';
 import { mountReportRoutes, type SafetyReports } from '../modules/safety-reports';
 import type { IdempotencyStore } from '../platform/idempotency';
 import { mountBlockRoutes, type BlockService } from '../modules/safety-blocks';
-import { mountReportRoutes, type Reports } from '../modules/safety';
+import { mountReportRoutes as mountMemberReportRoutes, type Reports } from '../modules/safety';
 import {
   mountActionsRoutes,
   mountChatListRoutes,
@@ -510,7 +510,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       ...(deps.memberBlocks ? { blocks: deps.memberBlocks } : {}),
     });
     // MOD-09-API-04: H3 reports, under `reports.user` and Idempotency-Key.
-    mountReportRoutes(router, {
+    mountMemberReportRoutes(router, {
       guards: deps.auth.member,
       rateLimits: deps.rateLimits,
       idempotency: deps.idempotency,
