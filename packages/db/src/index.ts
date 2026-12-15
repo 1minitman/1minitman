@@ -248,3 +248,6 @@ export type {
   SendDirectSpecRefusal,
   SendDirectSpecResult,
 } from './direct-specs';
+// MOD-09-API-02 (P-0482, TRX-275): the trust-signal writer (migration 0098).
+export { recordTrustSignal, TRUST_SIGNAL_KINDS, TrustSignalWeightMissing } from './trust-signals';
+export type { TrustSignalInput, TrustSignalKind } from './trust-signals';
