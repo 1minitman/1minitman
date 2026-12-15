@@ -516,6 +516,19 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   'POST /admin/v1/cases/{id}/assign': mod09(['case.assign']),
   'POST /admin/v1/cases/{id}/decide': mod09(['case.decide']),
 
+  // MOD-09 A17 rules (MOD-09-API-09, TRX-287): every change is an approval request (rule 28); the
+  // test panel's run is one audit row of counts (rule 31).
+  'POST /admin/v1/abuse-rules': {
+    module: 'MOD-09',
+    writes: [['abuse_rule.create.request']],
+    executes: 'abuse_rule.create',
+    proof: "MOD-09's own tests (safety-rules/safety-rules.integration.test.ts)",
+  },
+  'PATCH /admin/v1/abuse-rules/{id}': mod09(
+    ['abuse_rule.disable.request'],
+    ['abuse_rule.update.request'],
+  ),
+  'POST /admin/v1/abuse-rules/{id}/test': mod09(['abuse_rule.test']),
   // MOD-09-API-09b (P-0499, TRX-289): the related-account review, and device ban and unban, each
   // an approval request under users.ban (GAP-MOD09-06); MOD-09's own tests drive them.
   'PATCH /admin/v1/risk/identity-links/{id}': {
@@ -721,8 +734,9 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
   test('every admin write in the OpenAPI document has a row, and every row a write', () => {
     const doc = buildOpenApiDocument(testAppDeps(), 'admin');
     const writes = adminWrites(doc);
-    // 123 on develop, plus MOD-09-API-09b's three risk writes (P-0499).
-    expect(writes.length).toBe(126);
+    // 126 on develop (MOD-09-API-09b's three risk writes, P-0499, among them), plus MOD-09-API-09's
+    // three abuse-rule writes (P-0498).
+    expect(writes.length).toBe(129);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

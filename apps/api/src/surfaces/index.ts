@@ -104,6 +104,7 @@ import {
   type ModerationRoutesDeps,
 } from '../modules/media-moderation';
 import { mountSafetyCaseRoutes, type SafetyCases } from '../modules/safety-cases';
+import { mountRuleRoutes, type SafetyRules } from '../modules/safety-rules';
 import { mountRiskRoutes, type SafetyRisk } from '../modules/safety-risk';
 import { mountReportRoutes, type SafetyReports } from '../modules/safety-reports';
 import type { IdempotencyStore } from '../platform/idempotency';
@@ -247,6 +248,8 @@ export interface SurfaceDeps {
     cases: SafetyCases;
     scopesOf: ModerationRoutesDeps['scopesOf'];
   };
+  /** MOD-09-API-09: A17 abuse rules. Left out, the routes answer 503. */
+  safetyRules?: SafetyRules;
   /**
    * MOD-09-API-09b (P-0499): the A17 risk views and device bans. Left out, the reads answer 503;
    * device ban and unban use `adminAccess.approvals`. `scopesOf` reads an admin's scopes.
@@ -628,6 +631,13 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       ...(deps.badgeReview ? { scopesOf: deps.badgeReview.scopesOf } : {}),
       ...(deps.badgeReview?.adminChecks ? { adminChecks: deps.badgeReview.adminChecks } : {}),
       ...(deps.badgeReview ? { review: deps.badgeReview.review } : {}),
+    });
+    mountRuleRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      rateLimits: deps.rateLimits,
+      ...(deps.safetyRules ? { rules: deps.safetyRules } : {}),
+      ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
     });
     mountBroadcastAdminRoutes(router, {
       guards: deps.auth.admin,
