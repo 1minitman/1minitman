@@ -3614,6 +3614,362 @@
         ],
         "additionalProperties": false
       },
+      "GroupsPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GroupCard"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "has_more": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "has_more"
+        ]
+      },
+      "GroupCard": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "topic": {
+            "$ref": "#/components/schemas/GroupTopic"
+          },
+          "icon_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "join_rule": {
+            "$ref": "#/components/schemas/GroupJoinRule"
+          },
+          "post_rule": {
+            "$ref": "#/components/schemas/GroupPostRule"
+          },
+          "status": {
+            "$ref": "#/components/schemas/GroupStatus"
+          },
+          "member_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "max_members": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 500
+          },
+          "city_id": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "slug": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "distance_km": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "my": {
+            "$ref": "#/components/schemas/GroupMembership"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "topic",
+          "icon_key",
+          "join_rule",
+          "post_rule",
+          "status",
+          "member_count",
+          "max_members",
+          "city_id",
+          "slug",
+          "distance_km",
+          "my"
+        ]
+      },
+      "GroupTopic": {
+        "type": "string",
+        "enum": [
+          "food",
+          "music",
+          "books",
+          "faith",
+          "fitness",
+          "travel",
+          "sport",
+          "culture",
+          "other"
+        ]
+      },
+      "GroupJoinRule": {
+        "type": "string",
+        "enum": [
+          "public",
+          "ask",
+          "invite"
+        ]
+      },
+      "GroupPostRule": {
+        "type": "string",
+        "enum": [
+          "premium_plus",
+          "admins"
+        ]
+      },
+      "GroupStatus": {
+        "type": "string",
+        "enum": [
+          "pending_review",
+          "active",
+          "paused",
+          "removed",
+          "deleted"
+        ]
+      },
+      "GroupMembership": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/GroupMemberStatus"
+          },
+          "role": {
+            "$ref": "#/components/schemas/GroupRole"
+          },
+          "muted": {
+            "type": "boolean"
+          },
+          "unread_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "last_read_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "joined_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "requested_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "status",
+          "role",
+          "muted",
+          "unread_count",
+          "last_read_at",
+          "joined_at",
+          "requested_at"
+        ]
+      },
+      "GroupMemberStatus": {
+        "type": "string",
+        "enum": [
+          "active",
+          "pending_approval",
+          "invited",
+          "left",
+          "removed",
+          "banned"
+        ]
+      },
+      "GroupRole": {
+        "type": "string",
+        "enum": [
+          "owner",
+          "admin",
+          "member"
+        ]
+      },
+      "GroupDetail": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "topic": {
+            "$ref": "#/components/schemas/GroupTopic"
+          },
+          "icon_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "join_rule": {
+            "$ref": "#/components/schemas/GroupJoinRule"
+          },
+          "post_rule": {
+            "$ref": "#/components/schemas/GroupPostRule"
+          },
+          "status": {
+            "$ref": "#/components/schemas/GroupStatus"
+          },
+          "member_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "max_members": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 500
+          },
+          "city_id": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "slug": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "distance_km": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "my": {
+            "$ref": "#/components/schemas/GroupMembership"
+          },
+          "owner_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GroupRule"
+            },
+            "maxItems": 5
+          },
+          "review_note_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rename_requested_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "topic",
+          "icon_key",
+          "join_rule",
+          "post_rule",
+          "status",
+          "member_count",
+          "max_members",
+          "city_id",
+          "slug",
+          "distance_km",
+          "my",
+          "owner_id",
+          "rules",
+          "review_note_key",
+          "rename_requested_at",
+          "created_at",
+          "updated_at"
+        ]
+      },
+      "GroupRule": {
+        "type": "object",
+        "properties": {
+          "position": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "position",
+          "text"
+        ]
+      },
       "ConversationsPage": {
         "type": "object",
         "properties": {
@@ -6768,362 +7124,6 @@
           "great",
           "ok",
           "bad"
-        ]
-      },
-      "GroupsPage": {
-        "type": "object",
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/GroupCard"
-            }
-          },
-          "next_cursor": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "minLength": 1
-          },
-          "has_more": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "items",
-          "next_cursor",
-          "has_more"
-        ]
-      },
-      "GroupCard": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "name": {
-            "type": "string"
-          },
-          "description": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "topic": {
-            "$ref": "#/components/schemas/GroupTopic"
-          },
-          "icon_key": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "join_rule": {
-            "$ref": "#/components/schemas/GroupJoinRule"
-          },
-          "post_rule": {
-            "$ref": "#/components/schemas/GroupPostRule"
-          },
-          "status": {
-            "$ref": "#/components/schemas/GroupStatus"
-          },
-          "member_count": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "max_members": {
-            "type": "integer",
-            "minimum": 2,
-            "maximum": 500
-          },
-          "city_id": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "slug": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "distance_km": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "minimum": 0
-          },
-          "my": {
-            "$ref": "#/components/schemas/GroupMembership"
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "description",
-          "topic",
-          "icon_key",
-          "join_rule",
-          "post_rule",
-          "status",
-          "member_count",
-          "max_members",
-          "city_id",
-          "slug",
-          "distance_km",
-          "my"
-        ]
-      },
-      "GroupTopic": {
-        "type": "string",
-        "enum": [
-          "food",
-          "music",
-          "books",
-          "faith",
-          "fitness",
-          "travel",
-          "sport",
-          "culture",
-          "other"
-        ]
-      },
-      "GroupJoinRule": {
-        "type": "string",
-        "enum": [
-          "public",
-          "ask",
-          "invite"
-        ]
-      },
-      "GroupPostRule": {
-        "type": "string",
-        "enum": [
-          "premium_plus",
-          "admins"
-        ]
-      },
-      "GroupStatus": {
-        "type": "string",
-        "enum": [
-          "pending_review",
-          "active",
-          "paused",
-          "removed",
-          "deleted"
-        ]
-      },
-      "GroupMembership": {
-        "type": [
-          "object",
-          "null"
-        ],
-        "properties": {
-          "status": {
-            "$ref": "#/components/schemas/GroupMemberStatus"
-          },
-          "role": {
-            "$ref": "#/components/schemas/GroupRole"
-          },
-          "muted": {
-            "type": "boolean"
-          },
-          "unread_count": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "last_read_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "joined_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "requested_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "status",
-          "role",
-          "muted",
-          "unread_count",
-          "last_read_at",
-          "joined_at",
-          "requested_at"
-        ]
-      },
-      "GroupMemberStatus": {
-        "type": "string",
-        "enum": [
-          "active",
-          "pending_approval",
-          "invited",
-          "left",
-          "removed",
-          "banned"
-        ]
-      },
-      "GroupRole": {
-        "type": "string",
-        "enum": [
-          "owner",
-          "admin",
-          "member"
-        ]
-      },
-      "GroupDetail": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "name": {
-            "type": "string"
-          },
-          "description": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "topic": {
-            "$ref": "#/components/schemas/GroupTopic"
-          },
-          "icon_key": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "join_rule": {
-            "$ref": "#/components/schemas/GroupJoinRule"
-          },
-          "post_rule": {
-            "$ref": "#/components/schemas/GroupPostRule"
-          },
-          "status": {
-            "$ref": "#/components/schemas/GroupStatus"
-          },
-          "member_count": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "max_members": {
-            "type": "integer",
-            "minimum": 2,
-            "maximum": 500
-          },
-          "city_id": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "slug": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "distance_km": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "minimum": 0
-          },
-          "my": {
-            "$ref": "#/components/schemas/GroupMembership"
-          },
-          "owner_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "rules": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/GroupRule"
-            },
-            "maxItems": 5
-          },
-          "review_note_key": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "rename_requested_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "updated_at": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "description",
-          "topic",
-          "icon_key",
-          "join_rule",
-          "post_rule",
-          "status",
-          "member_count",
-          "max_members",
-          "city_id",
-          "slug",
-          "distance_km",
-          "my",
-          "owner_id",
-          "rules",
-          "review_note_key",
-          "rename_requested_at",
-          "created_at",
-          "updated_at"
-        ]
-      },
-      "GroupRule": {
-        "type": "object",
-        "properties": {
-          "position": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 5
-          },
-          "text": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "position",
-          "text"
         ]
       },
       "CreateGroupRequest": {
@@ -14158,6 +14158,670 @@
         }
       }
     },
+    "/v1/groups": {
+      "get": {
+        "tags": [
+          "Groups"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Groups to browse (D12, D8)",
+        "description": "A keyset page of group cards with the caller's membership. Every member may browse (TRX-002); `pending_review`, removed and invite-only groups are never listed (rules 6, 8). `near` orders by distance from the caller's stored location (GAP-MOD12-21), `q` searches, `topic` filters, `mine` lists the caller's own groups (TRX-037).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            },
+            "required": false,
+            "name": "near",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40
+            },
+            "required": false,
+            "name": "q",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "$ref": "#/components/schemas/GroupTopic"
+            },
+            "required": false,
+            "name": "topic",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            },
+            "required": false,
+            "name": "mine",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "cursor",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupsPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`feature_disabled`: Feature disabled",
+            "x-problem-codes": [
+              "feature_disabled"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Groups"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Create a group (GC1–GC5)",
+        "description": "Needs Premium or Gold and fewer owned groups than `groups.own_max` (rule 2: 403 `entitlement`, upsell D15, while a higher plan lifts the limit; 409 `own_limit_reached` at the Gold limit). The name and rules pass the contact filter (422 `validation`, rule 3). The group starts `pending_review` with a `group_review` case and the owner's membership (rules 6, 7).",
+        "x-1mm-status": "not-built",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateGroupRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The new group.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`idempotency_key_required`: Idempotency-Key required",
+            "x-problem-codes": [
+              "idempotency_key_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`entitlement`: Entitlement required",
+            "x-problem-codes": [
+              "entitlement"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`feature_disabled`: Feature disabled",
+            "x-problem-codes": [
+              "feature_disabled"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`own_limit_reached`: Own limit reached; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
+            "x-problem-codes": [
+              "own_limit_reached",
+              "idempotency_key_reused",
+              "idempotency_in_progress"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/groups/{id}": {
+      "get": {
+        "tags": [
+          "Groups"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "A group (D13A)",
+        "description": "The group, its owner rules and the caller's membership; the owner also sees the rename note. 404 for an invite-only group the caller is not in or invited to, a removed group, or one whose owner is in a blocked pair with the caller.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The group.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`feature_disabled`: Feature disabled; `not_found`: Not found",
+            "x-problem-codes": [
+              "feature_disabled",
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Groups"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Edit a group (owner)",
+        "description": "Owner only (403 `group_role_required`); `If-Match` (412 `precondition_failed`). A new name returns the group to review (rule 18). `status` moves between `active` and `paused` only (TRX-037).",
+        "x-1mm-status": "not-built",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^(W\\/)?\"[\\x21\\x23-\\x7E]*\"$"
+            },
+            "required": true,
+            "name": "if-match",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatchGroupRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The group.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`group_role_required`: Group role required",
+            "x-problem-codes": [
+              "group_role_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`feature_disabled`: Feature disabled; `not_found`: Not found",
+            "x-problem-codes": [
+              "feature_disabled",
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "`precondition_failed`: If-Match does not match",
+            "x-problem-codes": [
+              "precondition_failed"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Groups"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Delete a group (owner)",
+        "description": "Owner only. Sets `status = 'deleted'` and `deleted_at`; safe to repeat.",
+        "x-1mm-status": "not-built",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted."
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`group_role_required`: Group role required",
+            "x-problem-codes": [
+              "group_role_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`feature_disabled`: Feature disabled; `not_found`: Not found",
+            "x-problem-codes": [
+              "feature_disabled",
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/conversations": {
       "get": {
         "tags": [
@@ -19515,672 +20179,6 @@
             "description": "`validation`: Validation failed",
             "x-problem-codes": [
               "validation"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "`internal`: Internal error",
-            "x-problem-codes": [
-              "internal"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/groups": {
-      "get": {
-        "tags": [
-          "Groups"
-        ],
-        "security": [
-          {
-            "memberToken": []
-          }
-        ],
-        "x-rate-limit-policy": null,
-        "summary": "Groups to browse (D12, D8)",
-        "description": "A keyset page of group cards with the caller's membership. Every member may browse (TRX-002); `pending_review`, removed and invite-only groups are never listed (rules 6, 8). `near` orders by distance from the caller's stored location (GAP-MOD12-21), `q` searches, `topic` filters, `mine` lists the caller's own groups (TRX-037).",
-        "x-1mm-status": "not-built",
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "enum": [
-                "true",
-                "false"
-              ]
-            },
-            "required": false,
-            "name": "near",
-            "in": "query"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 40
-            },
-            "required": false,
-            "name": "q",
-            "in": "query"
-          },
-          {
-            "schema": {
-              "$ref": "#/components/schemas/GroupTopic"
-            },
-            "required": false,
-            "name": "topic",
-            "in": "query"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "enum": [
-                "true",
-                "false"
-              ]
-            },
-            "required": false,
-            "name": "mine",
-            "in": "query"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 1
-            },
-            "required": false,
-            "name": "cursor",
-            "in": "query"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "One page.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GroupsPage"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
-            "x-problem-codes": [
-              "unauthenticated",
-              "session_expired"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "`feature_disabled`: Feature disabled",
-            "x-problem-codes": [
-              "feature_disabled"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "`validation`: Validation failed",
-            "x-problem-codes": [
-              "validation"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "`rate_limited`: Too many requests",
-            "x-problem-codes": [
-              "rate_limited"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "`internal`: Internal error",
-            "x-problem-codes": [
-              "internal"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "Groups"
-        ],
-        "security": [
-          {
-            "memberToken": []
-          }
-        ],
-        "x-rate-limit-policy": null,
-        "summary": "Create a group (GC1–GC5)",
-        "description": "Needs Premium or Gold and fewer owned groups than `groups.own_max` (rule 2: 403 `entitlement`, upsell D15, while a higher plan lifts the limit; 409 `own_limit_reached` at the Gold limit). The name and rules pass the contact filter (422 `validation`, rule 3). The group starts `pending_review` with a `group_review` case and the owner's membership (rules 6, 7).",
-        "x-1mm-status": "not-built",
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "required": true,
-            "name": "idempotency-key",
-            "in": "header"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateGroupRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "The new group.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GroupDetail"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "`idempotency_key_required`: Idempotency-Key required",
-            "x-problem-codes": [
-              "idempotency_key_required"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
-            "x-problem-codes": [
-              "unauthenticated",
-              "session_expired"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`entitlement`: Entitlement required",
-            "x-problem-codes": [
-              "entitlement"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "`feature_disabled`: Feature disabled",
-            "x-problem-codes": [
-              "feature_disabled"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "`own_limit_reached`: Own limit reached; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
-            "x-problem-codes": [
-              "own_limit_reached",
-              "idempotency_key_reused",
-              "idempotency_in_progress"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "`validation`: Validation failed",
-            "x-problem-codes": [
-              "validation"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "`rate_limited`: Too many requests",
-            "x-problem-codes": [
-              "rate_limited"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "`internal`: Internal error",
-            "x-problem-codes": [
-              "internal"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/groups/{id}": {
-      "get": {
-        "tags": [
-          "Groups"
-        ],
-        "security": [
-          {
-            "memberToken": []
-          }
-        ],
-        "x-rate-limit-policy": null,
-        "summary": "A group (D13A)",
-        "description": "The group, its owner rules and the caller's membership; the owner also sees the rename note. 404 for an invite-only group the caller is not in or invited to, a removed group, or one whose owner is in a blocked pair with the caller.",
-        "x-1mm-status": "not-built",
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "required": true,
-            "name": "id",
-            "in": "path"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The group.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GroupDetail"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
-            "x-problem-codes": [
-              "unauthenticated",
-              "session_expired"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "`feature_disabled`: Feature disabled; `not_found`: Not found",
-            "x-problem-codes": [
-              "feature_disabled",
-              "not_found"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "`validation`: Validation failed",
-            "x-problem-codes": [
-              "validation"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "`rate_limited`: Too many requests",
-            "x-problem-codes": [
-              "rate_limited"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "`internal`: Internal error",
-            "x-problem-codes": [
-              "internal"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      },
-      "patch": {
-        "tags": [
-          "Groups"
-        ],
-        "security": [
-          {
-            "memberToken": []
-          }
-        ],
-        "x-rate-limit-policy": null,
-        "summary": "Edit a group (owner)",
-        "description": "Owner only (403 `group_role_required`); `If-Match` (412 `precondition_failed`). A new name returns the group to review (rule 18). `status` moves between `active` and `paused` only (TRX-037).",
-        "x-1mm-status": "not-built",
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "required": true,
-            "name": "id",
-            "in": "path"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "pattern": "^(W\\/)?\"[\\x21\\x23-\\x7E]*\"$"
-            },
-            "required": true,
-            "name": "if-match",
-            "in": "header"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PatchGroupRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The group.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GroupDetail"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
-            "x-problem-codes": [
-              "unauthenticated",
-              "session_expired"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`group_role_required`: Group role required",
-            "x-problem-codes": [
-              "group_role_required"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "`feature_disabled`: Feature disabled; `not_found`: Not found",
-            "x-problem-codes": [
-              "feature_disabled",
-              "not_found"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "412": {
-            "description": "`precondition_failed`: If-Match does not match",
-            "x-problem-codes": [
-              "precondition_failed"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "`validation`: Validation failed",
-            "x-problem-codes": [
-              "validation"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "`rate_limited`: Too many requests",
-            "x-problem-codes": [
-              "rate_limited"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "`internal`: Internal error",
-            "x-problem-codes": [
-              "internal"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "tags": [
-          "Groups"
-        ],
-        "security": [
-          {
-            "memberToken": []
-          }
-        ],
-        "x-rate-limit-policy": null,
-        "summary": "Delete a group (owner)",
-        "description": "Owner only. Sets `status = 'deleted'` and `deleted_at`; safe to repeat.",
-        "x-1mm-status": "not-built",
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "required": true,
-            "name": "id",
-            "in": "path"
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Deleted."
-          },
-          "401": {
-            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
-            "x-problem-codes": [
-              "unauthenticated",
-              "session_expired"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`group_role_required`: Group role required",
-            "x-problem-codes": [
-              "group_role_required"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "`feature_disabled`: Feature disabled; `not_found`: Not found",
-            "x-problem-codes": [
-              "feature_disabled",
-              "not_found"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "`validation`: Validation failed",
-            "x-problem-codes": [
-              "validation"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "`rate_limited`: Too many requests",
-            "x-problem-codes": [
-              "rate_limited"
             ],
             "content": {
               "application/problem+json": {
