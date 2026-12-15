@@ -137,6 +137,8 @@ export {
   decideIntro,
   isBlockedPair,
   MessagingGuardError,
+  deleteMessage,
+  markRead,
   recordMessageFailure,
   sendIntroMessage,
   sendMessage,
@@ -144,6 +146,8 @@ export {
 } from './messaging';
 export type {
   ChatSendKind,
+  DeleteMessageResult,
+  MarkReadResult,
   MessageFailureReason,
   RecordMessageFailureInput,
   SendMessageInput,

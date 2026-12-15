@@ -190,8 +190,7 @@ describe.skipIf(!ready)('0071 · conversation_participants (GAP-MOD08-14)', () =
         tx,
         tx<{ n: number }[]>`
         WITH u AS (UPDATE conversation_participants
-                      SET muted_until = now(), archived_at = now(), last_read_at = now(), unread_count = 0,
-                          send_read_receipts = false
+                      SET muted_until = now(), archived_at = now(), send_read_receipts = false
                     WHERE conversation_id = ${thread.id} RETURNING user_id)
         SELECT count(*)::int AS n FROM u WHERE user_id = ${a}`,
       ),
@@ -217,8 +216,28 @@ describe.skipIf(!ready)('0071 · conversation_participants (GAP-MOD08-14)', () =
         (i) => i`
         UPDATE conversation_participants SET user_id = ${b} WHERE conversation_id = ${thread.id}`,
       ),
+      // Migration 0087 (TRX-262): the read position and the unread count move only through
+      // mark_read(), so a member cannot forge them.
+      readMark: await attempt(
+        tx,
+        (i) => i`
+        UPDATE conversation_participants SET last_read_at = now() WHERE conversation_id = ${thread.id}`,
+      ),
+      unread: await attempt(
+        tx,
+        (i) => i`
+        UPDATE conversation_participants SET unread_count = 0 WHERE conversation_id = ${thread.id}`,
+      ),
     }));
-    expect(seen).toEqual({ own: 1, others: 0, slot: '42501', readOnly: '42501', moveRow: '42501' });
+    expect(seen).toEqual({
+      own: 1,
+      others: 0,
+      slot: '42501',
+      readOnly: '42501',
+      moveRow: '42501',
+      readMark: '42501',
+      unread: '42501',
+    });
   });
 });
 
@@ -428,25 +447,24 @@ describe.skipIf(!ready)('0071 · participant-scoped reads and writes (GAP-MOD08-
        WHERE id = ${intro.sessionId}`;
   });
 
-  test('a sender soft-deletes their own message, not the other participant’s; safety columns stay closed', async () => {
+  test('a member updates no message directly (deletes go through delete_message(), 0087); safety columns stay closed', async () => {
+    // Migration 0087 (TRX-262) took back the member's UPDATE on messages: a sender deletes through
+    // delete_message() (change-set-0087.test.ts), and no member can rewrite a body or undelete.
     const seen = await asMember(a, async (tx) => ({
-      own: await count(
+      own: await attempt(
         tx,
-        tx<{ n: number }[]>`
-        WITH u AS (UPDATE messages SET deleted_at = now() WHERE id = ${thread.mine.id} RETURNING 1)
-        SELECT count(*)::int AS n FROM u`,
+        (i) => i`
+        UPDATE messages SET deleted_at = now() WHERE id = ${thread.mine.id}`,
       ),
-      theirs: await count(
+      theirs: await attempt(
         tx,
-        tx<{ n: number }[]>`
-        WITH u AS (UPDATE messages SET deleted_at = now() WHERE id = ${thread.theirs.id} RETURNING 1)
-        SELECT count(*)::int AS n FROM u`,
+        (i) => i`
+        UPDATE messages SET deleted_at = now() WHERE id = ${thread.theirs.id}`,
       ),
-      elsewhere: await count(
+      elsewhere: await attempt(
         tx,
-        tx<{ n: number }[]>`
-        WITH u AS (UPDATE messages SET deleted_at = now() WHERE conversation_id = ${otherThread.id} RETURNING 1)
-        SELECT count(*)::int AS n FROM u`,
+        (i) => i`
+        UPDATE messages SET deleted_at = now() WHERE conversation_id = ${otherThread.id}`,
       ),
       safety: await attempt(
         tx,
@@ -466,9 +484,9 @@ describe.skipIf(!ready)('0071 · participant-scoped reads and writes (GAP-MOD08-
       ),
     }));
     expect(seen).toEqual({
-      own: 1,
-      theirs: 0,
-      elsewhere: 0,
+      own: '42501',
+      theirs: '42501',
+      elsewhere: '42501',
       safety: '42501',
       reassign: '42501',
       hardDelete: 0,
