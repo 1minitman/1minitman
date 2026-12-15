@@ -45,6 +45,14 @@ const DENIED = [
   'web_redirects_daily',
   'v_content_queue',
 ] as const;
+/** The revisions the policy test writes, as `entity:kind:status`, in (entity, version) order. */
+const ALL_FIXTURES = [
+  'help_articles:publish:published',
+  'help_articles:save:draft',
+  'help_articles:save:published',
+  'help_articles:publish:approved',
+  'investor_documents:publish:published',
+] as const;
 /** Every CMS relation: the denied ones and content_revisions. */
 const CMS_RELATIONS = [...DENIED, 'content_revisions'] as const;
 
@@ -128,7 +136,7 @@ describe.skipIf(!ready)('migration 0155: the member API has no CMS access', () =
     ).toBe('ok');
   });
 
-  test('content_revisions: app_api sees a help publish snapshot, not a save or an investor snapshot', async () => {
+  test('content_revisions: app_api sees only published publish snapshots of help articles', async () => {
     const run = crypto.randomUUID();
     const seen: Record<string, string[]> = {};
     await owner
@@ -137,14 +145,16 @@ describe.skipIf(!ready)('migration 0155: the member API has no CMS access', () =
           INSERT INTO content_revisions (entity_type, entity_id, version, kind, status, data)
           VALUES ('help_articles', ${`help-${run}`}, 1, 'publish', 'published', '{}'::jsonb),
                  ('help_articles', ${`help-${run}`}, 2, 'save', 'draft', '{}'::jsonb),
+                 ('help_articles', ${`help-${run}`}, 3, 'save', 'published', '{}'::jsonb),
+                 ('help_articles', ${`help-${run}`}, 4, 'publish', 'approved', '{}'::jsonb),
                  ('investor_documents', ${`investor-${run}`}, 1, 'publish', 'published', '{}'::jsonb)`;
         for (const role of ['app_api', 'app_admin_api', 'app_worker']) {
           await tx.unsafe(`SET LOCAL ROLE ${role}`);
-          const rows = await tx<{ entity_type: string; kind: string }[]>`
-            SELECT entity_type, kind FROM content_revisions
+          const rows = await tx<{ entity_type: string; kind: string; status: string }[]>`
+            SELECT entity_type, kind, status FROM content_revisions
              WHERE entity_id IN (${`help-${run}`}, ${`investor-${run}`})
              ORDER BY entity_type, version`;
-          seen[role] = rows.map((row) => `${row.entity_type}:${row.kind}`);
+          seen[role] = rows.map((row) => `${row.entity_type}:${row.kind}:${row.status}`);
           await tx.unsafe('RESET ROLE');
         }
         throw new Rollback();
@@ -153,9 +163,30 @@ describe.skipIf(!ready)('migration 0155: the member API has no CMS access', () =
         if (!(error instanceof Rollback)) throw error;
       });
     expect(seen).toEqual({
-      app_api: ['help_articles:publish'],
-      app_admin_api: ['help_articles:publish', 'help_articles:save', 'investor_documents:publish'],
-      app_worker: ['help_articles:publish', 'help_articles:save', 'investor_documents:publish'],
+      app_api: ['help_articles:publish:published'],
+      app_admin_api: [...ALL_FIXTURES],
+      app_worker: [...ALL_FIXTURES],
     });
+  });
+
+  test('app_api holds no privilege on the CMS relations but SELECT on content_revisions', async () => {
+    const privileges = [
+      'SELECT',
+      'INSERT',
+      'UPDATE',
+      'DELETE',
+      'TRUNCATE',
+      'REFERENCES',
+      'TRIGGER',
+    ];
+    const held: string[] = [];
+    for (const relation of CMS_RELATIONS) {
+      for (const privilege of privileges) {
+        const [row] = await admin<{ held: boolean }[]>`
+          SELECT has_table_privilege('app_api', ${relation}, ${privilege}) AS held`;
+        if (row!.held) held.push(`${relation}:${privilege}`);
+      }
+    }
+    expect(held).toEqual(['content_revisions:SELECT']);
   });
 });
