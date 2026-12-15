@@ -158,7 +158,7 @@ export const deliverTrustedOne = async (
       outcome,
     });
     // Rule 14: an opt-in goes only to a contact still waiting for YES; everything else only to an
-    // active one. A contact who opted out or was removed meanwhile gets nothing.
+    // active one. A contact who opted out gets only the stop confirmation; a removed one, nothing.
     const reachable =
       !row.contact_removed &&
       (row.kind === 'opt_in_request'
@@ -186,6 +186,9 @@ export const deliverTrustedOne = async (
       return { step: step({ kind: 'waiting', reason: 'no_link_base' }) };
     }
     let link: string | null = null;
+    // A text that cannot be rendered waits; the token minted for it must not replace the hash of
+    // a link the contact already holds, so the mint is undone with the wait.
+    await tx.execute(sql`SAVEPOINT trusted_mint`);
     if (shares) {
       // A fresh token for this send; only its hash is kept (rule 16). The share is made if this
       // contact has none for the meet-up (an invitee's contact on a missed check-in).
@@ -204,7 +207,10 @@ export const deliverTrustedOne = async (
       kind: row.kind,
       params: { memberName: row.member_name, link },
     });
-    if (!text) return { step: step({ kind: 'waiting', reason: 'template_unseeded' }) };
+    if (!text) {
+      await tx.execute(sql`ROLLBACK TO SAVEPOINT trusted_mint`);
+      return { step: step({ kind: 'waiting', reason: 'template_unseeded' }) };
+    }
     const marked = (await tx.execute(sql`
       UPDATE trusted_contact_messages
          SET provider = ${vendor}, attempts = attempts + 1,

@@ -1,13 +1,15 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { createDatabase, withWorkerTx, type Database } from '@1minitman/db';
+import { withRemoteConfigForTest } from '@1minitman/db/test-support';
 import type { SmsMessage, SmsSender } from '@1minitman/messaging';
 import { sql } from 'drizzle-orm';
-import { databaseTestsReady, locked, workerUrl } from '../platform/test-database';
+import { databaseTestsReady, locked, migrationUrl, workerUrl } from '../platform/test-database';
 import {
   backoffMs,
   deliverTrustedContacts,
   deliverTrustedOne,
+  TRUSTED_LEASE_MS,
   TRUSTED_SEND_ATTEMPTS,
   type TrustedDeps,
   type TrustedKind,
@@ -34,6 +36,13 @@ describe.skipIf(!databaseTestsReady)('the trusted-contact sender', () => {
   let venue = '';
   let admin = '';
   let role = '';
+  let otherRole = '';
+  /** Admins who must get no desk notice: no permission, a revoked role, not active. */
+  const bystanders: Record<'noPermission' | 'revoked' | 'inactive', string> = {
+    noPermission: '',
+    revoked: '',
+    inactive: '',
+  };
   const tx = <T>(fn: Parameters<typeof withWorkerTx<T>>[1]) => withWorkerTx(db, fn);
 
   beforeAll(async () => {
@@ -58,13 +67,38 @@ describe.skipIf(!databaseTestsReady)('the trusted-contact sender', () => {
     await db.db.execute(
       sql`INSERT INTO admin_user_roles (admin_id, role_id) VALUES (${admin}::uuid, ${role}::uuid)`,
     );
+    const [o] = await db.db.execute<{ id: string }>(sql`
+      INSERT INTO admin_roles (key, name, description) VALUES (${`${key}x`}, ${`${key}x`}, 'Synthetic other role')
+      RETURNING id::text AS id`);
+    otherRole = o!.id;
+    await db.db.execute(sql`
+      INSERT INTO admin_role_permissions (role_id, permission_key) VALUES (${otherRole}::uuid, 'jobs.read')`);
+    const bystander = async (label: string, status: string, roleId: string, revoked: boolean) => {
+      const [b] = await db.db.execute<{ id: string }>(sql`
+        INSERT INTO admin_users (email, full_name, display_name, status, password_hash)
+        VALUES (${`tcw-${label}-${run}@example.com`}, 'Synthetic Bystander', 'Bystander',
+                ${status}::admin_status_t, 'not-a-real-hash')
+        RETURNING id::text AS id`);
+      await db.db.execute(sql`
+        INSERT INTO admin_user_roles (admin_id, role_id, granted_at, revoked_at)
+        VALUES (${b!.id}::uuid, ${roleId}::uuid, now() - interval '1 day',
+                ${revoked ? sql`now() - interval '1 hour'` : sql`NULL`})`);
+      return b!.id;
+    };
+    bystanders.noPermission = await bystander('np', 'active', otherRole, false);
+    bystanders.revoked = await bystander('rv', 'active', role, true);
+    bystanders.inactive = await bystander('ia', 'suspended', role, false);
   });
   afterAll(async () => {
     await locked(async () => {
-      await db.db.execute(sql`DELETE FROM admin_notifications WHERE admin_id = ${admin}::uuid`);
-      await db.db.execute(sql`DELETE FROM admin_user_roles WHERE admin_id = ${admin}::uuid`);
-      await db.db.execute(sql`DELETE FROM admin_users WHERE id = ${admin}::uuid`);
-      await db.db.execute(sql`DELETE FROM admin_roles WHERE id = ${role}::uuid`);
+      const admins = [admin, ...Object.values(bystanders)].filter(Boolean);
+      const ids = sql`${`{${admins.join(',')}}`}::uuid[]`;
+      await db.db.execute(sql`DELETE FROM admin_notifications WHERE admin_id = ANY(${ids})`);
+      await db.db.execute(sql`DELETE FROM admin_user_roles WHERE admin_id = ANY(${ids})`);
+      await db.db.execute(sql`DELETE FROM admin_users WHERE id = ANY(${ids})`);
+      await db.db.execute(
+        sql`DELETE FROM admin_roles WHERE id IN (${role}::uuid, ${otherRole}::uuid)`,
+      );
       await db.db.execute(sql`DELETE FROM meetups WHERE venue_id = ${venue}::uuid`);
       await db.db.execute(sql`DELETE FROM users WHERE email LIKE ${`tcw.${run}.%`}`);
       await db.db.execute(sql`DELETE FROM venues WHERE id = ${venue}::uuid`);
@@ -81,9 +115,12 @@ describe.skipIf(!databaseTestsReady)('the trusted-contact sender', () => {
   };
   const contact = async (member: string, phone: string, channel = 'sms', status = 'active') => {
     const [row] = await db.db.execute<{ id: string }>(sql`
-      INSERT INTO trusted_contacts (user_id, name, phone, channel, status, opt_in_sent_at, opted_in_at)
+      INSERT INTO trusted_contacts (user_id, name, phone, channel, status, opt_in_sent_at, opted_in_at,
+                                    opted_out_at, removed_at)
       VALUES (${member}::uuid, 'Contact', ${phone}, ${channel}::otp_channel_t,
-              ${status}::trusted_status_t, now(), ${status === 'active' ? sql`now()` : sql`NULL`})
+              ${status}::trusted_status_t, now(), ${status === 'waiting_opt_in' ? sql`NULL` : sql`now()`},
+              ${status === 'opted_out' ? sql`now()` : sql`NULL`},
+              ${status === 'removed' ? sql`now()` : sql`NULL`})
       RETURNING id::text AS id`);
     return row!.id;
   };
@@ -211,7 +248,12 @@ describe.skipIf(!databaseTestsReady)('the trusted-contact sender', () => {
     const first = await deliverTrustedOne(tx, deps(sender, { onlyIds: [id] }), []);
     expect(first!.outcome).toEqual({ kind: 'retry', error: 'SenderError' });
     const afterOne = await state(id);
-    expect([afterOne.status, afterOne.attempts, afterOne.lease]).toEqual(['queued', 1, null]);
+    expect([afterOne.status, afterOne.attempts, afterOne.lease, afterOne.error]).toEqual([
+      'queued',
+      1,
+      null,
+      'SenderError',
+    ]);
     expect(afterOne.next!.getTime() - Date.now()).toBeGreaterThan(backoffMs(1) - 5_000);
     // Not due again before the backoff.
     expect(await deliverTrustedOne(tx, deps(sender, { onlyIds: [id] }), [])).toBeNull();
@@ -234,6 +276,11 @@ describe.skipIf(!databaseTestsReady)('the trusted-contact sender', () => {
     expect(notices.map((r) => ({ ...r }))).toEqual([
       { priority: 1, title: 'Trusted contact not reached (…0502)' },
     ]);
+    // Only an active admin holding safety.escalations through a live role is told.
+    const told = await db.db.execute<{ admin_id: string }>(sql`
+      SELECT admin_id::text AS admin_id FROM admin_notifications
+       WHERE dedupe_key = ${`safety.contact_unreached:${id}`}`);
+    expect(told.map((r) => r.admin_id)).toEqual([admin]);
     expect(backoffMs(1)).toBe(60_000);
     expect(backoffMs(4)).toBe(8 * 60_000);
     expect(backoffMs(20)).toBe(60 * 60_000);
@@ -318,5 +365,120 @@ describe.skipIf(!databaseTestsReady)('the trusted-contact sender', () => {
       0,
       'queued',
     ]);
+  });
+  /** Fails `id` for good in one send: its attempts already one short of the last. */
+  const failForGood = async (id: string) => {
+    await db.db
+      .execute(sql`UPDATE trusted_contact_messages SET attempts = ${TRUSTED_SEND_ATTEMPTS - 1}
+                             WHERE id = ${id}::uuid`);
+    const { sender } = sms(true);
+    return deliverTrustedOne(tx, deps(sender, { onlyIds: [id] }), []);
+  };
+
+  test('only a missed check-in that fails for good tells the desk: a failed date share does not', async () => {
+    const member = await user('Ada');
+    const c = await contact(member, '+2348030000508');
+    const m = await meetup(member);
+    const id = await message(c, 'date_shared', m);
+    expect((await failForGood(id))!.outcome).toEqual({ kind: 'failed', error: 'SenderError' });
+    const notices = await db.db.execute(sql`
+      SELECT 1 FROM admin_notifications WHERE dedupe_key = ${`safety.contact_unreached:${id}`}`);
+    expect(notices).toHaveLength(0);
+  });
+
+  test('reachability: a stop confirmation goes to a contact who has opted out; nothing goes to a removed contact, a stop confirmation included', async () => {
+    const member = await user('Ada');
+    const stopped = await contact(member, '+2348030000509', 'sms', 'opted_out');
+    const removed = await contact(member, '+2348030000510', 'sms', 'removed');
+    const m = await meetup(member);
+    const confirm = await message(stopped, 'stop_confirmation', null);
+    const removedStop = await message(removed, 'stop_confirmation', null);
+    const removedShare = await message(removed, 'date_shared', m);
+    const { sender, sent } = sms();
+    const counts = await deliverTrustedContacts(
+      tx,
+      deps(sender, { onlyIds: [confirm, removedStop, removedShare] }),
+      () => false,
+    );
+    expect(counts).toEqual({ sent: 1, suppressed: 2 });
+    expect([
+      (await state(confirm)).status,
+      (await state(removedStop)).status,
+      (await state(removedShare)).status,
+    ]).toEqual(['sent', 'suppressed', 'suppressed']);
+    expect(sent.map((s) => s.to)).toEqual(['+2348030000509']);
+  });
+
+  test('the lease: the claim sets it before the send; a row under a live lease is not taken again', async () => {
+    const member = await user('Ada');
+    const c = await contact(member, '+2348030000511');
+    const id = await message(c, 'opt_in_request', null);
+    await db.db
+      .execute(sql`UPDATE trusted_contacts SET status = 'waiting_opt_in', opted_in_at = NULL
+                             WHERE id = ${c}::uuid`);
+    let leaseAtSend: Date | null = null;
+    const sender: SmsSender = {
+      provider: 'console',
+      send: async () => {
+        leaseAtSend = (await state(id)).lease;
+        return { provider: 'console', providerMessageId: 'pm-lease' };
+      },
+    };
+    const before = Date.now();
+    await deliverTrustedOne(tx, deps(sender, { onlyIds: [id] }), []);
+    // Set in the claim (committed before the send): about TRUSTED_LEASE_MS ahead.
+    expect(leaseAtSend).not.toBeNull();
+    expect(leaseAtSend!.getTime() - before).toBeGreaterThan(TRUSTED_LEASE_MS - 60_000);
+    expect(leaseAtSend!.getTime() - before).toBeLessThan(TRUSTED_LEASE_MS + 60_000);
+
+    const held = await message(c, 'opt_in_request', null);
+    await db.db
+      .execute(sql`UPDATE trusted_contact_messages SET lease_until = now() + interval '1 minute'
+                             WHERE id = ${held}::uuid`);
+    const { sender: other, sent } = sms();
+    expect(await deliverTrustedOne(tx, deps(other, { onlyIds: [held] }), [])).toBeNull();
+    expect(sent).toEqual([]);
+  });
+
+  test('the share expires share_link.expiry_hours_after hours after the meet-up ends', async () => {
+    const member = await user('Ada');
+    const c = await contact(member, '+2348030000512');
+    const m = await meetup(member);
+    const id = await message(c, 'date_shared', m);
+    const { sender } = sms();
+    await withRemoteConfigForTest(
+      { 'share_link.expiry_hours_after': 7 },
+      () => deliverTrustedOne(tx, deps(sender, { onlyIds: [id] }), []),
+      migrationUrl,
+    );
+    const [row] = await db.db.execute<{ hours: string }>(sql`
+      SELECT extract(epoch FROM s.expires_at - mt.ends_at) / 3600 AS hours
+        FROM meetup_shares s JOIN meetups mt ON mt.id = s.meetup_id
+       WHERE s.meetup_id = ${m}::uuid AND s.trusted_contact_id = ${c}::uuid`);
+    expect(Number(row!.hours)).toBe(7);
+  });
+
+  test('a waiting row is counted once and the run ends; a renderer with no text leaves the row queued with no attempt', async () => {
+    const member = await user('Ada');
+    const c = await contact(member, '+2348030000513');
+    const m = await meetup(member);
+    const id = await message(c, 'missed_checkin', m);
+    // The link the contact already holds (an earlier date share) must keep working.
+    await db.db.execute(sql`
+      INSERT INTO meetup_shares (meetup_id, user_id, trusted_contact_id, token_hash, expires_at)
+      VALUES (${m}::uuid, ${member}::uuid, ${c}::uuid, decode(repeat('cd', 32), 'hex'), now() + interval '2 days')`);
+    const { sender, sent } = sms();
+    let polls = 0;
+    // Without the skip the loop would take the same row until stop(): it is stopped at 20.
+    const counts = await deliverTrustedContacts(
+      tx,
+      deps(sender, { render: () => Promise.resolve(null), onlyIds: [id] }),
+      () => (polls += 1) > 20,
+    );
+    expect(counts).toEqual({ 'waiting:template_unseeded': 1 });
+    expect(polls).toBeLessThan(5);
+    expect(sent).toEqual([]);
+    expect(await state(id)).toMatchObject({ status: 'queued', attempts: 0, lease: null });
+    expect((await shareHash(m, c))!.hash).toBe('cd'.repeat(32));
   });
 });
