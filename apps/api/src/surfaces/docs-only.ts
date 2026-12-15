@@ -44,6 +44,12 @@ import {
   GROUP_MEMBER_ROUTES,
   groupCreateRoute,
   groupDetailRoute,
+  groupJoinRoute,
+  groupLeaveRoute,
+  groupMemberApproveRoute,
+  groupMemberDeclineRoute,
+  groupMemberRemoveRoute,
+  groupMuteRoute,
   groupsListRoute,
 } from '@1minitman/contracts/routes';
 import type { Router } from '../platform/http/router';
@@ -56,6 +62,19 @@ import type { Router } from '../platform/http/router';
 // A handler task that mounts one of these with `router.openapi(route, …)` deletes its entry here
 // and from `docs-only.test.ts` in the same change. The test fails while a path is both listed
 // and mounted, and while the list and the document disagree.
+
+/** The Groups routes already mounted (MOD-12-API-02 to -04). */
+const GROUP_ROUTES_MOUNTED = [
+  groupsListRoute,
+  groupDetailRoute,
+  groupCreateRoute,
+  groupJoinRoute,
+  groupLeaveRoute,
+  groupMuteRoute,
+  groupMemberApproveRoute,
+  groupMemberDeclineRoute,
+  groupMemberRemoveRoute,
+] as const;
 
 /** The routes registered docs-only, by the task that builds each handler. */
 export const DOCS_ONLY_MEMBER_ROUTES = [
@@ -120,11 +139,8 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   callDeclineRoute,
   callEndRoute,
   callFeedbackRoute,
-  // MOD-12-API-03 to -08 (MOD-12-API-01, P-0533); MOD-12-API-02 mounted the list and the read
-  ...GROUP_MEMBER_ROUTES.filter(
-    (route) =>
-      route !== groupsListRoute && route !== groupDetailRoute && route !== groupCreateRoute,
-  ),
+  // MOD-12-API-05 to -08 (MOD-12-API-01, P-0533); MOD-12-API-02 to -04 mounted theirs
+  ...GROUP_MEMBER_ROUTES.filter((route) => !GROUP_ROUTES_MOUNTED.includes(route as never)),
 ] as const;
 
 /** Registers the docs-only routes in `router`'s OpenAPI registry; mounts no handler. */

@@ -134,6 +134,11 @@ GRANT EXECUTE ON FUNCTION list_groups(uuid, text, text, text, text, uuid, int) T
 -- Migration 0144 (TRX-330): the one write path of a new group, for the calling member only.
 GRANT EXECUTE ON FUNCTION create_group(uuid, text, text, text, text, group_join_rule_t,
                                        group_post_rule_t, text[]) TO app_api;
+-- Migration 0146 (TRX-332): the membership write paths, for the calling member or manager only.
+GRANT EXECUTE ON FUNCTION join_group(uuid, uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION leave_group(uuid, uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION decide_join_request(uuid, uuid, uuid, boolean) TO app_api;
+GRANT EXECUTE ON FUNCTION remove_member(uuid, uuid, uuid) TO app_api;
 -- What a member may change on their own membership row (row policy group_members_own_update picks
 -- the row): mute and the read position. Everything else on the row goes through the MOD-12 definers.
 REVOKE UPDATE ON group_members FROM app_api;

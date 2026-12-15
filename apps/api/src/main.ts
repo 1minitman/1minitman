@@ -1,8 +1,10 @@
 import {
   createGroupsCreate,
+  createGroupsMembership,
   createGroupsReads,
   groupsCodecs,
   postgresGroupsReader,
+  postgresGroupsMembershipWriter,
   postgresGroupsWriter,
 } from './modules/groups';
 import { createAnalyticsModule } from './modules/analytics';
@@ -725,6 +727,10 @@ const app = createApp({
     }),
     // MOD-08-API-05 (TRX-255): the chat list and search, mounted; photos wait for #400's signer.
     memberGroups: groupsReads,
+    memberGroupsMembership: createGroupsMembership({
+      writer: postgresGroupsMembershipWriter(database),
+      flags: platformConfig.flags,
+    }),
     memberGroupsCreate: createGroupsCreate({
       writer: postgresGroupsWriter(database),
       reads: groupsReads,
