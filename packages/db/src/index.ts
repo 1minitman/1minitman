@@ -178,101 +178,6 @@ export type {
   UnmatchResult,
 } from './messaging';
 export {
-  dailySpecCap,
-  DiscoveryGuardError,
-  recordReaction,
-  spendSpecView,
-  undoReaction,
-} from './discovery';
-export type {
-  ReactionOutcome,
-  ReactionRefusal,
-  RecordReactionInput,
-  RecordReactionResult,
-  SpendSpecViewInput,
-  SpendSpecViewResult,
-  UndoReactionInput,
-  UndoReactionResult,
-} from './discovery';
-export {
-  decideIntro,
-  isBlockedPair,
-  MessagingGuardError,
-  recordMessageFailure,
-  sendIntroMessage,
-  sendMessage,
-  unmatch,
-} from './messaging';
-export type {
-  ChatSendKind,
-  MessageFailureReason,
-  RecordMessageFailureInput,
-  SendMessageInput,
-  SendMessageRefusal,
-  SendMessageResult,
-} from './messaging';
-export type {
-  DecideIntroInput,
-  DecideIntroOutcome,
-  DecideIntroResult,
-  IntroMessageRow,
-  SendIntroMessageInput,
-  SendIntroMessageRefusal,
-  SendIntroMessageResult,
-  UnmatchInput,
-  UnmatchResult,
-} from './messaging';
-// MOD-08-API-03 (P-0446, TRX-247): opening the intro through `open_intro()` (migration 0079).
-export { openIntro } from './messaging';
-export type { OpenIntroInput, OpenIntroResult } from './messaging';
-// MOD-08-WRK-01 and -03 (P-0440, P-0441, TRX-242, TRX-245): the intro and DM request expiry
-// writes, shared with MOD-08-API-04.
-export {
-  endLiveIntro,
-  EXPIRED_CLOSE_REASON,
-  expireDmRequest,
-  expireIntroSession,
-} from './messaging-expiry';
-export type { EndedIntro, ExpiredDmRequest, ExpiredIntro } from './messaging-expiry';
-// MOD-08-API-09 (P-0453, TRX-266): the one close path for a conversation (migration 0091).
-export {
-  closeConversation,
-  conversationsClosedByUnmatch,
-  unhideConversation,
-} from './close-conversation';
-export type {
-  CloseConversationInput,
-  CloseConversationRefusal,
-  CloseConversationResult,
-  ClosedConversation,
-  UnhideConversationResult,
-} from './close-conversation';
-// MOD-09-API-03 (P-0484, TRX-277): blocks (migration 0099); blockMember runs in the caller's
-// transaction, so "Block and report" (MOD-09-API-04) blocks in the report's transaction.
-export { blockMember, finalizeBlock, listMyBlocks, unblockMember } from './blocks';
-export type { FinalizedBlock } from './blocks';
-export type {
-  BlockedListCursor,
-  BlockedMemberRow,
-  BlockMemberInput,
-  BlockMemberRefusal,
-  BlockMemberResult,
-  BlockSurface,
-  UnblockMemberInput,
-  UnblockMemberResult,
-  UnblockVia,
-} from './blocks';
-// MOD-08-API-08 (P-0452, TRX-264): Direct Specs and DM request answers (migration 0089).
-export { acceptDmRequest, declineDmRequest, sendDirectSpec } from './direct-specs';
-export type {
-  DirectSpecRow,
-  DmAnswerRefusal,
-  DmAnswerResult,
-  SendDirectSpecInput,
-  SendDirectSpecRefusal,
-  SendDirectSpecResult,
-} from './direct-specs';
-export {
   DEFAULT_STRENGTH_WEIGHTS,
   parseStrengthWeights,
   profileStrength,
@@ -336,6 +241,7 @@ export type {
 // MOD-09-API-03 (P-0484, TRX-277): blocks (migration 0099); blockMember runs in the caller's
 // transaction, so "Block and report" (MOD-09-API-04) blocks in the report's transaction.
 export { blockMember, finalizeBlock, listMyBlocks, unblockMember } from './blocks';
+export type { FinalizedBlock } from './blocks';
 export type {
   BlockedListCursor,
   BlockedMemberRow,
