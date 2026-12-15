@@ -104,6 +104,8 @@ import {
   mountChatListRoutes,
   mountIntroRoutes,
   mountSendRoutes,
+  mountDirectSpecRoutes,
+  type DirectSpecs,
   type ChatReads,
   type MessageSender,
   type IntroService,
@@ -299,6 +301,8 @@ export interface SurfaceDeps {
   verificationWithdrawn?: (memberId: string) => Promise<void>;
   /** MOD-08-API-03: intro open and message. Absent, both routes answer 503. */
   memberIntros?: IntroService;
+  /** MOD-08-API-08: Direct Specs and DM requests. Absent, the four routes answer 503. */
+  memberDirectSpecs?: DirectSpecs;
   /** MOD-03-API-07: phone sign-in (P1). Absent, both routes answer 503. */
   memberPhone?: PhoneSignIn;
   /** MOD-03-API-06b: D17's sign-in methods. Absent, the three routes answer 503. */
@@ -432,6 +436,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.member,
       rateLimits: deps.rateLimits,
       ...(deps.memberIntros ? { intros: deps.memberIntros } : {}),
+    });
+    // MOD-08-API-08: Direct Specs and DM requests.
+    mountDirectSpecRoutes(router, {
+      guards: deps.auth.member,
+      idempotency: deps.idempotency,
+      ...(deps.memberDirectSpecs ? { directSpecs: deps.memberDirectSpecs } : {}),
     });
     // Not built yet: in the document only, 404 at runtime (docs-only.ts).
     registerDocsOnlyMemberRoutes(router);
