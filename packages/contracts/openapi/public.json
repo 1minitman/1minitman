@@ -742,6 +742,12 @@
               "pcm",
               "fr"
             ]
+          },
+          "consent_text_version": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "description": "Required when the topics subscribe an unsubscribed address again: the version of the consent text the page showed."
           }
         },
         "required": [
@@ -1292,7 +1298,7 @@
           "Website"
         ],
         "summary": "Read or change newsletter topics and language with the manage token",
-        "description": "With no change, answers the state as it stands. Changing topics of an unsubscribed address subscribes it again.",
+        "description": "With no change, answers the state as it stands. Changing topics of an unsubscribed address subscribes it again, with `consent_text_version` (422 without it); in production 503 while the consent text is a placeholder.",
         "security": [],
         "x-rate-limit-policy": "public.forms",
         "requestBody": {
