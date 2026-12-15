@@ -266,7 +266,14 @@ describe.skipIf(!ready)('notifications.deliver', () => {
   };
 
   const inTx: RunTx = (fn) => withWorkerTx(worker, fn);
-  const deliver = (d: DeliveryDeps, skip: string[] = []) => deliverOne(inTx, d, skip);
+  /**
+   * Delivers this test's own rows only (`onlyNotificationIds`, P-0495): the claim otherwise takes
+   * the oldest due row of the whole table, whatever other suites left queued.
+   */
+  const deliver = (d: DeliveryDeps, skip: string[] = []) =>
+    deliverOne(inTx, { ...d, onlyNotificationIds: [...made] }, skip);
+  /** The job's own claim, unfiltered: for the tests of claim order (rows dated before 2000). */
+  const deliverAny = (d: DeliveryDeps) => deliverOne(inTx, d);
 
   test('migration 0024: the job runs every minute', async () => {
     const [row] = await owner<{ cron: string; is_active: boolean }[]>`
@@ -456,8 +463,8 @@ describe.skipIf(!ready)('notifications.deliver', () => {
     await owner`UPDATE notifications SET scheduled_for = '1999-06-01T00:00:00Z' WHERE id = ${later}`;
     await owner`UPDATE notifications SET scheduled_for = '1999-01-01T00:00:00Z' WHERE id = ${earlier}`;
     const { deps: d } = deps();
-    expect((await deliver(d))?.id).toBe(earlier);
-    expect((await deliver(d))?.id).toBe(later);
+    expect((await deliverAny(d))?.id).toBe(earlier);
+    expect((await deliverAny(d))?.id).toBe(later);
   });
 
   test('a row another run holds is skipped, not waited for', async () => {
@@ -468,7 +475,7 @@ describe.skipIf(!ready)('notifications.deliver', () => {
     const { deps: d } = deps();
     await owner.begin(async (tx) => {
       await tx`SELECT 1 FROM notifications WHERE id = ${held} FOR UPDATE`;
-      expect((await deliver(d))?.id).toBe(free);
+      expect((await deliverAny(d))?.id).toBe(free);
     });
     expect((await state(held)).status).toBe('queued');
   });

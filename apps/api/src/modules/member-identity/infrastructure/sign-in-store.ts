@@ -160,11 +160,11 @@ export const createSignInStore = (
         password_hash: string | null;
         must_change: boolean | null;
       }>(sql`
-        SELECT u.id::text AS id, u.email::text AS email, u.status::text AS status,
+        SELECT u.id::text AS id, ${email}::text AS email, u.status::text AS status,
                u.onboarding_step, u.locale::text AS locale,
                p.password_hash, p.must_change
           FROM users u LEFT JOIN password_credentials p ON p.user_id = u.id
-         WHERE u.email = ${email} AND u.status <> 'deleted'`);
+         WHERE u.id = member_id_by_email(${email}) AND u.status <> 'deleted'`);
       if (!row) return null;
       return {
         ...toMember(row),
@@ -186,7 +186,7 @@ export const createSignInStore = (
         password_hash: string | null;
         must_change: boolean | null;
       }>(sql`
-        SELECT u.id::text AS id, u.email::text AS email, u.status::text AS status,
+        SELECT u.id::text AS id, member_email(u.id)::text AS email, u.status::text AS status,
                u.onboarding_step, u.locale::text AS locale,
                p.password_hash, p.must_change
           FROM users u LEFT JOIN password_credentials p ON p.user_id = u.id
