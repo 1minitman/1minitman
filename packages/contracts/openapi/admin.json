@@ -9182,300 +9182,716 @@
         ],
         "additionalProperties": false
       },
-      "AdminSanctionReasonList": {
+      "AdminRiskCrossBorder": {
+        "type": "object",
+        "properties": {
+          "new_gold_abroad_limit": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "new_gold_abroad": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "member": {
+                  "type": "object",
+                  "properties": {
+                    "user_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    },
+                    "nickname": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "country": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "erased": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "user_id",
+                    "nickname",
+                    "country",
+                    "erased"
+                  ]
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "member",
+                "count"
+              ]
+            },
+            "maxItems": 100
+          },
+          "filtered_dm_requests_by_day": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "day": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "day",
+                "count"
+              ]
+            },
+            "maxItems": 90
+          },
+          "money_scam_escalations_by_day": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "day": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "day",
+                "count"
+              ]
+            },
+            "maxItems": 90
+          },
+          "money_report_members": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "member": {
+                  "type": "object",
+                  "properties": {
+                    "user_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    },
+                    "nickname": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "country": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "erased": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "user_id",
+                    "nickname",
+                    "country",
+                    "erased"
+                  ]
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "member",
+                "count"
+              ]
+            },
+            "maxItems": 100
+          },
+          "warned_messages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "day": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "sender_country": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "receiver_country": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "day",
+                "sender_country",
+                "receiver_country",
+                "count"
+              ]
+            },
+            "maxItems": 2000
+          }
+        },
+        "required": [
+          "new_gold_abroad_limit",
+          "new_gold_abroad",
+          "filtered_dm_requests_by_day",
+          "money_scam_escalations_by_day",
+          "money_report_members",
+          "warned_messages"
+        ]
+      },
+      "AdminIdentityLinkPage": {
         "type": "object",
         "properties": {
           "items": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/AdminSanctionReason"
+              "$ref": "#/components/schemas/AdminIdentityLink"
             }
-          }
-        },
-        "required": [
-          "items"
-        ]
-      },
-      "AdminSanctionReason": {
-        "type": "object",
-        "properties": {
-          "code": {
-            "type": "string"
           },
-          "category": {
-            "type": "string",
-            "enum": [
-              "minor",
-              "fake",
-              "harass",
-              "photos",
-              "money",
-              "offline",
-              "contact_details",
-              "other",
-              "abuse_rule",
-              "chargeback",
-              "ban_evasion"
-            ]
-          },
-          "label_key": {
-            "type": "string"
-          },
-          "member_message_key": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "is_permanent": {
-            "type": "boolean"
-          },
-          "is_active": {
-            "type": "boolean"
-          },
-          "sort": {
-            "type": "integer"
-          },
-          "etag": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "code",
-          "category",
-          "label_key",
-          "member_message_key",
-          "is_permanent",
-          "is_active",
-          "sort",
-          "etag"
-        ]
-      },
-      "AdminSanctionReasonCreate": {
-        "type": "object",
-        "properties": {
-          "code": {
-            "type": "string",
-            "pattern": "^[a-z_]{3,40}$"
-          },
-          "category": {
-            "type": "string",
-            "enum": [
-              "minor",
-              "fake",
-              "harass",
-              "photos",
-              "money",
-              "offline",
-              "contact_details",
-              "other",
-              "abuse_rule",
-              "chargeback",
-              "ban_evasion"
-            ]
-          },
-          "label_key": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9_.]{2,99}$"
-          },
-          "member_message_key": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9_.]{2,99}$"
-          },
-          "is_permanent": {
-            "type": "boolean",
-            "default": false
-          },
-          "sort": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 32767,
-            "default": 0
-          },
-          "reason": {
-            "type": "string",
-            "minLength": 5,
-            "maxLength": 2000
-          }
-        },
-        "required": [
-          "code",
-          "category",
-          "label_key",
-          "reason"
-        ],
-        "additionalProperties": false
-      },
-      "AdminSanctionReasonPatch": {
-        "type": "object",
-        "properties": {
-          "category": {
-            "type": "string",
-            "enum": [
-              "minor",
-              "fake",
-              "harass",
-              "photos",
-              "money",
-              "offline",
-              "contact_details",
-              "other",
-              "abuse_rule",
-              "chargeback",
-              "ban_evasion"
-            ]
-          },
-          "label_key": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9_.]{2,99}$"
-          },
-          "member_message_key": {
+          "next_cursor": {
             "type": [
               "string",
               "null"
             ],
-            "pattern": "^[a-z][a-z0-9_.]{2,99}$"
+            "minLength": 1
           },
-          "is_active": {
+          "prev_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "has_more": {
             "type": "boolean"
           },
-          "sort": {
+          "count_estimate": {
             "type": "integer",
-            "minimum": 0,
-            "maximum": 32767
-          },
-          "reason": {
-            "type": "string",
-            "minLength": 5,
-            "maxLength": 2000
+            "minimum": 0
           }
         },
         "required": [
-          "reason"
-        ],
-        "additionalProperties": false
-      },
-      "AdminMacroList": {
-        "type": "object",
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/AdminMacro"
-            }
-          }
-        },
-        "required": [
-          "items"
+          "items",
+          "next_cursor",
+          "prev_cursor",
+          "has_more"
         ]
       },
-      "AdminMacro": {
+      "AdminIdentityLink": {
         "type": "object",
         "properties": {
           "id": {
             "type": "string",
             "format": "uuid"
           },
-          "domain": {
-            "type": "string",
-            "enum": [
-              "safety",
-              "support"
+          "member": {
+            "type": "object",
+            "properties": {
+              "user_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "nickname": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "country": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "erased": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "user_id",
+              "nickname",
+              "country",
+              "erased"
             ]
           },
-          "name": {
-            "type": "string"
+          "linked": {
+            "type": "object",
+            "properties": {
+              "user_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "nickname": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "country": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "erased": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "user_id",
+              "nickname",
+              "country",
+              "erased"
+            ]
           },
-          "case_kinds": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "enum": [
-                "report",
-                "badge_review",
-                "media_review",
-                "face_mismatch_review",
-                "group_review",
-                "appeal",
-                "restriction_review",
-                "safety_escalation",
-                "abuse_rule_hit",
-                "payment_risk"
-              ]
-            }
+          "linked_banned": {
+            "type": "boolean"
           },
-          "decision": {
+          "link_type": {
+            "type": "string",
+            "enum": [
+              "device",
+              "phone",
+              "face",
+              "payment",
+              "ip"
+            ]
+          },
+          "confidence": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "review_status": {
+            "type": "string",
+            "enum": [
+              "unreviewed",
+              "confirmed",
+              "not_duplicate"
+            ]
+          },
+          "reviewed_by": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "admin_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "display_name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "admin_id",
+              "display_name"
+            ]
+          },
+          "reviewed_at": {
             "type": [
               "string",
               "null"
             ],
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "member",
+          "linked",
+          "linked_banned",
+          "link_type",
+          "confidence",
+          "review_status",
+          "reviewed_by",
+          "reviewed_at",
+          "created_at"
+        ]
+      },
+      "AdminIdentityLinkReview": {
+        "type": "object",
+        "properties": {
+          "review_status": {
+            "type": "string",
             "enum": [
-              "warn",
-              "hide_content",
-              "remove_content",
-              "approve_media",
-              "reject_media",
-              "restrict",
-              "lift_restriction",
-              "suspend",
-              "unsuspend",
-              "ban",
-              "unban",
-              "approve_badge",
-              "badge_needs_fix",
-              "reject_badge",
-              "approve_group",
-              "remove_group",
-              "dismiss",
-              "escalate",
-              "refund",
-              "credit_days",
-              "request_age_check",
-              null
+              "confirmed",
+              "not_duplicate"
             ]
           },
-          "reason_code": {
+          "reason": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "review_status",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "AdminRiskBlocks": {
+        "type": "object",
+        "properties": {
+          "by_day": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "day": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "day",
+                "count"
+              ]
+            },
+            "maxItems": 90
+          },
+          "by_surface": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "surface": {
+                  "type": "string",
+                  "enum": [
+                    "chat_actions",
+                    "spec_profile",
+                    "dm_thread",
+                    "call_ended",
+                    "group",
+                    "report"
+                  ]
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "surface",
+                "count"
+              ]
+            }
+          },
+          "blocked_by_many": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "member": {
+                  "type": "object",
+                  "properties": {
+                    "user_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    },
+                    "nickname": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "country": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "erased": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "user_id",
+                    "nickname",
+                    "country",
+                    "erased"
+                  ]
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "member",
+                "count"
+              ]
+            },
+            "maxItems": 100
+          },
+          "unblock_rate": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          }
+        },
+        "required": [
+          "by_day",
+          "by_surface",
+          "blocked_by_many",
+          "unblock_rate"
+        ]
+      },
+      "AdminRiskDevicePage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminRiskDevice"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "prev_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "count_estimate": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "prev_cursor",
+          "has_more"
+        ]
+      },
+      "AdminRiskDevice": {
+        "type": "object",
+        "properties": {
+          "fingerprint_hash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "risk_score": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "risk_reasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "linked_users": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "banned_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "ban_reason": {
             "type": [
               "string",
               "null"
             ]
           },
-          "member_message_key": {
+          "banned_by": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "admin_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "display_name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "admin_id",
+              "display_name"
+            ]
+          },
+          "pending_approval_id": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "format": "uuid"
           },
-          "duration_hours": {
+          "first_seen_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_seen_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "fingerprint_hash",
+          "risk_score",
+          "risk_reasons",
+          "linked_users",
+          "banned_at",
+          "ban_reason",
+          "banned_by",
+          "pending_approval_id",
+          "first_seen_at",
+          "last_seen_at"
+        ]
+      },
+      "AdminRiskIpPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminRiskIp"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "prev_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "count_estimate": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "prev_cursor",
+          "has_more"
+        ]
+      },
+      "AdminRiskIp": {
+        "type": "object",
+        "properties": {
+          "ip": {
+            "type": "string"
+          },
+          "asn": {
             "type": [
               "integer",
               "null"
             ]
           },
-          "restriction_scope": {
-            "type": [
-              "array",
-              "null"
-            ],
-            "items": {
-              "type": "string",
-              "enum": [
-                "new_conversations",
-                "direct_specs",
-                "group_posts",
-                "discovery",
-                "spotlight"
-              ]
-            }
-          },
-          "note_template": {
+          "as_org": {
             "type": [
               "string",
               "null"
             ]
           },
-          "is_active": {
-            "type": "boolean"
+          "country": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "is_vpn": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "is_hosting": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "risk_score": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
           },
           "updated_at": {
             "type": "string",
@@ -9483,110 +9899,23 @@
           }
         },
         "required": [
-          "id",
-          "domain",
-          "name",
-          "case_kinds",
-          "decision",
-          "reason_code",
-          "member_message_key",
-          "duration_hours",
-          "restriction_scope",
-          "note_template",
-          "is_active",
+          "ip",
+          "asn",
+          "as_org",
+          "country",
+          "is_vpn",
+          "is_hosting",
+          "risk_score",
           "updated_at"
         ]
       },
-      "AdminMacroCreate": {
+      "AdminDeviceBan": {
         "type": "object",
         "properties": {
-          "name": {
+          "ban_reason": {
             "type": "string",
-            "minLength": 2,
-            "maxLength": 80
-          },
-          "case_kinds": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "enum": [
-                "report",
-                "badge_review",
-                "media_review",
-                "face_mismatch_review",
-                "group_review",
-                "appeal",
-                "restriction_review",
-                "safety_escalation",
-                "abuse_rule_hit",
-                "payment_risk"
-              ]
-            },
-            "maxItems": 10
-          },
-          "decision": {
-            "type": "string",
-            "enum": [
-              "dismiss",
-              "warn",
-              "hide_content",
-              "remove_content",
-              "restrict",
-              "suspend",
-              "ban",
-              "escalate",
-              "approve_group",
-              "remove_group",
-              "refund"
-            ]
-          },
-          "reason_code": {
-            "type": "string",
-            "pattern": "^[a-z_]{3,40}$"
-          },
-          "member_message_key": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "pattern": "^[a-z][a-z0-9_.]{2,99}$"
-          },
-          "duration_hours": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "minimum": 1,
-            "maximum": 87600
-          },
-          "restriction_scope": {
-            "type": [
-              "array",
-              "null"
-            ],
-            "items": {
-              "type": "string",
-              "enum": [
-                "new_conversations",
-                "direct_specs",
-                "group_posts",
-                "discovery",
-                "spotlight"
-              ]
-            },
-            "minItems": 1,
-            "maxItems": 5
-          },
-          "note_template": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 2000
-          },
-          "is_active": {
-            "type": "boolean",
-            "default": true
+            "minLength": 5,
+            "maxLength": 500
           },
           "reason": {
             "type": "string",
@@ -9595,111 +9924,7 @@
           }
         },
         "required": [
-          "name",
-          "case_kinds",
-          "decision",
-          "reason_code",
-          "reason"
-        ],
-        "additionalProperties": false
-      },
-      "AdminMacroPatch": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string",
-            "minLength": 2,
-            "maxLength": 80
-          },
-          "case_kinds": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "enum": [
-                "report",
-                "badge_review",
-                "media_review",
-                "face_mismatch_review",
-                "group_review",
-                "appeal",
-                "restriction_review",
-                "safety_escalation",
-                "abuse_rule_hit",
-                "payment_risk"
-              ]
-            },
-            "maxItems": 10
-          },
-          "decision": {
-            "type": "string",
-            "enum": [
-              "dismiss",
-              "warn",
-              "hide_content",
-              "remove_content",
-              "restrict",
-              "suspend",
-              "ban",
-              "escalate",
-              "approve_group",
-              "remove_group",
-              "refund"
-            ]
-          },
-          "reason_code": {
-            "type": "string",
-            "pattern": "^[a-z_]{3,40}$"
-          },
-          "member_message_key": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "pattern": "^[a-z][a-z0-9_.]{2,99}$"
-          },
-          "duration_hours": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "minimum": 1,
-            "maximum": 87600
-          },
-          "restriction_scope": {
-            "type": [
-              "array",
-              "null"
-            ],
-            "items": {
-              "type": "string",
-              "enum": [
-                "new_conversations",
-                "direct_specs",
-                "group_posts",
-                "discovery",
-                "spotlight"
-              ]
-            },
-            "minItems": 1,
-            "maxItems": 5
-          },
-          "note_template": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 2000
-          },
-          "is_active": {
-            "type": "boolean"
-          },
-          "reason": {
-            "type": "string",
-            "minLength": 5,
-            "maxLength": 2000
-          }
-        },
-        "required": [
+          "ban_reason",
           "reason"
         ],
         "additionalProperties": false
@@ -41699,158 +41924,49 @@
         }
       }
     },
-    "/admin/v1/sanctions/reasons": {
+    "/admin/v1/risk/cross-border": {
       "get": {
         "tags": [
-          "Admin safety: sanctions"
+          "Admin safety: risk"
         ],
         "security": [
           {
             "adminSession": []
           }
         ],
-        "x-admin-permission": "sanctions.manage",
+        "x-admin-permission": "cases.read",
         "x-rate-limit-policy": null,
-        "summary": "Sanction reason codes",
-        "description": "`decision_reasons` of domain `sanction`, in `sort` order.",
-        "responses": {
-          "200": {
-            "description": "The reason codes.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AdminSanctionReasonList"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
-            "x-problem-codes": [
-              "unauthenticated",
-              "session_expired"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required",
-            "x-problem-codes": [
-              "suspended",
-              "password_change_required",
-              "mfa_enrolment_required",
-              "ip_not_allowed",
-              "permission",
-              "reauth_required"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "`validation`: Validation failed",
-            "x-problem-codes": [
-              "validation"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "423": {
-            "description": "`locked`: Locked",
-            "x-problem-codes": [
-              "locked"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "`internal`: Internal error",
-            "x-problem-codes": [
-              "internal"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "Admin safety: sanctions"
-        ],
-        "security": [
-          {
-            "adminSession": []
-          }
-        ],
-        "x-admin-permission": "sanctions.manage",
-        "x-rate-limit-policy": null,
-        "summary": "Add a sanction reason code (approval)",
-        "description": "A code in use is 409 `duplicate`; a permanent code starts with `permanent` (422). An approval request.",
+        "summary": "Cross-border risk",
+        "description": "Counts only; message text never appears.",
         "parameters": [
           {
             "schema": {
-              "type": "string",
-              "format": "uuid"
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 90,
+              "default": 30
             },
-            "required": true,
-            "name": "idempotency-key",
-            "in": "header"
+            "required": false,
+            "name": "days",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Z]{2}$"
+            },
+            "required": false,
+            "name": "country",
+            "in": "query"
           }
         ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AdminSanctionReasonCreate"
-              }
-            }
-          }
-        },
         "responses": {
-          "202": {
-            "description": "Sent for approval; nothing has changed yet.",
+          "200": {
+            "description": "The cross-border view.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AdminApprovalAccepted"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "`idempotency_key_required`: Idempotency-Key required",
-            "x-problem-codes": [
-              "idempotency_key_required"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/AdminRiskCrossBorder"
                 }
               }
             }
@@ -41878,34 +41994,6 @@
               "ip_not_allowed",
               "permission",
               "reauth_required"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "`not_found`: Not found",
-            "x-problem-codes": [
-              "not_found"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `duplicate`: Duplicate",
-            "x-problem-codes": [
-              "idempotency_key_reused",
-              "idempotency_in_progress",
-              "duplicate"
             ],
             "content": {
               "application/problem+json": {
@@ -41957,28 +42045,169 @@
         }
       }
     },
-    "/admin/v1/sanctions/reasons/{code}": {
-      "patch": {
+    "/admin/v1/risk/identity-links": {
+      "get": {
         "tags": [
-          "Admin safety: sanctions"
+          "Admin safety: risk"
         ],
         "security": [
           {
             "adminSession": []
           }
         ],
-        "x-admin-permission": "sanctions.manage",
+        "x-admin-permission": "cases.read",
         "x-rate-limit-policy": null,
-        "summary": "Change a sanction reason code (approval)",
-        "description": "The code is immutable; retire one with `is_active: false`. `If-Match` is the row’s ETag from the list. An approval request.",
+        "summary": "A member’s related accounts",
+        "description": "Links of the member either way, highest confidence first.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "number",
+              "default": 50
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "cursor",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "user_id",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of links.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminIdentityLinkPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "permission",
+              "reauth_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/risk/identity-links/{id}": {
+      "patch": {
+        "tags": [
+          "Admin safety: risk"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-admin-permission": "cases.claim",
+        "x-rate-limit-policy": null,
+        "summary": "Review a related-account link",
+        "description": "Confirmed or not a duplicate (GAP-MOD09-06). `If-Match` is the link’s `reviewed_at`, or `\"unreviewed\"`. Audited `risk.identity_link.review`.",
         "parameters": [
           {
             "schema": {
               "type": "string",
-              "pattern": "^[a-z_]{3,40}$"
+              "format": "uuid"
             },
             "required": true,
-            "name": "code",
+            "name": "id",
             "in": "path"
           },
           {
@@ -42005,18 +42234,18 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/AdminSanctionReasonPatch"
+                "$ref": "#/components/schemas/AdminIdentityLinkReview"
               }
             }
           }
         },
         "responses": {
-          "202": {
-            "description": "Sent for approval; nothing has changed yet.",
+          "200": {
+            "description": "The link.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AdminApprovalAccepted"
+                  "$ref": "#/components/schemas/AdminIdentityLink"
                 }
               }
             }
@@ -42161,10 +42390,10 @@
         }
       }
     },
-    "/admin/v1/macros": {
+    "/admin/v1/risk/blocks": {
       "get": {
         "tags": [
-          "Admin safety: macros"
+          "Admin safety: risk"
         ],
         "security": [
           {
@@ -42173,45 +42402,37 @@
         ],
         "x-admin-permission": "cases.read",
         "x-rate-limit-policy": null,
-        "summary": "Safety macros",
-        "description": "For the decision panel’s picker; using one still needs the reviewer to confirm.",
+        "summary": "Block analytics",
+        "description": "Counts only; who blocked whom is never listed.",
         "parameters": [
           {
             "schema": {
-              "type": "string",
-              "enum": [
-                "report",
-                "badge_review",
-                "media_review",
-                "face_mismatch_review",
-                "group_review",
-                "appeal",
-                "restriction_review",
-                "safety_escalation",
-                "abuse_rule_hit",
-                "payment_risk"
-              ]
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 90,
+              "default": 30
             },
             "required": false,
-            "name": "case_kind",
+            "name": "days",
             "in": "query"
           },
           {
             "schema": {
-              "type": "string"
+              "type": "string",
+              "pattern": "^[A-Z]{2}$"
             },
             "required": false,
-            "name": "active",
+            "name": "country",
             "in": "query"
           }
         ],
         "responses": {
           "200": {
-            "description": "The macros.",
+            "description": "The block view.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AdminMacroList"
+                  "$ref": "#/components/schemas/AdminRiskBlocks"
                 }
               }
             }
@@ -42239,174 +42460,6 @@
               "ip_not_allowed",
               "permission",
               "reauth_required"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "`validation`: Validation failed",
-            "x-problem-codes": [
-              "validation"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "423": {
-            "description": "`locked`: Locked",
-            "x-problem-codes": [
-              "locked"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "`internal`: Internal error",
-            "x-problem-codes": [
-              "internal"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "Admin safety: macros"
-        ],
-        "security": [
-          {
-            "adminSession": []
-          }
-        ],
-        "x-admin-permission": "macros.manage",
-        "x-rate-limit-policy": null,
-        "summary": "Add a safety macro",
-        "description": "A name in use is 409 `duplicate`. Audited `macro.create`.",
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "required": true,
-            "name": "idempotency-key",
-            "in": "header"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AdminMacroCreate"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "The macro.",
-            "headers": {
-              "ETag": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^(W\\/)?\"[\\x21\\x23-\\x7E]*\"$"
-                },
-                "required": true
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AdminMacro"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "`idempotency_key_required`: Idempotency-Key required",
-            "x-problem-codes": [
-              "idempotency_key_required"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
-            "x-problem-codes": [
-              "unauthenticated",
-              "session_expired"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required",
-            "x-problem-codes": [
-              "suspended",
-              "password_change_required",
-              "mfa_enrolment_required",
-              "ip_not_allowed",
-              "permission",
-              "reauth_required"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "`not_found`: Not found",
-            "x-problem-codes": [
-              "not_found"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `duplicate`: Duplicate",
-            "x-problem-codes": [
-              "idempotency_key_reused",
-              "idempotency_in_progress",
-              "duplicate"
             ],
             "content": {
               "application/problem+json": {
@@ -42458,28 +42511,320 @@
         }
       }
     },
-    "/admin/v1/macros/{id}": {
-      "patch": {
+    "/admin/v1/risk/devices": {
+      "get": {
         "tags": [
-          "Admin safety: macros"
+          "Admin safety: risk"
         ],
         "security": [
           {
             "adminSession": []
           }
         ],
-        "x-admin-permission": "macros.manage",
+        "x-admin-permission": "network.read",
         "x-rate-limit-policy": null,
-        "summary": "Change a safety macro",
-        "description": "`If-Match` is the macro’s `updated_at`. Audited `macro.update`.",
+        "summary": "Device reputation",
+        "description": "Device fingerprints by risk.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "number",
+              "default": 50
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "cursor",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "risk_score:desc",
+                "last_seen_at:desc",
+                "risk_score",
+                "last_seen_at"
+              ],
+              "default": "risk_score:desc"
+            },
+            "required": false,
+            "name": "sort",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "banned",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of devices.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminRiskDevicePage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "permission",
+              "reauth_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/risk/ips": {
+      "get": {
+        "tags": [
+          "Admin safety: risk"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-admin-permission": "network.read",
+        "x-rate-limit-policy": null,
+        "summary": "IP reputation",
+        "description": "IP addresses by risk; the network view (A32) has the detail.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "number",
+              "default": 50
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "cursor",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "risk_score:desc",
+                "updated_at:desc",
+                "risk_score",
+                "updated_at"
+              ],
+              "default": "risk_score:desc"
+            },
+            "required": false,
+            "name": "sort",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "is_vpn",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "is_hosting",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of IP addresses.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminRiskIpPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "permission",
+              "reauth_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/risk/devices/{hash}/ban": {
+      "post": {
+        "tags": [
+          "Admin safety: risk"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-admin-permission": "users.ban",
+        "x-rate-limit-policy": null,
+        "summary": "Ban a device (approval)",
+        "description": "An approval request (`risk.device.ban.request`); a banned device is 409 `illegal_state`.",
         "parameters": [
           {
             "schema": {
               "type": "string",
-              "format": "uuid"
+              "pattern": "^[0-9a-f]{64}$"
             },
             "required": true,
-            "name": "id",
+            "name": "hash",
             "in": "path"
           },
           {
@@ -42490,15 +42835,6 @@
             "required": true,
             "name": "idempotency-key",
             "in": "header"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "pattern": "^(W\\/)?\"[\\x21\\x23-\\x7E]*\"$"
-            },
-            "required": true,
-            "name": "if-match",
-            "in": "header"
           }
         ],
         "requestBody": {
@@ -42506,27 +42842,18 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/AdminMacroPatch"
+                "$ref": "#/components/schemas/AdminDeviceBan"
               }
             }
           }
         },
         "responses": {
-          "200": {
-            "description": "The macro.",
-            "headers": {
-              "ETag": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^(W\\/)?\"[\\x21\\x23-\\x7E]*\"$"
-                },
-                "required": true
-              }
-            },
+          "202": {
+            "description": "Sent for approval; nothing has changed yet.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AdminMacro"
+                  "$ref": "#/components/schemas/AdminApprovalAccepted"
                 }
               }
             }
@@ -42590,24 +42917,11 @@
             }
           },
           "409": {
-            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `duplicate`: Duplicate",
+            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `illegal_state`: Illegal state",
             "x-problem-codes": [
               "idempotency_key_reused",
               "idempotency_in_progress",
-              "duplicate"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "412": {
-            "description": "`precondition_failed`: If-Match does not match",
-            "x-problem-codes": [
-              "precondition_failed"
+              "illegal_state"
             ],
             "content": {
               "application/problem+json": {
@@ -42643,19 +42957,6 @@
               }
             }
           },
-          "428": {
-            "description": "`precondition_required`: If-Match required",
-            "x-problem-codes": [
-              "precondition_required"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
           "500": {
             "description": "`internal`: Internal error",
             "x-problem-codes": [
@@ -42670,28 +42971,30 @@
             }
           }
         }
-      },
-      "delete": {
+      }
+    },
+    "/admin/v1/risk/devices/{hash}/unban": {
+      "post": {
         "tags": [
-          "Admin safety: macros"
+          "Admin safety: risk"
         ],
         "security": [
           {
             "adminSession": []
           }
         ],
-        "x-admin-permission": "macros.manage",
+        "x-admin-permission": "users.ban",
         "x-rate-limit-policy": null,
-        "summary": "Delete a safety macro",
-        "description": "A macro already used by a decision is kept for the ledger and deactivated instead (`moderation_actions.macro_id`). Audited `macro.delete`.",
+        "summary": "Lift a device ban (approval)",
+        "description": "An approval request (`risk.device.unban.request`); a device not banned is 409 `illegal_state`.",
         "parameters": [
           {
             "schema": {
               "type": "string",
-              "format": "uuid"
+              "pattern": "^[0-9a-f]{64}$"
             },
             "required": true,
-            "name": "id",
+            "name": "hash",
             "in": "path"
           },
           {
@@ -42715,8 +43018,15 @@
           }
         },
         "responses": {
-          "204": {
-            "description": "Deleted or deactivated."
+          "202": {
+            "description": "Sent for approval; nothing has changed yet.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminApprovalAccepted"
+                }
+              }
+            }
           },
           "400": {
             "description": "`idempotency_key_required`: Idempotency-Key required",
@@ -42777,10 +43087,11 @@
             }
           },
           "409": {
-            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
+            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `illegal_state`: Illegal state",
             "x-problem-codes": [
               "idempotency_key_reused",
-              "idempotency_in_progress"
+              "idempotency_in_progress",
+              "illegal_state"
             ],
             "content": {
               "application/problem+json": {
