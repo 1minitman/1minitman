@@ -7,6 +7,7 @@ export * from './catalogues';
 export * from './discovery';
 export * from './i18n-publishes';
 export * from './identity';
+export * from './meetups';
 export * from './messaging';
 export * from './moderation';
 export * from './notifications';

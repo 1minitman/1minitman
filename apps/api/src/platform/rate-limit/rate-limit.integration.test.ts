@@ -72,6 +72,10 @@ const SEEDED: [string, string, number, number, number | null][] = [
   ['admin.search', 'account', 60, 60, null],
   // Migration 0090 (P-0454): the chat typing frames' burst cap.
   ['chat.typing', 'account', 20, 10, null],
+  // Migration 0141 (P-0541, GAP-MOD13-07): the LG5 link reads, trusted-contact opt-ins, help.
+  ['share.read', 'ip', 30, 3600, null],
+  ['trusted_contacts.add', 'account', 5, 86400, null],
+  ['safety.help', 'account', 5, 3600, null],
 ];
 
 describe.skipIf(!ready)('policies from PostgreSQL', () => {
