@@ -64,6 +64,7 @@ import {
 import { createModerationModule } from '../media-moderation';
 import { createQueueRegistry } from '../review-queue';
 import { createSafetyCasesModule } from '../safety-cases';
+import { createSafetyRulesModule } from '../safety-rules';
 import { postgresSafetyReports } from '../safety-reports';
 import { createBadgeReviewModule } from '../verification';
 import { newRecoveryCodes } from './domain/recovery-codes';
@@ -161,6 +162,9 @@ const A14_WRITE =
 const A14_REPORT_WRITE =
   'a MOD-09 A14 report write or evidence open: it needs a member’s report, which the scan does not create; its answer carries report, case and frozen-evidence fields only, never admin, session or factor data (MOD-09-API-07’s own tests drive each to success); it answers here with 404';
 
+const A17_WRITE =
+  'a MOD-09 A17 rule write: a change needs a valid rule, If-Match on its version and the approval engine (it answers 202 only to a well-formed request), and the test panel needs a stored rule (404 here); their answers carry rule, approval and count fields only, never session, factor or credential data (MOD-09’s own tests drive each to success)';
+
 /**
  * The write operations the scan does not drive to a 2xx, each with the reason. The gate checks
  * that exactly these, and no other write, never answered 2xx: a new operation, or a write that
@@ -217,6 +221,9 @@ export const NO_SUCCESS: Record<string, string> = {
   'POST /cases/{id}/release': A14_WRITE,
   'POST /cases/{id}/assign': A14_WRITE,
   'POST /cases/{id}/decide': A14_WRITE,
+  'POST /abuse-rules': A17_WRITE,
+  'PATCH /abuse-rules/{id}': A17_WRITE,
+  'POST /abuse-rules/{id}/test': A17_WRITE,
   'PATCH /reports/{id}': A14_REPORT_WRITE,
   'POST /reports/{id}/resolve': A14_REPORT_WRITE,
   'POST /reports/{id}/duplicate': A14_REPORT_WRITE,
@@ -709,6 +716,8 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
         scopesOf: (adminId: string, permission: string) =>
           adminScopes(database, adminId, permission),
       },
+      // MOD-09-API-09: A17 rules on the real store.
+      safetyRules: createSafetyRulesModule({ database, logger: base.logger }),
       // MOD-09-API-06: A14 cases on the real store; config at its fallbacks, no stream.
       safetyCases: {
         cases: createSafetyCasesModule({

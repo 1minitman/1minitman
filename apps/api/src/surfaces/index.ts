@@ -104,6 +104,7 @@ import {
   type ModerationRoutesDeps,
 } from '../modules/media-moderation';
 import { mountSafetyCaseRoutes, type SafetyCases } from '../modules/safety-cases';
+import { mountRuleRoutes, type SafetyRules } from '../modules/safety-rules';
 import { mountReportRoutes, type SafetyReports } from '../modules/safety-reports';
 import type { IdempotencyStore } from '../platform/idempotency';
 import {
@@ -246,6 +247,8 @@ export interface SurfaceDeps {
     cases: SafetyCases;
     scopesOf: ModerationRoutesDeps['scopesOf'];
   };
+  /** MOD-09-API-09: A17 abuse rules. Left out, the routes answer 503. */
+  safetyRules?: SafetyRules;
   /**
    * MOD-09-API-07 (P-0491): A14 reports and their frozen evidence. Left out, the routes exist and
    * answer 503; `scopesOf` reads an admin's scopes for a permission (`adminScopes`).
@@ -611,6 +614,13 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       ...(deps.badgeReview ? { scopesOf: deps.badgeReview.scopesOf } : {}),
       ...(deps.badgeReview?.adminChecks ? { adminChecks: deps.badgeReview.adminChecks } : {}),
       ...(deps.badgeReview ? { review: deps.badgeReview.review } : {}),
+    });
+    mountRuleRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      rateLimits: deps.rateLimits,
+      ...(deps.safetyRules ? { rules: deps.safetyRules } : {}),
+      ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
     });
     mountBroadcastAdminRoutes(router, {
       guards: deps.auth.admin,
