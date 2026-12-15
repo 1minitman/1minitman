@@ -60,7 +60,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
   const keysOf = async (rows: Promise<{ key: string }[]>) =>
     (await rows).map((row) => row.key).sort();
 
-  test('remote_config: 144 keys, 54 public, 14 not set', async () => {
+  test('remote_config: 149 keys, 54 public, 14 not set', async () => {
     // 86 in the baseline, 11 added by 0007 (TRX change set), 13 by 0009 (admin access), 4 by
     // 0014 (admin sign-in alerts, none public); 0018 (MOD-03) removes 3 (one public,
     // login.lockout_minutes) and adds 2, neither public; 0025 (MOD-02-WRK-01) adds 3, none public;
@@ -80,7 +80,9 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // badge.autodecide_rules, not public and not set;
     // 0066 (GAP-MOD07-12, TRX-233) adds discovery.distance_bands_km, public; 0084 (P-0450,
     // GAP-MOD08-28) adds the three chat PLACEHOLDER keys, all set, two of them public (the
-    // composer caps).
+    // composer caps); 0092 (P-0472, TRX-267) adds realtime.socket_frames_per_minute, not public;
+    // 0093 (P-0457, TRX-268) adds four chat retention keys, none public, all set (the two that
+    // delete members' messages at the owner's 90 and 30 days).
     // Public: 41 in the baseline, 4 of the added keys, and 2 SLA keys made public by 0007 (SC-11),
     // less the one 0018 removes, plus 0030's, 0051's, 0052's two, 0055's, 0066's and 0084's two.
     const [row] = await admin.db
@@ -91,7 +93,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       })
       .from(remoteConfig)
       .where(sql`NOT starts_with(${remoteConfig.key}, ${TEST_KEY_PREFIX})`);
-    expect(row).toEqual({ all: 144, public: 54, notSet: 14 });
+    expect(row).toEqual({ all: 149, public: 54, notSet: 14 });
     const [snooze] = await admin.db
       .select()
       .from(remoteConfig)
@@ -129,7 +131,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
 
   // 15 in the baseline [TR §13.3], otp.send.email from 0021 (GAP-MOD03-15) and
   // otp.phone_start.ip from 0027 (GAP-MOD03-37) and admin.search from 0028 (GAP-MOD00-81).
-  test('rate_limit_policies: the 18 policies', async () => {
+  test('rate_limit_policies: the 20 policies', async () => {
     // Seeded policies only: the API's rate-limit tests add `test.` policies while this suite runs.
     const seeded = admin.db
       .select({ key: rateLimitPolicies.key })
@@ -138,6 +140,8 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     expect(await keysOf(seeded)).toEqual([
       'admin.login',
       'admin.search',
+      'chat.actions',
+      'chat.typing',
       'export.user',
       'login.account',
       'login.ip',

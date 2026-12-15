@@ -105,6 +105,10 @@ import {
   mountChatListRoutes,
   mountIntroRoutes,
   mountSendRoutes,
+  mountDirectSpecRoutes,
+  mountUnmatchRoutes,
+  type DirectSpecs,
+  type ConversationCloser,
   type ChatReads,
   type ConversationActions,
   type MessageSender,
@@ -303,6 +307,10 @@ export interface SurfaceDeps {
   memberIntros?: IntroService;
   /** MOD-08-API-07: read marking, settings, reactions and delete. */
   memberConversationActions?: ConversationActions;
+  /** MOD-08-API-08: Direct Specs and DM requests. Absent, the four routes answer 503. */
+  memberDirectSpecs?: DirectSpecs;
+  /** MOD-08-API-09: unmatch and the close path. Absent, the unmatch route answers 503. */
+  memberCloser?: ConversationCloser;
   /** MOD-03-API-07: phone sign-in (P1). Absent, both routes answer 503. */
   memberPhone?: PhoneSignIn;
   /** MOD-03-API-06b: D17's sign-in methods. Absent, the three routes answer 503. */
@@ -442,6 +450,17 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.member,
       rateLimits: deps.rateLimits,
       ...(deps.memberConversationActions ? { actions: deps.memberConversationActions } : {}),
+    });
+    // MOD-08-API-08: Direct Specs and DM requests.
+    mountDirectSpecRoutes(router, {
+      guards: deps.auth.member,
+      idempotency: deps.idempotency,
+      ...(deps.memberDirectSpecs ? { directSpecs: deps.memberDirectSpecs } : {}),
+    });
+    // MOD-08-API-09: unmatch.
+    mountUnmatchRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberCloser ? { closer: deps.memberCloser } : {}),
     });
     // Not built yet: in the document only, 404 at runtime (docs-only.ts).
     registerDocsOnlyMemberRoutes(router);
