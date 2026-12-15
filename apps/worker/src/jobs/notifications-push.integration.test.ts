@@ -203,7 +203,11 @@ describe.skipIf(!ready)('notifications.deliver: push', () => {
     };
   };
   const inTx: RunTx = (fn) => withWorkerTx(worker, fn);
-  const deliver = (d: DeliveryDeps) => deliverOne(inTx, d);
+  /**
+   * Delivers this test's own rows only (`onlyNotificationIds`, P-0495): the claim otherwise takes
+   * the oldest due row of the whole table, whatever other suites left queued.
+   */
+  const deliver = (d: DeliveryDeps) => deliverOne(inTx, { ...d, onlyNotificationIds: [...made] });
 
   /** "HH:MM" in UTC, `minutes` from now. */
   const utcPlus = (minutes: number) =>
@@ -459,12 +463,13 @@ describe.skipIf(!ready)('notifications.deliver: push', () => {
     await expect(pending.send(crash)).rejects.toThrow('process died');
     expect(expo.calls).toHaveLength(1);
     expect(await state(id)).toMatchObject({ status: 'queued', provider_msg_id: null });
-    // Within the lease no run takes it.
-    expect((await deliver(deps(expo)))?.id).not.toBe(id);
+    // Within the lease no run takes it. This test is of the job's own claim, so it stays
+    // unfiltered; its row is dated 1990, before anything another suite can leave (P-0495).
+    expect((await deliverOne(inTx, deps(expo)))?.id).not.toBe(id);
     // Past the lease the next run ends it unknown, without a second send.
-    await owner`UPDATE notifications SET scheduled_for = now() - interval '1 second' WHERE id = ${id}`;
+    await owner`UPDATE notifications SET scheduled_for = '1990-01-01T00:00:00Z' WHERE id = ${id}`;
     expect(PUSH_LEASE_MS).toBeGreaterThan(0);
-    expect((await deliver(deps(expo)))?.outcome).toEqual({
+    expect((await deliverOne(inTx, deps(expo)))?.outcome).toEqual({
       kind: 'failed',
       error: SEND_OUTCOME_UNKNOWN,
     });

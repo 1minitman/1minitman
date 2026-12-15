@@ -74,6 +74,7 @@ module "railway" {
       R2_BUCKET_VARIANTS   = module.r2.bucket_names["variants"]
       R2_BUCKET_EXPORTS    = module.r2.bucket_names["exports"]
       R2_BUCKET_BACKUPS    = module.r2.bucket_names["backups"]
+      R2_BUCKET_INVOICES   = module.r2.bucket_names["invoices"]
     },
     # The three Pages origins, then any extra origin the owner lists.
     { CORS_ALLOWED_ORIGINS = join(",", distinct(concat(flatten(values(module.pages.origins)), var.cors_allowed_origins))) },

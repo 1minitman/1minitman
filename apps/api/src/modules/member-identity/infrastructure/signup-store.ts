@@ -2,6 +2,7 @@ import { withMemberTx, type Database } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import type { AgeGate, SignupAccounts } from '../application/email-signup';
 import type { SessionTokens } from './token-sessions';
+import { insertUnlessEmailTaken } from './new-account';
 
 // PostgreSQL side of email sign-up (MOD-03-API-03a): `age_gate_blocks`, and the account, device and session
 // rows `email/verify` writes. Hashes travel as hex here and as `sha256_hash` bytes in the tables.
@@ -46,7 +47,7 @@ export const postgresSignupAccounts = (
   const find = async (email: string): Promise<ExistingAccount | undefined> => {
     const [row] = await database.db.execute<ExistingAccount>(sql`
       SELECT id::text AS id, status::text AS status, onboarding_step
-        FROM users WHERE email = ${email} AND deleted_at IS NULL`);
+        FROM users WHERE id = member_id_by_email(${email}) AND deleted_at IS NULL`);
     return row;
   };
 
@@ -66,13 +67,15 @@ export const postgresSignupAccounts = (
            WHERE id = ${memberId}::uuid`);
         step = existing.onboarding_step;
       } else {
-        const created = await tx.execute<{ onboarding_step: number }>(sql`
+        const created = await insertUnlessEmailTaken<{ onboarding_step: number }>(
+          tx,
+          sql`
           INSERT INTO users (id, email, email_verified_at, status, onboarding_step, signup_path,
                              locale)
           VALUES (${memberId}::uuid, ${input.email}, now(), 'onboarding', 3, 'email',
                   ${input.locale}::app_locale)
-          ON CONFLICT (email) WHERE deleted_at IS NULL DO NOTHING
-          RETURNING onboarding_step`);
+          RETURNING onboarding_step`,
+        );
         // Another verify created the account first: start again and resume it.
         if (created.length === 0) return null;
         step = created[0]!.onboarding_step;

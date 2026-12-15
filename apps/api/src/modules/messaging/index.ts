@@ -58,6 +58,38 @@ export {
 export { mountSendRoutes, type SendRoutesDeps } from './http/send-routes';
 export { postgresSendStore } from './infrastructure/send-store';
 export { messageView, type MessageView } from './application/chat';
+
+// MOD-08-API-07 (P-0451, TRX-262): read marking, settings, reactions and delete.
+export {
+  createConversationActions,
+  type ConversationActions,
+  type ConversationActionsDeps,
+} from './application/actions';
+export type {
+  ActionsStore,
+  ReactionRow,
+  ReactionTarget,
+  ReadContext,
+  SettingsPatch,
+} from './application/actions-ports';
+export { participantView } from './application/chat';
+export { mountActionsRoutes, type ActionsRoutesDeps } from './http/actions-routes';
+export { postgresActionsStore } from './infrastructure/actions-store';
+
+// MOD-08-API-10 (P-0454, TRX-265): the chat's WebSocket events.
+export {
+  messagingSocketEvents,
+  type MessagingSocketDeps,
+  type SocketContext,
+} from './application/socket-events';
+export {
+  TYPING_TTL_SECONDS,
+  type LocaleOf,
+  type TypingAllowance,
+  type TypingStore,
+} from './application/socket-ports';
+export { registerMessagingSocketEvents, type SocketRegistrar } from './http/socket-routes';
+export { postgresLocaleOf, typingKey, typingStore } from './infrastructure/typing-store';
 // MOD-08-API-08 (P-0452, TRX-264): Direct Specs and DM requests.
 export {
   CHAT_FULL_ENTITLEMENT,
