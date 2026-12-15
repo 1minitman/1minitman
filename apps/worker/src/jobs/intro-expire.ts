@@ -1,4 +1,5 @@
 import {
+  claimExpiredIntroAnnouncement,
   endLiveIntro,
   expireIntroSession,
   withWorkerTx,
@@ -33,6 +34,8 @@ export interface IntroExpireOutcome {
   ended: number;
   expired: number;
   lapsed: number;
+  /** Sessions expired elsewhere (unmatch, a block; 0081) announced by this run (TRX-256). */
+  announced: number;
 }
 
 const decisionWindowHours = async (tx: Tx): Promise<number> => {
@@ -82,7 +85,10 @@ const decidedFrames = (e: { sessionId: string; matchId: string; userA: string; u
  *   members get `intro.ended`;
  * - an intro still waiting past `expires_at` (`intro.window_hours`) expires, and so does an `ended`
  *   one whose `decide_by` passed with one or no decision: the session and match end
- *   `intro_expired` with no cooldown, and both members get `intro.decided` with outcome `expired`.
+ *   `intro_expired` with no cooldown, and both members get `intro.decided` with outcome `expired`;
+ * - an intro expired anywhere else (`unmatch()`, the block trigger; 0081) and not yet announced
+ *   gets the same `intro.decided` frame to both members, once (`decided_announced_at`, 0083;
+ *   TRX-256). The expiries above set that column in the same write.
  * Frames go out after the writes commit; a failed publish is logged and never fails the run.
  */
 export const expireIntros = async (
@@ -139,11 +145,21 @@ export const expireIntros = async (
     frames,
     batchSize,
   );
+  const announced = await sweep(
+    database,
+    pick(sql`status = 'expired' AND decided_announced_at IS NULL`),
+    async (tx, id) => {
+      const e = await claimExpiredIntroAnnouncement(tx, id);
+      return e ? decidedFrames(e) : null;
+    },
+    frames,
+    batchSize,
+  );
   if (options.events && frames.length > 0) {
     const failed = await options.events.publish(frames);
     if (failed > 0) options.logger.warn('intro frames not published', { failed });
   }
-  return { ended, expired, lapsed };
+  return { ended, expired, lapsed, announced };
 };
 
 /** `intro.expire`: every 5 minutes (`worker_jobs.cron`, migration 0072). */

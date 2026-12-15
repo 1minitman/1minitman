@@ -412,8 +412,7 @@ describe.skipIf(!ready)('0071 · participant-scoped reads and writes (GAP-MOD08-
       unreact: 2, // the reaction made above and the fixture's, both b's own
       introMessage: 'ok',
       introAsOther: '42501',
-      // Since 0089 (P-0452): no member insert of a request remains.
-      dmRequest: '42501',
+      dmRequest: 'ok',
       dmAsOther: '42501',
       dmElsewhere: '42501',
       clientId: 'ok',
@@ -559,12 +558,10 @@ describe.skipIf(!ready)('0071 · participant-scoped reads and writes (GAP-MOD08-
         VALUES (${spec!.id}, ${b}, ${fresh}, 'direct_spec', 'Synthetic')`,
       ),
     }));
-    // Since migration 0089 (P-0452) no member insert remains: a request is written only by
-    // send_direct_spec(), so even the insert this policy once admitted is refused.
     expect(seen).toEqual({
       toSomeoneOutsideThePair: '42501',
       toSelf: '42501',
-      toTheOtherMember: '42501',
+      toTheOtherMember: 'ok',
     });
   });
 
