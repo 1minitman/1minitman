@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { PasswordReset } from '../modules/member-identity';
+import { createMemberGuards } from '../platform/auth';
 import { requestContext } from '../platform/http/middleware';
 import { errorHandler } from '../platform/http/problem';
 import { createRouter } from '../platform/http/router';
@@ -141,6 +142,69 @@ describe('the member surface', () => {
       resend_at: at.toISOString(),
       expires_at: at.toISOString(),
     });
+  });
+
+  // MOD-08-API-11: the calls routes are mounted on the member surface behind the member guard and
+  // `calls.enabled`; without a flag reader the flag reads as off.
+  test('calls are mounted: 401 signed out, 404 feature_disabled while the flag is off', async () => {
+    const call = (
+      memberCalls: Parameters<typeof createSurfaceRouter>[1]['memberCalls'],
+      signedIn: boolean,
+    ) => {
+      const app = createRouter();
+      app.use('*', requestContext(createLogger('error')));
+      app.onError(errorHandler);
+      const deps = testAppDeps().surfaces;
+      app.route(
+        '/',
+        createSurfaceRouter('member', {
+          ...deps,
+          rateLimits: { policies, limiter: createMemoryRateLimiter() },
+          auth: {
+            ...deps.auth,
+            member: createMemberGuards({
+              tokens: {
+                verify: () =>
+                  Promise.resolve(
+                    signedIn
+                      ? {
+                          memberId: '01936f8e-0000-7000-8000-000000000001',
+                          sessionId: '01936f8e-0000-7000-8000-000000000002',
+                        }
+                      : null,
+                  ),
+              },
+              denyList: { isDenied: () => Promise.resolve(false) },
+              recentAuth: { isRecent: () => Promise.resolve(false) },
+              accountStatus: { statusOf: () => Promise.resolve('active') },
+            }),
+          },
+          ...(memberCalls ? { memberCalls } : {}),
+        }),
+      );
+      return app.request('/v1/calls/01936f8e-0000-7000-8000-000000000004/end', {
+        method: 'POST',
+        headers: { authorization: 'Bearer token' },
+      });
+    };
+    expect((await call(undefined, false)).status).toBe(401);
+    const unwired = await call(undefined, true);
+    expect(unwired.status).toBe(404);
+    expect(await unwired.json()).toMatchObject({ reason: 'feature_disabled' });
+    const asked: string[] = [];
+    const off = await call(
+      {
+        flags: {
+          isOn: (key) => {
+            asked.push(key);
+            return Promise.resolve(false);
+          },
+        },
+      },
+      true,
+    );
+    expect(off.status).toBe(404);
+    expect(asked).toEqual(['calls.enabled']);
   });
 
   test('the admin surface is never paused', async () => {

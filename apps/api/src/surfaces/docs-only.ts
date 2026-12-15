@@ -8,11 +8,6 @@ import {
   badgeStatusRoute,
   badgeSubmitRoute,
   BUILD_STATUS_EXTENSION,
-  callAnswerRoute,
-  callDeclineRoute,
-  callEndRoute,
-  callFeedbackRoute,
-  callStartRoute,
   conversationMediaRoute,
   conversationThreadRoute,
   discoveryDeckRoute,
@@ -70,12 +65,6 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   // MOD-08-API-06
   // MOD-08-API-07
   // MOD-08-API-09
-  // MOD-08-API-11
-  callStartRoute,
-  callAnswerRoute,
-  callDeclineRoute,
-  callEndRoute,
-  callFeedbackRoute,
 ] as const;
 
 /** Registers the docs-only routes in `router`'s OpenAPI registry; mounts no handler. */

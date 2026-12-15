@@ -916,6 +916,8 @@ const app = createApp({
       }
     },
     analyticsEvents: analytics.ingest,
+    // MOD-08-API-11: calls stay off behind `calls.enabled`; no call service until MOD-08-API-D1.
+    memberCalls: { flags: platformConfig.flags },
     discoveryReactions: discovery.reactions,
     // MOD-07-API-05: the hide list (H5).
     discoveryHideList: createHideList(postgresHiddenProfiles(database)),

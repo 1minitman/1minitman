@@ -738,7 +738,6 @@
         "x-rate-limit-policy": null,
         "summary": "Start an audio or video call (MF4)",
         "description": "Gold (`calls.audio_video`; 403 `entitlement`, upsell `D15` Gold), inside an existing chat only; one ringing call per conversation (409 `illegal_state`). Never recorded. Deferred: 404 `feature_disabled` while `calls.enabled` is off (MF4 shows \"Coming soon\"; rule 25).",
-        "x-1mm-status": "not-built",
         "parameters": [
           {
             "schema": {
