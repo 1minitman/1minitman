@@ -5337,6 +5337,188 @@
           "undo_until"
         ]
       },
+      "ReportCreated": {
+        "type": "object",
+        "properties": {
+          "public_ref": {
+            "type": "string",
+            "pattern": "^R-[1-9][0-9]{0,18}$"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "triaged",
+              "in_review",
+              "actioned",
+              "dismissed",
+              "duplicate"
+            ]
+          }
+        },
+        "required": [
+          "public_ref",
+          "status"
+        ]
+      },
+      "ReportCreate": {
+        "type": "object",
+        "properties": {
+          "subject_type": {
+            "type": "string",
+            "enum": [
+              "user",
+              "message",
+              "group",
+              "group_message",
+              "media",
+              "call",
+              "meetup",
+              "dm_request"
+            ]
+          },
+          "subject_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reported_user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "context": {
+            "type": "string",
+            "enum": [
+              "chat_actions",
+              "spec_profile",
+              "call",
+              "call_feedback",
+              "cancel_plan",
+              "group_info",
+              "dm_thread",
+              "meetup_after",
+              "safety_centre",
+              "block_sheet",
+              "delete_account",
+              "new_sign_in"
+            ]
+          },
+          "reason_key": {
+            "type": "string",
+            "pattern": "^[a-z_]{2,40}$"
+          },
+          "details": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "include_messages": {
+            "type": "boolean",
+            "default": true
+          },
+          "also_block": {
+            "type": "boolean",
+            "default": false
+          },
+          "screenshot_media_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 5,
+            "default": []
+          }
+        },
+        "required": [
+          "subject_type",
+          "context",
+          "reason_key"
+        ],
+        "additionalProperties": false
+      },
+      "MyReportPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MyReport"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "prev_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "count_estimate": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "prev_cursor",
+          "has_more"
+        ]
+      },
+      "MyReport": {
+        "type": "object",
+        "properties": {
+          "public_ref": {
+            "type": "string",
+            "pattern": "^R-[1-9][0-9]{0,18}$"
+          },
+          "reason_key": {
+            "type": "string",
+            "pattern": "^[a-z_]{2,40}$"
+          },
+          "reason_label_key": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "triaged",
+              "in_review",
+              "actioned",
+              "dismissed",
+              "duplicate"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "resolved_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "public_ref",
+          "reason_key",
+          "reason_label_key",
+          "status",
+          "created_at",
+          "resolved_at"
+        ]
+      },
       "BadgePhoneChallenge": {
         "type": "object",
         "properties": {
@@ -5659,188 +5841,6 @@
           "pattern",
           "applies_to",
           "locales"
-        ]
-      },
-      "ReportCreated": {
-        "type": "object",
-        "properties": {
-          "public_ref": {
-            "type": "string",
-            "pattern": "^R-[1-9][0-9]{0,18}$"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "open",
-              "triaged",
-              "in_review",
-              "actioned",
-              "dismissed",
-              "duplicate"
-            ]
-          }
-        },
-        "required": [
-          "public_ref",
-          "status"
-        ]
-      },
-      "ReportCreate": {
-        "type": "object",
-        "properties": {
-          "subject_type": {
-            "type": "string",
-            "enum": [
-              "user",
-              "message",
-              "group",
-              "group_message",
-              "media",
-              "call",
-              "meetup",
-              "dm_request"
-            ]
-          },
-          "subject_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "reported_user_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "context": {
-            "type": "string",
-            "enum": [
-              "chat_actions",
-              "spec_profile",
-              "call",
-              "call_feedback",
-              "cancel_plan",
-              "group_info",
-              "dm_thread",
-              "meetup_after",
-              "safety_centre",
-              "block_sheet",
-              "delete_account",
-              "new_sign_in"
-            ]
-          },
-          "reason_key": {
-            "type": "string",
-            "pattern": "^[a-z_]{2,40}$"
-          },
-          "details": {
-            "type": "string",
-            "maxLength": 1000
-          },
-          "include_messages": {
-            "type": "boolean",
-            "default": true
-          },
-          "also_block": {
-            "type": "boolean",
-            "default": false
-          },
-          "screenshot_media_ids": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "maxItems": 5,
-            "default": []
-          }
-        },
-        "required": [
-          "subject_type",
-          "context",
-          "reason_key"
-        ],
-        "additionalProperties": false
-      },
-      "MyReportPage": {
-        "type": "object",
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/MyReport"
-            }
-          },
-          "next_cursor": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "minLength": 1
-          },
-          "prev_cursor": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "minLength": 1
-          },
-          "has_more": {
-            "type": "boolean"
-          },
-          "count_estimate": {
-            "type": "integer",
-            "minimum": 0
-          }
-        },
-        "required": [
-          "items",
-          "next_cursor",
-          "prev_cursor",
-          "has_more"
-        ]
-      },
-      "MyReport": {
-        "type": "object",
-        "properties": {
-          "public_ref": {
-            "type": "string",
-            "pattern": "^R-[1-9][0-9]{0,18}$"
-          },
-          "reason_key": {
-            "type": "string",
-            "pattern": "^[a-z_]{2,40}$"
-          },
-          "reason_label_key": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "open",
-              "triaged",
-              "in_review",
-              "actioned",
-              "dismissed",
-              "duplicate"
-            ]
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "resolved_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "public_ref",
-          "reason_key",
-          "reason_label_key",
-          "status",
-          "created_at",
-          "resolved_at"
         ]
       },
       "AgeCheck": {
@@ -15921,6 +15921,248 @@
         }
       }
     },
+    "/v1/reports": {
+      "post": {
+        "tags": [
+          "Member safety"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": "reports.user",
+        "summary": "Report a person or content (H3)",
+        "description": "Rule 6: 20 a day (`reports.user`, 429); never oneself (422 `validation`, field code `self`). An unknown or inactive `reason_key` is 422 `validation` (`not_allowed`). A subject the caller cannot see, including one hidden by a block by the reported member, is 404 `not_found`; a member the caller has blocked can still be reported. Each screenshot is the caller's own completed `evidence` upload (404 otherwise; 409 `media_not_ready` while it is processing). Rules 2–5: severity and due time come from the reason; a report from a chat with `include_messages` freezes the last `reports.evidence_message_count` (50) messages, a call report its time and duration only; the report creates or joins one case. Rule 7: `also_block` files the report with `also_blocked` and blocks the reported member in the same transaction. An `Idempotency-Key` makes a retry answer the first report. The reported member is never told, by any channel (rule 1).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": false,
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Filed. Quote `public_ref` to support.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportCreated"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended",
+            "x-problem-codes": [
+              "suspended"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`media_not_ready`: Media not ready; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
+            "x-problem-codes": [
+              "media_not_ready",
+              "idempotency_key_reused",
+              "idempotency_in_progress"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/reports": {
+      "get": {
+        "tags": [
+          "Member safety"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "The caller's reports (H2, Safety centre)",
+        "description": "The caller's own reports, newest first: reference, reason, status and dates. A report never names the member it was about here.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "number",
+              "default": 50
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "cursor",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of reports.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyReportPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended",
+            "x-problem-codes": [
+              "suspended"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/verification/phone/start": {
       "post": {
         "tags": [
@@ -16714,250 +16956,6 @@
             "description": "`suspended`: Account suspended",
             "x-problem-codes": [
               "suspended"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "`internal`: Internal error",
-            "x-problem-codes": [
-              "internal"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/reports": {
-      "post": {
-        "tags": [
-          "Member safety"
-        ],
-        "security": [
-          {
-            "memberToken": []
-          }
-        ],
-        "x-rate-limit-policy": "reports.user",
-        "summary": "Report a person or content (H3)",
-        "description": "Rule 6: 20 a day (`reports.user`, 429); never oneself (422 `validation`, field code `self`). An unknown or inactive `reason_key` is 422 `validation` (`not_allowed`). A subject the caller cannot see, including one hidden by a block by the reported member, is 404 `not_found`; a member the caller has blocked can still be reported. Each screenshot is the caller's own completed `evidence` upload (404 otherwise; 409 `media_not_ready` while it is processing). Rules 2–5: severity and due time come from the reason; a report from a chat with `include_messages` freezes the last `reports.evidence_message_count` (50) messages, a call report its time and duration only; the report creates or joins one case. Rule 7: `also_block` files the report with `also_blocked` and blocks the reported member in the same transaction. An `Idempotency-Key` makes a retry answer the first report. The reported member is never told, by any channel (rule 1).",
-        "x-1mm-status": "not-built",
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "required": false,
-            "name": "idempotency-key",
-            "in": "header"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ReportCreate"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Filed. Quote `public_ref` to support.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ReportCreated"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
-            "x-problem-codes": [
-              "unauthenticated",
-              "session_expired"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`suspended`: Account suspended",
-            "x-problem-codes": [
-              "suspended"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "`not_found`: Not found",
-            "x-problem-codes": [
-              "not_found"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "`media_not_ready`: Media not ready; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
-            "x-problem-codes": [
-              "media_not_ready",
-              "idempotency_key_reused",
-              "idempotency_in_progress"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "`validation`: Validation failed",
-            "x-problem-codes": [
-              "validation"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "`rate_limited`: Too many requests",
-            "x-problem-codes": [
-              "rate_limited"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "`internal`: Internal error",
-            "x-problem-codes": [
-              "internal"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/me/reports": {
-      "get": {
-        "tags": [
-          "Member safety"
-        ],
-        "security": [
-          {
-            "memberToken": []
-          }
-        ],
-        "x-rate-limit-policy": null,
-        "summary": "The caller's reports (H2, Safety centre)",
-        "description": "The caller's own reports, newest first: reference, reason, status and dates. A report never names the member it was about here.",
-        "x-1mm-status": "not-built",
-        "parameters": [
-          {
-            "schema": {
-              "type": "number",
-              "default": 50
-            },
-            "required": false,
-            "name": "limit",
-            "in": "query"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 1
-            },
-            "required": false,
-            "name": "cursor",
-            "in": "query"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "One page of reports.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MyReportPage"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
-            "x-problem-codes": [
-              "unauthenticated",
-              "session_expired"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`suspended`: Account suspended",
-            "x-problem-codes": [
-              "suspended"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "`validation`: Validation failed",
-            "x-problem-codes": [
-              "validation"
             ],
             "content": {
               "application/problem+json": {
