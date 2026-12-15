@@ -1,17 +1,49 @@
-import { afterAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import postgres from 'postgres';
-import { databaseReady } from './test-env';
+import { databaseReady, withSharedTablesLock } from './test-env';
 
 // Proves migration 0143_support_member_writes.sql (MOD-14-API-02, P-0544; TRX-329) with roles.sql:
 // the support definers answer for a member only, only the member API executes them, and the client
 // ids are no API's to read. The behaviour through the member API is the API's integration test.
 
-const urls = { migration: process.env.DATABASE_MIGRATION_URL, member: process.env.DATABASE_URL };
+const urls = {
+  migration: process.env.DATABASE_MIGRATION_URL,
+  member: process.env.DATABASE_URL,
+  admin: process.env.ADMIN_DATABASE_URL,
+};
 const ready = databaseReady(urls);
 const owner = postgres(urls.migration ?? '', { max: 1, onnotice: () => {} });
 const api = postgres(urls.member ?? '', { max: 1, onnotice: () => {} });
+const run = crypto.randomUUID().slice(0, 8);
+
+// Member A's ticket, written by the owner login; member B is a second synthetic member.
+const ids = { a: '', b: '', ticket: '' };
+
+beforeAll(async () => {
+  if (!ready) return;
+  const made = await owner<{ id: string }[]>`
+    INSERT INTO users (email, first_name, status, onboarding_step, is_verified, verified_at, role)
+    SELECT 'support0143.' || ${run} || '.' || g || '@example.test', 'Synthetic', 'active', 10, true,
+           now(), 'ACTIVE'
+      FROM generate_series(1, 2) g
+    RETURNING id::text AS id`;
+  [ids.a, ids.b] = made.map((row) => row.id) as [string, string];
+  const [ticket] = await owner<{ id: string }[]>`
+    INSERT INTO support_tickets (user_id, channel, status)
+    VALUES (${ids.a}, 'in_app_chat', 'pending_member')
+    RETURNING id::text AS id`;
+  ids.ticket = ticket!.id;
+});
 
 afterAll(async () => {
+  if (ready) {
+    await owner`DELETE FROM support_messages WHERE ticket_id = ${ids.ticket}`;
+    await owner`DELETE FROM support_tickets WHERE id = ${ids.ticket}`;
+    await withSharedTablesLock(
+      () => owner`DELETE FROM users WHERE email LIKE ${`support0143.${run}.%`}`,
+      urls.admin,
+    );
+  }
   await owner.end();
   await api.end();
 });
@@ -72,6 +104,24 @@ describe.skipIf(!ready)('migration 0143: support member writes', () => {
       );
       expect(code).toBe('42501');
     }
+  });
+
+  test("post_support_message: a member cannot post on another member's ticket (P0002)", async () => {
+    const code = await api
+      .begin(async (tx) => {
+        await tx`SELECT set_config('app.user_id', ${ids.b}, true)`;
+        await tx`SELECT post_support_message(gen_random_uuid(), ${ids.ticket}, 'not mine', NULL)`;
+      })
+      .then(
+        () => 'ok',
+        (error: unknown) => (error as { code?: string }).code,
+      );
+    expect(code).toBe('P0002');
+    const [after] = await owner<{ messages: number; status: string }[]>`
+      SELECT (SELECT count(*)::int FROM support_messages WHERE ticket_id = t.id) AS messages,
+             t.status::text AS status
+        FROM support_tickets t WHERE t.id = ${ids.ticket}`;
+    expect({ ...after }).toEqual({ messages: 0, status: 'pending_member' });
   });
 
   test('support_client_ids: row security on, no policy, no member API grant', async () => {
