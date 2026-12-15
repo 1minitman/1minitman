@@ -174,7 +174,7 @@ describe.skipIf(!ready)('migration 0100: report evidence freeze', () => {
   });
 
   test('rule 3: a message subject freezes its own conversation; once only', async () => {
-    const [reporter, reported, stranger] = await people();
+    const [reporter, reported] = await people();
     const first = await conversation(reporter, reported, [{ from: reported, body: 'first chat' }], {
       closed: true,
     });
@@ -290,7 +290,7 @@ describe.skipIf(!ready)('migration 0100: report evidence freeze', () => {
   });
 
   test('the member API can run both functions and cannot read evidence', async () => {
-    const [reporter, reported, stranger] = await people();
+    const [reporter] = await people();
     const grants = await owner<{ fn: string; role: string; granted: boolean }[]>`
       SELECT f.fn, r.role, has_function_privilege(r.role, f.fn, 'EXECUTE') AS granted
         FROM (VALUES ('freeze_report_messages(uuid, uuid)'), ('report_message_sender(uuid, uuid)')) f(fn)
