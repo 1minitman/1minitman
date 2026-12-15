@@ -326,8 +326,16 @@ const configNumber = async (tx: Tx, key: string, fallback: number): Promise<numb
   return Number.isFinite(value) ? value : fallback;
 };
 
+/** A timestamp from a raw query (a Date or its text, by driver setting) as a Date, or null. */
+const dateOrNull = (value: unknown): Date | null =>
+  value === null || value === undefined ? null : new Date(value as string | Date);
+
 /** The facts the publish validator needs about a row (MOD-15-API-03, rules 3–13, 16). */
-const publishFacts = async (tx: Tx, table: ContentTable, row: Row): Promise<PublishFacts> => {
+export const publishFacts = async (
+  tx: Tx,
+  table: ContentTable,
+  row: Row,
+): Promise<PublishFacts> => {
   let sections: SectionFacts[] | undefined;
   if (table === 'site_pages') {
     const rows = (await tx.execute(sql`
@@ -377,8 +385,8 @@ const publishFacts = async (tx: Tx, table: ContentTable, row: Row): Promise<Publ
         altTextKey: (m.alt_text_key as string | null) ?? null,
         consentRef: (m.consent_ref as string | null) ?? null,
         isRealMemberOrModel: m.is_real_member_or_model === true,
-        expiresAt: (m.expires_at as Date | null) ?? null,
-        archivedAt: (m.archived_at as Date | null) ?? null,
+        expiresAt: dateOrNull(m.expires_at),
+        archivedAt: dateOrNull(m.archived_at),
       });
     }
   }
@@ -390,11 +398,10 @@ const publishFacts = async (tx: Tx, table: ContentTable, row: Row): Promise<Publ
     legal: boolean;
     safety: boolean;
   }[];
+  // The offers kill switch is a feature flag (OD-01), not a config key.
   const offers = (await tx.execute(
-    sql`SELECT value FROM remote_config WHERE key = 'offers.enabled'`,
-  )) as unknown as {
-    value: unknown;
-  }[];
+    sql`SELECT enabled FROM feature_flags WHERE key = 'offers.enabled'`,
+  )) as unknown as { enabled: boolean }[];
   let enFallbackPublished = false;
   if (row.fallback_to_en === true && row.translation_group_id) {
     const en = (await tx.execute(sql`
@@ -413,7 +420,7 @@ const publishFacts = async (tx: Tx, table: ContentTable, row: Row): Promise<Publ
     ...(sections ? { sections } : {}),
     media,
     approver: { legal: approver[0]?.legal === true, safety: approver[0]?.safety === true },
-    offersEnabled: offers[0]?.value === true,
+    offersEnabled: offers[0]?.enabled === true,
     enFallbackPublished,
     pricesUsdCents: [0, ...prices.map((p) => Number(p.cents))],
     caps: {

@@ -11,8 +11,11 @@ export const BANNED_TERM_PATTERNS: readonly RegExp[] = list.patterns.map(
   (pattern) => new RegExp(pattern.source, pattern.flags),
 );
 
-/** Any run of Unicode spaces (a no-break space among them), read as one ASCII space. */
-const SPACES = /[\s\u00a0\u1680\u2000-\u200b\u202f\u205f\u3000\ufeff]+/gu;
+/**
+ * Any run of Unicode spaces, read as one ASCII space: `\s` (which already covers the no-break,
+ * narrow no-break and other Unicode spaces) and the zero-width ones it leaves out.
+ */
+const SPACES = /[\s\u200b-\u200d\u2060]+/gu;
 
 /**
  * The banned patterns a text matches, by source. Spaces of every kind count as one plain space,

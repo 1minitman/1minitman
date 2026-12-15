@@ -60,7 +60,21 @@ describe('banned terms', () => {
   });
 
   test('a no-break or other Unicode space between the words does not hide a term', () => {
-    for (const space of ['\u00a0', '\u202f', '\u2009', '  ', '\t']) {
+    for (const space of [
+      '\u00a0',
+      '\u202f',
+      '\u1680',
+      '\u205f',
+      '\u3000',
+      '\ufeff',
+      '\u2009',
+      '  ',
+      '\t',
+      '\u200b',
+      ' \u200d',
+      '\u200c',
+      '\u2060',
+    ]) {
       expect({ space, hits: bannedTermsIn(['All', 'Access'].join(space)).length }).toEqual({
         space,
         hits: 1,
