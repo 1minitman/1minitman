@@ -12,6 +12,15 @@ import {
   adminCaseListRoute,
   adminCaseQaRoute,
   adminCaseReleaseRoute,
+  adminAbuseRuleListRoute,
+  adminAbuseRuleCreateRoute,
+  adminAbuseRulePatchRoute,
+  adminAbuseRuleTestRoute,
+  adminAbuseRuleHitsRoute,
+  adminMacroCreateRoute,
+  adminMacroDeleteRoute,
+  adminMacroListRoute,
+  adminMacroPatchRoute,
   adminCaseUnwatchRoute,
   adminCaseWatchRoute,
   adminSanctionsLadderGetRoute,
@@ -34,6 +43,9 @@ import {
   adminRiskIdentityLinkReviewRoute,
   adminRiskIdentityLinksRoute,
   adminRiskIpsRoute,
+  adminSanctionReasonCreateRoute,
+  adminSanctionReasonListRoute,
+  adminSanctionReasonPatchRoute,
 } from '@1minitman/contracts/routes';
 import { createRouter } from '../platform/http/router';
 
@@ -54,6 +66,20 @@ const BUILT: ReadonlySet<(typeof ADMIN_SAFETY_ROUTES)[number]> = new Set([
   adminCaseReleaseRoute,
   adminCaseAssignRoute,
   adminCaseDecideRoute,
+  // MOD-09-API-09 (P-0498): A17 abuse rules.
+  adminAbuseRuleListRoute,
+  adminAbuseRuleCreateRoute,
+  adminAbuseRulePatchRoute,
+  adminAbuseRuleTestRoute,
+  adminAbuseRuleHitsRoute,
+  // MOD-09-API-09c (P-0501): A17 reason codes and A14 safety macros.
+  adminSanctionReasonListRoute,
+  adminSanctionReasonCreateRoute,
+  adminSanctionReasonPatchRoute,
+  adminMacroListRoute,
+  adminMacroCreateRoute,
+  adminMacroPatchRoute,
+  adminMacroDeleteRoute,
   // MOD-09-API-06b (P-0490): watch, QA and the age check.
   adminCaseWatchRoute,
   adminCaseUnwatchRoute,

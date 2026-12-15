@@ -74,6 +74,8 @@ const SEEDED: [string, string, number, number, number | null][] = [
   ['chat.typing', 'account', 20, 10, null],
   // Migration 0092 (P-0472): read marking, the settings patch, intro open and delete.
   ['chat.actions', 'account', 120, 60, null],
+  // 0107 (GAP-MOD09-62): the A17 test panel.
+  ['admin.abuse_rule_test', 'account', 30, 60, null],
 ];
 
 describe.skipIf(!ready)('policies from PostgreSQL', () => {

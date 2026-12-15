@@ -134,14 +134,16 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
   });
 
   // 15 in the baseline [TR §13.3], otp.send.email from 0021 (GAP-MOD03-15) and
-  // otp.phone_start.ip from 0027 (GAP-MOD03-37) and admin.search from 0028 (GAP-MOD00-81).
-  test('rate_limit_policies: the 20 policies', async () => {
+  // otp.phone_start.ip from 0027 (GAP-MOD03-37), admin.search from 0028 (GAP-MOD00-81) and
+  // admin.abuse_rule_test from 0107 (GAP-MOD09-62).
+  test('rate_limit_policies: the 21 policies', async () => {
     // Seeded policies only: the API's rate-limit tests add `test.` policies while this suite runs.
     const seeded = admin.db
       .select({ key: rateLimitPolicies.key })
       .from(rateLimitPolicies)
       .where(sql`NOT starts_with(${rateLimitPolicies.key}, ${TEST_KEY_PREFIX})`);
     expect(await keysOf(seeded)).toEqual([
+      'admin.abuse_rule_test',
       'admin.login',
       'admin.search',
       'chat.actions',
@@ -198,14 +200,14 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
   test('worker_jobs: none both destructive and runnable now', async () => {
     // 66 in the baseline (54 + 12 in v3.4), 4 added by 0007, `i18n.publish` by 0015 (TRX-127),
     // `admin.break_glass.expire` by 0016 (TRX-123), 2 by 0018 (TRX-131),
-    // `admin.grants.expire_audit` by 0047 (TRX-198), `face_template.delete` by 0060 (TRX-225) and
-    // `liveness.template` by 0061 (TRX-226).
+    // `admin.grants.expire_audit` by 0047 (TRX-198), `face_template.delete` by 0060 (TRX-225),
+    // `liveness.template` by 0061 (TRX-226) and `blocks.finalize` by 0106 (TRX-286).
     // Seeded jobs only: the API and worker tests add `test_wrk_` rows while this suite runs.
     const jobs = await admin.db
       .select()
       .from(workerJobs)
       .where(sql`NOT starts_with(${workerJobs.name}, ${TEST_JOB_PREFIX})`);
-    expect(jobs).toHaveLength(77);
+    expect(jobs).toHaveLength(78);
     expect(jobs.filter((job) => job.isDestructive && job.runNowAllowed)).toEqual([]);
   });
 

@@ -9,6 +9,7 @@ import { spotlightStart } from './spotlight-start';
 import { dmExpire } from './dm-expire';
 import { introExpire } from './intro-expire';
 import { auditVerifyChain } from './audit-verify-chain';
+import { blocksFinalize } from './blocks-finalize';
 import { badgeReminders } from './badge-reminders';
 import { badgeRefundsFromProcess, createBadgeRefund } from './badge-refund';
 import { casesReleaseStale } from './cases-release-stale';
@@ -132,4 +133,6 @@ export const jobs: JobDefinition[] = [
       appEnv: process.env.APP_ENV ?? 'local',
     }),
   ]),
+  // Deferred block effects after the undo window (MOD-09-WRK-02, TRX-286).
+  blocksFinalize,
 ];

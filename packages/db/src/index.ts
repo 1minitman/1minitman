@@ -241,6 +241,7 @@ export type {
 // MOD-09-API-03 (P-0484, TRX-277): blocks (migration 0099); blockMember runs in the caller's
 // transaction, so "Block and report" (MOD-09-API-04) blocks in the report's transaction.
 export { blockMember, finalizeBlock, listMyBlocks, unblockMember } from './blocks';
+export type { FinalizedBlock } from './blocks';
 export type {
   BlockedListCursor,
   BlockedMemberRow,
