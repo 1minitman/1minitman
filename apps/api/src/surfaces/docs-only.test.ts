@@ -14,10 +14,6 @@ const EXPECTED = [
   // MOD-06-API-04
   'POST /v1/verification/liveness/session',
   'POST /v1/verification/liveness/result',
-  // MOD-06-API-05
-  'POST /v1/badge/submit',
-  'GET /v1/badge/status',
-  'POST /v1/badge/fix',
   // MOD-09-API-05
   'POST /v1/me/age-check',
   // MOD-07-API-02

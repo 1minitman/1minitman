@@ -20,6 +20,26 @@ export {
 } from './infrastructure/badge-store';
 export { mountBadgeRoutes, type BadgeRoutesDeps } from './http/badge-routes';
 
+// MOD-06-API-05 (P-0415, TRX-224): submit, status and fix (B9, B10); the API side of the Black
+// Badge payment (`BadgePayment`, read-only: refunds are the worker's `badge.refund`).
+export {
+  type BadgePayment,
+  type BadgeRefundView,
+  type PaidBadgeTransaction,
+} from './application/badge-payment';
+export {
+  badgePaymentFor,
+  productionBadgePayment,
+  readerBadgePayment,
+  sandboxBadgePayment,
+} from './infrastructure/badge-payment';
+export {
+  postgresSubmissionStore,
+  type BadgeStatusView,
+  type BadgeSubmitted,
+  type SubmissionStore,
+} from './infrastructure/submission-store';
+
 // MOD-06-API-06 (P-0416, TRX-225): PM4 and biometric consent withdrawal (rule 21).
 export {
   ENTITLEMENTS_CHANGED_EVENT,

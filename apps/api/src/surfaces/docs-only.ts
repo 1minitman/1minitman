@@ -1,12 +1,9 @@
 import {
   ageCheckSubmitRoute,
-  badgeFixRoute,
   badgeLivenessResultRoute,
   badgeLivenessSessionRoute,
   badgePhoneConfirmRoute,
   badgePhoneStartRoute,
-  badgeStatusRoute,
-  badgeSubmitRoute,
   BUILD_STATUS_EXTENSION,
   callAnswerRoute,
   callDeclineRoute,
@@ -43,10 +40,6 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   // MOD-06-API-04
   badgeLivenessSessionRoute,
   badgeLivenessResultRoute,
-  // MOD-06-API-05
-  badgeSubmitRoute,
-  badgeStatusRoute,
-  badgeFixRoute,
   // MOD-09-API-05 (the age-check upload, GAP-MOD09-02)
   ageCheckSubmitRoute,
   // MOD-07-API-02
