@@ -192,7 +192,8 @@ BEGIN
   UPDATE groups SET member_count = member_count + 1 WHERE id = p_group;
   -- N32 "join request approved" to the member, one row per channel of the template.
   INSERT INTO notifications (user_id, template_code, channel, locale, params, dedupe_key)
-  SELECT p_user, t.code, ch, u.locale, jsonb_build_object('group_id', p_group, 'group_name', g.name),
+  -- The copy's argument is `group` (packages/i18n notification-copy N32; TRX-176); group_id for the link.
+  SELECT p_user, t.code, ch, u.locale, jsonb_build_object('group', g.name, 'group_id', p_group),
          'n32:' || p_group::text || ':' || (extract(epoch FROM v_them.requested_at) * 1000000)::bigint || ':' || ch::text
     FROM notification_templates t, unnest(t.channels) AS ch, users u
    WHERE t.code = 'N32' AND u.id = p_user
