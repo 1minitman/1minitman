@@ -1,4 +1,13 @@
 import { createAnalyticsModule } from './modules/analytics';
+import {
+  createDiscoveryModule,
+  createHideList,
+  createLikesSettings,
+  postgresLikesReader,
+  postgresHiddenProfiles,
+  noPendingActionCapture,
+  postgresRestrictionCheck,
+} from './modules/discovery';
 import { assertAppEnv, createDatabase } from '@1minitman/db';
 import { INBOX_CHANGED_EVENT } from '@1minitman/contracts';
 import { RedisClient } from 'bun';
@@ -17,6 +26,7 @@ import {
   onAuditCommitted,
 } from './modules/admin-access';
 import { createModerationModule } from './modules/media-moderation';
+import { banRequesterFrom, createBadgeReviewModule } from './modules/verification';
 import { createQueueRegistry, moderationCaseReassigner } from './modules/review-queue';
 import { createRangeBreachCheck, dummyPasswordHash } from './platform/passwords';
 import { createFieldCipher, fieldKeySourceFromEnv } from './platform/crypto';
@@ -95,15 +105,15 @@ import {
 import {
   chatCodecs,
   createChatReads,
+  createConversationActions,
   createIntroService,
   createDirectSpecs,
   createMessageSender,
   postgresDirectSpecStore,
-  createConversationCloser,
-  postgresCloseStore,
   postgresSendStore,
   requestsCodec,
   nullChatSigner,
+  postgresActionsStore,
   postgresChatReader,
   redisIntroPresence,
 } from './modules/messaging';
@@ -144,7 +154,12 @@ import {
 } from './platform/rate-limit';
 import { createAdminSearch, createAdminSearchRegistry } from './platform/search';
 import { createConsoleRepository } from './modules/console';
-import { postgresBadgeStore } from './modules/verification';
+import {
+  ENTITLEMENTS_CHANGED_EVENT,
+  postgresBadgeStore,
+  postgresVerificationStore,
+} from './modules/verification';
+import { entitlementCacheKey } from './modules/member-identity';
 import { createMemberReveals, createRevealStore } from './modules/member-administration';
 import {
   createMember360Store,
@@ -523,6 +538,17 @@ const mediaModeration = createModerationModule({
   logger,
   registry: reviewQueues,
 });
+// MOD-06-API-07: A12, the Black Badge review, on the same registry and claim rules. "Also ban"
+// goes through A11's approval (`member.ban`), asked only by a decider who holds `users.ban`.
+// Refunds are the worker's `badge.refund` (rule 15), never a decision's.
+const badgeReview = createBadgeReviewModule({
+  database: adminDatabase,
+  config: platformConfig.remoteConfig,
+  adminStream,
+  ban: banRequesterFrom(adminAccess),
+  logger,
+  registry: reviewQueues,
+});
 // Product events (MOD-18-API-02). Answers 503 until the owner sets `analytics.batch_max_events`
 // (GAP-MOD18-18).
 const analytics = createAnalyticsModule({
@@ -530,6 +556,20 @@ const analytics = createAnalyticsModule({
   redis,
   logger,
   remoteConfig: platformConfig.remoteConfig,
+});
+// Reactions, Undo and Rewind (MOD-07-API-04): the Redis served set, the restriction read, the
+// N01–N03 outbox and the match events after commit. A refused Like's pending action is not stored until MOD-06's store
+// is wired (PLACEHOLDER, GAP-MOD07-18).
+const discovery = createDiscoveryModule({
+  database,
+  redis,
+  outbox: notifications.outbox,
+  publish: (memberId, frame) =>
+    withTimeout(gateway.publishToUser(memberId, frame), REALTIME_REDIS_TIMEOUT_MS, 'publish'),
+  logger,
+  pendingCapture: noPendingActionCapture,
+  // GAP-MOD07-21: a member restricted from discovery or new conversations cannot react.
+  restrictionCheckFor: postgresRestrictionCheck,
 });
 
 // Google and Apple sign-in (MOD-03-API-06a) on the same core and sign-in step. The S2 code e-mail
@@ -607,6 +647,11 @@ const app = createApp({
       moderation: mediaModeration,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
     },
+    badgeReview: {
+      review: badgeReview,
+      scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
+      adminChecks: adminAccess.ports,
+    },
     memberIdentity: {
       reset: memberRecovery,
       // MOD-03-API-09: the billing web app's cookie session; writes only from allowed origins.
@@ -638,6 +683,22 @@ const app = createApp({
     ...(memberOAuth ? { memberOAuth } : {}),
     memberOnboarding,
     memberSetup,
+    // MOD-06-API-02: B0 and B7.
+    memberBadge: postgresBadgeStore(database),
+    // MOD-06-API-06: PM4; after a withdrawal, the entitlement cache goes and the sockets hear it.
+    memberVerification: postgresVerificationStore(database),
+    verificationWithdrawn: async (memberId) => {
+      await withTimeout(
+        redis.del(entitlementCacheKey(memberId)),
+        REALTIME_REDIS_TIMEOUT_MS,
+        'ent clear',
+      );
+      await withTimeout(
+        gateway.publishToUser(memberId, { type: ENTITLEMENTS_CHANGED_EVENT, data: {} }),
+        REALTIME_REDIS_TIMEOUT_MS,
+        'publish',
+      );
+    },
     // MOD-08-API-03 (TRX-247): intro open and message; presence in Redis, frames on the gateway.
     memberIntros: createIntroService({
       database,
@@ -663,6 +724,17 @@ const app = createApp({
         cache: redisEntitlementCache(redis),
       }),
       codecs: chatCodecs(),
+    }),
+    // MOD-08-API-07 (TRX-262): read marking, settings, reactions and delete (migration 0087).
+    memberConversationActions: createConversationActions({
+      store: postgresActionsStore(database),
+      reader: postgresChatReader(database),
+      entitlements: createEntitlementResolver({
+        source: postgresEntitlementSource(database),
+        cache: redisEntitlementCache(redis),
+      }),
+      publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
+      logger,
     }),
     // MOD-08-API-06 (TRX-257): the chat send through send_message() (migration 0084).
     memberSend: createMessageSender({
@@ -699,14 +771,6 @@ const app = createApp({
       publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
       logger,
     }),
-    // MOD-08-API-09 (TRX-266): unmatch through migration 0091's one close path.
-    memberCloser: createConversationCloser({
-      store: postgresCloseStore(database),
-      publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
-      logger,
-    }),
-    // MOD-06-API-02: B0 and B7.
-    memberBadge: postgresBadgeStore(database),
     ...(memberPhone ? { memberPhone } : {}),
     ...(memberSignInMethods ? { memberSignInMethods } : {}),
     memberPrompts,
@@ -730,6 +794,15 @@ const app = createApp({
       }
     },
     analyticsEvents: analytics.ingest,
+    discoveryReactions: discovery.reactions,
+    // MOD-07-API-05: the hide list (H5).
+    discoveryHideList: createHideList(postgresHiddenProfiles(database)),
+    // MOD-07-API-06: the likes summary and filter (the list and the match read come with the
+    // deck's follow-up, which wires the photo signer and the consent adapter).
+    discoveryLikesSettings: createLikesSettings({
+      reader: postgresLikesReader(database),
+      entitlements: memberEntitlements,
+    }),
     adminAccess: {
       readMe: adminAccess.readMe,
       ...(adminAccess.signIn ? { signIn: adminAccess.signIn } : {}),
