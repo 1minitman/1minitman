@@ -5771,7 +5771,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/direct-specs": {
+    "/v1/conversations/{id}/read": {
         parameters: {
             query?: never;
             header?: never;
@@ -5781,53 +5781,33 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Send a Direct Spec (D11)
-         * @description Gold only (403 `entitlement`, upsell `D15` Gold); `direct_specs.per_week` (20 a week) and at most `gold.new_account_abroad_ds_7d` abroad in the first 7 days of Gold: 402 `quota_exhausted` with `limit` and `used` (rule 16). `note` is 1 to `direct_spec.note_max` characters; the contact-detail filter refuses it with 422 `safety_filter`. 403 `restricted`; a member who cannot be reached (hidden, gone, or a block either way) is 404 `not_found`, so a block is never told; 409 `conversation_exists` for a pending request or a live thread (`uq_dm_pending_pair`, `uq_conv_live_pair`; rule 17). The answer’s `status` is `pending` or `filtered`. Idempotent by `uq_dm_pending_pair`; an `Idempotency-Key` is also accepted (Recommendation, §4.1).
+         * Mark read up to a message (D9)
+         * @description The watermark only moves forward. `read.updated` goes to Gold viewers only, and only when the reader sends receipts (rule 12).
          */
         post: {
             parameters: {
                 query?: never;
-                header?: {
-                    "idempotency-key"?: string;
+                header?: never;
+                path: {
+                    id: string;
                 };
-                path?: never;
                 cookie?: never;
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["DirectSpecRequest"];
+                    "application/json": components["schemas"]["ReadMarkRequest"];
                 };
             };
             responses: {
-                /** @description The request. */
-                200: {
+                /** @description Marked. */
+                204: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content: {
-                        "application/json": components["schemas"]["DmRequest"];
-                    };
+                    content?: never;
                 };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
                 401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `quota_exhausted`: Quota exhausted */
-                402: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `entitlement`: Entitlement required; `restricted`: Account restricted */
-                403: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -5837,82 +5817,6 @@ export interface paths {
                 };
                 /** @description `not_found`: Not found */
                 404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `conversation_exists`: Conversation exists; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `validation`: Validation failed; `safety_filter`: Safety filter */
-                422: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `internal`: Internal error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/requests": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Message requests (H7)
-         * @description `list` `pending` (default) or `filtered` (likely spam; rule 18), with the sender’s card. The sender never sees read status before acceptance (rule 12).
-         */
-        get: {
-            parameters: {
-                query?: {
-                    list?: "pending" | "filtered";
-                    cursor?: string;
-                };
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description One page. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["RequestsPage"];
-                    };
-                };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -5940,15 +5844,13 @@ export interface paths {
                 };
             };
         };
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/v1/requests/{id}/accept": {
+    "/v1/conversations/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -5957,11 +5859,15 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
         /**
-         * Accept a request (H7, H8)
-         * @description Opens the conversation (`state` `open`, `opened_via` `dm_accepted`) and uses a slot (rule 18): 403 `conversation_limit` at the limit (upsell `D15` Premium or Gold), 403 `entitlement` without `chat.full`. 409 `not_pending` when the request was already answered or expired. Sends `request.updated`. Carries the fair-use `notice` past the Gold soft cap (TRX-001).
+         * Mute, archive, per-chat read receipts (D10)
+         * @description `muted`, `archived` and `send_read_receipts` (true, false, or null to inherit `user_settings.send_read_receipts`; TRX-037). Last write wins; archive and mute do not release a slot.
          */
-        post: {
+        patch: {
             parameters: {
                 query?: never;
                 header?: never;
@@ -5970,28 +5876,23 @@ export interface paths {
                 };
                 cookie?: never;
             };
-            requestBody?: never;
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ConversationPatch"];
+                };
+            };
             responses: {
-                /** @description The conversation. */
+                /** @description The caller’s state. */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["RequestAccepted"];
+                        "application/json": components["schemas"]["ParticipantState"];
                     };
                 };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
                 401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `conversation_limit`: Conversation limit; `entitlement`: Entitlement required */
-                403: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -6008,8 +5909,8 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `not_pending`: Not pending */
-                409: {
+                /** @description `validation`: Validation failed */
+                422: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -6028,13 +5929,9 @@ export interface paths {
                 };
             };
         };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
         trace?: never;
     };
-    "/v1/requests/{id}/decline": {
+    "/v1/messages/{id}/reaction": {
         parameters: {
             query?: never;
             header?: never;
@@ -6042,12 +5939,87 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put?: never;
         /**
-         * Decline a request (H7)
-         * @description The conversation closes with `closed_reason` `declined`; sends `request.updated` and `conversation.closed`. 409 `not_pending` when the request was already answered or expired.
+         * React to a message (D9)
+         * @description One emoji per member per message (1–16 characters; the set is GAP-MOD08-09); a second PUT replaces it. Sends `message.reaction`.
          */
-        post: {
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["MessageReactionRequest"];
+                };
+            };
+            responses: {
+                /** @description The reaction. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MessageReaction"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        /**
+         * Remove my reaction (D9)
+         * @description Naturally idempotent. Sends `message.reaction` with `emoji` null.
+         */
+        delete: {
             parameters: {
                 query?: never;
                 header?: never;
@@ -6058,7 +6030,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Declined. */
+                /** @description Removed. */
                 204: {
                     headers: {
                         [name: string]: unknown;
@@ -6083,8 +6055,8 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `not_pending`: Not pending */
-                409: {
+                /** @description `rate_limited`: Too many requests */
+                429: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -6103,7 +6075,72 @@ export interface paths {
                 };
             };
         };
-        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/messages/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete my message (D9)
+         * @description Sets `deleted_at`; a repeat is a no-op. 404 also when the caller is not the sender. Sends `message.deleted`.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Deleted. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
         options?: never;
         head?: never;
         patch?: never;
@@ -8048,7 +8085,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/conversations/{id}/read": {
+    "/v1/direct-specs": {
         parameters: {
             query?: never;
             header?: never;
@@ -8058,8 +8095,185 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Mark read up to a message (D9)
-         * @description The watermark only moves forward. `read.updated` goes to Gold viewers only, and only when the reader sends receipts (rule 12).
+         * Send a Direct Spec (D11)
+         * @description Gold only (403 `entitlement`, upsell `D15` Gold); `direct_specs.per_week` (20 a week) and at most `gold.new_account_abroad_ds_7d` abroad in the first 7 days of Gold: 402 `quota_exhausted` with `limit` and `used` (rule 16). `note` is 1 to `direct_spec.note_max` characters; the contact-detail filter refuses it with 422 `safety_filter`. 403 `restricted`, 403 `blocked`; 409 `conversation_exists` for a pending request or a live thread (`uq_dm_pending_pair`, `uq_conv_live_pair`; rule 17). The answer’s `status` is `pending` or `filtered`. Idempotent by `uq_dm_pending_pair`; an `Idempotency-Key` is also accepted (Recommendation, §4.1).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    "idempotency-key"?: string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["DirectSpecRequest"];
+                };
+            };
+            responses: {
+                /** @description The request. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DmRequest"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `quota_exhausted`: Quota exhausted */
+                402: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `entitlement`: Entitlement required; `restricted`: Account restricted; `blocked`: Blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `conversation_exists`: Conversation exists; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed; `safety_filter`: Safety filter */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Message requests (H7)
+         * @description `list` `pending` (default) or `filtered` (likely spam; rule 18), with the sender’s card. The sender never sees read status before acceptance (rule 12).
+         */
+        get: {
+            parameters: {
+                query?: {
+                    list?: "pending" | "filtered";
+                    cursor?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description One page. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RequestsPage"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/requests/{id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept a request (H7, H8)
+         * @description Opens the conversation (`state` `open`, `opened_via` `dm_accepted`) and uses a slot (rule 18): 403 `conversation_limit` at the limit (upsell `D15` Premium or Gold), 403 `entitlement` without `chat.full`. 409 `not_pending` when the request was already answered or expired. Sends `request.updated`. Carries the fair-use `notice` past the Gold soft cap (TRX-001).
          */
         post: {
             parameters: {
@@ -8070,21 +8284,28 @@ export interface paths {
                 };
                 cookie?: never;
             };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["ReadMarkRequest"];
-                };
-            };
+            requestBody?: never;
             responses: {
-                /** @description Marked. */
-                204: {
+                /** @description The conversation. */
+                200: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["RequestAccepted"];
+                    };
                 };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
                 401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `conversation_limit`: Conversation limit; `entitlement`: Entitlement required */
+                403: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -8101,8 +8322,8 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `validation`: Validation failed */
-                422: {
+                /** @description `not_pending`: Not pending */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -8127,7 +8348,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/messages/{id}/reaction": {
+    "/v1/requests/{id}/decline": {
         parameters: {
             query?: never;
             header?: never;
@@ -8135,87 +8356,12 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
+        put?: never;
         /**
-         * React to a message (D9)
-         * @description One emoji per member per message (1–16 characters; the set is GAP-MOD08-09); a second PUT replaces it. Sends `message.reaction`.
+         * Decline a request (H7)
+         * @description The conversation closes with `closed_reason` `declined`; sends `request.updated` and `conversation.closed`. 409 `not_pending` when the request was already answered or expired.
          */
-        put: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    id: string;
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["MessageReactionRequest"];
-                };
-            };
-            responses: {
-                /** @description The reaction. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["MessageReaction"];
-                    };
-                };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `not_found`: Not found */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `validation`: Validation failed */
-                422: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `rate_limited`: Too many requests */
-                429: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `internal`: Internal error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-            };
-        };
-        post?: never;
-        /**
-         * Remove my reaction (D9)
-         * @description Naturally idempotent. Sends `message.reaction` with `emoji` null.
-         */
-        delete: {
+        post: {
             parameters: {
                 query?: never;
                 header?: never;
@@ -8226,7 +8372,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Removed. */
+                /** @description Declined. */
                 204: {
                     headers: {
                         [name: string]: unknown;
@@ -8251,8 +8397,8 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `rate_limited`: Too many requests */
-                429: {
+                /** @description `not_pending`: Not pending */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -8271,156 +8417,10 @@ export interface paths {
                 };
             };
         };
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/messages/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /**
-         * Delete my message (D9)
-         * @description Sets `deleted_at`; a repeat is a no-op. 404 also when the caller is not the sender. Sends `message.deleted`.
-         */
-        delete: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    id: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Deleted. */
-                204: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `not_found`: Not found */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `internal`: Internal error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-            };
-        };
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/conversations/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        /**
-         * Mute, archive, per-chat read receipts (D10)
-         * @description `muted`, `archived` and `send_read_receipts` (true, false, or null to inherit `user_settings.send_read_receipts`; TRX-037). Last write wins; archive and mute do not release a slot.
-         */
-        patch: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    id: string;
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["ConversationPatch"];
-                };
-            };
-            responses: {
-                /** @description The caller’s state. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ParticipantState"];
-                    };
-                };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `not_found`: Not found */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `validation`: Validation failed */
-                422: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `internal`: Internal error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-            };
-        };
+        patch?: never;
         trace?: never;
     };
     "/v1/matches/{id}/unmatch": {
@@ -11777,73 +11777,29 @@ export interface components {
             conversation_id: string;
             notice?: components["schemas"]["FairUseNotice"];
         };
-        DmRequest: {
+        ReadMarkRequest: {
             /** Format: uuid */
-            id: string;
+            last_read_message_id: string;
+        };
+        ParticipantState: {
             /** Format: uuid */
             conversation_id: string;
-            kind: components["schemas"]["DmKind"];
-            status: components["schemas"]["DmStatus"];
+            state: components["schemas"]["ConversationState"];
+            muted: boolean;
+            archived: boolean;
+            send_read_receipts: boolean | null;
+            read_only_reason: components["schemas"]["ReadOnlyReason"];
+            unread_count: number;
             /** Format: uuid */
-            recipient_id: string;
-            note: string;
-            /** Format: uuid */
-            prompt_answer_id: string | null;
-            is_cross_border: boolean;
-            /** Format: date-time */
-            created_at: string;
-            /** Format: date-time */
-            expires_at: string;
+            last_read_message_id: string | null;
         };
-        /** @enum {string} */
-        DmKind: "direct_spec" | "group_member";
-        /** @enum {string} */
-        DmStatus: "pending" | "accepted" | "declined" | "blocked" | "expired" | "filtered";
-        DirectSpecRequest: {
-            /** Format: uuid */
-            target_id: string;
-            note: string;
-            /** Format: uuid */
-            prompt_answer_id?: string;
+        ConversationPatch: {
+            muted?: boolean;
+            archived?: boolean;
+            send_read_receipts?: boolean | null;
         };
-        RequestsPage: {
-            items: components["schemas"]["InboxRequest"][];
-            next_cursor: string | null;
-            has_more: boolean;
-        };
-        InboxRequest: {
-            /** Format: uuid */
-            id: string;
-            /** Format: uuid */
-            conversation_id: string;
-            kind: components["schemas"]["DmKind"];
-            status: components["schemas"]["DmStatus"];
-            note: string;
-            /** Format: uuid */
-            prompt_answer_id: string | null;
-            is_cross_border: boolean;
-            /** Format: date-time */
-            created_at: string;
-            /** Format: date-time */
-            expires_at: string;
-            sender: components["schemas"]["SpecCard"];
-        };
-        SpecCard: {
-            /** Format: uuid */
-            user_id: string;
-            nickname: string;
-            age: number;
-            is_verified: boolean;
-            /** Format: uri */
-            photo_url: string | null;
-            distance_band: string | null;
-            shared_specs: string[];
-            active_now: boolean;
-        };
-        RequestAccepted: {
-            /** Format: uuid */
-            conversation_id: string;
-            notice?: components["schemas"]["FairUseNotice"];
+        MessageReactionRequest: {
+            emoji: string;
         };
         BadgePhoneChallenge: {
             /** Format: uuid */
@@ -12014,6 +11970,18 @@ export interface components {
         };
         /** @enum {string} */
         DeckTab: "for_you" | "nearby" | "new" | "international";
+        SpecCard: {
+            /** Format: uuid */
+            user_id: string;
+            nickname: string;
+            age: number;
+            is_verified: boolean;
+            /** Format: uri */
+            photo_url: string | null;
+            distance_band: string | null;
+            shared_specs: string[];
+            active_now: boolean;
+        };
         DeckQuota: {
             used: number;
             limit: number | null;
@@ -12151,18 +12119,6 @@ export interface components {
             next_before: string | null;
             read_watermark: components["schemas"]["ReadWatermark"];
         };
-        ParticipantState: {
-            /** Format: uuid */
-            conversation_id: string;
-            state: components["schemas"]["ConversationState"];
-            muted: boolean;
-            archived: boolean;
-            send_read_receipts: boolean | null;
-            read_only_reason: components["schemas"]["ReadOnlyReason"];
-            unread_count: number;
-            /** Format: uuid */
-            last_read_message_id: string | null;
-        };
         ReadWatermark: {
             /** Format: uuid */
             user_id: string;
@@ -12190,17 +12146,61 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
-        ReadMarkRequest: {
+        DmRequest: {
             /** Format: uuid */
-            last_read_message_id: string;
+            id: string;
+            /** Format: uuid */
+            conversation_id: string;
+            kind: components["schemas"]["DmKind"];
+            status: components["schemas"]["DmStatus"];
+            /** Format: uuid */
+            recipient_id: string;
+            note: string;
+            /** Format: uuid */
+            prompt_answer_id: string | null;
+            is_cross_border: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            expires_at: string;
         };
-        MessageReactionRequest: {
-            emoji: string;
+        /** @enum {string} */
+        DmKind: "direct_spec" | "group_member";
+        /** @enum {string} */
+        DmStatus: "pending" | "accepted" | "declined" | "blocked" | "expired" | "filtered";
+        DirectSpecRequest: {
+            /** Format: uuid */
+            target_id: string;
+            note: string;
+            /** Format: uuid */
+            prompt_answer_id?: string;
         };
-        ConversationPatch: {
-            muted?: boolean;
-            archived?: boolean;
-            send_read_receipts?: boolean | null;
+        RequestsPage: {
+            items: components["schemas"]["InboxRequest"][];
+            next_cursor: string | null;
+            has_more: boolean;
+        };
+        InboxRequest: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            conversation_id: string;
+            kind: components["schemas"]["DmKind"];
+            status: components["schemas"]["DmStatus"];
+            note: string;
+            /** Format: uuid */
+            prompt_answer_id: string | null;
+            is_cross_border: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            expires_at: string;
+            sender: components["schemas"]["SpecCard"];
+        };
+        RequestAccepted: {
+            /** Format: uuid */
+            conversation_id: string;
+            notice?: components["schemas"]["FairUseNotice"];
         };
         CallJoin: {
             call: components["schemas"]["Call"];
