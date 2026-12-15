@@ -266,7 +266,14 @@ describe.skipIf(!ready)('notifications.deliver', () => {
   };
 
   const inTx: RunTx = (fn) => withWorkerTx(worker, fn);
-  const deliver = (d: DeliveryDeps, skip: string[] = []) => deliverOne(inTx, d, skip);
+  /**
+   * Delivers this test's own rows only (`onlyNotificationIds`, P-0495): the claim otherwise takes
+   * the oldest due row of the whole table, whatever other suites left queued.
+   */
+  const deliver = (d: DeliveryDeps, skip: string[] = []) =>
+    deliverOne(inTx, { ...d, onlyNotificationIds: [...made] }, skip);
+  /** The job's own claim, unfiltered: for the tests of claim order (rows dated before 2000). */
+  const deliverAny = (d: DeliveryDeps) => deliverOne(inTx, d);
 
   test('migration 0024: the job runs every minute', async () => {
     const [row] = await owner<{ cron: string; is_active: boolean }[]>`
@@ -288,6 +295,7 @@ describe.skipIf(!ready)('notifications.deliver', () => {
         to: `staff.${run}@example.test`,
         subject: 'Hello Ada',
         text: `Open ${CONSOLE}/invite/tok%20en%2F1 to join. It's yours.`,
+        html: expect.any(String),
         idempotencyKey: `notification:${id}`,
       },
     ]);
@@ -440,6 +448,7 @@ describe.skipIf(!ready)('notifications.deliver', () => {
           to: `member.${run}@example.test`,
           subject: 'Likes',
           text: 'Someone liked you.',
+          html: expect.any(String),
           idempotencyKey: `notification:${on}`,
         },
       ]);
@@ -454,8 +463,8 @@ describe.skipIf(!ready)('notifications.deliver', () => {
     await owner`UPDATE notifications SET scheduled_for = '1999-06-01T00:00:00Z' WHERE id = ${later}`;
     await owner`UPDATE notifications SET scheduled_for = '1999-01-01T00:00:00Z' WHERE id = ${earlier}`;
     const { deps: d } = deps();
-    expect((await deliver(d))?.id).toBe(earlier);
-    expect((await deliver(d))?.id).toBe(later);
+    expect((await deliverAny(d))?.id).toBe(earlier);
+    expect((await deliverAny(d))?.id).toBe(later);
   });
 
   test('a row another run holds is skipped, not waited for', async () => {
@@ -466,7 +475,7 @@ describe.skipIf(!ready)('notifications.deliver', () => {
     const { deps: d } = deps();
     await owner.begin(async (tx) => {
       await tx`SELECT 1 FROM notifications WHERE id = ${held} FOR UPDATE`;
-      expect((await deliver(d))?.id).toBe(free);
+      expect((await deliverAny(d))?.id).toBe(free);
     });
     expect((await state(held)).status).toBe('queued');
   });
@@ -493,6 +502,45 @@ describe.skipIf(!ready)('notifications.deliver', () => {
       expect(emails).toHaveLength(1);
     } finally {
       await owner`DELETE FROM notification_preferences WHERE user_id = ${memberId}`;
+    }
+  });
+
+  test('the e-mail has the NT3 layout as its HTML twin; the legal line only with all three values', async () => {
+    // P-0339: the text part is unchanged; the HTML carries the heading, the body, the button to
+    // the built link and the footer. Fake legal values only (GAP-MOD11-70), restored after.
+    const keys = ['email.footer.legal_name', 'email.footer.registration', 'email.footer.address'];
+    const before = await owner<{ key: string; value: unknown }[]>`
+      SELECT key, value FROM remote_config WHERE key IN ${owner(keys)}`;
+    const set = (values: string[]) =>
+      Promise.all(
+        keys.map(
+          (key, index) =>
+            owner`UPDATE remote_config SET value = ${owner.json(values[index] ?? '')} WHERE key = ${key}`,
+        ),
+      );
+    try {
+      await set(['', '', '']);
+      await other('N91', { params: { name: 'Ada' }, token: 'tok 2' });
+      const first = deps();
+      expect((await deliver(first.deps))?.outcome).toEqual({ kind: 'sent' });
+      const html = first.emails[0]?.html ?? '';
+      expect(first.emails[0]?.text).toBe(`Open ${CONSOLE}/invite/tok%202 to join. It's yours.`);
+      expect(html).toContain('>Hello Ada</h1>');
+      expect(html).toContain(`href="${CONSOLE}/invite/tok%202"`);
+      expect(html).toContain('>Open 1minitman</a>');
+      expect(html).toContain('1minitman never asks for your password or card details by email.');
+      expect(html).not.toContain('text-transform:uppercase');
+
+      await set(['Example Test Ltd', 'No. 0000000', '1 Test Street, Testville']);
+      await other('N91', { params: { name: 'Ada' }, token: 'tok 3' });
+      const second = deps();
+      expect((await deliver(second.deps))?.outcome).toEqual({ kind: 'sent' });
+      expect(second.emails[0]?.html).toContain('Example Test Ltd</span> · No. 0000000');
+      expect(second.emails[0]?.html).toContain('1 Test Street, Testville');
+    } finally {
+      for (const row of before) {
+        await owner`UPDATE remote_config SET value = ${owner.json(row.value as string)} WHERE key = ${row.key}`;
+      }
     }
   });
 

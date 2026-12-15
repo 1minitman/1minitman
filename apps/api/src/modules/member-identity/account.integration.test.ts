@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, withMemberTx, type Database } from '@1minitman/db';
+import postgres from 'postgres';
 import {
   createEntitlementResolver,
   ENTITLEMENT_CACHE_SECONDS,
@@ -110,6 +111,7 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
     const signIn = async (memberId: string, deviceId: string | null = null) =>
       withMemberTx(database, memberId, (tx) =>
         tokens.startSession(tx, {
+          clientKind: 'app',
           memberId,
           authMethod: 'password',
           deviceId,
@@ -142,7 +144,10 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
     test('GET /v1/me: identity fields; deletion date only while deletion is pending', async () => {
       const id = await newMember();
       const pair = await signIn(id);
-      const me = await json(await call(pair, 'GET', '/me'));
+      const res = await call(pair, 'GET', '/me');
+      // The media slots carry short-lived signed URLs (P-0407): never cached.
+      expect(res.headers.get('cache-control')).toBe('no-store');
+      const me = await json(res);
       expect(me).toEqual({
         id,
         email: `account.${run}.${n}@example.test`,
@@ -157,6 +162,11 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
         onboarding_completed_at: null,
         locale: 'en',
         country: null,
+        // MOD-04-API-01's blocks: empty while no profile service is wired here.
+        profile: null,
+        media: [],
+        prompts: { count: 0, positions: [] },
+        upgrade_progress: { premium: [], gold: [] },
       });
       const pendingId = await newMember(true);
       const pending = await json(await call(await signIn(pendingId), 'GET', '/me'));
@@ -224,6 +234,29 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       await redis.del(entitlementCacheKey(id));
     });
 
+    test('MOD-10 rule 18: a matrix change is visible on the very next request, cache warm', async () => {
+      const id = await newMember();
+      const pair = await signIn(id);
+      const key = 'discovery.specs_per_day';
+      const first = await json(await call(pair, 'GET', '/me/entitlements'));
+      expect(await redis.get(entitlementCacheKey(id))).not.toBeNull();
+      const before = (first.entitlements as Record<string, unknown>)[key];
+      const changed = typeof before === 'number' ? before + 1 : 1;
+      // As A21 would (the admin login): one statement on role_entitlements raises the version.
+      await admin.db.execute(sql`
+        UPDATE role_entitlements SET value = ${JSON.stringify(changed)}::jsonb
+         WHERE role = 'BASIC' AND entitlement_key = ${key}`);
+      try {
+        const next = await json(await call(pair, 'GET', '/me/entitlements'));
+        expect((next.entitlements as Record<string, unknown>)[key]).toBe(changed);
+      } finally {
+        await admin.db.execute(sql`
+          UPDATE role_entitlements SET value = ${JSON.stringify(before)}::jsonb
+           WHERE role = 'BASIC' AND entitlement_key = ${key}`);
+        await redis.del(entitlementCacheKey(id));
+      }
+    });
+
     test('GET /v1/me/entitlements: each role answers its own seeded row, BASIC to SUPER', async () => {
       // The view reads the role and plan cached on users (refresh_member_role writes them from
       // verification, badge review and grants); each member here carries one role's cached pair.
@@ -237,11 +270,20 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       const maps = new Set<string>();
       for (const [role, plan, verified] of roles) {
         const id = await newMember();
-        await admin.db.execute(sql`
-          UPDATE users SET role = ${role}::member_role_t, plan = ${plan}::plan_t,
-                           is_verified = ${verified},
-                           verified_at = ${verified ? sql`now()` : sql`NULL`}
-           WHERE id = ${id}::uuid`);
+        // As the owner: since 0115 the app logins no longer set a role (MOD-10 rule 4).
+        // TODO(P-0507 merge-up): setMemberRoleForTest from @1minitman/db/test-support (P-0509).
+        const owner = postgres(process.env.DATABASE_MIGRATION_URL ?? '', {
+          max: 1,
+          onnotice: () => {},
+        });
+        try {
+          await owner`
+            UPDATE users SET is_verified = ${verified}, verified_at = ${verified ? new Date() : null},
+                             role = ${role}::member_role_t, plan = ${plan}::plan_t
+             WHERE id = ${id}::uuid`;
+        } finally {
+          await owner.end();
+        }
         const pair = await signIn(id);
         const res = await call(pair, 'GET', '/me/entitlements');
         expect(res.status).toBe(200);
@@ -481,7 +523,12 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       // The access token is refused at once; a second sign-out by the same token is a 401.
       expect((await call(me, 'POST', '/auth/logout')).status).toBe(401);
       const signOut = createSignOut({ database, tokens });
-      expect(await signOut.end({ memberId, sessionId: me.sessionId }, { kind: 'this' })).toBe(true);
+      expect(
+        await signOut.end(
+          { clientKind: 'app', memberId, sessionId: me.sessionId },
+          { kind: 'this' },
+        ),
+      ).toBe(true);
     });
 
     test('deny first: a deny-list failure answers 503 and revokes nothing', async () => {

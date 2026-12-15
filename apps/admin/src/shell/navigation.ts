@@ -370,6 +370,15 @@ export const NAVIGATION: NavGroup[] = [
         milestone: 'M2',
         permission: null,
       },
+      {
+        // A03e, a page of "Sessions & security" on the boards (its sub-tabs link the two); its
+        // own item because it needs `audit.read`, which the sessions page does not.
+        label: 'admin.nav.access_sign_in_log',
+        to: '/access/sign-in-log',
+        module: 'A03',
+        milestone: 'M2',
+        permission: 'audit.read',
+      },
     ],
   },
 ];
