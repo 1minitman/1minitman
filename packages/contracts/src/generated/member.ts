@@ -5940,7 +5940,7 @@ export interface paths {
         };
         /**
          * A group's pinned strip (D13)
-         * @description Active members only (403 `group_role_required`). Pinned, undeleted messages newest first, at most `groups.pinned_max`; a blocked pair's are never returned (rule 19; GAP-MOD12-38).
+         * @description Active members only (403 `group_role_required`). Every pinned, undeleted message, newest first (normally at most `groups.pinned_max`; a lowered limit hides none); a blocked pair's are never returned (rule 19; GAP-MOD12-38).
          */
         get: {
             parameters: {
