@@ -156,8 +156,8 @@ REVOKE INSERT ON messages, intro_messages, dm_requests FROM app_api;
 GRANT INSERT (conversation_id, id, sender_id, kind, body, reply_to_id, effect_key, meetup_id)
   ON messages TO app_api;
 GRANT INSERT (id, intro_session_id, sender_id, kind, body, media_id, duration_ms) ON intro_messages TO app_api;
-GRANT INSERT (id, conversation_id, sender_id, recipient_id, kind, note, group_id, replied_prompt_answer_id)
-  ON dm_requests TO app_api;
+-- dm_requests: no member insert at all since migration 0089 (P-0452): a request and its
+-- conversation are written only by send_direct_spec(), whose checks a direct insert would skip.
 -- The environment marker (migration 0042, TRX-187): every login reads it, only the migration role
 -- writes it, so no app login can change what app_env() reports.
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON app_environment FROM app_api, app_admin_api, app_worker;
@@ -338,6 +338,11 @@ GRANT EXECUTE ON FUNCTION record_liveness_result(uuid, uuid, verification_result
 GRANT EXECUTE ON FUNCTION request_liveness_manual_review(uuid, uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION record_verification(uuid, verification_kind_t, text, text, integer,
                                               verification_result_t, numeric, uuid) TO app_api;
+-- Direct Specs and their answers (migration 0089, P-0452, TRX-264): the only writers of dm_requests'
+-- server-set columns and of a request's conversation.
+GRANT EXECUTE ON FUNCTION send_direct_spec(uuid, uuid, text, uuid, real, boolean, int, int, int) TO app_api;
+GRANT EXECUTE ON FUNCTION accept_dm_request(uuid, uuid, int) TO app_api;
+GRANT EXECUTE ON FUNCTION decline_dm_request(uuid, uuid) TO app_api;
 
 -- Analytics: aggregates only.
 GRANT SELECT ON mv_admin_daily_kpis, mv_revenue_daily, mv_moderation_sla, v_research_summary TO app_readonly;
