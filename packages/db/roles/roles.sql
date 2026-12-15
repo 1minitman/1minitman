@@ -279,8 +279,8 @@ GRANT SELECT (id, purpose, channel, user_id, destination_hash, destination_hint,
 GRANT SELECT (id, user_id, device_id, provider, platform, os_permission, is_active, last_success_at,
               invalidated_at, created_at, token_last4)
   ON push_tokens TO app_admin_api;
-GRANT SELECT (id, user_id, provider, method, card_brand, exp_month, exp_year, is_default, created_at,
-              updated_at, removed_at)
+GRANT SELECT (id, user_id, provider, method, card_brand, card_last4, exp_month, exp_year, is_default,
+              created_at, updated_at, removed_at)
   ON payment_methods TO app_admin_api;
 -- L3 · The member API takes no numbers from the audit chain sequence.
 REVOKE ALL ON SEQUENCE admin_audit_chain_seq FROM app_api;
