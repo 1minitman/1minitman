@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { COACH_DONE, coachDone } from '@/lib/sign-up/coach';
 import { kv } from '@/lib/storage/kv';
 import { useSessionStore } from '@/stores/session';
@@ -14,11 +14,51 @@ const member = (status: 'active' | 'onboarding') => ({
   locale: 'en' as const,
 });
 
+/** `GET /v1/me/settings` as the API answers it; `done` is `coach_tips_done_at`. */
+const settings = (done: string | null) => ({
+  theme: 'system',
+  data_saver: false,
+  haptics_enabled: true,
+  sounds_enabled: true,
+  reduce_motion: null,
+  show_active_status: true,
+  discreet_mode: false,
+  show_plan_ring: true,
+  send_read_receipts: true,
+  locale: 'en',
+  coach_tips_done_at: done,
+});
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+let fetchMock: jest.SpyInstance;
+/** The API's answer to the settings read; the write always succeeds. */
+let readAnswer: () => Response;
+const calls = async () =>
+  Promise.all(
+    fetchMock.mock.calls.map(async ([request]: [Request]) => ({
+      method: request.method,
+      path: new URL(request.url).pathname,
+      body: request.method === 'PUT' ? (JSON.parse(await request.clone().text()) as unknown) : null,
+    })),
+  );
+
 beforeEach(() => {
   kv.remove(COACH_DONE);
   useSessionStore.getState().setMember(member('active'));
+  readAnswer = () => json(200, settings(null));
+  fetchMock = jest
+    .spyOn(globalThis, 'fetch')
+    .mockImplementation(async (request) =>
+      (request as Request).method === 'GET'
+        ? readAnswer()
+        : json(200, settings('2026-12-15T10:00:00.000Z')),
+    );
 });
-afterEach(() => useSessionStore.getState().clear());
+afterEach(() => {
+  useSessionStore.getState().clear();
+  fetchMock.mockRestore();
+});
 
 describe('C8 · first-run coach', () => {
   it('walks the four tips with the board’s words, then "Start browsing" ends it for good', async () => {
@@ -44,6 +84,37 @@ describe('C8 · first-run coach', () => {
     await fireEvent.press(screen.getByTestId('coach.next'));
     expect(screen.queryByTestId('coach')).toBeNull();
     expect(coachDone()).toBe(true);
+    // Recorded for the member (TRX-196), not only on this device.
+    await waitFor(async () =>
+      expect(await calls()).toContainEqual({
+        method: 'PUT',
+        path: '/v1/me/settings',
+        body: { coach_tips_done: true },
+      }),
+    );
+  });
+
+  it('a member who finished the tips on another device does not see them: the API closes them', async () => {
+    readAnswer = () => json(200, settings('2026-12-14T09:00:00.000Z'));
+    await render(<FirstRunCoach name="Ada" />);
+    await waitFor(() => expect(screen.queryByTestId('coach')).toBeNull());
+    expect(coachDone()).toBe(true);
+    expect((await calls()).map((c) => c.method)).toEqual(['GET']);
+  });
+
+  it('a failed settings read leaves the tips open', async () => {
+    readAnswer = () => json(503, { status: 503, reason: 'dependency_unavailable' });
+    await render(<FirstRunCoach />);
+    await waitFor(async () => expect(await calls()).toHaveLength(1));
+    expect(screen.getByTestId('coach')).toBeOnTheScreen();
+    expect(coachDone()).toBe(false);
+  });
+
+  it('done on this device: no read, nothing shown', async () => {
+    kv.set(COACH_DONE, true);
+    await render(<FirstRunCoach />);
+    expect(screen.queryByTestId('coach')).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('"Skip tips" ends it at once, and it does not come back', async () => {
