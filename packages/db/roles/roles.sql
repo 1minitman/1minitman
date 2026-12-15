@@ -52,6 +52,9 @@ REVOKE INSERT, UPDATE ON report_evidence, appeal_evidence FROM app_worker;
 REVOKE ALL ON admin_recovery_codes, vendor_settings, offer_codes, offer_claims, waitlist_entries FROM app_api;
 -- An admin's own test destinations (migration 0033, GAP-MOD11-02).
 REVOKE ALL ON admin_test_destinations FROM app_api;
+-- Trust signals are never shown to members (MOD-09 rule 33, migration 0098, TRX-275): the member
+-- API only writes them; the admin API and the worker read them.
+REVOKE SELECT, UPDATE, DELETE ON trust_signals FROM app_api;
 -- The migration ledger belongs to the migration role alone.
 REVOKE ALL ON schema_migrations FROM app_api, app_admin_api, app_worker;
 -- Remote config (migration 0095, TRX-271, GAP-DB05-08): keys come from migrations; only the

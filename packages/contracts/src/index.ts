@@ -51,3 +51,4 @@ export * from './schemas/abuse-rules';
 export * from './schemas/admin-safety';
 export * from './schemas/safety';
 export * from './schemas/sanctions-ladder';
+export * from './abuse-rules/pattern';
