@@ -20,7 +20,7 @@ import { createAdminAccess } from './index';
  *   do, as paths from this folder, and so do MOD-05's and MOD-06's (MOD-06-API-07).
  */
 interface Row {
-  module: 'MOD-00' | 'MOD-01' | 'MOD-02' | 'MOD-04' | 'MOD-05' | 'MOD-06' | 'MOD-11';
+  module: 'MOD-00' | 'MOD-01' | 'MOD-02' | 'MOD-04' | 'MOD-05' | 'MOD-06' | 'MOD-09' | 'MOD-11';
   writes: string[][];
   executes?: string;
   proof: string | string[];
@@ -41,6 +41,11 @@ const mod04 = (...writes: string[][]): Row => ({
   module: 'MOD-04',
   writes,
   proof: "MOD-04's own tests (media-moderation/moderation.integration.test.ts)",
+});
+const mod09 = (...writes: string[][]): Row => ({
+  module: 'MOD-09',
+  writes,
+  proof: "MOD-09's own tests (safety-cases/safety-cases.integration.test.ts)",
 });
 const catalogue = (resource: string, ...more: string[][]) => ({
   create: mod02([`catalogue.${resource}.create`]),
@@ -319,9 +324,12 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   },
   'POST /admin/v1/exports/{id}/download-link': {
     module: 'MOD-01',
-    writes: [['audit.export.download']],
-    proof:
+    // One action per page of the export: A07's audit log, A05's permission matrix (P-0538).
+    writes: [['audit.export.download'], ['role.matrix.export.download']],
+    proof: [
       'exports.test.ts › the link: a GET of the file, ending with the file, counted and audited, replayed by key',
+      'exports.test.ts › the link to a permission matrix export (A05): counted and audited role.matrix.export.download',
+    ],
   },
 
   // A08 · admins (approval, except a plain unlock).
@@ -500,6 +508,14 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   ),
   'POST /admin/v1/prompts/{id}/decide': mod04(['prompt.approve'], ['prompt.remove']),
 
+  // MOD-09 A14 cases (MOD-09-API-06, TRX-279): each write one audit action; a decision also writes
+  // `moderation_actions` (dismiss, escalate) or runs MOD-05's command, which audits itself.
+  'POST /admin/v1/cases/claim-next': mod09(['case.claim']),
+  'POST /admin/v1/cases/{id}/claim': mod09(['case.claim']),
+  'POST /admin/v1/cases/{id}/release': mod09(['case.release']),
+  'POST /admin/v1/cases/{id}/assign': mod09(['case.assign']),
+  'POST /admin/v1/cases/{id}/decide': mod09(['case.decide']),
+
   // MOD-11 templates (MOD-11-API-04a, TRX-152): a create, and a PATCH that is either a direct
   // edit or, for `required_channels` alone, an approval request (GAP-MOD11-17).
   'POST /admin/v1/templates': {
@@ -665,7 +681,7 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
   test('every admin write in the OpenAPI document has a row, and every row a write', () => {
     const doc = buildOpenApiDocument(testAppDeps(), 'admin');
     const writes = adminWrites(doc);
-    expect(writes.length).toBe(114);
+    expect(writes.length).toBe(119);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
