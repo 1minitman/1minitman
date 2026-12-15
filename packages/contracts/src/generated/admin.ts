@@ -12425,7 +12425,7 @@ export interface paths {
         head?: never;
         /**
          * Change a ticket
-         * @description Status, priority, assignee (an active admin, or null) and topic, with `If-Match` (412 when another change came first). Solving sets `solved_at`.
+         * @description Status, priority, assignee (an active admin holding `support.tickets` in a scope covering the ticket, or null; otherwise 422 `not_allowed` on `assigned_admin_id`) and topic, with `If-Match` (412 when another change came first). Solving sets `solved_at`.
          */
         patch: {
             parameters: {
