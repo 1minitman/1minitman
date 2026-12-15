@@ -70,7 +70,9 @@ describe('Groups request schemas', () => {
       ok(PatchGroupRequestSchema, { status: 'active' }),
       ok(PatchGroupRequestSchema, { status: 'deleted' }),
       ok(PatchGroupRequestSchema, { status: 'pending_review' }),
-    ]).toEqual([false, true, true, true, true, false, false]);
+      ok(PatchGroupRequestSchema, { status: 'removed' }),
+      ok(PatchGroupRequestSchema, { status: 'closed' }),
+    ]).toEqual([false, true, true, true, true, false, false, false, false]);
   });
 
   test('a message: a client id, a body of 1–2,000; an emoji of 1–16, no fixed set', () => {
