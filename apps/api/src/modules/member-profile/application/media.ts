@@ -16,7 +16,6 @@ import {
   isSlotted,
   MAX_SLOTS,
   limitsOfKind,
-  hasSignature,
   matchesSignature,
   pdfEvidenceRefused,
   parseUploadLimits,
@@ -151,13 +150,6 @@ export const createMediaService = (deps: MediaServiceDeps) => {
           detail: `this type is not accepted for a ${request.kind}`,
         });
       }
-      // An allowed type the complete step cannot recognise would fail after the upload: refuse it
-      // now (an admin added it to media.upload.mime_types without a signature; P-0518).
-      if (!hasSignature(mimeType)) {
-        throw new ProblemError('unsupported_media_type', {
-          detail: 'this type cannot be checked yet; ask support',
-        });
-      }
       // GAP-MOD04-43: a PDF reaches a person only once a sanitiser cleans it; not in production yet.
       if (pdfEvidenceRefused(deps.appEnv, request.kind, mimeType)) {
         throw new ProblemError('validation', {
@@ -283,9 +275,9 @@ export const createMediaService = (deps: MediaServiceDeps) => {
       await discard(asset.storage_key);
       throw mismatch('hash_mismatch');
     }
-    // Every upload's first bytes must be those of its declared type, so a renamed file is refused
-    // here and never reaches the transcoder or a person (GAP-MOD04-43; P-0518, TRX-304).
-    if (!matchesSignature(asset.mime_type, digest.head)) {
+    // Evidence (an ID, an appeal's screenshot or PDF) is opened by a person: its first bytes must
+    // be those of its declared type, so a renamed file is refused here (GAP-MOD04-43).
+    if (asset.kind === 'evidence' && !matchesSignature(asset.mime_type, digest.head)) {
       await discard(asset.storage_key);
       throw mismatch('type_mismatch');
     }
