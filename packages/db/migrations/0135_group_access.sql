@@ -9,7 +9,9 @@
 --    search path pinned, and only app_api may execute it (roles.sql):
 --      group_member_status(group)  the caller's membership status in the group, or NULL
 --      is_group_manager(group)     the caller is the group's active owner or admin
--- 2. Reads (app_api, with a member set):
+-- 2. Reads (app_api, with a member set). `list_groups()` (0137) restates the listing part of these
+--    rules as a definer so the lists can use their indexes: a change to group visibility must change
+--    both (its parity test checks every row it returns is readable here).
 --      groups                   an active, undeleted group that is not invite-only (browsing; who
 --                               may browse is GAP-MOD12-06's, an API rule); and any group the member
 --                               owns, holds a membership row in, or has a pending invite to
@@ -122,10 +124,11 @@ CREATE POLICY group_message_reactions_own_add ON group_message_reactions FOR INS
                              AND m.id = group_message_reactions.message_id
                              AND m.created_at = group_message_reactions.message_created_at
                              AND m.deleted_at IS NULL));
--- A change reaches only rows the member can read (group_message_reactions_member_read: active in
--- the group), so a member who left changes nothing; the column grant leaves only the emoji.
+-- An UPDATE that reads no column (no WHERE, RETURNING or column-referencing SET) is checked by
+-- this policy alone, not by the read policy: the active check here refuses a member who left
+-- (review, 15 Dec 2026). The column grant leaves only the emoji.
 CREATE POLICY group_message_reactions_own_change ON group_message_reactions FOR UPDATE
   USING (user_id = app_current_user_id())
-  WITH CHECK (user_id = app_current_user_id());
+  WITH CHECK (user_id = app_current_user_id() AND group_member_status(group_id) = 'active');
 CREATE POLICY group_message_reactions_own_remove ON group_message_reactions FOR DELETE
   USING (user_id = app_current_user_id());

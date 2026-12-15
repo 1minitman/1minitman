@@ -502,14 +502,27 @@ describe.skipIf(!ready)('0135 · row-level security on the Groups tables', () =>
           VALUES (${w.G1}, ${deleted!.id}, ${deleted!.at}::text::timestamptz, ${w.A}, '+1')`;
         return 'ok';
       });
-      // 6. A member who left cannot change their old reaction: it is no longer theirs to read.
+      // 6. A member who left cannot change their old reaction, with or without a WHERE.
       await tx`UPDATE group_members SET status = 'left', left_at = now() WHERE group_id = ${w.G1} AND user_id = ${w.B}`;
       const afterLeaving = await asMember(tx, w.B, async () => {
         const changed =
           await tx`UPDATE group_message_reactions SET emoji = 'ok' WHERE user_id = ${w.B}::uuid`;
         return changed.count;
       });
-      return { deletedRead, declinedRead, asAdmin, asBanned, onDeleted, afterLeaving };
+      // With no WHERE the read policy does not apply: the change policy's active check refuses it.
+      const blindAfterLeaving = await asMember(tx, w.B, async () => {
+        const changed = await tx`UPDATE group_message_reactions SET emoji = 'ok'`;
+        return changed.count;
+      });
+      return {
+        deletedRead,
+        declinedRead,
+        asAdmin,
+        asBanned,
+        onDeleted,
+        afterLeaving,
+        blindAfterLeaving,
+      };
     });
     // 7. The member API updates a reaction's emoji only.
     const [pins] = await owner<Record<string, boolean>[]>`
@@ -525,6 +538,7 @@ describe.skipIf(!ready)('0135 · row-level security on the Groups tables', () =>
       asBanned: { requests: 0, invites: 0 },
       onDeleted: '42501',
       afterLeaving: 0,
+      blindAfterLeaving: '42501',
       pins: {
         emoji: true,
         message_id: false,
