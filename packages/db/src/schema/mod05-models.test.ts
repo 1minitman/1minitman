@@ -244,6 +244,9 @@ describe.skipIf(!ready)('MOD-05 member-administration models on PostgreSQL', () 
         const userId = await member(tx);
         return attempt(tx, (sp) => sp.insert(accountRestrictions).values(restrict(userId, values)));
       };
+      // One instant for both ends: two hours(1) calls read the clock twice and can differ by a
+      // millisecond, so the row would pass the ends_at > starts_at CHECK (P-0590).
+      const sameInstant = hours(1);
       return [
         await insert({ kind: 'suspended' }),
         await insert({ kind: 'suspended', reasonCode: 'minor_permanent' }),
@@ -252,7 +255,7 @@ describe.skipIf(!ready)('MOD-05 member-administration models on PostgreSQL', () 
         await insert({ kind: 'banned', endsAt: hours(24) }),
         await insert({ kind: 'banned' }),
         await insert({ startsAt: hours(2), endsAt: hours(1) }),
-        await insert({ startsAt: hours(1), endsAt: hours(1) }),
+        await insert({ startsAt: sameInstant, endsAt: sameInstant }),
         await insert({ startsAt: hours(1), endsAt: hours(2) }),
       ];
     });
