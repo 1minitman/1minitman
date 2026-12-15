@@ -5,8 +5,8 @@ import { testAppDeps } from '../platform/observability/test-support';
 import { DOCS_ONLY_MEMBER_ROUTES } from './docs-only';
 
 // The docs-only member routes (coordinator, 12 Dec 2026; MOD-06-API-01, P-0409; MOD-07-API-01,
-// P-0425). A handler task that mounts one of these removes it here and in docs-only.ts in the same
-// change.
+// P-0425; MOD-08-API-01, P-0439). A handler task that mounts one of these removes it here and in
+// docs-only.ts in the same change.
 const EXPECTED = [
   // MOD-06-API-03
   'POST /v1/verification/phone/start',
@@ -18,33 +18,36 @@ const EXPECTED = [
   'POST /v1/badge/submit',
   'GET /v1/badge/status',
   'POST /v1/badge/fix',
-  // MOD-09-API-02
-  'GET /v1/abuse-rules/pack',
-  // MOD-09-API-03
-  'POST /v1/blocks',
-  'DELETE /v1/blocks/{id}',
-  'GET /v1/me/blocked',
-  // MOD-09-API-04
-  'POST /v1/reports',
-  'GET /v1/me/reports',
   // MOD-09-API-05
   'POST /v1/me/age-check',
   // MOD-07-API-02
   'GET /v1/discovery/deck',
   // MOD-07-API-05
   'GET /v1/specs/{userId}',
-  'POST /v1/specs/{userId}/hide',
-  'DELETE /v1/me/hidden/{userId}',
   // MOD-07-API-06
   'GET /v1/likes',
-  'GET /v1/likes/summary',
-  'PUT /v1/me/likes-filter',
   'GET /v1/matches/{id}',
   // MOD-07-API-07
   'PUT /v1/me/status',
   // MOD-07-API-08
   'GET /v1/spotlight',
   'PUT /v1/me/spotlight',
+  // MOD-08-API-02
+  'GET /v1/matches',
+  // MOD-08-API-04
+  // MOD-08-API-05
+  'GET /v1/conversations/{id}/messages',
+  'GET /v1/conversations/{id}/media',
+  // MOD-08-API-06
+  // MOD-08-API-07
+  // MOD-08-API-08
+  // MOD-08-API-09
+  // MOD-08-API-11
+  'POST /v1/conversations/{id}/calls',
+  'POST /v1/calls/{id}/answer',
+  'POST /v1/calls/{id}/decline',
+  'POST /v1/calls/{id}/end',
+  'POST /v1/calls/{id}/feedback',
 ];
 
 type Operation = Record<string, unknown>;
