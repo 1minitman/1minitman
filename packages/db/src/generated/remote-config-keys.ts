@@ -238,6 +238,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: 'platform',
   },
+  'appeals.evidence_max': {
+    valueType: 'int',
+    isPublic: true,
+    permissionKey: 'config.remote',
+    unit: 'files',
+    min: 1,
+    max: null,
+    group: 'safety',
+  },
   'appeals.restricted_text_max': {
     valueType: 'int',
     isPublic: true,
