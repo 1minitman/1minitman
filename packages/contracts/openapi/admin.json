@@ -9182,13 +9182,13 @@
         ],
         "additionalProperties": false
       },
-      "AdminAbuseRulePage": {
+      "BadgeQueuePage": {
         "type": "object",
         "properties": {
           "items": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/AdminAbuseRule"
+              "$ref": "#/components/schemas/BadgeQueueItem"
             }
           },
           "next_cursor": {
@@ -9220,328 +9220,172 @@
           "has_more"
         ]
       },
-      "AdminAbuseRule": {
+      "BadgeQueueItem": {
         "type": "object",
         "properties": {
           "id": {
             "type": "string",
             "format": "uuid"
           },
-          "key": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "kind": {
+          "member_id": {
             "type": "string",
-            "enum": [
-              "keyword",
-              "regex",
-              "velocity",
-              "classifier"
-            ]
+            "format": "uuid"
           },
-          "pattern": {
+          "status": {
+            "$ref": "#/components/schemas/BadgeStatus"
+          },
+          "country": {
             "type": [
               "string",
               "null"
             ]
           },
-          "applies_to": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "enum": [
-                "nickname",
-                "first_name",
-                "bio",
-                "job_title",
-                "message_early",
-                "message",
-                "group_name",
-                "group_rule",
-                "dm_note",
-                "prompt_text",
-                "status_note",
-                "report",
-                "email"
-              ]
-            }
-          },
-          "action": {
+          "submitted_at": {
             "type": "string",
-            "enum": [
-              "block_inline",
-              "warn_receiver",
-              "flag",
-              "auto_restrict"
-            ]
+            "format": "date-time"
           },
-          "threshold": {
-            "type": "object",
-            "additionalProperties": {}
+          "sla_due_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           },
-          "locales": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "enum": [
-                "en",
-                "pcm",
-                "fr"
-              ]
-            }
-          },
-          "is_active": {
-            "type": "boolean"
-          },
-          "version": {
-            "type": "integer",
-            "minimum": 1
-          },
-          "hits_7d": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "pending_approval_id": {
+          "claimed_by": {
             "type": [
               "string",
               "null"
             ],
             "format": "uuid"
           },
-          "updated_by": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "properties": {
-              "admin_id": {
-                "type": "string",
-                "format": "uuid"
-              },
-              "display_name": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "admin_id",
-              "display_name"
-            ]
+          "auto_decided": {
+            "type": "boolean"
           },
-          "updated_at": {
+          "case_id": {
             "type": "string",
-            "format": "date-time"
+            "format": "uuid"
           }
         },
         "required": [
           "id",
-          "key",
-          "name",
-          "kind",
-          "pattern",
-          "applies_to",
-          "action",
-          "threshold",
-          "locales",
-          "is_active",
-          "version",
-          "hits_7d",
-          "pending_approval_id",
-          "updated_by",
-          "updated_at"
+          "member_id",
+          "status",
+          "country",
+          "submitted_at",
+          "sla_due_at",
+          "claimed_by",
+          "auto_decided",
+          "case_id"
         ]
       },
-      "AdminAbuseRuleHits": {
+      "BadgeStatus": {
+        "type": "string",
+        "enum": [
+          "draft",
+          "submitted",
+          "in_review",
+          "needs_fix",
+          "approved",
+          "not_approved",
+          "withdrawn"
+        ]
+      },
+      "BadgeReview": {
         "type": "object",
         "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/AdminAbuseRuleHit"
-            }
+          "application": {
+            "$ref": "#/components/schemas/BadgeApplication"
           },
-          "next_cursor": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "minLength": 1
+          "member_id": {
+            "type": "string",
+            "format": "uuid"
           },
-          "prev_cursor": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "minLength": 1
-          },
-          "has_more": {
+          "auto_decided": {
             "type": "boolean"
           },
-          "count_estimate": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "summary": {
-            "type": "object",
-            "properties": {
-              "by_day": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "day": {
-                      "type": "string",
-                      "format": "date"
-                    },
-                    "count": {
-                      "type": "integer",
-                      "minimum": 0
-                    }
-                  },
-                  "required": [
-                    "day",
-                    "count"
-                  ]
-                },
-                "maxItems": 90
-              },
-              "by_surface": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "surface": {
-                      "type": "string"
-                    },
-                    "count": {
-                      "type": "integer",
-                      "minimum": 0
-                    }
-                  },
-                  "required": [
-                    "surface",
-                    "count"
-                  ]
-                }
-              },
-              "by_action": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "action": {
-                      "type": "string",
-                      "enum": [
-                        "block_inline",
-                        "warn_receiver",
-                        "flag",
-                        "auto_restrict"
-                      ]
-                    },
-                    "count": {
-                      "type": "integer",
-                      "minimum": 0
-                    }
-                  },
-                  "required": [
-                    "action",
-                    "count"
-                  ]
-                }
-              },
-              "top_members": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "member": {
-                      "type": "object",
-                      "properties": {
-                        "user_id": {
-                          "type": [
-                            "string",
-                            "null"
-                          ],
-                          "format": "uuid"
-                        },
-                        "nickname": {
-                          "type": [
-                            "string",
-                            "null"
-                          ]
-                        },
-                        "country": {
-                          "type": [
-                            "string",
-                            "null"
-                          ]
-                        },
-                        "erased": {
-                          "type": "boolean"
-                        }
-                      },
-                      "required": [
-                        "user_id",
-                        "nickname",
-                        "country",
-                        "erased"
-                      ]
-                    },
-                    "count": {
-                      "type": "integer",
-                      "minimum": 0
-                    }
-                  },
-                  "required": [
-                    "member",
-                    "count"
-                  ]
-                },
-                "maxItems": 20
-              }
-            },
-            "required": [
-              "by_day",
-              "by_surface",
-              "by_action",
-              "top_members"
-            ]
-          }
-        },
-        "required": [
-          "items",
-          "next_cursor",
-          "prev_cursor",
-          "has_more",
-          "summary"
-        ]
-      },
-      "AdminAbuseRuleHit": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "member": {
+          "risk_score": {
             "type": [
-              "object",
+              "string",
+              "null"
+            ]
+          },
+          "claimed_by": {
+            "type": [
+              "string",
               "null"
             ],
-            "properties": {
-              "user_id": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "format": "uuid"
+            "format": "uuid"
+          },
+          "checks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "email",
+                    "phone",
+                    "liveness",
+                    "face_match",
+                    "carrier",
+                    "manual_review"
+                  ]
+                },
+                "result": {
+                  "type": "string",
+                  "enum": [
+                    "pending",
+                    "pass",
+                    "fail",
+                    "review",
+                    "expired"
+                  ]
+                },
+                "score": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "reason_codes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
               },
+              "required": [
+                "kind",
+                "result",
+                "score",
+                "reason_codes",
+                "created_at"
+              ]
+            }
+          },
+          "case": {
+            "$ref": "#/components/schemas/BadgeReviewCase"
+          },
+          "member": {
+            "type": "object",
+            "properties": {
               "nickname": {
                 "type": [
                   "string",
                   "null"
                 ]
+              },
+              "age": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
               },
               "country": {
                 "type": [
@@ -9549,30 +9393,456 @@
                   "null"
                 ]
               },
-              "erased": {
-                "type": "boolean"
+              "phone": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "masked": {
+                    "type": "string"
+                  },
+                  "country": {
+                    "type": "string"
+                  },
+                  "number_type": {
+                    "type": "string"
+                  },
+                  "verified_at": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "date-time"
+                  }
+                },
+                "required": [
+                  "masked",
+                  "country",
+                  "number_type",
+                  "verified_at"
+                ]
               }
             },
             "required": [
-              "user_id",
               "nickname",
+              "age",
               "country",
-              "erased"
+              "phone"
             ]
           },
-          "surface": {
-            "type": "string"
+          "decision": {
+            "type": "object",
+            "properties": {
+              "fix_step": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/BadgeStep"
+                  },
+                  {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                ]
+              },
+              "reason_code": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "member_message_key": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "note": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "is_fraud": {
+                "type": "boolean"
+              },
+              "reviewer_admin_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "decided_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "refund_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "fix_step",
+              "reason_code",
+              "member_message_key",
+              "note",
+              "is_fraud",
+              "reviewer_admin_id",
+              "decided_at",
+              "refund_id"
+            ]
           },
-          "action_taken": {
+          "payment": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "transaction_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "status": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The transaction's status; null when no such transaction exists."
+              },
+              "provider": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "transaction_id",
+              "status",
+              "provider"
+            ]
+          },
+          "liveness": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "attempt_no": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "pending",
+                    "pass",
+                    "fail",
+                    "review",
+                    "expired"
+                  ]
+                },
+                "sent_to_manual_review": {
+                  "type": "boolean"
+                },
+                "video_deleted": {
+                  "type": "boolean"
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "completed_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                }
+              },
+              "required": [
+                "attempt_no",
+                "status",
+                "sent_to_manual_review",
+                "video_deleted",
+                "created_at",
+                "completed_at"
+              ]
+            }
+          },
+          "consent": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "version": {
+                "type": "string"
+              },
+              "granted_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "version",
+              "granted_at"
+            ],
+            "description": "The latest biometric consent the member granted."
+          },
+          "pending_action": {
+            "$ref": "#/components/schemas/PendingActionSummary"
+          },
+          "ban_requested": {
+            "type": "boolean"
+          },
+          "ban_cause": {
+            "$ref": "#/components/schemas/BadgeBanCause"
+          },
+          "ban_approval_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "application",
+          "member_id",
+          "auto_decided",
+          "risk_score",
+          "claimed_by",
+          "checks",
+          "case",
+          "member",
+          "decision",
+          "payment",
+          "liveness",
+          "consent",
+          "pending_action"
+        ]
+      },
+      "BadgeApplication": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "$ref": "#/components/schemas/BadgeStatus"
+          },
+          "steps_done": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BadgeStep"
+            }
+          },
+          "current_step": {
+            "$ref": "#/components/schemas/BadgeStep"
+          },
+          "trigger_surface": {
+            "$ref": "#/components/schemas/BadgeTriggerSurface"
+          },
+          "fix_step": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BadgeStep"
+              },
+              {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            ]
+          },
+          "submitted_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "sla_due_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "steps_done",
+          "current_step",
+          "trigger_surface",
+          "fix_step",
+          "submitted_at",
+          "sla_due_at"
+        ]
+      },
+      "BadgeStep": {
+        "type": "string",
+        "enum": [
+          "phone",
+          "consent",
+          "photo",
+          "face_check",
+          "about",
+          "vibe",
+          "media",
+          "pay"
+        ]
+      },
+      "BadgeTriggerSurface": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "enum": [
+          "like",
+          "somewhat",
+          "open_profile",
+          "chat",
+          "likes_tab",
+          "banner",
+          "daily_limit",
+          "help_article",
+          "maybe_match",
+          "spotlight",
+          "verification_status",
+          null
+        ]
+      },
+      "BadgeReviewCase": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
             "type": "string",
             "enum": [
-              "block_inline",
-              "warn_receiver",
-              "flag",
-              "auto_restrict"
+              "queued",
+              "claimed",
+              "awaiting_member",
+              "decided",
+              "closed"
             ]
           },
-          "subject_ref": {
+          "sla_due_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "claimed_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "claimed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "decided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "decision": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "auto_decided": {
+            "type": "boolean"
+          },
+          "sampled_for_qa": {
+            "type": "boolean"
+          },
+          "qa_verdict": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "agree",
+              "disagree",
+              null
+            ]
+          },
+          "pending_approval_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The `member.ban` approval an \"Also ban\" opened (rule 16), else null."
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "sla_due_at",
+          "claimed_by",
+          "claimed_at",
+          "decided_at",
+          "decision",
+          "auto_decided",
+          "sampled_for_qa",
+          "qa_verdict",
+          "pending_approval_id"
+        ]
+      },
+      "PendingActionSummary": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "like",
+              "somewhat",
+              "open_profile",
+              "open_chat",
+              "keep_talking",
+              "direct_spec",
+              "go_international"
+            ]
+          },
+          "gate": {
+            "type": "string",
+            "enum": [
+              "black_badge",
+              "premium",
+              "gold"
+            ]
+          },
+          "target_user_id": {
             "type": [
               "string",
               "null"
@@ -9582,273 +9852,59 @@
           "created_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
           }
         },
         "required": [
-          "id",
-          "member",
-          "surface",
-          "action_taken",
-          "subject_ref",
-          "created_at"
+          "kind",
+          "gate",
+          "target_user_id",
+          "created_at",
+          "expires_at"
         ]
       },
-      "AdminAbuseRuleTestResult": {
-        "type": "object",
-        "properties": {
-          "rule": {
-            "type": "string",
-            "enum": [
-              "block_inline",
-              "warn_receiver",
-              "flag",
-              "no_match"
-            ]
-          },
-          "rule_set": {
-            "type": "string",
-            "enum": [
-              "block_inline",
-              "warn_receiver",
-              "flag",
-              "no_match"
-            ]
-          },
-          "matched_rule_keys": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        },
-        "required": [
-          "rule",
-          "rule_set",
-          "matched_rule_keys"
-        ]
-      },
-      "AdminAbuseRuleTest": {
-        "type": "object",
-        "properties": {
-          "sample": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 2000
-          },
-          "surface": {
-            "type": "string",
-            "enum": [
-              "nickname",
-              "first_name",
-              "bio",
-              "job_title",
-              "message_early",
-              "message",
-              "group_name",
-              "group_rule",
-              "dm_note",
-              "prompt_text",
-              "status_note",
-              "report",
-              "email"
-            ]
-          },
-          "locale": {
-            "type": "string",
-            "enum": [
-              "en",
-              "pcm",
-              "fr"
-            ]
-          },
-          "draft": {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "keyword",
-                  "regex",
-                  "velocity",
-                  "classifier"
-                ]
-              },
-              "pattern": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 2000
-              },
-              "action": {
-                "type": "string",
-                "enum": [
-                  "block_inline",
-                  "warn_receiver",
-                  "flag",
-                  "auto_restrict"
-                ]
-              },
-              "applies_to": {
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "enum": [
-                    "nickname",
-                    "first_name",
-                    "bio",
-                    "job_title",
-                    "message_early",
-                    "message",
-                    "group_name",
-                    "group_rule",
-                    "dm_note",
-                    "prompt_text",
-                    "status_note",
-                    "report",
-                    "email"
-                  ]
-                },
-                "minItems": 1,
-                "maxItems": 13
-              },
-              "locales": {
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "enum": [
-                    "en",
-                    "pcm",
-                    "fr"
-                  ]
-                },
-                "maxItems": 3,
-                "default": []
-              }
-            },
-            "required": [
-              "kind",
-              "action",
-              "applies_to"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "required": [
-          "sample",
-          "surface"
+      "BadgeBanCause": {
+        "type": [
+          "string",
+          "null"
         ],
-        "additionalProperties": false
+        "pattern": "^[a-z][a-z0-9_]{1,48}$",
+        "description": "`permission` or `reauth_required` (the decider does not hold `users.ban` now, with re-auth), `unavailable` (no `member.ban` executor yet, GAP-MOD06-13), or the approval engine's problem code."
       },
-      "AdminAbuseRuleCreate": {
+      "BadgeDecision": {
         "type": "object",
         "properties": {
-          "key": {
-            "type": "string",
-            "pattern": "^[a-z0-9_.]{3,80}$"
-          },
-          "name": {
-            "type": "string",
-            "maxLength": 80
-          },
-          "kind": {
+          "decision": {
             "type": "string",
             "enum": [
-              "keyword",
-              "regex",
-              "velocity",
-              "classifier"
+              "approve",
+              "needs_fix",
+              "not_approved"
             ]
           },
-          "pattern": {
+          "fix_step": {
+            "$ref": "#/components/schemas/BadgeStep"
+          },
+          "reason_code": {
             "type": "string",
-            "minLength": 1,
+            "pattern": "^[a-z_]{3,40}$"
+          },
+          "member_message_key": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "note": {
+            "type": "string",
             "maxLength": 2000
           },
-          "applies_to": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "enum": [
-                "nickname",
-                "first_name",
-                "bio",
-                "job_title",
-                "message_early",
-                "message",
-                "group_name",
-                "group_rule",
-                "dm_note",
-                "prompt_text",
-                "status_note",
-                "report",
-                "email"
-              ]
-            },
-            "minItems": 1,
-            "maxItems": 13
+          "is_fraud": {
+            "type": "boolean"
           },
-          "action": {
-            "type": "string",
-            "enum": [
-              "block_inline",
-              "warn_receiver",
-              "flag",
-              "auto_restrict"
-            ]
-          },
-          "threshold": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "window_seconds": {
-                    "type": "integer",
-                    "exclusiveMinimum": 0
-                  },
-                  "count": {
-                    "type": "integer",
-                    "exclusiveMinimum": 0
-                  }
-                },
-                "required": [
-                  "window_seconds",
-                  "count"
-                ]
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "min_score": {
-                    "type": "number",
-                    "minimum": 0,
-                    "maximum": 1
-                  }
-                },
-                "required": [
-                  "min_score"
-                ]
-              },
-              {
-                "type": "object",
-                "properties": {}
-              }
-            ]
-          },
-          "locales": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "enum": [
-                "en",
-                "pcm",
-                "fr"
-              ]
-            },
-            "maxItems": 3,
-            "default": []
-          },
-          "is_active": {
-            "type": "boolean",
-            "default": true
+          "also_ban": {
+            "type": "boolean"
           },
           "reason": {
             "type": "string",
@@ -9857,122 +9913,45 @@
           }
         },
         "required": [
-          "key",
-          "name",
-          "kind",
-          "applies_to",
-          "action",
+          "decision",
           "reason"
         ],
         "additionalProperties": false
       },
-      "AdminAbuseRulePatch": {
+      "BadgeQaVerdictRecorded": {
         "type": "object",
         "properties": {
-          "name": {
+          "case_id": {
             "type": "string",
-            "maxLength": 80
+            "format": "uuid"
           },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "keyword",
-              "regex",
-              "velocity",
-              "classifier"
-            ]
-          },
-          "pattern": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 2000
-          },
-          "applies_to": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "enum": [
-                "nickname",
-                "first_name",
-                "bio",
-                "job_title",
-                "message_early",
-                "message",
-                "group_name",
-                "group_rule",
-                "dm_note",
-                "prompt_text",
-                "status_note",
-                "report",
-                "email"
-              ]
-            },
-            "minItems": 1,
-            "maxItems": 13
-          },
-          "action": {
+          "verdict": {
             "type": "string",
             "enum": [
-              "block_inline",
-              "warn_receiver",
-              "flag",
-              "auto_restrict"
+              "agree",
+              "disagree"
             ]
           },
-          "threshold": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "window_seconds": {
-                    "type": "integer",
-                    "exclusiveMinimum": 0
-                  },
-                  "count": {
-                    "type": "integer",
-                    "exclusiveMinimum": 0
-                  }
-                },
-                "required": [
-                  "window_seconds",
-                  "count"
-                ]
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "min_score": {
-                    "type": "number",
-                    "minimum": 0,
-                    "maximum": 1
-                  }
-                },
-                "required": [
-                  "min_score"
-                ]
-              },
-              {
-                "type": "object",
-                "properties": {}
-              }
+          "recorded_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "case_id",
+          "verdict",
+          "recorded_at"
+        ]
+      },
+      "BadgeQaVerdict": {
+        "type": "object",
+        "properties": {
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "agree",
+              "disagree"
             ]
-          },
-          "locales": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "enum": [
-                "en",
-                "pcm",
-                "fr"
-              ]
-            },
-            "maxItems": 3,
-            "default": []
-          },
-          "is_active": {
-            "type": "boolean",
-            "default": true
           },
           "reason": {
             "type": "string",
@@ -9981,11 +9960,7 @@
           }
         },
         "required": [
-          "name",
-          "kind",
-          "applies_to",
-          "action",
-          "reason"
+          "verdict"
         ],
         "additionalProperties": false
       },
@@ -40631,20 +40606,19 @@
         }
       }
     },
-    "/admin/v1/abuse-rules": {
+    "/admin/v1/badges/queue": {
       "get": {
         "tags": [
-          "Admin safety: abuse rules"
+          "Admin badges"
         ],
         "security": [
           {
             "adminSession": []
           }
         ],
-        "x-admin-permission": "cases.read",
+        "x-admin-permission": "badges.review",
         "x-rate-limit-policy": null,
-        "summary": "Abuse rules",
-        "description": "With hits over 7 days and any pending approval. `version` is the `If-Match` value.",
+        "summary": "The Black Badge review queue (A12)",
         "parameters": [
           {
             "schema": {
@@ -40668,14 +40642,10 @@
             "schema": {
               "type": "string",
               "enum": [
-                "key:asc",
-                "hits_7d:desc",
-                "updated_at:desc",
-                "key",
-                "hits_7d",
-                "updated_at"
+                "sla_due_at",
+                "submitted_at"
               ],
-              "default": "key:asc"
+              "default": "sla_due_at"
             },
             "required": false,
             "name": "sort",
@@ -40685,82 +40655,55 @@
             "schema": {
               "type": "string",
               "enum": [
-                "keyword",
-                "regex",
-                "velocity",
-                "classifier"
+                "submitted",
+                "in_review"
               ]
             },
             "required": false,
-            "name": "kind",
+            "name": "status",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Z]{2}$"
+            },
+            "required": false,
+            "name": "country",
             "in": "query"
           },
           {
             "schema": {
               "type": "string",
               "enum": [
-                "block_inline",
-                "warn_receiver",
-                "flag",
-                "auto_restrict"
+                "true",
+                "false"
               ]
             },
             "required": false,
-            "name": "action",
+            "name": "overdue",
             "in": "query"
           },
           {
             "schema": {
               "type": "string",
               "enum": [
-                "nickname",
-                "first_name",
-                "bio",
-                "job_title",
-                "message_early",
-                "message",
-                "group_name",
-                "group_rule",
-                "dm_note",
-                "prompt_text",
-                "status_note",
-                "report",
-                "email"
+                "true",
+                "false"
               ]
             },
             "required": false,
-            "name": "surface",
-            "in": "query"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "enum": [
-                "en",
-                "pcm",
-                "fr"
-              ]
-            },
-            "required": false,
-            "name": "locale",
-            "in": "query"
-          },
-          {
-            "schema": {
-              "type": "string"
-            },
-            "required": false,
-            "name": "active",
+            "name": "claimed",
             "in": "query"
           }
         ],
         "responses": {
           "200": {
-            "description": "One page of rules.",
+            "description": "One page.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AdminAbuseRulePage"
+                  "$ref": "#/components/schemas/BadgeQueuePage"
                 }
               }
             }
@@ -40780,173 +40723,13 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required",
             "x-problem-codes": [
               "suspended",
               "password_change_required",
               "mfa_enrolment_required",
               "ip_not_allowed",
-              "permission",
-              "reauth_required"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "`validation`: Validation failed",
-            "x-problem-codes": [
-              "validation"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "423": {
-            "description": "`locked`: Locked",
-            "x-problem-codes": [
-              "locked"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "`internal`: Internal error",
-            "x-problem-codes": [
-              "internal"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "Admin safety: abuse rules"
-        ],
-        "security": [
-          {
-            "adminSession": []
-          }
-        ],
-        "x-admin-permission": "abuse_rules.manage",
-        "x-rate-limit-policy": null,
-        "summary": "Add an abuse rule (approval)",
-        "description": "Rule 28: an approval request (`abuse_rule.create.request`). Rule 30: `auto_restrict` only for velocity and classifier rules. A pattern that fails the server’s compile or complexity check is 422 `validation` with a field error on `pattern` naming the problem and its character position (rule 29). A key in use is 409 `duplicate`.",
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "required": true,
-            "name": "idempotency-key",
-            "in": "header"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AdminAbuseRuleCreate"
-              }
-            }
-          }
-        },
-        "responses": {
-          "202": {
-            "description": "Sent for approval; nothing has changed yet.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AdminApprovalAccepted"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "`idempotency_key_required`: Idempotency-Key required",
-            "x-problem-codes": [
-              "idempotency_key_required"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
-            "x-problem-codes": [
-              "unauthenticated",
-              "session_expired"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required",
-            "x-problem-codes": [
-              "suspended",
-              "password_change_required",
-              "mfa_enrolment_required",
-              "ip_not_allowed",
-              "permission",
-              "reauth_required"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "`not_found`: Not found",
-            "x-problem-codes": [
-              "not_found"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `duplicate`: Duplicate",
-            "x-problem-codes": [
-              "idempotency_key_reused",
-              "idempotency_in_progress",
-              "duplicate"
+              "permission"
             ],
             "content": {
               "application/problem+json": {
@@ -40998,30 +40781,20 @@
         }
       }
     },
-    "/admin/v1/abuse-rules/{id}/hits": {
+    "/admin/v1/badges/qa": {
       "get": {
         "tags": [
-          "Admin safety: abuse rules"
+          "Admin badges"
         ],
         "security": [
           {
             "adminSession": []
           }
         ],
-        "x-admin-permission": "cases.read",
+        "x-admin-permission": "badges.review",
         "x-rate-limit-policy": null,
-        "summary": "A rule’s hits",
-        "description": "Totals and recent hits. No matched text is stored or shown (rule 31).",
+        "summary": "Auto-decided applications sampled for QA",
         "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "required": true,
-            "name": "id",
-            "in": "path"
-          },
           {
             "schema": {
               "type": "number",
@@ -41042,23 +40815,70 @@
           },
           {
             "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 90,
-              "default": 30
+              "type": "string",
+              "enum": [
+                "sla_due_at",
+                "submitted_at"
+              ],
+              "default": "sla_due_at"
             },
             "required": false,
-            "name": "days",
+            "name": "sort",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "submitted",
+                "in_review"
+              ]
+            },
+            "required": false,
+            "name": "status",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Z]{2}$"
+            },
+            "required": false,
+            "name": "country",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            },
+            "required": false,
+            "name": "overdue",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            },
+            "required": false,
+            "name": "claimed",
             "in": "query"
           }
         ],
         "responses": {
           "200": {
-            "description": "The hits.",
+            "description": "One page.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AdminAbuseRuleHits"
+                  "$ref": "#/components/schemas/BadgeQueuePage"
                 }
               }
             }
@@ -41078,27 +40898,13 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required",
             "x-problem-codes": [
               "suspended",
               "password_change_required",
               "mfa_enrolment_required",
               "ip_not_allowed",
-              "permission",
-              "reauth_required"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "`not_found`: Not found",
-            "x-problem-codes": [
-              "not_found"
+              "permission"
             ],
             "content": {
               "application/problem+json": {
@@ -41150,20 +40956,19 @@
         }
       }
     },
-    "/admin/v1/abuse-rules/{id}/test": {
-      "post": {
+    "/admin/v1/badges/{id}": {
+      "get": {
         "tags": [
-          "Admin safety: abuse rules"
+          "Admin badges"
         ],
         "security": [
           {
             "adminSession": []
           }
         ],
-        "x-admin-permission": "cases.read",
+        "x-admin-permission": "badges.review",
         "x-rate-limit-policy": null,
-        "summary": "Dry-run a rule",
-        "description": "Rule 31: the sample is never stored; the audit row `abuse_rule.test` holds counts only. A pattern that fails the server’s compile or complexity check is 422 `validation` with a field error on `pattern` naming the problem and its character position (rule 29).",
+        "summary": "A Black Badge application to review (A12; GAP-MOD06-07, TRX-026)",
         "parameters": [
           {
             "schema": {
@@ -41175,23 +40980,13 @@
             "in": "path"
           }
         ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AdminAbuseRuleTest"
-              }
-            }
-          }
-        },
         "responses": {
           "200": {
-            "description": "What the rule would do.",
+            "description": "The application and its checks.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AdminAbuseRuleTestResult"
+                  "$ref": "#/components/schemas/BadgeReview"
                 }
               }
             }
@@ -41211,14 +41006,13 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required",
             "x-problem-codes": [
               "suspended",
               "password_change_required",
               "mfa_enrolment_required",
               "ip_not_allowed",
-              "permission",
-              "reauth_required"
+              "permission"
             ],
             "content": {
               "application/problem+json": {
@@ -41232,19 +41026,6 @@
             "description": "`not_found`: Not found",
             "x-problem-codes": [
               "not_found"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "`validation`: Validation failed",
-            "x-problem-codes": [
-              "validation"
             ],
             "content": {
               "application/problem+json": {
@@ -41283,30 +41064,21 @@
         }
       }
     },
-    "/admin/v1/abuse-rules/{id}": {
-      "patch": {
+    "/admin/v1/badges/claim-next": {
+      "post": {
         "tags": [
-          "Admin safety: abuse rules"
+          "Admin badges"
         ],
         "security": [
           {
             "adminSession": []
           }
         ],
-        "x-admin-permission": "abuse_rules.manage",
+        "x-admin-permission": "badges.review",
         "x-rate-limit-policy": null,
-        "summary": "Change or disable an abuse rule (approval)",
-        "description": "Rule 28: an approval request; approved, `version` goes up by one and the client pack is republished. `If-Match` is the rule's `version`. A pattern that fails the server’s compile or complexity check is 422 `validation` with a field error on `pattern` naming the problem and its character position (rule 29).",
+        "summary": "Claim the oldest unclaimed application in scope (\"Claim next\")",
+        "description": "Oldest by `sla_due_at`; 404 `not_found` when none waits in the admin's scope.",
         "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "required": true,
-            "name": "id",
-            "in": "path"
-          },
           {
             "schema": {
               "type": "string",
@@ -41315,34 +41087,15 @@
             "required": true,
             "name": "idempotency-key",
             "in": "header"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "pattern": "^(W\\/)?\"[\\x21\\x23-\\x7E]*\"$"
-            },
-            "required": true,
-            "name": "if-match",
-            "in": "header"
           }
         ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AdminAbuseRulePatch"
-              }
-            }
-          }
-        },
         "responses": {
-          "202": {
-            "description": "Sent for approval; nothing has changed yet.",
+          "200": {
+            "description": "Claimed.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AdminApprovalAccepted"
+                  "$ref": "#/components/schemas/BadgeReview"
                 }
               }
             }
@@ -41375,14 +41128,13 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required",
             "x-problem-codes": [
               "suspended",
               "password_change_required",
               "mfa_enrolment_required",
               "ip_not_allowed",
-              "permission",
-              "reauth_required"
+              "permission"
             ],
             "content": {
               "application/problem+json": {
@@ -41419,10 +41171,156 @@
               }
             }
           },
-          "412": {
-            "description": "`precondition_failed`: If-Match does not match",
+          "422": {
+            "description": "`validation`: Validation failed",
             "x-problem-codes": [
-              "precondition_failed"
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/badges/{id}/claim": {
+      "post": {
+        "tags": [
+          "Admin badges"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-admin-permission": "badges.review",
+        "x-rate-limit-policy": null,
+        "summary": "Claim an application",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Claimed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadgeReview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`idempotency_key_required`: Idempotency-Key required",
+            "x-problem-codes": [
+              "idempotency_key_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "permission"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `already_claimed`: Already claimed; `illegal_state`: Illegal state",
+            "x-problem-codes": [
+              "idempotency_key_reused",
+              "idempotency_in_progress",
+              "already_claimed",
+              "illegal_state"
             ],
             "content": {
               "application/problem+json": {
@@ -41458,10 +41356,507 @@
               }
             }
           },
-          "428": {
-            "description": "`precondition_required`: If-Match required",
+          "500": {
+            "description": "`internal`: Internal error",
             "x-problem-codes": [
-              "precondition_required"
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/badges/{id}/release": {
+      "post": {
+        "tags": [
+          "Admin badges"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-admin-permission": "badges.review",
+        "x-rate-limit-policy": null,
+        "summary": "Release a claim",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Released.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadgeReview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`idempotency_key_required`: Idempotency-Key required",
+            "x-problem-codes": [
+              "idempotency_key_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "permission"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `already_claimed`: Already claimed; `illegal_state`: Illegal state",
+            "x-problem-codes": [
+              "idempotency_key_reused",
+              "idempotency_in_progress",
+              "already_claimed",
+              "illegal_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/badges/{id}/decide": {
+      "post": {
+        "tags": [
+          "Admin badges"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-admin-permission": "badges.review",
+        "x-rate-limit-policy": null,
+        "summary": "Decide an application",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BadgeDecision"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Decided.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadgeReview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`idempotency_key_required`: Idempotency-Key required",
+            "x-problem-codes": [
+              "idempotency_key_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "`payment_required`: Payment required",
+            "x-problem-codes": [
+              "payment_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "permission"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `vendor_result_pending`: Vendor result pending; `already_claimed`: Already claimed; `illegal_state`: Illegal state",
+            "x-problem-codes": [
+              "idempotency_key_reused",
+              "idempotency_in_progress",
+              "vendor_result_pending",
+              "already_claimed",
+              "illegal_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/badges/qa/{case_id}/verdict": {
+      "post": {
+        "tags": [
+          "Admin badges"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-admin-permission": "badges.review",
+        "x-rate-limit-policy": null,
+        "summary": "Record a QA verdict (GAP-MOD06-07, TRX-026)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "case_id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BadgeQaVerdict"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Recorded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadgeQaVerdictRecorded"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`idempotency_key_required`: Idempotency-Key required",
+            "x-problem-codes": [
+              "idempotency_key_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "permission"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `illegal_state`: Illegal state",
+            "x-problem-codes": [
+              "idempotency_key_reused",
+              "idempotency_in_progress",
+              "illegal_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
             ],
             "content": {
               "application/problem+json": {
