@@ -42,3 +42,4 @@ export * from './events';
 export * from './member-safety';
 export * from './admin-safety';
 export * from './legal-admin';
+export * from './privacy-consents';

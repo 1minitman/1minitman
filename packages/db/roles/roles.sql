@@ -241,6 +241,11 @@ END $$;
 -- M1 · Data export requests: the member files one; the worker builds and updates it.
 REVOKE INSERT, UPDATE, DELETE ON data_export_requests FROM app_api;
 GRANT INSERT (user_id, requested_on, privacy_request_id) ON data_export_requests TO app_api;
+-- Migration 0184 (P-0592, TRX-377, GAP-MOD16-29): privacy requests. A member opens only an
+-- `erase_sensitive` request from LG6 (the row policies of 0184 pick the row and its first state)
+-- and never changes or removes one; the admin API and the worker keep their table grants.
+REVOKE INSERT, UPDATE, DELETE ON privacy_requests FROM app_api;
+GRANT INSERT (user_id, kind, field, due_at, source) ON privacy_requests TO app_api;
 -- M5 · Trusted contacts: added waiting for the contact's opt-in; the descriptive fields edited;
 -- removal sets removed_at.
 REVOKE INSERT, UPDATE, DELETE ON trusted_contacts FROM app_api;
