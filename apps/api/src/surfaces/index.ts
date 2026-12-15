@@ -1,4 +1,3 @@
-import { mountStatusRoutes, type MemberStatusService } from '../modules/discovery';
 import {
   mountBadgeRoutes,
   mountVerificationRoutes,
@@ -6,6 +5,8 @@ import {
   type VerificationStore,
 } from '../modules/verification';
 import { registerDocsOnlyMemberRoutes } from './docs-only';
+import { mountMemberBillingRoutes, type MemberBillingStore } from '../modules/billing';
+import type { Bucket, ObjectStorage } from '../platform/storage';
 import { SURFACES, WEBHOOKS_BASE_PATH, type SurfaceName } from '@1minitman/contracts';
 import {
   mountAdminAccessRoutes,
@@ -97,6 +98,7 @@ import {
   unwiredTranslations,
   type Translations,
 } from '../modules/translations';
+import { mountPlanRoutes, unwiredPlans, type Plans } from '../modules/billing-plans';
 import type { AdminGuards, MemberGuards } from '../platform/auth';
 import { createRouter, type Router } from '../platform/http/router';
 import {
@@ -148,6 +150,10 @@ import {
   type PreferencesService,
   type ProfileService,
 } from '../modules/member-profile';
+import {
+  mountMemberPlanChoicesRoutes,
+  type MemberPlanChoices,
+} from '../modules/member-plan-choices';
 import { mountWebhookRoutes, type WebhookIntake } from '../platform/webhooks';
 
 /**
@@ -308,6 +314,11 @@ export interface SurfaceDeps {
    */
   translations?: Translations;
   /**
+   * MOD-10-API-01 (P-0506): the plans read (`GET /v1/plans`, `GET /public/v1/plans`). Left out,
+   * each answers 503.
+   */
+  plans?: Plans;
+  /**
    * MOD-02-API-05: `/admin/v1/config/*` on the admin login. Absent, the routes are listed and
    * refuse with 503. `dropFlagCache` clears `cfg:flags` after a kill.
    */
@@ -374,8 +385,10 @@ export interface SurfaceDeps {
   memberBlocks?: BlockService;
   /** MOD-09-API-04: H3 reports and the caller's own list. Absent, both routes answer 503. */
   memberReports?: Reports;
-  /** MOD-07-API-07: D2 status. */
-  memberStatus?: MemberStatusService;
+  /** MOD-10-API-05a: BL1 and BL2. Absent, the three routes answer 503. */
+  memberBilling?: MemberBillingStore;
+  /** The receipt PDFs' storage; absent, `GET /v1/me/invoices/{id}/pdf` answers 503. */
+  invoiceStorage?: { storage: ObjectStorage; bucket: Bucket };
   /** MOD-03-API-07: phone sign-in (P1). Absent, both routes answer 503. */
   memberPhone?: PhoneSignIn;
   /** MOD-03-API-06b: D17's sign-in methods. Absent, the three routes answer 503. */
@@ -392,6 +405,8 @@ export interface SurfaceDeps {
    * devices after read-all and never throws. Absent, the routes answer 503.
    */
   memberPreferences?: MemberPreferences;
+  /** MOD-10-API-07: BL6 lapse choices, GD2 countries, GD3 briefing. Absent, they answer 503. */
+  memberPlanChoices?: MemberPlanChoices;
   memberActivity?: MemberActivity;
   inboxChanged?: (memberId: string) => Promise<void>;
   /** MOD-18-API-02: `POST /v1/events`. Absent, it answers 503 after its guards. */
@@ -440,6 +455,10 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountPreferencesRoutes(router, {
       guards: deps.auth.member,
       ...(deps.profilePreferences ? { preferences: deps.profilePreferences } : {}),
+    });
+    mountMemberPlanChoicesRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberPlanChoices ? { choices: deps.memberPlanChoices } : {}),
     });
     mountMediaRoutes(router, {
       guards: deps.auth.member,
@@ -546,10 +565,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       idempotency: deps.idempotency,
       ...(deps.memberReports ? { reports: deps.memberReports } : {}),
     });
-    // MOD-07-API-07: D2 status.
-    mountStatusRoutes(router, {
+    // MOD-10-API-05a: BL1, BL2 and the receipt PDF.
+    mountMemberBillingRoutes(router, {
       guards: deps.auth.member,
-      ...(deps.memberStatus ? { status: deps.memberStatus } : {}),
+      rateLimits: deps.rateLimits,
+      ...(deps.memberBilling ? { billing: deps.memberBilling } : {}),
+      ...(deps.invoiceStorage ? { invoices: deps.invoiceStorage } : {}),
     });
     // Not built yet: in the document only, 404 at runtime (docs-only.ts).
     registerDocsOnlyMemberRoutes(router);
@@ -586,10 +607,13 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       rateLimits: deps.rateLimits,
       ...(deps.analyticsEvents ? { ingest: deps.analyticsEvents } : {}),
     });
+    // MOD-10-API-01: the plans read (no sign-in).
+    mountPlanRoutes(router, 'member', deps.plans ?? unwiredPlans);
     return mountCatalogueRoute(router, 'member', deps.translations ?? unwiredTranslations);
   },
   public: (router, deps) => {
     mountSiteConfigRoutes(router, { siteConfig: deps.siteConfig ?? unavailableSiteConfig });
+    mountPlanRoutes(router, 'public', deps.plans ?? unwiredPlans);
     return mountCatalogueRoute(router, 'public', deps.translations ?? unwiredTranslations);
   },
   admin: (router, deps) => {
