@@ -85,7 +85,10 @@ describe('GET /v1/abuse-rules/pack', () => {
   const app = (pack?: RulePackSource) => {
     const guards = createMemberGuards({
       tokens: {
-        verify: (token) => Promise.resolve(token === 'me' ? { memberId: ME, sessionId: ME } : null),
+        verify: (token) =>
+          Promise.resolve(
+            token === 'me' ? { memberId: ME, sessionId: ME, clientKind: 'app' } : null,
+          ),
       },
       denyList: { isDenied: () => Promise.resolve(false) },
       recentAuth: { isRecent: () => Promise.resolve(true) },

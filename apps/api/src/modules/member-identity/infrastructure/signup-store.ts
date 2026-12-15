@@ -99,6 +99,7 @@ export const postgresSignupAccounts = (
         authMethod: 'password',
         deviceId: device!.id,
         ip: input.ip,
+        clientKind: input.clientKind,
       });
       return { onboardingStep: step, pair };
     });

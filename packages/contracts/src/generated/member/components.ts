@@ -1190,6 +1190,43 @@ export interface components {
         };
         /** @enum {string} */
         Interest: "men" | "women" | "both";
+        LapseChoices: {
+            subscription_id: string;
+            /** @enum {string} */
+            to_role: "BASIC" | "PENDING_REVIEW" | "ACTIVE" | "CLASSIC" | "SUPER";
+            kept_media_ids: string[];
+            kept_conversation_ids: string[];
+            /** Format: date-time */
+            hide_until: string;
+            /** Format: date-time */
+            saved_at: string;
+        };
+        LapseChoicesPut: {
+            /** @description Photos and clips to keep; the main photo must be among them. */
+            kept_media_ids: string[];
+            /** @description Open conversations to keep; the rest become read-only. */
+            kept_conversation_ids: string[];
+        };
+        International: {
+            countries: string[];
+        };
+        InternationalPut: {
+            /** @description In the order shown; an empty list clears them. */
+            countries: string[];
+        };
+        SafetyBriefingAck: {
+            briefing_version: number;
+            cards_viewed: number[];
+            /** Format: date-time */
+            acknowledged_at: string;
+            /** Format: date-time */
+            expires_at: string;
+        };
+        SafetyBriefingAckPut: {
+            cards_viewed: number[];
+            /** @description The version shown (GAP-MOD10-45: its source is not set yet). */
+            briefing_version: number;
+        };
         MediaSlots: {
             media: components["schemas"]["MediaSlot"][];
         };
@@ -1367,6 +1404,89 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             resolved_at: string | null;
+        };
+        MemberBilling: {
+            /** @enum {string} */
+            plan: "free" | "premium" | "gold";
+            banner: components["schemas"]["BillingBanner"];
+            subscription: components["schemas"]["MemberSubscription"];
+            payment_method: components["schemas"]["MemberPaymentMethod"];
+            trial: components["schemas"]["MemberTrial"];
+            /** Format: uri */
+            store_manage_url: string | null;
+        };
+        /** @enum {string} */
+        BillingBanner: "on_hold" | "grace" | "trial" | "cancelled_ends_soon" | "switching_down" | "active" | "none";
+        MemberSubscription: {
+            /** @enum {string} */
+            plan: "premium" | "gold";
+            /** @enum {string} */
+            status: "trialing" | "active" | "grace" | "on_hold" | "cancelled" | "paused";
+            billed_via: components["schemas"]["BilledVia"];
+            /** Format: date-time */
+            current_period_end: string;
+            cancel_at_period_end: boolean;
+            /** Format: date-time */
+            grace_ends_at: string | null;
+            /** Format: date-time */
+            trial_end: string | null;
+            /** @enum {string|null} */
+            scheduled_plan: "free" | "premium" | "gold" | null;
+            /** Format: date-time */
+            scheduled_change_at: string | null;
+        } | null;
+        /** @enum {string} */
+        BilledVia: "app_store" | "google_play" | "flutterwave";
+        MemberPaymentMethod: {
+            brand: string | null;
+            last4: string | null;
+            exp_month: number | null;
+            exp_year: number | null;
+        } | null;
+        MemberTrial: {
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            ends_at: string;
+            /** Format: date-time */
+            converted_at: string | null;
+            /** Format: date-time */
+            cancelled_at: string | null;
+        } | null;
+        BillingHistoryPage: {
+            items: components["schemas"]["BillingHistoryItem"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        BillingHistoryItem: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            occurred_at: string;
+            /** @enum {string} */
+            kind: "purchase" | "renewal" | "upgrade" | "trial_conversion" | "refund" | "chargeback" | "chargeback_reversal";
+            /** @enum {string} */
+            status: "pending" | "requires_action" | "succeeded" | "failed" | "refunded" | "partially_refunded" | "disputed";
+            product: string;
+            billed_via: components["schemas"]["BilledVia"];
+            amount_usd_cents: number;
+            proration_credit_usd_cents: number;
+            tax_usd_cents: number;
+            charged_amount_minor: number | null;
+            charged_currency: string | null;
+            card_brand: string | null;
+            card_last4: string | null;
+            /** Format: uuid */
+            invoice_id: string | null;
+            invoice_number: string | null;
+        };
+        InvoicePdfLink: {
+            /** Format: uri */
+            url: string;
+            /** Format: date-time */
+            expires_at: string;
         };
         AgeCheck: {
             /** @enum {string} */
