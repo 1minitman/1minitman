@@ -350,6 +350,9 @@ GRANT EXECUTE ON FUNCTION close_conversation(uuid, text, uuid) TO app_api, app_w
 GRANT EXECUTE ON FUNCTION unhide_conversation(uuid, uuid) TO app_api, app_worker;
 -- purge_messages() (migration 0093, TRX-268): only the worker's messages.purge job calls it.
 GRANT EXECUTE ON FUNCTION purge_messages(int) TO app_worker;
+-- claim_intro_purge() and finish_intro_purge() (migration 0094, TRX-269): only the worker's intro.audio.purge job calls them.
+GRANT EXECUTE ON FUNCTION claim_intro_purge(int) TO app_worker;
+GRANT EXECUTE ON FUNCTION finish_intro_purge(uuid[]) TO app_worker;
 
 -- Analytics: aggregates only.
 GRANT SELECT ON mv_admin_daily_kpis, mv_revenue_daily, mv_moderation_sla, v_research_summary TO app_readonly;

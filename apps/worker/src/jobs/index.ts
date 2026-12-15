@@ -20,6 +20,8 @@ import { createExportsAdminBuild } from './exports-admin-build';
 import { createExportsAdminPurge } from './exports-admin-purge';
 import { createI18nPublishCheck, snapshotSourceFromProcess } from './i18n-publish';
 import { messagesPurge } from './messages-purge';
+import { createIntroAudioPurge } from './intro-audio-purge';
+import { mediaStorageFromProcess as introPurgeStorageFromProcess } from '../media/storage';
 import { exportStorageFromProcess } from '../exports/settings';
 import { createFaceTemplateDelete, faceTemplateDeleteFromProcess } from './face-template-delete';
 import {
@@ -107,4 +109,10 @@ export const jobs: JobDefinition[] = [
   createLivenessPurge({ vendor: livenessVendorFromProcess }),
   // MOD-08-WRK-04 (TRX-268): the message purge; held messages kept (migration 0093).
   messagesPurge,
+  // MOD-08-WRK-02 (TRX-269): the intro purge; the media buckets are read when each run starts, so
+  // without them only this job fails (GAP-MOD08-46).
+  createIntroAudioPurge({
+    storage: introPurgeStorageFromProcess,
+    appEnv: process.env.APP_ENV ?? 'local',
+  }),
 ];
