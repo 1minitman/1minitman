@@ -16646,28 +16646,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/v1/abuse-rules": {
+    "/admin/v1/badges/queue": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /**
-         * Abuse rules
-         * @description With hits over 7 days and any pending approval. `version` is the `If-Match` value.
-         */
+        /** The Black Badge review queue (A12) */
         get: {
             parameters: {
                 query?: {
                     limit?: number;
                     cursor?: string;
-                    sort?: "key:asc" | "hits_7d:desc" | "updated_at:desc" | "key" | "hits_7d" | "updated_at";
-                    kind?: "keyword" | "regex" | "velocity" | "classifier";
-                    action?: "block_inline" | "warn_receiver" | "flag" | "auto_restrict";
-                    surface?: "nickname" | "first_name" | "bio" | "job_title" | "message_early" | "message" | "group_name" | "group_rule" | "dm_note" | "prompt_text" | "status_note" | "report" | "email";
-                    locale?: "en" | "pcm" | "fr";
-                    active?: string;
+                    sort?: "sla_due_at" | "submitted_at";
+                    status?: "submitted" | "in_review";
+                    country?: string;
+                    overdue?: "true" | "false";
+                    claimed?: "true" | "false";
                 };
                 header?: never;
                 path?: never;
@@ -16675,13 +16671,13 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description One page of rules. */
+                /** @description One page. */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["AdminAbuseRulePage"];
+                        "application/json": components["schemas"]["BadgeQueuePage"];
                     };
                 };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
@@ -16693,208 +16689,8 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required */
                 403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `validation`: Validation failed */
-                422: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `locked`: Locked */
-                423: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `internal`: Internal error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-            };
-        };
-        put?: never;
-        /**
-         * Add an abuse rule (approval)
-         * @description Rule 28: an approval request (`abuse_rule.create.request`). Rule 30: `auto_restrict` only for velocity and classifier rules. A pattern that fails the server’s compile or complexity check is 422 `validation` with a field error on `pattern` naming the problem and its character position (rule 29). A key in use is 409 `duplicate`.
-         */
-        post: {
-            parameters: {
-                query?: never;
-                header: {
-                    "idempotency-key": string;
-                };
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["AdminAbuseRuleCreate"];
-                };
-            };
-            responses: {
-                /** @description Sent for approval; nothing has changed yet. */
-                202: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["AdminApprovalAccepted"];
-                    };
-                };
-                /** @description `idempotency_key_required`: Idempotency-Key required */
-                400: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `not_found`: Not found */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `duplicate`: Duplicate */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `validation`: Validation failed */
-                422: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `locked`: Locked */
-                423: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `internal`: Internal error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/admin/v1/abuse-rules/{id}/hits": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * A rule’s hits
-         * @description Totals and recent hits. No matched text is stored or shown (rule 31).
-         */
-        get: {
-            parameters: {
-                query?: {
-                    limit?: number;
-                    cursor?: string;
-                    days?: number;
-                };
-                header?: never;
-                path: {
-                    id: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description The hits. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["AdminAbuseRuleHits"];
-                    };
-                };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `not_found`: Not found */
-                404: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -16939,41 +16735,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/v1/abuse-rules/{id}/test": {
+    "/admin/v1/badges/qa": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
-        put?: never;
-        /**
-         * Dry-run a rule
-         * @description Rule 31: the sample is never stored; the audit row `abuse_rule.test` holds counts only. A pattern that fails the server’s compile or complexity check is 422 `validation` with a field error on `pattern` naming the problem and its character position (rule 29).
-         */
-        post: {
+        /** Auto-decided applications sampled for QA */
+        get: {
             parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    id: string;
+                query?: {
+                    limit?: number;
+                    cursor?: string;
+                    sort?: "sla_due_at" | "submitted_at";
+                    status?: "submitted" | "in_review";
+                    country?: string;
+                    overdue?: "true" | "false";
+                    claimed?: "true" | "false";
                 };
+                header?: never;
+                path?: never;
                 cookie?: never;
             };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["AdminAbuseRuleTest"];
-                };
-            };
+            requestBody?: never;
             responses: {
-                /** @description What the rule would do. */
+                /** @description One page. */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["AdminAbuseRuleTestResult"];
+                        "application/json": components["schemas"]["BadgeQueuePage"];
                     };
                 };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
@@ -16985,17 +16778,8 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required */
                 403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `not_found`: Not found */
-                404: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -17032,13 +16816,98 @@ export interface paths {
                 };
             };
         };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/admin/v1/abuse-rules/{id}": {
+    "/admin/v1/badges/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A Black Badge application to review (A12; GAP-MOD06-07, TRX-026) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The application and its checks. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BadgeReview"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/badges/claim-next": {
         parameters: {
             query?: never;
             header?: never;
@@ -17047,39 +16916,28 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
         /**
-         * Change or disable an abuse rule (approval)
-         * @description Rule 28: an approval request; approved, `version` goes up by one and the client pack is republished. `If-Match` is the rule's `version`. A pattern that fails the server’s compile or complexity check is 422 `validation` with a field error on `pattern` naming the problem and its character position (rule 29).
+         * Claim the oldest unclaimed application in scope ("Claim next")
+         * @description Oldest by `sla_due_at`; 404 `not_found` when none waits in the admin's scope.
          */
-        patch: {
+        post: {
             parameters: {
                 query?: never;
                 header: {
                     "idempotency-key": string;
-                    "if-match": string;
                 };
-                path: {
-                    id: string;
-                };
+                path?: never;
                 cookie?: never;
             };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["AdminAbuseRulePatch"];
-                };
-            };
+            requestBody?: never;
             responses: {
-                /** @description Sent for approval; nothing has changed yet. */
-                202: {
+                /** @description Claimed. */
+                200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["AdminApprovalAccepted"];
+                        "application/json": components["schemas"]["BadgeReview"];
                     };
                 };
                 /** @description `idempotency_key_required`: Idempotency-Key required */
@@ -17100,7 +16958,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -17127,8 +16985,111 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `precondition_failed`: If-Match does not match */
-                412: {
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/badges/{id}/claim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Claim an application */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "idempotency-key": string;
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Claimed. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BadgeReview"];
+                    };
+                };
+                /** @description `idempotency_key_required`: Idempotency-Key required */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `already_claimed`: Already claimed; `illegal_state`: Illegal state */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -17154,8 +17115,111 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `precondition_required`: If-Match required */
-                428: {
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/badges/{id}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Release a claim */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "idempotency-key": string;
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Released. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BadgeReview"];
+                    };
+                };
+                /** @description `idempotency_key_required`: Idempotency-Key required */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `already_claimed`: Already claimed; `illegal_state`: Illegal state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -17174,6 +17238,251 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/badges/{id}/decide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decide an application */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "idempotency-key": string;
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["BadgeDecision"];
+                };
+            };
+            responses: {
+                /** @description Decided. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BadgeReview"];
+                    };
+                };
+                /** @description `idempotency_key_required`: Idempotency-Key required */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `payment_required`: Payment required */
+                402: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `vendor_result_pending`: Vendor result pending; `already_claimed`: Already claimed; `illegal_state`: Illegal state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/badges/qa/{case_id}/verdict": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record a QA verdict (GAP-MOD06-07, TRX-026) */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "idempotency-key": string;
+                };
+                path: {
+                    case_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["BadgeQaVerdict"];
+                };
+            };
+            responses: {
+                /** @description Recorded. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BadgeQaVerdictRecorded"];
+                    };
+                };
+                /** @description `idempotency_key_required`: Idempotency-Key required */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `illegal_state`: Illegal state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/admin/v1/broadcasts": {
@@ -24037,155 +24346,184 @@ export interface components {
             ladder_version?: number;
             reason: string;
         };
-        AdminAbuseRulePage: {
-            items: components["schemas"]["AdminAbuseRule"][];
+        BadgeQueuePage: {
+            items: components["schemas"]["BadgeQueueItem"][];
             next_cursor: string | null;
             prev_cursor: string | null;
             has_more: boolean;
             count_estimate?: number;
         };
-        AdminAbuseRule: {
+        BadgeQueueItem: {
             /** Format: uuid */
             id: string;
-            key: string;
-            name: string;
-            /** @enum {string} */
-            kind: "keyword" | "regex" | "velocity" | "classifier";
-            pattern: string | null;
-            applies_to: ("nickname" | "first_name" | "bio" | "job_title" | "message_early" | "message" | "group_name" | "group_rule" | "dm_note" | "prompt_text" | "status_note" | "report" | "email")[];
-            /** @enum {string} */
-            action: "block_inline" | "warn_receiver" | "flag" | "auto_restrict";
-            threshold: {
-                [key: string]: unknown;
-            };
-            locales: ("en" | "pcm" | "fr")[];
-            is_active: boolean;
-            version: number;
-            hits_7d: number;
             /** Format: uuid */
-            pending_approval_id: string | null;
-            updated_by: {
-                /** Format: uuid */
-                admin_id: string;
-                display_name: string;
-            } | null;
+            member_id: string;
+            status: components["schemas"]["BadgeStatus"];
+            country: string | null;
             /** Format: date-time */
-            updated_at: string;
-        };
-        AdminAbuseRuleHits: {
-            items: components["schemas"]["AdminAbuseRuleHit"][];
-            next_cursor: string | null;
-            prev_cursor: string | null;
-            has_more: boolean;
-            count_estimate?: number;
-            summary: {
-                by_day: {
-                    /** Format: date */
-                    day: string;
-                    count: number;
-                }[];
-                by_surface: {
-                    surface: string;
-                    count: number;
-                }[];
-                by_action: {
-                    /** @enum {string} */
-                    action: "block_inline" | "warn_receiver" | "flag" | "auto_restrict";
-                    count: number;
-                }[];
-                top_members: {
-                    member: {
-                        /** Format: uuid */
-                        user_id: string | null;
-                        nickname: string | null;
-                        country: string | null;
-                        erased: boolean;
-                    };
-                    count: number;
-                }[];
-            };
-        };
-        AdminAbuseRuleHit: {
-            id: string;
-            member: {
-                /** Format: uuid */
-                user_id: string | null;
-                nickname: string | null;
-                country: string | null;
-                erased: boolean;
-            } | null;
-            surface: string;
-            /** @enum {string} */
-            action_taken: "block_inline" | "warn_receiver" | "flag" | "auto_restrict";
+            submitted_at: string;
+            /** Format: date-time */
+            sla_due_at: string | null;
             /** Format: uuid */
-            subject_ref: string | null;
+            claimed_by: string | null;
+            auto_decided: boolean;
+            /** Format: uuid */
+            case_id: string;
+        };
+        /** @enum {string} */
+        BadgeStatus: "draft" | "submitted" | "in_review" | "needs_fix" | "approved" | "not_approved" | "withdrawn";
+        BadgeReview: {
+            application: components["schemas"]["BadgeApplication"];
+            /** Format: uuid */
+            member_id: string;
+            auto_decided: boolean;
+            risk_score: string | null;
+            /** Format: uuid */
+            claimed_by: string | null;
+            checks: {
+                /** @enum {string} */
+                kind: "email" | "phone" | "liveness" | "face_match" | "carrier" | "manual_review";
+                /** @enum {string} */
+                result: "pending" | "pass" | "fail" | "review" | "expired";
+                score: string | null;
+                reason_codes: string[];
+                /** Format: date-time */
+                created_at: string;
+            }[];
+            case: components["schemas"]["BadgeReviewCase"];
+            member: {
+                nickname: string | null;
+                age: number | null;
+                country: string | null;
+                phone: {
+                    masked: string;
+                    country: string;
+                    number_type: string;
+                    /** Format: date-time */
+                    verified_at: string | null;
+                } | null;
+            };
+            decision: {
+                fix_step: components["schemas"]["BadgeStep"] & (string | null);
+                reason_code: string | null;
+                member_message_key: string | null;
+                note: string | null;
+                is_fraud: boolean;
+                /** Format: uuid */
+                reviewer_admin_id: string | null;
+                /** Format: date-time */
+                decided_at: string | null;
+                /** Format: uuid */
+                refund_id: string | null;
+            };
+            payment: {
+                /** Format: uuid */
+                transaction_id: string;
+                /** @description The transaction's status; null when no such transaction exists. */
+                status: string | null;
+                provider: string | null;
+            } | null;
+            liveness: {
+                attempt_no: number;
+                /** @enum {string} */
+                status: "pending" | "pass" | "fail" | "review" | "expired";
+                sent_to_manual_review: boolean;
+                video_deleted: boolean;
+                /** Format: date-time */
+                created_at: string;
+                /** Format: date-time */
+                completed_at: string | null;
+            }[];
+            /** @description The latest biometric consent the member granted. */
+            consent: {
+                version: string;
+                /** Format: date-time */
+                granted_at: string;
+            } | null;
+            pending_action: components["schemas"]["PendingActionSummary"];
+            ban_requested?: boolean;
+            ban_cause?: components["schemas"]["BadgeBanCause"];
+            /** Format: uuid */
+            ban_approval_id?: string | null;
+        };
+        BadgeApplication: {
+            /** Format: uuid */
+            id: string;
+            status: components["schemas"]["BadgeStatus"];
+            steps_done: components["schemas"]["BadgeStep"][];
+            current_step: components["schemas"]["BadgeStep"];
+            trigger_surface: components["schemas"]["BadgeTriggerSurface"];
+            fix_step: components["schemas"]["BadgeStep"] & (string | null);
+            /** Format: date-time */
+            submitted_at: string | null;
+            /** Format: date-time */
+            sla_due_at: string | null;
+        };
+        /** @enum {string} */
+        BadgeStep: "phone" | "consent" | "photo" | "face_check" | "about" | "vibe" | "media" | "pay";
+        /** @enum {string|null} */
+        BadgeTriggerSurface: "like" | "somewhat" | "open_profile" | "chat" | "likes_tab" | "banner" | "daily_limit" | "help_article" | "maybe_match" | "spotlight" | "verification_status" | null;
+        BadgeReviewCase: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            status: "queued" | "claimed" | "awaiting_member" | "decided" | "closed";
+            /** Format: date-time */
+            sla_due_at: string;
+            /** Format: uuid */
+            claimed_by: string | null;
+            /** Format: date-time */
+            claimed_at: string | null;
+            /** Format: date-time */
+            decided_at: string | null;
+            decision: string | null;
+            auto_decided: boolean;
+            sampled_for_qa: boolean;
+            /** @enum {string|null} */
+            qa_verdict: "agree" | "disagree" | null;
+            /**
+             * Format: uuid
+             * @description The `member.ban` approval an "Also ban" opened (rule 16), else null.
+             */
+            pending_approval_id: string | null;
+        } | null;
+        PendingActionSummary: {
+            /** @enum {string} */
+            kind: "like" | "somewhat" | "open_profile" | "open_chat" | "keep_talking" | "direct_spec" | "go_international";
+            /** @enum {string} */
+            gate: "black_badge" | "premium" | "gold";
+            /** Format: uuid */
+            target_user_id: string | null;
             /** Format: date-time */
             created_at: string;
-        };
-        AdminAbuseRuleTestResult: {
+            /** Format: date-time */
+            expires_at: string;
+        } | null;
+        /** @description `permission` or `reauth_required` (the decider does not hold `users.ban` now, with re-auth), `unavailable` (no `member.ban` executor yet, GAP-MOD06-13), or the approval engine's problem code. */
+        BadgeBanCause: string | null;
+        BadgeDecision: {
             /** @enum {string} */
-            rule: "block_inline" | "warn_receiver" | "flag" | "no_match";
-            /** @enum {string} */
-            rule_set: "block_inline" | "warn_receiver" | "flag" | "no_match";
-            matched_rule_keys: string[];
-        };
-        AdminAbuseRuleTest: {
-            sample: string;
-            /** @enum {string} */
-            surface: "nickname" | "first_name" | "bio" | "job_title" | "message_early" | "message" | "group_name" | "group_rule" | "dm_note" | "prompt_text" | "status_note" | "report" | "email";
-            /** @enum {string} */
-            locale?: "en" | "pcm" | "fr";
-            draft?: {
-                /** @enum {string} */
-                kind: "keyword" | "regex" | "velocity" | "classifier";
-                pattern?: string;
-                /** @enum {string} */
-                action: "block_inline" | "warn_receiver" | "flag" | "auto_restrict";
-                applies_to: ("nickname" | "first_name" | "bio" | "job_title" | "message_early" | "message" | "group_name" | "group_rule" | "dm_note" | "prompt_text" | "status_note" | "report" | "email")[];
-                /** @default [] */
-                locales: ("en" | "pcm" | "fr")[];
-            };
-        };
-        AdminAbuseRuleCreate: {
-            key: string;
-            name: string;
-            /** @enum {string} */
-            kind: "keyword" | "regex" | "velocity" | "classifier";
-            pattern?: string;
-            applies_to: ("nickname" | "first_name" | "bio" | "job_title" | "message_early" | "message" | "group_name" | "group_rule" | "dm_note" | "prompt_text" | "status_note" | "report" | "email")[];
-            /** @enum {string} */
-            action: "block_inline" | "warn_receiver" | "flag" | "auto_restrict";
-            threshold?: {
-                window_seconds: number;
-                count: number;
-            } | {
-                min_score: number;
-            } | Record<string, never>;
-            /** @default [] */
-            locales: ("en" | "pcm" | "fr")[];
-            /** @default true */
-            is_active: boolean;
+            decision: "approve" | "needs_fix" | "not_approved";
+            fix_step?: components["schemas"]["BadgeStep"];
+            reason_code?: string;
+            member_message_key?: string;
+            note?: string;
+            is_fraud?: boolean;
+            also_ban?: boolean;
             reason: string;
         };
-        AdminAbuseRulePatch: {
-            name: string;
+        BadgeQaVerdictRecorded: {
+            /** Format: uuid */
+            case_id: string;
             /** @enum {string} */
-            kind: "keyword" | "regex" | "velocity" | "classifier";
-            pattern?: string;
-            applies_to: ("nickname" | "first_name" | "bio" | "job_title" | "message_early" | "message" | "group_name" | "group_rule" | "dm_note" | "prompt_text" | "status_note" | "report" | "email")[];
+            verdict: "agree" | "disagree";
+            /** Format: date-time */
+            recorded_at: string;
+        };
+        BadgeQaVerdict: {
             /** @enum {string} */
-            action: "block_inline" | "warn_receiver" | "flag" | "auto_restrict";
-            threshold?: {
-                window_seconds: number;
-                count: number;
-            } | {
-                min_score: number;
-            } | Record<string, never>;
-            /** @default [] */
-            locales: ("en" | "pcm" | "fr")[];
-            /** @default true */
-            is_active: boolean;
-            reason: string;
+            verdict: "agree" | "disagree";
+            reason?: string;
         };
         AdminBroadcastPage: {
             items: components["schemas"]["AdminBroadcast"][];
