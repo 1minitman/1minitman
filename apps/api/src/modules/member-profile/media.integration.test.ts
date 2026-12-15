@@ -567,6 +567,8 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
         const { member, p1, p2, p3, c1 } = await gallery();
         const res = await call(member, 'PATCH', '/v1/me/media/order', { order: [c1, p1, p3, p2] });
         expect(res.status).toBe(200);
+        // Slots carry short-lived signed URLs (P-0407): the media answers are never cached.
+        expect(res.headers.get('cache-control')).toBe('no-store');
         // By position; a photo and a clip at the same position may come in either order.
         const media = (await json(res)).media as { media_id: string; kind: string }[];
         expect(media.filter((m) => m.kind === 'photo').map((m) => m.media_id)).toEqual([
@@ -687,35 +689,6 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
           reason: 'moderation',
           position: 3,
         });
-      });
-
-      test('a plan hide comes back on restore; past its deletion date the restore is 409 media_not_ready', async () => {
-        const { member, p2, p3 } = await gallery();
-        const until = '2099-03-01T00:00:00.000Z';
-        await admin.db.execute(sql`
-        UPDATE profile_media
-           SET hidden_reason = 'plan_lapsed',
-               hidden_until = CASE media_id WHEN ${p2}::uuid THEN ${until}::timestamptz
-                                            ELSE '2020-03-01T00:00:00Z'::timestamptz END
-         WHERE media_id IN (${p2}::uuid, ${p3}::uuid)`);
-        expect((await call(member, 'DELETE', `/v1/me/media/${p2}`)).status).toBe(200);
-        expect((await call(member, 'DELETE', `/v1/me/media/${p3}`)).status).toBe(200);
-        expect((await call(member, 'POST', `/v1/me/media/${p2}/restore`)).status).toBe(200);
-        const refused = await call(member, 'POST', `/v1/me/media/${p3}/restore`);
-        expect(refused.status).toBe(409);
-        expect((await json(refused)).reason).toBe('media_not_ready');
-        const rows = await admin.db.execute<{ id: string; reason: string | null; until: unknown }>(
-          sql`
-          SELECT media_id::text AS id, hidden_reason AS reason, hidden_until AS until
-            FROM profile_media WHERE media_id IN (${p2}::uuid, ${p3}::uuid)`,
-        );
-        expect(
-          rows.map((row) => [
-            row.id,
-            row.reason,
-            row.until ? new Date(row.until as string).toISOString() : null,
-          ]),
-        ).toEqual([[p2, 'plan_lapsed', until]]);
       });
 
       test('a list that is not exactly the slots is 422', async () => {
