@@ -26197,9 +26197,6 @@ export interface components {
             };
             idle_close_minutes: number;
         };
-        AdminEvidenceOpen: {
-            reason: string;
-        };
         AdminBroadcastPage: {
             items: components["schemas"]["AdminBroadcast"][];
             next_cursor: string | null;
