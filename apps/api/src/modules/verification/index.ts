@@ -20,16 +20,38 @@ export {
 } from './infrastructure/badge-store';
 export { mountBadgeRoutes, type BadgeRoutesDeps } from './http/badge-routes';
 
-// MOD-06-API-03: the phone step (B1, B2).
-export { createPhoneStep, type PhoneStep, type PhoneStepDeps } from './application/phone-step';
-export type {
-  BadgeCodeSender,
-  BadgeTracking,
-  NumberTypeLookup,
-  PendingPhones,
-  PhoneStepStore,
-} from './application/phone-step-ports';
-export { placeholderNumberLookup } from './infrastructure/number-lookup';
-export { redisPendingPhones } from './infrastructure/pending-phones';
-export { postgresPhoneStepStore } from './infrastructure/phone-step-store';
-export { mountPhoneStepRoutes, type PhoneStepRoutesDeps } from './http/phone-step-routes';
+// MOD-06-API-06 (P-0416, TRX-225): PM4 and biometric consent withdrawal (rule 21).
+export {
+  ENTITLEMENTS_CHANGED_EVENT,
+  postgresVerificationStore,
+  WITHDRAW_REASON,
+  WITHDRAW_SCREEN,
+  type MyVerification,
+  type VerificationStore,
+} from './infrastructure/verification-store';
+export { mountVerificationRoutes, type VerificationRoutesDeps } from './http/verification-routes';
+
+// MOD-06-API-07 (P-0412, TRX-222): the admin review (queue, claim, decide, QA).
+export {
+  badgeEvents,
+  banRequesterFrom,
+  createBadgeReviewModule,
+  MEMBER_BAN_ACTION,
+  registerBadgeQueue,
+} from './admin-review-module';
+export {
+  createBadgeReview,
+  type BadgeReview,
+  type BadgeReviewDeps,
+} from './application/review-service';
+export type { BanRequester } from './application/review-ports';
+export { planBadgeDecision, NEVER_A_FIX_STEP } from './domain/review-decision';
+export {
+  mountBadgeAdminRoutes,
+  type BadgeRoutesDeps as BadgeAdminRoutesDeps,
+} from './http/admin-review-routes';
+export {
+  BADGE_CASE_KIND,
+  BADGE_PERMISSION,
+  postgresBadgeReviewStore,
+} from './infrastructure/review-store';

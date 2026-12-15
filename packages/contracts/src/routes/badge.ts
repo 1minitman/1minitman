@@ -71,14 +71,7 @@ export const badgePhoneStartRoute = createRoute({
     'One account per number; VoIP numbers are refused (`validation`, field code `voip_blocked`).',
   request: { body: { content: json(PhoneStartSchema), required: true } },
   responses: {
-    ...problemResponses(
-      ...SESSION,
-      'number_in_use',
-      'validation',
-      'rate_limited',
-      'locked',
-      'dependency_unavailable',
-    ),
+    ...problemResponses(...SESSION, 'number_in_use', 'validation', 'rate_limited', 'locked'),
     200: { description: 'The code was sent.', content: json(PhoneChallengeSchema) },
   },
 });
@@ -92,15 +85,7 @@ export const badgePhoneConfirmRoute = createRoute({
   description: 'The number is verified and the `phone` step is done.',
   request: { body: { content: json(PhoneConfirmSchema), required: true } },
   responses: {
-    ...problemResponses(
-      ...SESSION,
-      'validation',
-      'code_wrong',
-      'code_expired',
-      'locked',
-      'number_in_use',
-      'dependency_unavailable',
-    ),
+    ...problemResponses(...SESSION, 'validation', 'code_wrong', 'code_expired', 'locked'),
     200: { description: 'The application after the step.', content: json(BadgeStepResultSchema) },
   },
 });
@@ -307,7 +292,21 @@ export const adminBadgeClaimRoute = createRoute({
   summary: 'Claim an application',
   request: { params: idParams, headers: IdempotencyHeadersSchema },
   responses: {
-    ...problemResponses(...ADMIN_WRITE, 'already_claimed'),
+    ...problemResponses(...ADMIN_WRITE, 'already_claimed', 'illegal_state'),
+    200: { description: 'Claimed.', content: json(BadgeReviewSchema) },
+  },
+});
+
+/** MOD-06-API-07: [ADM A12] "Claim next", the oldest unclaimed application in the admin's scope. */
+export const adminBadgeClaimNextRoute = createRoute({
+  ...admin,
+  method: 'post',
+  path: '/badges/claim-next',
+  summary: 'Claim the oldest unclaimed application in scope ("Claim next")',
+  description: "Oldest by `sla_due_at`; 404 `not_found` when none waits in the admin's scope.",
+  request: { headers: IdempotencyHeadersSchema },
+  responses: {
+    ...problemResponses(...ADMIN_WRITE),
     200: { description: 'Claimed.', content: json(BadgeReviewSchema) },
   },
 });
@@ -319,7 +318,7 @@ export const adminBadgeReleaseRoute = createRoute({
   summary: 'Release a claim',
   request: { params: idParams, headers: IdempotencyHeadersSchema },
   responses: {
-    ...problemResponses(...ADMIN_WRITE),
+    ...problemResponses(...ADMIN_WRITE, 'already_claimed', 'illegal_state'),
     200: { description: 'Released.', content: json(BadgeReviewSchema) },
   },
 });
@@ -335,7 +334,13 @@ export const adminBadgeDecideRoute = createRoute({
     body: { content: json(BadgeDecisionSchema), required: true },
   },
   responses: {
-    ...problemResponses(...ADMIN_WRITE, 'vendor_result_pending', 'payment_required'),
+    ...problemResponses(
+      ...ADMIN_WRITE,
+      'vendor_result_pending',
+      'payment_required',
+      'already_claimed',
+      'illegal_state',
+    ),
     200: { description: 'Decided.', content: json(BadgeReviewSchema) },
   },
 });
@@ -363,7 +368,7 @@ export const adminBadgeQaVerdictRoute = createRoute({
     body: { content: json(BadgeQaVerdictSchema), required: true },
   },
   responses: {
-    ...problemResponses(...ADMIN_WRITE),
+    ...problemResponses(...ADMIN_WRITE, 'illegal_state'),
     200: { description: 'Recorded.', content: json(BadgeQaVerdictRecordedSchema) },
   },
 });
@@ -373,6 +378,7 @@ export const BADGE_ADMIN_ROUTES = [
   adminBadgeQueueRoute,
   adminBadgeDetailRoute,
   adminBadgeClaimRoute,
+  adminBadgeClaimNextRoute,
   adminBadgeReleaseRoute,
   adminBadgeDecideRoute,
   adminBadgeQaRoute,
