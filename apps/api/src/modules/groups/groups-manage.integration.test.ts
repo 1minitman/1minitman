@@ -304,6 +304,10 @@ describe.skipIf(!memberUrl || !ownerUrl)(
           await block(viewer, plain);
           const stripForViewer = await s().pinned(viewer, g);
           const stripForHost = await s().pinned(host, g);
+          // A lowered limit hides no pin (reviewer-agent, 16 Dec 2026); the helper restores the value.
+          await owner`UPDATE remote_config SET value = '1'::jsonb WHERE key = 'groups.pinned_max'`;
+          const loweredStrip = await s().pinned(host, g);
+          const loweredPin = await s().pin(host, g, m1, true);
           await messages().remove(host, g, cardId);
           const afterDelete = await s().pinned(host, g);
           const deletedPin = await s().pin(host, g, cardId, false);
@@ -317,6 +321,8 @@ describe.skipIf(!memberUrl || !ownerUrl)(
             second: result(second),
             stripForViewer: stripForViewer.ok && stripForViewer.value.map((m) => m.kind),
             stripForHost: stripForHost.ok && stripForHost.value.map((m) => m.body ?? m.kind),
+            loweredStrip: loweredStrip.ok && loweredStrip.value.length,
+            loweredPin: result(loweredPin),
             afterDelete: afterDelete.ok && afterDelete.value.map((m) => m.body),
             deletedPin: result(deletedPin),
           };
@@ -335,6 +341,8 @@ describe.skipIf(!memberUrl || !ownerUrl)(
         stripForViewer: ['system'],
         // Newest first: the card came after "two".
         stripForHost: ['system', 'two'],
+        loweredStrip: 2,
+        loweredPin: 'pin limit',
         afterDelete: ['two'],
         deletedPin: 'not found',
         // A deleted card is out of sight: MOD-13's port then answers false.

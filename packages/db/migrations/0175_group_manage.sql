@@ -24,8 +24,9 @@
 -- 6. set_group_message_pinned(actor, group, message, pinned) → whether it changed: the owner or an
 --    admin, or the creator of the meet-up a system card shows (0171's rule); an undeleted message
 --    the actor can see; at most groups.pinned_max pinned ('pin limit' 55000).
--- 7. list_group_pinned(member, group): the pinned strip (GAP-MOD12-38), newest first, at most
---    groups.pinned_max, never a blocked pair's message.
+-- 7. list_group_pinned(member, group): the pinned strip (GAP-MOD12-38), newest first, never a
+--    blocked pair's message. Every pinned message is listed, so a lowered groups.pinned_max never
+--    hides a pin the managers must see to unpin (reviewer-agent, 16 Dec 2026).
 -- 8. group_update_audience(actor, group) → each active member not in a blocked pair with the actor,
 --    with their own membership: the group.updated frame (TRX-034) carries the receiver's own row.
 --    Server-internal, as group_message_audience(): no route returns it.
@@ -318,12 +319,11 @@ BEGIN
     LEFT JOIN profiles p ON p.user_id = m.sender_id
    WHERE m.group_id = p_group AND m.is_pinned AND m.deleted_at IS NULL
      AND (m.sender_id IS NULL OR NOT is_blocked_pair(p_member, m.sender_id))
-   ORDER BY m.created_at DESC, m.id DESC
-   LIMIT greatest(group_config_int('groups.pinned_max', 3), 1);
+   ORDER BY m.created_at DESC, m.id DESC;
 END $$;
 REVOKE ALL ON FUNCTION list_group_pinned(uuid, uuid) FROM PUBLIC;
 COMMENT ON FUNCTION list_group_pinned(uuid, uuid) IS
-  'The pinned strip of a group (P-0580, TRX-365; GAP-MOD12-38): pinned, undeleted messages newest first, at most groups.pinned_max, never a blocked pair''s.';
+  'The pinned strip of a group (P-0580, TRX-365; GAP-MOD12-38): every pinned, undeleted message newest first (a lowered limit hides none), never a blocked pair''s.';
 
 -- ---------------------------------------------------------------------------------------------
 -- 8. group_update_audience()

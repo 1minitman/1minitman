@@ -361,8 +361,8 @@ export const SendGroupMessageResultSchema = z
   .openapi('SendGroupMessageResult');
 
 /**
- * `GET /v1/groups/{id}/pinned`: the pinned strip (GAP-MOD12-38), newest first, at most
- * `groups.pinned_max`; never a blocked pair's message.
+ * `GET /v1/groups/{id}/pinned`: the pinned strip (GAP-MOD12-38), every pinned message newest
+ * first (normally at most `groups.pinned_max`; a lowered limit hides none); never a blocked pair's.
  */
 export const GroupPinnedSchema = z
   .object({ items: z.array(GroupMessageSchema) })

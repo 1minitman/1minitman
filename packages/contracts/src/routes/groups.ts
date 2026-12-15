@@ -607,7 +607,7 @@ export const groupPinnedRoute = createRoute({
   path: '/groups/{id}/pinned',
   summary: "A group's pinned strip (D13)",
   description:
-    "Active members only (403 `group_role_required`). Pinned, undeleted messages newest first, at most `groups.pinned_max`; a blocked pair's are never returned (rule 19; GAP-MOD12-38).",
+    "Active members only (403 `group_role_required`). Every pinned, undeleted message, newest first (normally at most `groups.pinned_max`; a lowered limit hides none); a blocked pair's are never returned (rule 19; GAP-MOD12-38).",
   request: { params: GroupIdParamsSchema },
   responses: {
     ...problemResponses(
