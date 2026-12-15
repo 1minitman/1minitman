@@ -1,0 +1,536 @@
+import { describe, expect, test } from 'bun:test';
+import type { EntitlementResolver } from '@1minitman/entitlements';
+import { createMiddleware } from 'hono/factory';
+import type { MemberGuards } from '../../platform/auth/member';
+import type { ProblemError } from '../../platform/errors';
+import type { AppEnv } from '../../platform/http/context';
+import { requestContext } from '../../platform/http/middleware';
+import { errorHandler } from '../../platform/http/problem';
+import { createRouter } from '../../platform/http/router';
+import { createLogger } from '../../platform/logger';
+import {
+  createLikes,
+  createLikesSettings,
+  createMatchViews,
+  decodeLikesCursor,
+  encodeLikesCursor,
+  LIKES_PAGE_SIZE,
+  mountLikesListRoute,
+  mountLikesRoutes,
+  mountMatchViewRoute,
+  parseKinds,
+  type CardPhotoSigner,
+  type LikeRow,
+  type Likes,
+  type LikesReader,
+  type LikesSettings,
+  type MatchReader,
+  type MatchRow,
+  type MatchViews,
+  type SpecConsent,
+  type UnreadBadge,
+} from './index';
+
+// Likes, the filter and the match read (MOD-07-API-06, P-0432; rules 19–21; TRX-246): the rules,
+// the services against fakes, and the routes.
+
+const ME = '0190a8a4-0000-7000-8000-000000000441';
+const ADA = '0190a8a4-0000-7000-8000-000000000442';
+const BO = '0190a8a4-0000-7000-8000-000000000443';
+
+const entitled = (set: Record<string, boolean>): EntitlementResolver => ({
+  resolve: () => Promise.resolve({ entitlements: set } as never),
+});
+
+const ROWS: LikeRow[] = [
+  {
+    userId: ADA,
+    nickname: 'Ada',
+    age: 29,
+    mainPhotoMediaId: 'm-ada',
+    kind: 'like',
+    createdAt: '2026-12-12T09:00:00.000Z',
+    reactionId: 'r-ada',
+  },
+  {
+    userId: BO,
+    nickname: 'Bo',
+    age: 31,
+    mainPhotoMediaId: null,
+    kind: 'direct',
+    createdAt: '2026-12-12T08:00:00.000Z',
+    reactionId: null,
+  },
+];
+
+const fakeReader = (opts: { total?: number; saved?: LikesReader['savedFilter'] } = {}) => {
+  const calls: unknown[] = [];
+  const reader: LikesReader = {
+    savedFilter: opts.saved ?? (() => Promise.resolve(null)),
+    received: (id, page) => {
+      calls.push(['received', id, page]);
+      return Promise.resolve({ rows: ROWS, total: opts.total ?? ROWS.length });
+    },
+    sent: (id, page) => {
+      calls.push(['sent', id, page]);
+      return Promise.resolve({ rows: [ROWS[0]!], total: 1 });
+    },
+    markSeen: (id, ids) => {
+      calls.push(['seen', id, [...ids]]);
+      return Promise.resolve();
+    },
+    summary: () => Promise.resolve({ new_likes: 2, counts: { like: 1, somewhat: 0, direct: 1 } }),
+    saveFilter: (id, filter) => {
+      calls.push(['save', id, filter]);
+      return Promise.resolve();
+    },
+  };
+  return { reader, calls };
+};
+
+const signer: CardPhotoSigner = {
+  sign: ({ mediaId }) =>
+    Promise.resolve(
+      mediaId === 'm-none' ? null : { url: `https://media.test/${mediaId}`, expiresAt: 'x' },
+    ),
+};
+
+const badge = (fail = false) => {
+  const cleared: string[] = [];
+  const store: UnreadBadge = {
+    clear: (id) => {
+      cleared.push(id);
+      return fail ? Promise.reject(new Error('redis down')) : Promise.resolve();
+    },
+  };
+  return { store, cleared };
+};
+
+const problemOf = async (run: () => Promise<unknown>) => {
+  try {
+    await run();
+    return null;
+  } catch (error) {
+    return error as ProblemError;
+  }
+};
+
+describe('the likes rules', () => {
+  test('kinds parse to the catalogue order, once each', () => {
+    expect(parseKinds('direct,like,like')).toEqual(['like', 'direct']);
+  });
+
+  test('a cursor round-trips; anything else is not a cursor', () => {
+    expect(decodeLikesCursor(encodeLikesCursor(40))).toBe(40);
+    expect(decodeLikesCursor('garbage')).toBeNull();
+    expect(decodeLikesCursor(Buffer.from('o:-1').toString('base64url'))).toBeNull();
+  });
+});
+
+describe('the likes list', () => {
+  test('with likes.see_who: names and photos; the received reactions shown are marked seen and the badge cleared', async () => {
+    const { reader, calls } = fakeReader();
+    const b = badge();
+    const likes = createLikes({
+      reader,
+      signer,
+      entitlements: entitled({ 'likes.see_who': true }),
+      badge: b.store,
+    });
+    const page = await likes.list(ME, { direction: 'received' });
+    expect(page).toEqual({
+      items: [
+        {
+          blurred: false,
+          user_id: ADA,
+          nickname: 'Ada',
+          age: 29,
+          photo_url: 'https://media.test/m-ada',
+          kind: 'like',
+          created_at: '2026-12-12T09:00:00.000Z',
+        },
+        {
+          blurred: false,
+          user_id: BO,
+          nickname: 'Bo',
+          age: 31,
+          photo_url: null,
+          kind: 'direct',
+          created_at: '2026-12-12T08:00:00.000Z',
+        },
+      ],
+      count: 2,
+      next_cursor: null,
+      has_more: false,
+    });
+    expect(calls).toEqual([
+      [
+        'received',
+        ME,
+        { sort: 'new', kinds: ['like', 'somewhat', 'direct'], offset: 0, limit: LIKES_PAGE_SIZE },
+      ],
+      ['seen', ME, ['r-ada']],
+    ]);
+    expect(b.cleared).toEqual([ME]);
+  });
+
+  test('without likes.see_who: kind, time and no image; never an identity (GAP-MOD07-31)', async () => {
+    const likes = createLikes({
+      reader: fakeReader().reader,
+      signer,
+      entitlements: entitled({}),
+      badge: badge().store,
+    });
+    const page = await likes.list(ME, { direction: 'received' });
+    for (const item of page.items) {
+      expect(Object.keys(item).sort()).toEqual([
+        'blurred',
+        'blurred_photo_url',
+        'created_at',
+        'kind',
+      ]);
+      expect(item).toMatchObject({ blurred: true, blurred_photo_url: null });
+    }
+    expect(JSON.stringify(page)).not.toContain(ADA);
+  });
+
+  test('sort and kinds need likes.sort_filter (403, upsell Premium); with it the saved filter fills what is not asked', async () => {
+    const plain = createLikes({
+      reader: fakeReader().reader,
+      signer,
+      entitlements: entitled({ 'likes.see_who': true }),
+      badge: badge().store,
+    });
+    for (const query of [{ sort: 'near' as const }, { kinds: 'like' }]) {
+      const error = await problemOf(() => plain.list(ME, { direction: 'received', ...query }));
+      expect(error?.code).toBe('entitlement');
+      expect(error?.details).toEqual({
+        entitlement: 'likes.sort_filter',
+        upsell: 'D15?plan=premium',
+      });
+    }
+    const { reader, calls } = fakeReader({
+      saved: () => Promise.resolve({ sort: 'specs', kinds: ['somewhat'] }),
+    });
+    const premium = createLikes({
+      reader,
+      signer,
+      entitlements: entitled({ 'likes.sort_filter': true }),
+      badge: badge().store,
+    });
+    await premium.list(ME, { direction: 'received' });
+    await premium.list(ME, { direction: 'received', kinds: 'direct' });
+    await premium.list(ME, { direction: 'received', sort: 'near' });
+    const asked = calls
+      .filter((c) => (c as unknown[])[0] === 'received')
+      .map((c) => (c as unknown[])[2]);
+    expect(asked).toMatchObject([
+      { sort: 'specs', kinds: ['somewhat'] },
+      { sort: 'specs', kinds: ['direct'] },
+      { sort: 'near', kinds: ['somewhat'] },
+    ]);
+  });
+  test('a saved filter is ignored once likes.sort_filter has lapsed: the defaults apply and the saved one is not read', async () => {
+    let read = 0;
+    const { reader, calls } = fakeReader({
+      saved: () => {
+        read += 1;
+        return Promise.resolve({ sort: 'specs', kinds: ['direct'] });
+      },
+    });
+    const lapsed = createLikes({
+      reader,
+      signer,
+      entitlements: entitled({ 'likes.see_who': true }),
+      badge: badge().store,
+    });
+    await lapsed.list(ME, { direction: 'received' });
+    expect(read).toBe(0);
+    expect((calls[0] as unknown[])[2]).toMatchObject({
+      sort: 'new',
+      kinds: ['like', 'somewhat', 'direct'],
+    });
+  });
+
+  test('the cursor carries on across pages and stops at the end', async () => {
+    const { reader, calls } = fakeReader({ total: 5 });
+    const likes = createLikes({ reader, signer, entitlements: entitled({}), badge: badge().store });
+    const first = await likes.list(ME, { direction: 'received' });
+    const second = await likes.list(ME, { direction: 'received', cursor: first.next_cursor! });
+    expect(decodeLikesCursor(second.next_cursor!)).toBe(4);
+    const third = await likes.list(ME, { direction: 'received', cursor: second.next_cursor! });
+    // Rows 4 and 5 of 5 (the fake returns two rows a page): this page reaches the end.
+    expect(third).toMatchObject({ next_cursor: null, has_more: false, count: 5 });
+    const offsets = calls
+      .filter((c) => (c as unknown[])[0] === 'received')
+      .map((c) => ((c as unknown[])[2] as { offset: number }).offset);
+    expect(offsets).toEqual([0, 2, 4]);
+  });
+
+  test('a page cursor: more rows give a next cursor; an unknown cursor is 422', async () => {
+    const { reader, calls } = fakeReader({ total: 45 });
+    const likes = createLikes({
+      reader,
+      signer,
+      entitlements: entitled({}),
+      badge: badge().store,
+    });
+    const first = await likes.list(ME, { direction: 'received' });
+    expect(first.has_more).toBe(true);
+    expect(decodeLikesCursor(first.next_cursor!)).toBe(2);
+    await likes.list(ME, { direction: 'received', cursor: first.next_cursor! });
+    expect((calls.at(-2) as unknown[])[2]).toMatchObject({ offset: 2 });
+    const error = await problemOf(() =>
+      likes.list(ME, { direction: 'received', cursor: 'garbage' }),
+    );
+    expect(error?.code).toBe('validation');
+  });
+
+  test('sent likes: named, nothing marked seen, the badge left alone', async () => {
+    const { reader, calls } = fakeReader();
+    const b = badge();
+    const likes = createLikes({ reader, signer, entitlements: entitled({}), badge: b.store });
+    const page = await likes.list(ME, { direction: 'sent' });
+    expect(page.items).toEqual([expect.objectContaining({ blurred: false, user_id: ADA })]);
+    expect(calls).toEqual([['sent', ME, { offset: 0, limit: LIKES_PAGE_SIZE }]]);
+    expect(b.cleared).toEqual([]);
+  });
+
+  test('a failing badge clear is reported and the page still answers; no reactions shown, none marked', async () => {
+    const errors: unknown[] = [];
+    const { reader, calls } = fakeReader();
+    const empty: LikesReader = {
+      ...reader,
+      received: () => Promise.resolve({ rows: [ROWS[1]!], total: 1 }),
+    };
+    const likes = createLikes({
+      reader: empty,
+      signer,
+      entitlements: entitled({}),
+      badge: badge(true).store,
+      onBadgeError: (error) => errors.push(error),
+    });
+    expect((await likes.list(ME, { direction: 'received' })).count).toBe(1);
+    expect(errors).toHaveLength(1);
+    expect(calls).toEqual([]);
+    const silent = createLikes({
+      reader: empty,
+      signer,
+      entitlements: entitled({}),
+      badge: badge(true).store,
+    });
+    expect((await silent.list(ME, { direction: 'received' })).count).toBe(1);
+  });
+});
+
+describe('the likes settings', () => {
+  test('the summary is everyone’s; saving the filter needs likes.sort_filter', async () => {
+    const { reader, calls } = fakeReader();
+    const free = createLikesSettings({ reader, entitlements: entitled({}) });
+    expect(await free.summary(ME)).toEqual({
+      new_likes: 2,
+      counts: { like: 1, somewhat: 0, direct: 1 },
+    });
+    expect(
+      (await problemOf(() => free.saveFilter(ME, { sort: 'new', kinds: ['like'] })))?.code,
+    ).toBe('entitlement');
+    const premium = createLikesSettings({
+      reader,
+      entitlements: entitled({ 'likes.sort_filter': true }),
+    });
+    expect(await premium.saveFilter(ME, { sort: 'near', kinds: ['like'] })).toEqual({
+      sort: 'near',
+      kinds: ['like'],
+    });
+    expect(calls).toEqual([['save', ME, { sort: 'near', kinds: ['like'] }]]);
+  });
+});
+
+describe('the match read', () => {
+  const MATCH: MatchRow = {
+    id: 'mt-1',
+    kind: 'maybe',
+    status: 'active',
+    introSessionId: null,
+    introExpiresAt: '2026-12-13T09:00:00.000Z',
+    createdAt: '2026-12-12T09:00:00.000Z',
+    other: {
+      userId: ADA,
+      nickname: 'Ada',
+      age: 29,
+      isVerified: true,
+      mainPhotoMediaId: 'm-ada',
+      distanceKm: 3,
+      sharedSpecs: ['smoking:never', 'faith:christian'],
+      invisible: false,
+    },
+  };
+  const consent: SpecConsent = {
+    sensitiveSets: () => Promise.resolve(new Map([['faith', 'faith']])),
+    hasConsent: (id) => Promise.resolve(id === ADA),
+  };
+  const matchReader = (over: Partial<MatchReader> = {}) => {
+    const seen: string[] = [];
+    const reader: MatchReader = {
+      role: () => Promise.resolve('ACTIVE'),
+      match: () => Promise.resolve(MATCH),
+      markSeen: (_id, matchId) => {
+        seen.push(matchId);
+        return Promise.resolve();
+      },
+      config: () => Promise.resolve([2, 5, 10]),
+      ...over,
+    };
+    return { reader, seen };
+  };
+  const views = (reader: MatchReader, present: string[] = [ADA], fail = false) =>
+    createMatchViews({
+      reader,
+      signer,
+      consent,
+      presence: { present: () => Promise.resolve(new Set(present)) },
+      badge: badge(fail).store,
+    });
+
+  test('the match and the other member’s card; the read marks it seen', async () => {
+    const { reader, seen } = matchReader();
+    expect(await views(reader).view(ME, 'mt-1')).toEqual({
+      id: 'mt-1',
+      kind: 'maybe',
+      status: 'active',
+      intro_session_id: null,
+      intro_expires_at: '2026-12-13T09:00:00.000Z',
+      created_at: '2026-12-12T09:00:00.000Z',
+      other: {
+        user_id: ADA,
+        nickname: 'Ada',
+        age: 29,
+        is_verified: true,
+        photo_url: 'https://media.test/m-ada',
+        distance_band: '5',
+        shared_specs: ['smoking:never'],
+        active_now: true,
+      },
+    });
+    expect(seen).toEqual(['mt-1']);
+  });
+
+  test('an invisible member is never active now; a photo that will not sign is null; a failing badge clear does not fail the read', async () => {
+    const { reader } = matchReader({
+      match: () =>
+        Promise.resolve({
+          ...MATCH,
+          other: { ...MATCH.other, invisible: true, mainPhotoMediaId: 'm-none' },
+        }),
+    });
+    const card = (await views(reader, [ADA], true).view(ME, 'mt-1')).other;
+    expect(card.active_now).toBe(false);
+    expect(card.photo_url).toBeNull();
+    const { reader: noPhoto } = matchReader({
+      match: () => Promise.resolve({ ...MATCH, other: { ...MATCH.other, mainPhotoMediaId: null } }),
+    });
+    expect((await views(noPhoto, []).view(ME, 'mt-1')).other).toMatchObject({
+      photo_url: null,
+      active_now: false,
+    });
+  });
+
+  test('below the Black Badge 403 (B0); not one of the two, 404; nothing marked', async () => {
+    for (const role of ['BASIC', null]) {
+      const { reader, seen } = matchReader({ role: () => Promise.resolve(role) });
+      expect((await problemOf(() => views(reader).view(ME, 'mt-1')))?.code).toBe('entitlement');
+      expect(seen).toEqual([]);
+    }
+    const { reader, seen } = matchReader({ match: () => Promise.resolve(null) });
+    expect((await problemOf(() => views(reader).view(ME, 'mt-1')))?.code).toBe('not_found');
+    expect(seen).toEqual([]);
+  });
+});
+
+describe('the likes routes', () => {
+  const guards: MemberGuards = {
+    requireMember: () =>
+      createMiddleware<AppEnv>(async (c, next) => {
+        c.set('member', { memberId: ME, sessionId: 's' });
+        await next();
+      }),
+    requireRecentAuth: () => createMiddleware<AppEnv>(async (_c, next) => next()),
+  };
+  const appWith = (deps: { settings?: LikesSettings; likes?: Likes; matches?: MatchViews }) => {
+    const app = createRouter().basePath('/v1');
+    app.use('*', requestContext(createLogger('error')));
+    app.onError(errorHandler);
+    mountLikesRoutes(app, { guards, ...(deps.settings ? { settings: deps.settings } : {}) });
+    mountLikesListRoute(app, { guards, ...(deps.likes ? { likes: deps.likes } : {}) });
+    mountMatchViewRoute(app, { guards, ...(deps.matches ? { matches: deps.matches } : {}) });
+    return app;
+  };
+  const MATCH_ID = '0190a8a4-0000-7000-8000-000000000449';
+
+  test('summary, filter, list and match read reach their services for the signed-in member', async () => {
+    const calls: unknown[] = [];
+    const app = appWith({
+      settings: {
+        summary: (id) => {
+          calls.push(['summary', id]);
+          return Promise.resolve({ new_likes: 0, counts: { like: 0, somewhat: 0, direct: 0 } });
+        },
+        saveFilter: (id, filter) => {
+          calls.push(['save', id, filter]);
+          return Promise.resolve(filter);
+        },
+      },
+      likes: {
+        list: (id, query) => {
+          calls.push(['list', id, query]);
+          return Promise.resolve({ items: [], count: 0, next_cursor: null, has_more: false });
+        },
+      },
+      matches: {
+        view: (id, matchId) => {
+          calls.push(['match', id, matchId]);
+          return Promise.reject(Object.assign(new Error('x'), {}));
+        },
+      },
+    });
+    expect((await app.request('/v1/likes/summary')).status).toBe(200);
+    const put = await app.request('/v1/me/likes-filter', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ sort: 'near', kinds: ['like'] }),
+    });
+    expect(await put.json()).toEqual({ sort: 'near', kinds: ['like'] });
+    expect((await app.request('/v1/likes?direction=received&kinds=like')).status).toBe(200);
+    await app.request(`/v1/matches/${MATCH_ID}`);
+    expect(calls).toEqual([
+      ['summary', ME],
+      ['save', ME, { sort: 'near', kinds: ['like'] }],
+      ['list', ME, { direction: 'received', kinds: 'like' }],
+      ['match', ME, MATCH_ID],
+    ]);
+  });
+
+  test('a filter with no kinds, or a list without a direction, never reaches a service', async () => {
+    const app = appWith({});
+    const put = await app.request('/v1/me/likes-filter', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ sort: 'new', kinds: [] }),
+    });
+    expect(put.status).toBe(422);
+    expect((await app.request('/v1/likes')).status).toBe(422);
+  });
+
+  test('without their services the routes answer 503', async () => {
+    const app = appWith({});
+    expect((await app.request('/v1/likes/summary')).status).toBe(503);
+    expect((await app.request('/v1/likes?direction=sent')).status).toBe(503);
+    expect((await app.request(`/v1/matches/${MATCH_ID}`)).status).toBe(503);
+    const put = await app.request('/v1/me/likes-filter', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ sort: 'new', kinds: ['like'] }),
+    });
+    expect(put.status).toBe(503);
+  });
+});

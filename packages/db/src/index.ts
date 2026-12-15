@@ -115,6 +115,19 @@ export {
   partitionName,
 } from './analytics';
 export type { PartitionCoverage, PartitionMonth } from './analytics';
+export { dealBreakerCount, dealbreakerMatchCountSql } from './dealbreakers';
+export {
+  recordLivenessResult,
+  recordVerification,
+  requestLivenessManualReview,
+  VerificationWriteRefused,
+  verificationWriteRefusal,
+} from './verification-writes';
+export type {
+  LivenessResult,
+  VerificationRecordInput,
+  VerificationWriteRefusal,
+} from './verification-writes';
 export {
   dailySpecCap,
   DiscoveryGuardError,
@@ -132,11 +145,35 @@ export type {
   UndoReactionInput,
   UndoReactionResult,
 } from './discovery';
-export { decideIntro, isBlockedPair, MessagingGuardError, unmatch } from './messaging';
+export {
+  decideIntro,
+  isBlockedPair,
+  MessagingGuardError,
+  deleteMessage,
+  markRead,
+  recordMessageFailure,
+  sendIntroMessage,
+  sendMessage,
+  unmatch,
+} from './messaging';
+export type {
+  ChatSendKind,
+  DeleteMessageResult,
+  MarkReadResult,
+  MessageFailureReason,
+  RecordMessageFailureInput,
+  SendMessageInput,
+  SendMessageRefusal,
+  SendMessageResult,
+} from './messaging';
 export type {
   DecideIntroInput,
   DecideIntroOutcome,
   DecideIntroResult,
+  IntroMessageRow,
+  SendIntroMessageInput,
+  SendIntroMessageRefusal,
+  SendIntroMessageResult,
   UnmatchInput,
   UnmatchResult,
 } from './messaging';
@@ -161,3 +198,53 @@ export type {
   StrengthPlan,
   StrengthWeights,
 } from './profile-strength';
+// MOD-07-WRK-02 (P-0436, TRX-240): Spotlight's eligibility, on/off switch and live key, shared with
+// MOD-07-API-08.
+export {
+  parsePeakWindow,
+  spotlightConfig,
+  spotlightConfigured,
+  spotlightEligible,
+  spotlightEligibleSql,
+  spotlightLiveKey,
+} from './spotlight';
+export type { PeakWindow, SpotlightConfig } from './spotlight';
+// MOD-08-WRK-01 and -03 (P-0440, P-0441, TRX-242, TRX-245): the intro and DM request expiry
+// writes, shared with MOD-08-API-04.
+export {
+  claimExpiredIntroAnnouncement,
+  endLiveIntro,
+  EXPIRED_CLOSE_REASON,
+  expireDmRequest,
+  expireIntroSession,
+} from './messaging-expiry';
+export type { EndedIntro, ExpiredDmRequest, ExpiredIntro } from './messaging-expiry';
+// MOD-08-API-03 (P-0446, TRX-247): opening the intro through `open_intro()` (migration 0079).
+export { openIntro } from './messaging';
+export type { OpenIntroInput, OpenIntroResult } from './messaging';
+// MOD-08-API-04 (P-0448, TRX-258): the intro skip through `skip_intro()` (migration 0085).
+export { skipIntro } from './messaging';
+export type { SkipIntroInput, SkipIntroResult } from './messaging';
+// MOD-08-API-09 (P-0453, TRX-266): the one close path for a conversation (migration 0091).
+export {
+  closeConversation,
+  conversationsClosedByUnmatch,
+  unhideConversation,
+} from './close-conversation';
+export type {
+  CloseConversationInput,
+  CloseConversationRefusal,
+  CloseConversationResult,
+  ClosedConversation,
+  UnhideConversationResult,
+} from './close-conversation';
+// MOD-08-API-08 (P-0452, TRX-264): Direct Specs and DM request answers (migration 0089).
+export { acceptDmRequest, declineDmRequest, sendDirectSpec } from './direct-specs';
+export type {
+  DirectSpecRow,
+  DmAnswerRefusal,
+  DmAnswerResult,
+  SendDirectSpecInput,
+  SendDirectSpecRefusal,
+  SendDirectSpecResult,
+} from './direct-specs';
