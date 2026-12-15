@@ -20,6 +20,7 @@ import {
   conversationThreadRoute,
   discoveryDeckRoute,
   matchesListRoute,
+  matchUnmatchRoute,
   likesListRoute,
   matchViewRoute,
   memberStatusRoute,
@@ -85,6 +86,7 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   // MOD-08-API-06
   // MOD-08-API-07
   // MOD-08-API-09
+  matchUnmatchRoute,
   // MOD-08-API-11
   callStartRoute,
   callAnswerRoute,

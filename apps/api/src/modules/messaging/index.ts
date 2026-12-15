@@ -97,13 +97,3 @@ export {
 export type { AnswerContext, DirectSpecStore, InboxRow } from './application/direct-spec-ports';
 export { mountDirectSpecRoutes, type DirectSpecRoutesDeps } from './http/direct-spec-routes';
 export { postgresDirectSpecStore, requestsCodec } from './infrastructure/direct-spec-store';
-// MOD-08-API-09 (P-0453, TRX-266): unmatch and the one close path (closeConversation for MOD-09).
-export { closedFrames, type ClosedFrame } from './domain/close';
-export {
-  createConversationCloser,
-  type ConversationCloser,
-  type ConversationCloserDeps,
-} from './application/close';
-export type { CloseStore, UnmatchOutcome } from './application/close-ports';
-export { mountUnmatchRoutes, type UnmatchRoutesDeps } from './http/unmatch-routes';
-export { postgresCloseStore } from './infrastructure/close-store';
