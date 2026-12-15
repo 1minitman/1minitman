@@ -1,48 +1,19 @@
 import { withMemberTx, type Database } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
-import type { AbuseHitRecorder, AbuseRuleSource } from '../application/abuse-rules';
 import type { AgeGate, SignupAccounts } from '../application/email-signup';
-import type { AbuseRule } from '../domain/abuse-rules';
 import type { SessionTokens } from './token-sessions';
 import { insertUnlessEmailTaken } from './new-account';
 
-// PostgreSQL side of email sign-up (MOD-03-API-03a): `abuse_rules` and `abuse_rule_hits` (no
-// Drizzle model yet: MOD-09 owns them), `age_gate_blocks`, and the account, device and session
+// PostgreSQL side of email sign-up (MOD-03-API-03a): `age_gate_blocks`, and the account, device and session
 // rows `email/verify` writes. Hashes travel as hex here and as `sha256_hash` bytes in the tables.
 
 const bytes = (hex: string) => Buffer.from(hex, 'hex');
 
-/** Active rules for a surface and locale (`locales` empty means every language). */
-export const postgresAbuseRuleSource = (database: Database): AbuseRuleSource => ({
-  async activeRules(surface, locale) {
-    const rows = await database.db.execute<{
-      id: string;
-      key: string;
-      kind: AbuseRule['kind'];
-      pattern: string | null;
-      action: AbuseRule['action'];
-    }>(sql`
-      SELECT id::text AS id, key, kind::text AS kind, pattern, action::text AS action
-        FROM abuse_rules
-       WHERE is_active
-         AND ${surface} = ANY (applies_to)
-         AND (cardinality(locales) = 0 OR ${locale}::app_locale = ANY (locales))
-       ORDER BY key`);
-    return [...rows];
-  },
-});
-
-/** One `abuse_rule_hits` row per match; the matched text is never stored [DD §9]. */
-export const postgresAbuseHitRecorder = (database: Database): AbuseHitRecorder => ({
-  async record({ matches, surface, userId, subjectRef }) {
-    for (const match of matches) {
-      await database.db.execute(sql`
-        INSERT INTO abuse_rule_hits (rule_id, user_id, surface, subject_ref, action_taken)
-        VALUES (${match.ruleId}::uuid, ${userId}::uuid, ${surface}, ${subjectRef}::uuid,
-                ${match.action}::rule_action_t)`);
-    }
-  },
-});
+// The abuse-rule source and hit recorder moved to the safety module (MOD-09-API-02, P-0482).
+export {
+  postgresAbuseHitRecorder,
+  postgresAbuseRuleSource,
+} from '../../safety/infrastructure/abuse-store';
 
 /** Rule 20: a device hash blocked after an under-18 birth date, until `blocked_until`. */
 export const postgresAgeGate = (database: Database): AgeGate => ({

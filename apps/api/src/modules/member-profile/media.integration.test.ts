@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { createDatabase, type Database } from '@1minitman/db';
+import { withRemoteConfigForTest } from '@1minitman/db/test-support';
 import { createEntitlementResolver } from '@1minitman/entitlements';
 import { startLocalS3, type LocalS3 } from '@1minitman/storage/testing';
 import { sql } from 'drizzle-orm';
@@ -51,6 +52,23 @@ const START = new Date('2026-12-12T09:00:00.000Z');
 
 const sha = (body: Uint8Array) => createHash('sha256').update(body).digest('hex');
 const bodyOf = (bytes: number, seed = 1) => new Uint8Array(bytes).map((_, i) => (i * seed) % 251);
+/** The first bytes of each evidence type (the signature checked on complete, GAP-MOD04-43). */
+const SIGNATURES: Record<string, number[]> = {
+  'image/jpeg': [0xff, 0xd8, 0xff, 0xe0],
+  'image/png': [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+  'image/heic': [0, 0, 0, 0x18, ...Array.from('ftypheic', (c) => c.charCodeAt(0))],
+  'application/pdf': Array.from('%PDF-1.7', (c) => c.charCodeAt(0)),
+  // P-0518 (TRX-304): every upload kind's types are checked, so the profile bodies carry theirs.
+  'video/mp4': [0, 0, 0, 0x18, ...Array.from('ftypisom', (c) => c.charCodeAt(0))],
+  'video/quicktime': [0, 0, 0, 0x14, ...Array.from('ftypqt  ', (c) => c.charCodeAt(0))],
+  'audio/ogg': Array.from('OggS', (c) => c.charCodeAt(0)),
+};
+/** A body that starts like `mime` (or like nothing, for a type with no signature here). */
+const signedBody = (mime: string, bytes: number, seed = 1) => {
+  const body = bodyOf(bytes, seed);
+  body.set(SIGNATURES[mime] ?? [], 0);
+  return body;
+};
 
 describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
   'member media on PostgreSQL and R2 (MOD-04-API-04)',
@@ -62,6 +80,8 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
     let enqueued: string[] = [];
     let failEnqueue = false;
     let service: MediaService;
+    let productionService: MediaService;
+    let stagingService: MediaService;
     let app: ReturnType<typeof createRouter>;
     let readOwn: (memberId: string) => Promise<unknown>;
 
@@ -119,7 +139,7 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
           return Promise.resolve();
         },
       };
-      service = createMediaService({
+      const parts = {
         store: postgresMediaStore(database),
         storage: createR2Storage({
           endpoint: local.endpoint,
@@ -131,7 +151,11 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
         queue,
         logger: createLogger('error'),
         now: () => clock,
-      });
+      };
+      service = createMediaService(parts);
+      // The same service as production runs it (GAP-MOD04-43: no PDF evidence there yet).
+      productionService = createMediaService({ ...parts, appEnv: 'production' });
+      stagingService = createMediaService({ ...parts, appEnv: 'staging' });
       const profile = createProfileService({
         store: postgresProfileStore(database),
         entitlements,
@@ -211,7 +235,7 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
     const askUrl = async (
       member: string,
       over: { kind?: string; mime_type?: string; bytes?: number; sha256?: string } = {},
-      body = bodyOf(over.bytes ?? 1000),
+      body = signedBody(over.mime_type ?? 'image/jpeg', over.bytes ?? 1000),
     ) => {
       const res = await call(member, 'POST', '/v1/media/upload-url', {
         kind: 'photo',
@@ -226,9 +250,10 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       fetch(grant.url, { method: 'PUT', headers: grant.headers, body });
     /** Upload-url, PUT through the presigned URL, complete: the asset's id. */
     const upload = async (member: string, kind = 'photo', seed = n * 7 + 3) => {
-      const body = bodyOf(1000, seed);
       const mime =
         kind === 'clip' ? 'video/mp4' : kind === 'voice_prompt' ? 'audio/ogg' : 'image/jpeg';
+      // Each body starts like its type: every upload's signature is checked on complete (TRX-304).
+      const body = signedBody(mime, 1000, seed);
       const { res } = await askUrl(member, { kind, mime_type: mime }, body);
       expect(res.status).toBe(200);
       const grant = (await res.json()) as Grant;
@@ -448,7 +473,7 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       test('a photo moves to processing, takes the next free slot (not main) and is queued', async () => {
         const member = await newMember();
         const first = await upload(member, 'photo', 21);
-        const body = bodyOf(1000, 22);
+        const body = signedBody('image/jpeg', 1000, 22);
         const grant = (await (await askUrl(member, {}, body)).res.json()) as Grant;
         expect((await put(grant, body)).status).toBe(200);
         enqueued = [];
@@ -474,7 +499,7 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
 
       test('the hand-off is in the completing transaction: when it fails, nothing moves', async () => {
         const member = await newMember();
-        const body = bodyOf(1000, 23);
+        const body = signedBody('image/jpeg', 1000, 23);
         const grant = (await (await askUrl(member, {}, body)).res.json()) as Grant;
         expect((await put(grant, body)).status).toBe(200);
         failEnqueue = true;
@@ -487,6 +512,171 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
           200,
         );
         expect(enqueued).toEqual([`media.process:${grant.media_id}`]);
+      });
+
+      test('evidence (P-0503): 503 while its limits are cleared; at the owner values no consent, no slot, queued; not a profile medium', async () => {
+        const member = await newMember({ consent: false });
+        const body = signedBody('image/jpeg', 1000, 31);
+        const [saved] = await admin.db.execute<{ types: string; sizes: string }>(sql`
+          SELECT (SELECT value::text FROM remote_config WHERE key = 'media.upload.mime_types') AS types,
+                 (SELECT value::text FROM remote_config WHERE key = 'media.upload.max_bytes') AS sizes`);
+        const before = await withRemoteConfigForTest(
+          {
+            'media.upload.mime_types': { ...JSON.parse(saved!.types), evidence: null },
+            'media.upload.max_bytes': { ...JSON.parse(saved!.sizes), evidence: null },
+          },
+          () => askUrl(member, { kind: 'evidence', mime_type: 'image/jpeg' }, body),
+        );
+        const wrongType = await askUrl(member, { kind: 'evidence', mime_type: 'video/mp4' }, body);
+        const tooLarge = await askUrl(
+          member,
+          { kind: 'evidence', mime_type: 'image/jpeg', bytes: 10_485_761 },
+          body,
+        );
+        const id = await upload(member, 'evidence', 32);
+        expect({
+          before: [before.res.status, (await json(before.res)).reason],
+          wrongType: wrongType.res.status,
+          tooLarge: tooLarge.res.status,
+          asset: (await assetRow(id)).status,
+          slots: await slotsOf(member),
+          queued: enqueued.includes(`media.process:${id}`),
+          remove: (await call(member, 'DELETE', `/v1/me/media/${id}`)).status,
+        }).toEqual({
+          before: [503, 'dependency_unavailable'],
+          wrongType: 415,
+          tooLarge: 413,
+          asset: 'processing',
+          slots: [],
+          queued: true,
+          remove: 404,
+        });
+      });
+
+      test('GAP-MOD04-43: production refuses PDF evidence (422 on mime_type) and still takes a JPEG; staging takes the PDF', async () => {
+        const member = await newMember({ consent: false });
+        const ask = async (target: typeof service, mime: string, seed: number) => {
+          const body = signedBody(mime, 1500, seed);
+          try {
+            await target.uploadUrl(member, {
+              kind: 'evidence',
+              mime_type: mime,
+              bytes: body.byteLength,
+              sha256: sha(body),
+            });
+            return 'ok';
+          } catch (error) {
+            const problem = error as { code?: string; details?: { errors?: { path: string }[] } };
+            return `${problem.code}:${problem.details?.errors?.map((e) => e.path).join(',') ?? ''}`;
+          }
+        };
+        expect({
+          productionPdf: await ask(productionService, 'application/pdf', 61),
+          productionJpeg: await ask(productionService, 'image/jpeg', 62),
+          stagingPdf: await ask(stagingService, 'application/pdf', 63),
+        }).toEqual({
+          productionPdf: 'validation:mime_type',
+          productionJpeg: 'ok',
+          stagingPdf: 'ok',
+        });
+      });
+
+      test('P-0518: a type an admin allows but with no known signature is refused at upload-url (415), before any upload', async () => {
+        const member = await newMember();
+        const [saved] = await admin.db.execute<{ types: string }>(sql`
+          SELECT value::text AS types FROM remote_config WHERE key = 'media.upload.mime_types'`);
+        const types = JSON.parse(saved!.types) as Record<string, string[]>;
+        const asked = await withRemoteConfigForTest(
+          {
+            'media.upload.mime_types': {
+              ...types,
+              voice_prompt: [...types.voice_prompt!, 'audio/mpeg'],
+            },
+          },
+          () => askUrl(member, { kind: 'voice_prompt', mime_type: 'audio/mpeg' }, bodyOf(500, 81)),
+        );
+        expect([asked.res.status, (await json(asked.res)).reason]).toEqual([
+          415,
+          'unsupported_media_type',
+        ]);
+      });
+
+      test('P-0518: a photo, clip or voice prompt not starting like its declared type is refused and discarded; each real one completes', async () => {
+        const member = await newMember({ role: 'CLASSIC' }); // Premium: room for 3 photos and 2 clips
+        const send = async (kind: string, mime: string, body: ReturnType<typeof bodyOf>) => {
+          const { res } = await askUrl(member, { kind, mime_type: mime }, body);
+          expect(res.status).toBe(200);
+          const grant = (await res.json()) as Grant;
+          expect((await put(grant, body)).status).toBe(200);
+          const done = await call(member, 'POST', `/v1/media/${grant.media_id}/complete`);
+          return {
+            status: done.status,
+            cause: done.status === 200 ? null : (await json(done)).cause,
+            inQuarantine: local.objects.has(`${QUARANTINE}/u/${member}/${grant.media_id}`),
+          };
+        };
+        const ok = { status: 200, cause: null, inQuarantine: true };
+        const refused = { status: 409, cause: 'type_mismatch', inQuarantine: false };
+        expect({
+          photo: await send('photo', 'image/png', signedBody('image/png', 1500, 71)),
+          clip: await send('clip', 'video/mp4', signedBody('video/mp4', 1500, 72)),
+          voice: await send('voice_prompt', 'audio/ogg', signedBody('audio/ogg', 1500, 73)),
+          pngAsJpeg: await send('photo', 'image/jpeg', signedBody('image/png', 1500, 74)),
+          oggAsMp4: await send('clip', 'video/mp4', signedBody('audio/ogg', 1500, 75)),
+          noSignature: await send('photo', 'image/jpeg', bodyOf(1500, 76)),
+        }).toEqual({
+          photo: ok,
+          clip: ok,
+          voice: ok,
+          pngAsJpeg: refused,
+          oggAsMp4: refused,
+          noSignature: refused,
+        });
+      });
+
+      test('evidence at the owner values (14 Dec 2026): JPEG, PNG, HEIC and PDF complete; a file not starting like its type is refused and discarded', async () => {
+        const member = await newMember({ consent: false });
+        const send = async (mime: string, body: ReturnType<typeof bodyOf>) => {
+          const { res } = await askUrl(member, { kind: 'evidence', mime_type: mime }, body);
+          expect(res.status).toBe(200);
+          const grant = (await res.json()) as Grant;
+          expect((await put(grant, body)).status).toBe(200);
+          const done = await call(member, 'POST', `/v1/media/${grant.media_id}/complete`);
+          return {
+            status: done.status,
+            cause: done.status === 200 ? null : (await json(done)).cause,
+            asset: (await assetRow(grant.media_id)).status,
+            // A refused upload is discarded from quarantine, as a size or hash mismatch is.
+            inQuarantine: local.objects.has(`${QUARANTINE}/u/${member}/${grant.media_id}`),
+          };
+        };
+        const seen: Record<string, unknown> = {};
+        for (const [index, mime] of [
+          'image/jpeg',
+          'image/png',
+          'image/heic',
+          'application/pdf',
+        ].entries()) {
+          seen[mime] = await send(mime, signedBody(mime, 2000, 40 + index));
+        }
+        // A PDF sent as a JPEG, and a JPEG sent as a PDF.
+        seen.pdfAsJpeg = await send('image/jpeg', signedBody('application/pdf', 2000, 50));
+        seen.jpegAsPdf = await send('application/pdf', signedBody('image/jpeg', 2000, 51));
+        const ok = { status: 200, cause: null, asset: 'processing', inQuarantine: true };
+        const refused = {
+          status: 409,
+          cause: 'type_mismatch',
+          asset: 'quarantine',
+          inQuarantine: false,
+        };
+        expect(seen).toEqual({
+          'image/jpeg': ok,
+          'image/png': ok,
+          'image/heic': ok,
+          'application/pdf': ok,
+          pdfAsJpeg: refused,
+          jpegAsPdf: refused,
+        });
       });
 
       test('a voice prompt moves to processing with no slot', async () => {
@@ -524,7 +714,7 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
           ],
         ];
         for (const [cause, arrange] of cases) {
-          const body = bodyOf(1000, cause.length + 30);
+          const body = signedBody('image/jpeg', 1000, cause.length + 30);
           const grant = (await (await askUrl(member, {}, body)).res.json()) as Grant;
           await arrange(grant, body);
           const res = await call(member, 'POST', `/v1/media/${grant.media_id}/complete`);
@@ -629,6 +819,95 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
           { media_id: p1, kind: 'photo', position: 1, is_main: true },
           { media_id: p3, kind: 'photo', position: 2, is_main: false },
         ]);
+      });
+
+      // Migration 0086 (TRX-259): the rewrite runs in reorder_profile_media(), which reads each
+      // row's hide from the stored row; the member role cannot write a slot itself.
+      test('a plan, upgrade or member hide survives a reorder and a main change', async () => {
+        const { member, p1, p2, p3, c1 } = await gallery();
+        const p4 = await upload(member, 'photo', 46);
+        await activate(p4);
+        const until = '2027-03-01T00:00:00.000Z';
+        await admin.db.execute(sql`
+        UPDATE profile_media
+           SET hidden_reason = CASE media_id WHEN ${p2}::uuid THEN 'plan_lapsed'
+                                             WHEN ${p3}::uuid THEN 'pending_upgrade'
+                                             ELSE 'member' END,
+               hidden_until = CASE media_id WHEN ${p2}::uuid THEN ${until}::timestamptz END
+         WHERE media_id IN (${p2}::uuid, ${p3}::uuid, ${c1}::uuid)`);
+        const hides = async () =>
+          Object.fromEntries(
+            (
+              await admin.db.execute<{ id: string; reason: string | null; until: unknown }>(sql`
+              SELECT media_id::text AS id, hidden_reason AS reason, hidden_until AS until
+                FROM profile_media WHERE user_id = ${member}::uuid`)
+            ).map((row) => [
+              row.id,
+              [row.reason, row.until ? new Date(row.until as string).toISOString() : null],
+            ]),
+          );
+        const expected = {
+          [p1]: [null, null],
+          [p2]: ['plan_lapsed', until],
+          [p3]: ['pending_upgrade', null],
+          [p4]: [null, null],
+          [c1]: ['member', null],
+        };
+        const reordered = await call(member, 'PATCH', '/v1/me/media/order', {
+          order: [p1, p3, p4, p2, c1],
+        });
+        expect(reordered.status).toBe(200);
+        expect(await hides()).toEqual(expected);
+        expect((await call(member, 'PUT', '/v1/me/media/main', { media_id: p4 })).status).toBe(200);
+        expect(await hides()).toEqual(expected);
+        expect(
+          (await slotsOf(member)).filter((s) => s.kind === 'photo').map((s) => s.media_id),
+        ).toEqual([p4, p3, p1, p2]);
+      });
+
+      test('a photo hidden by moderation, deleted and restored, comes back hidden', async () => {
+        const { member, p3 } = await gallery();
+        await admin.db.execute(sql`
+        UPDATE media_assets SET status = 'hidden' WHERE id = ${p3}::uuid`);
+        await admin.db.execute(sql`
+        UPDATE profile_media SET hidden_reason = 'moderation' WHERE media_id = ${p3}::uuid`);
+        expect((await call(member, 'DELETE', `/v1/me/media/${p3}`)).status).toBe(200);
+        expect((await call(member, 'POST', `/v1/me/media/${p3}/restore`)).status).toBe(200);
+        const [row] = await admin.db.execute<{ reason: string | null; position: number }>(sql`
+        SELECT hidden_reason AS reason, position FROM profile_media WHERE media_id = ${p3}::uuid`);
+        expect({ reason: row?.reason, position: Number(row?.position) }).toEqual({
+          reason: 'moderation',
+          position: 3,
+        });
+      });
+
+      test('a plan hide comes back on restore; past its deletion date the restore is 409 media_not_ready', async () => {
+        const { member, p2, p3 } = await gallery();
+        const until = '2099-03-01T00:00:00.000Z';
+        await admin.db.execute(sql`
+        UPDATE profile_media
+           SET hidden_reason = 'plan_lapsed',
+               hidden_until = CASE media_id WHEN ${p2}::uuid THEN ${until}::timestamptz
+                                            ELSE '2020-03-01T00:00:00Z'::timestamptz END
+         WHERE media_id IN (${p2}::uuid, ${p3}::uuid)`);
+        expect((await call(member, 'DELETE', `/v1/me/media/${p2}`)).status).toBe(200);
+        expect((await call(member, 'DELETE', `/v1/me/media/${p3}`)).status).toBe(200);
+        expect((await call(member, 'POST', `/v1/me/media/${p2}/restore`)).status).toBe(200);
+        const refused = await call(member, 'POST', `/v1/me/media/${p3}/restore`);
+        expect(refused.status).toBe(409);
+        expect((await json(refused)).reason).toBe('media_not_ready');
+        const rows = await admin.db.execute<{ id: string; reason: string | null; until: unknown }>(
+          sql`
+          SELECT media_id::text AS id, hidden_reason AS reason, hidden_until AS until
+            FROM profile_media WHERE media_id IN (${p2}::uuid, ${p3}::uuid)`,
+        );
+        expect(
+          rows.map((row) => [
+            row.id,
+            row.reason,
+            row.until ? new Date(row.until as string).toISOString() : null,
+          ]),
+        ).toEqual([[p2, 'plan_lapsed', until]]);
       });
 
       test('a list that is not exactly the slots is 422', async () => {
