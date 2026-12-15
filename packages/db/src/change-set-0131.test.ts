@@ -22,6 +22,34 @@ describe.skipIf(!ready)('migration 0131: A21 changes idempotent on their approva
     expect(index!.def).toContain('WHERE (approval_id IS NOT NULL)');
   });
 
+  test('a second price version naming the same approval is refused (23505); versions without one are not', async () => {
+    const approval = crypto.randomUUID();
+    const rolledBack = new Error('rolled back');
+    const copy = (tx: postgres.TransactionSql, version: number, approvalId: string | null) => tx`
+      INSERT INTO prices (product_id, version, provider, provider_product_id, amount_usd_cents,
+                          interval, valid_from, valid_to, is_active, approval_id)
+      SELECT product_id, ${version}, provider, provider_product_id || '-p0528', amount_usd_cents,
+             interval, now() - interval '2 days', now() - interval '1 day', false,
+             ${approvalId}::uuid
+        FROM prices ORDER BY id LIMIT 1`;
+    const outcome = await owner
+      .begin(async (tx) => {
+        // The approval it names is not needed for the index: foreign keys are off here only.
+        await tx`SET LOCAL session_replication_role = replica`;
+        await copy(tx, 901, null);
+        await copy(tx, 902, null);
+        await copy(tx, 903, approval);
+        const second = await tx
+          .savepoint((sp) => copy(sp, 904, approval))
+          .then(() => 'inserted')
+          .catch((e: { code?: string }) => e.code);
+        expect(second).toBe('23505');
+        throw rolledBack;
+      })
+      .catch((e: unknown) => e);
+    expect(outcome).toBe(rolledBack);
+  });
+
   test('claim_matrix_approval: true once, then false for the same approval; a missing one is refused', async () => {
     const [before] = await owner<{ last: string | null; version: number }[]>`
       SELECT last_approval_id::text AS last, version::int AS version FROM entitlement_matrix_version`;

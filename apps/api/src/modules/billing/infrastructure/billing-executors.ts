@@ -225,6 +225,10 @@ const refusedCells = async (tx: Tx, change: MatrixChange) => {
   return { readOnly: unique(readOnly), unknown: unique(unknown), wrongType: unique(wrongType) };
 };
 
+// One `last_approval_id` is enough: the engine never runs an executed approval again (it decides
+// only pending or failed ones), a failed execution leaves nothing (its savepoint rolls back the
+// claim too), and a retry after another approval changed the same cells is refused
+// (`approval_target_changed`).
 export const matrixUpdateExecutor: ApprovalExecutor<MatrixChange> = {
   action: MATRIX_UPDATE_ACTION,
   permissionKey: 'plans.manage',

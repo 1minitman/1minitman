@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { AdminPriceCreateSchema } from '@1minitman/contracts';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
 import {
   adminMfaFactors,
@@ -835,6 +836,25 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
         reason,
       });
       expect([gold.status, reasonOf(gold.body)]).toEqual([422, 'validation']);
+      // A trial is at most 30 days.
+      const long = await send(pricer, 'POST', '/prices', {
+        product: 'premium_monthly',
+        provider: 'flutterwave',
+        amount_usd_cents: 300,
+        trial_days: 31,
+        reason,
+      });
+      expect([long.status, reasonOf(long.body)]).toEqual([422, 'validation']);
+      // Both layers hold the cap: the request schema and the executor's own parse of the stored change.
+      const longTrial = {
+        product: 'premium_monthly',
+        provider: 'flutterwave',
+        amount_usd_cents: 300,
+        trial_days: 31,
+      };
+      expect(AdminPriceCreateSchema.safeParse({ ...longTrial, reason }).success).toBe(false);
+      expect(priceCreateExecutor.parse(longTrial)).toBeNull();
+      expect(priceCreateExecutor.parse({ ...longTrial, trial_days: 30 })).not.toBeNull();
       const asked = await send(pricer, 'POST', '/prices', {
         product: 'premium_monthly',
         provider: 'flutterwave',
