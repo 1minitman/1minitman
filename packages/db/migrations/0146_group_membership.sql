@@ -25,11 +25,12 @@
 --   Safe to repeat.
 -- decide_join_request(manager, group, user, approve): the caller is the group's active owner or
 --   admin ('group role required', 42501); the user's request must be pending ('not pending',
---   55000; a blocked pair or no row: 'not found', P0002). Approve → active (count + 1, 'group
---   full' at the cap) and N32 to the member (one row per template channel). Decline →
+--   55000; no row: 'not found', P0002). Approve → active (count + 1, 'group full' at the cap;
+--   a blocked pair with the manager: 'not found', P0002) and N32 to the member (one row per template channel). Decline →
 --   `removed`, `removed_by`, `left_at` (GAP-MOD12-27: they may ask again).
 -- remove_member(manager, group, user): the same manager check; only the owner removes an admin
---   (GAP-MOD12-29); the owner is never removed ('owner cannot leave', 55000). Active →
+--   (GAP-MOD12-29); the owner is never removed ('owner cannot leave', 55000); a blocked pair
+--   does not shield the member. Active →
 --   `removed`, `removed_by`, `left_at` (count − 1); their open RSVPs (invited, going, maybe,
 --   pending approval, waitlist) on the group's events not yet started become `cancelled`.
 --
@@ -167,7 +168,7 @@ BEGIN
     RAISE EXCEPTION 'group role required' USING ERRCODE = '42501';
   END IF;
   SELECT * INTO v_them FROM group_members WHERE group_id = p_group AND user_id = p_user FOR UPDATE;
-  IF NOT FOUND OR is_blocked_pair(p_manager, p_user) THEN
+  IF NOT FOUND THEN
     RAISE EXCEPTION 'not found' USING ERRCODE = 'P0002';
   END IF;
   IF v_them.status <> 'pending_approval' THEN
@@ -178,6 +179,10 @@ BEGIN
     UPDATE group_members SET status = 'removed', removed_by = p_manager, left_at = now()
      WHERE group_id = p_group AND user_id = p_user;
     RETURN 'removed';
+  END IF;
+  -- Only approval is refused across a blocked pair: a block never shields from a decline.
+  IF is_blocked_pair(p_manager, p_user) THEN
+    RAISE EXCEPTION 'not found' USING ERRCODE = 'P0002';
   END IF;
   IF g.member_count >= group_member_cap(g.max_members) THEN
     RAISE EXCEPTION 'group full' USING ERRCODE = '53400';
@@ -216,7 +221,8 @@ BEGIN
     RAISE EXCEPTION 'group role required' USING ERRCODE = '42501';
   END IF;
   SELECT * INTO v_them FROM group_members WHERE group_id = p_group AND user_id = p_user FOR UPDATE;
-  IF NOT FOUND OR v_them.status <> 'active' OR is_blocked_pair(p_manager, p_user) THEN
+  -- A block never shields a member from removal (reviewer-agent, 15 Dec 2026).
+  IF NOT FOUND OR v_them.status <> 'active' THEN
     RAISE EXCEPTION 'not found' USING ERRCODE = 'P0002';
   END IF;
   IF v_them.role = 'owner' THEN
