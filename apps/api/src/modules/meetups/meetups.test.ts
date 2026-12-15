@@ -1,0 +1,382 @@
+import { describe, expect, test } from 'bun:test';
+import type { MeetupRefusal, MeetupWrite } from '@1minitman/db';
+import { createMiddleware } from 'hono/factory';
+import type { MemberGuards } from '../../platform/auth/member';
+import type { AppEnv } from '../../platform/http/context';
+import { requestContext } from '../../platform/http/middleware';
+import { errorHandler } from '../../platform/http/problem';
+import { createRouter } from '../../platform/http/router';
+import { createMemoryIdempotencyStore } from '../../platform/idempotency';
+import type { Logger } from '../../platform/logger';
+import type {
+  CreateMeetupRequest,
+  MeetupDetailRow,
+  MeetupRow,
+  MeetupsStore,
+} from './application/meetup-ports';
+import { problemFor } from './application/meetups';
+import { createMeetups, mountMeetupsRoutes, type Meetups } from './index';
+
+// MOD-13-API-03 (P-0555): the meet-up routes with a fake store. Each of 0154's refusals as its
+// problem, the slot entitlement passed for a date only, the views (a date lists both RSVPs; a group
+// event the counts and the caller's own only; never a location of a member), the Idempotency-Key
+// on create, the bounds of the bodies, and 503 without the service. The SQL is proven in
+// packages/db change-set-0154.test.ts and meetups-store.integration.test.ts.
+
+const ME = '0190a5a0-0000-7000-8000-0000000000aa';
+const OTHER = '0190a5a0-0000-7000-8000-0000000000bb';
+const THIRD = '0190a5a0-0000-7000-8000-0000000000cc';
+const ID = '0190a5a0-0000-7000-8000-000000000001';
+const VENUE = '0190a5a0-0000-7000-8000-000000000002';
+const CHAT = '0190a5a0-0000-7000-8000-000000000003';
+const PROPOSAL = '0190a5a0-0000-7000-8000-000000000004';
+const at = '2027-01-02T09:00:00.000000Z';
+
+const meetup = (over: Partial<MeetupRow> = {}): MeetupRow => ({
+  id: ID,
+  kind: 'date',
+  title: 'Coffee',
+  costNote: null,
+  createdBy: ME,
+  conversationId: CHAT,
+  groupId: null,
+  venue: {
+    id: VENUE,
+    name: 'Synthetic cafe',
+    area: 'Lekki',
+    category: 'cafe',
+    busyHoursNote: null,
+    latitude: 6.43,
+    longitude: 3.42,
+  },
+  startsAt: at,
+  endsAt: '2027-01-02T11:00:00.000000Z',
+  capacity: null,
+  joinRule: 'verified_only',
+  status: 'proposed',
+  shareWithTrusted: true,
+  inviteExpiresAt: '2027-01-01T09:00:00.000000Z',
+  cancelledAt: null,
+  cancelReasonCode: null,
+  ...over,
+});
+
+const rsvp = (userId: string, status = 'going') => ({
+  userId,
+  status,
+  addedToCalendar: false,
+  respondedAt: at,
+});
+
+const detail = (over: Partial<MeetupDetailRow> = {}): MeetupDetailRow => ({
+  ...meetup(),
+  rsvps: [rsvp(OTHER, 'invited'), rsvp(ME)],
+  goingCount: 1,
+  maybeCount: 0,
+  proposals: [],
+  myCheckin: null,
+  ...over,
+});
+
+const ok = <T>(value: T): MeetupWrite<T> => ({ ok: true, value });
+const no = (refusal: MeetupRefusal): MeetupWrite<never> => ({ ok: false, refusal });
+
+const fake = (over: Partial<MeetupsStore> = {}) => {
+  const created: CreateMeetupRequest[] = [];
+  const store: MeetupsStore = {
+    create: (_m, input) => {
+      created.push(input);
+      return Promise.resolve(ok(ID));
+    },
+    read: () => Promise.resolve(meetup()),
+    detail: () => Promise.resolve(detail()),
+    respond: () => Promise.resolve(ok({ rsvpStatus: 'going', meetupStatus: 'accepted' })),
+    propose: () => Promise.resolve(ok(PROPOSAL)),
+    cancel: () => Promise.resolve(ok(undefined)),
+    cancelForPair: () => Promise.resolve(ok(1)),
+    rsvp: () => Promise.resolve(rsvp(ME)),
+    proposal: () =>
+      Promise.resolve({
+        id: PROPOSAL,
+        proposedBy: ME,
+        startsAt: at,
+        status: 'pending',
+        createdAt: at,
+      }),
+    ...over,
+  };
+  return { store, created };
+};
+
+const guards: MemberGuards = {
+  requireMember: () =>
+    createMiddleware<AppEnv>(async (c, next) => {
+      c.set('member', { memberId: ME, sessionId: 's' });
+      await next();
+    }),
+  requireRecentAuth: () => createMiddleware<AppEnv>(async (_c, next) => next()),
+};
+const logger = {
+  debug: () => {},
+  info: () => {},
+  warn: () => {},
+  error: () => {},
+  child: () => logger,
+} as unknown as Logger;
+
+const appWith = (meetups: Meetups | undefined) => {
+  const app = createRouter().basePath('/v1');
+  app.use('*', requestContext(logger));
+  app.onError(errorHandler);
+  mountMeetupsRoutes(app, {
+    guards,
+    idempotency: createMemoryIdempotencyStore(),
+    ...(meetups ? { meetups } : {}),
+  });
+  return app;
+};
+const slots = (value: unknown) => ({
+  resolve: () => Promise.resolve({ entitlements: { 'chat.open_conversations': value } }),
+});
+const service = (store: MeetupsStore, slotValue: unknown = 3) =>
+  createMeetups({ store, entitlements: slots(slotValue) as never });
+const post = (app: ReturnType<typeof appWith>, path: string, body: unknown, key?: string) =>
+  app.request(path, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...(key ? { 'idempotency-key': key } : {}) },
+    body: JSON.stringify(body),
+  });
+const json = async (res: Response) => ({
+  status: res.status,
+  body: (await res.json()) as Record<string, unknown>,
+});
+
+const dateBody = {
+  kind: 'date',
+  title: 'Coffee',
+  venue_id: VENUE,
+  starts_at: '2027-01-02T10:00:00+01:00',
+  conversation_id: CHAT,
+};
+
+describe('the meet-up routes', () => {
+  test('create: 201 with the meet-up and the venue’s point; a date passes the member’s slot limit, Gold is unlimited, a group event none', async () => {
+    const { store, created } = fake();
+    const app = appWith(service(store, 3));
+    const res = await json(await post(app, '/v1/meetups', dateBody, crypto.randomUUID()));
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({
+      id: ID,
+      kind: 'date',
+      venue: { id: VENUE, location: { latitude: 6.43, longitude: 3.42 } },
+      status: 'proposed',
+    });
+    await post(appWith(service(store, null)), '/v1/meetups', dateBody, crypto.randomUUID());
+    const { conversation_id: _c, ...rest } = dateBody;
+    await post(
+      app,
+      '/v1/meetups',
+      { ...rest, kind: 'group', group_id: CHAT, capacity: 20 },
+      crypto.randomUUID(),
+    );
+    expect(created.map((c) => [c.kind, c.slotLimit, c.startsAt.toISOString()])).toEqual([
+      ['date', 3, '2027-01-02T09:00:00.000Z'],
+      ['date', null, '2027-01-02T09:00:00.000Z'],
+      ['group', null, '2027-01-02T09:00:00.000Z'],
+    ]);
+    expect(created[2]).toMatchObject({
+      capacity: 20,
+      groupId: CHAT,
+      conversationId: null,
+      joinRule: null,
+    });
+  });
+
+  test('create needs an Idempotency-Key, and its body is bounded before anything is read', async () => {
+    const { store, created } = fake();
+    const app = appWith(service(store));
+    const missing = await json(await post(app, '/v1/meetups', dateBody));
+    const both = await post(
+      app,
+      '/v1/meetups',
+      { ...dateBody, group_id: CHAT },
+      crypto.randomUUID(),
+    );
+    const ends = await post(
+      app,
+      '/v1/meetups',
+      { ...dateBody, ends_at: '2027-01-02T09:00:00Z' },
+      crypto.randomUUID(),
+    );
+    expect([missing.status, missing.body.reason, both.status, ends.status, created.length]).toEqual(
+      [400, 'idempotency_key_required', 422, 422, 0],
+    );
+  });
+
+  test('each refusal of 0154 is its contract problem', () => {
+    const cases: [MeetupRefusal, number, string][] = [
+      ['venue_not_usable', 422, 'validation'],
+      ['time_in_past', 422, 'validation'],
+      ['ends_before_start', 422, 'validation'],
+      ['invalid', 422, 'validation'],
+      ['not_found', 404, 'not_found'],
+      ['blocked', 403, 'blocked'],
+      ['permission', 403, 'permission'],
+      ['restricted', 403, 'restricted'],
+      ['verification_required', 403, 'verification_required'],
+      ['expired', 410, 'expired'],
+      ['not_live', 409, 'illegal_state'],
+      ['open_invite', 409, 'illegal_state'],
+      ['full', 409, 'illegal_state'],
+      ['conversation_limit', 409, 'illegal_state'],
+      ['not_open', 409, 'illegal_state'],
+    ];
+    expect(cases.map(([r]) => [r, problemFor(r).status, String(problemFor(r).code)])).toEqual(
+      cases.map(([r, status, code]) => [r, status, code] as (string | number)[]),
+    );
+    expect(problemFor('venue_not_usable').details).toMatchObject({
+      errors: [{ path: 'venue_id' }],
+    });
+  });
+
+  test('a refused write answers its problem and reads nothing after it', async () => {
+    let reads = 0;
+    const { store } = fake({
+      create: () => Promise.resolve(no('blocked')),
+      respond: () => Promise.resolve(no('expired')),
+      propose: () => Promise.resolve(no('time_in_past')),
+      cancel: () => Promise.resolve(no('not_open')),
+      read: () => {
+        reads += 1;
+        return Promise.resolve(meetup());
+      },
+    });
+    const app = appWith(service(store));
+    const statuses = [
+      (await post(app, '/v1/meetups', dateBody, crypto.randomUUID())).status,
+      (await post(app, `/v1/meetups/${ID}/rsvp`, { status: 'going' })).status,
+      (await post(app, `/v1/meetups/${ID}/proposals`, { starts_at: '2027-01-03T10:00:00Z' }))
+        .status,
+      (await post(app, `/v1/meetups/${ID}/cancel`, {})).status,
+    ];
+    expect([statuses, reads]).toEqual([[403, 410, 422, 409], 0]);
+  });
+
+  test('the read: a date lists both RSVPs; a group event only the counts and the caller’s own; 404 when not readable', async () => {
+    const date = await json(await appWith(service(fake().store)).request(`/v1/meetups/${ID}`));
+    const group = await json(
+      await appWith(
+        service(
+          fake({
+            detail: () =>
+              Promise.resolve(
+                detail({
+                  kind: 'group',
+                  conversationId: null,
+                  groupId: CHAT,
+                  rsvps: [rsvp(ME, 'maybe'), rsvp(OTHER), rsvp(THIRD)],
+                  goingCount: 2,
+                  maybeCount: 1,
+                  myCheckin: {
+                    status: 'scheduled',
+                    dueAt: at,
+                    respondBy: at,
+                    snoozeCount: 0,
+                    respondedAt: null,
+                    response: null,
+                  },
+                }),
+              ),
+          }).store,
+        ),
+      ).request(`/v1/meetups/${ID}`),
+    );
+    const missing = await appWith(
+      service(fake({ detail: () => Promise.resolve(null) }).store),
+    ).request(`/v1/meetups/${ID}`);
+    expect(date.body).toMatchObject({
+      rsvps: [
+        { user_id: OTHER, status: 'invited' },
+        { user_id: ME, status: 'going' },
+      ],
+      my_rsvp: { user_id: ME, status: 'going' },
+      my_checkin: null,
+    });
+    expect(group.body).toMatchObject({
+      rsvps: [],
+      going_count: 2,
+      maybe_count: 1,
+      my_rsvp: { user_id: ME, status: 'maybe' },
+      my_checkin: { status: 'scheduled', snooze_count: 0 },
+    });
+    expect(JSON.stringify(group.body)).not.toContain('coarse');
+    expect(missing.status).toBe(404);
+  });
+
+  test('answer, suggest and cancel answer with what was written', async () => {
+    const app = appWith(service(fake().store));
+    const answered = await json(
+      await post(app, `/v1/meetups/${ID}/rsvp`, { status: 'going', added_to_calendar: true }),
+    );
+    const proposed = await json(
+      await post(app, `/v1/meetups/${ID}/proposals`, { starts_at: '2027-01-03T10:00:00Z' }),
+    );
+    const cancelled = await json(
+      await post(app, `/v1/meetups/${ID}/cancel`, { reason: 'Plans changed' }),
+    );
+    expect(answered).toEqual({
+      status: 200,
+      body: {
+        rsvp: { user_id: ME, status: 'going', added_to_calendar: false, responded_at: at },
+        meetup_status: 'accepted',
+      },
+    });
+    expect(proposed).toMatchObject({
+      status: 201,
+      body: { proposal: { id: PROPOSAL }, meetup_status: 'proposed' },
+    });
+    expect(cancelled).toMatchObject({ status: 200, body: { id: ID } });
+    const bad = await post(app, `/v1/meetups/${ID}/rsvp`, { status: 'invited' });
+    expect(bad.status).toBe(422);
+  });
+
+  test('a write whose row is then unreadable is a 404, not a partial answer', async () => {
+    const app = appWith(
+      service(
+        fake({
+          rsvp: () => Promise.resolve(null),
+          proposal: () => Promise.resolve(null),
+          read: () => Promise.resolve(null),
+        }).store,
+      ),
+    );
+    const statuses = [
+      (await post(app, `/v1/meetups/${ID}/rsvp`, { status: 'declined' })).status,
+      (await post(app, `/v1/meetups/${ID}/proposals`, { starts_at: '2027-01-03T10:00:00Z' }))
+        .status,
+      (await post(app, `/v1/meetups/${ID}/cancel`, {})).status,
+    ];
+    expect(statuses).toEqual([404, 404, 404]);
+  });
+
+  test('rule 29: cancelMeetupsForPair gives the number cancelled, and a refusal as its problem', async () => {
+    expect(await service(fake().store).cancelMeetupsForPair(ME, OTHER)).toBe(1);
+    const refused = service(fake({ cancelForPair: () => Promise.resolve(no('invalid')) }).store);
+    await expect(refused.cancelMeetupsForPair(ME, ME)).rejects.toMatchObject({
+      code: 'validation',
+    });
+  });
+
+  test('without the service every route answers 503 after its guard', async () => {
+    const app = appWith(undefined);
+    const statuses = [
+      (await post(app, '/v1/meetups', dateBody, crypto.randomUUID())).status,
+      (await app.request(`/v1/meetups/${ID}`)).status,
+      (await post(app, `/v1/meetups/${ID}/rsvp`, { status: 'going' })).status,
+      (await post(app, `/v1/meetups/${ID}/proposals`, { starts_at: '2027-01-03T10:00:00Z' }))
+        .status,
+      (await post(app, `/v1/meetups/${ID}/cancel`, {})).status,
+    ];
+    expect(statuses).toEqual([503, 503, 503, 503, 503]);
+  });
+});

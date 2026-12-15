@@ -57,12 +57,8 @@ const EXPECTED = [
   'POST /v1/calls/{id}/decline',
   'POST /v1/calls/{id}/end',
   'POST /v1/calls/{id}/feedback',
-  // MOD-13-API-03 to -07 (MOD-13-API-01, P-0548); MOD-13-API-02 mounted GET /v1/venues
-  'POST /v1/meetups',
-  'GET /v1/meetups/{id}',
-  'POST /v1/meetups/{id}/rsvp',
-  'POST /v1/meetups/{id}/proposals',
-  'POST /v1/meetups/{id}/cancel',
+  // MOD-13-API-04 to -07 (MOD-13-API-01, P-0548); MOD-13-API-02 mounted GET /v1/venues and
+  // MOD-13-API-03 the meet-up create, read, answer, proposal and cancel
   'POST /v1/meetups/{id}/checkin',
   'POST /v1/meetups/{id}/checkin/snooze',
   'POST /v1/meetups/{id}/feedback',

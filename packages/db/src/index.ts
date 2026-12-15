@@ -248,3 +248,19 @@ export type {
   SendDirectSpecRefusal,
   SendDirectSpecResult,
 } from './direct-specs';
+export {
+  cancelMeetup,
+  cancelMeetupsForPair,
+  createMeetup,
+  MeetupGuardError,
+  meetupRefusalOf,
+  proposeMeetupTime,
+  respondMeetup,
+} from './meetup-writes';
+export type {
+  CreateMeetupInput,
+  MeetupRefusal,
+  MeetupWrite,
+  RespondMeetupResult,
+  RsvpAnswer,
+} from './meetup-writes';
