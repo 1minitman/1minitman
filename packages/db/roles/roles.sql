@@ -309,6 +309,14 @@ GRANT UPDATE (helpful, opened_chat) ON help_article_votes TO app_api;
 -- Migration 0140 (TRX-325, P-0540): every help vote goes through cast_help_vote(), which keeps one
 -- vote per member or visit and moves the article's counters (rule 3); only the member API casts.
 GRANT EXECUTE ON FUNCTION cast_help_vote(uuid, boolean, boolean, bytea) TO app_api;
+-- Migration 0143 (TRX-329, P-0544): a member's tickets, replies, read marks, message reads and
+-- feedback go through these definers only; their client ids are no API's to read.
+GRANT EXECUTE ON FUNCTION open_support_ticket(uuid, text, text, uuid, text) TO app_api;
+GRANT EXECUTE ON FUNCTION post_support_message(uuid, uuid, text, text) TO app_api;
+GRANT EXECUTE ON FUNCTION mark_support_read(uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION support_ticket_messages(uuid, timestamptz, uuid, integer) TO app_api;
+GRANT EXECUTE ON FUNCTION send_feedback(uuid, smallint, text, text, platform_t, text) TO app_api;
+REVOKE ALL ON support_client_ids FROM app_api;
 GRANT EXECUTE ON FUNCTION spend_spec_view(uuid, date) TO app_api, app_worker;
 -- feed_impressions partitions are reached through the parent only (0075): the table-wide grant at
 -- the top of this file gave them back, so take them off again on every run.

@@ -274,6 +274,7 @@
   "error.field.voip_blocked": "Use a mobile number. Virtual and internet numbers can't be used.",
   "error.field.not_allowed": "That choice for {label} isn't available. Pick another.",
   "error.field.self": "You can't choose yourself here.",
+  "error.ticket_closed": "This conversation is closed. Start a new one if you still need help.",
   "admin.catalogues.title": "Catalogues",
   "admin.catalogues.description": "Lists members pick from · rows are turned off, never deleted",
   "admin.catalogues.kinds_label": "Catalogue",

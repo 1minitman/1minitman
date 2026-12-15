@@ -111,6 +111,20 @@ export const INBOX_CHANGED_EVENT = 'inbox.changed';
 export const InboxChangedDataSchema = z.strictObject({});
 
 /**
+ * An agent replied on a member's support ticket (MOD-14-API-02, P-0544; plan §4.2): sent on
+ * `ch:user:{user_id}` after the reply commits, never for an internal note (rule 5). It carries no
+ * message text: the client fetches the messages. `agent_display_name` is the support-facing name
+ * only (rule 7).
+ */
+export const SUPPORT_MESSAGE_NEW_EVENT = 'support.message.new';
+export const SupportMessageNewDataSchema = z.strictObject({
+  ticket_id: z.uuid(),
+  message_id: z.uuid(),
+  agent_display_name: z.string().nullable(),
+  created_at: z.iso.datetime({ offset: true }),
+});
+
+/**
  * One admin Server-Sent Event [ADM §1.6]: the SSE `event` field is `type`; the `data` field is
  * this object as JSON. Feature modules define each event's `data` (MOD-01 `session.revoked`,
  * MOD-09 `queue.counts`, ...).

@@ -14,6 +14,7 @@ import { RedisClient } from 'bun';
 import { createApp } from './app';
 import { loadEnv } from './config/env';
 import { postgresHelpStore } from './modules/help';
+import { postgresSupportStore } from './modules/support';
 import { createPromptsModule } from './modules/profile-prompts';
 import {
   createAdminAccess,
@@ -756,6 +757,7 @@ const app = createApp({
     ...(memberSignInMethods ? { memberSignInMethods } : {}),
     memberPrompts,
     memberHelp: postgresHelpStore(database),
+    memberSupport: postgresSupportStore(database),
     memberAnnouncements: createMemberAnnouncements(database),
     memberPushTokens: createMemberPushTokens(database),
     memberPreferences: createMemberPreferences(database),
