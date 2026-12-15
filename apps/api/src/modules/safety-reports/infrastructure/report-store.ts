@@ -118,6 +118,17 @@ const REPORT_FROM = sql`
  * reported member's); the `report` queue's unclaimed cases and the admin's own claims; `own` for
  * the admin's claims; no city.
  */
+/**
+ * The evidence viewer's order (A14 "ordered list"; P-0558): the time each item was frozen, then a
+ * fixed rank by kind, then id. Items of one report are often frozen in one statement and share
+ * `created_at`, and `id` (uuid v7) is random within a millisecond, so without the rank the order
+ * of equal times changed between runs. The rank reads as the case does: what was said (the chat,
+ * then the group chat), the call, the profile, then images and other media.
+ */
+const EVIDENCE_KIND_RANK = sql`CASE e.kind WHEN 'message_snapshot' THEN 1
+  WHEN 'group_message_snapshot' THEN 2 WHEN 'call_metadata' THEN 3 WHEN 'profile_snapshot' THEN 4
+  WHEN 'screenshot' THEN 5 WHEN 'media' THEN 6 ELSE 7 END`;
+
 export const reportScopeSql = (scopes: readonly Scope[], adminId: string): SQL => {
   const parts: SQL[] = [];
   for (const scope of scopes) {
@@ -439,7 +450,7 @@ export const postgresSafetyReports = (deps: ReportStoreDeps): SafetyReports => (
           FROM report_evidence e
           LEFT JOIN media_assets m ON m.id = e.media_id
          WHERE e.report_id = ${reportId}::uuid
-         ORDER BY e.created_at, e.id`);
+         ORDER BY e.created_at, ${EVIDENCE_KIND_RANK}, e.id`);
       const [viewer] = await tx.execute<{ display_name: string; opened_at: string }>(sql`
         SELECT display_name, ${iso(sql`now()`)} AS opened_at
           FROM admin_users WHERE id = ${actor.adminId}::uuid`);
