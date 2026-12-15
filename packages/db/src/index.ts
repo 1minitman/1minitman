@@ -238,6 +238,21 @@ export type {
   ClosedConversation,
   UnhideConversationResult,
 } from './close-conversation';
+// MOD-09-API-03 (P-0484, TRX-277): blocks (migration 0099); blockMember runs in the caller's
+// transaction, so "Block and report" (MOD-09-API-04) blocks in the report's transaction.
+export { blockMember, finalizeBlock, listMyBlocks, unblockMember } from './blocks';
+export type { FinalizedBlock } from './blocks';
+export type {
+  BlockedListCursor,
+  BlockedMemberRow,
+  BlockMemberInput,
+  BlockMemberRefusal,
+  BlockMemberResult,
+  BlockSurface,
+  UnblockMemberInput,
+  UnblockMemberResult,
+  UnblockVia,
+} from './blocks';
 // MOD-08-API-08 (P-0452, TRX-264): Direct Specs and DM request answers (migration 0089).
 export { acceptDmRequest, declineDmRequest, sendDirectSpec } from './direct-specs';
 export type {
