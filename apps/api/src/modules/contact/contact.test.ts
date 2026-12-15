@@ -132,6 +132,7 @@ const setup = async (
     cipher?: FieldCipher | null;
     uploads?: UploadRow[];
     routed?: boolean;
+    limits?: typeof LIMITS;
   } = {},
 ) => {
   let now = T0;
@@ -183,7 +184,7 @@ const setup = async (
         Promise.resolve(options.routed ? { caseRef: 'C-1' } : null)
       ),
     },
-    limits: () => Promise.resolve(LIMITS),
+    limits: () => Promise.resolve(options.limits ?? LIMITS),
   };
   const app = createRouter();
   app.use('*', requestContext(createLogger('error')));
@@ -423,6 +424,25 @@ describe('POST /public/v1/contact', () => {
     expect((await post('contact', await contactForm({ upload_ids: [id(11)] }))).status).toBe(202);
     expect(rows[0]!.attachmentIds).toEqual([id(11)]);
     expect(uploads[0]!.attached).toBe(true);
+  });
+
+  test('exactly the cap: three clean files on a contact form are taken', async () => {
+    const uploads: UploadRow[] = [21, 22, 23].map((n) => ({
+      id: id(n),
+      purpose: 'contact_attachment' as const,
+      scanStatus: 'clean' as const,
+      attached: false,
+    }));
+    const { post, contactForm, rows } = await setup({ uploads });
+    const res = await post('contact', await contactForm({ upload_ids: [id(21), id(22), id(23)] }));
+    expect(res.status).toBe(202);
+    expect(rows[0]!.attachmentIds).toEqual([id(21), id(22), id(23)]);
+  });
+
+  test('the retention comes from contact.retention_months', async () => {
+    const { post, contactForm, rows } = await setup({ limits: { ...LIMITS, retentionMonths: 6 } });
+    expect((await post('contact', await contactForm())).status).toBe(202);
+    expect(rows[0]!.retentionMonths).toBe(6);
   });
 
   test('a replayed Idempotency-Key answers the first result once', async () => {

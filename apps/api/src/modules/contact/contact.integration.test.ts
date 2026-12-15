@@ -225,4 +225,21 @@ describe.skipIf(!memberUrl || !ownerUrl)('contact submissions on PostgreSQL', ()
     });
     expect(await outbox(submissionId)).toEqual([]);
   });
+
+  test('retention_until follows contact.retention_months, not a fixed 24', async () => {
+    const { submissionId } = await submit(
+      {
+        ...deps,
+        limits: () =>
+          Promise.resolve({ retentionMonths: 6, maxAttachments: 3, safetyMaxAttachments: 5 }),
+      },
+      base({}),
+      quiet,
+    );
+    made.push(submissionId);
+    const [found] = await owner<{ ok: boolean }[]>`
+      SELECT abs(extract(epoch FROM retention_until - (created_at + interval '6 months'))) < 5 AS ok
+        FROM contact_submissions WHERE id = ${submissionId}::uuid`;
+    expect(found?.ok).toBe(true);
+  });
 });
