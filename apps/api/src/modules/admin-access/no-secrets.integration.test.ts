@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { postgresAdminSupportStore } from '../support';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
 import { insertFaceTemplateFixture, withSharedTablesLock } from '@1minitman/db/test-support';
 import {
@@ -159,6 +160,16 @@ const A13_WRITE =
  * stops succeeding, fails the gate until it is driven to success or named here.
  */
 export const NO_SUCCESS: Record<string, string> = {
+  'POST /support/tickets/{id}/messages':
+    'needs a support ticket within scope, which the scan does not make; the support integration test proves the 2xx (MOD-14-API-03)',
+  'POST /support/tickets/{id}/notes':
+    'needs a support ticket within scope, which the scan does not make; the support integration test proves the 2xx (MOD-14-API-03)',
+  'PATCH /support/tickets/{id}':
+    'needs a support ticket within scope, which the scan does not make; the support integration test proves the 2xx (MOD-14-API-03)',
+  'POST /support/tickets/{id}/merge':
+    'needs a support ticket within scope, which the scan does not make; the support integration test proves the 2xx (MOD-14-API-03)',
+  'POST /support/tickets/{id}/escalate':
+    'needs a support ticket within scope, which the scan does not make; the support integration test proves the 2xx (MOD-14-API-03)',
   'POST /break-glass/close':
     'needs an open break-glass grant on the single break-glass account of the shared database; opening one ends that account’s sessions and opens an incident',
   'POST /exports/{id}/download-link':
@@ -678,6 +689,16 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       },
       platformAdmin: { repository: createPlatformAdminRepository(database) },
       catalogues: { repository: createCatalogueRepository(database) },
+      // MOD-14-API-03: the support inbox on the real store; the member is never told here.
+      adminSupport: {
+        store: postgresAdminSupportStore(database, {
+          announcer: {
+            inTransaction: () => Promise.resolve(),
+            afterCommit: () => Promise.resolve(),
+          },
+        }),
+        scopesOf: () => Promise.resolve([{ kind: 'global' as const, value: null }]),
+      },
       console: { repository: createConsoleRepository(database) },
       // MOD-04-API-05: A13 on the real store; config at its fallbacks, no stream, no storage.
       mediaModeration: {
