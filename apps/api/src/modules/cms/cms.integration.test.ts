@@ -507,10 +507,12 @@ describe.skipIf(!url)('MOD-15-API-02: A28 pages, sections and blocks', () => {
         before,
       ),
     );
+    // The tag after that edit: same version once submitted, other status, so stale.
+    const preSubmit = String(page.etag);
     page = await json(await step(editor, page, 'submit'));
     expect((await step(reviewer, page, 'approve')).status).toBe(403);
 
-    // A tag from before the submit is stale.
+    // A tag from before the submit is stale: the version is the same, the status is not.
     expect(
       (
         await call(
@@ -518,7 +520,7 @@ describe.skipIf(!url)('MOD-15-API-02: A28 pages, sections and blocks', () => {
           'PATCH',
           `/cms/pages/${String(page.id)}`,
           { title: 'Late', reason },
-          before,
+          preSubmit,
         )
       ).status,
     ).toBe(412);
