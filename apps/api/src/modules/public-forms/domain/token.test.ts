@@ -78,6 +78,9 @@ describe('HTML stripped from form text', () => {
     expect(stripHtml('<b>Hi</b> <script>x()</script>there')).toBe('Hi x()there');
     expect(stripHtml('2 < 3 and 5 > 4')).toBe('2 < 3 and 5 > 4');
     expect(stripHtml('a <b')).toBe('a <b');
+    // Removing a nested tag must not leave a rebuilt one behind.
+    expect(stripHtml('<<b>script>alert(1)<</b>/script>')).toBe('alert(1)');
+    expect(stripHtml('<<<i>b>i>x')).toBe('x');
     expect(
       stripHtmlDeep(
         {
