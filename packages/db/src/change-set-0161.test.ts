@@ -534,3 +534,152 @@ describe.skipIf(!ready)('migration 0161: check-ins and help', () => {
     ]);
   });
 });
+
+describe.skipIf(!ready)('migration 0161: the paths the review of #552 pinned', () => {
+  const rowOf = async (tx: Tx, meetup: string, user: string) =>
+    (await checkins(tx, meetup)).find((r) => r.user_id === user)!;
+
+  test('the trigger: an accepted date whose end moves takes its live check-ins along; a change that keeps the end leaves a snoozed one as it is', async () => {
+    const seen = await rolledBack(async (tx) => {
+      const w = await world(tx);
+      const id = await accepted(tx, w);
+      await snooze(tx, w.A, id);
+      const snoozed = await rowOf(tx, id, w.A);
+      // Same end, another start (a desk edit): nothing moves.
+      await tx`UPDATE meetups SET starts_at = starts_at - interval '30 minutes' WHERE id = ${id}::uuid`;
+      const kept = await rowOf(tx, id, w.A);
+      // A new end while accepted: the live check-ins follow it and start over.
+      await tx`UPDATE meetups SET ends_at = ends_at + interval '2 hours' WHERE id = ${id}::uuid`;
+      const m = await meetupRow(tx, id);
+      return {
+        snoozed,
+        kept,
+        moved: await rowOf(tx, id, w.B),
+        movedA: await rowOf(tx, id, w.A),
+        m,
+      };
+    });
+    expect([seen.kept.snooze_count, seen.kept.due_at.getTime()]).toEqual([
+      seen.snoozed.snooze_count,
+      seen.snoozed.due_at.getTime(),
+    ]);
+    expect(seen.kept.snooze_count).toBe(1);
+    for (const r of [seen.moved, seen.movedA]) {
+      expect(r.due_at.getTime()).toBe(seen.m.ends_at.getTime());
+      expect(r.respond_by.getTime() - r.due_at.getTime()).toBe(15 * MIN);
+      expect([r.status, r.snooze_count]).toEqual(['scheduled', 0]);
+    }
+  });
+
+  test('raise: two meet-ups give two escalations; a merge fills the check-in it was missing', async () => {
+    const seen = await rolledBack(async (tx) => {
+      const w = await world(tx);
+      const first = await accepted(tx, w);
+      const ac = await w.conversation(w.A, w.C);
+      const second = String(await date(tx, w, w.A, { chat: ac }));
+      await raise(tx, w.A, [w.A, 'need_help', first, null, crypto.randomUUID()]);
+      await raise(tx, w.A, [w.A, 'need_help', second, null, crypto.randomUUID()]);
+      const two = (await escalations(tx, w.A)).length;
+      // The open one for the first meet-up has no check-in; the need_help answer fills it.
+      await answer(tx, w.A, first, 'need_help');
+      const [linked] = await tx<{ checkin_id: string | null; n: number }[]>`
+        SELECT max(checkin_id::text) AS checkin_id, count(*)::int AS n FROM safety_escalations
+         WHERE user_id = ${w.A}::uuid AND meetup_id = ${first}::uuid`;
+      return { two, linked: { ...linked! }, checkin: await rowOf(tx, first, w.A) };
+    });
+    expect(seen.two).toBe(2);
+    expect(seen.linked.n).toBe(1);
+    expect(seen.linked.checkin_id).not.toBeNull();
+  });
+
+  test('the actor guard on answer and snooze; an answer to a cancelled check-in, even need_help, is refused', async () => {
+    const seen = await rolledBack(async (tx) => {
+      const w = await world(tx);
+      const id = await accepted(tx, w);
+      const answerForB = await as(tx, w.A, 'SELECT answer_checkin($1::uuid, $2::uuid, $3)::text', [
+        w.B,
+        id,
+        'need_help',
+      ]);
+      const snoozeForB = await as(tx, w.A, 'SELECT snooze_checkin($1::uuid, $2::uuid)::text', [
+        w.B,
+        id,
+      ]);
+      await cancel(tx, w.A, id);
+      const cancelled = await answer(tx, w.B, id, 'need_help');
+      return { answerForB, snoozeForB, cancelled };
+    });
+    expect(seen).toEqual({
+      answerForB: '42501 actor mismatch',
+      snoozeForB: '42501 actor mismatch',
+      cancelled: '55000 not open',
+    });
+  });
+
+  test('the snooze ceiling holds at 6 even when checkin.max_snoozes is set higher', async () => {
+    const seen = await withRemoteConfigForTest({ 'checkin.max_snoozes': 10 }, () =>
+      rolledBack(async (tx) => {
+        const w = await world(tx);
+        const id = await accepted(tx, w);
+        const results: unknown[] = [];
+        for (let i = 0; i < 7; i += 1) results.push(await snooze(tx, w.A, id));
+        return { last: results.at(-1), count: (await rowOf(tx, id, w.A)).snooze_count };
+      }),
+    );
+    expect(seen).toEqual({ last: '55000 snooze limit', count: 6 });
+  });
+
+  test('the invitee of a still-proposed date can ask for help naming it, as a participant of its chat', async () => {
+    const seen = await rolledBack(async (tx) => {
+      const w = await world(tx);
+      const id = String(await date(tx, w, w.A));
+      // No RSVP and no check-in: only the chat ties B to the date.
+      await tx`DELETE FROM meetup_rsvps WHERE meetup_id = ${id}::uuid AND user_id = ${w.B}::uuid`;
+      return String(await raise(tx, w.B, [w.B, 'need_help', id, null, crypto.randomUUID()]));
+    });
+    expect(seen.endsWith(' open true')).toBe(true);
+  });
+
+  test('a concurrent raise with the same client id returns the one escalation, never a unique-violation (ON CONFLICT)', async () => {
+    // Committed fixtures: the held insert runs on another connection.
+    n += 1;
+    const [u] = await owner<{ id: string }[]>`
+      INSERT INTO users (email, first_name, country, is_verified, verified_at)
+      VALUES (${`ck.${run}.race.${n}@example.test`}, 'Race', 'NG', true, now()) RETURNING id::text AS id`;
+    const userId = u!.id;
+    const key = crypto.randomUUID();
+    const other = postgres(urls.migration ?? '', { max: 1, onnotice: () => {} });
+    try {
+      let inserted!: () => void;
+      const ready = new Promise<void>((r) => (inserted = r));
+      let release!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      let heldId = '';
+      const holder = other.begin(async (t2) => {
+        const [row] = await t2<{ id: string }[]>`
+          INSERT INTO safety_escalations (user_id, kind, client_id)
+          VALUES (${userId}::uuid, 'need_help', ${key}::uuid) RETURNING id::text AS id`;
+        heldId = row!.id;
+        inserted();
+        await gate;
+      });
+      await ready;
+      const raised = owner.begin(async (tx) => {
+        await tx`SELECT set_config('app.user_id', ${userId}, true)`;
+        await tx.unsafe('SET LOCAL ROLE app_api');
+        const [row] = await tx<{ id: string; created: boolean }[]>`
+          SELECT o_id::text AS id, o_created AS created
+            FROM raise_escalation(${userId}::uuid, 'need_help', NULL, NULL, NULL, ${key}::uuid)`;
+        return { ...row! };
+      });
+      // The raise waits on the held row's unique key; commit it, then the raise must see it.
+      await new Promise((r) => setTimeout(r, 200));
+      release();
+      await holder;
+      expect(await raised).toEqual({ id: heldId, created: false });
+    } finally {
+      await other.end();
+      await owner`DELETE FROM users WHERE id = ${userId}::uuid`;
+    }
+  });
+});
