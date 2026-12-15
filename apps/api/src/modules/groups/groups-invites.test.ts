@@ -195,6 +195,25 @@ describe('the invite routes', () => {
     const forged = groupsInvitesCodecs().members.encode({ key: 'x', id: U, toward: 'next' });
     const [forgedStatus] = await call(app, 'GET', `/groups/${G}/members?cursor=${forged}`);
     const [mineStatus, mine] = await call(app, 'GET', '/me/group-invites');
+    // P-0561 finding: the invite list's cursor is a timestamp key (microseconds), and pages.
+    const invites = Array.from({ length: 21 }, (_, k) => ({
+      ...INVITE,
+      id: `0190a5a0-0000-7000-8000-0000000003${String(k).padStart(2, '0')}`,
+      createdAt: `2026-12-15T10:00:${String(59 - k).padStart(2, '0')}.000123Z`,
+    }));
+    const seen: unknown[] = [];
+    const paging = appWith({
+      mine: (_member, after) => {
+        seen.push(after);
+        return Promise.resolve(invites);
+      },
+    });
+    const [, minePage] = await call(paging, 'GET', '/me/group-invites');
+    const [mineNextStatus] = await call(
+      paging,
+      'GET',
+      `/me/group-invites?cursor=${minePage.next_cursor as string}`,
+    );
     const [candStatus, cand] = await call(app, 'GET', '/groups/invite-candidates?q=ad');
     const [refusedStatus, refused] = await call(
       appWith({ members: () => Promise.resolve({ ok: false, refusal: 'group role required' }) }),
@@ -207,6 +226,7 @@ describe('the invite routes', () => {
       other: [otherStatus, other.reason],
       forgedStatus,
       mine: [mineStatus, (mine.items as { id: string }[]).map((i) => i.id), mine.next_cursor],
+      minePaging: [minePage.has_more, mineNextStatus, seen],
       cand: [candStatus, cand.items],
       refused: [refusedStatus, refused.reason],
     }).toEqual({
@@ -215,6 +235,12 @@ describe('the invite routes', () => {
       other: [422, 'validation'],
       forgedStatus: 422,
       mine: [200, [I], null],
+      // 10:00:40.000123 UTC on 15 Dec 2026, in microseconds since the epoch.
+      minePaging: [
+        true,
+        200,
+        [undefined, { key: '1797328840000123', id: '0190a5a0-0000-7000-8000-000000000319' }],
+      ],
       cand: [200, [{ user_id: U, nickname: 'Ada', photo_url: null }]],
       refused: [403, 'group_role_required'],
     });

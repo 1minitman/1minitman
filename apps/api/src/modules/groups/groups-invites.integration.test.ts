@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
 import { setMemberRoleForTest, withRemoteConfigForTest } from '@1minitman/db/test-support';
 import postgres from 'postgres';
-import { postgresGroupsInvitesStore } from './index';
+import { epochMicros, postgresGroupsInvitesStore } from './index';
 
 // MOD-12-API-05 (P-0550; rules 15, 16, 19; GAP-MOD12-18, -31 to -34; TRX-335) on PostgreSQL
 // through the member login: 0149's definers. Invites only to people matched or chatted with, at
@@ -534,6 +534,12 @@ describe.skipIf(!memberUrl || !ownerUrl)('group invites through the member login
     await s.send(host, g1, [me]);
     await s.send(host, g2, [me]);
     const invites = await s.mine(me, undefined, 21);
+    // The next page after the newest, by its timestamp key in microseconds (P-0561 finding).
+    const invitesAfter = await s.mine(
+      me,
+      { key: epochMicros(invites[0]!.createdAt), id: invites[0]!.id },
+      21,
+    );
     const all = await s.candidates(me, undefined, undefined, 21);
     const page1 = await s.candidates(me, undefined, undefined, 2);
     const page2 = await s.candidates(
@@ -568,6 +574,7 @@ describe.skipIf(!memberUrl || !ownerUrl)('group invites through the member login
       ));
     expect({
       invites: invites.map((i) => i.groupId),
+      invitesAfter: invitesAfter.map((i) => i.groupId),
       all: all.map((c) => c.nickname),
       pages: [...page1, ...page2].map((c) => c.nickname),
       searched: searched.map((c) => c.nickname),
@@ -579,6 +586,7 @@ describe.skipIf(!memberUrl || !ownerUrl)('group invites through the member login
       paged: m2 && m2.ok && [...(m1.ok ? m1.value : []), ...m2.value].map((m) => m.role),
     }).toEqual({
       invites: [g2, g1],
+      invitesAfter: [g1],
       all: ['Annie', 'Bobby', 'Cydney', 'Hosta'],
       pages: ['Annie', 'Bobby', 'Cydney', 'Hosta'],
       searched: ['Bobby'],

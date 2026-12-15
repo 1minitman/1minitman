@@ -100,6 +100,13 @@ export const inviteView = (row: GroupInviteRow) => ({
   expires_at: row.expiresAt,
 });
 
+/**
+ * A timestamp keyset key is microseconds since the epoch (`isKeysetKey`), never the ISO text: the
+ * store answers `created_at` as `YYYY-MM-DDTHH:MM:SS.ffffffZ`, exact to the microsecond.
+ */
+export const epochMicros = (iso: string): string =>
+  (BigInt(Date.parse(`${iso.slice(0, 19)}Z`)) * 1000n + BigInt(iso.slice(20, 26))).toString();
+
 const settled = <T>(outcome: Outcome<T>): T => {
   if (!outcome.ok) throw problemOf(outcome.refusal);
   return outcome.value;
@@ -163,7 +170,7 @@ export const createGroupsInvites = (deps: GroupsInvitesDeps) => {
         GROUPS_PAGE_SIZE + 1,
       );
       return paged(
-        rows.map((row) => ({ ...row, sortKey: row.createdAt })),
+        rows.map((row) => ({ ...row, sortKey: epochMicros(row.createdAt) })),
         (row) => row.id,
         deps.codecs.mine,
         inviteView,
