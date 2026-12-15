@@ -5,8 +5,8 @@ import { databaseReady } from './test-env';
 // Proves migration 0180_trusted_contact_replies.sql (MOD-13-API-07, P-0586; TRX-371; rules 14, 15,
 // 28) with roles.sql: take_trusted_reply() takes the oldest received Twilio `sms.inbound` event and
 // applies the reply. YES opts in where the opt-in was sent; STOP opts out every live contact with
-// the number, whichever member's, revokes their shares, suppresses their queued messages and
-// queues one confirmation; anything else is noted. Each case runs in an owner transaction that is
+// the number, whichever member's, revokes their shares and suppresses their queued messages, with
+// no confirmation of ours (Twilio's Advanced Opt-Out replies, GAP-MOD13-21); anything else is noted. Each case runs in an owner transaction that is
 // rolled back; the call is the worker's role inside a savepoint. Received Twilio replies stored by
 // other files are set aside inside the transaction, so the oldest due event is this test's.
 
@@ -200,7 +200,7 @@ describe.skipIf(!ready)('migration 0180: trusted-contact replies', () => {
     expect(seen).toEqual({ outcome: 'noted', status: 'opted_out' });
   });
 
-  test('STOP: every live contact with the number opts out, whichever member; shares revoked, queued messages suppressed, one confirmation on the newest; a removed contact is untouched', async () => {
+  test('STOP: every live contact with the number opts out, whichever member; shares revoked, queued messages suppressed, no confirmation of ours (Twilio replies); a removed contact is untouched', async () => {
     const seen = await rolledBack(async (tx) => {
       const phone = '+2348030000703';
       const [a, b, c] = [await member(tx), await member(tx), await member(tx)];
@@ -227,7 +227,7 @@ describe.skipIf(!ready)('migration 0180: trusted-contact replies', () => {
              WHERE trusted_contact_id = ${newer}::uuid AND kind = 'opt_in_request'`
         )[0]!.status,
       };
-      // A second STOP: noted, and no second confirmation.
+      // A second STOP: noted; still nothing queued.
       await reply(tx, { from: phone, reply: 'stop' });
       const again = (await take(tx)) as Step;
       return { first, again: again.outcome, newerAfter: await messagesOf(tx, newer) };
@@ -239,17 +239,13 @@ describe.skipIf(!ready)('migration 0180: trusted-contact replies', () => {
       'inbound:reply_stop:delivered',
       'outbound:date_shared:suppressed',
     ]);
-    expect(seen.first.newer).toEqual([
-      'inbound:reply_stop:delivered',
-      'outbound:stop_confirmation:queued',
-    ]);
+    expect(seen.first.newer).toEqual(['inbound:reply_stop:delivered']);
     expect(seen.first.newerOptIn).toBe('suppressed');
     expect(seen.first.removed).toEqual([]);
     expect(seen.again).toBe('noted');
     expect(seen.newerAfter).toEqual([
       'inbound:reply_stop:delivered',
       'inbound:reply_stop:delivered',
-      'outbound:stop_confirmation:queued',
     ]);
   });
 
@@ -311,11 +307,38 @@ describe.skipIf(!ready)('migration 0180: trusted-contact replies', () => {
     expect(seen.status).toBe('opted_out');
   });
 
-  test('only the worker may take replies', async () => {
+  test('only the worker may take replies or opt a number out', async () => {
     const seen = await rolledBack(async (tx) => {
       await reply(tx, { from: '+2348030000706', reply: 'yes' });
-      return [await take(tx, 'app_api'), await take(tx, 'app_admin_api')];
+      const optOut = async (role: string) => {
+        await tx`SAVEPOINT o`;
+        try {
+          await tx.unsafe(`SET LOCAL ROLE ${role}`);
+          const [row] = await tx<
+            { n: number }[]
+          >`SELECT opt_out_trusted_number('+2348030000706') AS n`;
+          await tx`RESET ROLE`;
+          await tx`RELEASE SAVEPOINT o`;
+          return row!.n;
+        } catch (error) {
+          await tx`ROLLBACK TO SAVEPOINT o`;
+          return (error as { code?: string }).code;
+        }
+      };
+      return [
+        await take(tx, 'app_api'),
+        await take(tx, 'app_admin_api'),
+        await optOut('app_api'),
+        await optOut('app_admin_api'),
+        await optOut('app_worker'),
+      ];
     });
-    expect(seen.map((s) => String(s).split(' ')[0])).toEqual(['42501', '42501']);
+    expect(seen.map((s) => String(s).split(' ')[0])).toEqual([
+      '42501',
+      '42501',
+      '42501',
+      '42501',
+      '0',
+    ]);
   });
 });

@@ -6,9 +6,9 @@ import { deliverTrustedContacts, type TrustedDeps } from './trusted-contacts';
 // reply, stored by the API's `/webhooks/twilio-sms` as a `received` Twilio `sms.inbound` event
 // (GAP-MOD00-29: the worker picks up received rows). `take_trusted_reply()` (migration 0180)
 // claims one and applies it in one transaction: YES opts in where the opt-in was sent; STOP opts
-// out every live contact with the number, revokes their shares, suppresses their queued messages
-// and queues one confirmation. `notifications.deliver` runs this before its sender pass, so a STOP
-// stops what was queued and its confirmation goes out in the same run.
+// out every live contact with the number, revokes their shares and suppresses their queued
+// messages; Twilio's Advanced Opt-Out sends the confirmation (GAP-MOD13-21). `notifications.deliver`
+// runs this before its sender pass, so a STOP stops what was queued before it can go out.
 
 export type TrustedReplyOutcome = 'opted_in' | 'opted_out' | 'noted' | 'no_contact' | 'unreadable';
 
@@ -46,8 +46,7 @@ export const applyTrustedReplies = async (
 
 /**
  * The trusted-contact pass of `notifications.deliver`: the stored replies first, then the sender,
- * so a STOP suppresses what was queued for the contact before it can go out, and its confirmation
- * goes out in the same pass.
+ * so a STOP suppresses what was queued for the contact before it can go out.
  */
 export const trustedContactsPass = async (
   run: Run,

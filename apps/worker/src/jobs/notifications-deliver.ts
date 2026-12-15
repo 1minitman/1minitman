@@ -104,7 +104,7 @@ export const createNotificationsDeliver = (deps: DeliverJobDeps) =>
       // (TRX-058): at the start of the run and whenever a poll finds nothing due.
       const trustedCounts: Record<string, number> = {};
       // MOD-13-API-07 (P-0586): the contacts' YES / STOP replies first, so a STOP stops what is
-      // queued for them before the sender takes it, and its confirmation goes out this run.
+      // queued for them before the sender takes it.
       const replyCounts: Record<string, number> = {};
       const trusted = async () => {
         const step = await trustedContactsPass(

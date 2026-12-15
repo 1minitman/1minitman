@@ -370,6 +370,7 @@ GRANT EXECUTE ON FUNCTION add_trusted_contact(uuid, text, e164, otp_channel_t, t
 GRANT EXECUTE ON FUNCTION remove_trusted_contact(uuid, uuid) TO app_api;
 -- A trusted contact's YES / STOP reply (migration 0180, P-0586, TRX-371): only the worker takes them.
 GRANT EXECUTE ON FUNCTION take_trusted_reply() TO app_worker;
+GRANT EXECUTE ON FUNCTION opt_out_trusted_number(e164) TO app_worker;
 -- Check-ins and help (migration 0161, P-0563, TRX-348): the member's answer and snooze; the
 -- escalation write for the member's own help and, as raiseEscalation(), for MOD-09 and MOD-14 on the
 -- admin and worker logins. checkin_response_window() and meetup_checkins_sync() have no grant.

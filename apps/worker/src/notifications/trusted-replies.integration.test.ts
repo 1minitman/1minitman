@@ -34,7 +34,7 @@ describe.skipIf(!databaseTestsReady)('trusted-contact replies in notifications.d
     await db.close();
   });
 
-  test('the pass applies a STOP before it sends: the opt-in still queued is suppressed and only the confirmation is sent', async () => {
+  test('the pass applies a STOP before it sends: the opt-in still queued is suppressed and nothing is sent (Twilio confirms the STOP)', async () => {
     const [u] = await db.db.execute<{ id: string }>(sql`
       INSERT INTO users (email, first_name, status, onboarding_step)
       VALUES (${`trw.${run}.1@example.test`}, 'Ada', 'active', 10) RETURNING id::text AS id`);
@@ -59,7 +59,7 @@ describe.skipIf(!databaseTestsReady)('trusted-contact replies in notifications.d
         return Promise.resolve({ provider: 'console', providerMessageId: `pm-${sent.length}` });
       },
     };
-    // Only this contact's messages: the confirmation the STOP queues is one of them.
+    // Only this contact's messages.
     const mine = async () =>
       (
         await db.db.execute<{ id: string }>(sql`
@@ -67,7 +67,7 @@ describe.skipIf(!databaseTestsReady)('trusted-contact replies in notifications.d
            WHERE trusted_contact_id = ${c!.id}::uuid AND direction = 'outbound'`)
       ).map((r) => r.id);
     let onlyIds = await mine();
-    // Refreshed before each transaction, so the confirmation the STOP queues is in scope.
+    // Refreshed before each transaction, so a message queued during the pass is in scope.
     const scoped: typeof tx = async (fn) => {
       onlyIds = await mine();
       return tx(fn);
@@ -86,8 +86,8 @@ describe.skipIf(!databaseTestsReady)('trusted-contact replies in notifications.d
       },
       () => false,
     );
-    expect(pass).toEqual({ replies: { opted_out: 1 }, messages: { sent: 1 } });
+    expect(pass).toEqual({ replies: { opted_out: 1 }, messages: {} });
     expect(await takeTrustedReply(tx)).toBeNull();
-    expect(sent).toEqual([{ to: phone, body: '[T_STOP]' }]);
+    expect(sent).toEqual([]);
   });
 });

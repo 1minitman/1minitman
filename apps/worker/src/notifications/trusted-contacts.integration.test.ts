@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { createDatabase, withWorkerTx, type Database } from '@1minitman/db';
 import { withRemoteConfigForTest } from '@1minitman/db/test-support';
-import type { SmsMessage, SmsSender } from '@1minitman/messaging';
+import { SenderError, type SmsMessage, type SmsSender } from '@1minitman/messaging';
 import { sql } from 'drizzle-orm';
 import { databaseTestsReady, locked, migrationUrl, workerUrl } from '../platform/test-database';
 import {
@@ -480,5 +480,57 @@ describe.skipIf(!databaseTestsReady)('the trusted-contact sender', () => {
     expect(sent).toEqual([]);
     expect(await state(id)).toMatchObject({ status: 'queued', attempts: 0, lease: null });
     expect((await shareHash(m, c))!.hash).toBe('cd'.repeat(32));
+  });
+  test("Twilio's 21610 (opted out at Twilio) is final at once: the number's contacts opt out, their shares revoke, their queued messages stop; a missed check-in tells the desk", async () => {
+    const [a, b] = [await user('Ada'), await user('Bola')];
+    const phone = '+2348030000514';
+    const mine = await contact(a, phone);
+    const theirs = await contact(b, phone);
+    const m = await meetup(a);
+    const id = await message(mine, 'missed_checkin', m);
+    const other = await message(theirs, 'opt_in_request', null);
+    const sender: SmsSender = {
+      provider: 'twilio',
+      send: () =>
+        Promise.reject(new SenderError('twilio', 'rejected', { status: 400, vendorCode: 21610 })),
+    };
+    const step = await deliverTrustedOne(tx, deps(sender, { onlyIds: [id] }), []);
+    expect(step!.outcome).toEqual({ kind: 'failed', error: 'vendor_opted_out' });
+    expect(await state(id)).toMatchObject({
+      status: 'failed',
+      attempts: 1,
+      error: 'vendor_opted_out',
+    });
+    expect((await state(other)).status).toBe('suppressed');
+    const statuses = await db.db.execute<{ status: string }>(sql`
+      SELECT status::text AS status FROM trusted_contacts WHERE phone = ${phone} ORDER BY id`);
+    expect(statuses.map((r) => r.status)).toEqual(['opted_out', 'opted_out']);
+    const [share] = await db.db.execute<{ revoked: boolean }>(sql`
+      SELECT revoked_at IS NOT NULL AS revoked FROM meetup_shares
+       WHERE meetup_id = ${m}::uuid AND trusted_contact_id = ${mine}::uuid`);
+    expect(share!.revoked).toBe(true);
+    const told = await db.db.execute(sql`
+      SELECT 1 FROM admin_notifications WHERE dedupe_key = ${`safety.contact_unreached:${id}`}`);
+    expect(told).toHaveLength(1);
+  });
+
+  test('another vendor refusal still retries: only 21610 is final', async () => {
+    const member = await user('Ada');
+    const c = await contact(member, '+2348030000515');
+    const id = await message(c, 'opt_in_request', null);
+    await db.db
+      .execute(sql`UPDATE trusted_contacts SET status = 'waiting_opt_in', opted_in_at = NULL
+                             WHERE id = ${c}::uuid`);
+    const sender: SmsSender = {
+      provider: 'twilio',
+      send: () =>
+        Promise.reject(new SenderError('twilio', 'rejected', { status: 400, vendorCode: 21211 })),
+    };
+    const step = await deliverTrustedOne(tx, deps(sender, { onlyIds: [id] }), []);
+    expect(step!.outcome).toEqual({ kind: 'retry', error: 'SenderError' });
+    expect((await state(id)).status).toBe('queued');
+    const [row] = await db.db.execute<{ status: string }>(sql`
+      SELECT status::text AS status FROM trusted_contacts WHERE id = ${c}::uuid`);
+    expect(row!.status).toBe('waiting_opt_in');
   });
 });
