@@ -248,3 +248,5 @@ export type {
   SendDirectSpecRefusal,
   SendDirectSpecResult,
 } from './direct-specs';
+export { recordTrustSignal, TRUST_SIGNAL_KINDS, TrustSignalWeightMissing } from './trust-signals';
+export type { TrustSignalInput, TrustSignalKind } from './trust-signals';

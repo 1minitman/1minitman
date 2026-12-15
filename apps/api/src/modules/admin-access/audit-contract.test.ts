@@ -516,6 +516,20 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   'POST /admin/v1/cases/{id}/assign': mod09(['case.assign']),
   'POST /admin/v1/cases/{id}/decide': mod09(['case.decide']),
 
+  // MOD-09 A17 rules (MOD-09-API-09, TRX-287): every change is an approval request (rule 28); the
+  // test panel's run is one audit row of counts (rule 31).
+  'POST /admin/v1/abuse-rules': {
+    module: 'MOD-09',
+    writes: [['abuse_rule.create.request']],
+    executes: 'abuse_rule.create',
+    proof: "MOD-09's own tests (safety-rules/safety-rules.integration.test.ts)",
+  },
+  'PATCH /admin/v1/abuse-rules/{id}': mod09(
+    ['abuse_rule.disable.request'],
+    ['abuse_rule.update.request'],
+  ),
+  'POST /admin/v1/abuse-rules/{id}/test': mod09(['abuse_rule.test']),
+
   // MOD-11 templates (MOD-11-API-04a, TRX-152): a create, and a PATCH that is either a direct
   // edit or, for `required_channels` alone, an approval request (GAP-MOD11-17).
   'POST /admin/v1/templates': {
@@ -681,7 +695,7 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
   test('every admin write in the OpenAPI document has a row, and every row a write', () => {
     const doc = buildOpenApiDocument(testAppDeps(), 'admin');
     const writes = adminWrites(doc);
-    expect(writes.length).toBe(119);
+    expect(writes.length).toBe(122);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
