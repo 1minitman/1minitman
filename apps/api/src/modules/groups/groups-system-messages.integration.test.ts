@@ -106,14 +106,25 @@ describe.skipIf(!memberUrl || !ownerUrl)('group system messages through the memb
 
   test('a card: kind system, no sender or body, the meet-up and the pin; one per group and meet-up; the refusals', async () => {
     const host = await person();
-    const [creator, outsider] = [await person(), await person()];
+    const [creator, outsider, plain, admin] = [
+      await person(),
+      await person(),
+      await person(),
+      await person(),
+    ];
     const g = await group(host);
     const other = await group(host);
     const inviteOnly = await group(host, { joinRule: 'invite' });
     const paused = await group(host);
     await join(g, creator);
+    await join(g, plain);
+    await join(g, admin);
+    await owner`UPDATE group_members SET role = 'admin' WHERE group_id = ${g} AND user_id = ${admin}`;
     await join(paused, creator);
     const m = await meetup(g, creator);
+    // The meet-up's creator, or the owner or an admin (api-coordinator, 15 Dec 2026).
+    const notCreator = await s().postSystem(plain, g, await meetup(g, creator), false);
+    const byAdmin = await s().postSystem(admin, g, await meetup(g, creator), false);
     const first = await s().postSystem(creator, g, m, true);
     const again = await s().postSystem(host, g, m, false);
     const id = idOf(first);
@@ -143,6 +154,8 @@ describe.skipIf(!memberUrl || !ownerUrl)('group system messages through the memb
         await s().postSystem(outsider, inviteOnly, await meetup(inviteOnly, host), false),
       ),
       paused: result(await s().postSystem(creator, paused, pausedMeetup, false)),
+      notCreator: result(notCreator),
+      byAdmin: result(byAdmin),
     }).toEqual({
       first: false,
       again: [true, true],
@@ -153,6 +166,8 @@ describe.skipIf(!memberUrl || !ownerUrl)('group system messages through the memb
       outsider: 'group role required',
       inviteOnlyOutsider: 'not found',
       paused: 'group paused',
+      notCreator: 'group role required',
+      byAdmin: 'ok',
     });
   });
 

@@ -10,6 +10,8 @@
 --    a definer with the 0007 actor guard. The actor is the member whose action MOD-13 carries out
 --    (create_meetup: who may create a group meet-up is MOD-13's rule), and must reach the room as
 --    0158's paths do ('not found' / 'group role required'); a paused group refuses ('group paused').
+--    The actor is the meet-up's creator, or the group's owner or an admin ('group role required';
+--    api-coordinator, 15 Dec 2026, from reviewer-agent on #566).
 --    The meet-up must be this group's, kind 'group', not cancelled ('not found'). The row is kind
 --    'system', no sender, no body, meetup_id set and is_pinned as asked. One card per group and
 --    meet-up: a repeat answers the card already there (replayed). No unread count moves.
@@ -34,7 +36,8 @@ CREATE OR REPLACE FUNCTION post_group_system_message(p_actor uuid, p_group uuid,
 RETURNS TABLE (message_id uuid, created_at timestamptz, replayed boolean)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 #variable_conflict use_column
-DECLARE g groups; v_known group_messages%ROWTYPE; v_id uuid := uuid_v7(); v_now timestamptz := now();
+DECLARE g groups; v_role group_role_t; v_creator uuid; v_known group_messages%ROWTYPE;
+  v_id uuid := uuid_v7(); v_now timestamptz := now();
 BEGIN
   IF app_current_user_id() IS NOT NULL THEN
     IF p_actor IS DISTINCT FROM app_current_user_id() THEN
@@ -44,15 +47,20 @@ BEGIN
              OR EXISTS (SELECT 1 FROM pg_catalog.pg_roles x WHERE x.rolname = session_user AND x.rolbypassrls)) THEN
     RAISE EXCEPTION 'member context required' USING ERRCODE = '42501';
   END IF;
-  PERFORM group_message_room(p_actor, p_group);
+  v_role := group_message_room(p_actor, p_group);
   SELECT * INTO g FROM groups WHERE id = p_group;
   IF g.status = 'paused' THEN
     RAISE EXCEPTION 'group paused' USING ERRCODE = '55000';
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM meetups mt
-                  WHERE mt.id = p_meetup AND mt.kind = 'group' AND mt.group_id = p_group
-                    AND mt.cancelled_at IS NULL AND mt.status <> 'cancelled') THEN
+  SELECT mt.created_by INTO v_creator FROM meetups mt
+   WHERE mt.id = p_meetup AND mt.kind = 'group' AND mt.group_id = p_group
+     AND mt.cancelled_at IS NULL AND mt.status <> 'cancelled';
+  IF NOT FOUND THEN
     RAISE EXCEPTION 'not found' USING ERRCODE = 'P0002';
+  END IF;
+  -- The meet-up's creator, or the group's owner or an admin (api-coordinator, 15 Dec 2026).
+  IF p_actor IS DISTINCT FROM v_creator AND v_role = 'member' THEN
+    RAISE EXCEPTION 'group role required' USING ERRCODE = '42501';
   END IF;
   -- One card per group and meet-up: concurrent posts of the same card wait for each other here.
   PERFORM pg_advisory_xact_lock(hashtextextended('group_card:' || p_group::text || ':' || p_meetup::text, 0));
@@ -69,7 +77,7 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION post_group_system_message(uuid, uuid, uuid, boolean) FROM PUBLIC;
 COMMENT ON FUNCTION post_group_system_message(uuid, uuid, uuid, boolean) IS
-  'The system card of a group meet-up (P-0576, TRX-361; MOD-12 plan §2): kind system, no sender or body, meetup_id and is_pinned; one per group and meet-up (a repeat answers it); no unread count moves. The actor reaches the room; the meet-up is this group''s and not cancelled.';
+  'The system card of a group meet-up (P-0576, TRX-361; MOD-12 plan §2): kind system, no sender or body, meetup_id and is_pinned; one per group and meet-up (a repeat answers it); no unread count moves. The actor reaches the room and is the meet-up''s creator or an owner or admin; the meet-up is this group''s and not cancelled.';
 
 -- ---------------------------------------------------------------------------------------------
 -- 3. delete_group_message() and mark_group_read(): system rows never count as unread

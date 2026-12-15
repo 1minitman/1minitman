@@ -19,9 +19,10 @@ export interface GroupSystemMessageInput {
   pinned: boolean;
   /**
    * The member whose action this carries out: the creator in MOD-13's `create_meetup` flow. The
-   * card runs as that member (the 0007 guard) and they must be an active member of the group. Who
-   * may create a group meet-up is MOD-13's rule, held by `create_meetup` (api-coordinator,
-   * 15 Dec 2026), so call this only from that flow, after the meet-up commits.
+   * card runs as that member (the 0007 guard); they must be an active member of the group and the
+   * meet-up's creator, or the group's owner or an admin (api-coordinator, 15 Dec 2026). Who may
+   * create a group meet-up is MOD-13's rule, held by `create_meetup`, so call this only from that
+   * flow, after the meet-up commits.
    */
   actorId: string;
 }
@@ -40,8 +41,8 @@ export interface GroupSystemMessagesDeps {
  * and meet-up, so a retry answers the first card (`replayed`). No unread count moves. A new card is
  * published as `group.message.new` to every active member (a card has no sender to be blocked
  * with); a replay is not. Refusals are thrown as the contract's problems: 404 `not_found` (the
- * group or meet-up), 403 `group_role_required` (the actor is not an active member), 409
- * `group_paused`.
+ * group or meet-up), 403 `group_role_required` (the actor is not an active member, or is neither
+ * the meet-up's creator nor an owner or admin), 409 `group_paused`.
  */
 export type PostGroupSystemMessage = (
   groupId: string,
