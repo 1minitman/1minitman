@@ -161,6 +161,14 @@ GRANT EXECUTE ON FUNCTION remove_group_reaction(uuid, uuid, uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION group_message_audience(uuid, uuid, uuid) TO app_api;
 -- Migration 0171 (TRX-361): the group system card, for the calling member only (MOD-13's create).
 GRANT EXECUTE ON FUNCTION post_group_system_message(uuid, uuid, uuid, boolean) TO app_api;
+-- Migration 0175 (TRX-365): the owner and admin controls, for the calling member only.
+GRANT EXECUTE ON FUNCTION update_group(uuid, uuid, text, jsonb) TO app_api;
+GRANT EXECUTE ON FUNCTION delete_group(uuid, uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION set_group_member_role(uuid, uuid, uuid, group_role_t) TO app_api;
+GRANT EXECUTE ON FUNCTION transfer_group(uuid, uuid, uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION set_group_message_pinned(uuid, uuid, uuid, boolean) TO app_api;
+GRANT EXECUTE ON FUNCTION list_group_pinned(uuid, uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION group_update_audience(uuid, uuid) TO app_api;
 -- A member changes only the emoji of their own reaction (group_message_reactions_own_change). The
 -- member API writes reactions through set_group_reaction() and remove_group_reaction() (0158),
 -- which hold the emoji to groups.reaction_set (GAP-MOD12-36).

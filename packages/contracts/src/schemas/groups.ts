@@ -360,6 +360,14 @@ export const SendGroupMessageResultSchema = z
   })
   .openapi('SendGroupMessageResult');
 
+/**
+ * `GET /v1/groups/{id}/pinned`: the pinned strip (GAP-MOD12-38), newest first, at most
+ * `groups.pinned_max`; never a blocked pair's message.
+ */
+export const GroupPinnedSchema = z
+  .object({ items: z.array(GroupMessageSchema) })
+  .openapi('GroupPinned');
+
 /** The reactions on one message after a change (summary only; no reactor ids, GAP-MOD12-19). */
 export const GroupReactionsSchema = z
   .object({ message_id: z.uuid(), reactions: z.array(GroupReactionSummarySchema) })

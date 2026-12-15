@@ -60,7 +60,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
   const keysOf = async (rows: Promise<{ key: string }[]>) =>
     (await rows).map((row) => row.key).sort();
 
-  test('remote_config: 146 keys, 55 public, 15 not set', async () => {
+  test('remote_config: 147 keys, 56 public, 15 not set', async () => {
     // 86 in the baseline, 11 added by 0007 (TRX change set), 13 by 0009 (admin access), 4 by
     // 0014 (admin sign-in alerts, none public); 0018 (MOD-03) removes 3 (one public,
     // login.lockout_minutes) and adds 2, neither public; 0025 (MOD-02-WRK-01) adds 3, none public;
@@ -81,9 +81,10 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // 0066 (GAP-MOD07-12, TRX-233) adds discovery.distance_bands_km, public; 0084 (P-0450,
     // GAP-MOD08-28) adds the three chat PLACEHOLDER keys, all set, two of them public (the
     // composer caps); 0149 (GAP-MOD12-35) adds groups.invite_decline_cooldown_days, not public; 0158 (GAP-MOD12-36) adds
-    // groups.reaction_set, public and not set until the owner's list (TRX-101).
+    // groups.reaction_set, public and not set until the owner's list (TRX-101); 0175 (GAP-MOD12-45)
+    // adds groups.pinned_max, public, set to 3 (coordinator-decided).
     // Public: 41 in the baseline, 4 of the added keys, and 2 SLA keys made public by 0007 (SC-11),
-    // less the one 0018 removes, plus 0030's, 0051's, 0052's two, 0055's, 0066's, 0084's two and 0158's.
+    // less the one 0018 removes, plus 0030's, 0051's, 0052's two, 0055's, 0066's, 0084's two, 0158's and 0175's.
     const [row] = await admin.db
       .select({
         all: count(),
@@ -92,7 +93,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       })
       .from(remoteConfig)
       .where(sql`NOT starts_with(${remoteConfig.key}, ${TEST_KEY_PREFIX})`);
-    expect(row).toEqual({ all: 146, public: 55, notSet: 15 });
+    expect(row).toEqual({ all: 147, public: 56, notSet: 15 });
     const [snooze] = await admin.db
       .select()
       .from(remoteConfig)

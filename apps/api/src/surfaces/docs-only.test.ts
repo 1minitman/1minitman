@@ -69,11 +69,6 @@ const EXPECTED = [
   'POST /v1/calls/{id}/decline',
   'POST /v1/calls/{id}/end',
   'POST /v1/calls/{id}/feedback',
-  // MOD-12-API-07 and -08 (MOD-12-API-01, P-0533)
-  'PATCH /v1/groups/{id}',
-  'DELETE /v1/groups/{id}',
-  'PUT /v1/groups/{id}/members/{userId}/role',
-  'POST /v1/groups/{id}/transfer',
 ];
 
 type Operation = Record<string, unknown>;
