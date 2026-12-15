@@ -261,6 +261,21 @@ const EnvSchema = z
         }
       }
     }
+    // Field encryption must be on in production (P-0569, TRX-354; coordinator, 15 Dec 2026): without it the
+    // safety report refuses who and when (503), contact extras cannot be sealed and no website
+    // acknowledgement is sent. The API refuses to start, naming what is missing, rather than fail
+    // a report later.
+    if (env.APP_ENV === 'production') {
+      for (const key of ['AWS_KMS_KEY_ID', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY'] as const) {
+        if (env[key].trim() === '') {
+          ctx.addIssue({
+            code: 'custom',
+            path: [key],
+            message: 'required in production: field encryption (KMS) must be configured',
+          });
+        }
+      }
+    }
     if (env.APP_ENV === 'production' && env.FIELD_ENCRYPTION_KEY) {
       ctx.addIssue({
         code: 'custom',

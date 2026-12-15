@@ -13,6 +13,10 @@ const buckets = {
 
 const base = {
   ...buckets,
+  // Field encryption is required in production (P-0569); test names, not credentials.
+  AWS_KMS_KEY_ID: 'test-kms-key-id',
+  AWS_ACCESS_KEY_ID: 'test-access-key-id',
+  AWS_SECRET_ACCESS_KEY: 'test-secret-access-key',
   APP_ENV: 'local',
   DATABASE_URL: 'postgres://member@localhost:5432/minitman',
   ADMIN_DATABASE_URL: 'postgres://admin@localhost:5432/minitman',
@@ -276,6 +280,27 @@ describe('TRUST_EDGE_CITY_HEADER (TRX-182)', () => {
       expect(() => loadEnv({ ...base, TRUST_EDGE_CITY_HEADER: value })).toThrow(
         /TRUST_EDGE_CITY_HEADER/,
       );
+    }
+  });
+});
+
+describe('field encryption in production (P-0569)', () => {
+  const hosted = { ...base, ORIGIN_SHARED_SECRET: 'a'.repeat(64) };
+
+  test('production refuses to start without the KMS settings, naming each one missing', () => {
+    for (const key of ['AWS_KMS_KEY_ID', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY'] as const) {
+      expect(() => loadEnv({ ...hosted, APP_ENV: 'production', [key]: '' })).toThrow(
+        new RegExp(`${key}: required in production`),
+      );
+    }
+    expect(loadEnv({ ...hosted, APP_ENV: 'production' }).AWS_KMS_KEY_ID).toBe('test-kms-key-id');
+  });
+
+  test('other environments may run without them', () => {
+    for (const APP_ENV of ['local', 'dev', 'demo', 'staging'] as const) {
+      expect(
+        loadEnv({ ...hosted, APP_ENV, AWS_KMS_KEY_ID: '', AWS_ACCESS_KEY_ID: '' }).APP_ENV,
+      ).toBe(APP_ENV);
     }
   });
 });
