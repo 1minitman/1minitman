@@ -312,11 +312,21 @@ describe.skipIf(!ready)('migration 0139: support row-level security', () => {
             (r) => r.count,
           ),
         ),
+        // With no WHERE at all, so no read policy filters first: still only the member's own rows.
+        bareUpdate: await asMember(tx, w.A, () =>
+          tx`UPDATE help_article_votes SET helpful = true`.then((r) => r.count),
+        ),
         bAnswer: await tx<{ helpful: boolean }[]>`
           SELECT helpful FROM help_article_votes WHERE user_id = ${w.B}`.then((r) => r[0]!.helpful),
       };
     });
-    expect(outcome).toEqual({ withMember: '42501', noHash: '42501', otherVote: 0, bAnswer: false });
+    expect(outcome).toEqual({
+      withMember: '42501',
+      noHash: '42501',
+      otherVote: 0,
+      bareUpdate: 0,
+      bAnswer: false,
+    });
   });
 
   test('the member API may update only the answer columns of a vote', async () => {
