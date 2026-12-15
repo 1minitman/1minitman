@@ -18,6 +18,7 @@ export * from './schemas/public-config';
 export * from './schemas/cms-blocks';
 export * from './schemas/cms-settings';
 export * from './schemas/admin-cms';
+export * from './banned-terms';
 export * from './schemas/member-auth';
 export * from './schemas/member-recovery';
 export * from './schemas/member-me';

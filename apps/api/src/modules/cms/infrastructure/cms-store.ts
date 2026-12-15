@@ -14,6 +14,12 @@ import {
   type ContentTable,
   type SectionForCheck,
 } from '../domain/content';
+import {
+  validatePublish,
+  type MediaFacts,
+  type PublishFacts,
+  type SectionFacts,
+} from '../domain/validator';
 
 /*
  * The A28 pages, sections and blocks store (MOD-15-API-02, P-0571; TRX-356). Every write runs as
@@ -301,10 +307,122 @@ const sectionsForCheck = async (
 };
 
 /** The content of a row checked again before it publishes (rules 4, 5). */
-const publishIssues = async (tx: Tx, table: ContentTable, row: Row): Promise<ContentIssue[]> => {
-  if (table === 'site_blocks') return blockIssues(String(row.kind), row.content);
-  const sections = (await sectionsOf(tx, String(row.id))) as unknown as SectionInput[];
-  return sectionIssues(await sectionsForCheck(tx, sections));
+/** A uuid in a content value (a media reference, among others). */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const uuidsIn = (value: unknown, out: Set<string> = new Set()): Set<string> => {
+  if (typeof value === 'string' && UUID.test(value)) out.add(value);
+  else if (Array.isArray(value)) for (const v of value) uuidsIn(v, out);
+  else if (value && typeof value === 'object')
+    for (const v of Object.values(value)) uuidsIn(v, out);
+  return out;
+};
+
+/** A remote_config value read as a number, or its fallback [SQL] `config_int`. */
+const configNumber = async (tx: Tx, key: string, fallback: number): Promise<number> => {
+  const rows = (await tx.execute(
+    sql`SELECT value FROM remote_config WHERE key = ${key}`,
+  )) as unknown as { value: unknown }[];
+  const value = Number(rows[0]?.value);
+  return Number.isFinite(value) ? value : fallback;
+};
+
+/** The facts the publish validator needs about a row (MOD-15-API-03, rules 3–13, 16). */
+const publishFacts = async (tx: Tx, table: ContentTable, row: Row): Promise<PublishFacts> => {
+  let sections: SectionFacts[] | undefined;
+  if (table === 'site_pages') {
+    const rows = (await tx.execute(sql`
+      SELECT s.inline_content, s.surface, b.kind, b.content, (b.live_revision_id IS NOT NULL) AS live,
+             (s.block_id IS NOT NULL) AS referenced, (b.id IS NOT NULL) AS found
+        FROM site_page_sections s LEFT JOIN site_blocks b ON b.id = s.block_id
+       WHERE s.page_id = ${String(row.id)}::uuid ORDER BY s.position`)) as unknown as {
+      inline_content: { kind: string; content: unknown } | null;
+      surface: string;
+      kind: string | null;
+      content: unknown;
+      live: boolean;
+      referenced: boolean;
+      found: boolean;
+    }[];
+    sections = rows.map((s) =>
+      s.referenced
+        ? {
+            surface: s.surface,
+            kind: s.found ? s.kind : null,
+            content: s.content,
+            blockLive: s.found ? s.live : false,
+          }
+        : {
+            surface: s.surface,
+            kind: s.inline_content!.kind,
+            content: s.inline_content!.content,
+            blockLive: null,
+          },
+    );
+  }
+  const ids = uuidsIn(
+    table === 'site_blocks' ? row.content : (sections ?? []).map((s) => s.content),
+  );
+  if (typeof row.og_image_id === 'string') ids.add(row.og_image_id);
+  const media = new Map<string, MediaFacts>();
+  if (ids.size > 0) {
+    const rows = (await tx.execute(sql`
+      SELECT id::text AS id, kind, decorative, alt_text_key, consent_ref, is_real_member_or_model,
+             expires_at, archived_at
+        FROM media_library WHERE id = ANY(${`{${[...ids].join(',')}}`}::uuid[])`)) as unknown as Row[];
+    for (const m of rows) {
+      media.set(String(m.id), {
+        id: String(m.id),
+        kind: String(m.kind),
+        decorative: m.decorative === true,
+        altTextKey: (m.alt_text_key as string | null) ?? null,
+        consentRef: (m.consent_ref as string | null) ?? null,
+        isRealMemberOrModel: m.is_real_member_or_model === true,
+        expiresAt: (m.expires_at as Date | null) ?? null,
+        archivedAt: (m.archived_at as Date | null) ?? null,
+      });
+    }
+  }
+  const approver = (await tx.execute(sql`
+    SELECT coalesce(bool_or(permission_key = 'content.review_legal'), false) AS legal,
+           coalesce(bool_or(permission_key = 'content.review_safety'), false) AS safety
+      FROM v_admin_effective_permissions
+     WHERE admin_id = ${(row.approved_by as string | null) ?? null}::uuid AND scope_kind = 'global'`)) as unknown as {
+    legal: boolean;
+    safety: boolean;
+  }[];
+  const offers = (await tx.execute(
+    sql`SELECT value FROM remote_config WHERE key = 'offers.enabled'`,
+  )) as unknown as {
+    value: unknown;
+  }[];
+  let enFallbackPublished = false;
+  if (row.fallback_to_en === true && row.translation_group_id) {
+    const en = (await tx.execute(sql`
+      SELECT 1 FROM ${tableSql(table)}
+       WHERE translation_group_id = ${String(row.translation_group_id)}::uuid AND locale = 'en'
+         AND live_revision_id IS NOT NULL LIMIT 1`)) as unknown as unknown[];
+    enFallbackPublished = en.length > 0;
+  }
+  const prices = (await tx.execute(sql`
+    SELECT DISTINCT amount_usd_cents AS cents FROM v_public_plan_prices`)) as unknown as {
+    cents: number;
+  }[];
+  return {
+    table,
+    row,
+    ...(sections ? { sections } : {}),
+    media,
+    approver: { legal: approver[0]?.legal === true, safety: approver[0]?.safety === true },
+    offersEnabled: offers[0]?.value === true,
+    enFallbackPublished,
+    pricesUsdCents: [0, ...prices.map((p) => Number(p.cents))],
+    caps: {
+      basic: await configNumber(tx, 'discovery.daily_cap.basic', 25),
+      verifiedFree: await configNumber(tx, 'discovery.daily_cap.verified_free', 50),
+      introHours: await configNumber(tx, 'intro.window_hours', 24),
+    },
+    now: new Date(),
+  };
 };
 
 const updateSet = (fields: Row): SQL =>
@@ -498,7 +616,7 @@ export const postgresCmsStore = (database: Database): CmsStore => {
           });
         }
         if (step === 'publish') {
-          const issues = await publishIssues(tx, table, row);
+          const issues = validatePublish(await publishFacts(tx, table, row));
           if (issues.length > 0) refuse({ ok: false, code: 'validation', errors: issues });
         }
         const set: SQL[] = [sql`status = ${rule.to}::content_status_t`];

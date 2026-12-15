@@ -537,4 +537,35 @@ describe.skipIf(!url)('MOD-15-API-02: A28 pages, sections and blocks', () => {
     const published = await publishedPage();
     expect((await step(reviewer, published, 'archive')).status).toBe(409);
   });
+
+  test('rule 9: a page with prices needs a content.review_legal approver; rule 13: a redirect chain is refused', async () => {
+    let page = await newPage({ template: 'plans' });
+    page = (await json(await putSections(editor, page, [{ inline_content: header }]))).page as Json;
+    page = await json(await step(editor, page, 'submit'));
+    page = await json(await step(reviewer, page, 'approve'));
+    const refused = await step(reviewer, page, 'publish');
+    expect(refused.status).toBe(422);
+    expect((await json(refused)).errors).toEqual([
+      expect.objectContaining({ rule: 9, code: 'legal_review' }),
+    ]);
+    expect(await auditOf(String(page.id))).not.toContain('cms.page.publish');
+
+    // The second hop is tried in a savepoint, so the outer transaction can still clean up.
+    const chained = await withAdminTx(database, async (tx) => {
+      await tx.execute(sql`
+        INSERT INTO redirects (from_path, to_target) VALUES (${`/cms-${run}-a`}, ${`/cms-${run}-b`})`);
+      const code = await tx
+        .transaction((savepoint) =>
+          savepoint.execute(sql`
+            INSERT INTO redirects (from_path, to_target) VALUES (${`/cms-${run}-b`}, ${`/cms-${run}-c`})`),
+        )
+        .then(
+          () => 'inserted',
+          (error: { code?: string; cause?: { code?: string } }) => error.cause?.code ?? error.code,
+        );
+      await tx.execute(sql`DELETE FROM redirects WHERE from_path LIKE ${`/cms-${run}-%`}`);
+      return code;
+    });
+    expect(chained).toBe('23514');
+  });
 });
