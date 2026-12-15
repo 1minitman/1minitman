@@ -15,9 +15,14 @@ import { ADMIN_SUPPORT_PAGE, mountAdminSupportRoutes, type AdminSupportStore } f
 const ADMIN = '00000000-0000-7000-8000-0000000000a1';
 const ID = '00000000-0000-7000-8000-0000000000e5';
 const guards: AdminGuards = {
-  requireAdmin: (permission) =>
+  requireAdmin: (permission, options) =>
     createMiddleware<AppEnv>(async (c, next) => {
       if (c.req.header('x-test-deny') === permission) return problemResponse(c, 'permission');
+      // As the real guard: a country-scoped admin holds the permission only on a route that
+      // matches its target against the scopes itself (`{ scoped: true }`).
+      if (c.req.header('x-test-country-admin') === '1' && options?.scoped !== true) {
+        return problemResponse(c, 'permission');
+      }
       c.set('admin', { adminId: ADMIN, sessionId: 's' });
       await next();
     }),
@@ -242,5 +247,30 @@ describe('admin support routes', () => {
     };
     expect(page).toMatchObject({ next_cursor: null });
     expect(page.items).toHaveLength(1);
+  });
+
+  test('a country-scoped agent reaches every inbox route: the guard is scoped, the store filters', async () => {
+    const { store, calls } = recording();
+    const app = appWith(store);
+    const country = { 'x-test-country-admin': '1' };
+    expect((await app.request('/admin/v1/support/tickets', { headers: country })).status).toBe(200);
+    expect(
+      (await app.request(`/admin/v1/support/tickets/${ID}`, { headers: country })).status,
+    ).toBe(200);
+    expect((await send(app, 'POST', `/${ID}/messages`, { body: 'Hi' }, country)).status).toBe(201);
+    expect((await send(app, 'POST', `/${ID}/notes`, { body: 'Note' }, country)).status).toBe(201);
+    expect(
+      (await send(app, 'PATCH', `/${ID}`, { priority: 4 }, { ...country, 'If-Match': '"17"' }))
+        .status,
+    ).toBe(200);
+    expect((await send(app, 'POST', `/${ID}/merge`, { target_id: ID }, country)).status).toBe(200);
+    expect((await send(app, 'POST', `/${ID}/escalate`, undefined, country)).status).toBe(201);
+    // The store got the country scope to filter by.
+    expect(calls[0]).toEqual([
+      'queue',
+      { adminId: ADMIN, scopes: [{ kind: 'country', value: 'NG' }] },
+      {},
+      ADMIN_SUPPORT_PAGE,
+    ]);
   });
 });

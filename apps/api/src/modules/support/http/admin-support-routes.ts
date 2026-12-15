@@ -60,7 +60,9 @@ export const mountAdminSupportRoutes = (router: Router, deps: AdminSupportRoutes
     return { store: deps.store, scopesOf: deps.scopesOf };
   };
   const need = (): AdminSupportStore => wired().store;
-  const guard = deps.guards.requireAdmin(SUPPORT_PERMISSION);
+  // Scoped: a country agent holds `support.tickets` here, and the store filters by the member's
+  // country (rule 2). Unscoped, the guard would admit only global admins.
+  const guard = deps.guards.requireAdmin(SUPPORT_PERMISSION, { scoped: true });
   const writeGuards = [guard, idempotent(deps.idempotency)] as const;
   router.on('GET', ['/support/tickets', '/support/tickets/:id'], guard);
   router.on(
