@@ -117,6 +117,18 @@ export {
 export type { PartitionCoverage, PartitionMonth } from './analytics';
 export { dealBreakerCount, dealbreakerMatchCountSql } from './dealbreakers';
 export {
+  recordLivenessResult,
+  recordVerification,
+  requestLivenessManualReview,
+  VerificationWriteRefused,
+  verificationWriteRefusal,
+} from './verification-writes';
+export type {
+  LivenessResult,
+  VerificationRecordInput,
+  VerificationWriteRefusal,
+} from './verification-writes';
+export {
   dailySpecCap,
   DiscoveryGuardError,
   recordReaction,
@@ -137,6 +149,8 @@ export {
   decideIntro,
   isBlockedPair,
   MessagingGuardError,
+  deleteMessage,
+  markRead,
   recordMessageFailure,
   sendIntroMessage,
   sendMessage,
@@ -144,6 +158,8 @@ export {
 } from './messaging';
 export type {
   ChatSendKind,
+  DeleteMessageResult,
+  MarkReadResult,
   MessageFailureReason,
   RecordMessageFailureInput,
   SendMessageInput,
