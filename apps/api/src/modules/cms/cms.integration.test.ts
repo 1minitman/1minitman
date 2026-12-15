@@ -448,4 +448,91 @@ describe.skipIf(!url)('MOD-15-API-02: A28 pages, sections and blocks', () => {
       'cms.block.restore',
     ]);
   });
+
+  test('guards: a foreign revision, a restore from review, an editor approving, bad inline content, archive from published, a stale tag', async () => {
+    // Restore takes only the row's own revisions (404 otherwise), and a row in review comes back as a draft.
+    const blockA = await json(
+      await call(editor, 'POST', '/cms/blocks', {
+        key: `cms_${run}_ga`,
+        locale: 'en',
+        kind: 'page_header',
+        content: { title: 'A' },
+        reason,
+      }),
+    );
+    const blockB = await json(
+      await call(editor, 'POST', '/cms/blocks', {
+        key: `cms_${run}_gb`,
+        locale: 'en',
+        kind: 'page_header',
+        content: { title: 'B' },
+        reason,
+      }),
+    );
+    blocks.push(String(blockA.id), String(blockB.id));
+    const [revisionB] = (
+      await json(await call(editor, 'GET', `/cms/blocks/${String(blockB.id)}/revisions`))
+    ).items as Json[];
+    const foreign = await call(
+      editor,
+      'POST',
+      `/cms/blocks/${String(blockA.id)}/revisions/${String(revisionB!.id)}/restore`,
+      { reason },
+      String(blockA.etag),
+    );
+    expect(foreign.status).toBe(404);
+    const inReview = await json(await step(editor, blockA, 'submit', 'blocks'));
+    const [revisionA] = (
+      await json(await call(editor, 'GET', `/cms/blocks/${String(blockA.id)}/revisions`))
+    ).items as Json[];
+    const restored = await call(
+      editor,
+      'POST',
+      `/cms/blocks/${String(blockA.id)}/revisions/${String(revisionA!.id)}/restore`,
+      { reason },
+      String(inReview.etag),
+    );
+    expect(await json(restored)).toMatchObject({ status: 'draft' });
+
+    // The approver cannot be the last editor, whoever that is.
+    let page = await newPage();
+    page = (await json(await putSections(editor, page, [{ inline_content: header }]))).page as Json;
+    const before = String(page.etag);
+    page = await json(
+      await call(
+        reviewer,
+        'PATCH',
+        `/cms/pages/${String(page.id)}`,
+        { title: 'By the reviewer', reason },
+        before,
+      ),
+    );
+    page = await json(await step(editor, page, 'submit'));
+    expect((await step(reviewer, page, 'approve')).status).toBe(403);
+
+    // A tag from before the submit is stale.
+    expect(
+      (
+        await call(
+          editor,
+          'PATCH',
+          `/cms/pages/${String(page.id)}`,
+          { title: 'Late', reason },
+          before,
+        )
+      ).status,
+    ).toBe(412);
+
+    // Inline content is checked against its kind's schema.
+    const fresh = await newPage();
+    const badInline = await putSections(editor, fresh, [
+      { inline_content: header },
+      { inline_content: { kind: 'rich_text', content: { body: 'x', width: 'full' } } },
+    ]);
+    expect(badInline.status).toBe(422);
+
+    // A published item is unpublished, not archived.
+    const published = await publishedPage();
+    expect((await step(reviewer, published, 'archive')).status).toBe(409);
+  });
 });
