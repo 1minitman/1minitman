@@ -437,6 +437,118 @@ describe.skipIf(!ready)('0135 · row-level security on the Groups tables', () =>
     });
   });
 
+  test("review: deleted groups, answered invites, managers who are no longer active, an admin's reads, deleted messages, a member who left, and the reaction column grants", async () => {
+    const seen = await rolledBack(async (tx) => {
+      const w = await world(tx);
+      const person = async () => {
+        n += 1;
+        const [row] = await tx<{ id: string }[]>`
+          INSERT INTO users (email, country) VALUES (${`gra.${run}.${n}@example.test`}, 'NG')
+          RETURNING id::text AS id`;
+        return row!.id;
+      };
+      const count = (who: string, query: () => Promise<{ n: number }[]>) =>
+        asMember(tx, who, async () => (await query())[0]!.n);
+      // 1. A deleted public group is not browsable.
+      const [gone] = await tx<{ id: string }[]>`
+        INSERT INTO groups (owner_id, name, status, join_rule, guidelines_accepted_at, deleted_at)
+        VALUES (${w.O}, 'Synthetic gone', 'active', 'public', now(), now()) RETURNING id::text AS id`;
+      const deletedRead = await count(
+        w.X,
+        () =>
+          tx<{ n: number }[]>`SELECT count(*)::int AS n FROM groups WHERE id = ${gone!.id}::uuid`,
+      );
+      // 2. An answered invite grants no read of an invite-only group.
+      const declined = await person();
+      await tx`
+        INSERT INTO group_invites (group_id, inviter_id, invitee_id, status, responded_at)
+        VALUES (${w.G2}, ${w.O}, ${declined}, 'declined', now())`;
+      const declinedRead = await count(
+        declined,
+        () => tx<{ n: number }[]>`SELECT count(*)::int AS n FROM groups WHERE id = ${w.G2}::uuid`,
+      );
+      // 3, 4. An active admin reads the requests and an invite they did not send; once banned, not.
+      const admin = await person();
+      await tx`
+        INSERT INTO group_members (group_id, user_id, role, status, joined_at)
+        VALUES (${w.G1}, ${admin}, 'admin', 'active', now())`;
+      await tx`INSERT INTO group_invites (group_id, inviter_id, invitee_id) VALUES (${w.G1}, ${w.O}, ${w.X})`;
+      const managed = async () => ({
+        requests: await count(
+          admin,
+          () =>
+            tx<{ n: number }[]>`SELECT count(*)::int AS n FROM group_members
+                               WHERE group_id = ${w.G1}::uuid AND status = 'pending_approval'`,
+        ),
+        invites: await count(
+          admin,
+          () =>
+            tx<
+              { n: number }[]
+            >`SELECT count(*)::int AS n FROM group_invites WHERE group_id = ${w.G1}::uuid`,
+        ),
+      });
+      const asAdmin = await managed();
+      await tx`UPDATE group_members SET status = 'banned' WHERE group_id = ${w.G1} AND user_id = ${admin}`;
+      const asBanned = await managed();
+      // 5. A deleted message takes no reaction.
+      const [deleted] = await tx<{ id: string; at: string }[]>`
+        INSERT INTO group_messages (group_id, sender_id, body, deleted_at, deleted_by)
+        VALUES (${w.G1}, ${w.O}, 'Synthetic gone', now(), ${w.O})
+        RETURNING id::text AS id, created_at::text AS at`;
+      const onDeleted = await asMember(tx, w.A, async () => {
+        await tx`
+          INSERT INTO group_message_reactions (group_id, message_id, message_created_at, user_id, emoji)
+          VALUES (${w.G1}, ${deleted!.id}, ${deleted!.at}::text::timestamptz, ${w.A}, '+1')`;
+        return 'ok';
+      });
+      // 6. A member who left cannot change their old reaction, with or without a WHERE.
+      await tx`UPDATE group_members SET status = 'left', left_at = now() WHERE group_id = ${w.G1} AND user_id = ${w.B}`;
+      const afterLeaving = await asMember(tx, w.B, async () => {
+        const changed =
+          await tx`UPDATE group_message_reactions SET emoji = 'ok' WHERE user_id = ${w.B}::uuid`;
+        return changed.count;
+      });
+      // With no WHERE the read policy does not apply: the change policy's active check refuses it.
+      const blindAfterLeaving = await asMember(tx, w.B, async () => {
+        const changed = await tx`UPDATE group_message_reactions SET emoji = 'ok'`;
+        return changed.count;
+      });
+      return {
+        deletedRead,
+        declinedRead,
+        asAdmin,
+        asBanned,
+        onDeleted,
+        afterLeaving,
+        blindAfterLeaving,
+      };
+    });
+    // 7. The member API updates a reaction's emoji only.
+    const [pins] = await owner<Record<string, boolean>[]>`
+      SELECT has_column_privilege('app_api', 'group_message_reactions', 'emoji', 'UPDATE') AS emoji,
+             has_column_privilege('app_api', 'group_message_reactions', 'message_id', 'UPDATE') AS message_id,
+             has_column_privilege('app_api', 'group_message_reactions', 'user_id', 'UPDATE') AS user_id,
+             has_column_privilege('app_api', 'group_message_reactions', 'group_id', 'UPDATE') AS group_id,
+             has_column_privilege('app_api', 'group_message_reactions', 'message_created_at', 'UPDATE') AS message_created_at`;
+    expect({ ...seen, pins: { ...pins } }).toEqual({
+      deletedRead: 0,
+      declinedRead: 0,
+      asAdmin: { requests: 1, invites: 1 },
+      asBanned: { requests: 0, invites: 0 },
+      onDeleted: '42501',
+      afterLeaving: 0,
+      blindAfterLeaving: '42501',
+      pins: {
+        emoji: true,
+        message_id: false,
+        user_id: false,
+        group_id: false,
+        message_created_at: false,
+      },
+    });
+  });
+
   test('group_messages partitions are closed to the two API roles; the worker keeps its privileges', async () => {
     const rows = await owner<{ part: string; api: boolean; admin: boolean; worker: boolean }[]>`
       SELECT c.relname AS part,
