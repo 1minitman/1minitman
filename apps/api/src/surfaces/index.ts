@@ -104,6 +104,9 @@ import {
   type ModerationRoutesDeps,
 } from '../modules/media-moderation';
 import { mountSafetyCaseRoutes, type SafetyCases } from '../modules/safety-cases';
+import { mountLadderRoutes } from '../modules/safety-ladder';
+import { mountAppealRoutes, type SafetyAppeals } from '../modules/safety-appeals';
+import type { Database } from '@1minitman/db';
 import type { IdempotencyStore } from '../platform/idempotency';
 import {
   mountActionsRoutes,
@@ -253,6 +256,16 @@ export interface SurfaceDeps {
     review: BadgeReview;
     scopesOf: NonNullable<BadgeAdminRoutesDeps['scopesOf']>;
     adminChecks?: BadgeAdminRoutesDeps['adminChecks'];
+  };
+  /**
+   * MOD-09-API-08: the sanctions ladder (read, and change under approval). Left out, the routes
+   * answer 503.
+   */
+  safetyLadder?: { database: Database };
+  /** MOD-09-API-08: A16 appeals. Left out, the routes answer 503. */
+  safetyAppeals?: {
+    appeals: SafetyAppeals;
+    scopesOf: ModerationRoutesDeps['scopesOf'];
   };
   /**
    * MOD-00 stage B: the shell's notifications and saved views (GAP-MOD00-07). Left out, those
@@ -595,6 +608,18 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       ...(deps.badgeReview ? { scopesOf: deps.badgeReview.scopesOf } : {}),
       ...(deps.badgeReview?.adminChecks ? { adminChecks: deps.badgeReview.adminChecks } : {}),
       ...(deps.badgeReview ? { review: deps.badgeReview.review } : {}),
+    });
+    mountLadderRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.safetyLadder ? { database: deps.safetyLadder.database } : {}),
+      ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+    });
+    mountAppealRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      scopesOf: deps.safetyAppeals?.scopesOf ?? noScopes,
+      ...(deps.safetyAppeals ? { appeals: deps.safetyAppeals.appeals } : {}),
     });
     mountBroadcastAdminRoutes(router, {
       guards: deps.auth.admin,

@@ -28,6 +28,8 @@ import {
 import { createModerationModule } from './modules/media-moderation';
 import { createSafetyCasesModule } from './modules/safety-cases';
 import { banRequesterFrom, createBadgeReviewModule } from './modules/verification';
+import { registerLadderExecutor } from './modules/safety-ladder';
+import { createSafetyAppealsModule } from './modules/safety-appeals';
 import { createQueueRegistry, moderationCaseReassigner } from './modules/review-queue';
 import { createRangeBreachCheck, dummyPasswordHash } from './platform/passwords';
 import { createFieldCipher, fieldKeySourceFromEnv } from './platform/crypto';
@@ -378,6 +380,8 @@ registerCatalogueExecutors(adminAccess.approvalRegistry);
 registerTemplateExecutors(adminAccess.approvalRegistry);
 registerBroadcastExecutors(adminAccess.approvalRegistry);
 registerAnnouncementExecutors(adminAccess.approvalRegistry);
+// MOD-09-API-08: the sanctions ladder changes only through its own executor (rule 27).
+registerLadderExecutor(adminAccess.approvalRegistry);
 // Admin global search (MOD-00 stage B): modules register their result types here; each is read
 // only by the holders of its permission, checked by MOD-01's pipeline. None is registered yet
 // (members come with MOD-04).
@@ -548,6 +552,14 @@ const mediaModeration = createModerationModule({
 });
 // MOD-09-API-06: A14 cases on the same registry. Sanctions answer 503 until MOD-05's commands
 // merge (GAP-MOD09-40).
+// MOD-09-API-08: A16 appeals on the same registry. Overturns that lift a sanction answer 503
+// until MOD-05's commands merge (GAP-MOD09-56); owed paid days until MOD-10's (GAP-MOD09-57).
+const safetyAppeals = createSafetyAppealsModule({
+  database: adminDatabase,
+  config: platformConfig.remoteConfig,
+  registry: reviewQueues,
+  ...(exportsStorage ? { storage: exportsStorage } : {}),
+});
 const safetyCases = createSafetyCasesModule({
   database: adminDatabase,
   config: platformConfig.remoteConfig,
@@ -729,6 +741,11 @@ const app = createApp({
     ...(memberMedia ? { memberMedia } : {}),
     mediaModeration: {
       moderation: mediaModeration,
+      scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
+    },
+    safetyLadder: { database: adminDatabase },
+    safetyAppeals: {
+      appeals: safetyAppeals,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
     },
     safetyCases: {

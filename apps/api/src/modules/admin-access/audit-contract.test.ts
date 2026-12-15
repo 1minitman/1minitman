@@ -516,6 +516,22 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   'POST /admin/v1/cases/{id}/assign': mod09(['case.assign']),
   'POST /admin/v1/cases/{id}/decide': mod09(['case.decide']),
 
+  // MOD-09 A16 (MOD-09-API-08, TRX-284): the ladder changes only by approval; an appeal decision
+  // is one action, and an overturn that credits paid days also writes `member.credit.create`.
+  'PUT /admin/v1/sanctions/ladder': {
+    module: 'MOD-09',
+    writes: [['sanctions.ladder.update.request']],
+    executes: 'sanctions.ladder.update',
+    proof: "MOD-09's own tests (safety-ladder/safety-ladder.integration.test.ts)",
+  },
+  'POST /admin/v1/appeals/{id}/claim': mod09(['appeal.claim']),
+  'POST /admin/v1/appeals/{id}/decide': mod09(
+    ['appeal.overturn'],
+    ['appeal.overturn', 'member.credit.create'],
+    ['appeal.uphold'],
+  ),
+  'POST /admin/v1/appeals/{id}/evidence': mod09(['appeal.evidence.view']),
+
   // MOD-11 templates (MOD-11-API-04a, TRX-152): a create, and a PATCH that is either a direct
   // edit or, for `required_channels` alone, an approval request (GAP-MOD11-17).
   'POST /admin/v1/templates': {
@@ -681,7 +697,7 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
   test('every admin write in the OpenAPI document has a row, and every row a write', () => {
     const doc = buildOpenApiDocument(testAppDeps(), 'admin');
     const writes = adminWrites(doc);
-    expect(writes.length).toBe(119);
+    expect(writes.length).toBe(123);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
