@@ -8,6 +8,7 @@ export * from './catalogues';
 export * from './config';
 export * from './i18n';
 export * from './public';
+export * from './web-uploads';
 export * from './config-admin';
 export * from './broadcasts';
 export * from './notification-templates';

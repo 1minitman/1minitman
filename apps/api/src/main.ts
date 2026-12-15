@@ -64,6 +64,7 @@ import {
   registerPlatformExecutors,
 } from './modules/platform-config';
 import { FORM_TIMING_KEYS, formTokensFor } from './modules/public-forms';
+import { parseLimits, postgresWebUploadStore, WEB_UPLOAD_KEYS } from './modules/web-uploads';
 import {
   accessTokenIssuer,
   accessTokenKeysFromEnv,
@@ -731,6 +732,22 @@ const app = createApp({
     webhooks,
     notifications,
     siteConfig: platformConfig.siteConfig,
+    // MOD-14-API-06 (P-0562, TRX-347): website uploads into quarantine, scanned before any use.
+    webUploads: {
+      appEnv: env.APP_ENV,
+      limits: async () =>
+        parseLimits({
+          maxBytes: await platformConfig.remoteConfig.getOr(WEB_UPLOAD_KEYS.maxBytes, 5_242_880),
+          urlTtlSeconds: await platformConfig.remoteConfig.getOr(
+            WEB_UPLOAD_KEYS.urlTtlSeconds,
+            600,
+          ),
+          contactTypes: await platformConfig.remoteConfig.getOr(WEB_UPLOAD_KEYS.contactTypes, []),
+          evidenceTypes: await platformConfig.remoteConfig.getOr(WEB_UPLOAD_KEYS.evidenceTypes, []),
+        }),
+      store: postgresWebUploadStore(database),
+      ...(exportsStorage ? { storage: exportsStorage } : {}),
+    },
     // MOD-14-API-05 (P-0554, TRX-339): the public form pipeline's token, timings and origins.
     publicForms: {
       tokens: formTokensFor(env.APP_ENV, env.PUBLIC_FORM_TOKEN_KEY),
