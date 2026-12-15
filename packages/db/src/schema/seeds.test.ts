@@ -87,7 +87,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // public; 0153 (P-0554, TRX-339) adds forms.min_submit_seconds and forms.token_ttl_seconds,
     // neither public; 0160 (P-0562, TRX-347) adds the four web_uploads.* limits, none public;
     // 0163 (P-0565, TRX-350) adds contact.retention_months and the two attachment caps, none
-    // public.
+    // public; 0164 (P-0567, TRX-352) adds web_uploads.orphan_hours, not public.
     // Public: 41 in the baseline, 4 of the added keys, and 2 SLA keys made public by 0007 (SC-11),
     // less the one 0018 removes, plus 0030's, 0051's, 0052's two, 0055's, 0066's and 0084's two.
     const [row] = await admin.db
@@ -98,7 +98,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       })
       .from(remoteConfig)
       .where(sql`NOT starts_with(${remoteConfig.key}, ${TEST_KEY_PREFIX})`);
-    expect(row).toEqual({ all: 160, public: 54, notSet: 14 });
+    expect(row).toEqual({ all: 161, public: 54, notSet: 14 });
     const [snooze] = await admin.db
       .select()
       .from(remoteConfig)
@@ -199,14 +199,15 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
   test('worker_jobs: none both destructive and runnable now', async () => {
     // 66 in the baseline (54 + 12 in v3.4), 4 added by 0007, `i18n.publish` by 0015 (TRX-127),
     // `admin.break_glass.expire` by 0016 (TRX-123), 2 by 0018 (TRX-131),
-    // `admin.grants.expire_audit` by 0047 (TRX-198), `face_template.delete` by 0060 (TRX-225) and
-    // `liveness.template` by 0061 (TRX-226).
+    // `admin.grants.expire_audit` by 0047 (TRX-198), `face_template.delete` by 0060 (TRX-225),
+    // `liveness.template` by 0061 (TRX-226) and `web_uploads.scan` by 0164 (TRX-352; or by 0138,
+    // whichever lands first).
     // Seeded jobs only: the API and worker tests add `test_wrk_` rows while this suite runs.
     const jobs = await admin.db
       .select()
       .from(workerJobs)
       .where(sql`NOT starts_with(${workerJobs.name}, ${TEST_JOB_PREFIX})`);
-    expect(jobs).toHaveLength(77);
+    expect(jobs).toHaveLength(78);
     expect(jobs.filter((job) => job.isDestructive && job.runNowAllowed)).toEqual([]);
   });
 

@@ -1,0 +1,229 @@
+import { createHash } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { createDatabase, type Database } from '@1minitman/db';
+import { databaseTestsReady, workerUrl } from '../platform/test-database';
+import { recordingLogger } from '../platform/test-support';
+import {
+  placeholderUploadScanner,
+  type ScanVerdict,
+  type UploadScanner,
+} from '../web-uploads/scanner';
+import {
+  attachmentIds,
+  insertSubmission,
+  insertUpload,
+  madeRows,
+  memoryWebUploadStore,
+  removeRows,
+} from '../web-uploads/test-support';
+import { createWebUploadsScan, scanPendingUploads } from './web-uploads-scan';
+
+// web_uploads.scan as app_worker (MOD-14-WRK-01, P-0567; TRX-352; plan §9 "Worker": scan marks
+// clean files, an infected file). The bucket is an in-memory stand-in; every run is scoped to this
+// file's uploads (`onlyIds`), since the API suites add pending uploads to the same database.
+
+/** A JPEG with an EXIF segment (APP1), a quantisation table and a scan. */
+const EXIF = [0xff, 0xe1, 0x00, 0x06, 0x45, 0x78, 0x69, 0x66];
+const QUANT = [0xff, 0xdb, 0x00, 0x04, 0x01, 0x02];
+const SCAN = [0xff, 0xda, 0x00, 0x02, 0x11, 0x22, 0xff, 0xd9];
+const jpeg = () => Uint8Array.from([0xff, 0xd8, ...EXIF, ...QUANT, ...SCAN]);
+const png = () => Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+
+const fixedScanner = (verdict: ScanVerdict) => {
+  const seen: string[] = [];
+  const scanner: UploadScanner = {
+    scan: ({ mimeType }) => {
+      seen.push(mimeType);
+      return Promise.resolve(verdict);
+    },
+  };
+  return { scanner, seen };
+};
+
+describe.skipIf(!databaseTestsReady)('web_uploads.scan', () => {
+  let worker: Database;
+  const made = madeRows();
+
+  beforeAll(() => {
+    worker = createDatabase({ url: workerUrl ?? '', surface: 'worker', appEnv: 'local', max: 2 });
+  });
+  afterAll(async () => {
+    await removeRows(worker, made);
+    await worker.close();
+  });
+
+  const state = async (id: string) => {
+    const [row] = await worker.sql<
+      { scan_status: string; exif_stripped: boolean; scanned: boolean }[]
+    >`SELECT scan_status, exif_stripped, scanned_at IS NOT NULL AS scanned
+        FROM web_uploads WHERE id = ${id}::uuid`;
+    return row;
+  };
+
+  test('scan marks clean files: a JPEG loses its metadata outside production, a PNG is kept as it is', async () => {
+    const { store, objects, puts } = memoryWebUploadStore();
+    const photo = await insertUpload(worker, made, objects, { bytes: jpeg() });
+    const shot = await insertUpload(worker, made, objects, { mimeType: 'image/png', bytes: png() });
+    const outcome = await scanPendingUploads(worker, store, {
+      scanner: placeholderUploadScanner('staging'),
+      appEnv: 'staging',
+      onlyIds: [photo.id, shot.id],
+    });
+    expect(outcome).toEqual({ clean: 2, infected: 0, rejectedType: 0, unavailable: 0, missing: 0 });
+    expect(await state(photo.id)).toEqual({
+      scan_status: 'clean',
+      exif_stripped: true,
+      scanned: true,
+    });
+    expect(await state(shot.id)).toEqual({
+      scan_status: 'clean',
+      exif_stripped: false,
+      scanned: true,
+    });
+    expect([...objects.get(photo.key)!]).toEqual([0xff, 0xd8, ...QUANT, ...SCAN]);
+    expect(puts).toEqual([photo.key]);
+    // The size and SHA-256 recorded are the stored object's, after the rewrite (GAP-MOD14-40).
+    const recorded = async (id: string) =>
+      (
+        await worker.sql<{ bytes: number; sha: string }[]>`
+          SELECT bytes, encode(sha256, 'hex') AS sha FROM web_uploads WHERE id = ${id}::uuid`
+      )[0]!;
+    for (const { id, key } of [photo, shot]) {
+      const stored = objects.get(key)!;
+      expect(await recorded(id)).toEqual({
+        bytes: stored.byteLength,
+        sha: createHash('sha256').update(stored).digest('hex'),
+      });
+    }
+  });
+
+  test('bytes that are not the declared type are rejected_type, in production too, and never reach the scanner', async () => {
+    const { store, objects } = memoryWebUploadStore();
+    const wrong = await insertUpload(worker, made, objects, { bytes: png() });
+    const pdf = await insertUpload(worker, made, objects, {
+      mimeType: 'application/pdf',
+      bytes: new TextEncoder().encode('MZ not a pdf'),
+    });
+    const { scanner, seen } = fixedScanner('clean');
+    const outcome = await scanPendingUploads(worker, store, {
+      scanner,
+      appEnv: 'production',
+      onlyIds: [wrong.id, pdf.id],
+    });
+    expect(outcome.rejectedType).toBe(2);
+    expect(seen).toEqual([]);
+    expect((await state(wrong.id))?.scan_status).toBe('rejected_type');
+    expect((await state(pdf.id))?.scanned).toBe(true);
+  });
+
+  test('an infected file is marked infected, not clean', async () => {
+    const { store, objects } = memoryWebUploadStore();
+    const bad = await insertUpload(worker, made, objects, {
+      mimeType: 'application/pdf',
+      bytes: new TextEncoder().encode('%PDF-1.4 synthetic'),
+    });
+    const outcome = await scanPendingUploads(worker, store, {
+      scanner: fixedScanner('infected').scanner,
+      appEnv: 'staging',
+      onlyIds: [bad.id],
+    });
+    expect(outcome.infected).toBe(1);
+    expect(await state(bad.id)).toEqual({
+      scan_status: 'infected',
+      exif_stripped: false,
+      scanned: true,
+    });
+  });
+
+  test('the production placeholder leaves a good file pending and untouched; a missing object stays pending', async () => {
+    const { store, objects, puts } = memoryWebUploadStore();
+    const photo = await insertUpload(worker, made, objects, { bytes: jpeg() });
+    const never = await insertUpload(worker, made, objects);
+    const outcome = await scanPendingUploads(worker, store, {
+      scanner: placeholderUploadScanner('production'),
+      appEnv: 'production',
+      onlyIds: [photo.id, never.id],
+    });
+    expect(outcome).toEqual({ clean: 0, infected: 0, rejectedType: 0, unavailable: 1, missing: 1 });
+    expect(await state(photo.id)).toEqual({
+      scan_status: 'pending',
+      exif_stripped: false,
+      scanned: false,
+    });
+    expect((await state(never.id))?.scan_status).toBe('pending');
+    expect(puts).toEqual([]);
+  });
+
+  test('a clean upload attached to a submission is listed in attachment_ids once (GAP-MOD14-33)', async () => {
+    const { store, objects } = memoryWebUploadStore();
+    const submission = await insertSubmission(worker, made);
+    const evidence = await insertUpload(worker, made, objects, {
+      bytes: png(),
+      mimeType: 'image/png',
+      attachTo: submission,
+    });
+    const run = () =>
+      scanPendingUploads(worker, store, {
+        scanner: placeholderUploadScanner('staging'),
+        appEnv: 'staging',
+        onlyIds: [evidence.id],
+      });
+    await run();
+    expect(await attachmentIds(worker, submission)).toEqual([evidence.id]);
+    // A second run finds nothing pending; a rescan of the same upload does not list it twice.
+    expect((await run()).clean).toBe(0);
+    await worker.sql`UPDATE web_uploads SET scan_status = 'pending', scanned_at = NULL
+                      WHERE id = ${evidence.id}::uuid`;
+    expect((await run()).clean).toBe(1);
+    expect(await attachmentIds(worker, submission)).toEqual([evidence.id]);
+  });
+
+  test('a storage failure rolls the claim back: the upload stays pending for the next sweep', async () => {
+    const seed = memoryWebUploadStore();
+    const photo = await insertUpload(worker, made, seed.objects, { bytes: jpeg() });
+    const failing = memoryWebUploadStore({ failOn: photo.key });
+    await expect(
+      scanPendingUploads(worker, failing.store, {
+        scanner: placeholderUploadScanner('staging'),
+        appEnv: 'staging',
+        onlyIds: [photo.id],
+      }),
+    ).rejects.toThrow('503');
+    expect((await state(photo.id))?.scan_status).toBe('pending');
+  });
+
+  test('the job sweeps in batches and logs counts only', async () => {
+    const { storage, objects } = memoryWebUploadStore();
+    const ids: string[] = [];
+    const keys: string[] = [];
+    for (let i = 0; i < 3; i += 1) {
+      const upload = await insertUpload(worker, made, objects, {
+        bytes: png(),
+        mimeType: 'image/png',
+      });
+      ids.push(upload.id);
+      keys.push(upload.key);
+    }
+    const empty = memoryWebUploadStore();
+    const capped = await scanPendingUploads(worker, empty.store, {
+      scanner: placeholderUploadScanner('staging'),
+      appEnv: 'staging',
+      batchSize: 2,
+      onlyIds: ids,
+    });
+    // A store without the objects: all three are looked at across two batches, none is found.
+    expect(capped.missing).toBe(3);
+    const logger = recordingLogger();
+    await createWebUploadsScan({
+      storage,
+      scanner: placeholderUploadScanner('staging'),
+      appEnv: 'staging',
+      onlyIds: ids,
+    }).handle({}, { database: worker, logger });
+    for (const id of ids) expect((await state(id))?.scan_status).toBe('clean');
+    const line = logger.lines.find((l) => l.message === 'web uploads scanned');
+    expect(line?.fields).toMatchObject({ clean: 3, infected: 0, rejected_type: 0 });
+    const text = JSON.stringify(logger.lines);
+    for (const value of [...ids, ...keys]) expect(text).not.toContain(value);
+  });
+});
