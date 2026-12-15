@@ -1,3 +1,4 @@
+import type { ClientKind } from '../../../platform/auth';
 import { withMemberTx, type Database, type Tx } from '@1minitman/db';
 import { createHash } from 'node:crypto';
 import { ProblemError } from '../../../platform/errors';
@@ -82,6 +83,8 @@ export interface PhoneVerifyInput {
   platform: 'ios' | 'android' | 'web';
   appVersion: string | null;
   ip: string | null;
+  /** `web` in web mode (`X-Client-Mode: web`), else `app`; fixed on the session (P-0517). */
+  clientKind: ClientKind;
   /** Display only, cleaned (TRX-182). */
   details?: DeviceDetails;
 }
@@ -262,6 +265,7 @@ export const createPhoneSignIn = (deps: PhoneSignInDeps) => {
           integrity,
           appVersion: input.appVersion,
           ip: input.ip,
+          clientKind: input.clientKind,
           model: input.details?.model ?? null,
           osVersion: input.details?.osVersion ?? null,
           city: input.details?.city ?? null,

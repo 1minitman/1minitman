@@ -32,7 +32,12 @@ const tokens = (expires?: () => Date | undefined): AccessTokenVerifier => ({
     const [kind, memberId, sessionId] = token.split(':');
     if (kind !== 'tok' || !memberId || !sessionId) return Promise.resolve(null);
     const expiresAt = expires ? expires() : inMinutes(15);
-    return Promise.resolve({ memberId, sessionId, ...(expiresAt ? { expiresAt } : {}) });
+    return Promise.resolve({
+      memberId,
+      sessionId,
+      clientKind: 'app' as const,
+      ...(expiresAt ? { expiresAt } : {}),
+    });
   },
 });
 const revoked = new Set<string>();
@@ -611,5 +616,91 @@ describe('upgrade route and drain', () => {
     expect(b.closed()?.code).toBe(1001);
     expect(gateway.connectionCount()).toBe(0);
     expect(relay.channels()).toEqual([]);
+  });
+});
+
+describe('the per-socket frame cap (TRX-267, P-0472)', () => {
+  const capped = (cap: () => Promise<number | null>) => {
+    let clock = 1_000_000;
+    const ctx = setup({ frameCap: cap, now: () => clock });
+    ctx.gateway.register(echoEvent);
+    return { ...ctx, tick: (ms: number) => (clock += ms) };
+  };
+  const echo = (client: ReturnType<ReturnType<typeof setup>['connect']>, id: string) =>
+    client.frame({ type: 'echo', id, data: { text: id } });
+
+  test('frames up to the cap pass; the next gets rate_limited with the seconds left; one more closes 4008', async () => {
+    let reads = 0;
+    const { connect, tick } = capped(() => {
+      reads += 1;
+      return Promise.resolve(3);
+    });
+    const client = connect();
+    await client.auth();
+    for (const id of ['1', '2', '3']) echo(client, id);
+    await client.settle();
+    expect(client.sent.filter((f) => f.type === 'echo').map((f) => f.data.text)).toEqual([
+      '1',
+      '2',
+      '3',
+    ]);
+    tick(20_000);
+    echo(client, '4');
+    await client.settle();
+    expect(client.sent.at(-1)).toMatchObject({
+      type: 'error',
+      data: { code: 'rate_limited', retry_after_seconds: 40 },
+    });
+    expect(client.closed()).toBeUndefined();
+    echo(client, '5');
+    await client.settle();
+    expect(client.closed()).toEqual({ code: WS_CLOSE_CODES.rate_limited, reason: 'rate_limited' });
+    // The cap was read once for the minute; the auth frame did not count.
+    expect(reads).toBe(1);
+  });
+
+  test('a new minute starts a new count, a new warning and a fresh read of the cap', async () => {
+    let cap = 1;
+    const { connect, tick } = capped(() => Promise.resolve(cap));
+    const client = connect();
+    await client.auth();
+    echo(client, 'a');
+    echo(client, 'b');
+    await client.settle();
+    expect(client.sent.at(-1)).toMatchObject({ type: 'error', data: { code: 'rate_limited' } });
+    tick(60_000);
+    cap = 2;
+    echo(client, 'c');
+    echo(client, 'd');
+    await client.settle();
+    expect(client.sent.filter((f) => f.type === 'echo').map((f) => f.data.text)).toEqual([
+      'a',
+      'c',
+      'd',
+    ]);
+    echo(client, 'e');
+    await client.settle();
+    expect(client.closed()).toBeUndefined();
+  });
+
+  test('no cap set, a failed read, or no cap configured at all: nothing is limited', async () => {
+    for (const cap of [
+      () => Promise.resolve(null),
+      () => Promise.reject(new Error('config down')),
+    ]) {
+      const { connect } = capped(cap);
+      const client = connect();
+      await client.auth();
+      for (let i = 0; i < 10; i += 1) echo(client, String(i));
+      await client.settle();
+      expect(client.sent.filter((f) => f.type === 'echo')).toHaveLength(10);
+    }
+    const { gateway, connect } = setup();
+    gateway.register(echoEvent);
+    const client = connect();
+    await client.auth();
+    for (let i = 0; i < 10; i += 1) echo(client, String(i));
+    await client.settle();
+    expect(client.sent.filter((f) => f.type === 'echo')).toHaveLength(10);
   });
 });

@@ -177,6 +177,7 @@ describe.skipIf(!ready)('sign-in methods through the routes (MOD-03-API-06b)', (
       RETURNING id::text AS id`);
     const tokens = await withMemberTx(database, id, (tx) =>
       sessions.startSession(tx, {
+        clientKind: 'app',
         memberId: id,
         authMethod: 'password',
         deviceId: deviceRow!.id,
