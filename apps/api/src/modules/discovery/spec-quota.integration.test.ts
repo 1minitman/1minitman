@@ -1,5 +1,9 @@
 import { createDatabase, withMemberTx, type Database } from '@1minitman/db';
-import { databaseReady, withSharedTablesLock } from '@1minitman/db/test-support';
+import {
+  databaseReady,
+  setMemberRoleForTest,
+  withSharedTablesLock,
+} from '@1minitman/db/test-support';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { RedisClient } from 'bun';
 import { sql } from 'drizzle-orm';
@@ -385,8 +389,8 @@ describe.skipIf(!ready)('remaining() on Redis and PostgreSQL (MOD-07-API-03)', (
     expect(await quota().remaining(basic, day)).toEqual({ used: 0, limit: 25, remaining: 25 });
     await setCount(basic, day, 25);
     await cache.put(basic, day, { used: 25, limit: 25 });
-    await worker.db.execute(sql`
-      UPDATE users SET role = 'ACTIVE', is_verified = true, verified_at = now() WHERE id = ${basic}::uuid`);
+    // The Black Badge through the owner helper: users.role moves only by refresh_member_role().
+    await setMemberRoleForTest(basic, { role: 'ACTIVE', grant: { source: 'badge' } });
     expect(await quota().remaining(basic, day)).toEqual({ used: 25, limit: 50, remaining: 25 });
     expect(await cached(basic, day)).toEqual(['25', '50']);
   });

@@ -11,8 +11,11 @@ import type { PublishToUser, ReactionOutbox } from './application/ports';
 import { createReactions, type Reactions } from './application/reactions';
 import type { ServedSet } from './application/served-set';
 import type { RestrictionCheck } from './application/shared-ports';
+import { createSpecQuota, type SpecQuota } from './application/spec-quota';
 import { postgresReactionStore } from './infrastructure/postgres-reaction-store';
 import { postgresRestrictionCheck } from './infrastructure/postgres-restriction-check';
+import { postgresSpecLedger } from './infrastructure/postgres-spec-ledger';
+import { redisQuotaCache } from './infrastructure/redis-quota-cache';
 import { redisServedSet } from './infrastructure/redis-served-set';
 
 // MOD-07-API-04: reactions, undo, rewind; the served set
@@ -55,6 +58,32 @@ export {
   servedKey,
 } from './infrastructure/redis-served-set';
 
+// MOD-07-API-03: the daily spec-view quota. The deck reads `remaining()` and answers 402 with
+// `capPayload()`; spending happens only on a reaction (no spend is exported).
+export {
+  capPayload,
+  createSpecQuota,
+  QUOTA_BLACK_BADGE_UPSELL,
+  QUOTA_PREMIUM_UPSELL,
+  quotaState,
+  quotaUpsell,
+  type QuotaCache,
+  type QuotaExhaustedDetails,
+  type QuotaSnapshot,
+  type QuotaState,
+  type SpecQuota,
+  type SpecQuotaDeps,
+  type SpecViewLedger,
+  unverifiedRole,
+} from './application/spec-quota';
+export { postgresSpecLedger } from './infrastructure/postgres-spec-ledger';
+export {
+  QUOTA_TIMEOUT_MS,
+  quotaExpiresAt,
+  quotaKey,
+  redisQuotaCache,
+} from './infrastructure/redis-quota-cache';
+
 export interface DiscoveryModuleDeps {
   database: Database;
   redis: Pick<RedisClient, 'send'>;
@@ -71,10 +100,13 @@ export interface DiscoveryModuleDeps {
 
 export const createDiscoveryModule = (
   deps: DiscoveryModuleDeps,
-): { reactions: Reactions; servedSet: ServedSet } => {
+): { reactions: Reactions; servedSet: ServedSet; specQuota: SpecQuota } => {
   const servedSet = deps.servedSet ?? redisServedSet(deps.redis);
+  const specLedger = postgresSpecLedger(deps.database);
+  const quotaCache = redisQuotaCache(deps.redis);
   return {
     servedSet,
+    specQuota: createSpecQuota({ ledger: specLedger, cache: quotaCache, logger: deps.logger }),
     reactions: createReactions({
       store: postgresReactionStore(deps.database),
       servedSet,
@@ -83,6 +115,8 @@ export const createDiscoveryModule = (
       outbox: deps.outbox,
       publish: deps.publish,
       logger: deps.logger,
+      specLedger,
+      quotaCache,
     }),
   };
 };
