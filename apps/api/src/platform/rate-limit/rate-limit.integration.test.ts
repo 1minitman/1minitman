@@ -70,10 +70,12 @@ const SEEDED: [string, string, number, number, number | null][] = [
   ['public.forms', 'ip', 10, 3600, null],
   ['admin.login', 'account_ip', 10, 900, 1800],
   ['admin.search', 'account', 60, 60, null],
+  // Migration 0090 (P-0454): the chat typing frames' burst cap.
+  ['chat.typing', 'account', 20, 10, null],
 ];
 
 describe.skipIf(!ready)('policies from PostgreSQL', () => {
-  test('the 18 seeded policies load with their seeded values', async () => {
+  test('the seeded policies load with their seeded values', async () => {
     const rows = await postgresPolicySource(database!).load();
     const seeded = rows
       .filter((r) => !r.key.startsWith('test.'))
