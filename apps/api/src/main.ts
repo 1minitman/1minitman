@@ -122,6 +122,7 @@ import {
   postgresChatReader,
   redisIntroPresence,
 } from './modules/messaging';
+import { createVenuesSearch, postgresVenuesReader, venuesCodecs } from './modules/meetups';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
 import { MAX_BODY_BYTES } from './platform/body-limit';
 import {
@@ -784,6 +785,11 @@ const app = createApp({
     }),
     memberConversationActions,
     memberSend,
+    // MOD-13-API-02 (TRX-334): EV2's venue search.
+    memberVenues: createVenuesSearch({
+      reader: postgresVenuesReader(database),
+      codecs: venuesCodecs(),
+    }),
     // MOD-08-API-08 (TRX-264): Direct Specs and DM requests through migration 0089's functions.
     memberDirectSpecs: createDirectSpecs({
       store: postgresDirectSpecStore(database),

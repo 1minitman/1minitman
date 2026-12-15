@@ -251,6 +251,7 @@
   "error.internal": "We hit a problem on our side. Try again, or contact support and quote reference {request_id}.",
   "error.expired": "This has expired. Start again to get a new one.",
   "error.not_pending": "That's no longer waiting for an answer. Refresh to see where it stands now.",
+  "error.verification_required": "Only verified members can do this. Verify your profile first, then try again.",
   "error.channel_unavailable": "We can't send a code that way. Choose another option.",
   "error.already_answered": "You've already answered this. Refresh to see where it stands now.",
   "error.prompt_already_used": "You've already answered this prompt. Pick another one.",
