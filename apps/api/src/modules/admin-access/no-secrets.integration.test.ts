@@ -62,7 +62,12 @@ import {
   icuProblem,
 } from '../translations';
 import { createModerationModule } from '../media-moderation';
+import { createQueueRegistry } from '../review-queue';
+import { createCaseExtras, createSafetyCasesModule } from '../safety-cases';
+import { postgresSafetyRisk, registerRiskExecutors } from '../safety-risk';
+import { postgresSafetyReports } from '../safety-reports';
 import { createBadgeReviewModule } from '../verification';
+import { createSafetyAppealsModule } from '../safety-appeals';
 import { newRecoveryCodes } from './domain/recovery-codes';
 import { base32Decode, base32Encode, generateTotpSecret, totpCode, totpStep } from './domain/totp';
 import {
@@ -153,6 +158,16 @@ const CONFIG_WRITE =
 const A13_WRITE =
   'a MOD-04 A13 decision: it needs a member’s media or prompt answer waiting in a review queue, which the scan does not create; its answer carries media, case and answer fields only, never admin, session or factor data (MOD-04’s own tests drive each to success); it answers here with 404';
 
+const A14_WRITE =
+  'a MOD-09 A14 case write: it needs a report, escalation or rule-hit case in a queue, which the scan does not create; its answer carries case, member-reference and admin display-name fields only, never session, factor or credential data (MOD-09’s own tests drive each to success); it answers here with 404';
+const A17_WRITE =
+  'a MOD-09 A17 write: a related-account review needs an identity link, and a device ban or unban a device the reputation tables hold, neither of which the scan creates; its answer carries link, member-reference or approval fields only, never admin, session or factor data (MOD-09-API-09b’s own tests drive each to success); it answers here with 404';
+const A14_REPORT_WRITE =
+  'a MOD-09 A14 report write or evidence open: it needs a member’s report, which the scan does not create; its answer carries report, case and frozen-evidence fields only, never admin, session or factor data (MOD-09-API-07’s own tests drive each to success); it answers here with 404';
+
+const A16_WRITE =
+  'a MOD-09 A16 write: an appeal needs a member’s sanction and appeal, which the scan does not create (404), and a ladder change needs If-Match with the stored version (428); their answers carry appeal, ladder and approval fields only, never session, factor or credential data (MOD-09’s own tests drive each to success)';
+
 /**
  * The write operations the scan does not drive to a 2xx, each with the reason. The gate checks
  * that exactly these, and no other write, never answered 2xx: a new operation, or a write that
@@ -204,6 +219,29 @@ export const NO_SUCCESS: Record<string, string> = {
   'POST /media/{id}/decide': A13_WRITE,
   'POST /media/bulk-decide': A13_WRITE,
   'POST /prompts/{id}/decide': A13_WRITE,
+  'POST /cases/claim-next': A14_WRITE,
+  'POST /cases/{id}/claim': A14_WRITE,
+  'POST /cases/{id}/release': A14_WRITE,
+  'POST /cases/{id}/assign': A14_WRITE,
+  'POST /cases/{id}/decide': A14_WRITE,
+  // MOD-09-API-06b (P-0490): watch, QA and the age check.
+  'PUT /cases/{id}/watch': A14_WRITE,
+  'DELETE /cases/{id}/watch': A14_WRITE,
+  'POST /cases/{id}/qa': A14_WRITE,
+  'POST /cases/{id}/age-check': A14_WRITE,
+  'POST /age-checks/{id}/decide': A14_WRITE,
+  'POST /age-checks/{id}/document': A14_WRITE,
+  'PATCH /risk/identity-links/{id}': A17_WRITE,
+  'POST /risk/devices/{hash}/ban': A17_WRITE,
+  'POST /risk/devices/{hash}/unban': A17_WRITE,
+  'PUT /sanctions/ladder': A16_WRITE,
+  'POST /appeals/{id}/claim': A16_WRITE,
+  'POST /appeals/{id}/decide': A16_WRITE,
+  'POST /appeals/{id}/evidence': A16_WRITE,
+  'PATCH /reports/{id}': A14_REPORT_WRITE,
+  'POST /reports/{id}/resolve': A14_REPORT_WRITE,
+  'POST /reports/{id}/duplicate': A14_REPORT_WRITE,
+  'POST /reports/{id}/evidence': A14_REPORT_WRITE,
 };
 
 /** One argon2 hash of the test password for every fixture in this file: each hash costs
@@ -500,6 +538,8 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       locale: 'en',
       key: 'scan.unknown.key',
       token: crypto.randomUUID(),
+      // A17: a device fingerprint hash, 64 lower-case hex characters.
+      hash: '0'.repeat(64),
     };
     return formats[name] ?? crypto.randomUUID();
   };
@@ -524,6 +564,8 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
     // `{ groups: [] }`, which is still scanned.
     if (path === '/search') return '?q=scan';
     if (path === '/saved-views') return '?module=A98';
+    // A17 related accounts are read per member; an unknown member answers 404.
+    if (path === '/risk/identity-links') return `?user_id=${crypto.randomUUID()}`;
     if (path === '/config/app-versions/preview') {
       return '?platform=ios&min_supported=1.0.0&latest=1.0.0';
     }
@@ -599,6 +641,7 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
     registerCatalogueExecutors(access.approvalRegistry);
     registerTemplateExecutors(access.approvalRegistry);
     registerBroadcastExecutors(access.approvalRegistry);
+    registerRiskExecutors(access.approvalRegistry);
     // Every permission, through a test role: no `super_admin` grant (its holders are counted).
     roleId = await withAdminTx(database, async (tx) => {
       const [role] = await tx
@@ -688,6 +731,58 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
           } as never,
           appEnv: 'local',
           logger: base.logger,
+        }),
+        scopesOf: (adminId: string, permission: string) =>
+          adminScopes(database, adminId, permission),
+      },
+      // MOD-09-API-08: the ladder and A16 appeals on the real store; config at its fallbacks.
+      safetyLadder: { database },
+      safetyAppeals: {
+        appeals: createSafetyAppealsModule({
+          database,
+          config: {
+            getOr: (_key: string, fallback: unknown) => Promise.resolve(fallback),
+          } as never,
+          registry: createQueueRegistry(),
+        }),
+        scopesOf: (adminId: string, permission: string) =>
+          adminScopes(database, adminId, permission),
+      },
+      // MOD-09-API-06: A14 cases on the real store; config at its fallbacks, no stream.
+      safetyCases: {
+        cases: createSafetyCasesModule({
+          database,
+          config: {
+            getOr: (_key: string, fallback: unknown) => Promise.resolve(fallback),
+          } as never,
+          scopesOf: (adminId: string, permission: string) =>
+            adminScopes(database, adminId, permission),
+          registry: createQueueRegistry(),
+          logger: base.logger,
+        }),
+        scopesOf: (adminId: string, permission: string) =>
+          adminScopes(database, adminId, permission),
+        // MOD-09-API-06b (P-0490): watch, QA and the age check on the real store.
+        caseExtras: createCaseExtras(database),
+      },
+      // MOD-09-API-09b: the A17 risk views on the real store; config at its fallbacks.
+      safetyRisk: {
+        risk: postgresSafetyRisk({
+          database,
+          config: {
+            getOr: (_key: string, fallback: unknown) => Promise.resolve(fallback),
+          } as never,
+        }),
+        scopesOf: (adminId: string, permission: string) =>
+          adminScopes(database, adminId, permission),
+      },
+      // MOD-09-API-07: A14 reports on the real store; config at its fallbacks, no signer.
+      safetyReports: {
+        reports: postgresSafetyReports({
+          database,
+          config: {
+            getOr: (_key: string, fallback: unknown) => Promise.resolve(fallback),
+          } as never,
         }),
         scopesOf: (adminId: string, permission: string) =>
           adminScopes(database, adminId, permission),

@@ -3,14 +3,25 @@ import type { JobDefinition } from '../platform/job';
 import { adminBreakGlassExpire } from './admin-break-glass-expire';
 import { adminGrantsExpireAudit } from './admin-grants-expire-audit';
 import { approvalsExpire } from './approvals-expire';
+import { badgeAutodecide } from './badge-autodecide';
+import { spotlightSchedule } from './spotlight-schedule';
+import { spotlightStart } from './spotlight-start';
+import { dmExpire } from './dm-expire';
+import { introExpire } from './intro-expire';
 import { auditVerifyChain } from './audit-verify-chain';
+import { badgeReminders } from './badge-reminders';
+import { badgeRefundsFromProcess, createBadgeRefund } from './badge-refund';
 import { casesReleaseStale } from './cases-release-stale';
+import { createLivenessPurge, livenessVendorFromProcess } from './liveness-purge';
 import { authDeviceChallengesExpire } from './auth-device-challenges-expire';
 import { authOnboardingPurge } from './auth-onboarding-purge';
 import { createBackupsDump } from './backups-dump';
 import { createExportsAdminBuild } from './exports-admin-build';
 import { createExportsAdminPurge } from './exports-admin-purge';
 import { createI18nPublishCheck, snapshotSourceFromProcess } from './i18n-publish';
+import { messagesPurge } from './messages-purge';
+import { createIntroAudioPurge } from './intro-audio-purge';
+import { mediaStorageFromProcess as introPurgeStorageFromProcess } from '../media/storage';
 import { exportStorageFromProcess } from '../exports/settings';
 import { createFaceTemplateDelete, faceTemplateDeleteFromProcess } from './face-template-delete';
 import {
@@ -21,11 +32,17 @@ import { mediaStorageFromProcess } from '../media/settings';
 import { createLivenessTemplate } from './liveness-template';
 import { createMediaProcess } from './media-process';
 import { livenessTemplateSettingsFromProcess } from '../verification/liveness-template';
+import { createMediaTranscribe } from './media-transcribe';
+import { createRetentionPurge } from './retention-purge';
+import { mediaRetentionPart } from '../media/purge';
+import { placeholderTranscriber } from '../media/transcriber';
 import { deliverySettingsFromProcess } from '../notifications/settings';
 import { createNotificationsDeliver } from './notifications-deliver';
 import { partitionsEnsure } from './partitions-ensure';
 import { partitionsRetain } from './partitions-retain';
 import { createVendorHealth } from './vendor-health';
+import { cooldownsPurge } from './cooldowns-purge';
+import { quotaReset } from './quota-reset';
 
 export { pendingJobs } from './pending';
 
@@ -46,6 +63,9 @@ export const jobs: JobDefinition[] = [
     storage: mediaStorageFromProcess,
     faceMatcher: placeholderFaceMatcherFromProcess,
   }) as JobDefinition,
+  // MOD-07-WRK-01 (P-0435): feed.refill waits for the deck's wiring follow-up (pending).
+  cooldownsPurge,
+  quotaReset,
   partitionsEnsure,
   partitionsRetain,
   // Settings are read when the job runs, so a worker without them still starts.
@@ -55,6 +75,14 @@ export const jobs: JobDefinition[] = [
   }),
   auditVerifyChain,
   approvalsExpire,
+  // MOD-06-WRK-01 (P-0418, TRX-230): the Black Badge auto-decision sweep.
+  badgeAutodecide,
+  // MOD-07-WRK-02 (P-0436, TRX-240): Spotlight planning and turns.
+  spotlightSchedule,
+  spotlightStart,
+  // MOD-08-WRK-01 and -03 (P-0440, P-0441, TRX-242, TRX-245): intro and DM request expiry.
+  introExpire,
+  dmExpire,
   // Member auth (MOD-03-WRK-01).
   authDeviceChallengesExpire,
   authOnboardingPurge,
@@ -78,4 +106,30 @@ export const jobs: JobDefinition[] = [
   casesReleaseStale,
   // Rule 21 at the vendor after a biometric consent withdrawal (MOD-06-API-06, TRX-225).
   createFaceTemplateDelete({ deps: faceTemplateDeleteFromProcess }),
+  // Black Badge (MOD-06-WRK-02, TRX-231): the reminders, the refund of a refused application (the
+  // only refund path) and the liveness video purge; each port is read when each run starts.
+  badgeReminders,
+  createBadgeRefund({ refunds: badgeRefundsFromProcess }),
+  createLivenessPurge({ vendor: livenessVendorFromProcess }),
+  // MOD-08-WRK-04 (TRX-268): the message purge; held messages kept (migration 0093).
+  messagesPurge,
+  // MOD-08-WRK-02 (TRX-269): the intro purge; the media buckets are read when each run starts, so
+  // without them only this job fails (GAP-MOD08-46).
+  createIntroAudioPurge({
+    storage: introPurgeStorageFromProcess,
+    appEnv: process.env.APP_ENV ?? 'local',
+  }),
+  // MOD-04-WRK-02 (TRX-207): voice-prompt transcripts behind the PLACEHOLDER transcriber
+  // (GAP-MOD04-14), and retention.purge as a list of parts (MOD-16-WRK-03 adds the rest).
+  createMediaTranscribe({
+    storage: mediaStorageFromProcess,
+    transcriber: placeholderTranscriber(process.env.APP_ENV ?? 'local'),
+    appEnv: process.env.APP_ENV ?? 'local',
+  }),
+  createRetentionPurge([
+    mediaRetentionPart({
+      storage: mediaStorageFromProcess,
+      appEnv: process.env.APP_ENV ?? 'local',
+    }),
+  ]),
 ];
