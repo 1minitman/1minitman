@@ -335,6 +335,9 @@ export const postgresCmsStore = (database: Database): CmsStore => {
       ...fields,
       version: Number(row.version) + 1,
       updated_by: adminOf(context) ?? null,
+      // A review of the old text does not cover the new one (rule 3).
+      native_reviewed_by: null,
+      native_reviewed_at: null,
     };
     await tx.execute(
       sql`UPDATE ${tableSql(table)} SET ${updateSet(set)}, status = ${status}::content_status_t WHERE id = ${String(row.id)}::uuid`,

@@ -281,6 +281,27 @@ describe.skipIf(!url)('MOD-15-API-02: A28 pages, sections and blocks', () => {
     expect(reviewed.status).toBe(200);
     page = await json(reviewed);
     expect(page.native_reviewed_by).toBe(reviewer.adminId);
+    page = await json(await step(reviewer, page, 'publish'));
+    expect(page.status).toBe('published');
+    // An edit voids the review: the new text is published only after a new one.
+    page = await json(
+      await call(
+        editor,
+        'PATCH',
+        `/cms/pages/${String(page.id)}`,
+        { title: 'Changed', reason },
+        String(page.etag),
+      ),
+    );
+    expect(page).toMatchObject({
+      status: 'draft',
+      native_reviewed_by: null,
+      native_reviewed_at: null,
+    });
+    page = await json(await step(editor, page, 'submit'));
+    page = await json(await step(reviewer, page, 'approve'));
+    expect((await step(reviewer, page, 'publish')).status).toBe(422);
+    page = await json(await step(reviewer, page, 'native-review'));
     expect((await step(reviewer, page, 'publish')).status).toBe(200);
     const english = await newPage();
     expect((await step(reviewer, english, 'native-review')).status).toBe(422);
