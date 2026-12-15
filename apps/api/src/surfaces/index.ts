@@ -6,6 +6,8 @@ import {
 } from '../modules/verification';
 import {
   mountMeetupsRoutes,
+  mountShareRoutes,
+  type SharePage,
   mountTrustedContactsRoutes,
   type TrustedContacts,
   mountVenuesRoutes,
@@ -312,6 +314,8 @@ export interface SurfaceDeps {
   memberMeetups?: Meetups;
   /** MOD-13-API-05: LG4's trusted contacts. Absent, 503 after the guard. */
   memberTrustedContacts?: TrustedContacts;
+  /** MOD-13-API-06: LG5, the trusted contact's page (public). Absent, 503. */
+  publicSharePage?: SharePage;
   /** MOD-06-API-02: the badge overview and the member's vibes. Absent, the routes answer 503. */
   memberBadge?: BadgeStore;
   /** MOD-06-API-06: PM4; `verificationWithdrawn` runs after a withdrawal commits. */
@@ -532,6 +536,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
   },
   public: (router, deps) => {
     mountSiteConfigRoutes(router, { siteConfig: deps.siteConfig ?? unavailableSiteConfig });
+    // MOD-13-API-06: LG5, the trusted contact's page.
+    mountShareRoutes(router, {
+      rateLimits: deps.rateLimits,
+      ...(deps.publicSharePage ? { page: deps.publicSharePage } : {}),
+    });
     // Not built yet: in the document only, 404 at runtime (docs-only.ts).
     registerDocsOnlyPublicRoutes(router);
     return mountCatalogueRoute(router, 'public', deps.translations ?? unwiredTranslations);

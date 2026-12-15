@@ -19,3 +19,6 @@ export {
   type TrustedContactsRoutesDeps,
 } from './http/trusted-contacts-routes';
 export { postgresTrustedContactsStore } from './infrastructure/trusted-contacts-store';
+export { createSharePage, type SharePage, type ShareStore } from './application/share-page';
+export { mountShareRoutes, type ShareRoutesDeps } from './http/share-routes';
+export { postgresShareStore } from './infrastructure/share-store';
