@@ -913,6 +913,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: 'presence',
   },
+  'media.evidence_unattached_days': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'days',
+    min: 1,
+    max: 3650,
+    group: 'presence',
+  },
   'media.review_sla_hours': {
     valueType: 'int',
     isPublic: false,

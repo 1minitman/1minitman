@@ -297,6 +297,10 @@ GRANT EXECUTE ON FUNCTION purge_onboarding_user(uuid) TO app_worker;
 GRANT EXECUTE ON FUNCTION waitlist_count_outside(iso_country) TO app_api;
 -- mark_likes_seen() (migration 0068, TRX-246): only the member API's likes list calls it.
 GRANT EXECUTE ON FUNCTION mark_likes_seen(uuid[]) TO app_api;
+-- The unattached-evidence purge (migration 0114, P-0505): the worker claims evidence nothing uses,
+-- deletes the objects, then the rows. The shared reference check is called by those two alone.
+GRANT EXECUTE ON FUNCTION claim_unattached_evidence(timestamptz, int, uuid[]) TO app_worker;
+GRANT EXECUTE ON FUNCTION finish_evidence_purge(uuid[], timestamptz) TO app_worker;
 
 -- Migration 0007 revoked EXECUTE from PUBLIC on the functions below; these are the only callers.
 -- is_blocked_pair() is called by the profiles_read policy, so every role that reads profiles needs it.
