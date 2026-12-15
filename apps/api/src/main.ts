@@ -26,7 +26,11 @@ import {
   onAuditCommitted,
 } from './modules/admin-access';
 import { createModerationModule } from './modules/media-moderation';
-import { createSafetyCasesModule } from './modules/safety-cases';
+import {
+  createCaseExtras,
+  createSafetyCasesModule,
+  watchersOnDecide,
+} from './modules/safety-cases';
 import { postgresSafetyRisk, registerRiskExecutors } from './modules/safety-risk';
 import { postgresSafetyReports } from './modules/safety-reports';
 import { banRequesterFrom, createBadgeReviewModule } from './modules/verification';
@@ -564,8 +568,14 @@ const safetyCases = createSafetyCasesModule({
   scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
   registry: reviewQueues,
   adminStream,
+  // MOD-09-API-06b (P-0490): watchers hear of a decision in its own transaction.
+  onDecided: watchersOnDecide,
   logger,
 });
+// MOD-09-API-06b (P-0490): watch, QA and the age check. A failed age check bans through the same
+// RestrictionPort as a case decision (unavailable until MOD-05's commands merge, GAP-MOD09-40).
+// The ID links sign in `originals` when storage is set; without it that route answers 503.
+const caseExtras = createCaseExtras(adminDatabase, undefined, exportsStorage ?? undefined);
 // MOD-09-API-07 (P-0491): A14 reports and the frozen evidence viewer; evidence media is signed
 // with P-0407's signer for the console (at most 5 minutes), none without storage.
 const safetyReports = postgresSafetyReports({
@@ -747,6 +757,7 @@ const app = createApp({
     },
     safetyCases: {
       cases: safetyCases,
+      caseExtras,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
     },
     // MOD-09-API-09b (P-0499): the A17 risk views; counts, ids and enums only.

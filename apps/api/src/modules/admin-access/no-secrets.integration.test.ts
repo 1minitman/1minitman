@@ -63,7 +63,7 @@ import {
 } from '../translations';
 import { createModerationModule } from '../media-moderation';
 import { createQueueRegistry } from '../review-queue';
-import { createSafetyCasesModule } from '../safety-cases';
+import { createCaseExtras, createSafetyCasesModule } from '../safety-cases';
 import { postgresSafetyRisk, registerRiskExecutors } from '../safety-risk';
 import { postgresSafetyReports } from '../safety-reports';
 import { createBadgeReviewModule } from '../verification';
@@ -224,6 +224,13 @@ export const NO_SUCCESS: Record<string, string> = {
   'POST /cases/{id}/release': A14_WRITE,
   'POST /cases/{id}/assign': A14_WRITE,
   'POST /cases/{id}/decide': A14_WRITE,
+  // MOD-09-API-06b (P-0490): watch, QA and the age check.
+  'PUT /cases/{id}/watch': A14_WRITE,
+  'DELETE /cases/{id}/watch': A14_WRITE,
+  'POST /cases/{id}/qa': A14_WRITE,
+  'POST /cases/{id}/age-check': A14_WRITE,
+  'POST /age-checks/{id}/decide': A14_WRITE,
+  'POST /age-checks/{id}/document': A14_WRITE,
   'PATCH /risk/identity-links/{id}': A17_WRITE,
   'POST /risk/devices/{hash}/ban': A17_WRITE,
   'POST /risk/devices/{hash}/unban': A17_WRITE,
@@ -755,6 +762,8 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
         }),
         scopesOf: (adminId: string, permission: string) =>
           adminScopes(database, adminId, permission),
+        // MOD-09-API-06b (P-0490): watch, QA and the age check on the real store.
+        caseExtras: createCaseExtras(database),
       },
       // MOD-09-API-09b: the A17 risk views on the real store; config at its fallbacks.
       safetyRisk: {
