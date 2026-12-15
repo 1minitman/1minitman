@@ -343,6 +343,11 @@ GRANT EXECUTE ON FUNCTION record_verification(uuid, verification_kind_t, text, t
 GRANT EXECUTE ON FUNCTION send_direct_spec(uuid, uuid, text, uuid, real, boolean, int, int, int) TO app_api;
 GRANT EXECUTE ON FUNCTION accept_dm_request(uuid, uuid, int) TO app_api;
 GRANT EXECUTE ON FUNCTION decline_dm_request(uuid, uuid) TO app_api;
+-- MOD-08-API-09 (P-0453, TRX-266, migration 0091): the one close path. close_conversation() and
+-- unhide_conversation() for MOD-09's block and the worker's deferred close; close_conversation_core()
+-- has no grant (only the definers call it).
+GRANT EXECUTE ON FUNCTION close_conversation(uuid, text, uuid) TO app_api, app_worker;
+GRANT EXECUTE ON FUNCTION unhide_conversation(uuid, uuid) TO app_api, app_worker;
 
 -- Analytics: aggregates only.
 GRANT SELECT ON mv_admin_daily_kpis, mv_revenue_daily, mv_moderation_sla, v_research_summary TO app_readonly;
