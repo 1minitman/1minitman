@@ -117,7 +117,9 @@ export const planRouting = (input: {
   if (input.form === 'contact') {
     return { ticket: input.kind === 'support' ? 'web_form' : null, safetyCase: false, ack: 'W04' };
   }
-  if (input.held) return { ticket: null, safetyCase: false, ack: null };
+  // Held over `public.forms`: no ticket and no W05, but an urgent report still opens its case, so
+  // the urgent path is never silent in a flood (coordinator, 15 Dec 2026; GAP-MOD14-36).
+  if (input.held) return { ticket: null, safetyCase: input.urgent, ack: null };
   return {
     // A ticket needs a member or an address (support_tickets CHECK): none for an anonymous report
     // (GAP-MOD14-32).

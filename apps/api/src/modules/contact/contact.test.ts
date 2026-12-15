@@ -510,14 +510,31 @@ describe('POST /public/v1/safety-reports', () => {
     );
     expect(res.status).toBe(202);
     expect(await res.json()).toEqual({ reference: 'SR-100002' });
+    // Held but urgent: the case is still opened (never silent); no ticket, no W05 (the contact
+    // form's W04 is the only e-mail). The opened case routes the row.
+    expect(opens.map((open) => open.port)).toEqual(['case']);
     expect(rows[1]).toMatchObject({
       kind: 'safety',
-      routedTo: HELD_RATE_LIMIT,
-      status: 'new',
+      routedTo: 'safety_case',
+      status: 'routed',
       priority: 'urgent',
     });
-    // Held: no port is asked and no W05 goes out (the contact form's W04 is the only one).
+    expect(acks.map((ack) => ack.templateCode)).toEqual(['W04']);
+  });
+
+  test('a held report that is not urgent opens nothing, stays held and sends no W05', async () => {
+    const { post, safetyForm, contactForm, rows, acks, opens } = await setup({
+      max: 1,
+      routed: true,
+    });
+    expect((await post('contact', await contactForm())).status).toBe(202);
+    const res = await post(
+      'safety-reports',
+      await safetyForm({ category: 'scam_money', email: 'me@example.test' }),
+    );
+    expect(res.status).toBe(202);
     expect(opens).toEqual([]);
+    expect(rows[1]).toMatchObject({ routedTo: HELD_RATE_LIMIT, status: 'new', priority: 'normal' });
     expect(acks.map((ack) => ack.templateCode)).toEqual(['W04']);
   });
 
