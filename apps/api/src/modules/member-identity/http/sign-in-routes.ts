@@ -152,7 +152,8 @@ export const mountSignInRoutes = (router: Router, deps: SignInRoutesDeps): Route
       pendingToken: body.pending_token,
       code: body.code,
     });
-    return c.json(answerSignedIn(c, web, outcome), 200);
+    // The device just confirmed (TRX-197), on this answer only: L4 names it.
+    return c.json({ ...answerSignedIn(c, web, outcome), device: outcome.device }, 200);
   });
 
   router.on('POST', '/auth/reauth/start', member);

@@ -6,7 +6,8 @@
   "description": "Message senders shared by the API and the worker: the EmailSender and SmsSender ports, the Resend and Termii adapters, the local console sink, and the vendor stand-in for tests.",
   "exports": {
     ".": "./src/index.ts",
-    "./testing": "./src/testing/local-vendors.ts"
+    "./testing": "./src/testing/local-vendors.ts",
+    "./testing/email-copy": "./src/testing/email-copy.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -17,5 +18,10 @@
     "@types/bun": "catalog:",
     "bun": "catalog:",
     "typescript": "catalog:"
+  },
+  "dependencies": {
+    "@1minitman/tokens": "workspace:*",
+    "@formatjs/icu-messageformat-parser": "3.5.23",
+    "intl-messageformat": "12.2.1"
   }
 }

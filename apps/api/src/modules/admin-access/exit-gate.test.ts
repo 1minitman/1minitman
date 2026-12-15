@@ -144,9 +144,9 @@ const EXIT_GATE: Record<number, Row> = {
  * (rows whose decision is still open or the owner's included).
  * A gap that opens or closes fails the test until this list follows it.
  */
-const OPEN_GAPS: Record<string, string> = {
-  'GAP-MOD01-34': "device enforcement and device certificates are the owner's (production, guards)",
-};
+// GAP-MOD01-34 closed on the owner's decision of 11 Dec 2026 (P-0330, GAP-MOD01-59); item 10
+// keeps `gateOpen` until the reviewer ticks it at that merge.
+const OPEN_GAPS: Record<string, string> = {};
 
 type Status = 'open' | 'decided' | 'closed' | 'resolved' | 'deferred' | 'carried' | 'waits';
 
@@ -165,7 +165,6 @@ const STATUS_FORMS: [RegExp, Status][] = [
   [/^No$/, 'resolved'],
   [/^Deferred: /, 'deferred'],
   [/^Re-homed to MOD-\d\d §12$/, 'carried'],
-  [/^Device enforcement; device certificates$/, 'waits'],
   [/^Audit contract test$/, 'carried'],
   [/^Owner: the module that creates each queue table$/, 'carried'],
   // A task id carries the gap only at the start of the cell (after one of the three lead-ins in

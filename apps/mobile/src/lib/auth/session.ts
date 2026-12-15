@@ -157,6 +157,7 @@ export const session = createSessionClient({
       onboarding_step: me.onboarding_step,
       onboarding_completed_at: me.onboarding_completed_at,
       locale: me.locale,
+      first_name: me.first_name,
     };
   },
   logout: async (accessToken) => {
