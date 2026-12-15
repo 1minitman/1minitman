@@ -17,6 +17,7 @@ import {
   type CatalogueRepository,
   type MemberOptionsSource,
 } from '../modules/catalogues';
+import { mountCmsAdminRoutes, type CmsStore } from '../modules/cms';
 import { mountEventRoutes, type EventIngest } from '../modules/analytics';
 import {
   mountHideRoutes,
@@ -292,6 +293,8 @@ export interface SurfaceDeps {
    * Absent, the routes are listed and refuse with 503.
    */
   catalogues?: { repository?: CatalogueRepository; memberOptions?: MemberOptionsSource };
+  /** MOD-15-API-02: the A28 pages, sections and blocks store. */
+  cms?: { store?: CmsStore };
   /**
    * MOD-03: the member token service (`POST /v1/auth/refresh`), member sign-in (API-04, with
    * the bound `signInMember` that API-06a and API-07 call) and password reset (API-05); each
@@ -555,6 +558,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
       ...(deps.console?.repository ? { repository: deps.console.repository } : {}),
+    });
+    // MOD-15-API-02: A28 pages, sections and blocks.
+    mountCmsAdminRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.cms?.store ? { store: deps.cms.store } : {}),
     });
     mountCatalogueAdminRoutes(router, {
       guards: deps.auth.admin,

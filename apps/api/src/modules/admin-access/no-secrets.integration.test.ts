@@ -65,6 +65,7 @@ import { createModerationModule } from '../media-moderation';
 import { createQueueRegistry } from '../review-queue';
 import { createSafetyCasesModule } from '../safety-cases';
 import { postgresSafetyReports } from '../safety-reports';
+import { postgresCmsStore } from '../cms';
 import { createBadgeReviewModule } from '../verification';
 import { newRecoveryCodes } from './domain/recovery-codes';
 import { base32Decode, base32Encode, generateTotpSecret, totpCode, totpStep } from './domain/totp';
@@ -161,6 +162,26 @@ const A14_WRITE =
 const A14_REPORT_WRITE =
   'a MOD-09 A14 report write or evidence open: it needs a member’s report, which the scan does not create; its answer carries report, case and frozen-evidence fields only, never admin, session or factor data (MOD-09-API-07’s own tests drive each to success); it answers here with 404';
 
+const A28_WRITE =
+  'a MOD-15 A28 page, section or block write: a create needs a full body and every other write an existing page or block with its ETag, which the scan does not build; its answer carries content and workflow fields only, never session, factor or credential data (MOD-15-API-02’s own tests drive each to success); it answers here with 422 or 428';
+const A28_WRITES = Object.fromEntries(
+  (['pages', 'blocks'] as const).flatMap((kind) => [
+    [`POST /cms/${kind}`, A28_WRITE],
+    [`PATCH /cms/${kind}/{id}`, A28_WRITE],
+    ...[
+      'submit',
+      'approve',
+      'return',
+      'publish',
+      'schedule',
+      'unpublish',
+      'archive',
+      'native-review',
+    ].map((step) => [`POST /cms/${kind}/{id}/${step}`, A28_WRITE]),
+    [`POST /cms/${kind}/{id}/revisions/{rev}/restore`, A28_WRITE],
+  ]),
+);
+
 /**
  * The write operations the scan does not drive to a 2xx, each with the reason. The gate checks
  * that exactly these, and no other write, never answered 2xx: a new operation, or a write that
@@ -221,6 +242,9 @@ export const NO_SUCCESS: Record<string, string> = {
   'POST /reports/{id}/resolve': A14_REPORT_WRITE,
   'POST /reports/{id}/duplicate': A14_REPORT_WRITE,
   'POST /reports/{id}/evidence': A14_REPORT_WRITE,
+  ...A28_WRITES,
+  'PUT /cms/pages/{id}/sections': A28_WRITE,
+  'DELETE /cms/blocks/{id}': A28_WRITE,
 };
 
 /** One argon2 hash of the test password for every fixture in this file: each hash costs
@@ -724,6 +748,8 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
         scopesOf: (adminId: string, permission: string) =>
           adminScopes(database, adminId, permission),
       },
+      // MOD-15-API-02: A28 pages, sections and blocks on the real store.
+      cms: { store: postgresCmsStore(database) },
       // MOD-09-API-07: A14 reports on the real store; config at its fallbacks, no signer.
       safetyReports: {
         reports: postgresSafetyReports({

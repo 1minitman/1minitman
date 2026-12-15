@@ -1,0 +1,430 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
+import {
+  adminMfaFactors,
+  adminRolePermissions,
+  adminRoles,
+  adminSessions,
+  adminUserRoles,
+  adminUsers,
+} from '@1minitman/db/schema';
+import { withSharedTablesLock } from '@1minitman/db/test-support';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { createApp } from '../../app';
+import { createAdminGuards } from '../../platform/auth';
+import { testAppDeps } from '../../platform/observability/test-support';
+import { createAdminAccess, type AdminAccess } from '../admin-access';
+import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
+import { postgresCmsStore } from './index';
+
+// MOD-15-API-02 (P-0571, TRX-356): the A28 pages, sections and blocks API on a real database, as
+// the admin API, through HTTP. Plan §4.3 rules 1–5: the website's live snapshot never takes a
+// newer draft (1); the workflow's transitions, the two-person rule and the schedule (2); a pcm or
+// fr row publishes only after a native review (3); block content is checked against its schema
+// (4); a page has at most two ink bands and exactly one h1 source (5). Each write writes its one
+// `cms.*` audit row; a refusal writes none.
+
+const url = process.env.ADMIN_DATABASE_URL;
+type Json = Record<string, unknown>;
+interface Who {
+  adminId: string;
+  cookie: string;
+}
+
+describe.skipIf(!url)('MOD-15-API-02: A28 pages, sections and blocks', () => {
+  let database: Database;
+  let access: AdminAccess;
+  let app: ReturnType<typeof createApp>;
+  let editor: Who;
+  let reviewer: Who;
+  const run = crypto.randomUUID().slice(0, 8);
+  const letters = run.replace(/[0-9]/g, (digit) => 'abcdefghij'[Number(digit)] ?? 'a');
+  const admins: string[] = [];
+  const roleIds: string[] = [];
+  const pages: string[] = [];
+  const blocks: string[] = [];
+  const PERMISSIONS = ['content.manage', 'content.review', 'content.publish'];
+  const reason = 'checked against the content rules';
+
+  const makeAdmin = async (label: string): Promise<Who> => {
+    const adminId = await withAdminTx(database, async (tx) => {
+      const [role] = await tx
+        .insert(adminRoles)
+        .values({
+          key: `t_cms_${label}_${letters}`,
+          name: `Test ${label}`,
+          description: 'A28 test role',
+        })
+        .returning({ id: adminRoles.id });
+      roleIds.push(role!.id);
+      await tx
+        .insert(adminRolePermissions)
+        .values(PERMISSIONS.map((permissionKey) => ({ roleId: role!.id, permissionKey })));
+      const [user] = await tx
+        .insert(adminUsers)
+        .values({
+          email: `cms.${label}.${run}@1minit.com`,
+          fullName: 'Synthetic Editor',
+          displayName: `Cms ${label}`,
+          status: 'active',
+          passwordHash: 'synthetic-not-a-real-hash',
+          passwordSetAt: new Date(),
+        })
+        .returning({ id: adminUsers.id });
+      await tx
+        .insert(adminUserRoles)
+        .values({ adminId: user!.id, roleId: role!.id, scopeKind: 'global' });
+      await tx.insert(adminMfaFactors).values({
+        adminId: user!.id,
+        kind: 'totp',
+        label: 'test',
+        totpSecretEnc: new Uint8Array([1]),
+        confirmedAt: new Date(),
+      });
+      return user!.id;
+    });
+    const [factor] = await database.db
+      .select({ id: adminMfaFactors.id })
+      .from(adminMfaFactors)
+      .where(eq(adminMfaFactors.adminId, adminId));
+    const issued = await access.sessions.issue({
+      adminId,
+      mfaFactorId: factor!.id,
+      idleMinutes: 30,
+    });
+    admins.push(adminId);
+    return {
+      adminId,
+      cookie: sessionCookie('local', issued.token, new Date(Date.now() + 3_600_000)).split(';')[0]!,
+    };
+  };
+
+  beforeAll(async () => {
+    database = createDatabase({ url: url ?? '', surface: 'admin', appEnv: 'local', max: 4 });
+    access = createAdminAccess({ appEnv: 'local', database });
+    editor = await makeAdmin('editor');
+    reviewer = await makeAdmin('reviewer');
+    const base = testAppDeps();
+    app = createApp({
+      ...base,
+      surfaces: {
+        ...base.surfaces,
+        auth: { ...base.surfaces.auth, admin: createAdminGuards(access.ports) },
+        adminAccess: { readMe: access.readMe },
+        cms: { store: postgresCmsStore(database) },
+      },
+    });
+  });
+
+  afterAll(async () => {
+    await withSharedTablesLock(
+      () =>
+        withAdminTx(database, async (tx) => {
+          const pageIds = sql`${`{${pages.join(',')}}`}::uuid[]`;
+          const blockIds = sql`${`{${blocks.join(',')}}`}::uuid[]`;
+          await tx.execute(sql`DELETE FROM site_page_sections WHERE page_id = ANY(${pageIds})`);
+          await tx.execute(sql`DELETE FROM site_pages WHERE id = ANY(${pageIds})`);
+          await tx.execute(sql`DELETE FROM site_blocks WHERE id = ANY(${blockIds})`);
+          await tx.delete(adminUserRoles).where(inArray(adminUserRoles.adminId, admins));
+          await tx
+            .delete(adminRolePermissions)
+            .where(inArray(adminRolePermissions.roleId, roleIds));
+          await tx.delete(adminRoles).where(inArray(adminRoles.id, roleIds));
+          await tx
+            .update(adminSessions)
+            .set({ revokedAt: new Date(), revokeReason: 'test_cleanup' })
+            .where(and(inArray(adminSessions.adminId, admins), isNull(adminSessions.revokedAt)));
+        }),
+      url,
+    );
+    await database.close();
+  });
+
+  const call = (who: Who, method: string, path: string, body?: unknown, etag?: string) =>
+    app.request(`/admin/v1${path}`, {
+      method,
+      headers: {
+        cookie: who.cookie,
+        'cf-connecting-ip': '203.0.113.9',
+        ...(method === 'GET' ? {} : { 'idempotency-key': crypto.randomUUID() }),
+        ...(etag ? { 'if-match': `"${etag}"` } : {}),
+        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+  const json = async (res: Response) => (await res.json()) as Json;
+  const auditOf = async (targetId: string) =>
+    (
+      await database.db.execute<{ action: string }>(sql`
+        SELECT action FROM admin_audit_log WHERE target_id = ${targetId} ORDER BY id`)
+    ).map((row) => row.action);
+
+  const header = { kind: 'page_header', content: { title: 'Synthetic page' } };
+  const text = (body: string) => ({ kind: 'rich_text', content: { body, width: 'narrow' } });
+
+  /** A new page, its id and ETag. */
+  const newPage = async (overrides: Json = {}) => {
+    const res = await call(editor, 'POST', '/cms/pages', {
+      slug: `/cms-${run}-${pages.length}`,
+      locale: 'en',
+      template: 'generic',
+      title: 'Synthetic page',
+      reason,
+      ...overrides,
+    });
+    expect(res.status).toBe(201);
+    const page = await json(res);
+    pages.push(String(page.id));
+    return page;
+  };
+  const putSections = (who: Who, page: Json, sections: Json[]) =>
+    call(
+      who,
+      'PUT',
+      `/cms/pages/${String(page.id)}/sections`,
+      { sections, reason },
+      String(page.etag),
+    );
+  const step = (who: Who, row: Json, name: string, path = 'pages', body: Json = {}) =>
+    call(
+      who,
+      'POST',
+      `/cms/${path}/${String(row.id)}/${name}`,
+      { reason, ...body },
+      String(row.etag),
+    );
+  /** Sections, review, approval and publish of a fresh page; the published page. */
+  const publishedPage = async (overrides: Json = {}) => {
+    let page = await newPage(overrides);
+    page = (await json(await putSections(editor, page, [{ inline_content: header }]))).page as Json;
+    page = await json(await step(editor, page, 'submit'));
+    page = await json(await step(reviewer, page, 'approve'));
+    const res = await step(reviewer, page, 'publish');
+    expect(res.status).toBe(200);
+    return json(res);
+  };
+
+  test('rules 1 and 2: draft → review → approved → published; a later edit is a new draft and the snapshot keeps serving', async () => {
+    const published = await publishedPage();
+    expect(published).toMatchObject({ status: 'published', version: 2 });
+    const live = String(published.live_revision_id);
+    const [snapshot] = await database.db.execute<{ data: Json }>(sql`
+      SELECT data FROM content_revisions WHERE id = ${live}::uuid`);
+    expect(snapshot!.data).toMatchObject({ title: 'Synthetic page', sections: [{ position: 0 }] });
+
+    const edited = await json(
+      await call(
+        editor,
+        'PATCH',
+        `/cms/pages/${String(published.id)}`,
+        { title: 'Newer draft', reason },
+        String(published.etag),
+      ),
+    );
+    expect(edited).toMatchObject({
+      status: 'draft',
+      version: 3,
+      title: 'Newer draft',
+      live_revision_id: live,
+    });
+    const [still] = await database.db.execute<{ data: Json }>(sql`
+      SELECT data FROM content_revisions WHERE id = ${live}::uuid`);
+    expect(still!.data.title).toBe('Synthetic page');
+    expect(await auditOf(String(published.id))).toEqual([
+      'cms.page.create',
+      'cms.page.update',
+      'cms.page.submit',
+      'cms.page.approve',
+      'cms.page.publish',
+      'cms.page.update',
+    ]);
+  });
+
+  test('rule 2: the approver is not the last editor; a step the workflow refuses is 409; early or stale is refused', async () => {
+    let page = await newPage();
+    page = (await json(await putSections(editor, page, [{ inline_content: header }]))).page as Json;
+    page = await json(await step(editor, page, 'submit'));
+    const self = await step(editor, page, 'approve');
+    expect(self.status).toBe(403);
+    expect((await json(self)).type).toContain('permission');
+    expect((await step(reviewer, page, 'publish')).status).toBe(409);
+    expect((await step(reviewer, { ...page, etag: '1-draft' }, 'approve')).status).toBe(412);
+    page = await json(await step(reviewer, page, 'approve'));
+    const past = await step(reviewer, page, 'schedule', 'pages', {
+      publish_at: '2000-01-01T00:00:00Z',
+    });
+    expect(past.status).toBe(409);
+    const later = await step(reviewer, page, 'schedule', 'pages', {
+      publish_at: new Date(Date.now() + 86_400_000).toISOString(),
+    });
+    expect(later.status).toBe(200);
+    const scheduled = await json(later);
+    const early = await step(reviewer, scheduled, 'publish');
+    expect(early.status).toBe(409);
+    expect(await auditOf(String(page.id))).toEqual([
+      'cms.page.create',
+      'cms.page.update',
+      'cms.page.submit',
+      'cms.page.approve',
+      'cms.page.schedule',
+    ]);
+  });
+
+  test('rule 3: a pcm page publishes only after a native review; an en row needs none', async () => {
+    let page = await newPage({ locale: 'pcm' });
+    page = (await json(await putSections(editor, page, [{ inline_content: header }]))).page as Json;
+    page = await json(await step(editor, page, 'submit'));
+    page = await json(await step(reviewer, page, 'approve'));
+    const refused = await step(reviewer, page, 'publish');
+    expect(refused.status).toBe(422);
+    const reviewed = await step(reviewer, page, 'native-review');
+    expect(reviewed.status).toBe(200);
+    page = await json(reviewed);
+    expect(page.native_reviewed_by).toBe(reviewer.adminId);
+    expect((await step(reviewer, page, 'publish')).status).toBe(200);
+    const english = await newPage();
+    expect((await step(reviewer, english, 'native-review')).status).toBe(422);
+  });
+
+  test('rule 4: block content is checked against its schema; undefined and legacy kinds are refused', async () => {
+    const create = (kind: string, content: Json) =>
+      call(editor, 'POST', '/cms/blocks', {
+        key: `cms_${run}_${kind}_${blocks.length}`,
+        locale: 'en',
+        kind,
+        content,
+        reason,
+      });
+    const ok = await create('cta_pair', {
+      primary: { label: 'A', target: '/a' },
+      secondary: { label: 'B', target: 'https://example.com/b' },
+    });
+    expect(ok.status).toBe(201);
+    const block = await json(ok);
+    blocks.push(String(block.id));
+    const bad = await create('cta_pair', {
+      primary: { label: 'A', target: '//evil.example' },
+      secondary: { label: 'B', target: '/b' },
+    });
+    expect(bad.status).toBe(422);
+    expect((await json(bad)).errors).toEqual([
+      expect.objectContaining({ path: 'content.primary.target' }),
+    ]);
+    expect((await create('facts_box', {})).status).toBe(422);
+    expect((await create('hero', {})).status).toBe(422);
+    const badLink = await call(
+      editor,
+      'PATCH',
+      `/cms/blocks/${String(block.id)}`,
+      {
+        content: {
+          primary: { label: 'x'.repeat(2), target: 'javascript:alert(1)' },
+          secondary: { label: 'B', target: '/b' },
+        },
+        reason,
+      },
+      String(block.etag),
+    );
+    expect(badLink.status).toBe(422);
+    expect(await auditOf(String(block.id))).toEqual(['cms.block.create']);
+  });
+
+  test('rule 5: at most two ink bands and exactly one h1 source, at save and at publish', async () => {
+    const page = await newPage();
+    const tooMany = await putSections(editor, page, [
+      { inline_content: header },
+      { inline_content: text('a'), surface: 'ink_band' },
+      { inline_content: text('b'), surface: 'ink_band' },
+      { inline_content: text('c'), surface: 'ink_band' },
+    ]);
+    expect(tooMany.status).toBe(422);
+    const none = await putSections(editor, page, [{ inline_content: text('a') }]);
+    expect(none.status).toBe(422);
+    const two = await putSections(editor, page, [
+      { inline_content: header },
+      {
+        inline_content: {
+          kind: 'hero_promise',
+          content: {
+            headline: 'Synthetic',
+            subhead: 'Synthetic',
+            cta: {},
+            visual_mode: 'illustration',
+          },
+        },
+      },
+    ]);
+    expect(two.status).toBe(422);
+    const good = await putSections(editor, page, [
+      { inline_content: header },
+      { inline_content: text('a'), surface: 'ink_band' },
+      { inline_content: text('b'), surface: 'ink_band' },
+    ]);
+    expect(good.status).toBe(200);
+    // A section whose block has since changed kind cannot exist, but its content is checked again
+    // at publish: an h1 source removed underneath the page (a section deleted by hand) refuses it.
+    let saved = (await json(good)).page as Json;
+    saved = await json(await step(editor, saved, 'submit'));
+    saved = await json(await step(reviewer, saved, 'approve'));
+    await database.db.execute(sql`
+      DELETE FROM site_page_sections WHERE page_id = ${String(saved.id)}::uuid AND position = 0`);
+    const publish = await step(reviewer, saved, 'publish');
+    expect(publish.status).toBe(422);
+  });
+
+  test('blocks: a block in use is not deleted; a revision restores as a new draft', async () => {
+    const created = await json(
+      await call(editor, 'POST', '/cms/blocks', {
+        key: `cms_${run}_header`,
+        locale: 'en',
+        kind: 'page_header',
+        content: { title: 'First title' },
+        reason,
+      }),
+    );
+    blocks.push(String(created.id));
+    const page = await newPage();
+    expect((await putSections(editor, page, [{ block_id: created.id }])).status).toBe(200);
+    const inUse = await call(
+      editor,
+      'DELETE',
+      `/cms/blocks/${String(created.id)}`,
+      { reason },
+      String(created.etag),
+    );
+    expect(inUse.status).toBe(409);
+    const edited = await json(
+      await call(
+        editor,
+        'PATCH',
+        `/cms/blocks/${String(created.id)}`,
+        { content: { title: 'Second title' }, reason },
+        String(created.etag),
+      ),
+    );
+    const history = (
+      await json(await call(editor, 'GET', `/cms/blocks/${String(created.id)}/revisions`))
+    ).items as Json[];
+    expect(history.map((r) => r.kind)).toEqual(['save', 'save']);
+    const first = history[history.length - 1]!;
+    const restored = await json(
+      await call(
+        editor,
+        'POST',
+        `/cms/blocks/${String(created.id)}/revisions/${String(first.id)}/restore`,
+        { reason },
+        String(edited.etag),
+      ),
+    );
+    expect(restored).toMatchObject({
+      status: 'draft',
+      version: 3,
+      content: { title: 'First title' },
+    });
+    expect(await auditOf(String(created.id))).toEqual([
+      'cms.block.create',
+      'cms.block.update',
+      'cms.block.restore',
+    ]);
+  });
+});
