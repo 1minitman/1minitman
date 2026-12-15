@@ -26,7 +26,17 @@ import {
   onAuditCommitted,
 } from './modules/admin-access';
 import { createModerationModule } from './modules/media-moderation';
+import { createSafetyCatalogueModule, registerReasonExecutors } from './modules/safety-catalogue';
+import {
+  createCaseExtras,
+  createSafetyCasesModule,
+  watchersOnDecide,
+} from './modules/safety-cases';
+import { postgresSafetyRisk, registerRiskExecutors } from './modules/safety-risk';
+import { postgresSafetyReports } from './modules/safety-reports';
 import { banRequesterFrom, createBadgeReviewModule } from './modules/verification';
+import { registerLadderExecutor } from './modules/safety-ladder';
+import { createSafetyAppealsModule } from './modules/safety-appeals';
 import { createQueueRegistry, moderationCaseReassigner } from './modules/review-queue';
 import { createRangeBreachCheck, dummyPasswordHash } from './platform/passwords';
 import { createFieldCipher, fieldKeySourceFromEnv } from './platform/crypto';
@@ -36,7 +46,6 @@ import {
   createMemberOptionsSource,
   registerCatalogueExecutors,
 } from './modules/catalogues';
-import { registerBillingWebhooks } from './modules/billing';
 import {
   createAnnouncementRepository,
   createMemberAnnouncements,
@@ -89,10 +98,14 @@ import {
   postgresAccountStatus,
   postgresEntitlementSource,
   redisEntitlementCache,
-  createAbuseRuleEvaluator,
-  postgresAbuseHitRecorder,
-  postgresAbuseRuleSource,
 } from './modules/member-identity';
+import {
+  createReports,
+  postgresAbuseRuleEvaluator,
+  postgresReportStore,
+  postgresRulePackSource,
+} from './modules/safety';
+import { createSafetyRulesModule, registerRuleExecutors } from './modules/safety-rules';
 import {
   createMediaService,
   createPreferencesService,
@@ -103,7 +116,27 @@ import {
   postgresProfileStore,
   createVariantSigner,
 } from './modules/member-profile';
-import { createIntroService, redisIntroPresence } from './modules/messaging';
+import {
+  chatCodecs,
+  createChatReads,
+  createConversationActions,
+  createIntroService,
+  createDirectSpecs,
+  createMessageSender,
+  postgresDirectSpecStore,
+  createConversationCloser,
+  postgresCloseStore,
+  postgresLocaleOf,
+  postgresSendStore,
+  registerMessagingSocketEvents,
+  requestsCodec,
+  typingStore,
+  nullChatSigner,
+  postgresActionsStore,
+  postgresChatReader,
+  redisIntroPresence,
+} from './modules/messaging';
+import { blockedListCodec, createBlockService, postgresBlockStore } from './modules/safety-blocks';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
 import { MAX_BODY_BYTES } from './platform/body-limit';
 import {
@@ -137,6 +170,7 @@ import {
   postgresPolicySource,
   publishPolicyChange,
   subscribeToPolicyChanges,
+  checkRateLimit,
 } from './platform/rate-limit';
 import { createAdminSearch, createAdminSearchRegistry } from './platform/search';
 import { createConsoleRepository } from './modules/console';
@@ -274,8 +308,10 @@ const gateway = createWebSocketGateway({
   denyList: memberAuthPorts.denyList,
   relay,
   registry: createRedisConnectionRegistry(redis),
-  // Feature events that name a `rateLimitPolicy` (MOD-08 `messages.user`) consume it here.
+  // Feature events that name a `rateLimitPolicy` (MOD-08 `chat.actions`) consume it here.
   rateLimits,
+  // TRX-267 (P-0472): the per-socket frame cap, admin-managed; read once per socket per minute.
+  frameCap: () => platformConfig.remoteConfig.get('realtime.socket_frames_per_minute'),
   logger,
 });
 
@@ -290,9 +326,6 @@ const webhooks = createWebhookIntake({
 // Notifications (MOD-11-API-01): the enqueue port, the e-mail and SMS senders, and the Resend and
 // Termii webhooks on the intake above.
 const notifications = createNotifications({ env, webhooks, logger });
-
-// MOD-10-API-03: the RevenueCat webhook on the same intake; 503 until its secret is set.
-registerBillingWebhooks({ env, webhooks, logger });
 
 // Field encryption of `_enc` columns (TRX-057, 1MM-ADR-0083): KMS in production, the local
 // master key before it. Without a key every `_enc` read and write refuses (503).
@@ -364,6 +397,14 @@ registerCatalogueExecutors(adminAccess.approvalRegistry);
 registerTemplateExecutors(adminAccess.approvalRegistry);
 registerBroadcastExecutors(adminAccess.approvalRegistry);
 registerAnnouncementExecutors(adminAccess.approvalRegistry);
+// MOD-09-API-09: abuse rules change only by approval (rule 28).
+registerRuleExecutors(adminAccess.approvalRegistry);
+// MOD-09-API-09c: sanction reason codes change only by approval (GAP-MOD09-72).
+registerReasonExecutors(adminAccess.approvalRegistry);
+// MOD-09-API-09b (P-0499): device ban and unban, four eyes under users.ban (GAP-MOD09-06).
+registerRiskExecutors(adminAccess.approvalRegistry);
+// MOD-09-API-08: the sanctions ladder changes only through its own executor (rule 27).
+registerLadderExecutor(adminAccess.approvalRegistry);
 // Admin global search (MOD-00 stage B): modules register their result types here; each is read
 // only by the holders of its permission, checked by MOD-01's pipeline. None is registered yet
 // (members come with MOD-04).
@@ -495,11 +536,7 @@ const variantSigner = exportsStorage
 const memberProfile = createProfileService({
   store: postgresProfileStore(database, variantSigner ? { signer: variantSigner } : {}),
   entitlements: memberEntitlements,
-  abuse: createAbuseRuleEvaluator({
-    source: postgresAbuseRuleSource(database),
-    hits: postgresAbuseHitRecorder(database),
-    logger,
-  }),
+  abuse: postgresAbuseRuleEvaluator({ database, logger, limiter: rateLimits.limiter }),
 });
 // MOD-04-API-04: the member's media. Uploads go to the quarantine bucket with the same R2 token
 // as the export links; without storage the routes answer 503. `media.process` takes the
@@ -511,6 +548,7 @@ const memberMedia = exportsStorage
       entitlements: memberEntitlements,
       queue: pendingRowMediaQueue,
       logger,
+      appEnv: env.APP_ENV,
     })
   : null;
 if (!memberMedia) {
@@ -531,6 +569,37 @@ const mediaModeration = createModerationModule({
   ...(exportsStorage ? { storage: exportsStorage } : {}),
   logger,
   registry: reviewQueues,
+});
+// MOD-09-API-06: A14 cases on the same registry. Sanctions answer 503 until MOD-05's commands
+// merge (GAP-MOD09-40).
+// MOD-09-API-08: A16 appeals on the same registry. Overturns that lift a sanction answer 503
+// until MOD-05's commands merge (GAP-MOD09-56); owed paid days until MOD-10's (GAP-MOD09-57).
+const safetyAppeals = createSafetyAppealsModule({
+  database: adminDatabase,
+  config: platformConfig.remoteConfig,
+  registry: reviewQueues,
+  ...(exportsStorage ? { storage: exportsStorage } : {}),
+});
+const safetyCases = createSafetyCasesModule({
+  database: adminDatabase,
+  config: platformConfig.remoteConfig,
+  scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
+  registry: reviewQueues,
+  adminStream,
+  // MOD-09-API-06b (P-0490): watchers hear of a decision in its own transaction.
+  onDecided: watchersOnDecide,
+  logger,
+});
+// MOD-09-API-06b (P-0490): watch, QA and the age check. A failed age check bans through the same
+// RestrictionPort as a case decision (unavailable until MOD-05's commands merge, GAP-MOD09-40).
+// The ID links sign in `originals` when storage is set; without it that route answers 503.
+const caseExtras = createCaseExtras(adminDatabase, undefined, exportsStorage ?? undefined);
+// MOD-09-API-07 (P-0491): A14 reports and the frozen evidence viewer; evidence media is signed
+// with P-0407's signer for the console (at most 5 minutes), none without storage.
+const safetyReports = postgresSafetyReports({
+  database: adminDatabase,
+  config: platformConfig.remoteConfig,
+  ...(variantSigner ? { signer: variantSigner } : {}),
 });
 // MOD-06-API-07: A12, the Black Badge review, on the same registry and claim rules. "Also ban"
 // goes through A11's approval (`member.ban`), asked only by a decider who holds `users.ban`.
@@ -611,6 +680,70 @@ const memberSignInMethods = memberOAuth
     })
   : null;
 
+// MOD-08-API-09: the one close path; MOD-09-API-03's blocks announce what they close through it.
+const conversationCloser = createConversationCloser({
+  store: postgresCloseStore(database),
+  publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
+  logger,
+});
+// MOD-08-API-03 (TRX-247): intro open and message; presence in Redis, frames on the gateway.
+const memberIntros = createIntroService({
+  database,
+  entitlements: createEntitlementResolver({
+    source: postgresEntitlementSource(database),
+    cache: redisEntitlementCache(redis),
+  }),
+  abuse: postgresAbuseRuleEvaluator({ database, logger, limiter: rateLimits.limiter }),
+  presence: redisIntroPresence(redis),
+  publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
+  logger,
+});
+
+// MOD-08-API-07 (TRX-262): read marking, settings, reactions and delete (migration 0087).
+const memberConversationActions = createConversationActions({
+  store: postgresActionsStore(database),
+  reader: postgresChatReader(database),
+  entitlements: createEntitlementResolver({
+    source: postgresEntitlementSource(database),
+    cache: redisEntitlementCache(redis),
+  }),
+  publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
+  logger,
+});
+
+// MOD-08-API-06 (TRX-257): the chat send through send_message() (migration 0084).
+const memberSend = createMessageSender({
+  store: postgresSendStore(database),
+  reader: postgresChatReader(database),
+  signer: nullChatSigner,
+  entitlements: createEntitlementResolver({
+    source: postgresEntitlementSource(database),
+    cache: redisEntitlementCache(redis),
+  }),
+  abuse: postgresAbuseRuleEvaluator({ database, logger, limiter: rateLimits.limiter }),
+  limit: (policy, memberId) => checkRateLimit(rateLimits, policy, memberId, logger),
+  publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
+  logger,
+});
+
+// MOD-08-API-10 (P-0454, TRX-265): the chat's client-to-server WebSocket events, on the same
+// services as REST; typing is capped by `chat.typing` (dropped silently over it).
+registerMessagingSocketEvents(gateway, {
+  sender: memberSend,
+  actions: memberConversationActions,
+  openIntro: (memberId, sessionId) => memberIntros.open(memberId, sessionId),
+  typing: typingStore(database, redis),
+  typingAllowed: async (memberId) => {
+    const check = await checkRateLimit(rateLimits, 'chat.typing', memberId, logger);
+    return (
+      check.outcome !== 'limited' &&
+      check.outcome !== 'locked' &&
+      !(check.outcome === 'unavailable' && check.refuse)
+    );
+  },
+  localeOf: postgresLocaleOf(database),
+});
+
 const app = createApp({
   env,
   logger,
@@ -639,6 +772,27 @@ const app = createApp({
     ...(memberMedia ? { memberMedia } : {}),
     mediaModeration: {
       moderation: mediaModeration,
+      scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
+    },
+    safetyRules: createSafetyRulesModule({ database: adminDatabase, logger }),
+    safetyCatalogue: createSafetyCatalogueModule({ database: adminDatabase }),
+    safetyLadder: { database: adminDatabase },
+    safetyAppeals: {
+      appeals: safetyAppeals,
+      scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
+    },
+    safetyCases: {
+      cases: safetyCases,
+      caseExtras,
+      scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
+    },
+    // MOD-09-API-09b (P-0499): the A17 risk views; counts, ids and enums only.
+    safetyRisk: {
+      risk: postgresSafetyRisk({ database: adminDatabase, config: platformConfig.remoteConfig }),
+      scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
+    },
+    safetyReports: {
+      reports: safetyReports,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
     },
     badgeReview: {
@@ -682,25 +836,61 @@ const app = createApp({
     // MOD-06-API-06: PM4; after a withdrawal, the entitlement cache goes and the sockets hear it.
     memberVerification: postgresVerificationStore(database),
     verificationWithdrawn: (memberId) => entitlementSignal.changed(memberId),
-    // MOD-08-API-03 (TRX-247): intro open and message; presence in Redis, frames on the gateway.
-    memberIntros: createIntroService({
-      database,
+    // MOD-08-API-03 (TRX-247): intro open and message (one service, shared with the chat socket).
+    memberIntros,
+    // MOD-08-API-05 (TRX-255): the chat list and search, mounted; photos wait for #400's signer.
+    memberChat: createChatReads({
+      reader: postgresChatReader(database),
+      signer: nullChatSigner,
       entitlements: createEntitlementResolver({
         source: postgresEntitlementSource(database),
         cache: redisEntitlementCache(redis),
       }),
-      abuse: createAbuseRuleEvaluator({
-        source: postgresAbuseRuleSource(database),
-        hits: postgresAbuseHitRecorder(database),
-        logger,
+      codecs: chatCodecs(),
+    }),
+    memberConversationActions,
+    memberSend,
+    // MOD-08-API-08 (TRX-264): Direct Specs and DM requests through migration 0089's functions.
+    memberDirectSpecs: createDirectSpecs({
+      store: postgresDirectSpecStore(database),
+      entitlements: createEntitlementResolver({
+        source: postgresEntitlementSource(database),
+        cache: redisEntitlementCache(redis),
       }),
-      presence: redisIntroPresence(redis),
+      abuse: postgresAbuseRuleEvaluator({ database, logger, limiter: rateLimits.limiter }),
+      signer: nullChatSigner,
+      codec: requestsCodec(),
       publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
+      logger,
+    }),
+    // MOD-08-API-09 (TRX-266): unmatch through migration 0091's one close path.
+    memberCloser: conversationCloser,
+    // MOD-09-API-03 (TRX-277): blocks through migration 0099 and the close path above.
+    // MOD-09-API-04 (TRX-278): reports, their evidence (0100), case, money signal and also_block.
+    memberReports: createReports({
+      store: postgresReportStore(database, {
+        undoSeconds: () => platformConfig.remoteConfig.getOr('block.undo_seconds', 6),
+      }),
+      abuse: postgresAbuseRuleEvaluator({ database, logger, limiter: rateLimits.limiter }),
+      announce: conversationCloser.announceClosed,
+      logger,
+    }),
+    memberBlocks: createBlockService({
+      store: postgresBlockStore(database),
+      announce: conversationCloser.announceClosed,
+      config: {
+        undoSeconds: () => platformConfig.remoteConfig.getOr('block.undo_seconds', 6),
+        rematchHours: () => platformConfig.remoteConfig.getOr('block.rematch_hours', 48),
+      },
+      ...(variantSigner ? { signer: variantSigner } : {}),
+      codec: blockedListCodec(),
       logger,
     }),
     ...(memberPhone ? { memberPhone } : {}),
     ...(memberSignInMethods ? { memberSignInMethods } : {}),
     memberPrompts,
+    // MOD-09-API-02b (TRX-281): the client abuse-rule pack.
+    memberRulePack: postgresRulePackSource(database),
     memberAnnouncements: createMemberAnnouncements(database),
     memberPushTokens: createMemberPushTokens(database),
     memberPreferences: createMemberPreferences(database),
