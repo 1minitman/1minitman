@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { trialIdentityKey } from '@1minitman/billing';
 import {
   flutterwaveFromProcess,
   refundsFromProcess,
@@ -88,5 +89,19 @@ describe('trialIdentityFromProcess (P-0513, TRX-300 keyed)', () => {
       { secret: '', appEnv: 'production' },
       { secret: '', appEnv: 'production' },
     ]);
+  });
+});
+
+describe('the worker trial key with nothing set (review)', () => {
+  test('no TRIAL_IDENTITY_KEY and no APP_ENV: no key at all, never the unkeyed fallback', () => {
+    const fingerprint = new Uint8Array(32).fill(7);
+    expect([
+      withEnv({ TRIAL_IDENTITY_KEY: undefined, APP_ENV: undefined }, () =>
+        trialIdentityKey(fingerprint, trialIdentityFromProcess()),
+      ),
+      withEnv({ TRIAL_IDENTITY_KEY: undefined, APP_ENV: 'staging' }, () =>
+        trialIdentityKey(fingerprint, trialIdentityFromProcess()),
+      )?.length,
+    ]).toEqual([null, 32]);
   });
 });

@@ -254,13 +254,20 @@ describe.skipIf(!ready)('0129 · the Premium trial', () => {
           RETURNING id::text AS id`;
         return row!.id;
       };
-      const record = async (who: string, sub: string) => {
-        await tx.unsafe('SET LOCAL ROLE app_worker');
-        const [row] = await tx<{ r: string }[]>`
-          SELECT record_store_trial(${who}::uuid, 'app_store', ${sub}::uuid, now() + interval '3 days',
-                                    ${keys.get(who) ?? null}::bytea) AS r`;
-        await tx`RESET ROLE`;
-        return row!.r;
+      const record = async (who: string, sub: string, key = keys.get(who) ?? null) => {
+        await tx`SAVEPOINT r`;
+        try {
+          await tx.unsafe('SET LOCAL ROLE app_worker');
+          const [row] = await tx<{ r: string }[]>`
+            SELECT record_store_trial(${who}::uuid, 'app_store', ${sub}::uuid, now() + interval '3 days',
+                                      ${key}::bytea) AS r`;
+          await tx`RESET ROLE`;
+          await tx`RELEASE SAVEPOINT r`;
+          return row!.r;
+        } catch (error) {
+          await tx`ROLLBACK TO SAVEPOINT r`;
+          return (error as { code?: string }).code ?? 'error';
+        }
       };
       const a = await member(tx, { face: 555 });
       const subA = await storeSub(a);
@@ -268,6 +275,9 @@ describe.skipIf(!ready)('0129 · the Premium trial', () => {
       const subB = await storeSub(b);
       const c = await member(tx, { face: null });
       const subC = await storeSub(c);
+      // Review: a key that is not 32 bytes is refused (22023), before anything is recorded.
+      const d = await member(tx, { face: 556 });
+      const shortKey = await record(d, await storeSub(d), Buffer.from([1, 2, 3]));
       const results = [
         await record(a, subA),
         await record(a, subA),
@@ -277,11 +287,12 @@ describe.skipIf(!ready)('0129 · the Premium trial', () => {
 
       const [rows] = await tx<{ n: number }[]>`
         SELECT count(*)::int AS n FROM trials WHERE user_id IN (${a}::uuid, ${b}::uuid, ${c}::uuid)`;
-      return { results, trials: rows!.n };
+      return { results, trials: rows!.n, shortKey };
     });
     expect(seen).toEqual({
       results: ['recorded', 'recorded', 'trial_already_used', 'identity_unavailable'],
       trials: 1,
+      shortKey: '22023',
     });
   });
 

@@ -270,6 +270,15 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync: the web tri
       otherEvent: await read(who, event),
       noEvent: await read(who, null),
     }).toEqual({ own: true, otherEvent: '42501', noEvent: '42501' });
+    // Review: a received Flutterwave event naming the same member is not a store event.
+    const eventId = `trs-fw-${crypto.randomUUID()}`;
+    const [web] = await worker.sql<{ id: string }[]>`
+      INSERT INTO webhook_events (provider, event_id, event_type, signature_valid, payload)
+      VALUES ('flutterwave', ${eventId}, 'charge.completed', true,
+              ${JSON.stringify({ event: { app_user_id: other } })}::jsonb)
+      RETURNING id::text AS id`;
+    expect(await read(other, web!.id)).toBe('42501');
+    await owner`DELETE FROM webhook_events WHERE id = ${web!.id}::uuid`;
     await owner`UPDATE webhook_events SET status = 'processed' WHERE id = ${event}::uuid`;
     expect(await read(other, event)).toBe('42501');
   });
