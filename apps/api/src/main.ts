@@ -46,6 +46,7 @@ import {
   createMemberOptionsSource,
   registerCatalogueExecutors,
 } from './modules/catalogues';
+import { registerBillingWebhooks } from './modules/billing';
 import {
   createAnnouncementRepository,
   createMemberAnnouncements,
@@ -326,6 +327,9 @@ const webhooks = createWebhookIntake({
 // Notifications (MOD-11-API-01): the enqueue port, the e-mail and SMS senders, and the Resend and
 // Termii webhooks on the intake above.
 const notifications = createNotifications({ env, webhooks, logger });
+
+// MOD-10-API-03: the RevenueCat webhook on the same intake; 503 until its secret is set.
+registerBillingWebhooks({ env, webhooks, logger });
 
 // Field encryption of `_enc` columns (TRX-057, 1MM-ADR-0083): KMS in production, the local
 // master key before it. Without a key every `_enc` read and write refuses (503).

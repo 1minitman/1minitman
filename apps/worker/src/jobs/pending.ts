@@ -13,7 +13,6 @@ export const pendingJobs: readonly PendingJob[] = [
   { name: 'feed.refill', owner: 'MOD-07' },
   { name: 'billing.grace', owner: 'MOD-10' },
   { name: 'billing.reconcile', owner: 'MOD-10' },
-  { name: 'billing.sync', owner: 'MOD-10', task: 'MOD-10-API-03' },
   { name: 'billing.trial_reminder', owner: 'MOD-10' },
   { name: 'briefing.refresh', owner: 'MOD-10' },
   { name: 'entitlements.reconcile', owner: 'MOD-10' },

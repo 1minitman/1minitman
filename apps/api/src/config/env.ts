@@ -126,6 +126,9 @@ const EnvSchema = z
     TERMII_BASE_URL: z.union([z.literal(''), z.url()]).default(''),
     /** The account's secret key: Termii signs its delivery receipts with it. */
     TERMII_SECRET_KEY: z.string().default(''),
+    // MOD-10-API-03 (GAP-MOD10-25, PLACEHOLDER): the Authorization value RevenueCat sends with each
+    // webhook. Unset, /webhooks/revenuecat answers 503 and accepts nothing.
+    REVENUECAT_WEBHOOK_AUTH: z.string().default(''),
     /**
      * Twilio Programmable Messaging (GAP-MOD11-18, TRX-156): the SMS sender when Termii's settings
      * are not set. The Messaging Service is preferred and is the only sender production accepts
