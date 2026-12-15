@@ -69,60 +69,75 @@ const topLevel = (args: string): string[] => {
   return parts;
 };
 
-/** Every `INSERT INTO notifications` statement of the migrations, with its codes and keys. */
+/** The `INSERT INTO notifications` statements of one SQL text (schema-qualified or quoted too). */
+const statementSites = (file: string, text: string): Site[] => {
+  const sql = text
+    .split('\n')
+    .map((line) => line.replace(/--.*$/, ''))
+    .join('\n');
+  const found: Site[] = [];
+  const pattern = /INSERT\s+INTO\s+(?:"?public"?\s*\.\s*)?"?notifications"?(?![\w"])/gi;
+  for (let match = pattern.exec(sql); match; match = pattern.exec(sql)) {
+    const end = sql.indexOf(';', match.index);
+    const statement = sql.slice(match.index, end < 0 ? undefined : end);
+    const codes = [...statement.matchAll(/'([A-Z][0-9]{2,3})'/g)]
+      .map((m) => m[1]!)
+      .filter((code) => CODES.has(code));
+    const args = buildObjectArgs(statement);
+    const parts = args === null ? null : topLevel(args);
+    const keys =
+      parts === null || parts.length % 2 !== 0
+        ? null
+        : parts
+            .filter((_, i) => i % 2 === 0)
+            .map((key) => /^'([a-z][a-z0-9_]*)'$/.exec(key)?.[1] ?? '');
+    const line = sql.slice(0, match.index).split('\n').length;
+    found.push({
+      where: `${file}:${line}`,
+      codes: [...new Set(codes)],
+      keys: keys && keys.every(Boolean) ? keys : null,
+    });
+  }
+  return found;
+};
+
+/** One statement's verdict: unreadable, or the arguments each of its templates misses. */
+const verdictOf = (site: Site): 'unreadable' | Record<string, string[]> => {
+  if (site.codes.length === 0 || site.keys === null) return 'unreadable';
+  const supplied = new Set(site.keys.map((key) => key.replace(/_enc$/, '')));
+  const missing: Record<string, string[]> = {};
+  for (const code of site.codes) {
+    const needed = TEMPLATE_COPY[code as keyof typeof TEMPLATE_COPY]!.arguments.filter(
+      (name) => name !== 'link' && !supplied.has(name),
+    );
+    if (needed.length > 0) missing[code] = [...needed];
+  }
+  return missing;
+};
+
+/** Every `INSERT INTO notifications` statement of the migrations. */
 const sites = (): Site[] =>
   readdirSync(MIGRATIONS)
     .filter((file) => file.endsWith('.sql'))
     .sort()
-    .flatMap((file) => {
-      const sql = readFileSync(join(MIGRATIONS, file), 'utf8')
-        .split('\n')
-        .map((line) => line.replace(/--.*$/, ''))
-        .join('\n');
-      const found: Site[] = [];
-      const pattern = /INSERT\s+INTO\s+notifications\b/gi;
-      for (let match = pattern.exec(sql); match; match = pattern.exec(sql)) {
-        const end = sql.indexOf(';', match.index);
-        const statement = sql.slice(match.index, end < 0 ? undefined : end);
-        const codes = [...statement.matchAll(/'([A-Z][0-9]{2,3})'/g)]
-          .map((m) => m[1]!)
-          .filter((code) => CODES.has(code));
-        const args = buildObjectArgs(statement);
-        const parts = args === null ? null : topLevel(args);
-        const keys =
-          parts === null || parts.length % 2 !== 0
-            ? null
-            : parts
-                .filter((_, i) => i % 2 === 0)
-                .map((key) => /^'([a-z][a-z0-9_]*)'$/.exec(key)?.[1] ?? '');
-        const line = sql.slice(0, match.index).split('\n').length;
-        found.push({
-          where: `${file}:${line}`,
-          codes: [...new Set(codes)],
-          keys: keys && keys.every(Boolean) ? keys : null,
-        });
-      }
-      return found;
-    });
+    .flatMap((file) => statementSites(file, readFileSync(join(MIGRATIONS, file), 'utf8')));
 
 describe('SQL notification enqueuers pass their copy arguments (TRX-176)', () => {
-  test('every INSERT INTO notifications names its template and builds its params readably', () => {
-    const unreadable = sites()
-      .filter((site) => site.codes.length === 0 || site.keys === null)
-      .map((site) => site.where);
-    expect(unreadable).toEqual([]);
+  test('every INSERT INTO notifications of the migrations names its template and builds its params readably', () => {
+    expect(
+      sites()
+        .filter((site) => verdictOf(site) === 'unreadable')
+        .map((s) => s.where),
+    ).toEqual([]);
   });
 
-  test("each statement's params cover the copy's arguments, apart from the known gaps", () => {
+  test("each migration statement's params cover the copy's arguments, apart from the known gaps", () => {
     const missing: Record<string, string[]> = {};
     for (const site of sites()) {
-      if (!site.keys) continue;
-      const supplied = new Set(site.keys.map((key) => key.replace(/_enc$/, '')));
-      for (const code of site.codes) {
-        const needed = TEMPLATE_COPY[code as keyof typeof TEMPLATE_COPY]!.arguments.filter(
-          (name) => name !== 'link' && !supplied.has(name),
-        );
-        if (needed.length > 0) missing[`${site.where.split(':')[0]}:${code}`] = [...needed];
+      const verdict = verdictOf(site);
+      if (verdict === 'unreadable') continue;
+      for (const [code, names] of Object.entries(verdict)) {
+        missing[`${site.where.split(':')[0]}:${code}`] = names;
       }
     }
     expect(missing).toEqual(
@@ -130,10 +145,37 @@ describe('SQL notification enqueuers pass their copy arguments (TRX-176)', () =>
     );
   });
 
-  test('the reader finds a statement and its keys (a fixture, so the scan is not vacuous)', () => {
-    const args = buildObjectArgs(
-      "INSERT INTO notifications (user_id, params) SELECT u, jsonb_build_object('group', g.name, 'group_id', coalesce(x, (y)))",
-    );
-    expect(topLevel(args!).filter((_, i) => i % 2 === 0)).toEqual(["'group'", "'group_id'"]);
+  test('the reader and the check on fixtures: a missing argument, a sealed one, a qualified name, the unreadable', () => {
+    const one = (sql: string) => {
+      const [site] = statementSites('fixture.sql', sql);
+      return site ? verdictOf(site) : 'no statement';
+    };
+    const n32 = (params: string) => `
+      INSERT INTO notifications (user_id, template_code, channel, locale, params, dedupe_key)
+      SELECT p_user, t.code, ch, u.locale, ${params}, 'k'
+        FROM notification_templates t, unnest(t.channels) AS ch, users u
+       WHERE t.code = 'N32' AND u.id = p_user
+      ON CONFLICT DO NOTHING;`;
+    expect({
+      preFix: one(n32("jsonb_build_object('group_id', p_group, 'group_name', g.name)")),
+      fixed: one(n32("jsonb_build_object('group', g.name, 'group_id', coalesce(a, (b)))")),
+      sealed: one(
+        "INSERT INTO notifications (params) SELECT jsonb_build_object('name_enc', x) WHERE t.code = 'N05';",
+      ),
+      qualified: one(
+        `INSERT INTO "public"."notifications" (params) SELECT jsonb_build_object('x', 1) WHERE t.code = 'N32';`,
+      ),
+      noCode: one("INSERT INTO notifications (params) SELECT jsonb_build_object('group', g.name);"),
+      notOneObject: one("INSERT INTO notifications (params) SELECT v_params WHERE t.code = 'N32';"),
+      otherTable: one('INSERT INTO notifications_log (x) VALUES (1);'),
+    }).toEqual({
+      preFix: { N32: ['group'] },
+      fixed: {},
+      sealed: {},
+      qualified: { N32: ['group'] },
+      noCode: 'unreadable',
+      notOneObject: 'unreadable',
+      otherTable: 'no statement',
+    });
   });
 });
