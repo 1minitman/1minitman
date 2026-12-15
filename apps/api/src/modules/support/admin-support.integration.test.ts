@@ -59,7 +59,7 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('support inbox on PostgreS
   });
 
   /** An active admin holding the `support` role (so `support.tickets`) in `scope`; none when null. */
-  const newAdmin = async (name = 'Tobi', scope: Scope | null = GLOBAL[0]!) => {
+  const newAdmin = async (name = 'Tobi', scope: Scope | null = GLOBAL[0]!, role = 'support') => {
     const [row] = await owner<{ id: string }[]>`
       INSERT INTO admin_users (email, full_name, display_name, status, password_hash)
       VALUES (${`sup.${run}.${admins.length}@1minit.com`}, 'Real Name', ${name}, 'active', 'not-a-real-hash')
@@ -69,7 +69,7 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('support inbox on PostgreS
       await owner`
         INSERT INTO admin_user_roles (admin_id, role_id, scope_kind, scope_value)
         SELECT ${row!.id}::uuid, id, ${scope.kind}::scope_kind_t, ${scope.value}
-          FROM admin_roles WHERE key = 'support'`;
+          FROM admin_roles WHERE key = ${role}`;
     }
     return row!.id;
   };
@@ -224,10 +224,11 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('support inbox on PostgreS
 
   test('patch: the assignee must hold support.tickets in a scope covering the ticket (422 out_of_scope)', async () => {
     const agent = await newAdmin();
-    const [ng, gh, none, global] = [
+    const [ng, gh, none, finance, global] = [
       await newAdmin('Ngozi', { kind: 'country', value: 'NG' }),
       await newAdmin('Kofi', { kind: 'country', value: 'GH' }),
       await newAdmin('Nobody', null),
+      await newAdmin('Fola', GLOBAL[0]!, 'finance'),
       await newAdmin('Ada'),
     ];
     const ticket = await memberTicket(await newMember('NG'));
@@ -241,7 +242,8 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('support inbox on PostgreS
           `${error.code}:${(error.details?.errors ?? []).map((e) => `${e.path}/${e.code}/${e.message.split(':')[0]}`).join()}`,
       );
     const { version } = (await store().detail(actor(agent), ticket.id))!;
-    for (const outside of [gh, none]) {
+    // Another permission held globally (finance has no support.tickets) does not cover it.
+    for (const outside of [gh, none, finance]) {
       expect(
         await reasonOf(
           store().patch(actor(agent), ticket.id, version, { assigned_admin_id: outside }),
@@ -406,6 +408,10 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('support inbox on PostgreS
     await store().merge(actor(agent), first.id, second.id);
     const { version } = (await store().detail(actor(agent), first.id))!;
     expect(await codeOf(store().patch(actor(agent), first.id, version, { status: 'open' }))).toBe(
+      'ticket_closed',
+    );
+    // A change that would change nothing is refused too, not answered as a no-op.
+    expect(await codeOf(store().patch(actor(agent), first.id, version, { status: 'closed' }))).toBe(
       'ticket_closed',
     );
     expect(await codeOf(store().reply(actor(agent), first.id, 'Hello'))).toBe('ticket_closed');
