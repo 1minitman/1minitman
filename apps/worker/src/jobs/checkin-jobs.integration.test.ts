@@ -1,0 +1,208 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { createDatabase, type Database } from '@1minitman/db';
+import { sql } from 'drizzle-orm';
+import { databaseTestsReady, locked, workerUrl } from '../platform/test-database';
+import { recordingLogger } from '../platform/test-support';
+import {
+  createCheckinDue,
+  createCheckinEscalate,
+  escalateMissedCheckins,
+  markCheckinsDue,
+} from './checkin-jobs';
+
+// checkin.due and checkin.escalate as app_worker (MOD-13-WRK-02; P-0564; TRX-349) with a
+// controlled clock. An accepted date's check-ins come from 0161's trigger; the runs are limited
+// to this file's check-ins (the database is shared in CI). The acceptance: a missed check-in
+// reaches the desk in one run, and running twice creates one escalation, one N25 per due time
+// and one desk notice per admin.
+
+const run = crypto.randomUUID().slice(0, 8);
+const NOW = new Date('2027-03-01T20:00:00Z');
+const at = (minutes: number) => new Date(NOW.getTime() + minutes * 60_000).toISOString();
+
+describe.skipIf(!databaseTestsReady)('the check-in jobs', () => {
+  let db: Database;
+  let n = 0;
+  let venue = '';
+  let admin = '';
+  const checkinIds: string[] = [];
+
+  beforeAll(async () => {
+    db = createDatabase({ url: workerUrl ?? '', surface: 'worker', appEnv: 'local', max: 3 });
+    const [v] = await db.db.execute<{ id: string }>(sql`
+      INSERT INTO venues (name, area, category, location)
+      VALUES (${`Check ${run}`}, 'Lekki', 'cafe', 'SRID=4326;POINT(3.4219 6.4281)')
+      RETURNING id::text AS id`);
+    venue = v!.id;
+    const [a] = await db.db.execute<{ id: string }>(sql`
+      INSERT INTO admin_users (email, full_name, display_name, status, password_hash)
+      VALUES (${`ck-${run}@example.com`}, 'Synthetic Desk', 'Desk', 'active', 'not-a-real-hash')
+      RETURNING id::text AS id`);
+    admin = a!.id;
+    await db.db.execute(sql`
+      INSERT INTO admin_user_roles (admin_id, role_id)
+      SELECT ${admin}::uuid, r.id FROM admin_roles r
+        JOIN admin_role_permissions rp ON rp.role_id = r.id AND rp.permission_key = 'safety.escalations'
+       WHERE r.archived_at IS NULL
+       LIMIT 1`);
+  });
+  afterAll(async () => {
+    await locked(async () => {
+      await db.db.execute(sql`DELETE FROM notifications WHERE dedupe_key LIKE ${'checkin.due:%'}
+                                 AND user_id IN (SELECT id FROM users WHERE email LIKE ${`ckw.${run}.%`})`);
+      await db.db.execute(sql`DELETE FROM admin_notifications WHERE admin_id = ${admin}::uuid`);
+      await db.db.execute(sql`DELETE FROM safety_escalations
+                               WHERE user_id IN (SELECT id FROM users WHERE email LIKE ${`ckw.${run}.%`})`);
+      await db.db.execute(sql`DELETE FROM meetups WHERE venue_id = ${venue}::uuid`);
+      await db.db.execute(sql`DELETE FROM users WHERE email LIKE ${`ckw.${run}.%`}`);
+      await db.db.execute(sql`DELETE FROM admin_users WHERE id = ${admin}::uuid`);
+      await db.db.execute(sql`DELETE FROM venues WHERE id = ${venue}::uuid`);
+    });
+    await db.close();
+  });
+
+  const user = async () => {
+    n += 1;
+    const [row] = await db.db.execute<{ id: string }>(sql`
+      INSERT INTO users (email, first_name, status, onboarding_step)
+      VALUES (${`ckw.${run}.${n}@example.test`}, 'Synthetic', 'active', 10)
+      RETURNING id::text AS id`);
+    return row!.id;
+  };
+  /** An accepted date ending `endsIn` minutes from NOW: 0161 gives both people a check-in. */
+  const acceptedDate = async (endsIn: number) => {
+    const [a, b] = [await user(), await user()].sort();
+    const [conversation] = await db.db.execute<{ id: string }>(sql`
+      INSERT INTO conversations (kind, user_a, user_b, state)
+      VALUES ('direct_spec', ${a}::uuid, ${b}::uuid, 'open') RETURNING id::text AS id`);
+    await db.db.execute(sql`
+      INSERT INTO conversation_participants (conversation_id, user_id)
+      VALUES (${conversation!.id}::uuid, ${a}::uuid), (${conversation!.id}::uuid, ${b}::uuid)`);
+    const [m] = await db.db.execute<{ id: string }>(sql`
+      INSERT INTO meetups (kind, title, created_by, conversation_id, venue_id, starts_at, ends_at, status)
+      VALUES ('date', 'Coffee', ${a}::uuid, ${conversation!.id}::uuid, ${venue}::uuid,
+              ${at(endsIn - 120)}::timestamptz, ${at(endsIn)}::timestamptz, 'accepted')
+      RETURNING id::text AS id`);
+    const rows = await db.db.execute<{ id: string; user_id: string }>(sql`
+      SELECT id::text AS id, user_id::text AS user_id FROM safety_checkins
+       WHERE meetup_id = ${m!.id}::uuid ORDER BY user_id`);
+    checkinIds.push(...rows.map((r) => r.id));
+    return { meetup: m!.id, a: a!, b: b!, checkins: rows.map((r) => r.id) };
+  };
+  const state = async (ids: string[]) =>
+    (
+      await db.db.execute<{ status: string; alerted: boolean }>(sql`
+        SELECT status::text AS status, alert_sent_at IS NOT NULL AS alerted FROM safety_checkins
+         WHERE id = ANY(${`{${ids.join(',')}}`}::uuid[]) ORDER BY user_id`)
+    ).map((r) => ({ ...r }));
+  const n25 = async (users: string[]) =>
+    Number(
+      (
+        await db.db.execute<{ n: number }>(sql`
+          SELECT count(*)::int AS n FROM notifications
+           WHERE template_code = 'N25' AND user_id = ANY(${`{${users.join(',')}}`}::uuid[])`)
+      )[0]!.n,
+    );
+
+  test('checkin.due: a check-in at its time becomes due and its member gets N25 once; one not yet due is left; a second run does nothing', async () => {
+    const now = await acceptedDate(-1);
+    const later = await acceptedDate(30);
+    const options = {
+      logger: recordingLogger(),
+      now: NOW,
+      onlyIds: [...now.checkins, ...later.checkins],
+    };
+    expect(await markCheckinsDue(db, options)).toEqual({ due: 2 });
+    expect(await markCheckinsDue(db, options)).toEqual({ due: 0 });
+    expect(await state(now.checkins)).toEqual([
+      { status: 'due', alerted: false },
+      { status: 'due', alerted: false },
+    ]);
+    expect((await state(later.checkins)).map((s) => s.status)).toEqual(['scheduled', 'scheduled']);
+    // N25 is push only: one row per member, once.
+    expect(await n25([now.a, now.b])).toBe(2);
+    expect(await n25([later.a, later.b])).toBe(0);
+  });
+
+  test('checkin.escalate: past respond_by with no answer, both alerted, one missed_checkin escalation each and a desk notice; an answered one and one still in time are left; a second run adds nothing', async () => {
+    const missed = await acceptedDate(-30);
+    const inTime = await acceptedDate(-5);
+    await db.db.execute(sql`
+      UPDATE safety_checkins SET status = 'ok', response = 'ok', responded_at = ${at(-20)}::timestamptz
+       WHERE id = ${missed.checkins[1]!}::uuid`);
+    const options = {
+      logger: recordingLogger(),
+      now: NOW,
+      onlyIds: [...missed.checkins, ...inTime.checkins],
+    };
+    const first = await escalateMissedCheckins(db, options);
+    const second = await escalateMissedCheckins(db, options);
+    expect([first.escalated, second.escalated]).toEqual([1, 0]);
+    expect(first.noticed).toBeGreaterThanOrEqual(1);
+    expect(second.noticed).toBe(0);
+    expect(await state(missed.checkins)).toEqual([
+      { status: 'alerted', alerted: true },
+      { status: 'ok', alerted: false },
+    ]);
+    expect((await state(inTime.checkins)).map((s) => s.status)).toEqual(['scheduled', 'scheduled']);
+    const raised = await db.db.execute<{
+      kind: string;
+      checkin_id: string;
+      public_ref: string;
+      id: string;
+    }>(sql`
+      SELECT kind::text AS kind, checkin_id::text AS checkin_id, public_ref, id::text AS id
+        FROM safety_escalations WHERE user_id = ${missed.a}::uuid`);
+    expect(raised.map((r) => [r.kind, r.checkin_id])).toEqual([
+      ['missed_checkin', missed.checkins[0]!],
+    ]);
+    const notices = await db.db.execute<{
+      type: string;
+      priority: number;
+      title: string;
+      link: string;
+    }>(sql`
+      SELECT type, priority, title, link FROM admin_notifications
+       WHERE admin_id = ${admin}::uuid AND dedupe_key = ${`safety.escalation_created:${raised[0]!.id}`}`);
+    expect(notices.map((r) => ({ ...r }))).toEqual([
+      {
+        type: 'safety.escalation_created',
+        priority: 1,
+        title: `Missed check-in ${raised[0]!.public_ref}`,
+        link: `/safety/escalations/${raised[0]!.id}`,
+      },
+    ]);
+  });
+
+  test('a member’s open escalation for that meet-up takes the missed check-in: no second escalation', async () => {
+    const date = await acceptedDate(-30);
+    await db.db.execute(sql`
+      INSERT INTO safety_escalations (user_id, kind, meetup_id)
+      VALUES (${date.a}::uuid, 'missed_checkin', ${date.meetup}::uuid)`);
+    await escalateMissedCheckins(db, {
+      logger: recordingLogger(),
+      now: NOW,
+      onlyIds: date.checkins,
+    });
+    const [count] = await db.db.execute<{ n: number }>(sql`
+      SELECT count(*)::int AS n FROM safety_escalations WHERE user_id = ${date.a}::uuid`);
+    expect(count!.n).toBe(1);
+  });
+
+  test('the job wrappers run as checkin.due and checkin.escalate and log counts only', async () => {
+    const date = await acceptedDate(-30);
+    const logger = recordingLogger();
+    const ctx = { database: db, logger } as never;
+    await createCheckinDue({ run: { now: NOW, onlyIds: date.checkins } }).handle({} as never, ctx);
+    await createCheckinEscalate({ run: { now: NOW, onlyIds: date.checkins } }).handle(
+      {} as never,
+      ctx,
+    );
+    expect(createCheckinDue().name).toBe('checkin.due');
+    expect(createCheckinEscalate().name).toBe('checkin.escalate');
+    const lines = logger.lines.map((l) => [l.message, Object.keys(l.fields ?? {}).sort()]);
+    expect(lines).toContainEqual(['check-ins due', ['due']]);
+    expect(lines).toContainEqual(['missed check-ins escalated', ['escalated', 'noticed']]);
+    expect(JSON.stringify(logger.lines)).not.toMatch(/\+\d{6,}|latitude|longitude/);
+  });
+});

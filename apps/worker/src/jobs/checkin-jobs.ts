@@ -1,0 +1,168 @@
+import { enqueueNotification, raiseEscalation, withWorkerTx, type Database } from '@1minitman/db';
+import { sql, type SQL } from 'drizzle-orm';
+import { defineJob } from '../platform/job';
+import type { Logger } from '../platform/logger';
+
+// MOD-13-WRK-02 (P-0564; MOD-13 plan §4.2, rules 9–11; TRX-349): `checkin.due` and
+// `checkin.escalate`, every minute (0141). Both are idempotent per check-in: a row is claimed
+// with FOR UPDATE SKIP LOCKED and moved out of the state the job selects in the same transaction
+// as everything it writes, so a second run (or a second worker) finds nothing to do; the
+// notification and the desk rows carry dedupe keys besides. No phone number, token or location
+// is read or logged here (rule 28): the logs carry counts only.
+//
+// The trusted-contact alert of rule 11 (a `missed_checkin` message to each active contact,
+// through the outbox) waits for MOD-13-API-05 (trusted contacts) and MOD-13-WRK-03 (the sender):
+// GAP-MOD13-17. The desk's live `escalation.created` event goes with MOD-13-API-09 (coordinator);
+// until then A15 sees the escalation on its next read, and each holder of `safety.escalations`
+// gets an `admin_notifications` row now.
+
+/** Check-ins handled per transaction. */
+export const CHECKIN_BATCH_SIZE = 200;
+
+/** N25 "Safety check-in due" [DD §1]: push, category `security` (bypasses quiet hours). */
+export const CHECKIN_DUE_TEMPLATE = 'N25';
+
+/** The console permission whose holders work A15 (ADM A15). */
+export const ESCALATION_PERMISSION = 'safety.escalations';
+export const ESCALATION_NOTICE_TYPE = 'safety.escalation_created';
+
+export interface CheckinJobOptions {
+  logger: Logger;
+  now?: Date;
+  /** Tests only: touch these check-ins alone (the database is shared in CI). */
+  onlyIds?: readonly string[];
+}
+
+const scopeOf = (options: CheckinJobOptions): SQL =>
+  options.onlyIds ? sql`AND c.id = ANY(${`{${options.onlyIds.join(',')}}`}::uuid[])` : sql``;
+
+/**
+ * `checkin.due` (rule 9; plan §4.2): every live check-in at its `due_at` becomes `due`, and the
+ * member gets N25 in the same transaction (the outbox), once per check-in and due time.
+ */
+export const markCheckinsDue = async (
+  database: Database,
+  options: CheckinJobOptions,
+): Promise<{ due: number }> => {
+  const at = (options.now ?? new Date()).toISOString();
+  let due = 0;
+  for (;;) {
+    const batch = await withWorkerTx(database, async (tx) => {
+      const rows = await tx.execute<{
+        id: string;
+        user_id: string;
+        meetup_id: string;
+        due: string;
+      }>(sql`
+        SELECT c.id::text AS id, c.user_id::text AS user_id, c.meetup_id::text AS meetup_id,
+               to_char(c.due_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS due
+          FROM safety_checkins c
+         WHERE c.status IN ('scheduled', 'snoozed') AND c.responded_at IS NULL
+           AND c.due_at <= ${at}::timestamptz ${scopeOf(options)}
+         ORDER BY c.due_at, c.id
+         LIMIT ${CHECKIN_BATCH_SIZE}
+           FOR UPDATE SKIP LOCKED`);
+      for (const row of rows) {
+        await tx.execute(sql`UPDATE safety_checkins SET status = 'due' WHERE id = ${row.id}::uuid`);
+        await enqueueNotification(tx, {
+          templateCode: CHECKIN_DUE_TEMPLATE,
+          recipient: { kind: 'member', userId: row.user_id },
+          params: { meetup_id: row.meetup_id },
+          // A snooze moves due_at, so the next due time sends again; a rerun never does.
+          dedupeKey: `checkin.due:${row.id}:${row.due}`,
+        });
+        due += 1;
+      }
+      return rows.length;
+    });
+    if (batch < CHECKIN_BATCH_SIZE) break;
+  }
+  return { due };
+};
+
+/**
+ * `checkin.escalate` (rule 11; plan §4.2): every live check-in past `respond_by` with no answer, in
+ * one transaction: `alerted` with `alert_sent_at`, a `missed_checkin` escalation through
+ * `raise_escalation()` (0161: merged into the member's open one for that meet-up), and one
+ * `admin_notifications` row per active holder of `safety.escalations` (deduplicated per
+ * escalation). The trusted-contact message waits (GAP-MOD13-17).
+ */
+export const escalateMissedCheckins = async (
+  database: Database,
+  options: CheckinJobOptions,
+): Promise<{ escalated: number; noticed: number }> => {
+  const at = (options.now ?? new Date()).toISOString();
+  let escalated = 0;
+  let noticed = 0;
+  for (;;) {
+    const batch = await withWorkerTx(database, async (tx) => {
+      // idx_checkins_due: (respond_by) WHERE status IN ('scheduled', 'due', 'snoozed').
+      const rows = await tx.execute<{ id: string; user_id: string; meetup_id: string }>(sql`
+        SELECT c.id::text AS id, c.user_id::text AS user_id, c.meetup_id::text AS meetup_id
+          FROM safety_checkins c
+         WHERE c.status IN ('scheduled', 'due', 'snoozed') AND c.responded_at IS NULL
+           AND c.respond_by < ${at}::timestamptz ${scopeOf(options)}
+         ORDER BY c.respond_by, c.id
+         LIMIT ${CHECKIN_BATCH_SIZE}
+           FOR UPDATE SKIP LOCKED`);
+      for (const row of rows) {
+        await tx.execute(sql`
+          UPDATE safety_checkins SET status = 'alerted', alert_sent_at = ${at}::timestamptz
+           WHERE id = ${row.id}::uuid`);
+        const raised = await raiseEscalation(tx, {
+          userId: row.user_id,
+          kind: 'missed_checkin',
+          meetupId: row.meetup_id,
+          checkinId: row.id,
+        });
+        // A refusal here is a fault (the check-in is the member's own): fail the batch.
+        if (!raised.ok) throw new Error(`missed check-in escalation refused: ${raised.refusal}`);
+        const notices = await tx.execute<{ admin_id: string }>(sql`
+          INSERT INTO admin_notifications (admin_id, type, priority, title, link, dedupe_key)
+          SELECT DISTINCT u.id, ${ESCALATION_NOTICE_TYPE}, 1,
+                 ${`Missed check-in ${raised.value.publicRef}`},
+                 ${`/safety/escalations/${raised.value.id}`},
+                 ${`${ESCALATION_NOTICE_TYPE}:${raised.value.id}`}
+            FROM admin_users u
+            JOIN admin_user_roles ur ON ur.admin_id = u.id AND ur.revoked_at IS NULL
+                                    AND (ur.expires_at IS NULL OR ur.expires_at > now())
+            JOIN admin_roles r ON r.id = ur.role_id AND r.archived_at IS NULL
+            JOIN admin_role_permissions rp ON rp.role_id = r.id
+                                          AND rp.permission_key = ${ESCALATION_PERMISSION}
+           WHERE u.status = 'active'
+          ON CONFLICT (admin_id, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING
+          RETURNING admin_id::text AS admin_id`);
+        escalated += 1;
+        noticed += notices.length;
+      }
+      return rows.length;
+    });
+    if (batch < CHECKIN_BATCH_SIZE) break;
+  }
+  return { escalated, noticed };
+};
+
+/** `checkin.due`: every minute (`worker_jobs.cron`, migration 0141). */
+export const createCheckinDue = (deps: { run?: Pick<CheckinJobOptions, 'onlyIds' | 'now'> } = {}) =>
+  defineJob({
+    name: 'checkin.due',
+    async handle(_payload, { database, logger }) {
+      const outcome = await markCheckinsDue(database, { ...deps.run, logger });
+      logger.info('check-ins due', { ...outcome });
+    },
+  });
+
+/** `checkin.escalate`: every minute (`worker_jobs.cron`, migration 0141). */
+export const createCheckinEscalate = (
+  deps: { run?: Pick<CheckinJobOptions, 'onlyIds' | 'now'> } = {},
+) =>
+  defineJob({
+    name: 'checkin.escalate',
+    async handle(_payload, { database, logger }) {
+      const outcome = await escalateMissedCheckins(database, { ...deps.run, logger });
+      logger.info('missed check-ins escalated', { ...outcome });
+    },
+  });
+
+export const checkinDue = createCheckinDue();
+export const checkinEscalate = createCheckinEscalate();
