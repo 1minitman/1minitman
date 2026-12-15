@@ -274,6 +274,8 @@ GRANT EXECUTE ON FUNCTION undo_reaction(uuid, uuid, text) TO app_api, app_worker
 GRANT EXECUTE ON FUNCTION decide_intro(uuid, uuid, intro_decision_t) TO app_api, app_worker;
 -- MOD-08-API-03 (P-0446, TRX-247, migration 0079): opening the intro, from the member API only.
 GRANT EXECUTE ON FUNCTION open_intro(uuid, uuid, boolean) TO app_api;
+-- MOD-08-API-04 (P-0448, TRX-258, migration 0085): the intro skip, from the member API only.
+GRANT EXECUTE ON FUNCTION skip_intro(uuid, uuid, int) TO app_api;
 GRANT EXECUTE ON FUNCTION unmatch(uuid, uuid) TO app_api, app_worker;
 -- read_watermark() (migration 0082, TRX-255): only the member API's thread read calls it.
 GRANT EXECUTE ON FUNCTION read_watermark(uuid) TO app_api;

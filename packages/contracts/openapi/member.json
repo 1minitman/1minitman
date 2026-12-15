@@ -4790,6 +4790,84 @@
           }
         ]
       },
+      "IntroDecisionResult": {
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "waiting",
+              "both_keep",
+              "moved_on"
+            ]
+          },
+          "conversation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "notice": {
+            "$ref": "#/components/schemas/FairUseNotice"
+          }
+        },
+        "required": [
+          "outcome"
+        ]
+      },
+      "FairUseNotice": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "enum": [
+              "chat.fair_use"
+            ]
+          }
+        },
+        "required": [
+          "key"
+        ]
+      },
+      "IntroDecisionRequest": {
+        "type": "object",
+        "properties": {
+          "decision": {
+            "$ref": "#/components/schemas/IntroDecision"
+          }
+        },
+        "required": [
+          "decision"
+        ],
+        "additionalProperties": false
+      },
+      "IntroDecision": {
+        "type": "string",
+        "enum": [
+          "keep",
+          "move_on"
+        ]
+      },
+      "IntroSkipResult": {
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "skipped_to_chat"
+            ]
+          },
+          "conversation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "notice": {
+            "$ref": "#/components/schemas/FairUseNotice"
+          }
+        },
+        "required": [
+          "outcome",
+          "conversation_id"
+        ]
+      },
       "BadgePhoneChallenge": {
         "type": "object",
         "properties": {
@@ -6140,84 +6218,6 @@
           "other",
           "intro_status",
           "decide_by"
-        ]
-      },
-      "IntroDecisionResult": {
-        "type": "object",
-        "properties": {
-          "outcome": {
-            "type": "string",
-            "enum": [
-              "waiting",
-              "both_keep",
-              "moved_on"
-            ]
-          },
-          "conversation_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "notice": {
-            "$ref": "#/components/schemas/FairUseNotice"
-          }
-        },
-        "required": [
-          "outcome"
-        ]
-      },
-      "FairUseNotice": {
-        "type": "object",
-        "properties": {
-          "key": {
-            "type": "string",
-            "enum": [
-              "chat.fair_use"
-            ]
-          }
-        },
-        "required": [
-          "key"
-        ]
-      },
-      "IntroDecisionRequest": {
-        "type": "object",
-        "properties": {
-          "decision": {
-            "$ref": "#/components/schemas/IntroDecision"
-          }
-        },
-        "required": [
-          "decision"
-        ],
-        "additionalProperties": false
-      },
-      "IntroDecision": {
-        "type": "string",
-        "enum": [
-          "keep",
-          "move_on"
-        ]
-      },
-      "IntroSkipResult": {
-        "type": "object",
-        "properties": {
-          "outcome": {
-            "type": "string",
-            "enum": [
-              "skipped_to_chat"
-            ]
-          },
-          "conversation_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "notice": {
-            "$ref": "#/components/schemas/FairUseNotice"
-          }
-        },
-        "required": [
-          "outcome",
-          "conversation_id"
         ]
       },
       "ThreadPage": {
@@ -14422,6 +14422,238 @@
         }
       }
     },
+    "/v1/intros/{id}/decision": {
+      "post": {
+        "tags": [
+          "Intro"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Keep talking or move on (MF3)",
+        "description": "Blind and final (rule 5): a repeat returns the stored outcome. `waiting` until both have chosen; `both_keep` creates the conversation and keeps the intro messages (`conversation_id`, and the fair-use `notice` past the Gold soft cap, TRX-001); `moved_on` ends the match and hides the pair both ways (rule 6). 409 `intro_not_ended` before the intro has ended. A verified Free member’s Keep is recorded, and after `both_keep` they get 403 `entitlement` (`chat.full`, upsell `D15` Premium; the intro is saved; rule 7).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IntroDecisionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The outcome so far.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntroDecisionResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`entitlement`: Entitlement required",
+            "x-problem-codes": [
+              "entitlement"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`intro_not_ended`: Intro not ended",
+            "x-problem-codes": [
+              "intro_not_ended"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/intros/{id}/skip": {
+      "post": {
+        "tags": [
+          "Intro"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Skip the intro and go straight to chat (D5)",
+        "description": "Needs `chat.skip_intro` (Premium and Gold; 403 `entitlement`, upsell `D15` Premium; rule 10). Uses a conversation slot: 403 `conversation_limit` at the open-conversations limit (upsell `D15` Premium or Gold). 409 `already_decided` once decided. One live thread per pair (`uq_conv_live_pair`). Carries the fair-use `notice` past the Gold soft cap (TRX-001).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The conversation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntroSkipResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`entitlement`: Entitlement required; `conversation_limit`: Conversation limit",
+            "x-problem-codes": [
+              "entitlement",
+              "conversation_limit"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`already_decided`: Already decided",
+            "x-problem-codes": [
+              "already_decided"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/verification/phone/start": {
       "post": {
         "tags": [
@@ -16674,240 +16906,6 @@
             "description": "`validation`: Validation failed",
             "x-problem-codes": [
               "validation"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "`internal`: Internal error",
-            "x-problem-codes": [
-              "internal"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/intros/{id}/decision": {
-      "post": {
-        "tags": [
-          "Intro"
-        ],
-        "security": [
-          {
-            "memberToken": []
-          }
-        ],
-        "x-rate-limit-policy": null,
-        "summary": "Keep talking or move on (MF3)",
-        "description": "Blind and final (rule 5): a repeat returns the stored outcome. `waiting` until both have chosen; `both_keep` creates the conversation and keeps the intro messages (`conversation_id`, and the fair-use `notice` past the Gold soft cap, TRX-001); `moved_on` ends the match and hides the pair both ways (rule 6). 409 `intro_not_ended` before the intro has ended. A verified Free member’s Keep is recorded, and after `both_keep` they get 403 `entitlement` (`chat.full`, upsell `D15` Premium; the intro is saved; rule 7).",
-        "x-1mm-status": "not-built",
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "required": true,
-            "name": "id",
-            "in": "path"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/IntroDecisionRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The outcome so far.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/IntroDecisionResult"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
-            "x-problem-codes": [
-              "unauthenticated",
-              "session_expired"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`entitlement`: Entitlement required",
-            "x-problem-codes": [
-              "entitlement"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "`not_found`: Not found",
-            "x-problem-codes": [
-              "not_found"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "`intro_not_ended`: Intro not ended",
-            "x-problem-codes": [
-              "intro_not_ended"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "`validation`: Validation failed",
-            "x-problem-codes": [
-              "validation"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "`internal`: Internal error",
-            "x-problem-codes": [
-              "internal"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/intros/{id}/skip": {
-      "post": {
-        "tags": [
-          "Intro"
-        ],
-        "security": [
-          {
-            "memberToken": []
-          }
-        ],
-        "x-rate-limit-policy": null,
-        "summary": "Skip the intro and go straight to chat (D5)",
-        "description": "Needs `chat.skip_intro` (Premium and Gold; 403 `entitlement`, upsell `D15` Premium; rule 10). Uses a conversation slot: 403 `conversation_limit` at the open-conversations limit (upsell `D15` Premium or Gold). 409 `already_decided` once decided. One live thread per pair (`uq_conv_live_pair`). Carries the fair-use `notice` past the Gold soft cap (TRX-001).",
-        "x-1mm-status": "not-built",
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "required": true,
-            "name": "id",
-            "in": "path"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The conversation.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/IntroSkipResult"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
-            "x-problem-codes": [
-              "unauthenticated",
-              "session_expired"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`entitlement`: Entitlement required; `conversation_limit`: Conversation limit",
-            "x-problem-codes": [
-              "entitlement",
-              "conversation_limit"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "`not_found`: Not found",
-            "x-problem-codes": [
-              "not_found"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "`already_decided`: Already decided",
-            "x-problem-codes": [
-              "already_decided"
             ],
             "content": {
               "application/problem+json": {

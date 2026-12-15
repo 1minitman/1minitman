@@ -302,6 +302,60 @@ export const openIntro = async (tx: Tx, input: OpenIntroInput): Promise<OpenIntr
   }
 };
 
+// ---- The intro skip (migration 0085, MOD-08-API-04, P-0448; TRX-258) ----
+
+export interface SkipIntroInput {
+  sessionId: string;
+  /** The member skipping: the access token's subject, never a request value. */
+  userId: string;
+  /** The skipper's `chat.open_conversations`; null is unlimited. */
+  slotLimit: number | null;
+}
+
+/**
+ * What `skip_intro()` did. On `ok` the match conversation is open with both participant rows and
+ * the skipper holds a slot; the intro is settled as `skipped_to_chat`. Otherwise nothing changed:
+ * - `blocked`, `match_ended`, `expired`: the intro is no longer there (the API's 404);
+ * - `already_decided`: decided, or the pair already has a live thread (409);
+ * - `conversation_limit` (53400): the skipper has no slot left (403);
+ * - `not_participant`: no such session, or not one of its pair (42501).
+ */
+export type SkipIntroResult =
+  | { ok: true; conversationId: string }
+  | {
+      ok: false;
+      refusal:
+        | 'blocked'
+        | 'match_ended'
+        | 'expired'
+        | 'already_decided'
+        | 'conversation_limit'
+        | 'not_participant';
+    };
+
+export const skipIntro = async (tx: Tx, input: SkipIntroInput): Promise<SkipIntroResult> => {
+  try {
+    const rows = await tx.transaction((savepoint) =>
+      savepoint.execute<{
+        outcome: 'skipped_to_chat' | 'blocked' | 'match_ended' | 'expired' | 'already_decided';
+        conversation_id: string | null;
+      }>(sql`
+        SELECT outcome, conversation_id::text AS conversation_id
+          FROM skip_intro(${input.sessionId}::uuid, ${input.userId}::uuid, ${input.slotLimit}::int)`),
+    );
+    const row = rows[0]!;
+    return row.outcome === 'skipped_to_chat'
+      ? { ok: true, conversationId: row.conversation_id! }
+      : { ok: false, refusal: row.outcome };
+  } catch (error) {
+    const pg = pgError(error);
+    if (pg?.code === '53400' && pg.message === 'conversation limit') {
+      return { ok: false, refusal: 'conversation_limit' };
+    }
+    return { ok: false, refusal: refusalOf(error) };
+  }
+};
+
 // ---- The chat send (migration 0084, MOD-08-API-06, P-0450; TRX-257) ----
 
 /** The kinds a member sends through the chat send (date invites are MOD-13's, later). */
