@@ -64,8 +64,8 @@ import {
 import { createModerationModule } from '../media-moderation';
 import { createQueueRegistry } from '../review-queue';
 import { createSafetyCasesModule } from '../safety-cases';
+import { postgresSafetyReports } from '../safety-reports';
 import { createBadgeReviewModule } from '../verification';
-import { createSafetyAppealsModule } from '../safety-appeals';
 import { newRecoveryCodes } from './domain/recovery-codes';
 import { base32Decode, base32Encode, generateTotpSecret, totpCode, totpStep } from './domain/totp';
 import {
@@ -158,9 +158,8 @@ const A13_WRITE =
 
 const A14_WRITE =
   'a MOD-09 A14 case write: it needs a report, escalation or rule-hit case in a queue, which the scan does not create; its answer carries case, member-reference and admin display-name fields only, never session, factor or credential data (MOD-09’s own tests drive each to success); it answers here with 404';
-
-const A16_WRITE =
-  'a MOD-09 A16 write: an appeal needs a member’s sanction and appeal, which the scan does not create (404), and a ladder change needs If-Match with the stored version (428); their answers carry appeal, ladder and approval fields only, never session, factor or credential data (MOD-09’s own tests drive each to success)';
+const A14_REPORT_WRITE =
+  'a MOD-09 A14 report write or evidence open: it needs a member’s report, which the scan does not create; its answer carries report, case and frozen-evidence fields only, never admin, session or factor data (MOD-09-API-07’s own tests drive each to success); it answers here with 404';
 
 /**
  * The write operations the scan does not drive to a 2xx, each with the reason. The gate checks
@@ -218,10 +217,10 @@ export const NO_SUCCESS: Record<string, string> = {
   'POST /cases/{id}/release': A14_WRITE,
   'POST /cases/{id}/assign': A14_WRITE,
   'POST /cases/{id}/decide': A14_WRITE,
-  'PUT /sanctions/ladder': A16_WRITE,
-  'POST /appeals/{id}/claim': A16_WRITE,
-  'POST /appeals/{id}/decide': A16_WRITE,
-  'POST /appeals/{id}/evidence': A16_WRITE,
+  'PATCH /reports/{id}': A14_REPORT_WRITE,
+  'POST /reports/{id}/resolve': A14_REPORT_WRITE,
+  'POST /reports/{id}/duplicate': A14_REPORT_WRITE,
+  'POST /reports/{id}/evidence': A14_REPORT_WRITE,
 };
 
 /** One argon2 hash of the test password for every fixture in this file: each hash costs
@@ -710,19 +709,6 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
         scopesOf: (adminId: string, permission: string) =>
           adminScopes(database, adminId, permission),
       },
-      // MOD-09-API-08: the ladder and A16 appeals on the real store; config at its fallbacks.
-      safetyLadder: { database },
-      safetyAppeals: {
-        appeals: createSafetyAppealsModule({
-          database,
-          config: {
-            getOr: (_key: string, fallback: unknown) => Promise.resolve(fallback),
-          } as never,
-          registry: createQueueRegistry(),
-        }),
-        scopesOf: (adminId: string, permission: string) =>
-          adminScopes(database, adminId, permission),
-      },
       // MOD-09-API-06: A14 cases on the real store; config at its fallbacks, no stream.
       safetyCases: {
         cases: createSafetyCasesModule({
@@ -734,6 +720,17 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
             adminScopes(database, adminId, permission),
           registry: createQueueRegistry(),
           logger: base.logger,
+        }),
+        scopesOf: (adminId: string, permission: string) =>
+          adminScopes(database, adminId, permission),
+      },
+      // MOD-09-API-07: A14 reports on the real store; config at its fallbacks, no signer.
+      safetyReports: {
+        reports: postgresSafetyReports({
+          database,
+          config: {
+            getOr: (_key: string, fallback: unknown) => Promise.resolve(fallback),
+          } as never,
         }),
         scopesOf: (adminId: string, permission: string) =>
           adminScopes(database, adminId, permission),

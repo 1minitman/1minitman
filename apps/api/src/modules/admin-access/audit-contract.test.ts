@@ -516,21 +516,28 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   'POST /admin/v1/cases/{id}/assign': mod09(['case.assign']),
   'POST /admin/v1/cases/{id}/decide': mod09(['case.decide']),
 
-  // MOD-09 A16 (MOD-09-API-08, TRX-284): the ladder changes only by approval; an appeal decision
-  // is one action, and an overturn that credits paid days also writes `member.credit.create`.
-  'PUT /admin/v1/sanctions/ladder': {
+  // MOD-09 A14 reports (MOD-09-API-07, P-0491, TRX-283): each write one audit action; each evidence
+  // open one `report.evidence.view` row with its reason (rule 16); a refusal writes none.
+  'PATCH /admin/v1/reports/{id}': {
     module: 'MOD-09',
-    writes: [['sanctions.ladder.update.request']],
-    executes: 'sanctions.ladder.update',
-    proof: "MOD-09's own tests (safety-ladder/safety-ladder.integration.test.ts)",
+    writes: [['report.triage'], []],
+    proof: `../safety-reports/safety-reports.integration.test.ts › triage: If-Match is the report’s updated_at; a stale tag is 412, none is 428; the case priority moves`,
   },
-  'POST /admin/v1/appeals/{id}/claim': mod09(['appeal.claim']),
-  'POST /admin/v1/appeals/{id}/decide': mod09(
-    ['appeal.overturn'],
-    ['appeal.overturn', 'member.credit.create'],
-    ['appeal.uphold'],
-  ),
-  'POST /admin/v1/appeals/{id}/evidence': mod09(['appeal.evidence.view']),
+  'POST /admin/v1/reports/{id}/resolve': {
+    module: 'MOD-09',
+    writes: [['report.resolve'], []],
+    proof: `../safety-reports/safety-reports.integration.test.ts › resolve dismissed: the case closes, no N22; a second resolve is 409`,
+  },
+  'POST /admin/v1/reports/{id}/duplicate': {
+    module: 'MOD-09',
+    writes: [['report.duplicate'], []],
+    proof: `../safety-reports/safety-reports.integration.test.ts › duplicate: links to an open primary; resolving the primary closes it and N22 reaches its reporter`,
+  },
+  'POST /admin/v1/reports/{id}/evidence': {
+    module: 'MOD-09',
+    writes: [['report.evidence.view'], []],
+    proof: `../safety-reports/safety-reports.integration.test.ts › rules 16–17: frozen evidence only, roles not names, signed media, no-store, one audit row per open with its reason`,
+  },
 
   // MOD-11 templates (MOD-11-API-04a, TRX-152): a create, and a PATCH that is either a direct
   // edit or, for `required_channels` alone, an approval request (GAP-MOD11-17).
@@ -697,6 +704,7 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
   test('every admin write in the OpenAPI document has a row, and every row a write', () => {
     const doc = buildOpenApiDocument(testAppDeps(), 'admin');
     const writes = adminWrites(doc);
+    // 119 on develop, plus MOD-09-API-07's four report writes (P-0491).
     expect(writes.length).toBe(123);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
