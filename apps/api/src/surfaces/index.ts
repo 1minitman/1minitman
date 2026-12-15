@@ -1,7 +1,9 @@
 import {
   mountBadgeRoutes,
+  mountPhoneStepRoutes,
   mountVerificationRoutes,
   type BadgeStore,
+  type PhoneStep,
   type VerificationStore,
 } from '../modules/verification';
 import { registerDocsOnlyMemberRoutes } from './docs-only';
@@ -392,6 +394,8 @@ export interface SurfaceDeps {
   memberBilling?: MemberBillingStore;
   /** The receipt PDFs' storage; absent, `GET /v1/me/invoices/{id}/pdf` answers 503. */
   invoiceStorage?: { storage: ObjectStorage; bucket: Bucket };
+  /** MOD-06-API-03: the badge phone step (B1, B2). Absent, both routes answer 503. */
+  badgePhone?: PhoneStep;
   /** MOD-03-API-07: phone sign-in (P1). Absent, both routes answer 503. */
   memberPhone?: PhoneSignIn;
   /** MOD-03-API-06b: D17's sign-in methods. Absent, the three routes answer 503. */
@@ -514,6 +518,10 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       ...(deps.memberSend ? { sender: deps.memberSend } : {}),
     });
     // MOD-06-API-02: B0 and B7.
+    mountPhoneStepRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.badgePhone ? { phone: deps.badgePhone } : {}),
+    });
     mountBadgeRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberBadge ? { badge: deps.memberBadge } : {}),
