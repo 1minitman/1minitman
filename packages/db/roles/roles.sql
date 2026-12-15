@@ -438,6 +438,8 @@ GRANT SELECT (id, user_id, plan_code, provider, subscription_id, started_at, end
   ON trials TO app_api;
 GRANT EXECUTE ON FUNCTION invoice_pdf_key(uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION record_sandbox_badge_purchase(uuid, uuid) TO app_api;
+-- Migration 0120 (TRX-301): the role after a lapse, for BL6 (member API) and billing.grace (worker).
+GRANT EXECUTE ON FUNCTION role_after_lapse(uuid, uuid, timestamptz) TO app_api, app_worker;
 
 -- Analytics: aggregates only.
 GRANT SELECT ON mv_admin_daily_kpis, mv_revenue_daily, mv_moderation_sla, v_research_summary TO app_readonly;

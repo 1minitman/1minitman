@@ -23,6 +23,7 @@ export * from './schemas/member-billing';
 export * from './schemas/member-prompts';
 export * from './schemas/member-profile';
 export * from './schemas/member-preferences';
+export * from './schemas/member-plan-choices';
 export * from './schemas/member-media';
 export * from './errors/registry';
 export * from './errors/field-errors';
