@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
 import { createHash } from 'node:crypto';
+import { sql } from 'drizzle-orm';
 import postgres from 'postgres';
 import { postgresHelpStore } from './index';
 
@@ -214,6 +215,30 @@ describe.skipIf(!memberUrl || !ownerUrl)('help on PostgreSQL', () => {
        WHERE article_id = ${id}::uuid AND user_id IS NULL ORDER BY created_at LIMIT 1`;
     expect(Buffer.from(stored!.hash).equals(visit)).toBe(true);
     expect(await store.vote({ memberId: m }, slug('none'), 'en', yes)).toBe(false);
+  });
+
+  test('the database refuses a vote on an article that is not live, even called directly', async () => {
+    const archived = await publish('arch', 'en', 'Archived');
+    await owner`UPDATE help_articles SET status = 'archived' WHERE id = ${archived}::uuid`;
+    const [draft] = await owner<{ id: string }[]>`
+      INSERT INTO help_articles (category_id, slug, locale, title)
+      VALUES (${category}, ${slug('draft')}, 'en', 'Never published') RETURNING id::text AS id`;
+    articles.push(draft!.id);
+    const visit = createHash('sha256').update('visit-direct-call-0001').digest();
+    for (const id of [archived, draft!.id]) {
+      const code = await database.db
+        .transaction((tx) =>
+          tx.execute(sql`SELECT cast_help_vote(${id}::uuid, true, false, ${visit}::bytea)`),
+        )
+        .then(
+          () => 'ok',
+          (error: unknown) =>
+            (error as { code?: string; cause?: { code?: string } }).cause?.code ??
+            (error as { code?: string }).code,
+        );
+      expect(code).toBe('P0002');
+      expect(await counters(id)).toEqual({ yes: 0, no: 0 });
+    }
   });
 
   test('the rating shows only once help.min_votes_for_rate is set and reached; reads count views', async () => {

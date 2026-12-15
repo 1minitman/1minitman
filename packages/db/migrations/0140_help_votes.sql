@@ -10,7 +10,9 @@
 --    the vote, and a member's call ignores it. A definer, because a visitor cannot read their earlier
 --    vote under 0139's row policies, and the counters are on `help_articles`. The answer is
 --    `inserted`, `changed` or `unchanged`. Search path pinned; only app_api may execute it
---    (roles.sql). 0139's member vote policies stay, unused by the API.
+--    (roles.sql). 0139's member vote policies stay, unused by the API. Only a live article takes a
+--    vote (rule 1's live: a live revision, not archived, not past `unpublish_at`), checked here as
+--    well as by the route, so a direct call cannot move a draft's or an archived article's counters.
 --
 -- Run notes
 --   * Run `pnpm db:roles` straight after this file: the function's EXECUTE is there.
@@ -30,6 +32,12 @@ DECLARE
 BEGIN
   IF v_member IS NULL AND (p_visit_hash IS NULL OR octet_length(p_visit_hash) <> 32) THEN
     RAISE EXCEPTION 'a visitor''s vote needs its visit hash' USING ERRCODE = '22023';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM help_articles a
+                  WHERE a.id = p_article AND a.live_revision_id IS NOT NULL
+                    AND a.status <> 'archived'
+                    AND (a.unpublish_at IS NULL OR a.unpublish_at > now())) THEN
+    RAISE EXCEPTION 'help article % is not live', p_article USING ERRCODE = 'P0002';
   END IF;
   IF v_member IS NOT NULL THEN
     INSERT INTO help_article_votes (article_id, user_id, helpful, opened_chat)
