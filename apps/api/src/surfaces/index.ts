@@ -105,9 +105,12 @@ import {
 } from '../modules/media-moderation';
 import { mountSafetyCaseRoutes, type CaseExtras, type SafetyCases } from '../modules/safety-cases';
 import { mountRiskRoutes, type SafetyRisk } from '../modules/safety-risk';
+import { mountLadderRoutes } from '../modules/safety-ladder';
+import { mountAppealRoutes, type SafetyAppeals } from '../modules/safety-appeals';
+import type { Database } from '@1minitman/db';
 import { mountReportRoutes, type SafetyReports } from '../modules/safety-reports';
+import { mountRulePackRoutes, type RulePackSource } from '../modules/safety';
 import type { IdempotencyStore } from '../platform/idempotency';
-import { mountBlockRoutes, type BlockService } from '../modules/safety-blocks';
 import {
   mountActionsRoutes,
   mountChatListRoutes,
@@ -276,6 +279,16 @@ export interface SurfaceDeps {
     adminChecks?: BadgeAdminRoutesDeps['adminChecks'];
   };
   /**
+   * MOD-09-API-08: the sanctions ladder (read, and change under approval). Left out, the routes
+   * answer 503.
+   */
+  safetyLadder?: { database: Database };
+  /** MOD-09-API-08: A16 appeals. Left out, the routes answer 503. */
+  safetyAppeals?: {
+    appeals: SafetyAppeals;
+    scopesOf: ModerationRoutesDeps['scopesOf'];
+  };
+  /**
    * MOD-00 stage B: the shell's notifications and saved views (GAP-MOD00-07). Left out, those
    * routes answer 503.
    */
@@ -348,14 +361,14 @@ export interface SurfaceDeps {
   memberDirectSpecs?: DirectSpecs;
   /** MOD-08-API-09: unmatch and the close path. Absent, the unmatch route answers 503. */
   memberCloser?: ConversationCloser;
-  /** MOD-09-API-03: blocks (H4, H5). Absent, the three routes answer 503. */
-  memberBlocks?: BlockService;
   /** MOD-03-API-07: phone sign-in (P1). Absent, both routes answer 503. */
   memberPhone?: PhoneSignIn;
   /** MOD-03-API-06b: D17's sign-in methods. Absent, the three routes answer 503. */
   memberSignInMethods?: SignInMethods;
   /** PM8 prompts (MOD-04-API-03). */
   memberPrompts?: Prompts;
+  /** MOD-09-API-02b: the client abuse-rule pack. Absent, the route answers 503. */
+  memberRulePack?: RulePackSource;
   /** MOD-11-API-05c-b: the member's announcements. Absent, both routes answer 503. */
   memberAnnouncements?: MemberAnnouncements;
   memberPushTokens?: MemberPushTokens;
@@ -501,10 +514,10 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.member,
       ...(deps.memberCloser ? { closer: deps.memberCloser } : {}),
     });
-    // MOD-09-API-03: block, Undo and unblock, the blocked list.
-    mountBlockRoutes(router, {
+    // MOD-09-API-02b: the client abuse-rule pack (GAP-MOD09-12).
+    mountRulePackRoutes(router, {
       guards: deps.auth.member,
-      ...(deps.memberBlocks ? { blocks: deps.memberBlocks } : {}),
+      ...(deps.memberRulePack ? { pack: deps.memberRulePack } : {}),
     });
     // Not built yet: in the document only, 404 at runtime (docs-only.ts).
     registerDocsOnlyMemberRoutes(router);
@@ -639,6 +652,18 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       ...(deps.badgeReview ? { scopesOf: deps.badgeReview.scopesOf } : {}),
       ...(deps.badgeReview?.adminChecks ? { adminChecks: deps.badgeReview.adminChecks } : {}),
       ...(deps.badgeReview ? { review: deps.badgeReview.review } : {}),
+    });
+    mountLadderRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.safetyLadder ? { database: deps.safetyLadder.database } : {}),
+      ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+    });
+    mountAppealRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      scopesOf: deps.safetyAppeals?.scopesOf ?? noScopes,
+      ...(deps.safetyAppeals ? { appeals: deps.safetyAppeals.appeals } : {}),
     });
     mountBroadcastAdminRoutes(router, {
       guards: deps.auth.admin,
