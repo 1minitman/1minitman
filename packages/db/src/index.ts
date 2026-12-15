@@ -225,6 +225,19 @@ export type { OpenIntroInput, OpenIntroResult } from './messaging';
 // MOD-08-API-04 (P-0448, TRX-258): the intro skip through `skip_intro()` (migration 0085).
 export { skipIntro } from './messaging';
 export type { SkipIntroInput, SkipIntroResult } from './messaging';
+// MOD-08-API-09 (P-0453, TRX-266): the one close path for a conversation (migration 0091).
+export {
+  closeConversation,
+  conversationsClosedByUnmatch,
+  unhideConversation,
+} from './close-conversation';
+export type {
+  CloseConversationInput,
+  CloseConversationRefusal,
+  CloseConversationResult,
+  ClosedConversation,
+  UnhideConversationResult,
+} from './close-conversation';
 // MOD-08-API-08 (P-0452, TRX-264): Direct Specs and DM request answers (migration 0089).
 export { acceptDmRequest, declineDmRequest, sendDirectSpec } from './direct-specs';
 export type {
