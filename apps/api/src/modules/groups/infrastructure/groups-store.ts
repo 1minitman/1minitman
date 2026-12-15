@@ -310,7 +310,15 @@ export const postgresGroupsMembershipWriter = (database: Database): GroupsMember
     );
     return membership(row!)!;
   };
-  const member = async (tx: Tx, groupId: string, userId: string): Promise<GroupMemberRow> => {
+  // The decided or removed member as the manager sees them. Across a blocked pair the member row is
+  // hidden (rule 19), so only the id and the outcome are answered, never a name (a block shields no
+  // one from moderation: 0146 decides and removes across it).
+  const member = async (
+    tx: Tx,
+    groupId: string,
+    userId: string,
+    outcome: string,
+  ): Promise<GroupMemberRow> => {
     const [row] = await rows<{
       user_id: string;
       nickname: string | null;
@@ -325,13 +333,23 @@ export const postgresGroupsMembershipWriter = (database: Database): GroupsMember
             FROM group_members gm LEFT JOIN profiles p ON p.user_id = gm.user_id
            WHERE gm.group_id = ${groupId}::uuid AND gm.user_id = ${userId}::uuid`,
     );
+    if (!row) {
+      return {
+        userId,
+        nickname: null,
+        role: 'member',
+        status: outcome,
+        joinedAt: null,
+        requestedAt: null,
+      };
+    }
     return {
-      userId: row!.user_id,
-      nickname: row!.nickname,
-      role: row!.role,
-      status: row!.status,
-      joinedAt: row!.joined_at,
-      requestedAt: row!.requested_at,
+      userId: row.user_id,
+      nickname: row.nickname,
+      role: row.role,
+      status: row.status,
+      joinedAt: row.joined_at,
+      requestedAt: row.requested_at,
     };
   };
   /** Runs one definer call in a savepoint: a refusal is an outcome, anything else is thrown. */
@@ -374,7 +392,7 @@ export const postgresGroupsMembershipWriter = (database: Database): GroupsMember
         attempt(
           tx,
           sql`SELECT decide_join_request(${managerId}::uuid, ${groupId}::uuid, ${userId}::uuid, ${approve})`,
-          () => member(tx, groupId, userId),
+          () => member(tx, groupId, userId, approve ? 'active' : 'removed'),
         ),
       ),
     remove: (managerId, groupId, userId) =>
@@ -382,7 +400,7 @@ export const postgresGroupsMembershipWriter = (database: Database): GroupsMember
         attempt(
           tx,
           sql`SELECT remove_member(${managerId}::uuid, ${groupId}::uuid, ${userId}::uuid)`,
-          () => member(tx, groupId, userId),
+          () => member(tx, groupId, userId, 'removed'),
         ),
       ),
   };

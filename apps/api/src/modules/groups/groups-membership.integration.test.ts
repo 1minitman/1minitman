@@ -183,6 +183,48 @@ describe.skipIf(!memberUrl || !ownerUrl)('group membership through the member lo
     });
   });
 
+  test('a block never shields from moderation: the owner removes a member who blocked them, an admin declines a requester who blocked them; approval across a block is refused', async () => {
+    const host = await person();
+    const [pub, ask] = [await group(host), await group(host, { joinRule: 'ask' })];
+    const [admin, m, r, r2] = [await person(), await person(), await person(), await person()];
+    const w = postgresGroupsMembershipWriter(database);
+    for (const who of [admin, m]) await w.join(who, pub);
+    await w.join(admin, ask);
+    await w.decide(host, ask, admin, true);
+    await owner`UPDATE group_members SET role = 'admin' WHERE group_id = ${ask} AND user_id = ${admin}`;
+    await w.join(r, ask);
+    await w.join(r2, ask);
+    await owner`
+      INSERT INTO blocks (blocker_id, blocked_id, surface)
+      VALUES (${m}, ${host}, 'group'), (${r}, ${admin}, 'group'), (${r2}, ${admin}, 'group')`;
+    const removed = await w.remove(host, pub, m);
+    const declined = await w.decide(admin, ask, r, false);
+    const approved = await w.decide(admin, ask, r2, true);
+    expect({
+      removed: result(removed),
+      m: await statusOf(pub, m),
+      pubCount: await count(pub),
+      declined: declined.ok && declined.value.status,
+      // Across the block the answer names no one (rule 19).
+      seen: [removed.ok && removed.value.nickname, declined.ok && declined.value.nickname],
+      r: await statusOf(ask, r),
+      approved: result(approved),
+      r2: await statusOf(ask, r2),
+      askCount: await count(ask),
+    }).toEqual({
+      removed: 'ok',
+      m: 'removed',
+      // owner and admin
+      pubCount: 2,
+      declined: 'removed',
+      seen: [null, null],
+      r: 'removed',
+      approved: 'not found',
+      r2: 'pending_approval',
+      askCount: 2,
+    });
+  });
+
   test('refusals: blocked owner (not found, as the read), review, Black Badge, invite only, banned, paused, full', async () => {
     const host = await person();
     const [pub, review, invite, paused, tiny] = [
@@ -245,6 +287,137 @@ describe.skipIf(!memberUrl || !ownerUrl)('group membership through the member lo
       outcomes: ['group full', 'group full', 'group full', 'ok'],
       count: 3,
       active: 3,
+    });
+  });
+
+  // A join on its own connection as the member login, held open until released.
+  const openJoin = (memberId: string, groupId: string) => {
+    const conn = postgres(ownerUrl!, { max: 1, onnotice: () => {} });
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let started!: () => void;
+    const ready = new Promise<void>((resolve) => (started = resolve));
+    const outcome = conn
+      .begin(async (tx) => {
+        await tx`SELECT set_config('app.user_id', ${memberId}, true)`;
+        await tx.unsafe('SET LOCAL ROLE app_api');
+        started();
+        await tx`SELECT join_group(${memberId}::uuid, ${groupId}::uuid)`;
+        await held;
+      })
+      .then(
+        () => 'ok',
+        (error: { code?: string }) => error.code ?? 'error',
+      )
+      .finally(() => conn.end());
+    return { ready, release, outcome };
+  };
+
+  test('rule 9 at cap − 1: a second join waits on the group lock and then finds the group full', async () => {
+    const host = await person();
+    const last = await group(host, { max: 3 });
+    const w = postgresGroupsMembershipWriter(database);
+    await w.join(await person(), last);
+    const [a, b] = [await person(), await person()];
+    const first = openJoin(a, last);
+    await first.ready;
+    // Let the first join take the lock and write before the second starts.
+    await Bun.sleep(300);
+    const second = openJoin(b, last);
+    await second.ready;
+    second.release();
+    const waited = await Promise.race([
+      second.outcome.then(() => 'finished'),
+      Bun.sleep(500).then(() => 'waiting'),
+    ]);
+    first.release();
+    expect({
+      waited,
+      outcomes: [await first.outcome, await second.outcome],
+      count: await count(last),
+      a: await statusOf(last, a),
+      b: await statusOf(last, b),
+    }).toEqual({ waited: 'waiting', outcomes: ['ok', '53400'], count: 3, a: 'active', b: null });
+  });
+
+  test('managers only: a plain member and a former admin (left, removed) neither decide nor remove; withdrawing a request keeps the count', async () => {
+    const host = await person();
+    const ask = await group(host, { joinRule: 'ask' });
+    const [plain, leftAdmin, removedAdmin, other, requester, withdrawer] = [
+      await person(),
+      await person(),
+      await person(),
+      await person(),
+      await person(),
+      await person(),
+    ];
+    const w = postgresGroupsMembershipWriter(database);
+    for (const who of [plain, leftAdmin, removedAdmin, other]) {
+      await w.join(who, ask);
+      await w.decide(host, ask, who, true);
+    }
+    await owner`
+      UPDATE group_members SET role = 'admin'
+       WHERE group_id = ${ask} AND user_id IN (${leftAdmin}, ${removedAdmin})`;
+    await w.leave(leftAdmin, ask);
+    await w.remove(host, ask, removedAdmin);
+    await w.join(requester, ask);
+    await w.join(withdrawer, ask);
+    const before = await count(ask);
+    const withdrawn = await w.leave(withdrawer, ask);
+    expect({
+      withdrawn: result(withdrawn),
+      withdrawer: await statusOf(ask, withdrawer),
+      countAfterWithdraw: (await count(ask)) - before,
+      plainDecides: result(await w.decide(plain, ask, requester, true)),
+      plainRemoves: result(await w.remove(plain, ask, other)),
+      leftDecides: result(await w.decide(leftAdmin, ask, requester, false)),
+      leftRemoves: result(await w.remove(leftAdmin, ask, other)),
+      removedDecides: result(await w.decide(removedAdmin, ask, requester, true)),
+      removedRemoves: result(await w.remove(removedAdmin, ask, other)),
+      requester: await statusOf(ask, requester),
+      other: await statusOf(ask, other),
+      // owner, plain, other
+      count: await count(ask),
+    }).toEqual({
+      withdrawn: 'ok',
+      withdrawer: 'left',
+      countAfterWithdraw: 0,
+      plainDecides: 'group role required',
+      plainRemoves: 'group role required',
+      leftDecides: 'group role required',
+      leftRemoves: 'group role required',
+      removedDecides: 'group role required',
+      removedRemoves: 'group role required',
+      requester: 'pending_approval',
+      other: 'active',
+      count: 3,
+    });
+  });
+
+  test('approve at the cap is group full (still pending, count unchanged); removing a pending member is not found', async () => {
+    const host = await person();
+    const ask = await group(host, { joinRule: 'ask', max: 2 });
+    const [a, b] = [await person(), await person()];
+    const w = postgresGroupsMembershipWriter(database);
+    await w.join(a, ask);
+    await w.decide(host, ask, a, true);
+    await w.join(b, ask);
+    const atCap = await count(ask);
+    expect({
+      approve: result(await w.decide(host, ask, b, true)),
+      afterApprove: await statusOf(ask, b),
+      remove: result(await w.remove(host, ask, b)),
+      afterRemove: await statusOf(ask, b),
+      atCap,
+      count: await count(ask),
+    }).toEqual({
+      approve: 'group full',
+      afterApprove: 'pending_approval',
+      remove: 'not found',
+      afterRemove: 'pending_approval',
+      atCap: 2,
+      count: 2,
     });
   });
 
