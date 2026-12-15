@@ -248,7 +248,10 @@ export const postgresGroupsAdminStore = (database: Database): GroupsAdminStore =
       const move = MOVES[action];
       if (!move.from.includes(row.status)) throw new ProblemError(move.refusal);
       await tx.execute(
-        sql`UPDATE groups SET status = ${move.to}::group_status_t WHERE id = ${groupId}::uuid`,
+        // 0179: an A18 pause holds the group for staff; every other move lifts the marker.
+        sql`UPDATE groups SET status = ${move.to}::group_status_t,
+                   paused_by_admin = ${action === 'pause' ? actor.adminId : null}::uuid
+             WHERE id = ${groupId}::uuid`,
       );
       const reason = actor.context.reason ?? '';
       if (action === 'approve') {
