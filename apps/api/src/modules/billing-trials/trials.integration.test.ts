@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { createDatabase, type Database } from '@1minitman/db';
+import { trialIdentityKey } from '@1minitman/billing';
+import { createDatabase, withMemberTx, type Database } from '@1minitman/db';
 import { insertFaceTemplateFixture } from '@1minitman/db/test-support';
+import { sql } from 'drizzle-orm';
 import postgres from 'postgres';
 import { ProblemError } from '../../platform/errors';
 import { createTrials, type Trials } from './index';
@@ -12,6 +14,12 @@ import { createTrials, type Trials } from './index';
 const memberUrl = process.env.DATABASE_URL;
 const ownerUrl = process.env.DATABASE_MIGRATION_URL;
 const run = crypto.randomUUID().slice(0, 8);
+const settings = { secret: 'test-trial-key-api', appEnv: 'local' };
+const fingerprintOf = (face: number) => {
+  const fingerprint = new Uint8Array(32);
+  new DataView(fingerprint.buffer).setUint32(28, face);
+  return fingerprint;
+};
 
 describe.skipIf(!memberUrl || !ownerUrl)('the Premium trial on PostgreSQL', () => {
   let database: Database;
@@ -25,7 +33,7 @@ describe.skipIf(!memberUrl || !ownerUrl)('the Premium trial on PostgreSQL', () =
     database = createDatabase({ url: memberUrl!, surface: 'member', appEnv: 'local' });
     owner = postgres(ownerUrl!, { max: 1, onnotice: () => {} });
     ownerDb = createDatabase({ url: ownerUrl!, surface: 'worker', appEnv: 'local' });
-    trials = createTrials(database);
+    trials = createTrials(database, settings);
   });
   afterAll(async () => {
     if (ids.length > 0) {
@@ -53,13 +61,11 @@ describe.skipIf(!memberUrl || !ownerUrl)('the Premium trial on PostgreSQL', () =
     ids.push(id);
     await owner`UPDATE users SET is_verified = true, verified_at = now(), role = 'ACTIVE' WHERE id = ${id}`;
     // The fingerprint through the fixture: API code never names the template columns (TRX-199).
-    const fingerprint = new Uint8Array(32);
-    new DataView(fingerprint.buffer).setUint32(28, face);
     await insertFaceTemplateFixture(ownerDb.db, {
       userId: id,
       vendor: 'test',
       sealedRef: new Uint8Array([0]),
-      fingerprint,
+      fingerprint: fingerprintOf(face),
     });
     if (consent) {
       await owner`
@@ -125,5 +131,40 @@ describe.skipIf(!memberUrl || !ownerUrl)('the Premium trial on PostgreSQL', () =
       ends: Date.parse(cancelled.ends_at) > Date.now(),
       none: await refusal(trials.cancel(other)),
     }).toEqual({ cancelled: true, ends: true, none: 'not_found' });
+  });
+
+  test('keyed: the stored identity is HMAC-SHA256 under TRIAL_IDENTITY_KEY; production without the key answers 503', async () => {
+    const face = 30_000_000 + Math.floor(Math.random() * 1_000_000);
+    const keyed = await member(face);
+    await trials.start(keyed);
+    const [stored] = await owner<{ key: Buffer }[]>`
+      SELECT identity_key_hash AS key FROM trials WHERE user_id = ${keyed}`;
+    const production = createTrials(database, { secret: '', appEnv: 'production' });
+    const unkeyed = await member(face + 1);
+    expect({
+      stored: Buffer.from(stored!.key).toString('hex'),
+      eligibility: (await production.eligibility(unkeyed)).reason,
+      start: await refusal(production.start(unkeyed)),
+    }).toEqual({
+      stored: trialIdentityKey(fingerprintOf(face), settings)!.toString('hex'),
+      eligibility: 'identity_unavailable',
+      start: 'dependency_unavailable',
+    });
+  });
+
+  test("a member reads only their own fingerprint: another member's is refused", async () => {
+    const a = await member(40_000_000 + Math.floor(Math.random() * 1_000_000));
+    const b = await member(50_000_000 + Math.floor(Math.random() * 1_000_000));
+    const read = (as: string, of: string) =>
+      withMemberTx(database, as, (tx) =>
+        tx.execute(sql`SELECT trial_identity_fingerprint(${of}::uuid) IS NOT NULL AS has`),
+      ).then(
+        (rows) => (rows as unknown as { has: boolean }[])[0]!.has,
+        (error: { code?: string; cause?: { code?: string } }) => error.cause?.code ?? error.code,
+      );
+    expect({ own: await read(a, a), other: await read(a, b) }).toEqual({
+      own: true,
+      other: '42501',
+    });
   });
 });

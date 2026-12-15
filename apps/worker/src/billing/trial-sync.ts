@@ -1,7 +1,7 @@
 import type postgres from 'postgres';
 import { BillingSyncRefusal } from './sync-common';
 
-// The web trial's grant (MOD-10-API-06, P-0513, TRX-300). start_trial() (0119) stores a
+// The web trial's grant (MOD-10-API-06, P-0513, TRX-300). start_trial() (0129) stores a
 // `trial_start:<trial id>` hand-off; billing.sync grants Premium from the trial's start to its end
 // through grant_entitlement, the only writer of grants (rule 4; api-coordinator, 14 Dec 2026), and
 // its caller tells the member's devices (entitlements.changed). The grant is idempotent on its

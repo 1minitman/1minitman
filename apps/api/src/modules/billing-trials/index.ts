@@ -1,4 +1,4 @@
-// MOD-10-API-06 (P-0513, TRX-300): the Premium trial. `createTrials(database)` also serves MOD-06's
+// MOD-10-API-06 (P-0513, TRX-300): the Premium trial. `createTrials(database, settings)` also serves MOD-06's
 // B11 as its `TrialEligibilityPort` (plan §4.2 item 6).
 export {
   createTrials,

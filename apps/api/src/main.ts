@@ -647,7 +647,7 @@ const app = createApp({
     ...(memberMedia ? { memberMedia } : {}),
     // MOD-10-API-04a: web checkout; 503 until Flutterwave is configured, 403 until GAP-MOD10-50.
     webCheckout: createWebCheckoutModule({ database, env }),
-    trials: createTrials(database),
+    trials: createTrials(database, { secret: env.TRIAL_IDENTITY_KEY, appEnv: env.APP_ENV }),
     mediaModeration: {
       moderation: mediaModeration,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),

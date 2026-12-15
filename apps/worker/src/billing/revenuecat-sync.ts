@@ -17,6 +17,8 @@ import {
   type FlutterwaveSubscriptionControl,
   type ProviderSubscriber,
   type RevenueCatClient,
+  trialIdentityKey,
+  type TrialIdentitySettings,
 } from '@1minitman/billing';
 
 // `billing.sync` for RevenueCat (MOD-10-API-03, P-0508; plan §4.2, §4.3 rules 1, 3, 4, 5, 13;
@@ -45,6 +47,11 @@ export interface BillingSyncDeps {
   logger: Logger;
   /** After the commit: clears `ent:{member}` and publishes `entitlements.changed`. */
   notify(memberId: string): Promise<void>;
+  /**
+   * The trial identity key's settings (P-0513, TRX-300 keyed). Absent or null: no key, so a store
+   * trial is recorded with the flag `identity_unavailable` (never an unkeyed key by accident).
+   */
+  trialIdentity?: TrialIdentitySettings | null;
 }
 
 export interface BillingSyncOutcome {
@@ -177,6 +184,7 @@ const recordSubscription = async (
   event: RcEvent,
   subscriber: ProviderSubscriber,
   now: Date,
+  trialIdentity: TrialIdentitySettings | null,
 ): Promise<void> => {
   const productId =
     event.type === 'PRODUCT_CHANGE' && event.new_product_id
@@ -244,9 +252,15 @@ const recordSubscription = async (
   // unknown identity is flagged for A19, never revoked); a renewal after it marks it converted.
   let trialFlag: string | null = null;
   if (trial && planNow === 'premium') {
+    // The keyed identity is computed here (the secret never enters the database), from the
+    // fingerprint of the member on this very event; it is never logged.
+    const [face] = await tx<{ fingerprint: Uint8Array | null }[]>`
+      SELECT trial_identity_fingerprint(${member}::uuid, ${webhookId}::uuid) AS fingerprint`;
+    const key = trialIdentity ? trialIdentityKey(face?.fingerprint ?? null, trialIdentity) : null;
     const [recorded] = await tx<{ r: string }[]>`
       SELECT record_store_trial(${member}::uuid, ${provider}::payment_provider_t,
-                                ${subscriptionId}::uuid, ${state.expiresAt}::timestamptz) AS r`;
+                                ${subscriptionId}::uuid, ${state.expiresAt}::timestamptz,
+                                ${key}::bytea) AS r`;
     trialFlag = recorded!.r === 'recorded' ? null : recorded!.r;
   } else if (!trial) {
     await tx`
@@ -455,7 +469,16 @@ const processOne = async (
       if (event.type === 'NON_RENEWING_PURCHASE') {
         await recordPurchase(tx, member, provider, event, subscriber);
       } else {
-        await recordSubscription(tx, member, provider, claimed.id, event, subscriber, now());
+        await recordSubscription(
+          tx,
+          member,
+          provider,
+          claimed.id,
+          event,
+          subscriber,
+          now(),
+          deps.trialIdentity ?? null,
+        );
       }
       await tx`
         INSERT INTO billing_customers (user_id, provider, provider_customer_id,

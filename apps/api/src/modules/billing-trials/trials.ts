@@ -1,9 +1,10 @@
 import { hasAnalyticsConsent, withMemberTx, type Database, type Tx } from '@1minitman/db';
 import { analyticsEvents } from '@1minitman/db/schema';
+import { trialIdentityKey, type TrialIdentitySettings } from '@1minitman/billing';
 import { sql } from 'drizzle-orm';
 import { ProblemError } from '../../platform/errors';
 
-// MOD-10-API-06 (P-0513; TRX-300; BL7, B11; rule 12): the Premium trial over 0119's definers. The
+// MOD-10-API-06 (P-0513; TRX-300; BL7, B11; rule 12): the Premium trial over 0129's definers. The
 // web trial takes no card and converts when the member subscribes (ruling Q1); store trials are
 // sold only to members `eligibility` says may have one (GAP-MOD10-07) and recorded by billing.sync.
 
@@ -54,7 +55,7 @@ const liveTrial = async (tx: Tx, memberId: string): Promise<MemberTrial | null> 
   return row ?? null;
 };
 
-/** The SQLSTATEs start_trial() raises (0119), as the contract's problems; null for any other. */
+/** The SQLSTATEs start_trial() raises (0129), as the contract's problems; null for any other. */
 export const refusalOf = (code: string | undefined): ProblemError | null => {
   switch (code) {
     case 'MT001':
@@ -77,14 +78,25 @@ const codeOf = (error: unknown): string | undefined => {
   return seen.cause?.code ?? seen.code;
 };
 
-export const createTrials = (database: Database) => {
+/** The caller's own live fingerprint (0129's definer), turned into the keyed identity here. */
+const identityKey = async (tx: Tx, memberId: string, settings: TrialIdentitySettings) => {
+  const [row] = await tx.execute<{ fingerprint: Uint8Array | null }>(
+    sql`SELECT trial_identity_fingerprint(${memberId}::uuid) AS fingerprint`,
+  );
+  return trialIdentityKey(row?.fingerprint ?? null, settings);
+};
+
+export const createTrials = (database: Database, settings: TrialIdentitySettings) => {
   const eligibility = (memberId: string): Promise<TrialEligibility> =>
     withMemberTx(database, memberId, async (tx) => {
       const [row] = await tx.execute<{
         eligible: boolean;
         trial_days: number;
         reason: TrialReason | null;
-      }>(sql`SELECT eligible, trial_days, reason FROM trial_eligibility(${memberId}::uuid)`);
+      }>(
+        sql`SELECT eligible, trial_days, reason
+              FROM trial_eligibility(${memberId}::uuid, ${await identityKey(tx, memberId, settings)}::bytea)`,
+      );
       return {
         eligible: row?.eligible === true,
         trial_days: Number(row?.trial_days ?? 0),
@@ -109,13 +121,14 @@ export const createTrials = (database: Database) => {
   const start = async (memberId: string): Promise<TrialStarted> => {
     try {
       return await withMemberTx(database, memberId, async (tx) => {
+        const key = await identityKey(tx, memberId, settings);
         const [row] = await tx.execute<TrialStarted>(sql`
           SELECT CASE WHEN EXISTS (SELECT 1 FROM entitlement_grants g
                                     WHERE g.user_id = ${memberId}::uuid AND g.source = 'trial'
                                       AND g.source_id = s.trial_id AND g.revoked_at IS NULL)
                       THEN 'active' ELSE 'starting' END AS trial,
                  ${iso('s.started_at')} AS started_at, ${iso('s.ends_at')} AS ends_at
-            FROM start_trial(${memberId}::uuid) s`);
+            FROM start_trial(${memberId}::uuid, ${key}::bytea) s`);
         return row!;
       });
     } catch (error) {

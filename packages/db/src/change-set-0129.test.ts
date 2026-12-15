@@ -1,11 +1,14 @@
 import { afterAll, describe, expect, test } from 'bun:test';
+import { createHash } from 'node:crypto';
 import postgres from 'postgres';
 import { databaseReady } from './test-env';
 
-// Proves migration 0119_trials.sql (MOD-10-API-06, P-0513, TRX-300; rule 12) on a real database:
-// the trial definers, the eligibility order, once per person across accounts (the face dedupe
-// fingerprint, hashed), the web trial's grant, cancel keeping access, and store trials recorded or
-// flagged. Every case runs in an owner transaction that is rolled back.
+// Proves migration 0129_trials.sql (MOD-10-API-06, P-0513, TRX-300; rule 12) on a real database:
+// the trial definers, the eligibility order, once per person across accounts (the identity key the
+// API computes from the face fingerprint and passes in; here a stand-in hash per face), the web
+// trial's hand-off, cancel keeping access, store trials recorded or flagged, the fingerprint read
+// bounded to the caller, and two accounts of one person starting at once. Cases run in an owner
+// transaction that is rolled back, but the race, which needs two committed connections.
 
 const urls = {
   migration: process.env.DATABASE_MIGRATION_URL,
@@ -51,6 +54,10 @@ const asMember = async <T>(tx: Tx, memberId: string, body: () => Promise<T>) => 
   }
 };
 
+/** The identity key the API would pass for each member (P-0513 keyed): a stand-in per face. */
+const keys = new Map<string, Buffer | null>();
+const keyOf = (face: number) => createHash('sha256').update(`test-face:${face}`).digest();
+
 /** A member, verified (a Black Badge) unless told otherwise, with a face fingerprint `face`. */
 const member = async (tx: Tx, options: { verified?: boolean; face?: number | null } = {}) => {
   n += 1;
@@ -67,13 +74,14 @@ const member = async (tx: Tx, options: { verified?: boolean; face?: number | nul
       VALUES (${row!.id}, 'test', '\\x00'::bytea,
               decode(lpad(to_hex(${face}::int), 64, '0'), 'hex'))`;
   }
+  keys.set(row!.id, face === null ? null : keyOf(face));
   return row!.id;
 };
 
 const eligibility = (tx: Tx, who: string) =>
   asMember(tx, who, async () => {
     const [row] = await tx<{ eligible: boolean; days: number; reason: string | null }[]>`
-      SELECT eligible, trial_days AS days, reason FROM trial_eligibility(${who}::uuid)`;
+      SELECT eligible, trial_days AS days, reason FROM trial_eligibility(${who}::uuid, ${keys.get(who) ?? null}::bytea)`;
     return `${row!.eligible}/${row!.days}/${row!.reason}`;
   });
 
@@ -81,7 +89,7 @@ const start = (tx: Tx, who: string) =>
   asMember(tx, who, async () => {
     const [row] = await tx<{ id: string; days: number }[]>`
       SELECT trial_id::text AS id, round(extract(epoch FROM ends_at - started_at) / 86400)::int AS days
-        FROM start_trial(${who}::uuid)`;
+        FROM start_trial(${who}::uuid, ${keys.get(who) ?? null}::bytea)`;
     return row!;
   });
 
@@ -89,7 +97,7 @@ afterAll(async () => {
   await owner.end();
 });
 
-describe.skipIf(!ready)('0119 · the Premium trial', () => {
+describe.skipIf(!ready)('0129 · the Premium trial', () => {
   test('guarded definers with a pinned search path, granted to their callers only', async () => {
     const rows = await owner<Record<string, unknown>[]>`
       SELECT p.proname AS name, p.prosecdef AS definer, p.proconfig AS config,
@@ -97,8 +105,8 @@ describe.skipIf(!ready)('0119 · the Premium trial', () => {
              has_function_privilege('app_api', p.oid, 'EXECUTE') AS api,
              has_function_privilege('app_worker', p.oid, 'EXECUTE') AS worker
         FROM pg_proc p
-       WHERE p.proname IN ('trial_identity_key', 'trial_eligibility', 'start_trial', 'cancel_trial',
-                           'record_store_trial')
+       WHERE p.proname IN ('trial_identity_fingerprint', 'trial_eligibility', 'start_trial',
+                           'cancel_trial', 'record_store_trial', 'trial_identity_key')
        ORDER BY p.proname`;
     const shape = { definer: true, config: ['search_path=public, pg_temp'], public: false };
     expect(rows.map((r) => ({ ...r }))).toEqual([
@@ -106,7 +114,7 @@ describe.skipIf(!ready)('0119 · the Premium trial', () => {
       { name: 'record_store_trial', ...shape, api: false, worker: true },
       { name: 'start_trial', ...shape, api: true, worker: false },
       { name: 'trial_eligibility', ...shape, api: true, worker: false },
-      { name: 'trial_identity_key', ...shape, api: false, worker: false },
+      { name: 'trial_identity_fingerprint', ...shape, api: true, worker: true },
     ]);
   });
 
@@ -138,12 +146,18 @@ describe.skipIf(!ready)('0119 · the Premium trial', () => {
       const notMine = await asMember(
         tx,
         unverified,
-        () => tx`SELECT * FROM trial_eligibility(${fresh}::uuid)`,
+        () => tx`SELECT * FROM trial_eligibility(${fresh}::uuid, ${keys.get(fresh)!}::bytea)`,
+      );
+      const shortKey = await asMember(
+        tx,
+        fresh,
+        () => tx`SELECT * FROM start_trial(${fresh}::uuid, '\\x0102'::bytea)`,
       );
       return {
         reasons: reasons.map((r) => (r.ok ? r.value : r.code)),
         codes,
         notMine: notMine.ok ? 'ok' : notMine.code,
+        shortKey: shortKey.ok ? 'ok' : shortKey.code,
       };
     });
     expect(seen).toEqual({
@@ -155,6 +169,7 @@ describe.skipIf(!ready)('0119 · the Premium trial', () => {
       ],
       codes: ['MT001', 'MT002', 'MT004'],
       notMine: '42501',
+      shortKey: '22023',
     });
   });
 
@@ -242,7 +257,8 @@ describe.skipIf(!ready)('0119 · the Premium trial', () => {
       const record = async (who: string, sub: string) => {
         await tx.unsafe('SET LOCAL ROLE app_worker');
         const [row] = await tx<{ r: string }[]>`
-          SELECT record_store_trial(${who}::uuid, 'app_store', ${sub}::uuid, now() + interval '3 days') AS r`;
+          SELECT record_store_trial(${who}::uuid, 'app_store', ${sub}::uuid, now() + interval '3 days',
+                                    ${keys.get(who) ?? null}::bytea) AS r`;
         await tx`RESET ROLE`;
         return row!.r;
       };
@@ -267,5 +283,73 @@ describe.skipIf(!ready)('0119 · the Premium trial', () => {
       results: ['recorded', 'recorded', 'trial_already_used', 'identity_unavailable'],
       trials: 1,
     });
+  });
+
+  test("the fingerprint: a member reads their own only; another member's is refused", async () => {
+    const seen = await rolledBack(async (tx) => {
+      const a = await member(tx);
+      const b = await member(tx);
+      const read = (as: string, of: string) =>
+        asMember(tx, as, async () => {
+          const [row] = await tx<{ has: boolean }[]>`
+            SELECT trial_identity_fingerprint(${of}::uuid) IS NOT NULL AS has`;
+          return row!.has;
+        });
+      const own = await read(a, a);
+      const other = await read(a, b);
+      return { own: own.ok ? own.value : own.code, other: other.ok ? other.value : other.code };
+    });
+    expect(seen).toEqual({ own: true, other: '42501' });
+  });
+
+  test('review: two accounts of one person starting at once: the second is refused MT003, not a 500', async () => {
+    const face = 900_000 + Math.floor(Math.random() * 1_000_000);
+    const ids: string[] = [];
+    await owner.begin(async (tx) => {
+      ids.push(await member(tx, { face }), await member(tx, { face }));
+    });
+    const [a, b] = ids as [string, string];
+    const one = postgres(urls.migration ?? '', { max: 1, onnotice: () => {} });
+    const two = postgres(urls.migration ?? '', { max: 1, onnotice: () => {} });
+    const startAs = async (tx: Tx, who: string) => {
+      await tx`SELECT set_config('app.user_id', ${who}, true)`;
+      await tx.unsafe('SET LOCAL ROLE app_api');
+      await tx`SELECT * FROM start_trial(${who}::uuid, ${keys.get(who)!}::bytea)`;
+    };
+    try {
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      let started!: () => void;
+      const first = new Promise<void>((resolve) => (started = resolve));
+      // The first account's trial is written and held uncommitted; the second starts meanwhile.
+      const committed = one.begin(async (tx) => {
+        await startAs(tx, a);
+        started();
+        await held;
+      });
+      await first;
+      const second = two
+        .begin((tx) => startAs(tx, b))
+        .then(
+          () => 'ok',
+          (error: { code?: string }) => error.code ?? 'error',
+        );
+      // The second waits on the unique identity key until the first commits.
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      release();
+      await committed;
+      const [rows] = await owner<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM trials WHERE user_id IN (${a}::uuid, ${b}::uuid)`;
+      expect({ second: await second, trials: rows!.n }).toEqual({ second: 'MT003', trials: 1 });
+    } finally {
+      await one.end();
+      await two.end();
+      await owner`DELETE FROM webhook_events WHERE event_id LIKE 'trial_start:%'
+                    AND payload -> 'data' ->> 'member_id' IN (${a}, ${b})`;
+      await owner`DELETE FROM trials WHERE user_id IN (${a}::uuid, ${b}::uuid)`;
+      await owner`DELETE FROM face_templates WHERE user_id IN (${a}::uuid, ${b}::uuid)`;
+      await owner`DELETE FROM role_history WHERE user_id IN (${a}::uuid, ${b}::uuid)`;
+      await owner`DELETE FROM users WHERE id IN (${a}::uuid, ${b}::uuid)`;
+    }
   });
 });
