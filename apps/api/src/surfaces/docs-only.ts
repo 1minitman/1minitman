@@ -19,7 +19,6 @@ import {
   matchesListRoute,
   likesListRoute,
   matchViewRoute,
-  memberStatusRoute,
   specProfileRoute,
   spotlightOptOutRoute,
   spotlightViewRoute,
@@ -56,8 +55,6 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   // MOD-07-API-06
   likesListRoute,
   matchViewRoute,
-  // MOD-07-API-07
-  memberStatusRoute,
   // MOD-07-API-08
   spotlightViewRoute,
   spotlightOptOutRoute,

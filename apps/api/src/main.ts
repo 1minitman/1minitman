@@ -1,3 +1,4 @@
+import { createMemberStatus, postgresStatusStore } from './modules/discovery';
 import { createAnalyticsModule } from './modules/analytics';
 import {
   createDiscoveryModule,
@@ -242,6 +243,16 @@ const rateLimits = { policies: rateLimitPolicies, limiter: createRedisRateLimite
 // WebSocket gateway and the admin SSE hub. Token checks deny by default until MOD-03; the admin
 // stream filter until MOD-01, which also mounts GET /admin/v1/stream.
 const realtimeSubscriber = new RedisClient(env.REDIS_URL);
+// The member's entitlements, cache first (DD §14): the account read (ruling R2) and D2's Invisible.
+const memberEntitlements = createEntitlementResolver({
+  source: postgresEntitlementSource(database),
+  cache: redisEntitlementCache(redis),
+  onCacheError: (operation, error) =>
+    logger.warn('entitlement cache unavailable, read from the database', {
+      operation,
+      error: error instanceof Error ? error.message : String(error),
+    }),
+});
 const relay = createRedisRelay({ subscriber: realtimeSubscriber, publisher: redis, logger });
 // Member tokens (MOD-03-API-02): with the Ed25519 key pair, access tokens verify, `M+` reads the
 // re-auth window and `POST /v1/auth/refresh` rotates. Without it (only `local` may start so)
@@ -508,17 +519,7 @@ const memberOnboarding = createOnboardingModule({
 });
 // Nickname, location, consents and the legal read (MOD-03-API-03c).
 const memberSetup = createMemberSetupModule({ database, logger, appEnv: env.APP_ENV });
-// The member's resolved entitlements (MOD-03-API-08, ruling R2): `GET /v1/me/entitlements` and
-// MOD-04's profile strength read the same cache.
-const memberEntitlements = createEntitlementResolver({
-  source: postgresEntitlementSource(database),
-  cache: redisEntitlementCache(redis),
-  onCacheError: (operation, error) =>
-    logger.warn('entitlement cache unavailable, read from the database', {
-      operation,
-      error: error instanceof Error ? error.message : String(error),
-    }),
-});
+
 // MOD-04-API-02: answers, partner preferences and the pool count (P-0385).
 const profilePreferences = createPreferencesService({
   store: postgresPreferencesStore(database),
@@ -885,6 +886,12 @@ const app = createApp({
       ...(variantSigner ? { signer: variantSigner } : {}),
       codec: blockedListCodec(),
       logger,
+    }),
+    // MOD-07-API-07: D2 status; the note passes the abuse rules for status_note.
+    memberStatus: createMemberStatus({
+      store: postgresStatusStore(database),
+      entitlements: memberEntitlements,
+      abuse: postgresAbuseRuleEvaluator({ database, logger, limiter: rateLimits.limiter }),
     }),
     ...(memberPhone ? { memberPhone } : {}),
     ...(memberSignInMethods ? { memberSignInMethods } : {}),

@@ -1,3 +1,4 @@
+import { mountStatusRoutes, type MemberStatusService } from '../modules/discovery';
 import {
   mountBadgeRoutes,
   mountVerificationRoutes,
@@ -373,6 +374,8 @@ export interface SurfaceDeps {
   memberBlocks?: BlockService;
   /** MOD-09-API-04: H3 reports and the caller's own list. Absent, both routes answer 503. */
   memberReports?: Reports;
+  /** MOD-07-API-07: D2 status. */
+  memberStatus?: MemberStatusService;
   /** MOD-03-API-07: phone sign-in (P1). Absent, both routes answer 503. */
   memberPhone?: PhoneSignIn;
   /** MOD-03-API-06b: D17's sign-in methods. Absent, the three routes answer 503. */
@@ -542,6 +545,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       rateLimits: deps.rateLimits,
       idempotency: deps.idempotency,
       ...(deps.memberReports ? { reports: deps.memberReports } : {}),
+    });
+    // MOD-07-API-07: D2 status.
+    mountStatusRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberStatus ? { status: deps.memberStatus } : {}),
     });
     // Not built yet: in the document only, 404 at runtime (docs-only.ts).
     registerDocsOnlyMemberRoutes(router);

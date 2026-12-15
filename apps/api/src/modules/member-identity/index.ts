@@ -187,9 +187,6 @@ export type {
   AbuseHitRecorder,
   AbuseVerdict,
 } from './application/abuse-rules';
-// The evaluator for other surfaces (MOD-07-API-07: `status_note`).
-export { createAbuseRuleEvaluator } from './application/abuse-rules';
-export { postgresAbuseHitRecorder, postgresAbuseRuleSource } from './infrastructure/signup-store';
 export { mountSignupRoutes, type SignupRoutesDeps } from './http/signup-routes';
 // The evaluator and its PostgreSQL ports, for the other modules that check member text
 // (MOD-04-API-01: bio, job title and employer; ruling R9: MOD-04's prompts use it on `prompt_text`).

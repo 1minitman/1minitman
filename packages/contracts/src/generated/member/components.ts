@@ -1365,6 +1365,16 @@ export interface components {
             /** Format: date-time */
             resolved_at: string | null;
         };
+        MemberStatusSaved: {
+            presence: components["schemas"]["Presence"];
+            note: string | null;
+        };
+        /** @enum {string} */
+        Presence: "online" | "away" | "dnd" | "invisible";
+        MemberStatus: {
+            presence: components["schemas"]["Presence"];
+            note?: string | null;
+        };
         AgeCheck: {
             /** @enum {string} */
             status: "open" | "passed" | "failed" | "expired";
@@ -1376,16 +1386,6 @@ export interface components {
         AgeCheckSubmit: {
             /** Format: uuid */
             media_id: string;
-        };
-        MemberStatusSaved: {
-            presence: components["schemas"]["Presence"];
-            note: string | null;
-        };
-        /** @enum {string} */
-        Presence: "online" | "away" | "dnd" | "invisible";
-        MemberStatus: {
-            presence: components["schemas"]["Presence"];
-            note?: string | null;
         };
         SpotlightOptOut: {
             opt_out: boolean;
