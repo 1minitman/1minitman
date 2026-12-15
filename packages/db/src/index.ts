@@ -137,8 +137,18 @@ export {
   decideIntro,
   isBlockedPair,
   MessagingGuardError,
+  recordMessageFailure,
   sendIntroMessage,
+  sendMessage,
   unmatch,
+} from './messaging';
+export type {
+  ChatSendKind,
+  MessageFailureReason,
+  RecordMessageFailureInput,
+  SendMessageInput,
+  SendMessageRefusal,
+  SendMessageResult,
 } from './messaging';
 export type {
   DecideIntroInput,
@@ -186,9 +196,16 @@ export type { PeakWindow, SpotlightConfig } from './spotlight';
 // MOD-08-WRK-01 and -03 (P-0440, P-0441, TRX-242, TRX-245): the intro and DM request expiry
 // writes, shared with MOD-08-API-04.
 export {
+  claimExpiredIntroAnnouncement,
   endLiveIntro,
   EXPIRED_CLOSE_REASON,
   expireDmRequest,
   expireIntroSession,
 } from './messaging-expiry';
 export type { EndedIntro, ExpiredDmRequest, ExpiredIntro } from './messaging-expiry';
+// MOD-08-API-03 (P-0446, TRX-247): opening the intro through `open_intro()` (migration 0079).
+export { openIntro } from './messaging';
+export type { OpenIntroInput, OpenIntroResult } from './messaging';
+// MOD-08-API-04 (P-0448, TRX-258): the intro skip through `skip_intro()` (migration 0085).
+export { skipIntro } from './messaging';
+export type { SkipIntroInput, SkipIntroResult } from './messaging';

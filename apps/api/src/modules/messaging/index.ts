@@ -1,0 +1,60 @@
+// MOD-08 intro, chat and Direct Specs (`/v1`). Each task adds its own block of exports.
+
+// MOD-08-API-03 (P-0446, TRX-247): intro open, presence, timer and the one intro message.
+export { introSeconds, messageOpen, openRefusal, sideOf, textLength } from './domain/intro';
+export {
+  createIntroService,
+  INTRO_PRESENCE_SECONDS,
+  introPresenceKey,
+  redisIntroPresence,
+  type IntroMessageView,
+  type IntroPresence,
+  type IntroService,
+  type IntroSessionView,
+  type PresenceRedis,
+} from './infrastructure/intro-store';
+export { mountIntroRoutes, requestLanguage, type IntroRoutesDeps } from './http/intro-routes';
+
+// MOD-08-API-05 (P-0449, TRX-255): the chat list, search, thread and media reads.
+export {
+  createChatReads,
+  READ_RECEIPTS_ENTITLEMENT,
+  type ChatCodecs,
+  type ChatReads,
+  type ChatReadsDeps,
+} from './application/chat';
+export { nullChatSigner, type ChatReader, type ChatSigner } from './application/chat-ports';
+export { ChatStoreError, driverCode, scrubbed } from './application/scrub';
+export {
+  CHAT_PAGE_SIZE,
+  containsPattern,
+  previewOf,
+  THREAD_PAGE_SIZE,
+  watermarkAsked,
+} from './domain/chat';
+export {
+  mountChatListRoutes,
+  mountChatThreadRoutes,
+  type ChatRoutesDeps,
+} from './http/chat-routes';
+export { chatCodecs, postgresChatReader } from './infrastructure/chat-store';
+
+// MOD-08-API-06 (P-0450, TRX-257): the chat send.
+export {
+  createMessageSender,
+  type MessageSender,
+  type MessageSenderDeps,
+  type SendMessageRequest,
+} from './application/send';
+export type { SendContext, SendLimiter, SendStore } from './application/send-ports';
+export {
+  abuseSurfaceFor,
+  bodyHash,
+  charCount,
+  EARLY_MESSAGE_COUNT_DEFAULT,
+  MESSAGE_MAX_CHARS_DEFAULT,
+  positiveInt,
+} from './domain/send';
+export { mountSendRoutes, type SendRoutesDeps } from './http/send-routes';
+export { postgresSendStore } from './infrastructure/send-store';
+export { messageView, type MessageView } from './application/chat';
