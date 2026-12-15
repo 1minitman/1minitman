@@ -4,7 +4,7 @@ import {
   type BadgeStore,
   type VerificationStore,
 } from '../modules/verification';
-import { registerDocsOnlyMemberRoutes } from './docs-only';
+import { registerDocsOnlyMemberRoutes, registerDocsOnlyPublicRoutes } from './docs-only';
 import { SURFACES, WEBHOOKS_BASE_PATH, type SurfaceName } from '@1minitman/contracts';
 import { mountAdminAccessRoutes, type AdminAccessRoutesDeps } from '../modules/admin-access';
 import {
@@ -501,6 +501,8 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
   },
   public: (router, deps) => {
     mountSiteConfigRoutes(router, { siteConfig: deps.siteConfig ?? unavailableSiteConfig });
+    // Not built yet: in the document only, 404 at runtime (docs-only.ts).
+    registerDocsOnlyPublicRoutes(router);
     return mountCatalogueRoute(router, 'public', deps.translations ?? unwiredTranslations);
   },
   admin: (router, deps) => {
