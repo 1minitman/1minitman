@@ -121,8 +121,7 @@ describe.skipIf(!ready)('0099 · blocks', () => {
     withWorkerTx(worker, (tx) =>
       one(
         tx.execute<{ o_match_blocked: boolean; o_closed: number }>(
-          // The two 0099 columns; 0106 widens the result (change-set-0106.test.ts).
-          sql`SELECT o_match_blocked, o_closed FROM finalize_block(${blockId}::uuid)`,
+          sql`SELECT * FROM finalize_block(${blockId}::uuid)`,
         ),
       ),
     );

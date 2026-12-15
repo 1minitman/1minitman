@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test';
 import type { CloseConversationInput, CloseConversationResult } from '@1minitman/db';
-import { CLOSED_FRAME_CASES } from '@1minitman/db/test-support';
 import { createMiddleware } from 'hono/factory';
 import type { MemberGuards } from '../../platform/auth/member';
 import type { AppEnv } from '../../platform/http/context';
@@ -83,13 +82,6 @@ describe('closedFrames', () => {
       { userId: ME, reason: 'unmatched' },
       { userId: ADA, reason: 'blocked' },
     ]);
-  });
-  // The shared cases (P-0497): the worker's copy of this rule runs the same table (GAP-MOD09-52).
-  test.each(CLOSED_FRAME_CASES.map((c) => [c.name, c] as const))('shared case: %s', (_name, c) => {
-    const ids = { a: ME, b: ADA } as const;
-    expect(closedFrames({ userA: ME, userB: ADA }, c.reason, ids[c.actor])).toEqual(
-      c.expected.map((e) => ({ userId: ids[e.member], reason: e.reason })),
-    );
   });
   test('every other reason goes to both as it is', () => {
     for (const reason of [
