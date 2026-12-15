@@ -57,7 +57,7 @@ describe.skipIf(!ready)('password reset on PostgreSQL and Redis (MOD-03-API-05)'
       endAll: async (memberId: string) => {
         if (failEnd) throw new Error('deny list down');
         ended.push(memberId);
-        const rows = await admin.db.execute(sql`
+        const rows = await database.db.execute(sql`
           SELECT 1 FROM password_credentials
            WHERE user_id = ${memberId}::uuid AND password_hash = '$argon2id$synthetic-old'`);
         endings.push({ memberId, oldPassword: rows.length > 0 });
@@ -293,7 +293,7 @@ describe.skipIf(!ready)('password reset on PostgreSQL and Redis (MOD-03-API-05)'
       { memberId: id, oldPassword: false },
     ]);
     expect(started.filter((m) => m === id)).toHaveLength(1);
-    const [credential] = await admin.db.execute<{ hash: string; must_change: boolean }>(sql`
+    const [credential] = await database.db.execute<{ hash: string; must_change: boolean }>(sql`
       SELECT password_hash AS hash, must_change FROM password_credentials
        WHERE user_id = ${id}::uuid`);
     expect(credential!.hash).toStartWith('$argon2id$');
@@ -370,7 +370,7 @@ describe.skipIf(!ready)('password reset on PostgreSQL and Redis (MOD-03-API-05)'
       const res = await post('complete', { reset_token: token, new_password: NEW_PASSWORD });
       expect(res.status).toBe(401);
       expect((await json(res)).reason).toBe('unauthenticated');
-      const [credential] = await admin.db.execute<{ hash: string }>(sql`
+      const [credential] = await database.db.execute<{ hash: string }>(sql`
         SELECT password_hash AS hash FROM password_credentials WHERE user_id = ${id}::uuid`);
       expect(credential!.hash).toBe('$argon2id$synthetic-old');
       expect(await resetsFor(email)).toEqual([{ user_id: id, completed: false, others: true }]);
@@ -428,7 +428,7 @@ describe.skipIf(!ready)('password reset on PostgreSQL and Redis (MOD-03-API-05)'
     expect(
       await store.complete({ resetId: reset!.id, userId: id }, '$argon2id$synthetic-again'),
     ).toBe(false);
-    const [credential] = await admin.db.execute<{ hash: string }>(sql`
+    const [credential] = await database.db.execute<{ hash: string }>(sql`
       SELECT password_hash AS hash FROM password_credentials WHERE user_id = ${id}::uuid`);
     expect(credential!.hash).not.toBe('$argon2id$synthetic-again');
   });
@@ -455,7 +455,7 @@ describe.skipIf(!ready)('password reset on PostgreSQL and Redis (MOD-03-API-05)'
     } finally {
       failEnd = false;
     }
-    const [credential] = await admin.db.execute<{ hash: string }>(sql`
+    const [credential] = await database.db.execute<{ hash: string }>(sql`
       SELECT password_hash AS hash FROM password_credentials WHERE user_id = ${id}::uuid`);
     expect(credential!.hash).toBe('$argon2id$synthetic-old');
     expect(await resetsFor(email)).toEqual([{ user_id: id, completed: false, others: true }]);
