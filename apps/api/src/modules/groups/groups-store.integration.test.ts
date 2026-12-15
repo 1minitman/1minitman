@@ -5,7 +5,6 @@ import postgres from 'postgres';
 import type { GroupListFilter, Position } from './application/groups-ports';
 import { GROUPS_PAGE_SIZE } from './domain/groups';
 import { createGroupsReads, groupsCodecs, postgresGroupsReader } from './index';
-import { groupsListSql } from './infrastructure/groups-store';
 
 // MOD-12-API-02 (P-0534; rules 6, 8, 19, 23; TRX-321) on PostgreSQL through the member login, so
 // 0135's row policies apply. Each list mode against its 0001 index (EXPLAIN), the listing rules,
@@ -483,5 +482,86 @@ describe.skipIf(!memberUrl || !ownerUrl)('the Groups reads on PostgreSQL', () =>
       halfPosition: await call(me, { key: '5' }),
       capped: await call(me, { limit: 1000 }),
     }).toEqual({ someoneElse: '42501', unknownMode: '22023', halfPosition: '22023', capped: 51 });
+  });
+
+  test('review: list_groups for the caller only and app_api only; mine hides deleted groups and blocked owners; search pages once each; the read refuses removed and deleted groups', async () => {
+    const town = await city();
+    const me = await member(town, 0);
+    const other = await member(town, 0);
+    const host = await member(town);
+    const blocker = await member(town);
+    await owner`INSERT INTO blocks (blocker_id, blocked_id, surface) VALUES (${me}, ${blocker}, 'group')`;
+    // 1. Another member's list: the 0007 guard.
+    const someoneElse = await withMemberTx(database, me, (tx) =>
+      tx
+        .transaction((sp) =>
+          sp.execute(
+            sql`SELECT * FROM list_groups(${other}::uuid, 'mine', NULL, NULL, NULL, NULL, 21)`,
+          ),
+        )
+        .then(
+          () => 'ok',
+          (error: { code?: string; cause?: { code?: string } }) => error.cause?.code ?? error.code,
+        ),
+    );
+    // 2, 3. mine: a soft-deleted group and a blocked owner's group are not listed.
+    const kept = await group(host, { city: town, name: `Kept ${word}` });
+    const gone = await group(host, { city: town, name: `Gone ${word}`, deleted: true });
+    const theirs = await group(blocker, { city: town, name: `Theirs ${word}` });
+    const removed = await group(me, { city: town, name: `Mine out ${word}`, status: 'removed' });
+    for (const id of [kept, gone, theirs]) {
+      await owner`
+        INSERT INTO group_members (group_id, user_id, role, status, joined_at)
+        VALUES (${id}, ${me}, 'member', 'active', now())`;
+    }
+    const mine = (await reads().list(me, { mine: true })).items.map((g) => g.id);
+    // 4. search: 25 groups with one count, two pages, each once.
+    const tag = `${word}s`;
+    const made: string[] = [];
+    for (let i = 0; i < GROUPS_PAGE_SIZE + 5; i += 1) {
+      made.push(
+        await group(host, {
+          city: town,
+          name: `Search ${tag} ${String.fromCharCode(97 + i)}`,
+          members: 4,
+        }),
+      );
+    }
+    const first = await reads().list(other, { q: tag });
+    const second = await reads().list(other, { q: tag, cursor: first.next_cursor ?? undefined });
+    const pages = [...first.items, ...second.items].map((g) => g.id);
+    // 5, 6. The read: a removed group for its owner, a deleted group for its member.
+    const read = (who: string, id: string) =>
+      reads()
+        .detail(who, id)
+        .then(
+          () => 'ok',
+          (error: { code?: string }) => error.code,
+        );
+    // 7. Only the member API may call list_groups.
+    const roles = ['app_api', 'app_admin_api', 'app_worker', 'app_readonly', 'public'];
+    const grants = await owner<{ role: string; ok: boolean }[]>`
+      SELECT r AS role,
+             has_function_privilege(r, 'list_groups(uuid, text, text, text, text, uuid, int)', 'EXECUTE') AS ok
+        FROM unnest(${roles}::text[]) AS r`;
+    expect({
+      someoneElse,
+      mine: { kept: mine.includes(kept), gone: mine.includes(gone), theirs: mine.includes(theirs) },
+      search: {
+        sizes: [first.items.length, second.items.length],
+        repeated: pages.length - new Set(pages).size,
+        all: made.every((id) => pages.includes(id)),
+      },
+      removedForOwner: await read(me, removed),
+      deletedForMember: await read(me, gone),
+      grants: grants.filter((g) => g.ok).map((g) => g.role),
+    }).toEqual({
+      someoneElse: '42501',
+      mine: { kept: true, gone: false, theirs: false },
+      search: { sizes: [GROUPS_PAGE_SIZE, 5], repeated: 0, all: true },
+      removedForOwner: 'not_found',
+      deletedForMember: 'not_found',
+      grants: ['app_api'],
+    });
   });
 });
