@@ -535,6 +535,80 @@
           "enabled"
         ]
       },
+      "WebUpload": {
+        "type": "object",
+        "properties": {
+          "upload_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Sent with the form as one of its `upload_ids`."
+          },
+          "url": {
+            "type": "string",
+            "description": "Accepts one PUT of exactly the declared type and size."
+          },
+          "headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Headers the PUT must send unchanged (the declared `Content-Type`); an addition to the plan (P-0562)."
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "After this the URL no longer accepts the PUT."
+          }
+        },
+        "required": [
+          "upload_id",
+          "url",
+          "headers",
+          "expires_at"
+        ]
+      },
+      "WebUploadRequest": {
+        "type": "object",
+        "properties": {
+          "form_token": {
+            "type": "string",
+            "minLength": 1,
+            "description": "From `GET /public/v1/forms/{form_key}/token`."
+          },
+          "honeypot": {
+            "type": "string",
+            "description": "A field people never see and leave empty. Filled, the form is not processed."
+          },
+          "purpose": {
+            "$ref": "#/components/schemas/WebUploadPurpose"
+          },
+          "mime_type": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 127,
+            "description": "The file type; must be one `web_uploads.mime_types.<purpose>` lists (415 otherwise)."
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5242880,
+            "description": "The exact size; at most `web_uploads.max_bytes` (413 otherwise)."
+          }
+        },
+        "required": [
+          "form_token",
+          "purpose",
+          "mime_type",
+          "bytes"
+        ]
+      },
+      "WebUploadPurpose": {
+        "type": "string",
+        "enum": [
+          "contact_attachment",
+          "safety_evidence"
+        ]
+      },
       "PublicFormToken": {
         "type": "object",
         "properties": {
@@ -714,6 +788,186 @@
           "503": {
             "description": "`dependency_unavailable`: Dependency unavailable",
             "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/public/v1/uploads": {
+      "post": {
+        "tags": [
+          "Website"
+        ],
+        "summary": "A presigned upload into quarantine for a website form attachment",
+        "description": "The file is scanned before any form may attach it (rule 20). In production a PDF of safety evidence is refused (422) until the PDF sanitiser exists (GAP-MOD04-43).",
+        "security": [],
+        "x-rate-limit-policy": "public.forms",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebUploadRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The upload URL. `Cache-Control: no-store`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebUpload"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request",
+            "x-problem-codes": [
+              "idempotency_key_required",
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`csrf_failed`: Cross-site request refused",
+            "x-problem-codes": [
+              "csrf_failed"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `cooldown`: Cooldown",
+            "x-problem-codes": [
+              "idempotency_key_reused",
+              "idempotency_in_progress",
+              "cooldown"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "`expired`: Expired",
+            "x-problem-codes": [
+              "expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`payload_too_large`: Payload too large",
+            "x-problem-codes": [
+              "payload_too_large"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`unsupported_media_type`: Unsupported media type",
+            "x-problem-codes": [
+              "unsupported_media_type"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`maintenance`: Maintenance; `dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "maintenance",
               "dependency_unavailable"
             ],
             "content": {
