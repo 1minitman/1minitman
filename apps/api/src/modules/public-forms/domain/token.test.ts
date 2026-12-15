@@ -74,13 +74,28 @@ describe('form tokens', () => {
 });
 
 describe('HTML stripped from form text', () => {
+  test('linear: 20,000-deep nesting and long runs take milliseconds, not seconds', () => {
+    const k = 20_000;
+    for (const input of [
+      '<'.repeat(k) + 'b' + '>b'.repeat(k - 1) + '>',
+      '<a'.repeat(k),
+      '<'.repeat(3 * k) + ' ',
+    ]) {
+      const started = performance.now();
+      const out = stripHtml(input);
+      expect(performance.now() - started).toBeLessThan(200);
+      expect(/<[a-zA-Z!/]/.test(out)).toBe(false);
+    }
+  });
+
   test('tags go; text, a lone < and non-strings stay; kept keys are untouched', () => {
     expect(stripHtml('<b>Hi</b> <script>x()</script>there')).toBe('Hi x()there');
     expect(stripHtml('2 < 3 and 5 > 4')).toBe('2 < 3 and 5 > 4');
-    expect(stripHtml('a <b')).toBe('a <b');
-    // Removing a nested tag must not leave a rebuilt one behind.
-    expect(stripHtml('<<b>script>alert(1)<</b>/script>')).toBe('alert(1)');
-    expect(stripHtml('<<<i>b>i>x')).toBe('x');
+    // A `<` that could still open a tag goes, so no tag is rebuilt from a nested one.
+    expect(stripHtml('a <b')).toBe('a b');
+    expect(stripHtml('<<b>script>alert(1)<</b>/script>')).toBe('script>alert(1)/script>');
+    expect(stripHtml('<<<i>b>i>x')).toBe('b>i>x');
+    expect(stripHtml('x <<< y <<!-- z')).toBe('x <<< y !-- z');
     expect(
       stripHtmlDeep(
         {
