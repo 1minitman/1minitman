@@ -103,8 +103,8 @@ import {
   type Moderation,
   type ModerationRoutesDeps,
 } from '../modules/media-moderation';
-import { mountCatalogueRoutes, type SafetyCatalogue } from '../modules/safety-catalogue';
 import { mountSafetyCaseRoutes, type SafetyCases } from '../modules/safety-cases';
+import { mountReportRoutes, type SafetyReports } from '../modules/safety-reports';
 import type { IdempotencyStore } from '../platform/idempotency';
 import {
   mountActionsRoutes,
@@ -246,8 +246,14 @@ export interface SurfaceDeps {
     cases: SafetyCases;
     scopesOf: ModerationRoutesDeps['scopesOf'];
   };
-  /** MOD-09-API-09c: A17 reason codes and A14 safety macros. Left out, the routes answer 503. */
-  safetyCatalogue?: SafetyCatalogue;
+  /**
+   * MOD-09-API-07 (P-0491): A14 reports and their frozen evidence. Left out, the routes exist and
+   * answer 503; `scopesOf` reads an admin's scopes for a permission (`adminScopes`).
+   */
+  safetyReports?: {
+    reports: SafetyReports;
+    scopesOf: ModerationRoutesDeps['scopesOf'];
+  };
   /**
    * MOD-06-API-07: A12, the Black Badge review. Left out, the routes exist and answer 503;
    * `adminChecks` (the admin pipeline's ports) decides whether "Also ban" may be asked.
@@ -592,11 +598,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       scopesOf: deps.safetyCases?.scopesOf ?? noScopes,
       ...(deps.safetyCases ? { cases: deps.safetyCases.cases } : {}),
     });
-    mountCatalogueRoutes(router, {
+    // MOD-09-API-07 (P-0491): A14 reports, its own registrar beside the case routes.
+    mountReportRoutes(router, {
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
-      ...(deps.safetyCatalogue ? { catalogue: deps.safetyCatalogue } : {}),
-      ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+      scopesOf: deps.safetyReports?.scopesOf ?? noScopes,
+      ...(deps.safetyReports ? { reports: deps.safetyReports.reports } : {}),
     });
     mountBadgeAdminRoutes(router, {
       guards: deps.auth.admin,
