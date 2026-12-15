@@ -61,7 +61,7 @@ import {
   createTranslationsModule,
   icuProblem,
 } from '../translations';
-import { createAdminBillingStore } from '../billing';
+import { createAdminBillingStore, createAdminBillingWrites } from '../billing';
 import { createModerationModule } from '../media-moderation';
 import { createBadgeReviewModule } from '../verification';
 import { newRecoveryCodes } from './domain/recovery-codes';
@@ -172,6 +172,8 @@ export const NO_SUCCESS: Record<string, string> = {
     'A21 change (MOD-10-API-10c): plans.manage needs a recent re-authentication, which the scan does not perform; proved in admin-billing.integration.test.ts',
   'PUT /entitlements/matrix':
     'A21 change (MOD-10-API-10c): plans.manage needs a recent re-authentication, which the scan does not perform; proved in admin-billing.integration.test.ts',
+  'POST /billing/exports':
+    'A19 export (MOD-10-API-10d): billing.export needs a recent re-authentication, which the scan does not perform; proved in admin-billing.integration.test.ts',
   'POST /offers/{id}/publish':
     'A22 is deferred (OD-01): publishing always answers 409 offers_disabled (MOD-10-API-10a)',
   'POST /break-glass/close':
@@ -701,6 +703,7 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       // MOD-04-API-05: A13 on the real store; config at its fallbacks, no stream, no storage.
       // MOD-10-API-10a: the admin billing reads, scanned like every other read.
       adminBilling: createAdminBillingStore(database),
+      adminBillingWrites: createAdminBillingWrites(database),
       mediaModeration: {
         moderation: createModerationModule({
           database,
@@ -1196,6 +1199,14 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
             ],
             ['POST /break-glass/activate', 'POST', '/break-glass/activate', session, {}],
             ['POST /matrix/exports', 'POST', '/matrix/exports', session, { format: 'csv' }],
+            // P-0529: A23's export, daily totals only.
+            [
+              'POST /reports/revenue/exports',
+              'POST',
+              '/reports/revenue/exports',
+              session,
+              { from: '2026-01-01', to: '2026-01-31', include_sandbox: false, format: 'csv' },
+            ],
             [
               'POST /audit/exports',
               'POST',

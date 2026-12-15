@@ -27,6 +27,22 @@ import {
   matrixExportKey,
   type MatrixData,
 } from '../exports/matrix-file';
+import {
+  BILLING_MODULE,
+  BILLING_TABLES,
+  billingBatch,
+  billingColumns,
+  billingExportKey,
+  csvHead,
+  csvRow,
+  REVENUE_COLUMNS,
+  REVENUE_KIND,
+  REVENUE_MODULE,
+  revenueExportKey,
+  revenueQuery,
+  type BillingTable,
+  type DayRange,
+} from '../exports/billing-file';
 import type { ExportStorage } from '../exports/settings';
 import { defineJob } from '../platform/job';
 import { errorLabel, type Logger } from '../platform/logger';
@@ -227,8 +243,27 @@ export const writeAuditFile = async (
   return { rowCount, bytes, sha256: hash.digest('hex') };
 };
 
-/** What a claim builds: an audit export, a matrix export, or a refusal (`ExportRefused`). */
-export type Plan = { kind: 'audit'; request: ReturnType<typeof requestOf> } | { kind: 'matrix' };
+/** What a claim builds: an audit, matrix, billing or revenue export, or a refusal. */
+export type Plan =
+  | { kind: 'audit'; request: ReturnType<typeof requestOf> }
+  | { kind: 'matrix' }
+  | { kind: 'billing'; table: BillingTable; range: DayRange }
+  | { kind: 'revenue'; range: DayRange; includeSandbox: boolean };
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** P-0529: the stored range, checked again: two whole days, in order, at most 366 apart. */
+export const dayRangeOf = (filters: Record<string, unknown>): DayRange => {
+  const { from, to } = filters;
+  if (typeof from !== 'string' || typeof to !== 'string' || !DAY.test(from) || !DAY.test(to)) {
+    throw new ExportRefused('range');
+  }
+  const start = Date.parse(`${from}T00:00:00Z`);
+  const end = Date.parse(`${to}T00:00:00Z`);
+  if (Number.isNaN(start) || Number.isNaN(end) || start > end || end - start > 366 * 86_400_000) {
+    throw new ExportRefused('range');
+  }
+  return { from, to };
+};
 
 export const planOf = (claim: Claim): Plan => {
   if (claim.module === AUDIT_MODULE && claim.kind === AUDIT_KIND) {
@@ -237,6 +272,20 @@ export const planOf = (claim: Claim): Plan => {
   if (claim.module === MATRIX_MODULE && claim.kind === MATRIX_KIND) {
     if (claim.format !== 'csv') throw new ExportRefused('format');
     return { kind: 'matrix' };
+  }
+  if (claim.module === BILLING_MODULE) {
+    const table = claim.kind.replace(/^billing_/, '');
+    if (`billing_${table}` !== claim.kind || !BILLING_TABLES.includes(table as BillingTable)) {
+      throw new ExportRefused('kind');
+    }
+    if (claim.format !== 'csv') throw new ExportRefused('format');
+    return { kind: 'billing', table: table as BillingTable, range: dayRangeOf(claim.filters) };
+  }
+  if (claim.module === REVENUE_MODULE && claim.kind === REVENUE_KIND) {
+    if (claim.format !== 'csv') throw new ExportRefused('format');
+    const sandbox = claim.filters.include_sandbox ?? false;
+    if (typeof sandbox !== 'boolean') throw new ExportRefused('filters');
+    return { kind: 'revenue', range: dayRangeOf(claim.filters), includeSandbox: sandbox };
   }
   throw new ExportRefused('kind');
 };
@@ -264,6 +313,57 @@ const writeMatrixFile = async (database: Database, path: string) => {
     bytes: body.byteLength,
     sha256: createHash('sha256').update(body).digest('hex'),
   };
+};
+
+/**
+ * P-0529: a billing table in keyset batches, or A23's daily totals in one statement, hashing as
+ * it writes. Returns the row count, size and SHA-256 of the file.
+ */
+export const writeBillingFile = async (
+  database: Database,
+  path: string,
+  plan: Extract<Plan, { kind: 'billing' | 'revenue' }>,
+  options: { batchRows: number; signal?: AbortSignal },
+) => {
+  const hash = createHash('sha256');
+  const sink = Bun.file(path).writer();
+  let bytes = 0;
+  const write = (text: string) => {
+    const chunk = Buffer.from(text, 'utf8');
+    hash.update(chunk);
+    bytes += chunk.byteLength;
+    void sink.write(chunk);
+  };
+  let rowCount = 0;
+  try {
+    if (plan.kind === 'revenue') {
+      write(csvHead(REVENUE_COLUMNS));
+      const rows = await database.db.execute<Record<string, string>>(
+        revenueQuery(plan.range, plan.includeSandbox),
+      );
+      for (const row of rows) write(csvRow(REVENUE_COLUMNS, row));
+      rowCount = rows.length;
+    } else {
+      const columns = billingColumns(plan.table);
+      write(csvHead(columns));
+      let after: { at: string; id: string } | null = null;
+      for (;;) {
+        if (options.signal?.aborted) throw new Error('export build stopped');
+        const rows: Record<string, string>[] = await database.db.execute<Record<string, string>>(
+          billingBatch(plan.table, plan.range, after, options.batchRows),
+        );
+        for (const row of rows) write(csvRow(columns, row));
+        rowCount += rows.length;
+        const last: Record<string, string> | undefined = rows.at(-1);
+        if (!last || rows.length < options.batchRows) break;
+        after = { at: last.k_at!, id: last.k_id! };
+        await sink.flush();
+      }
+    }
+  } finally {
+    await sink.end();
+  }
+  return { rowCount, bytes, sha256: hash.digest('hex') };
 };
 
 /** Ends a claim, only while it is still ours: a reclaimed export is never finished twice. */
@@ -335,7 +435,13 @@ export const createExportsAdminBuild = (deps: ExportsBuildDeps) =>
       }
       const format = plan.kind === 'audit' ? plan.request.format : 'csv';
       const key =
-        plan.kind === 'audit' ? auditExportKey(claim.id, format) : matrixExportKey(claim.id);
+        plan.kind === 'audit'
+          ? auditExportKey(claim.id, format)
+          : plan.kind === 'billing'
+            ? billingExportKey(claim.id)
+            : plan.kind === 'revenue'
+              ? revenueExportKey(claim.id)
+              : matrixExportKey(claim.id);
       const dir = await mkdtemp(join(tmpdir(), 'admin-export-'));
       try {
         const path = join(dir, `export.${format}`);
@@ -345,7 +451,12 @@ export const createExportsAdminBuild = (deps: ExportsBuildDeps) =>
                 batchRows: deps.batchRows ?? EXPORT_BATCH_ROWS,
                 ...(signal ? { signal } : {}),
               })
-            : await writeMatrixFile(database, path);
+            : plan.kind === 'matrix'
+              ? await writeMatrixFile(database, path)
+              : await writeBillingFile(database, path, plan, {
+                  batchRows: deps.batchRows ?? EXPORT_BATCH_ROWS,
+                  ...(signal ? { signal } : {}),
+                });
         await putObject(
           storage.target,
           key,
