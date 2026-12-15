@@ -8,6 +8,10 @@ import {
   adminCaseGetRoute,
   adminCaseListRoute,
   adminCaseReleaseRoute,
+  adminMacroCreateRoute,
+  adminMacroDeleteRoute,
+  adminMacroListRoute,
+  adminMacroPatchRoute,
   adminReportDuplicateRoute,
   adminReportEvidenceRoute,
   adminReportListRoute,
@@ -21,6 +25,9 @@ import {
   adminRiskIdentityLinkReviewRoute,
   adminRiskIdentityLinksRoute,
   adminRiskIpsRoute,
+  adminSanctionReasonCreateRoute,
+  adminSanctionReasonListRoute,
+  adminSanctionReasonPatchRoute,
 } from '@1minitman/contracts/routes';
 import { createRouter } from '../platform/http/router';
 
@@ -41,6 +48,14 @@ const BUILT: ReadonlySet<(typeof ADMIN_SAFETY_ROUTES)[number]> = new Set([
   adminCaseReleaseRoute,
   adminCaseAssignRoute,
   adminCaseDecideRoute,
+  // MOD-09-API-09c (P-0501): A17 reason codes and A14 safety macros.
+  adminSanctionReasonListRoute,
+  adminSanctionReasonCreateRoute,
+  adminSanctionReasonPatchRoute,
+  adminMacroListRoute,
+  adminMacroCreateRoute,
+  adminMacroPatchRoute,
+  adminMacroDeleteRoute,
   // MOD-09-API-09b (P-0499): A17 risk views and device bans.
   adminRiskCrossBorderRoute,
   adminRiskIdentityLinksRoute,
