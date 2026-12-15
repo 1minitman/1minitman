@@ -1,5 +1,5 @@
 -- 0149 · MOD-12-API-05 (P-0550; TRX-335; MOD-12 plan §4.1 invites and members, §4.3 rules 15, 16,
--- 19; GAP-MOD12-18, GAP-MOD12-31 to GAP-MOD12-34; api-coordinator 15 Dec 2026).
+-- 19; GAP-MOD12-18, GAP-MOD12-31 to GAP-MOD12-35; api-coordinator 15 Dec 2026).
 -- Phase: expand.
 --
 -- The invite write paths and three member reads. Each runs as its owner with the search path
@@ -13,7 +13,9 @@
 --   it was skipped (GAP-MOD12-18): `over_batch` past `groups.invite_batch_max` (read here);
 --   `unavailable` for a block either way, an unreachable account, a banned member, or a member a
 --   manager removed when the inviter is no manager (GAP-MOD12-33); `not_connected`;
---   `already_member` (active or pending); `already_invited` (a live pending invite). A pending
+--   `already_member` (active or pending); `declined_recently` when this invitee declined this
+--   inviter's invite to this group within `groups.invite_decline_cooldown_days` (GAP-MOD12-35;
+--   another inviter is unaffected); `already_invited` (a live pending invite). A pending
 --   invite past `expires_at` becomes `expired` first. `expires_at` = now + `groups.invite_expiry_days`.
 --   N31 to each invitee, one row per template channel. Refusals: 'not found' (P0002) for a group
 --   in review (GAP-MOD12-34), removed, deleted, or whose owner is in a blocked pair with the
@@ -38,7 +40,13 @@
 --
 -- Run notes
 --   * Run `pnpm db:roles` straight after this file: EXECUTE is granted there (app_api).
---   * Functions only. Safe to run a second time.
+--   * Functions and one config seed (GAP-MOD12-35; ON CONFLICT DO NOTHING). Safe to run a second
+--     time.
+
+-- GAP-MOD12-35 (api-coordinator, 15 Dec 2026): a coordinator-decided default, tunable by admins.
+INSERT INTO remote_config (key, value, value_type, description, is_public, source_ref, unit, min_value, max_value, group_key) VALUES
+ ('groups.invite_decline_cooldown_days','30','int','Days after a declined group invite before the same inviter may invite the same person to the same group again',false,'GAP-MOD12-35','days',1,365,'groups')
+ON CONFLICT (key) DO NOTHING;
 
 CREATE OR REPLACE FUNCTION group_invite_connected(p_a uuid, p_b uuid)
 RETURNS boolean LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
@@ -79,6 +87,7 @@ DECLARE
   v_role group_role_t;
   v_batch int := greatest(group_config_int('groups.invite_batch_max', 20), 1);
   v_days int := greatest(group_config_int('groups.invite_expiry_days', 14), 1);
+  v_cooldown int := greatest(group_config_int('groups.invite_decline_cooldown_days', 30), 1);
   v_id uuid; v_n int := 0; v_them group_members%ROWTYPE; v_invite uuid;
 BEGIN
   IF app_current_user_id() IS NOT NULL THEN
@@ -132,6 +141,13 @@ BEGIN
     -- GAP-MOD12-33: a member a manager removed comes back only on a manager's invite.
     IF FOUND AND (v_them.status = 'banned' OR (v_them.status = 'removed' AND v_role = 'member')) THEN
       reason := 'unavailable'; RETURN NEXT; CONTINUE;
+    END IF;
+    -- GAP-MOD12-35: a decline holds off the same inviter for the cooldown; others may still invite.
+    IF EXISTS (SELECT 1 FROM group_invites i
+                WHERE i.group_id = p_group AND i.invitee_id = v_id AND i.inviter_id = p_member
+                  AND i.status = 'declined'
+                  AND i.responded_at > now() - make_interval(days => v_cooldown)) THEN
+      reason := 'declined_recently'; RETURN NEXT; CONTINUE;
     END IF;
     UPDATE group_invites i SET status = 'expired'
      WHERE i.group_id = p_group AND i.invitee_id = v_id AND i.status = 'pending' AND i.expires_at <= now();

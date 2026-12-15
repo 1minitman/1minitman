@@ -26,7 +26,12 @@ export interface GroupInviteRow {
 }
 
 export type InviteSkipReason =
-  'not_connected' | 'already_member' | 'already_invited' | 'over_batch' | 'unavailable';
+  | 'not_connected'
+  | 'already_member'
+  | 'already_invited'
+  | 'over_batch'
+  | 'unavailable'
+  | 'declined_recently';
 
 export interface InviteSendRow {
   userId: string;

@@ -104,6 +104,33 @@ describe.skipIf(!memberUrl || !ownerUrl)('group invites through the member login
     rows: { userId: string; reason: string | null }[],
     names: Record<string, string>,
   ) => Object.fromEntries(rows.map((r) => [names[r.userId] ?? r.userId, r.reason ?? 'invited']));
+  // A match ended with a status and reason of its own (the CHECK wants ended_at once not active).
+  const endedMatch = async (a: string, b: string, status: string, reason: string | null) => {
+    const [x, y] = pair(a, b);
+    await owner`
+      INSERT INTO matches (user_a, user_b, kind, intro_expires_at, status, ended_at, ended_reason)
+      VALUES (${x}, ${y}, 'match', now() + interval '1 day', ${status}, now(), ${reason})`;
+  };
+  const closedChat = async (a: string, b: string, reason: string) => {
+    const [x, y] = pair(a, b);
+    await owner`
+      INSERT INTO conversations (kind, user_a, user_b, state, closed_at, closed_reason)
+      VALUES ('direct_spec', ${x}, ${y}, 'closed', now(), ${reason})`;
+  };
+  // The SQLSTATE of a definer error the store does not map to a refusal (it is thrown on).
+  const sqlState = (pending: Promise<unknown>) =>
+    pending.then(
+      () => 'ok',
+      (error: unknown) => {
+        let current: unknown = error;
+        while (current && typeof current === 'object') {
+          const code = (current as { code?: unknown }).code;
+          if (typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code)) return code;
+          current = (current as { cause?: unknown }).cause;
+        }
+        return 'unknown';
+      },
+    );
 
   test('rule 15: matched and chatted are invited (N31); strangers, unmatched, requests, blocks, members and repeats are skipped with reasons', async () => {
     const host = await person();
@@ -189,6 +216,88 @@ describe.skipIf(!memberUrl || !ownerUrl)('group invites through the member login
     });
   });
 
+  test('rule 15: matches unmatched, blocked or ended by moderation and conversations closed by a block or moderation are no tie, in invites and candidates; banned and deleted are unavailable (no invite, no N31); expires_at follows groups.invite_expiry_days', async () => {
+    const host = await person();
+    const pub = await group(host);
+    const [live, unmatched, blockedMatch, moderated, closedBlocked, closedModerated, banned, gone] =
+      [
+        await person('Livia'),
+        await person('Unmatcha'),
+        await person('Blocka'),
+        await person('Moddy'),
+        await person('Clobby'),
+        await person('Clomod'),
+        await person('Banny'),
+        await person('Gonzo'),
+      ];
+    await matched(host, live);
+    // Each ended without the reason the status implies, so the status itself is what refuses.
+    await endedMatch(host, unmatched, 'unmatched', null);
+    await endedMatch(host, blockedMatch, 'blocked', null);
+    await endedMatch(host, moderated, 'closed', 'moderation');
+    await closedChat(host, closedBlocked, 'blocked');
+    await closedChat(host, closedModerated, 'moderation');
+    await matched(host, banned);
+    await join(pub, banned, 'banned');
+    await matched(host, gone);
+    await owner`UPDATE users SET deleted_at = now() WHERE id = ${gone}`;
+    const s = postgresGroupsInvitesStore(database);
+    const sent = await withRemoteConfigForTest(
+      { 'groups.invite_expiry_days': 3 },
+      () =>
+        s.send(host, pub, [
+          live,
+          unmatched,
+          blockedMatch,
+          moderated,
+          closedBlocked,
+          closedModerated,
+          banned,
+          gone,
+        ]),
+      ownerUrl,
+    );
+    const names = {
+      [live]: 'live',
+      [unmatched]: 'unmatched',
+      [blockedMatch]: 'blockedMatch',
+      [moderated]: 'moderated',
+      [closedBlocked]: 'closedBlocked',
+      [closedModerated]: 'closedModerated',
+      [banned]: 'banned',
+      [gone]: 'gone',
+    };
+    const days = await owner<{ d: number }[]>`
+      SELECT extract(day FROM expires_at - created_at)::int AS d FROM group_invites
+       WHERE group_id = ${pub} AND invitee_id = ${live}`;
+    const bannedInvites = await owner<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM group_invites WHERE group_id = ${pub} AND invitee_id = ${banned}`;
+    const bannedN31 = await owner<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM notifications WHERE user_id = ${banned} AND template_code = 'N31'`;
+    const candidates = await s.candidates(host, undefined, undefined, 21);
+    expect({
+      reasons: sent.ok ? skips(sent.value, names) : sent.refusal,
+      days: days.map((r) => r.d),
+      banned: [bannedInvites[0]!.n, bannedN31[0]!.n],
+      // The banned member is still a candidate: the list knows no group.
+      candidates: candidates.map((c) => c.nickname),
+    }).toEqual({
+      reasons: {
+        live: 'invited',
+        unmatched: 'not_connected',
+        blockedMatch: 'not_connected',
+        moderated: 'not_connected',
+        closedBlocked: 'not_connected',
+        closedModerated: 'not_connected',
+        banned: 'unavailable',
+        gone: 'unavailable',
+      },
+      days: [3],
+      banned: [0, 0],
+      candidates: ['Banny', 'Livia'],
+    });
+  });
+
   test('the batch: groups.invite_batch_max read in the database; past it, over_batch', async () => {
     const host = await person();
     const pub = await group(host);
@@ -205,6 +314,49 @@ describe.skipIf(!memberUrl || !ownerUrl)('group invites through the member login
       'invited',
       'over_batch',
     ]);
+  });
+
+  test('GAP-MOD12-35: a decline holds off that inviter for groups.invite_decline_cooldown_days; another inviter is unaffected', async () => {
+    const host = await person();
+    const pub = await group(host);
+    const [other, x] = [await person(), await person()];
+    await join(pub, other);
+    await matched(host, x);
+    await matched(other, x);
+    const s = postgresGroupsInvitesStore(database);
+    const reasons = (sent: Awaited<ReturnType<typeof s.send>>) =>
+      sent.ok ? sent.value.map((r) => r.reason ?? 'invited') : sent.refusal;
+    const idOf = (sent: Awaited<ReturnType<typeof s.send>>) =>
+      sent.ok ? sent.value[0]!.invite!.id : '';
+    const first = await s.send(host, pub, [x]);
+    await s.decline(x, idOf(first));
+    const again = await s.send(host, pub, [x]);
+    const byOther = await s.send(other, pub, [x]);
+    await s.decline(x, idOf(byOther));
+    // Past the cooldown (default 30 days, set to 7 here) the first inviter may invite again.
+    await owner`
+      UPDATE group_invites SET responded_at = now() - interval '8 days'
+       WHERE group_id = ${pub} AND inviter_id = ${host}`;
+    const after = await withRemoteConfigForTest(
+      { 'groups.invite_decline_cooldown_days': 7 },
+      () => s.send(host, pub, [x]),
+      ownerUrl,
+    );
+    const otherAgain = await s.send(other, pub, [x]);
+    expect({
+      first: reasons(first),
+      again: reasons(again),
+      byOther: reasons(byOther),
+      after: reasons(after),
+      otherAgain: reasons(otherAgain),
+    }).toEqual({
+      first: ['invited'],
+      again: ['declined_recently'],
+      byOther: ['invited'],
+      after: ['invited'],
+      // Still within the default cooldown of their own decline.
+      otherAgain: ['declined_recently'],
+    });
   });
 
   test('who may invite: active members; in an invite-only group the managers only; never into review, paused or hidden groups (GAP-MOD12-32, -34)', async () => {
@@ -437,6 +589,119 @@ describe.skipIf(!memberUrl || !ownerUrl)('group invites through the member login
       byOutsider: 'group role required',
       // The host sees everyone in g1, blockedOne included (no block with the host).
       paged: ['owner', 'admin', 'member', 'member', 'member'],
+    });
+  });
+
+  test("accept and decline edges: a plain member's invite never brings back a member a manager removed since (GAP-MOD12-33); accepting while active keeps the count; someone else's invite is not found; an expired one is not pending", async () => {
+    const host = await person();
+    const pub = await group(host);
+    const [plain, back, already, invitee, stranger] = [
+      await person(),
+      await person(),
+      await person(),
+      await person(),
+      await person(),
+    ];
+    await join(pub, plain);
+    await matched(plain, back);
+    for (const who of [already, invitee, stranger]) await matched(host, who);
+    const s = postgresGroupsInvitesStore(database);
+    const id = async (by: string, who: string) => {
+      const sent = await s.send(by, pub, [who]);
+      return sent.ok ? (sent.value[0]!.invite?.id ?? sent.value[0]!.reason!) : sent.refusal;
+    };
+    const statusOf = async (userId: string) =>
+      (
+        await owner<{ s: string }[]>`
+          SELECT status::text AS s FROM group_members WHERE group_id = ${pub} AND user_id = ${userId}`
+      )[0]?.s ?? null;
+    const inviteStatus = async (inviteId: string) =>
+      (
+        await owner<
+          { s: string }[]
+        >`SELECT status::text AS s FROM group_invites WHERE id = ${inviteId}`
+      )[0]?.s ?? null;
+    // A plain member invites; the invitee joins on their own, then the owner removes them.
+    const toBack = await id(plain, back);
+    await join(pub, back);
+    await owner`
+      UPDATE group_members SET status = 'removed', removed_by = ${host}, left_at = now()
+       WHERE group_id = ${pub} AND user_id = ${back}`;
+    await owner`UPDATE groups SET member_count = member_count - 1 WHERE id = ${pub}`;
+    const backAccept = result(await s.accept(back, toBack));
+    // Invited, then joined on their own before accepting.
+    const toAlready = await id(host, already);
+    await join(pub, already);
+    const before = await count(pub);
+    const alreadyAccept = result(await s.accept(already, toAlready));
+    const after = await count(pub);
+    // Someone else's invite, then an expired one.
+    const toInvitee = await id(host, invitee);
+    const byStranger = result(await s.decline(stranger, toInvitee));
+    const stillPending = await inviteStatus(toInvitee);
+    await owner`UPDATE group_invites SET expires_at = now() - interval '1 minute' WHERE id = ${toInvitee}`;
+    const expired = result(await s.decline(invitee, toInvitee));
+    expect({
+      backAccept,
+      back: await statusOf(back),
+      backInvite: await inviteStatus(toBack),
+      alreadyAccept,
+      counts: [before, after],
+      alreadyInvite: await inviteStatus(toAlready),
+      byStranger,
+      stillPending,
+      expired,
+    }).toEqual({
+      backAccept: 'not pending',
+      back: 'removed',
+      backInvite: 'pending',
+      alreadyAccept: 'ok',
+      // owner, plain and already
+      counts: [3, 3],
+      alreadyInvite: 'accepted',
+      byStranger: 'not found',
+      stillPending: 'pending',
+      expired: 'not pending',
+    });
+  });
+
+  test('the lists: my invites hide a blocked inviter and a group since removed or in review; the member list takes active or pending only (22023); an outsider of an invite-only group is not told it exists', async () => {
+    const host = await person();
+    const [fromPlain, removedLater, reviewLater, shown, inviteOnly] = [
+      await group(host),
+      await group(host),
+      await group(host),
+      await group(host),
+      await group(host, { joinRule: 'invite' }),
+    ];
+    const [plain, me, outsider] = [await person(), await person(), await person()];
+    await join(fromPlain, plain);
+    await matched(plain, me);
+    await matched(host, me);
+    const s = postgresGroupsInvitesStore(database);
+    await s.send(plain, fromPlain, [me]);
+    await s.send(host, removedLater, [me]);
+    await s.send(host, reviewLater, [me]);
+    await s.send(host, shown, [me]);
+    const listedBefore = (await s.mine(me, undefined, 21)).length;
+    await owner`INSERT INTO blocks (blocker_id, blocked_id, surface) VALUES (${me}, ${plain}, 'group')`;
+    await owner`UPDATE groups SET status = 'removed' WHERE id = ${removedLater}`;
+    await owner`UPDATE groups SET status = 'pending_review' WHERE id = ${reviewLater}`;
+    const listed = await s.mine(me, undefined, 21);
+    const otherStatus = (status: string) =>
+      sqlState(s.members(host, shown, status as 'active', undefined, 21));
+    expect({
+      listedBefore,
+      listed: listed.map((i) => i.groupId),
+      banned: await otherStatus('banned'),
+      left: await otherStatus('left'),
+      outsider: result(await s.members(outsider, inviteOnly, 'active', undefined, 21)),
+    }).toEqual({
+      listedBefore: 4,
+      listed: [shown],
+      banned: '22023',
+      left: '22023',
+      outsider: 'not found',
     });
   });
 });
