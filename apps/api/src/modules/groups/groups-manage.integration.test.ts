@@ -267,6 +267,97 @@ describe.skipIf(!memberUrl || !ownerUrl)(
       });
     });
 
+    test('review edges: an admin cannot transfer or set an owner; no self-set removed or review; a deleted group and a member who left reach nothing; a same name stays live; pins and the strip; the audience', async () => {
+      const host = await person();
+      const [admin, plain, other, leftAdmin, outsider, creator] = [
+        await person(),
+        await person(),
+        await person(),
+        await person(),
+        await person(),
+        await person(),
+      ];
+      const g = await group(host);
+      await join(g, admin, 'admin');
+      await join(g, plain);
+      await join(g, other);
+      await join(g, creator);
+      await join(g, leftAdmin, 'admin');
+      await owner`UPDATE group_members SET status = 'left', left_at = now() WHERE group_id = ${g} AND user_id = ${leftAdmin}`;
+      const name = (await groupRow(g)).name;
+      const adminTransfers = await s().transfer(admin, g, plain);
+      const ownerRole = await s().setRole(host, g, plain, 'owner' as never);
+      const selfRemoved = await s().update(host, g, await version(g), {
+        status: 'removed' as never,
+      });
+      const selfReview = await s().update(host, g, await version(g), {
+        status: 'pending_review' as never,
+      });
+      const sameName = await s().update(host, g, await version(g), { name });
+      const afterSameName = (await groupRow(g)).status;
+      const leftAdminRole = await s().setRole(leftAdmin, g, plain, 'admin');
+      const fromBlocked = await post(other, g, 'from other');
+      const [meetup] = await owner<{ id: string }[]>`
+      INSERT INTO meetups (kind, title, created_by, venue_id, group_id, starts_at, ends_at, status)
+      SELECT 'group', 'Book swap', ${creator}, v.id, ${g}, now() + interval '1 day',
+             now() + interval '1 day 2 hours', 'scheduled'
+        FROM venues v ORDER BY v.id LIMIT 1
+      RETURNING id::text AS id`;
+      const card = await messages().postSystem(creator, g, meetup!.id, false);
+      const cardId = card.ok ? card.value.messageId : '';
+      await block(admin, other);
+      const pinBlocked = await s().pin(admin, g, fromBlocked, true);
+      const plainPinsCard = await s().pin(plain, g, cardId, true);
+      const outcome = await withRemoteConfigForTest(
+        { 'groups.pinned_max': 2 },
+        async () => {
+          const one = await post(host, g, 'one');
+          const two = await post(host, g, 'two');
+          const three = await post(host, g, 'three');
+          await s().pin(host, g, one, true);
+          await s().pin(host, g, two, true);
+          await messages().remove(host, g, two);
+          return result(await s().pin(host, g, three, true));
+        },
+        ownerUrl,
+      );
+      const stripOutsider = await s().pinned(outsider, g);
+      const audience = (await s().audience(host, g)).map((a) => a.userId);
+      await s().remove(host, g);
+      const deletedEdit = await s().update(host, g, await version(g), { description: 'x' });
+      const deletedRole = await s().setRole(host, g, plain, 'admin');
+      const deletedTransfer = await s().transfer(host, g, admin);
+      expect({
+        adminTransfers: result(adminTransfers),
+        ownerRole: result(ownerRole),
+        selfRemoved: result(selfRemoved),
+        selfReview: result(selfReview),
+        sameName: [result(sameName), afterSameName],
+        leftAdminRole: result(leftAdminRole),
+        pinBlocked: result(pinBlocked),
+        plainPinsCard: result(plainPinsCard),
+        deletedPinDoesNotCount: outcome,
+        stripOutsider: result(stripOutsider),
+        leftInAudience: audience.includes(leftAdmin),
+        deleted: [result(deletedEdit), result(deletedRole), result(deletedTransfer)],
+        roles: (await roles(g))[plain],
+      }).toEqual({
+        adminTransfers: 'group role required',
+        ownerRole: 'illegal state',
+        selfRemoved: 'illegal state',
+        selfReview: 'illegal state',
+        sameName: ['ok', 'active'],
+        leftAdminRole: 'group role required',
+        pinBlocked: 'not found',
+        plainPinsCard: 'group role required',
+        deletedPinDoesNotCount: 'ok',
+        stripOutsider: 'group role required',
+        leftInAudience: false,
+        deleted: ['not found', 'not found', 'not found'],
+        roles: 'member',
+      });
+    });
+
     test('pins: the owner, an admin or a card creator; up to groups.pinned_max; the strip newest first, no blocked pair, no deleted', async () => {
       const host = await person();
       const [admin, plain, creator, viewer] = [
