@@ -180,7 +180,17 @@ import {
 } from './platform/rate-limit';
 import { createAdminSearch, createAdminSearchRegistry } from './platform/search';
 import { createConsoleRepository } from './modules/console';
-import { postgresBadgeStore, postgresVerificationStore } from './modules/verification';
+import {
+  createPhoneStep,
+  ensureDraft,
+  markStepDone,
+  placeholderNumberLookup,
+  postgresBadgeStore,
+  postgresVerificationStore,
+  postgresPhoneStepStore,
+  readApplicationView,
+  redisPendingPhones,
+} from './modules/verification';
 import { createMemberBillingStore, invoiceStorageFromEnv } from './modules/billing';
 import { createMemberReveals, createRevealStore } from './modules/member-administration';
 import {
@@ -908,6 +918,15 @@ const app = createApp({
       ...(variantSigner ? { signer: variantSigner } : {}),
       codec: blockedListCodec(),
       logger,
+    }),
+    // MOD-06-API-03: B1 and B2. No code sender is wired until MOD-11's template (GAP-MOD03-36,
+    // P-0420), so both routes answer 503; the line-type lookup is a placeholder (GAP-MOD06-14).
+    badgePhone: createPhoneStep({
+      otp: credentialCore.otp,
+      store: postgresPhoneStepStore(database),
+      lookup: placeholderNumberLookup(env.APP_ENV),
+      pending: redisPendingPhones(redis),
+      tracking: { ensureDraft, markStepDone, readApplicationView },
     }),
     ...(memberPhone ? { memberPhone } : {}),
     ...(memberSignInMethods ? { memberSignInMethods } : {}),

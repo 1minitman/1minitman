@@ -336,7 +336,9 @@ describe('routes', () => {
   const ports: MemberAuthPorts = {
     tokens: {
       verify: (token) =>
-        Promise.resolve(token === 'good' ? { memberId: MEMBER, sessionId: CHALLENGE } : null),
+        Promise.resolve(
+          token === 'good' ? { memberId: MEMBER, sessionId: CHALLENGE, clientKind: 'app' } : null,
+        ),
     },
     denyList: { isDenied: () => Promise.resolve(false) },
     recentAuth: { isRecent: () => Promise.resolve(false) },
