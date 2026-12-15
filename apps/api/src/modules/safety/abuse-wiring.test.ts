@@ -22,20 +22,21 @@ const callOf = (main: string, name: string): string => {
 };
 
 describe('the abuse evaluator as main.ts wires it', () => {
-  test('profile, intro, chat send and Direct Specs each get the full evaluator', async () => {
+  test('profile, intro, chat send, Direct Specs and reports each get the full evaluator', async () => {
     const main = await Bun.file(new URL('../../main.ts', import.meta.url).pathname).text();
     for (const service of [
       'createProfileService',
       'createIntroService',
       'createMessageSender',
       'createDirectSpecs',
+      'createReports',
     ]) {
       expect({ service, full: callOf(main, service).includes(FULL) }).toEqual({
         service,
         full: true,
       });
     }
-    expect(main.split(FULL).length - 1).toBe(4);
+    expect(main.split(FULL).length - 1).toBe(5);
     expect(main.includes('createAbuseRuleEvaluator(')).toBe(false);
   });
 });
