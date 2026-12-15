@@ -1,6 +1,6 @@
 import { createDatabase, type Database } from '@1minitman/db';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import postgres from 'postgres';
 import { createFieldCipher, localMasterKeySource, type FieldCipher } from '../../platform/crypto';
 import {
@@ -226,11 +226,28 @@ describe.skipIf(!memberUrl || !ownerUrl)('the newsletter on PostgreSQL', () => {
     expect(await row(6)).toBeUndefined();
   });
 
-  test('two first sign-ups at once for one address: both answer alike, one row, one e-mail', async () => {
-    const results = await Promise.allSettled([signup(7), signup(7), signup(7)]);
-    expect(results.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled', 'fulfilled']);
+  test('a first sign-up that loses the insert to a concurrent one answers alike and sends nothing', async () => {
+    // Another sign-up for the address has inserted but not committed: this one finds no row, then
+    // waits on the unique index; when the other commits, its insert gives way and it returns.
+    const hash = Buffer.from(addressHash(address(7)));
+    hashes.push(hash);
+    let pending: Promise<void> | undefined;
+    await owner.begin(async (tx) => {
+      await tx`INSERT INTO newsletter_subscribers (email_hash, consent_text_hash, status)
+               VALUES (${hash}, ${hash}, 'pending')`;
+      pending = store().signup({
+        email: address(7),
+        topics: ['circle'],
+        locale: 'en',
+        consentTextVersion: 'v1',
+      });
+      await Bun.sleep(300);
+    });
+    await pending;
     expect((await row(7))?.status).toBe('pending');
-    expect((await mails(7)).count).toBe(1);
+    // The committed row is the other sign-up's: this one queued no W03 and set no token.
+    expect((await mails(7)).count).toBe(0);
+    expect((await row(7))?.confirm).toBe(false);
   });
 
   test('subscribing again through preferences is closed in production on placeholder consent', async () => {
@@ -334,17 +351,22 @@ describe.skipIf(!memberUrl || !ownerUrl)('the newsletter on PostgreSQL', () => {
   });
 
   test('the same address typed in another case is one row and one e-mail', async () => {
-    await signup(16);
-    await store().signup({
-      email: address(16).toUpperCase(),
-      topics: ['circle'],
-      locale: 'en',
-      consentTextVersion: 'v1',
-    });
-    const [{ n }] = (await owner<{ n: number }[]>`
-      SELECT count(*)::int AS n FROM newsletter_subscribers
-       WHERE email_hash = ${Buffer.from(addressHash(address(16)))}`) as unknown as [{ n: number }];
-    expect(n).toBe(1);
-    expect((await mails(16)).count).toBe(1);
+    // The expected hash is worked out here, not by the code under test: trimmed and lower-cased.
+    const lower = createHash('sha256').update(address(17).trim().toLowerCase()).digest();
+    const asTyped = createHash('sha256').update(address(17).toUpperCase()).digest();
+    hashes.push(lower, asTyped);
+    for (const email of [address(17), `  ${address(17).toUpperCase()} `]) {
+      await store().signup({ email, topics: ['circle'], locale: 'en', consentTextVersion: 'v1' });
+    }
+    const count = async (hash: Buffer) =>
+      (
+        await owner<{ n: number }[]>`
+          SELECT count(*)::int AS n FROM newsletter_subscribers WHERE email_hash = ${hash}`
+      )[0]!.n;
+    expect([await count(lower), await count(asTyped)]).toEqual([1, 0]);
+    const w03 = await owner<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM notifications
+       WHERE template_code = 'W03' AND recipient_hash = ${lower}`;
+    expect(w03[0]!.n).toBe(1);
   });
 });
