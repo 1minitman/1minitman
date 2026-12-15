@@ -61,11 +61,13 @@ describe.skipIf(!memberUrl || !ownerUrl)('the venue search on PostgreSQL', () =>
     km?: number;
     category?: string;
     active?: boolean;
+    id?: string;
   }) => {
     const [row] = await owner<{ id: string }[]>`
-      INSERT INTO venues (name, area, city_id, category, location, is_active)
-      VALUES (${options.name}, 'Test area', ${options.city}, ${options.category ?? 'cafe'},
-              ${point(options.km ?? 1)}, ${options.active ?? true})
+      INSERT INTO venues (id, name, area, city_id, category, location, is_active)
+      VALUES (${options.id ?? crypto.randomUUID()}::uuid, ${options.name}, 'Test area',
+              ${options.city}, ${options.category ?? 'cafe'}, ${point(options.km ?? 1)},
+              ${options.active ?? true})
       RETURNING id::text AS id`;
     return row!.id;
   };
@@ -162,6 +164,54 @@ describe.skipIf(!memberUrl || !ownerUrl)('the venue search on PostgreSQL', () =>
     expect(page.map((v) => v.id)).toEqual([ids[1]!, ...ties, ids[2]!, ids[5]!]);
     expect(page.map((v) => v.distance_km)).toEqual([0, 3, 3, 3, 8, 13]);
     expect(await walk(lost, { near: true, q: `Near ${run}` })).toEqual([]);
+  });
+
+  test('near: a tie wider than a page, ids against the insert order, is read whole and in id order across pages', async () => {
+    const home = await city();
+    const me = await member(home, 0);
+    // Seven venues at one point, inserted in falling id order, so the heap (and the KNN scan) meets
+    // them largest id first: a page of 3 must still be the 3 smallest ids, then the next 3, then 1.
+    const hex = run.replace(/[^0-9a-f]/g, '0');
+    const ids = [7, 6, 5, 4, 3, 2, 1].map((k) => `0190a5a0-0000-7000-8000-${hex}000${k}`);
+    for (const id of ids)
+      await venue({ city: home, name: `Tie ${run} ${id.slice(-1)}`, km: 2, id });
+    await venue({ city: home, name: `Tie ${run} near`, km: 1 });
+    await venue({ city: home, name: `Tie ${run} far`, km: 3 });
+    const pages: string[][] = [];
+    let cursor: string | undefined;
+    for (let i = 0; i < 6; i += 1) {
+      const res = await search().search(me, {
+        near: true,
+        q: `Tie ${run}`,
+        limit: 3,
+        ...(cursor ? { cursor } : {}),
+      });
+      pages.push(res.items.map((v) => v.name.split(' ').at(-1)!));
+      if (!res.next_cursor) break;
+      cursor = res.next_cursor;
+    }
+    expect(pages).toEqual([
+      ['near', '1', '2'],
+      ['3', '4', '5'],
+      ['6', '7', 'far'],
+    ]);
+  });
+
+  test('a page is 20 by default: 21 venues give 20 and a cursor, then 1 and none', async () => {
+    const home = await city();
+    const me = await member(home);
+    for (let i = 0; i < 21; i += 1) {
+      await venue({ city: home, name: `Page ${run} ${String(i).padStart(2, '0')}` });
+    }
+    const first = await search().search(me, {});
+    const second = await search().search(me, { cursor: first.next_cursor! });
+    expect([
+      first.items.length,
+      first.next_cursor === null,
+      second.items.length,
+      second.next_cursor,
+    ]).toEqual([20, false, 1, null]);
+    expect(second.items[0]!.name).toBe(`Page ${run} 20`);
   });
 
   test('each mode reads its 0001 index as app_api (EXPLAIN on 4,000 analyzed venues, the default planner)', async () => {
