@@ -13881,7 +13881,7 @@ export interface components {
         /** @enum {string} */
         GroupInviteStatus: "pending" | "accepted" | "declined" | "expired" | "revoked";
         /** @enum {string} */
-        GroupInviteSkipReason: "not_connected" | "already_member" | "already_invited" | "over_batch" | "unavailable";
+        GroupInviteSkipReason: "not_connected" | "already_member" | "already_invited" | "over_batch" | "unavailable" | "declined_recently";
         GroupInviteRequest: {
             invitee_ids: string[];
         };
