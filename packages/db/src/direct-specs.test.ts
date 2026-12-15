@@ -9,7 +9,7 @@ import {
   type SendDirectSpecInput,
 } from './direct-specs';
 import { MessagingGuardError } from './messaging';
-import { databaseReady, withSharedTablesLock } from './test-env';
+import { databaseReady, setMemberRoleForTest, withSharedTablesLock } from './test-env';
 import { withMemberTx } from './transactions';
 
 // MOD-08-API-08 (P-0452, TRX-264): migration 0089's send_direct_spec(), accept_dm_request() and
@@ -165,9 +165,12 @@ describe.skipIf(!ready)('Direct Specs and DM request answers (migration 0089)', 
     expect(await send(a, targets[2]!, { weekLimit: null })).toMatchObject({ ok: true });
 
     const gold = await newMember('NG');
-    await worker.db.execute(sql`
-      INSERT INTO role_history (user_id, from_role, to_role, from_plan, to_plan, reason, actor_kind)
-      VALUES (${gold}::uuid, 'ACTIVE', 'SUPER', 'free', 'gold', 'subscription', 'system')`);
+    // role_history is written only by the entitlement service (0115): the owner helper adds the row.
+    await setMemberRoleForTest(gold, {
+      role: 'SUPER',
+      plan: 'gold',
+      history: { reason: 'subscription' },
+    });
     const [abroad1, abroad2, home] = [
       await newMember('GH'),
       await newMember('KE'),
@@ -183,11 +186,15 @@ describe.skipIf(!ready)('Direct Specs and DM request answers (migration 0089)', 
       used: 1,
     });
     expect(await send(gold, home, { abroadLimit: 1 })).toMatchObject({ ok: true });
-    // Gold for more than 7 days: no abroad limit.
-    await worker.db.execute(
-      sql`UPDATE role_history SET created_at = now() - interval '8 days' WHERE user_id = ${gold}::uuid`,
-    );
-    expect(await send(gold, abroad2, { abroadLimit: 1 })).toMatchObject({ ok: true });
+    // Gold for more than 7 days: no abroad limit (a member whose move to gold is 8 days old).
+    const veteran = await newMember('NG');
+    await setMemberRoleForTest(veteran, {
+      role: 'SUPER',
+      plan: 'gold',
+      history: { reason: 'subscription', createdAt: new Date(Date.now() - 8 * 86_400_000) },
+    });
+    expect(await send(veteran, abroad1, { abroadLimit: 1 })).toMatchObject({ ok: true });
+    expect(await send(veteran, abroad2, { abroadLimit: 1 })).toMatchObject({ ok: true });
   });
 
   test('reviewer: a lifted restriction, last week’s requests and domestic ones do not count; a prompt answer must be approved', async () => {
@@ -210,9 +217,11 @@ describe.skipIf(!ready)('Direct Specs and DM request answers (migration 0089)', 
     expect(await send(w, w3, { weekLimit: 2 })).toMatchObject({ ok: true });
     // (3) Domestic requests do not count toward the first-week abroad limit.
     const g = await newMember('NG');
-    await worker.db.execute(sql`
-      INSERT INTO role_history (user_id, from_role, to_role, from_plan, to_plan, reason, actor_kind)
-      VALUES (${g}::uuid, 'ACTIVE', 'SUPER', 'free', 'gold', 'subscription', 'system')`);
+    await setMemberRoleForTest(g, {
+      role: 'SUPER',
+      plan: 'gold',
+      history: { reason: 'subscription' },
+    });
     expect(await send(g, await newMember('NG'), { abroadLimit: 1 })).toMatchObject({ ok: true });
     expect(await send(g, await newMember('NG'), { abroadLimit: 1 })).toMatchObject({ ok: true });
     expect(await send(g, await newMember('GH'), { abroadLimit: 1 })).toMatchObject({
