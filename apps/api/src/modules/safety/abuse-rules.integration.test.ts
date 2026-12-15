@@ -1,12 +1,17 @@
 import { checkRulePattern } from '@1minitman/contracts';
-import { createDatabase } from '@1minitman/db';
+import { createDatabase, REMOTE_CONFIG_KEYS } from '@1minitman/db';
 import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { RedisClient } from 'bun';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { sql } from 'drizzle-orm';
 import { createLogger } from '../../platform/logger';
 import { createRedisRateLimiter } from '../../platform/rate-limit';
-import { postgresAbuseRuleEvaluator, postgresAbuseRuleSource, type AbuseSurface } from './index';
+import {
+  MAX_CHECKED_TEXT,
+  postgresAbuseRuleEvaluator,
+  postgresAbuseRuleSource,
+  type AbuseSurface,
+} from './index';
 
 // MOD-09-API-02 (P-0482) on PostgreSQL and Redis: the evaluator as the API wires it. MOD-09 rule 32
 // (the seeded contact-detail rule on every surface it must cover), rule 31 (the rows written hold
@@ -170,5 +175,33 @@ describe.skipIf(!ready)('MOD-09-API-02: the abuse-rule evaluator on PostgreSQL a
       SELECT count(*)::int AS n FROM abuse_rule_hits h JOIN abuse_rules r ON r.id = h.rule_id
        WHERE r.key = ${VELOCITY_KEY} AND h.user_id = ${memberId}::uuid`);
     expect(count!.n).toBe(2);
+  });
+
+  // Text past MAX_CHECKED_TEXT is not checked (rule 29), so the constant must cover the longest
+  // member text: a chat or group message. Raising either ceiling fails here until it follows.
+  test('rule 29: MAX_CHECKED_TEXT covers the message length ceilings (config and database)', async () => {
+    for (const key of ['chat.message_max_chars', 'groups.message_max_chars'] as const) {
+      const { max } = REMOTE_CONFIG_KEYS[key];
+      expect({ key, covered: max !== null && max <= MAX_CHECKED_TEXT }).toEqual({
+        key,
+        covered: true,
+      });
+    }
+    const checks = await admin!.db.execute<{ table: string; definition: string }>(sql`
+      SELECT c.conrelid::regclass::text AS table, pg_get_constraintdef(c.oid) AS definition
+        FROM pg_constraint c
+       WHERE c.contype = 'c'
+         AND c.conrelid IN ('messages'::regclass, 'group_messages'::regclass)
+         AND pg_get_constraintdef(c.oid) LIKE '%char_length(body) <= %'
+       ORDER BY 1`);
+    expect(checks.map((check) => check.table)).toEqual(['group_messages', 'messages']);
+    for (const check of checks) {
+      const at = check.definition.indexOf('<= ') + 3;
+      const ceiling = Number.parseInt(check.definition.slice(at), 10);
+      expect({ table: check.table, covered: ceiling > 0 && ceiling <= MAX_CHECKED_TEXT }).toEqual({
+        table: check.table,
+        covered: true,
+      });
+    }
   });
 });
