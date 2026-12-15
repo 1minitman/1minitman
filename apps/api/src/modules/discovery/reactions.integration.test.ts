@@ -19,8 +19,6 @@ import type { RestrictionScope } from './application/shared-ports';
 import { memberLocalDay } from './infrastructure/member-local-day';
 import { postgresReactionStore } from './infrastructure/postgres-reaction-store';
 import { postgresRestrictionCheck } from './infrastructure/postgres-restriction-check';
-import { postgresSpecLedger } from './infrastructure/postgres-spec-ledger';
-import { redisQuotaCache } from './infrastructure/redis-quota-cache';
 import { redisServedSet } from './infrastructure/redis-served-set';
 
 // MOD-07-API-04 (P-0430) on PostgreSQL 16 and the development Redis: the reaction service as the
@@ -110,8 +108,6 @@ const service = (
       return Promise.resolve();
     },
     logger: createLogger('error'),
-    specLedger: postgresSpecLedger(member),
-    quotaCache: redisQuotaCache(redis, 500, prefix),
     now: () => overrides.now ?? NOW,
   });
 
