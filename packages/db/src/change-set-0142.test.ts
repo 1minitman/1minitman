@@ -277,6 +277,77 @@ describe.skipIf(!ready)('migration 0142: meet-up row-level security and the LG5 
     expect(seen.e).toMatchObject({ meetups: [], rsvps: [], proposals: 0, checkins: 0 });
   });
 
+  test('only an active membership reads a group event: a member who left or was removed, or is banned, pending or invited, reads no event, RSVP or proposal', async () => {
+    const seen = await rolledBack(async (tx) => {
+      const w = await world(tx);
+      // G: a group member with no RSVP (an RSVP is its own way in), who never blocked anyone.
+      n += 1;
+      const [g] = await tx<{ id: string }[]>`
+        INSERT INTO users (email, first_name, country, is_verified, verified_at)
+        VALUES (${`mra.${run}.${n}@example.test`}, 'Gbenga', 'NG', true, now())
+        RETURNING id::text AS id`;
+      const G = g!.id;
+      const [group] = await tx<{ group_id: string }[]>`
+        SELECT group_id::text AS group_id FROM meetups WHERE id = ${w.event}::uuid`;
+      await tx`
+        INSERT INTO meetup_time_proposals (meetup_id, proposed_by, starts_at)
+        VALUES (${w.event}, ${w.A}, now() + interval '3 days')`;
+      const readsOfG = async () => {
+        const reads = await readsOf(tx, w, G);
+        if (typeof reads === 'string') throw new Error(reads);
+        const proposals = await asMember(tx, G, async () =>
+          Number(
+            (
+              await tx<{ n: number }[]>`
+                SELECT count(*)::int AS n FROM meetup_time_proposals
+                 WHERE meetup_id = ${w.event}::uuid`
+            )[0]!.n,
+          ),
+        );
+        return { meetups: reads.meetups, rsvps: reads.rsvps.length, proposals };
+      };
+      const out: Record<string, unknown> = {};
+      for (const status of ['left', 'removed', 'banned', 'pending_approval', 'invited', 'active']) {
+        await tx`
+          INSERT INTO group_members (group_id, user_id, status, joined_at, left_at)
+          VALUES (${group!.group_id}, ${G}, ${status}::group_member_status_t, now(),
+                  CASE WHEN ${status} IN ('left', 'removed', 'banned') THEN now() END)
+          ON CONFLICT (group_id, user_id) DO UPDATE
+            SET status = EXCLUDED.status, left_at = EXCLUDED.left_at`;
+        out[status] = await readsOfG();
+      }
+      return out;
+    });
+    const none = { meetups: [], rsvps: 0, proposals: 0 };
+    expect(seen).toEqual({
+      left: none,
+      removed: none,
+      banned: none,
+      pending_approval: none,
+      invited: none,
+      // The control: active, G reads the event, who is going (A, C, F) and the proposal.
+      active: { meetups: ['Book club'], rsvps: 3, proposals: 1 },
+    });
+  });
+
+  test('a date is read through its own conversation only: a participant of another conversation reads no date, RSVP or proposal', async () => {
+    const seen = await rolledBack(async (tx) => {
+      const w = await world(tx);
+      // E and B have their own open conversation; E is in none of the date's.
+      const [low, high] = w.E < w.B ? [w.E, w.B] : [w.B, w.E];
+      const [other] = await tx<{ id: string }[]>`
+        INSERT INTO conversations (kind, user_a, user_b, state)
+        VALUES ('direct_spec', ${low}, ${high}, 'open') RETURNING id::text AS id`;
+      await tx`
+        INSERT INTO conversation_participants (conversation_id, user_id)
+        VALUES (${other!.id}, ${w.E}), (${other!.id}, ${w.B})`;
+      return { e: await readsOf(tx, w, w.E), b: await readsOf(tx, w, w.B) };
+    });
+    expect(seen.e).toMatchObject({ meetups: [], rsvps: [], proposals: 0 });
+    // B, in both conversations, still reads the date (the control).
+    expect(seen.b).toMatchObject({ meetups: ['Coffee'], proposals: 1 });
+  });
+
   test('with no member set, the member API reads nothing', async () => {
     const counts = await rolledBack(async (tx) => {
       await world(tx);
