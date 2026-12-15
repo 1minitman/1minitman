@@ -337,34 +337,6 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
     });
   });
 
-  test('P-0519: a guided App Store request is settled by the store refund, never doubled', async () => {
-    const user = await member();
-    const base = { app_user_id: user, product_id: PREMIUM, original_transaction_id: `otg-${user}` };
-    provider.set(user, { subscriptions: { [PREMIUM]: sub() }, purchases: {} });
-    await run([await stored({ type: 'INITIAL_PURCHASE', ...base, transaction_id: `g-${user}` })]);
-    const [paid] = await worker.sql<{ id: string }[]>`
-      SELECT id::text AS id FROM transactions WHERE user_id = ${user}::uuid`;
-    // The system asked for it (a badge not approved, P-0522); Apple is to refund it.
-    await worker.sql`
-      INSERT INTO refunds (transaction_id, amount_usd_cents, reason, status, initiated_by,
-                           idempotency_key, access_action, store_guided)
-      VALUES (${paid!.id}::uuid, 250, 'service_issue', 'pending', 'system', ${`guided-${user}`},
-              'revoke_now', true)`;
-    provider.set(user, {
-      subscriptions: { [PREMIUM]: sub({ refundedAt: '2026-12-13T00:00:00Z' }) },
-      purchases: {},
-    });
-    const refund = await stored({ type: 'REFUND', ...base, transaction_id: `g-${user}` });
-    expect(await run([refund])).toMatchObject({ processed: 1 });
-    const rows = await worker.sql`
-      SELECT status, store_guided AS guided, provider_refund_id AS ref, completed_at IS NOT NULL AS done
-        FROM refunds WHERE transaction_id = ${paid!.id}::uuid`;
-    expect(rows.map((r) => ({ ...r }))).toEqual([
-      { status: 'succeeded', guided: true, ref: `revenuecat:${refund}`, done: true },
-    ]);
-    expect((await state(user)).money[0]?.status).toBe('refunded');
-  });
-
   test('GAP-MOD10-29: a store Black Badge is recorded and marked to fulfil; nothing is granted', async () => {
     const user = await member();
     provider.set(user, {

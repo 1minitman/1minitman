@@ -2,7 +2,6 @@ import type { Database } from '@1minitman/db';
 import type postgres from 'postgres';
 import type { Logger } from '../platform/logger';
 import { applyFlutterwave, type StoredFlutterwaveEvent } from './flutterwave-sync';
-import { applyRefund, isRefundEvent, type RefundDeps } from './refund-sync';
 import { BillingSyncRefusal, memberOf } from './sync-common';
 import {
   FlutterwaveUnavailableError,
@@ -36,8 +35,6 @@ export interface BillingSyncDeps {
   flutterwave?: FlutterwaveClient | null;
   /** Which Flutterwave environment this deployment accepts payments from. */
   deployment?: FlutterwaveEnvironment;
-  /** The refund calls (P-0519); absent or null while their secret key is unset. */
-  refunds?: Omit<RefundDeps, 'flutterwave' | 'database'>;
   logger: Logger;
   /** After the commit: clears `ent:{member}` and publishes `entitlements.changed`. */
   notify(memberId: string): Promise<void>;
@@ -265,36 +262,18 @@ const recordSubscription = async (
 
   if (event.type === 'REFUND' && event.transaction_id) {
     // Rule 13: a store refund is mirrored, never issued by us; system refunds need no approval.
-    // The refund row first, for what is still unrefunded, then the transaction: rule 15's guard
-    // (0125) refunds only a paid transaction, so the order matters (P-0519).
-    const [paid] = await tx<{ id: string; remaining: number }[]>`
-      SELECT t.id::text AS id,
-             (t.amount_usd_cents - coalesce((SELECT sum(r.amount_usd_cents) FROM refunds r
-                                              WHERE r.transaction_id = t.id
-                                                AND r.status IN ('pending_approval', 'pending',
-                                                                 'processing', 'succeeded')), 0))::int AS remaining
-        FROM transactions t
-       WHERE t.provider = ${provider} AND t.provider_transaction_id = ${event.transaction_id}
-         AND t.status IN ('succeeded', 'partially_refunded')
-       FOR UPDATE OF t`;
+    const [paid] = await tx<{ id: string; amount: number }[]>`
+      UPDATE transactions SET status = 'refunded'
+       WHERE provider = ${provider} AND provider_transaction_id = ${event.transaction_id}
+      RETURNING id::text AS id, amount_usd_cents::int AS amount`;
     if (paid) {
-      // A guided App Store request (a system refund Apple was to make, P-0519) is settled, not
-      // doubled: its row becomes the store refund.
-      const [settled] = await tx<{ id: string }[]>`
-        UPDATE refunds SET status = 'succeeded', provider_refund_id = ${`revenuecat:${webhookId}`},
-               completed_at = now()
-         WHERE transaction_id = ${paid.id}::uuid AND store_guided AND status = 'pending'
-        RETURNING id::text AS id`;
-      if (!settled && paid.remaining > 0) {
-        await tx`
-          INSERT INTO refunds (transaction_id, amount_usd_cents, reason, status, provider_refund_id,
-                               initiated_by, completed_at, idempotency_key, access_action)
-          VALUES (${paid.id}::uuid, ${paid.remaining}, 'store_refund', 'succeeded',
-                  ${`revenuecat:${webhookId}`}, 'system', now(), ${`revenuecat:${webhookId}`},
-                  'revoke_now')
-          ON CONFLICT (provider_refund_id) DO NOTHING`;
-      }
-      await tx`UPDATE transactions SET status = 'refunded' WHERE id = ${paid.id}::uuid`;
+      await tx`
+        INSERT INTO refunds (transaction_id, amount_usd_cents, reason, status, provider_refund_id,
+                             initiated_by, completed_at, idempotency_key, access_action)
+        VALUES (${paid.id}::uuid, ${paid.amount}, 'store_refund', 'succeeded',
+                ${`revenuecat:${webhookId}`}, 'system', now(), ${`revenuecat:${webhookId}`},
+                'revoke_now')
+        ON CONFLICT (provider_refund_id) DO NOTHING`;
     }
   }
 
@@ -375,31 +354,12 @@ const processOne = async (
       const [claimed] = await tx<(Claimed & { provider: Provider })[]>`
         SELECT id::text AS id, provider, payload FROM webhook_events
          WHERE provider = ANY(${[...providers]}::text[]) AND status = 'received' AND signature_valid
-           -- A deferred event (a refund asked about again later, P-0519) waits for its time.
-           AND received_at <= now()
            ${scope ? tx`AND id = ANY(${[...scope]}::uuid[])` : tx``}
          ORDER BY received_at, id
          LIMIT 1
          FOR UPDATE SKIP LOCKED`;
       if (!claimed) return 'empty' as const;
       claimedId = claimed.id;
-      if (isRefundEvent(claimed.payload)) {
-        member = await applyRefund(
-          tx,
-          {
-            database: deps.database,
-            flutterwave: deps.flutterwave ?? null,
-            flutterwaveRefunds: deps.refunds?.flutterwaveRefunds ?? null,
-            revenueCatRefunds: deps.refunds?.revenueCatRefunds ?? null,
-          },
-          claimed.payload,
-        );
-        await tx`
-          UPDATE webhook_events SET status = 'processed', processed_at = now(),
-                 attempts = attempts + 1
-           WHERE id = ${claimed.id}::uuid`;
-        return 'done' as const;
-      }
       if (claimed.provider === 'flutterwave') {
         if (!deps.flutterwave) throw new FlutterwaveUnavailableError('not configured');
         member = await applyFlutterwave(
