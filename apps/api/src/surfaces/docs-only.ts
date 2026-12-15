@@ -6,6 +6,9 @@ import {
   meetupCheckinRoute,
   meetupCheckinSnoozeRoute,
   safetyHelpRoute,
+  trustedContactAddRoute,
+  trustedContactRemoveRoute,
+  trustedContactsListRoute,
   meetupCreateRoute,
   meetupDetailRoute,
   meetupProposalRoute,
@@ -102,7 +105,7 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   callDeclineRoute,
   callEndRoute,
   callFeedbackRoute,
-  // MOD-13-API-05 to -07 (MOD-13-API-01, P-0548); MOD-13-API-02 mounted the venue search,
+  // MOD-13-API-06 and -07 (MOD-13-API-01, P-0548); MOD-13-API-05 mounted the trusted contacts; MOD-13-API-02 mounted the venue search,
   // MOD-13-API-03 the meet-up create, read, answer, proposal and cancel, MOD-13-API-04 the
   // check-in, snooze and help
   ...MEETUP_MEMBER_ROUTES.filter(
@@ -118,6 +121,9 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
           meetupCheckinRoute,
           meetupCheckinSnoozeRoute,
           safetyHelpRoute,
+          trustedContactsListRoute,
+          trustedContactAddRoute,
+          trustedContactRemoveRoute,
         ] as readonly unknown[]
       ).includes(route),
   ),

@@ -258,6 +258,9 @@ describe('the meet-up routes', () => {
       ['not_open', 409, 'illegal_state'],
       ['not_blocked', 409, 'illegal_state'],
       ['snooze_limit', 409, 'illegal_state'],
+      ['contact_limit', 409, 'illegal_state'],
+      ['duplicate_contact', 409, 'illegal_state'],
+      ['own_number', 422, 'validation'],
       ['not_due', 409, 'illegal_state'],
     ];
     expect(cases.map(([r]) => [r, problemFor(r).status, String(problemFor(r).code)])).toEqual(
