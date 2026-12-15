@@ -64,6 +64,7 @@ import {
 import { createModerationModule } from '../media-moderation';
 import { createQueueRegistry } from '../review-queue';
 import { createSafetyCasesModule } from '../safety-cases';
+import { postgresSafetyRisk, registerRiskExecutors } from '../safety-risk';
 import { postgresSafetyReports } from '../safety-reports';
 import { createBadgeReviewModule } from '../verification';
 import { newRecoveryCodes } from './domain/recovery-codes';
@@ -158,6 +159,8 @@ const A13_WRITE =
 
 const A14_WRITE =
   'a MOD-09 A14 case write: it needs a report, escalation or rule-hit case in a queue, which the scan does not create; its answer carries case, member-reference and admin display-name fields only, never session, factor or credential data (MOD-09’s own tests drive each to success); it answers here with 404';
+const A17_WRITE =
+  'a MOD-09 A17 write: a related-account review needs an identity link, and a device ban or unban a device the reputation tables hold, neither of which the scan creates; its answer carries link, member-reference or approval fields only, never admin, session or factor data (MOD-09-API-09b’s own tests drive each to success); it answers here with 404';
 const A14_REPORT_WRITE =
   'a MOD-09 A14 report write or evidence open: it needs a member’s report, which the scan does not create; its answer carries report, case and frozen-evidence fields only, never admin, session or factor data (MOD-09-API-07’s own tests drive each to success); it answers here with 404';
 
@@ -217,6 +220,9 @@ export const NO_SUCCESS: Record<string, string> = {
   'POST /cases/{id}/release': A14_WRITE,
   'POST /cases/{id}/assign': A14_WRITE,
   'POST /cases/{id}/decide': A14_WRITE,
+  'PATCH /risk/identity-links/{id}': A17_WRITE,
+  'POST /risk/devices/{hash}/ban': A17_WRITE,
+  'POST /risk/devices/{hash}/unban': A17_WRITE,
   'PATCH /reports/{id}': A14_REPORT_WRITE,
   'POST /reports/{id}/resolve': A14_REPORT_WRITE,
   'POST /reports/{id}/duplicate': A14_REPORT_WRITE,
@@ -517,6 +523,8 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       locale: 'en',
       key: 'scan.unknown.key',
       token: crypto.randomUUID(),
+      // A17: a device fingerprint hash, 64 lower-case hex characters.
+      hash: '0'.repeat(64),
     };
     return formats[name] ?? crypto.randomUUID();
   };
@@ -541,6 +549,8 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
     // `{ groups: [] }`, which is still scanned.
     if (path === '/search') return '?q=scan';
     if (path === '/saved-views') return '?module=A98';
+    // A17 related accounts are read per member; an unknown member answers 404.
+    if (path === '/risk/identity-links') return `?user_id=${crypto.randomUUID()}`;
     if (path === '/config/app-versions/preview') {
       return '?platform=ios&min_supported=1.0.0&latest=1.0.0';
     }
@@ -616,6 +626,7 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
     registerCatalogueExecutors(access.approvalRegistry);
     registerTemplateExecutors(access.approvalRegistry);
     registerBroadcastExecutors(access.approvalRegistry);
+    registerRiskExecutors(access.approvalRegistry);
     // Every permission, through a test role: no `super_admin` grant (its holders are counted).
     roleId = await withAdminTx(database, async (tx) => {
       const [role] = await tx
@@ -720,6 +731,17 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
             adminScopes(database, adminId, permission),
           registry: createQueueRegistry(),
           logger: base.logger,
+        }),
+        scopesOf: (adminId: string, permission: string) =>
+          adminScopes(database, adminId, permission),
+      },
+      // MOD-09-API-09b: the A17 risk views on the real store; config at its fallbacks.
+      safetyRisk: {
+        risk: postgresSafetyRisk({
+          database,
+          config: {
+            getOr: (_key: string, fallback: unknown) => Promise.resolve(fallback),
+          } as never,
         }),
         scopesOf: (adminId: string, permission: string) =>
           adminScopes(database, adminId, permission),
