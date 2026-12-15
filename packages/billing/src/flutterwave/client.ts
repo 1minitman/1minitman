@@ -152,16 +152,16 @@ export const parseVerified = (body: unknown): VerifiedPayment | null => {
  * `FlutterwaveUnavailableError` and no request is made. `fetch` is injected so tests never reach
  * the network.
  */
-export const createFlutterwaveClient = ({
-  secretKey,
-  fetch: fetcher = fetch,
-  timeoutMs = FLUTTERWAVE_TIMEOUT_MS,
-}: {
+interface ClientOptions {
   secretKey: string;
   fetch?: typeof fetch;
   timeoutMs?: number;
-}): FlutterwaveClient => {
-  const call = async (path: string, init: RequestInit = {}): Promise<Response> => {
+}
+
+/** One authorised request to Flutterwave, with the timeout; no key, no request. */
+const caller =
+  ({ secretKey, fetch: fetcher = fetch, timeoutMs = FLUTTERWAVE_TIMEOUT_MS }: ClientOptions) =>
+  async (path: string, init: RequestInit = {}): Promise<Response> => {
     if (!secretKey) throw new FlutterwaveUnavailableError('FLUTTERWAVE_SECRET_KEY is not set');
     try {
       return await fetcher(`${BASE}${path}`, {
@@ -177,6 +177,10 @@ export const createFlutterwaveClient = ({
       throw new FlutterwaveQueryError(0);
     }
   };
+
+export const createFlutterwaveClient = (options: ClientOptions): FlutterwaveClient => {
+  const { secretKey } = options;
+  const call = caller(options);
   /** Whether the customer's cancelled subscriptions include this one (at most 10 pages). */
   const alreadyCancelled = async (subscriptionId: string, email: string) => {
     for (let page = 1; page <= 10; page += 1) {
@@ -283,4 +287,93 @@ export const mismatchOf = (
   if (verified.customerEmail?.toLowerCase() !== pending.memberEmail.toLowerCase())
     return 'customer';
   return null;
+};
+
+// ---------------------------------------------------------------------------------------------
+// Refunds (MOD-10-API-08a, P-0519; rules 13–15; TRX-308). `POST /v3/transactions/{id}/refund`
+// takes the amount (a partial refund) and answers at once; the money arrives in 3–15 working days,
+// so its state is asked again with `GET /v3/refunds/{id}` (GAP-MOD10-62: no refund webhook is
+// documented).
+// ---------------------------------------------------------------------------------------------
+
+export type RefundState = 'pending' | 'succeeded' | 'failed';
+
+export interface FlutterwaveRefunds {
+  /** Refunds part or all of a Flutterwave transaction (its numeric `data.id`). */
+  refund(input: {
+    flutterwaveTransactionId: string;
+    amountUsdCents: number;
+    comment: string;
+  }): Promise<{ refundId: string; state: RefundState }>;
+  /** A refund's state now; null when Flutterwave has no such refund. */
+  refundState(refundId: string): Promise<RefundState | null>;
+  /**
+   * The refund we asked for, found by our reference (sent as its `comments`) on the transaction,
+   * among the refunds listed since `from` (YYYY-MM-DD; `GET /v3/refunds`); null when none is
+   * listed. A lookup, for a request whose answer was lost: never a second request.
+   */
+  findRefund(input: {
+    flutterwaveTransactionId: string;
+    reference: string;
+    from: string;
+  }): Promise<{ refundId: string; state: RefundState } | null>;
+}
+
+/** Flutterwave's refund status in ours: `completed…` and `successful` are done; `failed` failed. */
+export const refundStateOf = (status: unknown): RefundState => {
+  if (typeof status !== 'string') return 'pending';
+  const value = status.toLowerCase();
+  if (value === 'successful' || value.startsWith('completed')) return 'succeeded';
+  if (value === 'failed') return 'failed';
+  return 'pending';
+};
+
+export const createFlutterwaveRefunds = (options: ClientOptions): FlutterwaveRefunds => {
+  const call = caller(options);
+  return {
+    async refund({ flutterwaveTransactionId, amountUsdCents, comment }) {
+      if (!/^[0-9]+$/.test(flutterwaveTransactionId)) throw new FlutterwaveQueryError(404);
+      const res = await call(`/transactions/${flutterwaveTransactionId}/refund`, {
+        method: 'POST',
+        body: JSON.stringify({ amount: amountUsdCents / 100, comments: comment.slice(0, 200) }),
+      });
+      if (!res.ok) throw new FlutterwaveQueryError(res.status);
+      const body = (await res.json().catch(() => null)) as { data?: Raw } | null;
+      const id = body?.data?.id;
+      if (typeof id !== 'number' && typeof id !== 'string')
+        throw new FlutterwaveQueryError(res.status);
+      return { refundId: String(id), state: refundStateOf(body?.data?.status) };
+    },
+    async refundState(refundId) {
+      if (!/^[0-9]+$/.test(refundId)) return null;
+      const res = await call(`/refunds/${refundId}`);
+      if (res.status === 404 || res.status === 400) return null;
+      if (!res.ok) throw new FlutterwaveQueryError(res.status);
+      const body = (await res.json().catch(() => null)) as { data?: Raw } | null;
+      if (!body?.data) throw new FlutterwaveQueryError(res.status);
+      return refundStateOf(body.data.status);
+    },
+    async findRefund({ flutterwaveTransactionId, reference, from }) {
+      for (let page = 1; page <= 10; page += 1) {
+        const res = await call(`/refunds?from=${encodeURIComponent(from)}&page=${page}`);
+        if (!res.ok) throw new FlutterwaveQueryError(res.status);
+        const body = (await res.json().catch(() => null)) as {
+          data?: unknown;
+          meta?: { page_info?: { total_pages?: unknown } };
+        } | null;
+        if (!body || !Array.isArray(body.data)) throw new FlutterwaveQueryError(res.status);
+        const found = (body.data as Raw[]).find(
+          (item) =>
+            (item.comment === reference || item.comments === reference) &&
+            String(item.transaction_id ?? item.tx_id) === flutterwaveTransactionId,
+        );
+        if (found && (typeof found.id === 'number' || typeof found.id === 'string')) {
+          return { refundId: String(found.id), state: refundStateOf(found.status) };
+        }
+        const pages = Number(body.meta?.page_info?.total_pages ?? 1);
+        if (!(page < pages)) return null;
+      }
+      return null;
+    },
+  };
 };

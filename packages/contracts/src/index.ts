@@ -12,6 +12,7 @@ export * from './schemas/admin-search';
 export * from './schemas/admin-console';
 export * from './schemas/admin-members';
 export * from './schemas/admin-member-360';
+export * from './schemas/admin-billing';
 export * from './schemas/config';
 export * from './schemas/i18n';
 export * from './schemas/public-config';

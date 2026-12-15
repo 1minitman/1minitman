@@ -352,7 +352,7 @@ const applyChangePayment = async (
  * Queues the stop of a Flutterwave subscription as its own event (`stop:<id>`, once per id), so a
  * failed or slow cancel is retried on its own. Our `fw-tx:` fallback names none: nothing to stop.
  */
-const queueStop = async (
+export const queueStop = async (
   tx: Tx,
   providerSubscriptionId: string | null,
   member: string,
