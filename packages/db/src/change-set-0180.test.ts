@@ -143,7 +143,7 @@ const sharedDate = async (tx: Tx, user: string, contactId: string) => {
     RETURNING id::text AS id`;
   await tx`
     INSERT INTO meetup_shares (meetup_id, user_id, trusted_contact_id, token_hash, expires_at)
-    VALUES (${m!.id}::uuid, ${user}::uuid, ${contactId}::uuid, decode(repeat('ab', 32), 'hex'),
+    VALUES (${m!.id}::uuid, ${user}::uuid, ${contactId}::uuid, decode(md5(random()::text) || md5(random()::text), 'hex'),
             now() + interval '2 days')`;
   await tx`
     INSERT INTO trusted_contact_messages (trusted_contact_id, meetup_id, direction, kind, channel)
@@ -305,6 +305,57 @@ describe.skipIf(!ready)('migration 0180: trusted-contact replies', () => {
     expect(seen.bad).toEqual({ status: 'failed', error: 'unreadable_payload', attempts: 1 });
     expect(seen.ignored).toBe('received');
     expect(seen.status).toBe('opted_out');
+  });
+
+  test('the edges: another provider is left alone; a removed contact stays out on YES; a STOP touches only its own number and never what was already sent', async () => {
+    const seen = await rolledBack(async (tx) => {
+      // Another vendor's inbound row of the same type is not Twilio's to take.
+      n += 1;
+      const [termii] = await tx<{ id: string }[]>`
+        INSERT INTO webhook_events (provider, event_id, event_type, signature_valid, payload, received_at)
+        VALUES ('termii', ${`tm-${run}-${n}`}, 'sms.inbound', true,
+                ${tx.json({ from: '+2348030000707', reply: 'stop' })}, now() - interval '1 hour')
+        RETURNING id::text AS id`;
+      // YES: a live waiting contact opts in; a removed one with the same number, its opt-in sent, does not.
+      const yesPhone = '+2348030000707';
+      const live = await contact(tx, await member(tx), yesPhone, 'waiting_opt_in', 'sent');
+      const removed = await contact(tx, await member(tx), yesPhone, 'waiting_opt_in', 'sent');
+      await tx`UPDATE trusted_contacts SET removed_at = now() WHERE id = ${removed}::uuid`;
+      await reply(tx, { from: yesPhone, reply: 'yes' });
+      const yes = (await take(tx)) as Step;
+      // STOP from one number: another number's share and a message already sent are untouched.
+      const a = await member(tx);
+      const stopping = await contact(tx, a, '+2348030000708', 'active');
+      const other = await contact(tx, a, '+2348030000709', 'active');
+      const stoppingDate = await sharedDate(tx, a, stopping);
+      const otherDate = await sharedDate(tx, a, other);
+      await tx`UPDATE trusted_contact_messages SET status = 'sent'
+                WHERE trusted_contact_id = ${stopping}::uuid AND kind = 'date_shared'`;
+      await reply(tx, { from: '+2348030000708', reply: 'stop' });
+      const stop = (await take(tx)) as Step;
+      const after = await take(tx);
+      return {
+        termii: (await eventOf(tx, termii!.id)).status,
+        yes: yes.outcome,
+        live: await statusOf(tx, live),
+        removed: await statusOf(tx, removed),
+        stop: stop.outcome,
+        after,
+        revoked: [await revokedOf(tx, stoppingDate), await revokedOf(tx, otherDate)],
+        stoppingMessages: await messagesOf(tx, stopping),
+        otherMessages: await messagesOf(tx, other),
+      };
+    });
+    expect(seen.termii).toBe('received');
+    expect(seen.after).toBeNull();
+    expect([seen.yes, seen.live, seen.removed]).toEqual(['opted_in', 'active', 'waiting_opt_in']);
+    expect(seen.stop).toBe('opted_out');
+    expect(seen.revoked).toEqual([true, false]);
+    expect(seen.stoppingMessages).toEqual([
+      'inbound:reply_stop:delivered',
+      'outbound:date_shared:sent',
+    ]);
+    expect(seen.otherMessages).toEqual(['outbound:date_shared:queued']);
   });
 
   test('only the worker may take replies or opt a number out', async () => {
