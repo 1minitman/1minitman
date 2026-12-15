@@ -399,6 +399,7 @@ const verifyInput = (email: string, code = '123456') => ({
   locale: 'en' as const,
   platform: 'ios' as const,
   ip: 'unknown',
+  clientKind: 'app' as const,
 });
 
 describe('email/start', () => {
@@ -535,6 +536,7 @@ describe('email/verify', () => {
         verdict: 'meets_strong',
         // `clientIp` falls back to "unknown", which is not an address.
         ip: null,
+        clientKind: 'app',
       },
     ]);
   });

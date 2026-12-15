@@ -328,7 +328,9 @@ describe('acknowledgeBriefing (GD3)', () => {
 const ports = (status: string): MemberAuthPorts => ({
   tokens: {
     verify: (token) =>
-      Promise.resolve(token === 'good' ? { memberId: MEMBER, sessionId: 's' } : null),
+      Promise.resolve(
+        token === 'good' ? { memberId: MEMBER, sessionId: 's', clientKind: 'app' } : null,
+      ),
   },
   denyList: { isDenied: () => Promise.resolve(false) },
   recentAuth: { isRecent: () => Promise.resolve(false) },
