@@ -172,10 +172,11 @@ describe.skipIf(!ready)('migration 0022: the onboarding purge keeps consents', (
         attempt(tx, (sp) => sp`DELETE FROM consent_records WHERE user_id = ${id}`),
         '42501',
       );
-      // Deleting the user directly would strip the consents' subject: refused.
+      // Deleting the user directly would strip the consents' subject: refused, since 0108 (P-0500) by
+      // the foreign key itself (RESTRICT, 23503) before the ledger's trigger is reached.
       await refused(
         attempt(tx, (sp) => sp`DELETE FROM users WHERE id = ${id}`),
-        '42501',
+        '23503',
       );
       expect(await tx`SELECT 1 FROM consent_records WHERE user_id = ${id}`).toHaveLength(1);
     });

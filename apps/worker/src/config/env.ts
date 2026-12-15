@@ -42,6 +42,9 @@ const EnvSchema = z
     R2_SECRET_ACCESS_KEY: optional,
     R2_BUCKET_EXPORTS: optional,
     // MOD-04-WRK-01: uploads are read from quarantine; processed renditions go to variants.
+    // intro.audio.purge (MOD-08-WRK-02, TRX-269) reads quarantine and originals too, with no default:
+    // a wrong bucket name would delete nothing and report success, so without them that job fails
+    // (is skipped in `local`) and the rest of the worker runs on (GAP-MOD08-46).
     R2_BUCKET_QUARANTINE: optional,
     R2_BUCKET_ORIGINALS: optional,
     R2_BUCKET_VARIANTS: optional,

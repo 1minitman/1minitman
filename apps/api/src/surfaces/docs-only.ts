@@ -1,5 +1,4 @@
 import {
-  abuseRulePackRoute,
   ageCheckSubmitRoute,
   badgeFixRoute,
   badgeLivenessResultRoute,
@@ -8,8 +7,6 @@ import {
   badgePhoneStartRoute,
   badgeStatusRoute,
   badgeSubmitRoute,
-  blockCreateRoute,
-  blockDeleteRoute,
   BUILD_STATUS_EXTENSION,
   callAnswerRoute,
   callDeclineRoute,
@@ -17,27 +14,12 @@ import {
   callFeedbackRoute,
   callStartRoute,
   conversationMediaRoute,
-  conversationPatchRoute,
-  conversationReadRoute,
   conversationThreadRoute,
-  directSpecCreateRoute,
   discoveryDeckRoute,
-  introDecisionRoute,
-  introSkipRoute,
   matchesListRoute,
-  matchUnmatchRoute,
-  messageDeleteRoute,
-  messageReactionDeleteRoute,
-  messageReactionSetRoute,
-  requestAcceptRoute,
-  requestDeclineRoute,
-  requestsListRoute,
   likesListRoute,
   matchViewRoute,
   memberStatusRoute,
-  myBlockedRoute,
-  myReportsRoute,
-  reportCreateRoute,
   specProfileRoute,
   spotlightOptOutRoute,
   spotlightViewRoute,
@@ -65,15 +47,6 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   badgeSubmitRoute,
   badgeStatusRoute,
   badgeFixRoute,
-  // MOD-09-API-02 (the client rule pack, GAP-MOD09-12)
-  abuseRulePackRoute,
-  // MOD-09-API-03
-  blockCreateRoute,
-  blockDeleteRoute,
-  myBlockedRoute,
-  // MOD-09-API-04
-  reportCreateRoute,
-  myReportsRoute,
   // MOD-09-API-05 (the age-check upload, GAP-MOD09-02)
   ageCheckSubmitRoute,
   // MOD-07-API-02
@@ -91,25 +64,12 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   // MOD-08-API-02
   matchesListRoute,
   // MOD-08-API-04
-  introDecisionRoute,
-  introSkipRoute,
   // MOD-08-API-05
   conversationThreadRoute,
   conversationMediaRoute,
   // MOD-08-API-06
   // MOD-08-API-07
-  conversationReadRoute,
-  messageReactionSetRoute,
-  messageReactionDeleteRoute,
-  messageDeleteRoute,
-  conversationPatchRoute,
-  // MOD-08-API-08
-  directSpecCreateRoute,
-  requestsListRoute,
-  requestAcceptRoute,
-  requestDeclineRoute,
   // MOD-08-API-09
-  matchUnmatchRoute,
   // MOD-08-API-11
   callStartRoute,
   callAnswerRoute,

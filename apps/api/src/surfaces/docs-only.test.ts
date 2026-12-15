@@ -18,15 +18,6 @@ const EXPECTED = [
   'POST /v1/badge/submit',
   'GET /v1/badge/status',
   'POST /v1/badge/fix',
-  // MOD-09-API-02
-  'GET /v1/abuse-rules/pack',
-  // MOD-09-API-03
-  'POST /v1/blocks',
-  'DELETE /v1/blocks/{id}',
-  'GET /v1/me/blocked',
-  // MOD-09-API-04
-  'POST /v1/reports',
-  'GET /v1/me/reports',
   // MOD-09-API-05
   'POST /v1/me/age-check',
   // MOD-07-API-02
@@ -44,25 +35,13 @@ const EXPECTED = [
   // MOD-08-API-02
   'GET /v1/matches',
   // MOD-08-API-04
-  'POST /v1/intros/{id}/decision',
-  'POST /v1/intros/{id}/skip',
   // MOD-08-API-05
   'GET /v1/conversations/{id}/messages',
   'GET /v1/conversations/{id}/media',
   // MOD-08-API-06
   // MOD-08-API-07
-  'POST /v1/conversations/{id}/read',
-  'PUT /v1/messages/{id}/reaction',
-  'DELETE /v1/messages/{id}/reaction',
-  'DELETE /v1/messages/{id}',
-  'PATCH /v1/conversations/{id}',
   // MOD-08-API-08
-  'POST /v1/direct-specs',
-  'GET /v1/requests',
-  'POST /v1/requests/{id}/accept',
-  'POST /v1/requests/{id}/decline',
   // MOD-08-API-09
-  'POST /v1/matches/{id}/unmatch',
   // MOD-08-API-11
   'POST /v1/conversations/{id}/calls',
   'POST /v1/calls/{id}/answer',

@@ -14,8 +14,10 @@
     "push:test": "bun src/cli/push-test.ts"
   },
   "dependencies": {
+    "@1minitman/billing": "workspace:*",
     "@1minitman/contracts": "workspace:*",
     "@1minitman/db": "workspace:*",
+    "@1minitman/entitlements": "workspace:*",
     "@1minitman/i18n": "workspace:*",
     "@1minitman/messaging": "workspace:*",
     "@1minitman/redaction": "workspace:*",

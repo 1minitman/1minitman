@@ -1,4 +1,5 @@
 import type { ObjectTarget } from '@1minitman/storage';
+import { bucketName } from '../config/buckets';
 import { loadEnv, type WorkerEnv } from '../config/env';
 
 // Where console exports are written (MOD-01-WRK-02, TRX-118): the `exports` bucket ([TR §4.3]),
@@ -9,6 +10,7 @@ export type ExportStorage = { ok: true; target: ObjectTarget } | { ok: false; mi
 type ExportEnv = Partial<
   Pick<
     WorkerEnv,
+    | 'APP_ENV'
     | 'R2_ACCOUNT_ID'
     | 'R2_ENDPOINT'
     | 'R2_ACCESS_KEY_ID'
@@ -19,10 +21,12 @@ type ExportEnv = Partial<
 
 /** The exports bucket from the validated environment, or the names (never values) missing. */
 export const exportStorageFromEnv = (env: ExportEnv): ExportStorage => {
+  const bucket = bucketName(env.APP_ENV, env.R2_BUCKET_EXPORTS, 'exports');
   const required = {
     R2_ACCOUNT_ID: env.R2_ENDPOINT ? 'set' : env.R2_ACCOUNT_ID,
     R2_ACCESS_KEY_ID: env.R2_ACCESS_KEY_ID,
     R2_SECRET_ACCESS_KEY: env.R2_SECRET_ACCESS_KEY,
+    R2_BUCKET_EXPORTS: bucket,
   };
   const missing = Object.entries(required)
     .filter(([, value]) => !value)
@@ -38,7 +42,7 @@ export const exportStorageFromEnv = (env: ExportEnv): ExportStorage => {
         secretAccessKey: env.R2_SECRET_ACCESS_KEY!,
         region: 'auto',
       },
-      bucket: env.R2_BUCKET_EXPORTS ?? 'exports',
+      bucket: bucket!,
     },
   };
 };
