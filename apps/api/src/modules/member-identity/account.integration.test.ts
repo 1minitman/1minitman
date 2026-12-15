@@ -111,6 +111,7 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
     const signIn = async (memberId: string, deviceId: string | null = null) =>
       withMemberTx(database, memberId, (tx) =>
         tokens.startSession(tx, {
+          clientKind: 'app',
           memberId,
           authMethod: 'password',
           deviceId,
@@ -522,7 +523,12 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       // The access token is refused at once; a second sign-out by the same token is a 401.
       expect((await call(me, 'POST', '/auth/logout')).status).toBe(401);
       const signOut = createSignOut({ database, tokens });
-      expect(await signOut.end({ memberId, sessionId: me.sessionId }, { kind: 'this' })).toBe(true);
+      expect(
+        await signOut.end(
+          { clientKind: 'app', memberId, sessionId: me.sessionId },
+          { kind: 'this' },
+        ),
+      ).toBe(true);
     });
 
     test('deny first: a deny-list failure answers 503 and revokes nothing', async () => {

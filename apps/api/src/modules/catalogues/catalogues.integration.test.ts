@@ -162,6 +162,7 @@ describe.skipIf(!adminUrl || !memberUrl)('the catalogue API on PostgreSQL', () =
               ? {
                   memberId: '01900000-0000-7000-8000-000000000001',
                   sessionId: '01900000-0000-7000-8000-000000000002',
+                  clientKind: 'app',
                 }
               : null,
           ),

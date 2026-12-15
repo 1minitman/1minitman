@@ -87,7 +87,10 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
 
     const ports: MemberAuthPorts = {
       // The bearer token is the member's id: enough for a test of the routes behind the guard.
-      tokens: { verify: (token) => Promise.resolve({ memberId: token, sessionId: token }) },
+      tokens: {
+        verify: (token) =>
+          Promise.resolve({ memberId: token, sessionId: token, clientKind: 'app' }),
+      },
       denyList: { isDenied: () => Promise.resolve(false) },
       recentAuth: { isRecent: () => Promise.resolve(false) },
       accountStatus: { statusOf: () => Promise.resolve('active') },

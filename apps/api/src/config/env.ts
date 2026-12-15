@@ -101,8 +101,9 @@ const EnvSchema = z
      */
     R2_BUCKET_I18N_SNAPSHOTS: z.string().default(''),
     /**
-     * The R2 bucket for invoice PDFs (`<env>-invoice-documents`, P-0515). Only the name for now:
-     * MOD-10's invoice task reads it; empty locally.
+     * The private bucket for receipt PDFs (`<env>-invoice-documents`, no expiry; GAP-MOD10-36,
+     * P-0510). Set, the receipt route signs links there with the `R2_*` credentials above; empty,
+     * it answers 503 for a rendered receipt.
      */
     R2_BUCKET_INVOICES: z.string().default(''),
     /**
