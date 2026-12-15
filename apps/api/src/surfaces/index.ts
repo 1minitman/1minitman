@@ -6,11 +6,7 @@ import {
 } from '../modules/verification';
 import { registerDocsOnlyMemberRoutes } from './docs-only';
 import { SURFACES, WEBHOOKS_BASE_PATH, type SurfaceName } from '@1minitman/contracts';
-import {
-  mountAdminAccessRoutes,
-  type AdminAccessRoutesDeps,
-  type Scope,
-} from '../modules/admin-access';
+import { mountAdminAccessRoutes, type AdminAccessRoutesDeps } from '../modules/admin-access';
 import {
   mountCatalogueAdminRoutes,
   mountMemberOptionRoutes,
@@ -18,6 +14,14 @@ import {
   type MemberOptionsSource,
 } from '../modules/catalogues';
 import { mountEventRoutes, type EventIngest } from '../modules/analytics';
+import {
+  mountHideRoutes,
+  mountLikesRoutes,
+  mountReactionRoutes,
+  type HideList,
+  type LikesSettings,
+  type Reactions,
+} from '../modules/discovery';
 import { mountMemberAdminRoutes, type MemberReveals } from '../modules/member-administration';
 import {
   mountMember360Routes,
@@ -95,8 +99,26 @@ import {
   type Moderation,
   type ModerationRoutesDeps,
 } from '../modules/media-moderation';
-import { mountSafetyCaseRoutes, type SafetyCases } from '../modules/safety-cases';
 import type { IdempotencyStore } from '../platform/idempotency';
+import {
+  mountActionsRoutes,
+  mountChatListRoutes,
+  mountIntroRoutes,
+  mountSendRoutes,
+  mountDirectSpecRoutes,
+  mountUnmatchRoutes,
+  type DirectSpecs,
+  type ConversationCloser,
+  type ChatReads,
+  type ConversationActions,
+  type MessageSender,
+  type IntroService,
+} from '../modules/messaging';
+import {
+  mountBadgeAdminRoutes,
+  type BadgeAdminRoutesDeps,
+  type BadgeReview,
+} from '../modules/verification';
 import type { RateLimits } from '../platform/rate-limit';
 import type { AdminStreamHub, WebSocketGateway } from '../platform/realtime';
 import { emptyAdminSearch, mountAdminSearchRoute, type AdminSearch } from '../platform/search';
@@ -122,9 +144,6 @@ import { mountWebhookRoutes, type WebhookIntake } from '../platform/webhooks';
  * Build order for every feature: API route here -> admin console -> website -> app.
  * Register module routers inside the matching function below.
  */
-/** A scoped module left out: its routes answer 503 before any scope is read. */
-const noScopes = (): Promise<Scope[]> => Promise.resolve([]);
-
 /** What modules receive. It grows as modules are added (database, use cases, ...). */
 export interface SurfaceDeps {
   /**
@@ -211,12 +230,13 @@ export interface SurfaceDeps {
     scopesOf: ModerationRoutesDeps['scopesOf'];
   };
   /**
-   * MOD-09-API-06: A14 cases. Left out, the routes exist and answer 503; `scopesOf` reads an
-   * admin's scopes for a permission (`adminScopes`).
+   * MOD-06-API-07: A12, the Black Badge review. Left out, the routes exist and answer 503;
+   * `adminChecks` (the admin pipeline's ports) decides whether "Also ban" may be asked.
    */
-  safetyCases?: {
-    cases: SafetyCases;
-    scopesOf: ModerationRoutesDeps['scopesOf'];
+  badgeReview?: {
+    review: BadgeReview;
+    scopesOf: NonNullable<BadgeAdminRoutesDeps['scopesOf']>;
+    adminChecks?: BadgeAdminRoutesDeps['adminChecks'];
   };
   /**
    * MOD-00 stage B: the shell's notifications and saved views (GAP-MOD00-07). Left out, those
@@ -274,11 +294,23 @@ export interface SurfaceDeps {
   /** MOD-03-API-03b: `PATCH /v1/me/onboarding`, `POST /v1/me/onboarding/complete`. Absent, 503. */
   memberOnboarding?: Onboarding;
   memberSetup?: MemberSetup;
+  /** MOD-08-API-05: the chat reads (list and search mounted). */
+  memberChat?: ChatReads;
+  /** MOD-08-API-06: the chat send. */
+  memberSend?: MessageSender;
   /** MOD-06-API-02: the badge overview and the member's vibes. Absent, the routes answer 503. */
   memberBadge?: BadgeStore;
   /** MOD-06-API-06: PM4; `verificationWithdrawn` runs after a withdrawal commits. */
   memberVerification?: VerificationStore;
   verificationWithdrawn?: (memberId: string) => Promise<void>;
+  /** MOD-08-API-03: intro open and message. Absent, both routes answer 503. */
+  memberIntros?: IntroService;
+  /** MOD-08-API-07: read marking, settings, reactions and delete. */
+  memberConversationActions?: ConversationActions;
+  /** MOD-08-API-08: Direct Specs and DM requests. Absent, the four routes answer 503. */
+  memberDirectSpecs?: DirectSpecs;
+  /** MOD-08-API-09: unmatch and the close path. Absent, the unmatch route answers 503. */
+  memberCloser?: ConversationCloser;
   /** MOD-03-API-07: phone sign-in (P1). Absent, both routes answer 503. */
   memberPhone?: PhoneSignIn;
   /** MOD-03-API-06b: D17's sign-in methods. Absent, the three routes answer 503. */
@@ -297,6 +329,8 @@ export interface SurfaceDeps {
   inboxChanged?: (memberId: string) => Promise<void>;
   /** MOD-18-API-02: `POST /v1/events`. Absent, it answers 503 after its guards. */
   analyticsEvents?: EventIngest;
+  /** MOD-07-API-04: `POST /v1/reactions`, `/undo`, `/rewind`. Absent, each answers 503. */
+  discoveryReactions?: Reactions;
   /**
    * MOD-05 member administration on the admin login. API-01: the PII reveal
    * (`POST /admin/v1/members/{id}/pii/reveal`). Absent, it answers 503 after its guard.
@@ -308,6 +342,10 @@ export interface SurfaceDeps {
    * reveal naming a row.
    */
   member360?: { reads?: Member360Reads; rowReveals?: RowReveals };
+  /** MOD-07-API-05: the hide list (H5); the spec profile read is mounted by the follow-up. */
+  discoveryHideList?: HideList;
+  /** MOD-07-API-06: the likes summary and filter. */
+  discoveryLikesSettings?: LikesSettings;
 }
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
@@ -365,6 +403,21 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.member,
       ...(deps.memberSetup ? { setup: deps.memberSetup } : {}),
     });
+    mountReactionRoutes(router, {
+      guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
+      ...(deps.discoveryReactions ? { reactions: deps.discoveryReactions } : {}),
+    });
+    // MOD-08-API-05: the chat list and search.
+    mountChatListRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberChat ? { chat: deps.memberChat } : {}),
+    });
+    // MOD-08-API-06: the chat send.
+    mountSendRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberSend ? { sender: deps.memberSend } : {}),
+    });
     // MOD-06-API-02: B0 and B7.
     mountBadgeRoutes(router, {
       guards: deps.auth.member,
@@ -375,6 +428,39 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.member,
       ...(deps.memberVerification ? { verification: deps.memberVerification } : {}),
       ...(deps.verificationWithdrawn ? { afterWithdraw: deps.verificationWithdrawn } : {}),
+    });
+    // MOD-07-API-05: hide and unhide (rule 22).
+    mountHideRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.discoveryHideList ? { hideList: deps.discoveryHideList } : {}),
+    });
+    // MOD-07-API-06: the likes summary and filter.
+    mountLikesRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.discoveryLikesSettings ? { settings: deps.discoveryLikesSettings } : {}),
+    });
+    // MOD-08-API-03: intro open and message.
+    mountIntroRoutes(router, {
+      guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
+      ...(deps.memberIntros ? { intros: deps.memberIntros } : {}),
+    });
+    // MOD-08-API-07: read marking, settings, reactions and delete.
+    mountActionsRoutes(router, {
+      guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
+      ...(deps.memberConversationActions ? { actions: deps.memberConversationActions } : {}),
+    });
+    // MOD-08-API-08: Direct Specs and DM requests.
+    mountDirectSpecRoutes(router, {
+      guards: deps.auth.member,
+      idempotency: deps.idempotency,
+      ...(deps.memberDirectSpecs ? { directSpecs: deps.memberDirectSpecs } : {}),
+    });
+    // MOD-08-API-09: unmatch.
+    mountUnmatchRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberCloser ? { closer: deps.memberCloser } : {}),
     });
     // Not built yet: in the document only, 404 at runtime (docs-only.ts).
     registerDocsOnlyMemberRoutes(router);
@@ -478,14 +564,15 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountModerationRoutes(router, {
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
-      scopesOf: deps.mediaModeration?.scopesOf ?? noScopes,
+      scopesOf: deps.mediaModeration?.scopesOf ?? (() => Promise.resolve([])),
       ...(deps.mediaModeration ? { moderation: deps.mediaModeration.moderation } : {}),
     });
-    mountSafetyCaseRoutes(router, {
+    mountBadgeAdminRoutes(router, {
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
-      scopesOf: deps.safetyCases?.scopesOf ?? noScopes,
-      ...(deps.safetyCases ? { cases: deps.safetyCases.cases } : {}),
+      ...(deps.badgeReview ? { scopesOf: deps.badgeReview.scopesOf } : {}),
+      ...(deps.badgeReview?.adminChecks ? { adminChecks: deps.badgeReview.adminChecks } : {}),
+      ...(deps.badgeReview ? { review: deps.badgeReview.review } : {}),
     });
     mountBroadcastAdminRoutes(router, {
       guards: deps.auth.admin,
