@@ -46,6 +46,7 @@ export type MeetupRefusal =
   | 'not_open'
   | 'expired'
   | 'full'
+  | 'not_blocked'
   | 'conversation_limit';
 
 const REFUSALS: Record<string, Record<string, MeetupRefusal>> = {
@@ -68,6 +69,7 @@ const REFUSALS: Record<string, Record<string, MeetupRefusal>> = {
     'not open': 'not_open',
     expired: 'expired',
     full: 'full',
+    'not blocked': 'not_blocked',
   },
   '53400': { 'conversation limit': 'conversation_limit' },
 };

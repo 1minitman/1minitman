@@ -79,6 +79,10 @@ export const problemFor = (refusal: MeetupRefusal): ProblemError => {
       });
     case 'not_open':
       return new ProblemError('illegal_state', { detail: 'The meet-up is not open.' });
+    case 'not_blocked':
+      return new ProblemError('illegal_state', {
+        detail: 'The two members are not a blocked pair.',
+      });
   }
 };
 

@@ -28,9 +28,13 @@
 -- 4. cancel_meetup(): the creator or the other person of a date; the creator, or the group's owner
 --    or an admin-role member, of a group event. Live check-ins become `cancelled` (rule 9). Safe to
 --    repeat; refused after the end.
--- 5. cancel_meetups_for_pair(): rule 29, for MOD-09's block in the blocker's request: the open
---    dates between the actor and one other member are cancelled. The actor is always one of the
---    pair (the guard), so no caller can cancel two other members' dates.
+-- 5. cancel_meetups_for_pair(): rule 29, for MOD-09's block in the blocker's request, after the
+--    block: the open dates between the actor and one other member are cancelled. The actor is
+--    always one of the pair (the guard), so no caller can cancel two other members' dates, and the
+--    pair must be blocked, so no member can label their own dates unsafe.
+-- Answering and re-timing a date re-check its chat as create does (meetup_date_live()): a closed,
+-- read-only or hidden chat, or a blocked pair, takes no answer or new time; a cancel is always
+-- allowed.
 -- Errors: SQLSTATE and message pairs the member API maps (packages/db `meetups.ts`).
 --
 -- Run notes
@@ -76,6 +80,31 @@ LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
                    WHERE g.group_id = m.group_id AND g.user_id = p_actor AND g.status = 'active'))));
 $$;
 REVOKE ALL ON FUNCTION meetup_visible_to(uuid, uuid) FROM PUBLIC;
+
+-- A date's chat is still live for the actor, as send_message() checks it: the conversation open
+-- (not a request, read-only or closed: an unmatch, a decline or a block closes it), the actor's
+-- row neither read-only nor hidden, and not a blocked pair. Answering or re-timing a date needs it;
+-- cancelling does not (a cancel is always safe).
+CREATE OR REPLACE FUNCTION meetup_date_live(p_conversation uuid, p_actor uuid) RETURNS void
+LANGUAGE plpgsql STABLE SET search_path = public, pg_temp AS $$
+DECLARE
+  c conversations%ROWTYPE;
+  cp conversation_participants%ROWTYPE;
+BEGIN
+  SELECT * INTO c FROM conversations WHERE id = p_conversation;
+  SELECT * INTO cp FROM conversation_participants
+   WHERE conversation_id = p_conversation AND user_id = p_actor;
+  IF c.id IS NULL OR cp.user_id IS NULL THEN
+    RAISE EXCEPTION 'not found' USING ERRCODE = 'P0002';
+  END IF;
+  IF is_blocked_pair(c.user_a, c.user_b) THEN
+    RAISE EXCEPTION 'blocked' USING ERRCODE = '42501';
+  END IF;
+  IF c.state <> 'open' OR cp.read_only_reason IS NOT NULL OR cp.hidden_at IS NOT NULL THEN
+    RAISE EXCEPTION 'not live' USING ERRCODE = '55000';
+  END IF;
+END $$;
+REVOKE ALL ON FUNCTION meetup_date_live(uuid, uuid) FROM PUBLIC;
 
 -- ---------------------------------------------------------------------------------------------
 -- 1. create_meetup()
@@ -227,6 +256,8 @@ BEGIN
   END IF;
 
   IF m.kind = 'date' THEN
+    -- The chat must still be live (review of #549): a closed chat's old date takes no answer.
+    PERFORM meetup_date_live(m.conversation_id, p_actor);
     -- The invitee answers (the creator's own plan is not an invite to them).
     IF m.created_by = p_actor
        AND NOT (m.status = 'new_time_suggested'
@@ -278,7 +309,10 @@ BEGIN
          AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = p_actor AND u.is_verified) THEN
         RAISE EXCEPTION 'verification required' USING ERRCODE = '42501';
       END IF;
-      IF m.join_rule = 'approve' AND m.created_by <> p_actor THEN
+      IF m.join_rule = 'approve' AND m.created_by <> p_actor
+         AND NOT EXISTS (SELECT 1 FROM meetup_rsvps r
+                          WHERE r.meetup_id = m.id AND r.user_id = p_actor AND r.status = 'going') THEN
+        -- An approved member who answers going again stays approved (review of #549).
         v_status := 'pending_approval';
       ELSIF m.capacity IS NOT NULL THEN
         SELECT count(*) INTO v_going FROM meetup_rsvps r
@@ -319,6 +353,7 @@ BEGIN
                      WHERE p.conversation_id = m.conversation_id AND p.user_id = p_actor) THEN
     RAISE EXCEPTION 'not found' USING ERRCODE = 'P0002';
   END IF;
+  PERFORM meetup_date_live(m.conversation_id, p_actor);
   IF m.status NOT IN ('proposed', 'accepted', 'new_time_suggested') OR m.ends_at <= now()
      OR (m.status = 'proposed' AND m.invite_expires_at IS NOT NULL AND m.invite_expires_at <= now()) THEN
     RAISE EXCEPTION 'not open' USING ERRCODE = '55000';
@@ -394,6 +429,10 @@ BEGIN
   PERFORM meetup_actor_guard(p_actor);
   IF p_other IS NULL OR p_other = p_actor THEN
     RAISE EXCEPTION 'invalid' USING ERRCODE = '22023';
+  END IF;
+  -- Only after a block (review of #549): the reason recorded is the block's, never a member's label.
+  IF NOT is_blocked_pair(p_actor, p_other) THEN
+    RAISE EXCEPTION 'not blocked' USING ERRCODE = '55000';
   END IF;
   SELECT coalesce(array_agg(m.id), '{}') INTO v_ids
     FROM meetups m JOIN conversations c ON c.id = m.conversation_id

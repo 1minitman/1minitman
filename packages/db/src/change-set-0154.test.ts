@@ -403,23 +403,69 @@ describe.skipIf(!ready)('migration 0154: the meet-up write paths', () => {
       const unverifiedMaybe = await respond(tx, w.D, verifiedOnly, 'maybe');
       const approve = String(await event(tx, w, w.A, { rule: 'approve' }));
       const asked = await respond(tx, w.C, approve, 'going');
+      // The organiser approves (MOD-13-API-10's desk write, here by the owner); a second going keeps it.
+      await tx`UPDATE meetup_rsvps SET status = 'going'
+                WHERE meetup_id = ${approve}::uuid AND user_id = ${w.C}::uuid`;
+      const approvedAgain = await respond(tx, w.C, approve, 'going');
       const small = String(await event(tx, w, w.A, { capacity: 2, rule: 'any_member' }));
       const maybe = await respond(tx, w.D, small, 'maybe');
       const second = await respond(tx, w.C, small, 'going');
       const third = await respond(tx, w.E, small, 'going');
       const again = await respond(tx, w.C, small, 'going');
       const stranger = await respond(tx, w.B, small, 'going');
-      return { unverified, unverifiedMaybe, asked, maybe, second, third, again, stranger };
+      return {
+        unverified,
+        unverifiedMaybe,
+        asked,
+        approvedAgain,
+        maybe,
+        second,
+        third,
+        again,
+        stranger,
+      };
     });
     expect(seen).toEqual({
       unverified: '42501 verification required',
       unverifiedMaybe: 'maybe scheduled',
       asked: 'pending_approval scheduled',
+      approvedAgain: 'going scheduled',
       maybe: 'maybe scheduled',
       second: 'going scheduled',
       third: '55000 full',
       again: 'going scheduled',
       stranger: 'P0002 not found',
+    });
+  });
+
+  test('a date in a chat that is no longer live takes no answer and no new time, but can still be cancelled (review of #549)', async () => {
+    const seen = await rolledBack(async (tx) => {
+      const w = await world(tx);
+      const id = String(await date(tx, w, w.A));
+      const out: Record<string, unknown> = {};
+      await tx`SAVEPOINT s`;
+      await tx`UPDATE conversations SET state = 'closed', closed_at = now(), closed_reason = 'unmatched'
+                WHERE id = ${w.chat}::uuid`;
+      out.closedAnswer = await respond(tx, w.B, id, 'going');
+      out.closedPropose = await propose(tx, w.B, id, inHours(30));
+      out.closedCancel = await cancel(tx, w.B, id);
+      await tx`ROLLBACK TO SAVEPOINT s`;
+      await tx`UPDATE conversation_participants SET read_only_reason = 'plan_lapsed'
+                WHERE conversation_id = ${w.chat}::uuid AND user_id = ${w.B}::uuid`;
+      out.readOnlyAnswer = await respond(tx, w.B, id, 'going');
+      out.readOnlyPropose = await propose(tx, w.B, id, inHours(30));
+      await tx`UPDATE conversation_participants SET read_only_reason = NULL
+                WHERE conversation_id = ${w.chat}::uuid AND user_id = ${w.B}::uuid`;
+      out.liveAgain = await respond(tx, w.B, id, 'going');
+      return out;
+    });
+    expect(seen).toEqual({
+      closedAnswer: '55000 not live',
+      closedPropose: '55000 not live',
+      closedCancel: 'cancelled',
+      readOnlyAnswer: '55000 not live',
+      readOnlyPropose: '55000 not live',
+      liveAgain: 'going accepted',
     });
   });
 
@@ -470,17 +516,20 @@ describe.skipIf(!ready)('migration 0154: the meet-up write paths', () => {
         w.A,
         w.A,
       ]);
-      const none = await as(tx, w.A, 'SELECT cancel_meetups_for_pair($1::uuid, $2::uuid)', [
-        w.A,
-        w.E,
-      ]);
-      const count = await as(tx, w.A, 'SELECT cancel_meetups_for_pair($1::uuid, $2::uuid)', [
-        w.A,
-        w.B,
-      ]);
+      const pair = (other: string) =>
+        as(tx, w.A, 'SELECT cancel_meetups_for_pair($1::uuid, $2::uuid)', [w.A, other]);
+      // Only after a block, as MOD-09's flow calls it: no member labels their own dates unsafe.
+      const unblocked = await pair(w.B);
+      const stillOpen = (await meetupRow(tx, ab)).status;
+      await tx`INSERT INTO blocks (blocker_id, blocked_id, surface)
+               VALUES (${w.A}, ${w.B}, 'chat_actions'), (${w.A}, ${w.E}, 'chat_actions')`;
+      const none = await pair(w.E);
+      const count = await pair(w.B);
       return {
         forged,
         self,
+        unblocked,
+        stillOpen,
         none,
         count,
         ab: (await meetupRow(tx, ab)).status,
@@ -492,6 +541,8 @@ describe.skipIf(!ready)('migration 0154: the meet-up write paths', () => {
     expect(seen).toEqual({
       forged: '42501 actor mismatch',
       self: '22023 invalid',
+      unblocked: '55000 not blocked',
+      stillOpen: 'proposed',
       none: 0,
       count: 1,
       ab: 'cancelled',
@@ -558,7 +609,8 @@ describe.skipIf(!ready)('migration 0154: the meet-up write paths', () => {
              has_function_privilege('app_readonly', p.oid, 'EXECUTE') AS pub
         FROM pg_proc p
        WHERE p.proname IN ('create_meetup', 'respond_meetup', 'propose_meetup_time', 'cancel_meetup',
-                           'cancel_meetups_for_pair', 'meetup_actor_guard', 'meetup_visible_to')
+                           'cancel_meetups_for_pair', 'meetup_actor_guard', 'meetup_date_live',
+                           'meetup_visible_to')
        ORDER BY p.proname`;
     const write = {
       definer: true,
@@ -579,6 +631,7 @@ describe.skipIf(!ready)('migration 0154: the meet-up write paths', () => {
       { name: 'cancel_meetups_for_pair', ...write },
       { name: 'create_meetup', ...write },
       { name: 'meetup_actor_guard', ...helper },
+      { name: 'meetup_date_live', ...helper },
       { name: 'meetup_visible_to', ...helper },
       { name: 'propose_meetup_time', ...write },
       { name: 'respond_meetup', ...write },

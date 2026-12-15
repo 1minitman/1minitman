@@ -230,6 +230,9 @@ describe.skipIf(!memberUrl || !ownerUrl)('meet-ups on PostgreSQL', () => {
       conversation_id: ac,
       share_with_trusted: true,
     });
+    // Only after a block (the caller's own pair, blocked).
+    await expect(m.cancelMeetupsForPair(b, a)).rejects.toMatchObject({ code: 'illegal_state' });
+    await owner`INSERT INTO blocks (blocker_id, blocked_id, surface) VALUES (${b}, ${a}, 'chat_actions')`;
     expect(await m.cancelMeetupsForPair(b, a)).toBe(1);
     expect([(await m.detail(a, withB.id)).status, (await m.detail(a, withC.id)).status]).toEqual([
       'cancelled',
