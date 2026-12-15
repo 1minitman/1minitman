@@ -31,7 +31,7 @@ run "snapshots_bucket_without_lifecycle" {
     error_message = "The snapshots bucket has no lifecycle rule: it would delete a live catalogue."
   }
   assert {
-    condition     = length(cloudflare_r2_bucket.this) == 6
-    error_message = "Six buckets: the five of MOD-00 §3.1 and the snapshots bucket."
+    condition     = length(cloudflare_r2_bucket.this) == 7
+    error_message = "Seven buckets: the five of MOD-00 §3.1, the snapshots bucket and the invoice documents bucket (P-0515)."
   }
 }
