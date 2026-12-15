@@ -1187,6 +1187,43 @@ export interface components {
         };
         /** @enum {string} */
         Interest: "men" | "women" | "both";
+        LapseChoices: {
+            subscription_id: string;
+            /** @enum {string} */
+            to_role: "BASIC" | "PENDING_REVIEW" | "ACTIVE" | "CLASSIC" | "SUPER";
+            kept_media_ids: string[];
+            kept_conversation_ids: string[];
+            /** Format: date-time */
+            hide_until: string;
+            /** Format: date-time */
+            saved_at: string;
+        };
+        LapseChoicesPut: {
+            /** @description Photos and clips to keep; the main photo must be among them. */
+            kept_media_ids: string[];
+            /** @description Open conversations to keep; the rest become read-only. */
+            kept_conversation_ids: string[];
+        };
+        International: {
+            countries: string[];
+        };
+        InternationalPut: {
+            /** @description In the order shown; an empty list clears them. */
+            countries: string[];
+        };
+        SafetyBriefingAck: {
+            briefing_version: number;
+            cards_viewed: number[];
+            /** Format: date-time */
+            acknowledged_at: string;
+            /** Format: date-time */
+            expires_at: string;
+        };
+        SafetyBriefingAckPut: {
+            cards_viewed: number[];
+            /** @description The version shown (GAP-MOD10-45: its source is not set yet). */
+            briefing_version: number;
+        };
         MediaSlots: {
             media: components["schemas"]["MediaSlot"][];
         };
