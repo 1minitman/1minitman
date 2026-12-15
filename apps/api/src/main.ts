@@ -26,6 +26,7 @@ import {
   onAuditCommitted,
 } from './modules/admin-access';
 import { createModerationModule } from './modules/media-moderation';
+import { createSafetyCatalogueModule, registerReasonExecutors } from './modules/safety-catalogue';
 import { createSafetyCasesModule } from './modules/safety-cases';
 import { banRequesterFrom, createBadgeReviewModule } from './modules/verification';
 import { createQueueRegistry, moderationCaseReassigner } from './modules/review-queue';
@@ -378,6 +379,8 @@ registerCatalogueExecutors(adminAccess.approvalRegistry);
 registerTemplateExecutors(adminAccess.approvalRegistry);
 registerBroadcastExecutors(adminAccess.approvalRegistry);
 registerAnnouncementExecutors(adminAccess.approvalRegistry);
+// MOD-09-API-09c: sanction reason codes change only by approval (GAP-MOD09-72).
+registerReasonExecutors(adminAccess.approvalRegistry);
 // Admin global search (MOD-00 stage B): modules register their result types here; each is read
 // only by the holders of its permission, checked by MOD-01's pipeline. None is registered yet
 // (members come with MOD-04).
@@ -731,6 +734,7 @@ const app = createApp({
       moderation: mediaModeration,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
     },
+    safetyCatalogue: createSafetyCatalogueModule({ database: adminDatabase }),
     safetyCases: {
       cases: safetyCases,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),

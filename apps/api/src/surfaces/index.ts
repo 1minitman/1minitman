@@ -103,6 +103,7 @@ import {
   type Moderation,
   type ModerationRoutesDeps,
 } from '../modules/media-moderation';
+import { mountCatalogueRoutes, type SafetyCatalogue } from '../modules/safety-catalogue';
 import { mountSafetyCaseRoutes, type SafetyCases } from '../modules/safety-cases';
 import type { IdempotencyStore } from '../platform/idempotency';
 import {
@@ -245,6 +246,8 @@ export interface SurfaceDeps {
     cases: SafetyCases;
     scopesOf: ModerationRoutesDeps['scopesOf'];
   };
+  /** MOD-09-API-09c: A17 reason codes and A14 safety macros. Left out, the routes answer 503. */
+  safetyCatalogue?: SafetyCatalogue;
   /**
    * MOD-06-API-07: A12, the Black Badge review. Left out, the routes exist and answer 503;
    * `adminChecks` (the admin pipeline's ports) decides whether "Also ban" may be asked.
@@ -588,6 +591,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       idempotency: deps.idempotency,
       scopesOf: deps.safetyCases?.scopesOf ?? noScopes,
       ...(deps.safetyCases ? { cases: deps.safetyCases.cases } : {}),
+    });
+    mountCatalogueRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.safetyCatalogue ? { catalogue: deps.safetyCatalogue } : {}),
+      ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
     });
     mountBadgeAdminRoutes(router, {
       guards: deps.auth.admin,

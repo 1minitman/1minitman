@@ -248,6 +248,19 @@ const checkReason = async (tx: Tx, code: string) => {
   if (!found) notAllowed('reason_code', 'Unknown or inactive reason');
 };
 
+/**
+ * A macro named by the decision is an active safety macro of the same decision (MOD-09-API-09c,
+ * GAP-MOD09-76); the ledger keeps its id (`moderation_actions.macro_id`).
+ */
+const checkMacro = async (tx: Tx, macroId: string | undefined, decision: string) => {
+  if (!macroId) return;
+  const [found] = await tx.execute<{ ok: boolean }>(sql`
+    SELECT true AS ok FROM admin_macros
+     WHERE id = ${macroId}::uuid AND domain = 'safety' AND is_active
+       AND decision = ${decision}::moderation_action_t`);
+  if (!found) notAllowed('macro_id', 'Not an active safety macro of this decision');
+};
+
 type SourceRow = {
   subject_user_id: string | null;
   source_table: string;
@@ -625,6 +638,7 @@ export const postgresCaseStore = (deps: CaseStoreDeps): CaseStore => {
         const row = await caseInScope(tx, actor, caseId, { lock: true });
         requireOwnClaim(row, actor.adminId);
         await checkReason(tx, input.reason_code);
+        await checkMacro(tx, input.macro_id, input.decision);
         const source = await sourceOf(tx, caseId);
         const auditDecision = (after: Record<string, unknown>) =>
           audit({
