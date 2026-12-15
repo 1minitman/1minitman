@@ -186,8 +186,10 @@ describe.skipIf(!memberUrl || !ownerUrl)('group invites through the member login
       [host]: 'self',
     };
     const again = await s.send(host, pub, [mate]);
-    const n31 = await owner<{ c: string }[]>`
-      SELECT template_code || '/' || channel::text AS c FROM notifications
+    const n31 = await owner<{ c: string; params: string[] }[]>`
+      SELECT template_code || '/' || channel::text AS c,
+             (SELECT array_agg(k ORDER BY k) FROM jsonb_object_keys(params) AS k) AS params
+        FROM notifications
        WHERE user_id = ${mate} ORDER BY channel::text`;
     expect({
       rows: sent.ok ? sent.value.length : 0,
@@ -195,6 +197,8 @@ describe.skipIf(!memberUrl || !ownerUrl)('group invites through the member login
       invite: sent.ok ? sent.value[0]!.invite?.status : null,
       again: again.ok ? again.value[0]!.reason : again.refusal,
       n31: n31.map((r) => r.c),
+      // The copy's argument (TRX-176): a row without `group` fails delivery (render_failed).
+      n31Params: [...new Set(n31.map((r) => r.params.join(',')))],
     }).toEqual({
       rows: 11,
       reasons: {
@@ -213,6 +217,7 @@ describe.skipIf(!memberUrl || !ownerUrl)('group invites through the member login
       invite: 'pending',
       again: 'already_invited',
       n31: ['N31/in_app', 'N31/push'],
+      n31Params: ['group,group_id'],
     });
   });
 
