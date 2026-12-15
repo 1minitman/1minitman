@@ -25,6 +25,7 @@ export {
 export { postgresGroupsMembershipWriter } from './infrastructure/groups-store';
 export {
   createGroupsInvites,
+  epochMicros,
   type GroupsInvites,
   type GroupsInvitesStore,
 } from './application/groups-invites';

@@ -542,7 +542,9 @@ export const postgresGroupsInvitesStore = (database: Database): GroupsInvitesSto
                        i.invitee_id::text AS invitee_id, i.status::text AS status,
                        ${iso(sql`i.created_at`)} AS created_at, ${iso(sql`i.responded_at`)} AS responded_at,
                        ${iso(sql`i.expires_at`)} AS expires_at
-                  FROM list_my_group_invites(${memberId}::uuid, ${after?.key ?? null}::timestamptz,
+                  FROM list_my_group_invites(${memberId}::uuid,
+                                             'epoch'::timestamptz
+                                               + ${after?.key ?? null}::bigint * interval '1 microsecond',
                                              ${after?.id ?? null}::uuid, ${limit}) i`,
           )
         ).map(inviteOf),
