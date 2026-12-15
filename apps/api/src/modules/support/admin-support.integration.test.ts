@@ -58,12 +58,19 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('support inbox on PostgreS
     await member.close();
   });
 
-  const newAdmin = async (name = 'Tobi') => {
+  /** An active admin holding the `support` role (so `support.tickets`) in `scope`; none when null. */
+  const newAdmin = async (name = 'Tobi', scope: Scope | null = GLOBAL[0]!) => {
     const [row] = await owner<{ id: string }[]>`
       INSERT INTO admin_users (email, full_name, display_name, status, password_hash)
       VALUES (${`sup.${run}.${admins.length}@1minit.com`}, 'Real Name', ${name}, 'active', 'not-a-real-hash')
       RETURNING id::text AS id`;
     admins.push(row!.id);
+    if (scope) {
+      await owner`
+        INSERT INTO admin_user_roles (admin_id, role_id, scope_kind, scope_value)
+        SELECT ${row!.id}::uuid, id, ${scope.kind}::scope_kind_t, ${scope.value}
+          FROM admin_roles WHERE key = 'support'`;
+    }
     return row!.id;
   };
   const newMember = async (country = 'NG') => {
@@ -76,10 +83,10 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('support inbox on PostgreS
   const memberTicket = async (memberId: string, body = 'Help please') =>
     (await postgresSupportStore(member).open(memberId, { clientId: crypto.randomUUID(), body }))
       .ticket;
-  const contactTicket = async () => {
+  const contactTicket = async (local = 'c') => {
     const [row] = await owner<{ id: string }[]>`
       INSERT INTO support_tickets (contact_email, channel, subject)
-      VALUES (${`sup.${run}.c@example.test`}, 'email', 'Contact') RETURNING id::text AS id`;
+      VALUES (${`sup.${run}.${local}@example.test`}, 'email', 'Contact') RETURNING id::text AS id`;
     return row!.id;
   };
   const actor = (adminId: string, scopes: Scope[] = GLOBAL) => ({
@@ -215,6 +222,48 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('support inbox on PostgreS
     ).toBe('validation');
   });
 
+  test('patch: the assignee must hold support.tickets in a scope covering the ticket (422 out_of_scope)', async () => {
+    const agent = await newAdmin();
+    const [ng, gh, none, global] = [
+      await newAdmin('Ngozi', { kind: 'country', value: 'NG' }),
+      await newAdmin('Kofi', { kind: 'country', value: 'GH' }),
+      await newAdmin('Nobody', null),
+      await newAdmin('Ada'),
+    ];
+    const ticket = await memberTicket(await newMember('NG'));
+    const reasonOf = (promise: Promise<unknown>) =>
+      promise.then(
+        () => 'ok',
+        (error: {
+          code?: string;
+          details?: { errors?: { path: string; code: string; message: string }[] };
+        }) =>
+          `${error.code}:${(error.details?.errors ?? []).map((e) => `${e.path}/${e.code}/${e.message.split(':')[0]}`).join()}`,
+      );
+    const { version } = (await store().detail(actor(agent), ticket.id))!;
+    for (const outside of [gh, none]) {
+      expect(
+        await reasonOf(
+          store().patch(actor(agent), ticket.id, version, { assigned_admin_id: outside }),
+        ),
+      ).toBe('validation:assigned_admin_id/not_allowed/Out of scope');
+    }
+    expect((await ticketRow(ticket.id)).assigned).toBeNull();
+    expect(await audits(ticket.id)).toEqual([]);
+    await store().patch(actor(agent), ticket.id, version, { assigned_admin_id: ng });
+    expect((await ticketRow(ticket.id)).assigned).toBe(ng);
+    // A contact's ticket is global-only: a country admin cannot take it, a global one can.
+    const contact = await contactTicket();
+    const c = (await store().detail(actor(agent), contact))!;
+    expect(
+      await reasonOf(store().patch(actor(agent), contact, c.version, { assigned_admin_id: ng })),
+    ).toBe('validation:assigned_admin_id/not_allowed/Out of scope');
+    const taken = await store().patch(actor(agent), contact, c.version, {
+      assigned_admin_id: global,
+    });
+    expect(taken.ticket.assigned_admin_id).toBe(global);
+  });
+
   test('merge: the same member only, never into itself; the source closes', async () => {
     const agent = await newAdmin();
     const m = await newMember();
@@ -323,5 +372,115 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('support inbox on PostgreS
       ),
     ).toBe(1);
     expect((await ticketRow(open.id)).assigned).toBeNull();
+  });
+
+  test('the reassigner: a ticket the picked admin’s scope does not cover goes back to the queue', async () => {
+    const leaver = await newAdmin();
+    const heir = await newAdmin('Kofi', { kind: 'country', value: 'GH' });
+    const [inGh, inNg, contact] = [
+      await memberTicket(await newMember('GH')),
+      await memberTicket(await newMember('NG')),
+      { id: await contactTicket() },
+    ];
+    await owner`UPDATE support_tickets SET assigned_admin_id = ${leaver}::uuid
+                 WHERE id = ANY(${[inGh.id, inNg.id, contact.id]}::uuid[])`;
+    const moved = await withAdminTx(admin, (tx) =>
+      supportTicketReassigner.reassign(tx, {
+        adminId: leaver,
+        reassignTo: heir,
+        approvalId: crypto.randomUUID(),
+      }),
+    );
+    expect(moved).toBe(3);
+    expect((await ticketRow(inGh.id)).assigned).toBe(heir);
+    expect((await ticketRow(inNg.id)).assigned).toBeNull();
+    expect((await ticketRow(contact.id)).assigned).toBeNull();
+  });
+
+  test('a merged ticket never reopens: PATCH answers 409, and so does a reply', async () => {
+    const agent = await newAdmin();
+    const m = await newMember();
+    const first = await memberTicket(m);
+    await owner`UPDATE support_tickets SET status = 'solved' WHERE id = ${first.id}::uuid`;
+    const second = await memberTicket(m, 'Another question');
+    await store().merge(actor(agent), first.id, second.id);
+    const { version } = (await store().detail(actor(agent), first.id))!;
+    expect(await codeOf(store().patch(actor(agent), first.id, version, { status: 'open' }))).toBe(
+      'ticket_closed',
+    );
+    expect(await codeOf(store().reply(actor(agent), first.id, 'Hello'))).toBe('ticket_closed');
+    expect(await ticketRow(first.id)).toMatchObject({ status: 'closed', merged: second.id });
+  });
+
+  test('merge: never into a closed or merged target; never across contact addresses', async () => {
+    const agent = await newAdmin();
+    const m = await newMember();
+    const pair = async () => {
+      const a = await memberTicket(m);
+      await owner`UPDATE support_tickets SET status = 'solved' WHERE id = ${a.id}::uuid`;
+      const b = await memberTicket(m, 'Another question');
+      return [a.id, b.id] as const;
+    };
+    const [source, closed] = await pair();
+    await owner`UPDATE support_tickets SET status = 'closed' WHERE id = ${closed}::uuid`;
+    expect(await codeOf(store().merge(actor(agent), source, closed))).toBe('ticket_closed');
+    // A merged target left open (as no route can leave it) still refuses: the merge check itself.
+    const [other, merged] = await pair();
+    await owner`UPDATE support_tickets SET merged_into_id = ${source}::uuid, status = 'open'
+                 WHERE id = ${merged}::uuid`;
+    expect(await codeOf(store().merge(actor(agent), other, merged))).toBe('ticket_closed');
+    expect(await ticketRow(other)).toMatchObject({ merged: null });
+    const [x, y] = [await contactTicket('x'), await contactTicket('y')];
+    expect(await codeOf(store().merge(actor(agent), x, y))).toBe('validation');
+    expect(await ticketRow(x)).toMatchObject({ merged: null });
+  });
+
+  test('scope own: an admin sees and answers tickets assigned to them, and no others', async () => {
+    const own = await newAdmin('Ola', null);
+    const OWN: Scope[] = [{ kind: 'own', value: null }];
+    const [mine, theirs] = [
+      await memberTicket(await newMember()),
+      await memberTicket(await newMember()),
+    ];
+    await owner`UPDATE support_tickets SET assigned_admin_id = ${own}::uuid WHERE id = ${mine.id}::uuid`;
+    expect((await store().detail(actor(own, OWN), mine.id))?.ticket.id).toBe(mine.id);
+    expect((await store().reply(actor(own, OWN), mine.id, 'On it')).body).toBe('On it');
+    expect(await store().detail(actor(own, OWN), theirs.id)).toBeNull();
+    expect(await codeOf(store().reply(actor(own, OWN), theirs.id, 'Hi'))).toBe('not_found');
+  });
+
+  test('a contact’s address is masked in the queue and the conversation', async () => {
+    const agent = await newAdmin();
+    const id = await contactTicket('mask');
+    const address = `sup.${run}.mask@example.test`;
+    const detail = (await store().detail(actor(agent), id))!;
+    expect(detail.ticket.contact_email_masked).toBe('s***@example.test');
+    const queue = await store().queue(actor(agent), { channel: 'email' }, 500);
+    expect(queue.find((t) => t.id === id)?.contact_email_masked).toBe('s***@example.test');
+    expect(JSON.stringify({ detail, queue })).not.toContain(address);
+  });
+
+  test('a second reply leaves the first response time alone', async () => {
+    const agent = await newAdmin();
+    const ticket = await memberTicket(await newMember());
+    await store().reply(actor(agent), ticket.id, 'First');
+    const first = async () =>
+      (
+        await owner<{ at: string }[]>`
+          SELECT first_response_at::text AS at FROM support_tickets WHERE id = ${ticket.id}::uuid`
+      )[0]!.at;
+    const before = await first();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await store().reply(actor(agent), ticket.id, 'Second');
+    expect(await first()).toBe(before);
+  });
+
+  test('a stale If-Match answers 412 even when the change would change nothing', async () => {
+    const agent = await newAdmin();
+    const ticket = await memberTicket(await newMember());
+    const { ticket: now } = (await store().detail(actor(agent), ticket.id))!;
+    expect(
+      await codeOf(store().patch(actor(agent), ticket.id, '1', { priority: now.priority })),
+    ).toBe('precondition_failed');
   });
 });

@@ -218,4 +218,29 @@ describe('admin support routes', () => {
     expect((await app.request('/admin/v1/support/tickets')).status).toBe(503);
     expect(calls).toEqual([]);
   });
+
+  test('a replayed write with the same Idempotency-Key answers the first result and runs once', async () => {
+    const { store, calls } = recording();
+    const app = appWith(store);
+    const key = { 'Idempotency-Key': crypto.randomUUID() };
+    const first = await send(app, 'POST', `/${ID}/messages`, { body: 'Hello' }, key);
+    const again = await send(app, 'POST', `/${ID}/messages`, { body: 'Hello' }, key);
+    expect([first.status, again.status]).toEqual([201, 201]);
+    expect(await again.json()).toEqual(await first.json());
+    expect(calls.filter((call) => call[0] === 'reply')).toHaveLength(1);
+  });
+
+  test('the last page of the queue has no next cursor', async () => {
+    const { store } = recording();
+    const app = appWith({
+      ...store,
+      queue: () => Promise.resolve([{ ...ticket(1), position: '3:1797000000000000' }]),
+    });
+    const page = (await (await app.request('/admin/v1/support/tickets')).json()) as {
+      items: unknown[];
+      next_cursor: string | null;
+    };
+    expect(page).toMatchObject({ next_cursor: null });
+    expect(page.items).toHaveLength(1);
+  });
 });

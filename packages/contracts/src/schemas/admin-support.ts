@@ -80,7 +80,7 @@ export const AdminSupportPatchSchema = z
   .strictObject({
     status: z.enum(TICKET_STATUSES).optional(),
     priority: z.number().int().min(1).max(5).optional(),
-    /** An active admin, or null to unassign. */
+    /** An active admin whose `support.tickets` scope covers the ticket, or null to unassign. */
     assigned_admin_id: z.uuid().nullable().optional(),
     topic_key: z.string().trim().min(1).max(60).nullable().optional(),
   })

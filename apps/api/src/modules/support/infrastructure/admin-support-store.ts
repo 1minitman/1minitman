@@ -122,6 +122,18 @@ const inScope = (scopes: readonly Scope[], adminId: string): SQL => {
   return parts.length === 0 ? sql`false` : sql`(${sql.join(parts, sql` OR `)})`;
 };
 
+/**
+ * Whether `assignee` (an id) is an active admin holding `support.tickets` in a scope that covers
+ * the ticket row `t` joined to its member `u`: global, or the member's country; a contact's ticket
+ * is global-only (TRX-331, coordinator 15 Dec 2026). A ticket given to someone who cannot open it
+ * would be stuck, and would show a member to an admin outside their scope.
+ */
+const coveredBy = (assignee: SQL): SQL => sql`EXISTS (
+  SELECT 1 FROM v_admin_effective_permissions p JOIN admin_users a ON a.id = p.admin_id
+   WHERE p.admin_id = ${assignee} AND a.status = 'active' AND p.permission_key = 'support.tickets'
+     AND (p.scope_kind = 'global'
+          OR (p.scope_kind = 'country' AND u.id IS NOT NULL AND p.scope_value = u.country)))`;
+
 const TICKET_COLUMNS = sql`
   t.id::text AS id, t.public_ref, t.user_id::text AS member_id,
   CASE WHEN t.contact_email IS NULL THEN NULL
@@ -302,23 +314,38 @@ export const postgresAdminSupportStore = (
       const current = await ticketIn(database.db, actor, id);
       if (!current) throw new ProblemError('not_found');
       if (current.version !== version) throw new ProblemError('precondition_failed');
+      // A merged ticket's history lives on its target: it never reopens (rule 9).
+      if (current.merged_into_id) throw new ProblemError('ticket_closed');
       if (Object.keys(changed(current)).length === 0) {
         return { ticket: strip(current), version: current.version };
       }
       return write(actor, async (tx, audit) => {
         const ticket = await open(tx, actor, id);
         if (ticket.version !== version) throw new ProblemError('precondition_failed');
+        if (ticket.merged_into_id) throw new ProblemError('ticket_closed');
         const diff = changed(ticket);
         if (typeof diff.assigned_admin_id === 'string') {
           const [assignee] = (await tx.execute(sql`
-            SELECT 1 AS ok FROM admin_users
-             WHERE id = ${diff.assigned_admin_id}::uuid AND status = 'active'`)) as unknown as {
-            ok: number;
-          }[];
-          if (!assignee) {
+            SELECT EXISTS (SELECT 1 FROM admin_users
+                            WHERE id = ${diff.assigned_admin_id}::uuid AND status = 'active') AS active,
+                   ${coveredBy(sql`${diff.assigned_admin_id}::uuid`)} AS covers
+              FROM support_tickets t LEFT JOIN users u ON u.id = t.user_id
+             WHERE t.id = ${id}::uuid`)) as unknown as { active: boolean; covers: boolean }[];
+          if (!assignee?.active) {
             throw new ProblemError('validation', {
               errors: [
                 { path: 'assigned_admin_id', code: 'not_allowed', message: 'Not an active admin' },
+              ],
+            });
+          }
+          if (!assignee.covers) {
+            throw new ProblemError('validation', {
+              errors: [
+                {
+                  path: 'assigned_admin_id',
+                  code: 'not_allowed',
+                  message: 'Out of scope: the admin cannot open this ticket',
+                },
               ],
             });
           }
@@ -430,15 +457,21 @@ export const postgresAdminSupportStore = (
 
 /**
  * The `support_ticket` reassigner (MOD-01 rule 41, GAP-MOD01-31): a deactivated admin's open
- * tickets go back to the queue, or to the admin the requester picked.
+ * tickets go back to the queue, or to the admin the requester picked; a ticket that admin's
+ * `support.tickets` scope does not cover goes back to the queue instead (TRX-331).
  */
 export const supportTicketReassigner: QueueReassigner = {
   kind: 'support_ticket',
   async reassign(tx, { adminId, reassignTo }) {
+    const to = reassignTo
+      ? sql`CASE WHEN ${coveredBy(sql`${reassignTo}::uuid`)} THEN ${reassignTo}::uuid END`
+      : sql`NULL::uuid`;
     const rows = (await tx.execute(sql`
-      UPDATE support_tickets SET assigned_admin_id = ${reassignTo}::uuid
-       WHERE assigned_admin_id = ${adminId}::uuid AND status NOT IN ('solved', 'closed')
-      RETURNING id`)) as unknown as unknown[];
+      UPDATE support_tickets t SET assigned_admin_id = ${to}
+        FROM support_tickets s LEFT JOIN users u ON u.id = s.user_id
+       WHERE s.id = t.id AND t.assigned_admin_id = ${adminId}::uuid
+         AND t.status NOT IN ('solved', 'closed')
+      RETURNING t.id`)) as unknown as unknown[];
     return rows.length;
   },
 };
