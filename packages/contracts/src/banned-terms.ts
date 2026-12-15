@@ -11,6 +11,17 @@ export const BANNED_TERM_PATTERNS: readonly RegExp[] = list.patterns.map(
   (pattern) => new RegExp(pattern.source, pattern.flags),
 );
 
-/** The banned patterns a text matches, by source. */
-export const bannedTermsIn = (text: string): string[] =>
-  BANNED_TERM_PATTERNS.filter((pattern) => pattern.test(text)).map((pattern) => pattern.source);
+/** Any run of Unicode spaces (a no-break space among them), read as one ASCII space. */
+const SPACES = /[\s\u00a0\u1680\u2000-\u200b\u202f\u205f\u3000\ufeff]+/gu;
+
+/**
+ * The banned patterns a text matches, by source. Spaces of every kind count as one plain space,
+ * so a no-break space between the words does not hide a term (the CI scan reads files, which
+ * hold plain spaces).
+ */
+export const bannedTermsIn = (text: string): string[] => {
+  const plain = text.replace(SPACES, ' ');
+  return BANNED_TERM_PATTERNS.filter((pattern) => pattern.test(plain)).map(
+    (pattern) => pattern.source,
+  );
+};

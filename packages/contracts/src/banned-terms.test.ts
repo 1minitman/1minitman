@@ -49,4 +49,22 @@ describe('banned terms', () => {
     expect(bannedTermsIn(`your ${badge}`)).toHaveLength(1);
     expect(bannedTermsIn('Premium $2.50 a month; the Black Badge is one-off')).toEqual([]);
   });
+
+  test('no pattern keeps state between calls (no g or y flag)', () => {
+    for (const pattern of BANNED_TERM_PATTERNS) {
+      expect({ source: pattern.source, stateful: pattern.global || pattern.sticky }).toEqual({
+        source: pattern.source,
+        stateful: false,
+      });
+    }
+  });
+
+  test('a no-break or other Unicode space between the words does not hide a term', () => {
+    for (const space of ['\u00a0', '\u202f', '\u2009', '  ', '\t']) {
+      expect({ space, hits: bannedTermsIn(['All', 'Access'].join(space)).length }).toEqual({
+        space,
+        hits: 1,
+      });
+    }
+  });
 });
