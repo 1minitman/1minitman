@@ -55,6 +55,8 @@ describe.skipIf(!ready)('consents and sensitive withdrawal on PostgreSQL (MOD-16
   const admins: string[] = [];
   const roleIds: string[] = [];
   const users: string[] = [];
+  /** `consent_records.subject_pseudonym` of the pseudonymised row this file adds (0022). */
+  const pseudonym = crypto.randomUUID();
   const started = new Date();
 
   interface Who {
@@ -195,6 +197,14 @@ describe.skipIf(!ready)('consents and sensitive withdrawal on PostgreSQL (MOD-16
   });
 
   afterAll(async () => {
+    {
+      const owner = postgres(ownerUrl!, { max: 1, onnotice: () => {} });
+      await owner.begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = replica`;
+        await tx`DELETE FROM consent_records WHERE subject_pseudonym = ${pseudonym}::uuid`;
+      });
+      await owner.end();
+    }
     if (users.length > 0) {
       const list = `{${users.join(',')}}`;
       const owner = postgres(ownerUrl!, { max: 1, onnotice: () => {} });
@@ -295,6 +305,49 @@ describe.skipIf(!ready)('consents and sensitive withdrawal on PostgreSQL (MOD-16
     expect((await requests(id)).map((r) => [r.field, r.status])).toEqual([['faith', 'open']]);
     expect(regranted.faith).toEqual({ granted: true, erase_by: first.faith.erase_by });
     expect(again.faith.erase_by).toBe(first.faith.erase_by);
+  });
+
+  test('rule 10: a withdrawal reuses an erase_sensitive request already in progress, and answers its due date', async () => {
+    const id = await addMember();
+    await consents.setSensitive(id, { genotype: true }, ORIGIN);
+    await consents.setSensitive(id, { genotype: false }, ORIGIN);
+    // The DPO takes it up (admin API; the member cannot update it under 0184), with its own date.
+    const due = new Date(Date.now() + 5 * DAY);
+    await database.db.execute(sql`
+      UPDATE privacy_requests SET status = 'in_progress', due_at = ${due.toISOString()}::timestamptz
+       WHERE user_id = ${id}::uuid AND kind = 'erase_sensitive' AND field = 'genotype'`);
+    await consents.setSensitive(id, { genotype: true }, ORIGIN);
+    const again = await consents.setSensitive(id, { genotype: false }, ORIGIN);
+    // `open` and `in_progress` are the pending states (`idx_privacy_due`, [SQL]).
+    expect((await requests(id)).map((r) => [r.kind, r.field, r.status])).toEqual([
+      ['erase_sensitive', 'genotype', 'in_progress'],
+    ]);
+    expect(again.genotype).toEqual({ granted: false, erase_by: due.toISOString() });
+    expect((await consents.read(id, { limit: 25 })).current[0]).toMatchObject({
+      kind: 'genotype',
+      erase_by: due.toISOString(),
+    });
+  });
+
+  test('rule 10: an open request of another kind with the same field is not reused', async () => {
+    const id = await addMember();
+    await consents.setSensitive(id, { faith: true }, ORIGIN);
+    for (const kind of ['erase_account', 'access']) {
+      await database.db.execute(sql`
+        INSERT INTO privacy_requests (user_id, kind, field, due_at, source)
+        VALUES (${id}::uuid, ${kind}::privacy_request_t, 'faith', now() + interval '2 days',
+                'admin')`);
+    }
+    const withdrawn = await consents.setSensitive(id, { faith: false }, ORIGIN);
+    const rows = await requests(id);
+    expect(rows.map((r) => [r.kind, r.field, r.status, r.source]).sort()).toEqual([
+      ['access', 'faith', 'open', 'admin'],
+      ['erase_account', 'faith', 'open', 'admin'],
+      ['erase_sensitive', 'faith', 'open', 'app'],
+    ]);
+    const own = rows.find((r) => r.kind === 'erase_sensitive')!;
+    expect(withdrawn.faith.erase_by).toBe(new Date(own.due_at as string).toISOString());
+    expect(new Date(own.due_at as string).getTime()).toBeGreaterThan(Date.now() + 2 * DAY);
   });
 
   test('rule 10: two devices withdrawing at once open one request (the account row is locked)', async () => {
@@ -409,6 +462,16 @@ describe.skipIf(!ready)('consents and sensitive withdrawal on PostgreSQL (MOD-16
       action: string;
       members: number;
     }[];
+    // A row pseudonymised by an onboarding purge (user_id NULL, subject_pseudonym set; 0022's
+    // ck_consent_subject) is no member's current state: it is never counted.
+    const ghostVersion = `7.${run}`;
+    {
+      const owner = postgres(ownerUrl!, { max: 1, onnotice: () => {} });
+      await owner`
+        INSERT INTO consent_records (user_id, subject_pseudonym, kind, action, version, screen_code)
+        VALUES (NULL, ${pseudonym}::uuid, 'faith', 'withdrawn', ${ghostVersion}, 'C5')`;
+      await owner.end();
+    }
     const faithOnly = await call(officer, '/privacy/consents?kind=faith');
     expect(faithOnly.status).toBe(200);
     const faithBody = await json(faithOnly);
@@ -420,6 +483,9 @@ describe.skipIf(!ready)('consents and sensitive withdrawal on PostgreSQL (MOD-16
     )!;
     expect(served.members).toBeGreaterThanOrEqual(1);
     expect((faithBody.aggregates as typeof counted).every((a) => a.kind === 'faith')).toBe(true);
+    expect((faithBody.aggregates as typeof counted).some((a) => a.version === ghostVersion)).toBe(
+      false,
+    );
 
     // Nothing in the audit log: the read is not audited (plan §4.1) and the member's switches
     // are not admin writes; so no audit row can carry an answer either.
