@@ -76,6 +76,25 @@ describe.skipIf(!ready)(
       ).toBe('ok');
     });
 
+    test('a draft release and a draft public update need no slug yet', async () => {
+      for (const [table, values] of [
+        ['press_items', { kind: 'release' }],
+        ['investor_documents', { kind: 'update', visibility: 'public' }],
+      ] as const) {
+        const result = await owner
+          .begin(async (tx) => {
+            await tx`INSERT INTO ${tx(table)} ${tx({ title: 'Synthetic', slug: null, ...values })}`;
+            throw new Rollback();
+          })
+          .then(
+            () => 'ok',
+            (error: unknown) =>
+              error instanceof Rollback ? 'ok' : ((error as { code?: string }).code ?? 'error'),
+          );
+        expect({ table, result }).toEqual({ table, result: 'ok' });
+      }
+    });
+
     test('both CHECKs are validated', async () => {
       const rows = await owner<{ name: string; validated: boolean }[]>`
       SELECT conname AS name, convalidated AS validated FROM pg_constraint
