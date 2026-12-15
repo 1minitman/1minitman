@@ -86,11 +86,16 @@ REVOKE DELETE ON partner_preferences FROM app_api;
 REVOKE UPDATE, DELETE ON nickname_history FROM app_api;
 REVOKE INSERT, UPDATE, DELETE ON badge_applications FROM app_api;
 GRANT INSERT (user_id, trigger_surface) ON badge_applications TO app_api;
-GRANT UPDATE (status, steps_done, current_step, submitted_at, payment_transaction_id, sla_due_at,
-              reminder_sent_at, updated_at) ON badge_applications TO app_api;
-REVOKE UPDATE, DELETE ON liveness_sessions FROM app_api;
-GRANT UPDATE (status, completed_at, sent_to_manual_review) ON liveness_sessions TO app_api;
-REVOKE UPDATE, DELETE ON verification_records FROM app_api;
+-- sla_due_at is computed at submit by badge_applications_member_bounds() (migration 0088,
+-- TRX-263). The face check's result and the verification records are written only through the
+-- 0088 definers below; a member inserts only a new pending face-check session. A table REVOKE
+-- also takes back the column grants of earlier runs.
+GRANT UPDATE (status, steps_done, current_step, submitted_at, payment_transaction_id, reminder_sent_at,
+              updated_at) ON badge_applications TO app_api;
+REVOKE INSERT, UPDATE, DELETE ON liveness_sessions FROM app_api;
+GRANT INSERT (user_id, vendor, vendor_session_id, attempt_no, badge_application_id)
+  ON liveness_sessions TO app_api;
+REVOKE INSERT, UPDATE, DELETE ON verification_records FROM app_api;
 
 -- Member words (TRX-243, P-0442, GAP-MOD08-17): the admin API reads every column of these tables
 -- but the member-written text (messages.body, intro_messages.body and transcript,
@@ -326,6 +331,13 @@ GRANT EXECUTE ON FUNCTION nickname_is_held(text) TO app_api, app_worker;
 GRANT EXECUTE ON FUNCTION reorder_profile_media(uuid, media_kind_t, uuid[], uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION append_profile_media(uuid, uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION remove_profile_media(uuid, uuid) TO app_api;
+-- Migration 0088 (TRX-263, GAP-MOD06-28): the face check's and the phone step's writes (definers,
+-- 0007 actor guard). Only the member API records them; the worker and the console write these
+-- tables directly (BYPASSRLS, table grants unchanged).
+GRANT EXECUTE ON FUNCTION record_liveness_result(uuid, uuid, verification_result_t) TO app_api;
+GRANT EXECUTE ON FUNCTION request_liveness_manual_review(uuid, uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION record_verification(uuid, verification_kind_t, text, text, integer,
+                                              verification_result_t, numeric, uuid) TO app_api;
 
 -- Analytics: aggregates only.
 GRANT SELECT ON mv_admin_daily_kpis, mv_revenue_daily, mv_moderation_sla, v_research_summary TO app_readonly;
