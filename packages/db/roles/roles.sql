@@ -440,6 +440,10 @@ GRANT EXECUTE ON FUNCTION invoice_pdf_key(uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION record_sandbox_badge_purchase(uuid, uuid) TO app_api;
 -- Migration 0120 (TRX-301): the role after a lapse, for BL6 (member API) and billing.grace (worker).
 GRANT EXECUTE ON FUNCTION role_after_lapse(uuid, uuid, timestamptz) TO app_api, app_worker;
+-- Migration 0123 (TRX-306): shared_spec_keys() is the shared-spec readers' one way to another
+-- member's answers in a shared set, consent-gated ones only on a live match under both consents
+-- (definer, 0007 actor guard). Only the member API reads shared specs.
+GRANT EXECUTE ON FUNCTION shared_spec_keys(uuid, uuid, uuid) TO app_api;
 
 -- Analytics: aggregates only.
 GRANT SELECT ON mv_admin_daily_kpis, mv_revenue_daily, mv_moderation_sla, v_research_summary TO app_readonly;

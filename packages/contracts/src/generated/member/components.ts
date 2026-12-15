@@ -493,6 +493,24 @@ export interface components {
             /** @description True when the refund must be asked of Apple (store purchase). */
             apple_guidance: boolean;
         } | null;
+        CheckoutStarted: {
+            /** Format: uri */
+            checkout_url: string;
+            tx_ref: string;
+        };
+        FlutterwaveCheckout: {
+            /** @enum {string} */
+            product: "black_badge";
+        };
+        FlutterwaveSubscriptionStart: {
+            /** @enum {string} */
+            plan: "premium" | "gold";
+        };
+        PaymentStatus: {
+            tx_ref: string;
+            /** @enum {string} */
+            status: "pending" | "succeeded" | "failed";
+        };
         Block: {
             /** Format: uuid */
             id: string;

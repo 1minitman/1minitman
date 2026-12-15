@@ -9,6 +9,7 @@ import type { paths as paths_abuse_rules } from './member/paths-abuse-rules';
 import type { paths as paths_appeals } from './member/paths-appeals';
 import type { paths as paths_auth } from './member/paths-auth';
 import type { paths as paths_badge } from './member/paths-badge';
+import type { paths as paths_billing } from './member/paths-billing';
 import type { paths as paths_blocks } from './member/paths-blocks';
 import type { paths as paths_calls } from './member/paths-calls';
 import type { paths as paths_config } from './member/paths-config';
@@ -41,6 +42,7 @@ export interface paths
     paths_appeals,
     paths_auth,
     paths_badge,
+    paths_billing,
     paths_blocks,
     paths_calls,
     paths_config,
