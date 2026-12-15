@@ -1,11 +1,12 @@
 import {
-  type BadgeStore,
-  type SubmissionStore,
-  type VerificationStore,
   mountBadgeRoutes,
   mountVerificationRoutes,
+  type BadgeStore,
+  type VerificationStore,
 } from '../modules/verification';
 import { registerDocsOnlyMemberRoutes } from './docs-only';
+import { mountMemberBillingRoutes, type MemberBillingStore } from '../modules/billing';
+import type { Bucket, ObjectStorage } from '../platform/storage';
 import { SURFACES, WEBHOOKS_BASE_PATH, type SurfaceName } from '@1minitman/contracts';
 import {
   mountAdminAccessRoutes,
@@ -149,6 +150,10 @@ import {
   type PreferencesService,
   type ProfileService,
 } from '../modules/member-profile';
+import {
+  mountMemberPlanChoicesRoutes,
+  type MemberPlanChoices,
+} from '../modules/member-plan-choices';
 import { mountWebhookRoutes, type WebhookIntake } from '../platform/webhooks';
 
 /**
@@ -365,8 +370,6 @@ export interface SurfaceDeps {
   memberSend?: MessageSender;
   /** MOD-06-API-02: the badge overview and the member's vibes. Absent, the routes answer 503. */
   memberBadge?: BadgeStore;
-  /** MOD-06-API-05: submit, status and fix. Absent, the three routes answer 503. */
-  memberBadgeSubmission?: SubmissionStore;
   /** MOD-06-API-06: PM4; `verificationWithdrawn` runs after a withdrawal commits. */
   memberVerification?: VerificationStore;
   verificationWithdrawn?: (memberId: string) => Promise<void>;
@@ -382,6 +385,10 @@ export interface SurfaceDeps {
   memberBlocks?: BlockService;
   /** MOD-09-API-04: H3 reports and the caller's own list. Absent, both routes answer 503. */
   memberReports?: Reports;
+  /** MOD-10-API-05a: BL1 and BL2. Absent, the three routes answer 503. */
+  memberBilling?: MemberBillingStore;
+  /** The receipt PDFs' storage; absent, `GET /v1/me/invoices/{id}/pdf` answers 503. */
+  invoiceStorage?: { storage: ObjectStorage; bucket: Bucket };
   /** MOD-03-API-07: phone sign-in (P1). Absent, both routes answer 503. */
   memberPhone?: PhoneSignIn;
   /** MOD-03-API-06b: D17's sign-in methods. Absent, the three routes answer 503. */
@@ -398,6 +405,8 @@ export interface SurfaceDeps {
    * devices after read-all and never throws. Absent, the routes answer 503.
    */
   memberPreferences?: MemberPreferences;
+  /** MOD-10-API-07: BL6 lapse choices, GD2 countries, GD3 briefing. Absent, they answer 503. */
+  memberPlanChoices?: MemberPlanChoices;
   memberActivity?: MemberActivity;
   inboxChanged?: (memberId: string) => Promise<void>;
   /** MOD-18-API-02: `POST /v1/events`. Absent, it answers 503 after its guards. */
@@ -447,6 +456,10 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.member,
       ...(deps.profilePreferences ? { preferences: deps.profilePreferences } : {}),
     });
+    mountMemberPlanChoicesRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberPlanChoices ? { choices: deps.memberPlanChoices } : {}),
+    });
     mountMediaRoutes(router, {
       guards: deps.auth.member,
       rateLimits: deps.rateLimits,
@@ -495,8 +508,6 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountBadgeRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberBadge ? { badge: deps.memberBadge } : {}),
-      ...(deps.memberBadgeSubmission ? { submission: deps.memberBadgeSubmission } : {}),
-      idempotency: deps.idempotency,
     });
     // MOD-06-API-06: PM4 and biometric consent withdrawal.
     mountVerificationRoutes(router, {
@@ -553,6 +564,13 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       rateLimits: deps.rateLimits,
       idempotency: deps.idempotency,
       ...(deps.memberReports ? { reports: deps.memberReports } : {}),
+    });
+    // MOD-10-API-05a: BL1, BL2 and the receipt PDF.
+    mountMemberBillingRoutes(router, {
+      guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
+      ...(deps.memberBilling ? { billing: deps.memberBilling } : {}),
+      ...(deps.invoiceStorage ? { invoices: deps.invoiceStorage } : {}),
     });
     // Not built yet: in the document only, 404 at runtime (docs-only.ts).
     registerDocsOnlyMemberRoutes(router);

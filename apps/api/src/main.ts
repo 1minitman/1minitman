@@ -118,6 +118,10 @@ import {
   createVariantSigner,
 } from './modules/member-profile';
 import {
+  createMemberPlanChoices,
+  postgresMemberPlanChoicesStore,
+} from './modules/member-plan-choices';
+import {
   chatCodecs,
   createChatReads,
   createConversationActions,
@@ -176,12 +180,8 @@ import {
 } from './platform/rate-limit';
 import { createAdminSearch, createAdminSearchRegistry } from './platform/search';
 import { createConsoleRepository } from './modules/console';
-import {
-  badgePaymentFor,
-  postgresBadgeStore,
-  postgresSubmissionStore,
-  postgresVerificationStore,
-} from './modules/verification';
+import { postgresBadgeStore, postgresVerificationStore } from './modules/verification';
+import { createMemberBillingStore, invoiceStorageFromEnv } from './modules/billing';
 import { createMemberReveals, createRevealStore } from './modules/member-administration';
 import {
   createMember360Store,
@@ -349,6 +349,11 @@ if (!fieldKeys) {
 // Admin access (MOD-01): the session cookie and pipeline (API-01, API-03) and sign-in (API-04).
 // Console export links (GAP-MOD01-05 (d)): signed in the `exports` bucket when storage is set.
 // Without it the API still starts and a link answers `dependency_unavailable`.
+// Receipt PDFs (MOD-10-API-05a, GAP-MOD10-36): links are signed in their own bucket when it is set.
+const invoiceStorage = invoiceStorageFromEnv(env);
+if (!invoiceStorage && env.APP_ENV !== 'local') {
+  logger.warn('receipt links are off: no receipts bucket', { missing: ['R2_BUCKET_INVOICES'] });
+}
 const exportsStorage =
   (env.R2_ENDPOINT || env.R2_ACCOUNT_ID) && env.R2_ACCESS_KEY_ID && env.R2_SECRET_ACCESS_KEY
     ? createR2Storage(r2ConfigFromEnv(env))
@@ -843,11 +848,14 @@ const app = createApp({
     memberSetup,
     // MOD-06-API-02: B0 and B7.
     memberBadge: postgresBadgeStore(database),
-    // MOD-06-API-05: submit, status and fix; payment is the sandbox fake outside production and
-    // 503 in production until MOD-10.
-    memberBadgeSubmission: postgresSubmissionStore(database, badgePaymentFor(env.APP_ENV)),
     // MOD-06-API-06: PM4; after a withdrawal, the entitlement cache goes and the sockets hear it.
     memberVerification: postgresVerificationStore(database),
+    // MOD-10-API-05a: BL1 and BL2; sandbox rows never show in production (GAP-MOD10-35). Receipt
+    // links are signed in R2_BUCKET_INVOICES; without it a rendered receipt answers 503.
+    memberBilling: createMemberBillingStore(database, {
+      environments: env.APP_ENV === 'production' ? ['production'] : ['production', 'sandbox'],
+    }),
+    ...(invoiceStorage ? { invoiceStorage } : {}),
     verificationWithdrawn: (memberId) => entitlementSignal.changed(memberId),
     // MOD-08-API-03 (TRX-247): intro open and message (one service, shared with the chat socket).
     memberIntros,
@@ -907,6 +915,12 @@ const app = createApp({
     memberAnnouncements: createMemberAnnouncements(database),
     memberPushTokens: createMemberPushTokens(database),
     memberPreferences: createMemberPreferences(database),
+    memberPlanChoices: createMemberPlanChoices({
+      store: postgresMemberPlanChoicesStore(database, {
+        // GAP-MOD10-35 (TRX-298): a production lapse only in production; testers see sandbox too.
+        environments: env.APP_ENV === 'production' ? ['production'] : ['production', 'sandbox'],
+      }),
+    }),
     memberActivity: createMemberActivity(database),
     // D16 read-all: as the worker after an inbox row (TRX-151 (3)), the cached count first.
     inboxChanged: async (memberId) => {
