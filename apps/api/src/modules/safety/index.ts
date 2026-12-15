@@ -44,6 +44,21 @@ export {
   rateLimiterVelocityCounter,
   velocityKeys,
 } from './infrastructure/abuse-store';
+// MOD-09-API-02b (P-0489): the client rule pack.
+export {
+  buildRulePack,
+  packEtag,
+  packVersion,
+  type PackSourceRule,
+  type RulePack,
+} from './domain/rule-pack';
+export { postgresRulePackSource, type RulePackSource } from './infrastructure/rule-pack-store';
+export { mountRulePackRoutes, type RulePackRoutesDeps } from './http/rule-pack-routes';
+// MOD-09-API-04 (P-0486): reports, H3 (rules 1–8).
+export { createReports, type Reports, type ReportsDeps } from './application/reports';
+export type { ReportStore, ReportTx } from './application/report-ports';
+export { postgresReportStore } from './infrastructure/report-store';
+export { mountReportRoutes, type ReportRoutesDeps } from './http/report-routes';
 export {
   recordTrustSignal,
   TRUST_SIGNAL_KINDS,

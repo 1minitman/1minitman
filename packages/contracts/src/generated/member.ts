@@ -6550,6 +6550,527 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/blocks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Block a member (H4)
+         * @description Instant and silent (rule 9): the pair stop seeing each other at once; the irreversible close (match blocked, conversation closed) runs once `undo_until` passes (TRX-004). Oneself is 422 `validation` (`self`); a member who does not exist to the caller is 404, the same answer whether or not the person exists. A pair already blocked by the caller answers the live block (200).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["BlockCreate"];
+                };
+            };
+            responses: {
+                /** @description Already blocked: the live block. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Block"];
+                    };
+                };
+                /** @description Blocked; Undo until `undo_until`. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Block"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/blocks/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Undo a block, or unblock (H4, H5)
+         * @description The caller's own block only (404 otherwise). Before `undo_until` it is an Undo (`undo_toast`): everything comes back and no wait is written. After it, an unblock (`blocked_list`): the pair can meet again in discovery after `block.rematch_hours` (rule 11). A repeat is a no-op.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Unblocked. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/blocked": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The people the caller blocked (H5)
+         * @description Live blocks the caller made, newest first. The hidden list is MOD-07's `GET /v1/me/hidden`.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    limit?: number;
+                    cursor?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description One page of blocked members. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BlockedMemberPage"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/abuse-rules/pack": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The client abuse-rule pack
+         * @description Active `block_inline` keyword and regex rules, for instant feedback on nickname, bio and notes (GAP-MOD09-12). The server applies the same rules again; `flag`, `warn_receiver` and `auto_restrict` rules never appear. Answered with an `ETag` (the pack `version`); a matching `If-None-Match` is 304.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: {
+                    "if-none-match"?: string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The pack. */
+                200: {
+                    headers: {
+                        ETag: string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AbuseRulePack"];
+                    };
+                };
+                /** @description Not changed since the `If-None-Match` version. */
+                304: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Report a person or content (H3)
+         * @description Rule 6: 20 a day (`reports.user`, 429); never oneself (422 `validation`, field code `self`). An unknown or inactive `reason_key` is 422 `validation` (`not_allowed`). A subject the caller cannot see, including one hidden by a block by the reported member, is 404 `not_found`; a member the caller has blocked can still be reported. Each screenshot is the caller's own completed `evidence` upload (404 otherwise; 409 `media_not_ready` while it is processing). Rules 2–5: severity and due time come from the reason; a report from a chat with `include_messages` freezes the last `reports.evidence_message_count` (50) messages, a call report its time and duration only; the report creates or joins one case. Rule 7: `also_block` files the report with `also_blocked` and blocks the reported member in the same transaction. An `Idempotency-Key` makes a retry answer the first report. The reported member is never told, by any channel (rule 1).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    "idempotency-key"?: string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ReportCreate"];
+                };
+            };
+            responses: {
+                /** @description Filed. Quote `public_ref` to support. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ReportCreated"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `media_not_ready`: Media not ready; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The caller's reports (H2, Safety centre)
+         * @description The caller's own reports, newest first: reference, reason, status and dates. A report never names the member it was about here.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    limit?: number;
+                    cursor?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description One page of reports. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MyReportPage"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/verification/phone/start": {
         parameters: {
             query?: never;
@@ -7149,527 +7670,6 @@ export interface paths {
                 };
             };
         };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/abuse-rules/pack": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * The client abuse-rule pack
-         * @description Active `block_inline` keyword and regex rules, for instant feedback on nickname, bio and notes (GAP-MOD09-12). The server applies the same rules again; `flag`, `warn_receiver` and `auto_restrict` rules never appear. Answered with an `ETag` (the pack `version`); a matching `If-None-Match` is 304.
-         */
-        get: {
-            parameters: {
-                query?: never;
-                header?: {
-                    "if-none-match"?: string;
-                };
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description The pack. */
-                200: {
-                    headers: {
-                        ETag: string;
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["AbuseRulePack"];
-                    };
-                };
-                /** @description Not changed since the `If-None-Match` version. */
-                304: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `suspended`: Account suspended */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `internal`: Internal error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/blocks": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Block a member (H4)
-         * @description Instant and silent (rule 9): the pair stop seeing each other at once; the irreversible close (match blocked, conversation closed) runs once `undo_until` passes (TRX-004). Oneself is 422 `validation` (`self`); a member who does not exist to the caller is 404, the same answer whether or not the person exists. A pair already blocked by the caller answers the live block (200).
-         */
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["BlockCreate"];
-                };
-            };
-            responses: {
-                /** @description Already blocked: the live block. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Block"];
-                    };
-                };
-                /** @description Blocked; Undo until `undo_until`. */
-                201: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Block"];
-                    };
-                };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `suspended`: Account suspended */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `not_found`: Not found */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `validation`: Validation failed */
-                422: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `internal`: Internal error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/blocks/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /**
-         * Undo a block, or unblock (H4, H5)
-         * @description The caller's own block only (404 otherwise). Before `undo_until` it is an Undo (`undo_toast`): everything comes back and no wait is written. After it, an unblock (`blocked_list`): the pair can meet again in discovery after `block.rematch_hours` (rule 11). A repeat is a no-op.
-         */
-        delete: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    id: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Unblocked. */
-                204: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `suspended`: Account suspended */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `not_found`: Not found */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `validation`: Validation failed */
-                422: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `internal`: Internal error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-            };
-        };
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/me/blocked": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * The people the caller blocked (H5)
-         * @description Live blocks the caller made, newest first. The hidden list is MOD-07's `GET /v1/me/hidden`.
-         */
-        get: {
-            parameters: {
-                query?: {
-                    limit?: number;
-                    cursor?: string;
-                };
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description One page of blocked members. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["BlockedMemberPage"];
-                    };
-                };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `suspended`: Account suspended */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `validation`: Validation failed */
-                422: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `internal`: Internal error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/reports": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Report a person or content (H3)
-         * @description Rule 6: 20 a day (`reports.user`, 429); never oneself (422 `validation`, field code `self`). An unknown or inactive `reason_key` is 422 `validation` (`not_allowed`). A subject the caller cannot see, including one hidden by a block by the reported member, is 404 `not_found`; a member the caller has blocked can still be reported. Each screenshot is the caller's own completed `evidence` upload (404 otherwise; 409 `media_not_ready` while it is processing). Rules 2–5: severity and due time come from the reason; a report from a chat with `include_messages` freezes the last `reports.evidence_message_count` (50) messages, a call report its time and duration only; the report creates or joins one case. Rule 7: `also_block` files the report with `also_blocked` and blocks the reported member in the same transaction. An `Idempotency-Key` makes a retry answer the first report. The reported member is never told, by any channel (rule 1).
-         */
-        post: {
-            parameters: {
-                query?: never;
-                header?: {
-                    "idempotency-key"?: string;
-                };
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["ReportCreate"];
-                };
-            };
-            responses: {
-                /** @description Filed. Quote `public_ref` to support. */
-                201: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ReportCreated"];
-                    };
-                };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `suspended`: Account suspended */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `not_found`: Not found */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `media_not_ready`: Media not ready; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `validation`: Validation failed */
-                422: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `rate_limited`: Too many requests */
-                429: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `internal`: Internal error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/me/reports": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * The caller's reports (H2, Safety centre)
-         * @description The caller's own reports, newest first: reference, reason, status and dates. A report never names the member it was about here.
-         */
-        get: {
-            parameters: {
-                query?: {
-                    limit?: number;
-                    cursor?: string;
-                };
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description One page of reports. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["MyReportPage"];
-                    };
-                };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `suspended`: Account suspended */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `validation`: Validation failed */
-                422: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `internal`: Internal error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -11869,6 +11869,92 @@ export interface components {
             conversation_id: string;
             notice?: components["schemas"]["FairUseNotice"];
         };
+        Block: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            undo_until: string;
+        };
+        BlockCreate: {
+            /** Format: uuid */
+            blocked_user_id: string;
+            /** @enum {string} */
+            surface: "chat_actions" | "spec_profile" | "dm_thread" | "call_ended" | "group" | "report";
+        };
+        BlockedMemberPage: {
+            items: components["schemas"]["BlockedMember"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        BlockedMember: {
+            /** Format: uuid */
+            block_id: string;
+            /** Format: uuid */
+            user_id: string;
+            nickname: string | null;
+            photo_url: string | null;
+            /** Format: date-time */
+            photo_url_expires_at: string | null;
+            /** Format: date-time */
+            blocked_at: string;
+            /** Format: date-time */
+            undo_until: string;
+        };
+        AbuseRulePack: {
+            version: string;
+            rules: components["schemas"]["AbuseRulePackRule"][];
+        };
+        AbuseRulePackRule: {
+            key: string;
+            /** @enum {string} */
+            kind: "keyword" | "regex";
+            pattern: string;
+            applies_to: ("nickname" | "first_name" | "bio" | "job_title" | "message_early" | "message" | "group_name" | "group_rule" | "dm_note" | "prompt_text" | "status_note" | "report" | "email")[];
+            locales: ("en" | "pcm" | "fr")[];
+        };
+        ReportCreated: {
+            public_ref: string;
+            /** @enum {string} */
+            status: "open" | "triaged" | "in_review" | "actioned" | "dismissed" | "duplicate";
+        };
+        ReportCreate: {
+            /** @enum {string} */
+            subject_type: "user" | "message" | "group" | "group_message" | "media" | "call" | "meetup" | "dm_request";
+            /** Format: uuid */
+            subject_id?: string;
+            /** Format: uuid */
+            reported_user_id?: string;
+            /** @enum {string} */
+            context: "chat_actions" | "spec_profile" | "call" | "call_feedback" | "cancel_plan" | "group_info" | "dm_thread" | "meetup_after" | "safety_centre" | "block_sheet" | "delete_account" | "new_sign_in";
+            reason_key: string;
+            details?: string;
+            /** @default true */
+            include_messages: boolean;
+            /** @default false */
+            also_block: boolean;
+            /** @default [] */
+            screenshot_media_ids: string[];
+        };
+        MyReportPage: {
+            items: components["schemas"]["MyReport"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        MyReport: {
+            public_ref: string;
+            reason_key: string;
+            reason_label_key: string;
+            /** @enum {string} */
+            status: "open" | "triaged" | "in_review" | "actioned" | "dismissed" | "duplicate";
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            resolved_at: string | null;
+        };
         BadgePhoneChallenge: {
             /** Format: uuid */
             challenge_id: string;
@@ -11929,92 +12015,6 @@ export interface components {
             /** @description True when the refund must be asked of Apple (store purchase). */
             apple_guidance: boolean;
         } | null;
-        AbuseRulePack: {
-            version: string;
-            rules: components["schemas"]["AbuseRulePackRule"][];
-        };
-        AbuseRulePackRule: {
-            key: string;
-            /** @enum {string} */
-            kind: "keyword" | "regex";
-            pattern: string;
-            applies_to: ("nickname" | "first_name" | "bio" | "job_title" | "message_early" | "message" | "group_name" | "group_rule" | "dm_note" | "prompt_text" | "status_note" | "report" | "email")[];
-            locales: ("en" | "pcm" | "fr")[];
-        };
-        Block: {
-            /** Format: uuid */
-            id: string;
-            /** Format: date-time */
-            undo_until: string;
-        };
-        BlockCreate: {
-            /** Format: uuid */
-            blocked_user_id: string;
-            /** @enum {string} */
-            surface: "chat_actions" | "spec_profile" | "dm_thread" | "call_ended" | "group" | "report";
-        };
-        BlockedMemberPage: {
-            items: components["schemas"]["BlockedMember"][];
-            next_cursor: string | null;
-            prev_cursor: string | null;
-            has_more: boolean;
-            count_estimate?: number;
-        };
-        BlockedMember: {
-            /** Format: uuid */
-            block_id: string;
-            /** Format: uuid */
-            user_id: string;
-            nickname: string | null;
-            photo_url: string | null;
-            /** Format: date-time */
-            photo_url_expires_at: string | null;
-            /** Format: date-time */
-            blocked_at: string;
-            /** Format: date-time */
-            undo_until: string;
-        };
-        ReportCreated: {
-            public_ref: string;
-            /** @enum {string} */
-            status: "open" | "triaged" | "in_review" | "actioned" | "dismissed" | "duplicate";
-        };
-        ReportCreate: {
-            /** @enum {string} */
-            subject_type: "user" | "message" | "group" | "group_message" | "media" | "call" | "meetup" | "dm_request";
-            /** Format: uuid */
-            subject_id?: string;
-            /** Format: uuid */
-            reported_user_id?: string;
-            /** @enum {string} */
-            context: "chat_actions" | "spec_profile" | "call" | "call_feedback" | "cancel_plan" | "group_info" | "dm_thread" | "meetup_after" | "safety_centre" | "block_sheet" | "delete_account" | "new_sign_in";
-            reason_key: string;
-            details?: string;
-            /** @default true */
-            include_messages: boolean;
-            /** @default false */
-            also_block: boolean;
-            /** @default [] */
-            screenshot_media_ids: string[];
-        };
-        MyReportPage: {
-            items: components["schemas"]["MyReport"][];
-            next_cursor: string | null;
-            prev_cursor: string | null;
-            has_more: boolean;
-            count_estimate?: number;
-        };
-        MyReport: {
-            public_ref: string;
-            reason_key: string;
-            reason_label_key: string;
-            /** @enum {string} */
-            status: "open" | "triaged" | "in_review" | "actioned" | "dismissed" | "duplicate";
-            /** Format: date-time */
-            created_at: string;
-            /** Format: date-time */
-            resolved_at: string | null;
-        };
         AgeCheck: {
             /** @enum {string} */
             status: "open" | "passed" | "failed" | "expired";

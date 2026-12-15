@@ -409,6 +409,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: 'chat',
   },
+  'cases.age_check_due_days': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'days',
+    min: null,
+    max: null,
+    group: 'safety',
+  },
   'cases.claim_timeout_minutes': {
     valueType: 'int',
     isPublic: false,
