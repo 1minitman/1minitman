@@ -106,7 +106,6 @@ import {
   type Moderation,
   type ModerationRoutesDeps,
 } from '../modules/media-moderation';
-import { mountWebBillingRoutes, type WebCheckout } from '../modules/billing';
 import { mountCatalogueRoutes, type SafetyCatalogue } from '../modules/safety-catalogue';
 import { mountSafetyCaseRoutes, type CaseExtras, type SafetyCases } from '../modules/safety-cases';
 import { mountRuleRoutes, type SafetyRules } from '../modules/safety-rules';
@@ -151,6 +150,10 @@ import {
   type PreferencesService,
   type ProfileService,
 } from '../modules/member-profile';
+import {
+  mountMemberPlanChoicesRoutes,
+  type MemberPlanChoices,
+} from '../modules/member-plan-choices';
 import { mountWebhookRoutes, type WebhookIntake } from '../platform/webhooks';
 
 /**
@@ -351,8 +354,6 @@ export interface SurfaceDeps {
    * no database), the routes answer 503 after their guards.
    */
   memberMedia?: MediaService;
-  /** MOD-10-API-04a: web checkout through Flutterwave (`/v1/billing/flutterwave/*`); absent, 503. */
-  webCheckout?: WebCheckout;
   /**
    * MOD-03-API-03a: email sign-up (`POST /v1/auth/email/start`, `/verify`). Absent, both answer
    * 503.
@@ -404,6 +405,8 @@ export interface SurfaceDeps {
    * devices after read-all and never throws. Absent, the routes answer 503.
    */
   memberPreferences?: MemberPreferences;
+  /** MOD-10-API-07: BL6 lapse choices, GD2 countries, GD3 briefing. Absent, they answer 503. */
+  memberPlanChoices?: MemberPlanChoices;
   memberActivity?: MemberActivity;
   inboxChanged?: (memberId: string) => Promise<void>;
   /** MOD-18-API-02: `POST /v1/events`. Absent, it answers 503 after its guards. */
@@ -453,16 +456,14 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.member,
       ...(deps.profilePreferences ? { preferences: deps.profilePreferences } : {}),
     });
+    mountMemberPlanChoicesRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberPlanChoices ? { choices: deps.memberPlanChoices } : {}),
+    });
     mountMediaRoutes(router, {
       guards: deps.auth.member,
       rateLimits: deps.rateLimits,
       ...(deps.memberMedia ? { media: deps.memberMedia } : {}),
-    });
-    mountWebBillingRoutes(router, {
-      guards: deps.auth.member,
-      rateLimits: deps.rateLimits,
-      idempotency: deps.idempotency,
-      ...(deps.webCheckout ? { checkout: deps.webCheckout } : {}),
     });
     mountSignInRoutes(router, {
       guards: deps.auth.member,

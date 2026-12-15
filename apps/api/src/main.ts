@@ -46,7 +46,7 @@ import {
   createMemberOptionsSource,
   registerCatalogueExecutors,
 } from './modules/catalogues';
-import { createWebCheckoutModule, registerBillingWebhooks } from './modules/billing';
+import { registerBillingWebhooks } from './modules/billing';
 import {
   createAnnouncementRepository,
   createMemberAnnouncements,
@@ -117,6 +117,10 @@ import {
   postgresProfileStore,
   createVariantSigner,
 } from './modules/member-profile';
+import {
+  createMemberPlanChoices,
+  postgresMemberPlanChoicesStore,
+} from './modules/member-plan-choices';
 import {
   chatCodecs,
   createChatReads,
@@ -781,8 +785,6 @@ const app = createApp({
     memberProfile,
     profilePreferences,
     ...(memberMedia ? { memberMedia } : {}),
-    // MOD-10-API-04a: web checkout; 503 until Flutterwave is configured, 403 until GAP-MOD10-50.
-    webCheckout: createWebCheckoutModule({ database, env }),
     mediaModeration: {
       moderation: mediaModeration,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
@@ -913,6 +915,12 @@ const app = createApp({
     memberAnnouncements: createMemberAnnouncements(database),
     memberPushTokens: createMemberPushTokens(database),
     memberPreferences: createMemberPreferences(database),
+    memberPlanChoices: createMemberPlanChoices({
+      store: postgresMemberPlanChoicesStore(database, {
+        // GAP-MOD10-35 (TRX-298): a production lapse only in production; testers see sandbox too.
+        environments: env.APP_ENV === 'production' ? ['production'] : ['production', 'sandbox'],
+      }),
+    }),
     memberActivity: createMemberActivity(database),
     // D16 read-all: as the worker after an inbox row (TRX-151 (3)), the cached count first.
     inboxChanged: async (memberId) => {
