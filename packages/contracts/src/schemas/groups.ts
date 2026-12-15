@@ -193,8 +193,8 @@ export const GroupCardSchema = z
     max_members: z.number().int().min(2).max(GROUP_MAX_MEMBERS_CEILING),
     city_id: z.number().int().nullable(),
     slug: z.string().nullable(),
-    /** Distance in whole kilometres, only when listed with `near`. */
-    distance_km: z.number().int().min(0).nullable(),
+    /** Distance in kilometres to one decimal, only when listed with `near` (P-0534, ruled). */
+    distance_km: z.number().min(0).nullable(),
     my: GroupMembershipSchema.nullable(),
   })
   .openapi('GroupCard');
