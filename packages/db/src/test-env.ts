@@ -142,3 +142,4 @@ export type { PlanExpectation, PlanNode, RecordedQuery } from './test-explain';
 export { insertFaceTemplateFixture } from './test-fixtures';
 // Config values a test needs, set and put back as the owner (P-0480).
 export { withRemoteConfigForTest } from './test-fixtures';
+export { setMemberRoleForTest, type MemberRoleForTest } from './test-fixtures';

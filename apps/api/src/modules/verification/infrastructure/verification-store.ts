@@ -26,9 +26,7 @@ export const ENTITLEMENTS_CHANGED_EVENT = 'entitlements.changed';
 
 /** The `consent_records.screen_code` of PM4's withdrawal sheet. */
 export const WITHDRAW_SCREEN = 'PM4';
-/** The roles that need `is_verified` (the users CHECK). */
-const PAID_ROLES = new Set(['ACTIVE', 'CLASSIC', 'SUPER']);
-/** `role_history.reason` when withdrawal changes the role. */
+/** `role_history.reason` when withdrawal changes the role (written by withdraw_verification, 0076). */
 export const WITHDRAW_REASON = 'biometric_consent_withdrawn';
 
 export interface VerificationStore {
@@ -84,9 +82,9 @@ export const postgresVerificationStore = (database: Database): VerificationStore
 
   withdrawFace: (memberId) =>
     withMemberTx(database, memberId, async (tx) => {
-      const [user] = await rows<{ is_verified: boolean; role: string; plan: string }>(
+      const [user] = await rows<{ is_verified: boolean }>(
         tx,
-        sql`SELECT is_verified, role::text AS role, plan::text AS plan FROM users
+        sql`SELECT is_verified FROM users
              WHERE id = ${memberId}::uuid FOR UPDATE`,
       );
       const [template] = await rows<{ live: boolean }>(
@@ -116,27 +114,13 @@ export const postgresVerificationStore = (database: Database): VerificationStore
       await tx.execute(sql`
         UPDATE face_templates SET deleted_at = now()
          WHERE user_id = ${memberId}::uuid AND deleted_at IS NULL`);
-      // The order matters. A paid role needs `is_verified` (the users CHECK), and the role is
-      // computed from `is_verified` (`compute_member_role`), so neither can go first. The role drops
-      // to BASIC while still verified (allowed, and recorded), then verified goes, then
-      // `refresh_member_role` settles the role and plan an unverified member has (BASIC or
-      // PENDING_REVIEW, plan free), recording any further change.
-      if (user && PAID_ROLES.has(user.role)) {
-        await tx.execute(sql`
-          UPDATE users SET role = 'BASIC', role_recomputed_at = now() WHERE id = ${memberId}::uuid`);
-        await tx.execute(sql`
-          INSERT INTO role_history (user_id, from_role, to_role, from_plan, to_plan, reason, actor_kind)
-          VALUES (${memberId}::uuid, ${user.role}::member_role_t, 'BASIC', ${user.plan}::plan_t,
-                  ${user.plan}::plan_t, ${WITHDRAW_REASON}, 'member')`);
-      }
       await tx.execute(sql`
         UPDATE entitlement_grants SET revoked_at = now()
          WHERE user_id = ${memberId}::uuid AND source = 'badge' AND revoked_at IS NULL`);
-      await tx.execute(sql`
-        UPDATE users SET is_verified = false, verified_at = NULL
-         WHERE id = ${memberId}::uuid AND is_verified`);
-      await tx.execute(
-        sql`SELECT refresh_member_role(${memberId}::uuid, ${WITHDRAW_REASON}, 'member')`,
-      );
+      // The role, plan and verified flag are no longer the member API's to write (0076, P-0459):
+      // withdraw_verification() drops a paid or verified-Free role to BASIC with its role_history
+      // row, clears verified, then recomputes the role (refresh_member_role), all under the reason
+      // WITHDRAW_REASON and the 0007 actor guard.
+      await tx.execute(sql`SELECT withdraw_verification(${memberId}::uuid)`);
     }),
 });
