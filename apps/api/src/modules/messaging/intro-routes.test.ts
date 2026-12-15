@@ -93,6 +93,14 @@ describe('the intro routes', () => {
         calls.push(['message', member, id, input, locale]);
         return Promise.resolve(message);
       },
+      decide: (member, id, decision) => {
+        calls.push(['decide', member, id, decision]);
+        return Promise.resolve({ outcome: 'waiting' });
+      },
+      skip: (member, id) => {
+        calls.push(['skip', member, id]);
+        return Promise.resolve({ outcome: 'skipped_to_chat', conversation_id: SESSION });
+      },
     };
     const app = appWith(intros);
     const opened = await app.request(`/v1/intros/${SESSION}/open`, { method: 'POST' });
@@ -104,9 +112,19 @@ describe('the intro routes', () => {
     });
     expect(sent.status).toBe(200);
     expect(await sent.json()).toMatchObject({ kind: 'text', body: 'Hi' });
+    const decided = await app.request(`/v1/intros/${SESSION}/decision`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ decision: 'keep' }),
+    });
+    expect(await decided.json()).toEqual({ outcome: 'waiting' });
+    const skipped = await app.request(`/v1/intros/${SESSION}/skip`, { method: 'POST' });
+    expect(await skipped.json()).toEqual({ outcome: 'skipped_to_chat', conversation_id: SESSION });
     expect(calls).toEqual([
       ['open', MEMBER, SESSION],
       ['message', MEMBER, SESSION, { kind: 'text', body: 'Hi' }, 'fr'],
+      ['decide', MEMBER, SESSION, 'keep'],
+      ['skip', MEMBER, SESSION],
     ]);
     // An empty body or an unknown kind never reaches the service.
     for (const body of [{ kind: 'text', body: '' }, { kind: 'gif' }]) {
@@ -117,13 +135,15 @@ describe('the intro routes', () => {
       });
       expect(res.status).toBe(422);
     }
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(4);
   });
 
   test('the message route is rate limited per member (messages.user)', async () => {
     const intros: IntroService = {
       open: () => Promise.resolve(session),
       message: () => Promise.resolve(message),
+      decide: () => Promise.resolve({ outcome: 'waiting' }),
+      skip: () => Promise.reject(new Error('not called')),
     };
     const app = appWith(intros, 1);
     await policies.reload();
