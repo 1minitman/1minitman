@@ -12,8 +12,10 @@ import type { PendingReplay } from './pending-replay';
 // Submit, status and fix (MOD-06-API-05, P-0415, TRX-224; plan §4.3 rules 2, 11, 12, 14, 15).
 // Each runs in one member transaction with the open application locked:
 // - submit (B9): a `draft` with every step but `pay` done (TRX-221's one rule) and a paid purchase
-//   (`BadgePayment`) becomes `submitted` with `sla_due_at = now + badge.sla_hours`, opens the A12
-//   review case and refreshes the role to PENDING_REVIEW.
+//   (`BadgePayment`) becomes `submitted`, opens the A12 review case and refreshes the role to
+//   PENDING_REVIEW. The review deadline `sla_due_at` is the database's: the member API cannot
+//   write it, and badge_applications_member_bounds() sets it to now + `badge.sla_hours` on the
+//   move to `submitted` (migration 0088, TRX-263); the case copies it.
 // - fix (B10): a `needs_fix` whose one `fix_step` is redone goes back to `submitted` with a new SLA
 //   and its case re-queued; no new charge. `reminder_sent_at` is cleared, so the review reminder
 //   (`badge.reminders`) can follow, as the needs-fix decision clears it for its own reminder.
@@ -157,14 +159,12 @@ export const postgresSubmissionStore = (
       }
       const paid = await payment.paidBadgeTransaction(tx, memberId, open.id);
       if (!paid) throw new ProblemError('payment_required');
-      const hours = await slaHours(tx);
       const stored = withStep(open.steps_done, 'pay');
       await tx.execute(sql`
         UPDATE badge_applications
            SET status = 'submitted', payment_transaction_id = ${paid.transactionId}::uuid,
                steps_done = ${`{${stored.join(',')}}`}::badge_step_t[], current_step = 'pay',
-               submitted_at = now(), sla_due_at = now() + make_interval(hours => ${hours}::int),
-               updated_at = now()
+               submitted_at = now(), updated_at = now()
          WHERE id = ${open.id}::uuid`);
       await queueCase(tx, open.id);
       await refreshRole(tx, memberId, 'badge_submitted');
@@ -182,11 +182,10 @@ export const postgresSubmissionStore = (
           detail: `Redo the step: ${open.fix_step}.`,
         });
       }
-      const hours = await slaHours(tx);
       await tx.execute(sql`
         UPDATE badge_applications
            SET status = 'submitted', current_step = 'pay', reminder_sent_at = NULL,
-               sla_due_at = now() + make_interval(hours => ${hours}::int), updated_at = now()
+               updated_at = now()
          WHERE id = ${open.id}::uuid`);
       await queueCase(tx, open.id);
       await refreshRole(tx, memberId, 'badge_resubmitted');
