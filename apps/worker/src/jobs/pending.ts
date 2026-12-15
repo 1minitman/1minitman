@@ -17,6 +17,7 @@ export const pendingJobs: readonly PendingJob[] = [
   { name: 'billing.trial_reminder', owner: 'MOD-10' },
   { name: 'briefing.refresh', owner: 'MOD-10' },
   { name: 'entitlements.reconcile', owner: 'MOD-10' },
+  { name: 'invoices.render', owner: 'MOD-10', task: 'MOD-10-WRK-02' },
   { name: 'lapse.purge', owner: 'MOD-10' },
   { name: 'offers.end', owner: 'MOD-10', task: 'GAP-EXE00-04' },
   { name: 'offers.pool_watch', owner: 'MOD-10', task: 'GAP-EXE00-04' },
