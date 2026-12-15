@@ -259,7 +259,9 @@ describe('the block routes', () => {
     const guards = createMemberGuards({
       tokens: {
         verify: (token) =>
-          Promise.resolve(token === 'a' ? { memberId: A, sessionId: BLOCK } : null),
+          Promise.resolve(
+            token === 'a' ? { memberId: A, sessionId: BLOCK, clientKind: 'app' } : null,
+          ),
       },
       denyList: { isDenied: () => Promise.resolve(false) },
       recentAuth: { isRecent: () => Promise.resolve(true) },
