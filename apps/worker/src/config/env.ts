@@ -50,6 +50,11 @@ const EnvSchema = z
      * the snapshots there with the media token above (P-0348); unset, it reads I18N_SNAPSHOT_DIR.
      */
     R2_BUCKET_I18N_SNAPSHOTS: optional,
+    /**
+     * The invoice documents bucket (`<env>-invoice-documents`, P-0515): `invoices.render` writes
+     * each receipt PDF there with the media token above (P-0526). Unset, nothing is rendered.
+     */
+    R2_BUCKET_INVOICES: optional,
     AWS_REGION: optional,
     AWS_ACCESS_KEY_ID: optional,
     AWS_SECRET_ACCESS_KEY: optional,
