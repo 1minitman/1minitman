@@ -56,6 +56,8 @@ REVOKE INSERT, DELETE, TRUNCATE ON invoice_counter FROM app_api, app_admin_api, 
 -- raised only by its trigger on role_entitlements.
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON entitlement_grants, role_history FROM app_api, app_admin_api, app_worker;
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON entitlement_matrix_version FROM app_api, app_admin_api, app_worker;
+-- MOD-10-API-10c (P-0528, migration 0131): the A21 matrix executor claims its approval here.
+GRANT EXECUTE ON FUNCTION claim_matrix_approval(uuid) TO app_admin_api;
 -- The biometric template reference is read by the worker alone (TRX-199, P-0382): the two API
 -- roles may read every face_templates column but the sealed `vendor_template_ref_enc`. A column
 -- grant cannot narrow a table grant, so the table's SELECT is taken back and the other columns are

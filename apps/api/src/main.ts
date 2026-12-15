@@ -144,6 +144,7 @@ import { postgresBadgeStore, postgresVerificationStore } from './modules/verific
 import {
   createAdminBillingStore,
   createAdminBillingWrites,
+  registerBillingExecutors,
   createMemberBillingStore,
   invoiceStorageFromEnv,
 } from './modules/billing';
@@ -363,6 +364,8 @@ const adminAccess = createAdminAccess({
 const configNews = (adminId: string, event: AdminEventInput) =>
   adminStream.publishToAdmin(adminId, event);
 registerConfigExecutors(adminAccess.approvalRegistry, configNews);
+// MOD-10-API-10c (P-0528): A21 price and matrix changes on approval.
+registerBillingExecutors(adminAccess.approvalRegistry);
 // MOD-02-API-06: rate limits, vendors and markets; an approved rate-limit change tells every API
 // instance to reload its policies (rule 15).
 registerPlatformExecutors(

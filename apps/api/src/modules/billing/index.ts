@@ -119,3 +119,10 @@ export {
   resyncEventId,
   type AdminBillingWrites,
 } from './infrastructure/admin-billing-writes';
+export {
+  matrixUpdateExecutor,
+  priceCloseExecutor,
+  priceCreateExecutor,
+  READ_ONLY_MATRIX_KEYS,
+  registerBillingExecutors,
+} from './infrastructure/billing-executors';
