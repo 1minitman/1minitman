@@ -45,6 +45,18 @@ describe.skipIf(!ready)('migration 0143: support member writes', () => {
     }
   });
 
+  test('the two helpers are callable by no API role', async () => {
+    for (const fn of ['support_member()', 'support_claim_client_id(uuid, uuid, text)']) {
+      const grants = await owner<{ role: string; ok: boolean }[]>`
+        SELECT r AS role, has_function_privilege(r, ${fn}, 'EXECUTE') AS ok
+          FROM unnest(ARRAY['app_api', 'app_admin_api', 'app_worker']) AS r`;
+      expect({ fn, grants: Object.fromEntries(grants.map((g) => [g.role, g.ok])) }).toEqual({
+        fn,
+        grants: { app_api: false, app_admin_api: false, app_worker: false },
+      });
+    }
+  });
+
   test('with no member set, every definer refuses (42501)', async () => {
     const calls = [
       api`SELECT * FROM open_support_ticket(gen_random_uuid(), 'x', NULL, NULL, NULL)`,

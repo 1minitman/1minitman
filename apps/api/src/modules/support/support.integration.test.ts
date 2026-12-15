@@ -130,6 +130,10 @@ describe.skipIf(!memberUrl || !ownerUrl || !adminUrl)('support on PostgreSQL', (
     expect(await codeOf(store.reply(b, ticket.id, { clientId: id(), body: 'Not mine' }))).toBe(
       'not_found',
     );
+    // Refused by the reply itself, not only by the read after it: nothing was written.
+    const [written] = await owner<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM support_messages WHERE ticket_id = ${ticket.id}::uuid`;
+    expect(written!.n).toBe(1);
     expect(await codeOf(store.markRead(b, ticket.id))).toBe('not_found');
     expect((await store.tickets(b, undefined, 25)).map((t) => t.id)).not.toContain(ticket.id);
     expect((await store.tickets(a, undefined, 25)).map((t) => t.id)).toContain(ticket.id);
@@ -179,6 +183,17 @@ describe.skipIf(!memberUrl || !ownerUrl || !adminUrl)('support on PostgreSQL', (
     await owner`UPDATE support_tickets SET status = 'solved', solved_at = now() WHERE id = ${ticket.id}::uuid`;
     await store.reply(a, ticket.id, { clientId: id(), body: 'Back again' });
     expect(await status(ticket.id)).toBe('pending_agent');
+    // Solved again: opening is a new ticket, never the solved one.
+    await owner`UPDATE support_tickets SET status = 'solved' WHERE id = ${ticket.id}::uuid`;
+    const fresh = await store.open(a, { clientId: id(), body: 'A new question' });
+    expect(fresh.ticket.id).not.toBe(ticket.id);
+    expect(fresh.reused).toBe(false);
+    // An open one waiting for the member is reused, and goes back to the agent.
+    await owner`UPDATE support_tickets SET status = 'pending_member' WHERE id = ${fresh.ticket.id}::uuid`;
+    const again = await store.open(a, { clientId: id(), body: 'More detail' });
+    expect(again).toMatchObject({ reused: true, ticket: { id: fresh.ticket.id } });
+    expect(await status(fresh.ticket.id)).toBe('pending_agent');
+    await owner`UPDATE support_tickets SET status = 'closed' WHERE id = ${fresh.ticket.id}::uuid`;
     await owner`UPDATE support_tickets SET status = 'closed' WHERE id = ${ticket.id}::uuid`;
     expect(await codeOf(store.reply(a, ticket.id, { clientId: id(), body: 'Closed?' }))).toBe(
       'ticket_closed',
@@ -264,6 +279,9 @@ describe.skipIf(!memberUrl || !ownerUrl || !adminUrl)('support on PostgreSQL', (
     expect(
       rows.every((r) => r.template === 'N30' && r.collapse === n30CollapseKey(ticket.id)),
     ).toBe(true);
+    // One key per ticket, named after it.
+    expect(n30CollapseKey(ticket.id)).toBe(`support.reply:${ticket.id}`);
+    expect(n30CollapseKey(crypto.randomUUID())).not.toBe(n30CollapseKey(ticket.id));
     expect(published).toEqual([
       [
         a,
