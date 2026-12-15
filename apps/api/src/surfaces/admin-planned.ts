@@ -1,0 +1,49 @@
+import { SURFACES } from '@1minitman/contracts';
+import {
+  ADMIN_SAFETY_ROUTES,
+  adminCaseAssignRoute,
+  adminCaseClaimNextRoute,
+  adminCaseClaimRoute,
+  adminCaseDecideRoute,
+  adminCaseGetRoute,
+  adminCaseListRoute,
+  adminCaseReleaseRoute,
+} from '@1minitman/contracts/routes';
+import { createRouter } from '../platform/http/router';
+
+// Planned admin routes (coordinator, 13 Dec 2026; MOD-09-API-01b, P-0483; TRX-276): their
+// contracts exist, their handlers do not. They are written to `openapi/admin-planned.json` by
+// `pnpm contracts:generate` and are never registered in the served app or in `openapi/admin.json`,
+// so no admin guard, audit or scan sees an operation that cannot answer. The handler task that
+// builds one mounts it on the admin surface and takes it out of this list in the same change;
+// `admin-planned.test.ts` fails while a route is in both.
+
+/** The routes whose handlers are served now, by the task that mounted them. */
+const BUILT: ReadonlySet<(typeof ADMIN_SAFETY_ROUTES)[number]> = new Set([
+  // MOD-09-API-06 (P-0487): A14 cases.
+  adminCaseListRoute,
+  adminCaseGetRoute,
+  adminCaseClaimNextRoute,
+  adminCaseClaimRoute,
+  adminCaseReleaseRoute,
+  adminCaseAssignRoute,
+  adminCaseDecideRoute,
+]);
+
+/** The planned admin routes, by the task that builds each handler (MOD-09-API-06 to -09). */
+export const ADMIN_PLANNED_ROUTES = ADMIN_SAFETY_ROUTES.filter((route) => !BUILT.has(route));
+
+/** The OpenAPI document of the planned admin routes alone, under the admin base path. */
+export const buildAdminPlannedDocument = (version: string) => {
+  const router = createRouter();
+  for (const route of ADMIN_PLANNED_ROUTES) {
+    router.openAPIRegistry.registerPath({
+      ...route,
+      path: `${SURFACES.admin.basePath}${route.path}`,
+    });
+  }
+  return router.getOpenAPI31Document({
+    openapi: '3.1.0',
+    info: { title: `${SURFACES.admin.title}: planned routes, not served`, version },
+  });
+};

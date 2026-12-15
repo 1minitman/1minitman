@@ -99,14 +99,28 @@ describe('the build checks', () => {
 
 describe('export storage settings', () => {
   test('names what is missing, never values', () => {
-    expect(exportStorageFromEnv({})).toEqual({
+    expect(exportStorageFromEnv({ APP_ENV: 'local' })).toEqual({
       ok: false,
       missing: ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY'],
     });
   });
 
+  test('outside local a missing bucket name is missing, never a default (P-0532)', () => {
+    const keys = { R2_ACCOUNT_ID: 'acct', R2_ACCESS_KEY_ID: 'id', R2_SECRET_ACCESS_KEY: 'secret' };
+    for (const APP_ENV of [undefined, 'dev', 'demo', 'staging', 'production'] as const) {
+      expect(exportStorageFromEnv({ APP_ENV, ...keys })).toEqual({
+        ok: false,
+        missing: ['R2_BUCKET_EXPORTS'],
+      });
+    }
+    expect(
+      exportStorageFromEnv({ APP_ENV: 'staging', ...keys, R2_BUCKET_EXPORTS: 'staging-exports' }),
+    ).toMatchObject({ ok: true, target: { bucket: 'staging-exports' } });
+  });
+
   test('the account endpoint and the exports bucket by default; an endpoint overrides', () => {
     const settings = exportStorageFromEnv({
+      APP_ENV: 'local',
       R2_ACCOUNT_ID: 'acct',
       R2_ACCESS_KEY_ID: 'id',
       R2_SECRET_ACCESS_KEY: 'secret',
