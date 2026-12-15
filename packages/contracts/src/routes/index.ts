@@ -33,6 +33,8 @@ export * from './member-preferences';
 export * from './member-media';
 export * from './member-setup';
 export * from './badge';
+export * from './discovery';
+export * from './messaging';
 export * from './admin-console';
 export * from './admin-members';
 export * from './admin-member-360';
