@@ -72,8 +72,6 @@ const SEEDED: [string, string, number, number, number | null][] = [
   ['admin.search', 'account', 60, 60, null],
   // Migration 0090 (P-0454): the chat typing frames' burst cap.
   ['chat.typing', 'account', 20, 10, null],
-  // Migration 0092 (P-0472): read marking, the settings patch, intro open and delete.
-  ['chat.actions', 'account', 120, 60, null],
 ];
 
 describe.skipIf(!ready)('policies from PostgreSQL', () => {

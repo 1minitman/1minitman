@@ -110,6 +110,8 @@ import {
   createDirectSpecs,
   createMessageSender,
   postgresDirectSpecStore,
+  createConversationCloser,
+  postgresCloseStore,
   postgresLocaleOf,
   postgresSendStore,
   registerMessagingSocketEvents,
@@ -286,10 +288,8 @@ const gateway = createWebSocketGateway({
   denyList: memberAuthPorts.denyList,
   relay,
   registry: createRedisConnectionRegistry(redis),
-  // Feature events that name a `rateLimitPolicy` (MOD-08 `chat.actions`) consume it here.
+  // Feature events that name a `rateLimitPolicy` (MOD-08 `messages.user`) consume it here.
   rateLimits,
-  // TRX-267 (P-0472): the per-socket frame cap, admin-managed; read once per socket per minute.
-  frameCap: () => platformConfig.remoteConfig.get('realtime.socket_frames_per_minute'),
   logger,
 });
 
@@ -798,6 +798,12 @@ const app = createApp({
       }),
       signer: nullChatSigner,
       codec: requestsCodec(),
+      publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
+      logger,
+    }),
+    // MOD-08-API-09 (TRX-266): unmatch through migration 0091's one close path.
+    memberCloser: createConversationCloser({
+      store: postgresCloseStore(database),
       publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
       logger,
     }),
