@@ -6885,192 +6885,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/reports": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Report a person or content (H3)
-         * @description Rule 6: 20 a day (`reports.user`, 429); never oneself (422 `validation`, field code `self`). An unknown or inactive `reason_key` is 422 `validation` (`not_allowed`). A subject the caller cannot see, including one hidden by a block by the reported member, is 404 `not_found`; a member the caller has blocked can still be reported. Each screenshot is the caller's own completed `evidence` upload (404 otherwise; 409 `media_not_ready` while it is processing). Rules 2–5: severity and due time come from the reason; a report from a chat with `include_messages` freezes the last `reports.evidence_message_count` (50) messages, a call report its time and duration only; the report creates or joins one case. Rule 7: `also_block` files the report with `also_blocked` and blocks the reported member in the same transaction. An `Idempotency-Key` makes a retry answer the first report. The reported member is never told, by any channel (rule 1).
-         */
-        post: {
-            parameters: {
-                query?: never;
-                header?: {
-                    "idempotency-key"?: string;
-                };
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["ReportCreate"];
-                };
-            };
-            responses: {
-                /** @description Filed. Quote `public_ref` to support. */
-                201: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ReportCreated"];
-                    };
-                };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `suspended`: Account suspended */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `not_found`: Not found */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `media_not_ready`: Media not ready; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `validation`: Validation failed */
-                422: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `rate_limited`: Too many requests */
-                429: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `internal`: Internal error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/me/reports": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * The caller's reports (H2, Safety centre)
-         * @description The caller's own reports, newest first: reference, reason, status and dates. A report never names the member it was about here.
-         */
-        get: {
-            parameters: {
-                query?: {
-                    limit?: number;
-                    cursor?: string;
-                };
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description One page of reports. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["MyReportPage"];
-                    };
-                };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `suspended`: Account suspended */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `validation`: Validation failed */
-                422: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `internal`: Internal error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/verification/phone/start": {
         parameters: {
             query?: never;
@@ -7670,6 +7484,192 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Report a person or content (H3)
+         * @description Rule 6: 20 a day (`reports.user`, 429); never oneself (422 `validation`, field code `self`). An unknown or inactive `reason_key` is 422 `validation` (`not_allowed`). A subject the caller cannot see, including one hidden by a block by the reported member, is 404 `not_found`; a member the caller has blocked can still be reported. Each screenshot is the caller's own completed `evidence` upload (404 otherwise; 409 `media_not_ready` while it is processing). Rules 2–5: severity and due time come from the reason; a report from a chat with `include_messages` freezes the last `reports.evidence_message_count` (50) messages, a call report its time and duration only; the report creates or joins one case. Rule 7: `also_block` files the report with `also_blocked` and blocks the reported member in the same transaction. An `Idempotency-Key` makes a retry answer the first report. The reported member is never told, by any channel (rule 1).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    "idempotency-key"?: string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ReportCreate"];
+                };
+            };
+            responses: {
+                /** @description Filed. Quote `public_ref` to support. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ReportCreated"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `media_not_ready`: Media not ready; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The caller's reports (H2, Safety centre)
+         * @description The caller's own reports, newest first: reference, reason, status and dates. A report never names the member it was about here.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    limit?: number;
+                    cursor?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description One page of reports. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MyReportPage"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -11914,47 +11914,6 @@ export interface components {
             applies_to: ("nickname" | "first_name" | "bio" | "job_title" | "message_early" | "message" | "group_name" | "group_rule" | "dm_note" | "prompt_text" | "status_note" | "report" | "email")[];
             locales: ("en" | "pcm" | "fr")[];
         };
-        ReportCreated: {
-            public_ref: string;
-            /** @enum {string} */
-            status: "open" | "triaged" | "in_review" | "actioned" | "dismissed" | "duplicate";
-        };
-        ReportCreate: {
-            /** @enum {string} */
-            subject_type: "user" | "message" | "group" | "group_message" | "media" | "call" | "meetup" | "dm_request";
-            /** Format: uuid */
-            subject_id?: string;
-            /** Format: uuid */
-            reported_user_id?: string;
-            /** @enum {string} */
-            context: "chat_actions" | "spec_profile" | "call" | "call_feedback" | "cancel_plan" | "group_info" | "dm_thread" | "meetup_after" | "safety_centre" | "block_sheet" | "delete_account" | "new_sign_in";
-            reason_key: string;
-            details?: string;
-            /** @default true */
-            include_messages: boolean;
-            /** @default false */
-            also_block: boolean;
-            /** @default [] */
-            screenshot_media_ids: string[];
-        };
-        MyReportPage: {
-            items: components["schemas"]["MyReport"][];
-            next_cursor: string | null;
-            prev_cursor: string | null;
-            has_more: boolean;
-            count_estimate?: number;
-        };
-        MyReport: {
-            public_ref: string;
-            reason_key: string;
-            reason_label_key: string;
-            /** @enum {string} */
-            status: "open" | "triaged" | "in_review" | "actioned" | "dismissed" | "duplicate";
-            /** Format: date-time */
-            created_at: string;
-            /** Format: date-time */
-            resolved_at: string | null;
-        };
         BadgePhoneChallenge: {
             /** Format: uuid */
             challenge_id: string;
@@ -12015,6 +11974,47 @@ export interface components {
             /** @description True when the refund must be asked of Apple (store purchase). */
             apple_guidance: boolean;
         } | null;
+        ReportCreated: {
+            public_ref: string;
+            /** @enum {string} */
+            status: "open" | "triaged" | "in_review" | "actioned" | "dismissed" | "duplicate";
+        };
+        ReportCreate: {
+            /** @enum {string} */
+            subject_type: "user" | "message" | "group" | "group_message" | "media" | "call" | "meetup" | "dm_request";
+            /** Format: uuid */
+            subject_id?: string;
+            /** Format: uuid */
+            reported_user_id?: string;
+            /** @enum {string} */
+            context: "chat_actions" | "spec_profile" | "call" | "call_feedback" | "cancel_plan" | "group_info" | "dm_thread" | "meetup_after" | "safety_centre" | "block_sheet" | "delete_account" | "new_sign_in";
+            reason_key: string;
+            details?: string;
+            /** @default true */
+            include_messages: boolean;
+            /** @default false */
+            also_block: boolean;
+            /** @default [] */
+            screenshot_media_ids: string[];
+        };
+        MyReportPage: {
+            items: components["schemas"]["MyReport"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        MyReport: {
+            public_ref: string;
+            reason_key: string;
+            reason_label_key: string;
+            /** @enum {string} */
+            status: "open" | "triaged" | "in_review" | "actioned" | "dismissed" | "duplicate";
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            resolved_at: string | null;
+        };
         AgeCheck: {
             /** @enum {string} */
             status: "open" | "passed" | "failed" | "expired";
