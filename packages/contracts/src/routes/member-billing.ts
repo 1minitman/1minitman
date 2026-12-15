@@ -73,8 +73,8 @@ export const memberInvoicePdfRoute = createRoute({
 });
 
 // Web billing through Flutterwave (MOD-10-API-04a, P-0512; plan §4.1; TRX-302). Rule 2: these
-// routes answer only a web-app session (403 `web_only`; GAP-MOD10-50 until sessions record their
-// client). Nothing here takes card data: the member pays on Flutterwave's hosted checkout.
+// routes answer only a web-app session (403 `web_only` unless the session's client is `web`;
+// P-0593 closed GAP-MOD10-50). Nothing here takes card data: the member pays on Flutterwave's hosted checkout.
 
 const MEMBER_GUARD = ['unauthenticated', 'session_expired', 'suspended'] as const;
 const IDEMPOTENT = ['idempotency_key_reused', 'idempotency_in_progress'] as const;
