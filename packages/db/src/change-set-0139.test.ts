@@ -291,6 +291,49 @@ describe.skipIf(!ready)('migration 0139: support row-level security', () => {
     expect(outcome).toEqual({ anon: 'ok', asMember: '42501', readBack: 0 });
   });
 
+  test('the visitor rule: a hash and no member, nothing else; another member’s vote never moves', async () => {
+    const outcome = await rolledBack(async (tx) => {
+      const w = await world(tx);
+      const visitor = (body: () => Promise<unknown>) => as(tx, 'app_api', null, body);
+      return {
+        // A member's id beside a hash: still refused (`user_id IS NULL`).
+        withMember: await visitor(() =>
+          tx`INSERT INTO help_article_votes (article_id, user_id, anon_device_hash, helpful)
+             VALUES (${w.article}, ${w.A}, ${Buffer.alloc(32, 3)}, true)`.then(() => 'ok'),
+        ),
+        // No hash and no member: the policy refuses it (42501), before the table's CHECK (23514).
+        noHash: await visitor(() =>
+          tx`INSERT INTO help_article_votes (article_id, helpful)
+             VALUES (${w.article}, true)`.then(() => 'ok'),
+        ),
+        // Member A changing member B's vote touches no row, and B's answer stays.
+        otherVote: await asMember(tx, w.A, () =>
+          tx`UPDATE help_article_votes SET helpful = true WHERE user_id = ${w.B}`.then(
+            (r) => r.count,
+          ),
+        ),
+        bAnswer: await tx<{ helpful: boolean }[]>`
+          SELECT helpful FROM help_article_votes WHERE user_id = ${w.B}`.then((r) => r[0]!.helpful),
+      };
+    });
+    expect(outcome).toEqual({ withMember: '42501', noHash: '42501', otherVote: 0, bAnswer: false });
+  });
+
+  test('the member API may update only the answer columns of a vote', async () => {
+    const rows = await owner<{ column: string; ok: boolean }[]>`
+      SELECT c AS column, has_column_privilege('app_api', 'help_article_votes', c, 'UPDATE') AS ok
+        FROM unnest(ARRAY['helpful', 'opened_chat', 'user_id', 'article_id', 'anon_device_hash',
+                          'created_at']) AS c`;
+    expect(Object.fromEntries(rows.map((r) => [r.column, r.ok]))).toEqual({
+      helpful: true,
+      opened_chat: true,
+      user_id: false,
+      article_id: false,
+      anon_device_hash: false,
+      created_at: false,
+    });
+  });
+
   test('staff and jobs are unchanged: the admin API and the worker read every row', async () => {
     const counts = await rolledBack(async (tx) => {
       const w = await world(tx);
