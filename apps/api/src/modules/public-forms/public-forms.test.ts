@@ -160,6 +160,14 @@ describe('the public form pipeline', () => {
   test('wrong content type 415, a missing or foreign origin 403', async () => {
     const { post } = await setup();
     expect((await post('contact', {}, { 'Content-Type': 'text/plain' })).status).toBe(415);
+    // The media type must be exactly application/json; a parameter after `;` is allowed.
+    expect((await post('contact', {}, { 'Content-Type': 'application/jsonx' })).status).toBe(415);
+    expect(
+      (await post('contact', {}, { 'Content-Type': 'application/json-patch+json' })).status,
+    ).toBe(415);
+    expect(
+      (await post('contact', {}, { 'Content-Type': 'Application/JSON; charset=utf-8' })).status,
+    ).toBe(422);
     expect((await post('contact', {}, { 'Content-Type': undefined })).status).toBe(415);
     expect((await post('contact', {}, { Origin: undefined })).status).toBe(403);
     const foreign = await post('contact', {}, { Origin: 'https://evil.test' });
