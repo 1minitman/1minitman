@@ -341,6 +341,40 @@ describe.skipIf(!url)('console exports on PostgreSQL (GAP-MOD01-05 (d))', () => 
     expect((await counted(id)).count).toBe(1);
   });
 
+  test('the link to a permission matrix export (A05): counted and audited role.matrix.export.download', async () => {
+    const id = await makeExport(owner.adminId, {
+      module: 'A05',
+      kind: 'role_matrix',
+      ...ready(crypto.randomUUID()),
+      storageKey: `roles/${crypto.randomUUID()}.csv`,
+    });
+    const [row] = await database.db
+      .select({ key: adminExports.storageKey })
+      .from(adminExports)
+      .where(eq(adminExports.id, id));
+    s3.seed('exports', row!.key!, new TextEncoder().encode('domain,permission\r\n'), 'text/csv');
+    const res = await send(`/exports/${id}/download-link`, ownerCookie, crypto.randomUUID());
+    expect(res.status).toBe(200);
+    const file = await fetch((await json<{ url: string }>(res)).url);
+    expect(await file.text()).toBe('domain,permission\r\n');
+    expect((await counted(id)).count).toBe(1);
+    const audits = await database.db
+      .select({
+        action: adminAuditLog.action,
+        permissionKey: adminAuditLog.permissionKey,
+        adminId: adminAuditLog.adminId,
+      })
+      .from(adminAuditLog)
+      .where(and(eq(adminAuditLog.targetType, 'admin_export'), eq(adminAuditLog.targetId, id)));
+    expect(audits).toEqual([
+      {
+        action: 'role.matrix.export.download',
+        permissionKey: 'audit.export',
+        adminId: owner.adminId,
+      },
+    ]);
+  });
+
   test('refusals: step-up, a lost permission, another admin, not ready, expired; none counted', async () => {
     const stale = await sessionOf(owner, false);
     const id = await makeExport(owner.adminId);
