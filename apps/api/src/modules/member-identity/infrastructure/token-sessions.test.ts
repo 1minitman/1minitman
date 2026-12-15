@@ -52,10 +52,15 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl || !ownerUrl)(
       return row!.id;
     };
 
-    const start = async (memberId?: string) => {
+    const start = async (memberId?: string, clientKind: 'web' | 'app' = 'app') => {
       const id = memberId ?? (await newMember());
       const pair = await withMemberTx(database, id, (tx) =>
-        service.startSession(tx, { memberId: id, authMethod: 'password', ip: '192.0.2.1' }),
+        service.startSession(tx, {
+          clientKind,
+          memberId: id,
+          authMethod: 'password',
+          ip: '192.0.2.1',
+        }),
       );
       return { memberId: id, pair };
     };
@@ -115,6 +120,25 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl || !ownerUrl)(
       expect(stored!.n).toBe(1);
     });
 
+    test('P-0517: the session keeps the kind it was started with, in its row and every token', async () => {
+      for (const kind of ['web', 'app'] as const) {
+        const { pair } = await start(undefined, kind);
+        const kindOf = async () =>
+          (
+            await admin.db.execute<{ kind: string }>(
+              sql`SELECT client_kind AS kind FROM sessions WHERE id = ${pair.sessionId}::uuid`,
+            )
+          )[0]!.kind;
+        expect(await kindOf()).toBe(kind);
+        expect(await access.verify(pair.accessToken)).toMatchObject({ clientKind: kind });
+        // A refresh reads the session's own kind; no request header reaches it.
+        const next = await service.refresh(pair.refreshToken);
+        if (!('accessToken' in next)) throw new Error('refresh refused');
+        expect(await access.verify(next.accessToken)).toMatchObject({ clientKind: kind });
+        expect(await kindOf()).toBe(kind);
+      }
+    });
+
     test('a refresh rotates: the old token is used and points at the new one', async () => {
       const { pair } = await start();
       const next = await service.refresh(pair.refreshToken);
@@ -144,7 +168,13 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl || !ownerUrl)(
       const [stolen, safe] = [await deviceOf('reuse-a'), await deviceOf('reuse-b')];
       const startOn = (deviceId: string) =>
         withMemberTx(database, memberId, (tx) =>
-          service.startSession(tx, { memberId, authMethod: 'password', ip: '192.0.2.1', deviceId }),
+          service.startSession(tx, {
+            clientKind: 'app',
+            memberId,
+            authMethod: 'password',
+            ip: '192.0.2.1',
+            deviceId,
+          }),
         );
       const pair = await startOn(stolen);
       await startOn(safe);
@@ -352,7 +382,7 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl || !ownerUrl)(
           );
           await tx.execute(sql`SET LOCAL ROLE app_api`);
           try {
-            await service.startSession(tx, { memberId, authMethod: 'password' });
+            await service.startSession(tx, { clientKind: 'app', memberId, authMethod: 'password' });
           } catch (error) {
             thrown = error;
           }
@@ -367,16 +397,20 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl || !ownerUrl)(
 
     test('the re-auth window lasts 5 minutes for its session only, and fails closed', async () => {
       const { memberId, pair } = await start();
-      const principal = { memberId, sessionId: pair.sessionId };
+      const principal = { memberId, sessionId: pair.sessionId, clientKind: 'app' as const };
       expect(await service.recentAuth.isRecent(principal)).toBe(false);
       await service.openReauthWindow(pair.sessionId);
       expect(await service.recentAuth.isRecent(principal)).toBe(true);
       const ttl = await redis.ttl(reauthKey(pair.sessionId));
       expect(ttl).toBeGreaterThan(REAUTH_SECONDS - 5);
       expect(ttl).toBeLessThanOrEqual(REAUTH_SECONDS);
-      expect(await service.recentAuth.isRecent({ memberId, sessionId: crypto.randomUUID() })).toBe(
-        false,
-      );
+      expect(
+        await service.recentAuth.isRecent({
+          clientKind: 'app',
+          memberId,
+          sessionId: crypto.randomUUID(),
+        }),
+      ).toBe(false);
 
       const silent = {
         exists: () => new Promise<boolean>(() => {}),

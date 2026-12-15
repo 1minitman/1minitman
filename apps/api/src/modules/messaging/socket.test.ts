@@ -185,7 +185,12 @@ describe('two gateway instances on one relay (the done-when)', () => {
       const [, memberId] = token.split(':');
       return Promise.resolve(
         memberId
-          ? { memberId, sessionId: `s-${token}`, expiresAt: new Date(Date.now() + 900_000) }
+          ? {
+              memberId,
+              sessionId: `s-${token}`,
+              clientKind: 'app',
+              expiresAt: new Date(Date.now() + 900_000),
+            }
           : null,
       );
     },
