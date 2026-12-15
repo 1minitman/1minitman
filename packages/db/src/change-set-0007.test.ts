@@ -12,6 +12,7 @@ const urls = {
   worker: process.env.WORKER_DATABASE_URL,
   admin: process.env.ADMIN_DATABASE_URL,
   queue: process.env.QUEUE_DATABASE_URL,
+  owner: process.env.DATABASE_MIGRATION_URL,
 };
 const ready = databaseReady(urls);
 const connect = (url: string | undefined) => postgres(url ?? '', { max: 1, onnotice: () => {} });
@@ -19,6 +20,9 @@ const api = connect(urls.api);
 const worker = connect(urls.worker);
 const admin = connect(urls.admin);
 const queue = connect(urls.queue);
+// Config values change only through the owner (0095); a test that needs another value sets it
+// as the owner and then runs as the app login in the same rolled-back transaction.
+const owner = connect(urls.owner);
 
 type Tx = postgres.TransactionSql;
 type Members = Record<'a' | 'b' | 'c' | 'd' | 'e' | 'f' | 'g' | 'hidden', string>;
@@ -97,7 +101,7 @@ afterAll(async () => {
       await worker`DELETE FROM users WHERE id = ANY(${ids})`;
     });
   }
-  await Promise.all([api.end(), worker.end(), admin.end(), queue.end()]);
+  await Promise.all([api.end(), worker.end(), admin.end(), queue.end(), owner.end()]);
   // The clean-up waits for the shared-tables lock, which another suite may hold (P-0325).
 }, 120_000);
 
@@ -261,8 +265,9 @@ describe.skipIf(!ready)(
       await rolledBack(worker, async (tx) => {
         expect([...(await moveOn(tx))]).toEqual([{ days: 30 }, { days: 30 }]);
       });
-      await rolledBack(worker, async (tx) => {
+      await rolledBack(owner, async (tx) => {
         await tx`UPDATE remote_config SET value = '7'::jsonb WHERE key = 'discovery.pass_memory_days'`;
+        await tx`SET LOCAL ROLE app_worker`;
         expect([...(await moveOn(tx))]).toEqual([{ days: 7 }, { days: 7 }]);
       });
       const [seed] = await worker<{ value: number }[]>`
@@ -438,7 +443,8 @@ describe.skipIf(!ready)('change set 0007 · tables, indexes and seeds', () => {
       'chat.message_max_chars': [2000, 1, 2000, true],
       'groups.message_max_chars': [2000, 1, 2000, true],
     };
-    const rows = await api<
+    // The bounds and units are the console's columns (0095): read them as the admin API.
+    const rows = await admin<
       { key: string; value: number; min: number; max: number; is_public: boolean; unit: string }[]
     >`
       SELECT key, value, min_value::int AS min, max_value::int AS max, is_public, unit
