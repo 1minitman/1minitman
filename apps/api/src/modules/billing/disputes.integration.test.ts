@@ -197,6 +197,20 @@ describe.skipIf(!url || !ownerUrl)('disputes on PostgreSQL', () => {
     ]);
   });
 
+  test('a decided dispute no longer open still answers already_decided, not not_pending', async () => {
+    const store = postgresDisputeStore(database);
+    const d = await disputed();
+    await store.decide(context('declining'), d.id, { action: 'decline', comment: 'Used daily.' });
+    // billing.sync applied it: under review now.
+    await owner`UPDATE disputes SET status = 'under_review' WHERE id = ${d.id}::uuid`;
+    for (const action of ['accept', 'decline'] as const) {
+      await expect(
+        store.decide(context('again'), d.id, { action, comment: 'Again.' }),
+      ).rejects.toMatchObject({ code: 'already_decided' });
+    }
+    expect(await audited(d.id)).toHaveLength(1);
+  });
+
   test('a dispute no longer open, or none, is refused with nothing written', async () => {
     const store = postgresDisputeStore(database);
     for (const status of ['under_review', 'won', 'lost', 'closed']) {

@@ -37,7 +37,9 @@ describe.skipIf(!databaseTestsReady)('billing.disputes_sync and dispute decision
   /** Flutterwave's chargebacks, by id; what decide() was asked; how it answers. */
   const shown = new Map<string, Chargeback>();
   const decided: [string, string, string][] = [];
-  let decideAnswer: 'ok' | 400 | 503 = 'ok';
+  let decideAnswer: 'ok' | 400 | 429 | 503 = 'ok';
+  /** Every chargeback looked up, in order. */
+  const looked: string[] = [];
   const listed: string[] = [];
   const chargebacks: FlutterwaveChargebacks = {
     list: (page, from) => {
@@ -46,7 +48,10 @@ describe.skipIf(!databaseTestsReady)('billing.disputes_sync and dispute decision
       const items = all.slice((page - 1) * 2, page * 2);
       return Promise.resolve({ items, totalPages: Math.max(1, Math.ceil(all.length / 2)) });
     },
-    find: (id) => Promise.resolve(shown.get(id) ?? null),
+    find: (id) => {
+      looked.push(id);
+      return Promise.resolve(shown.get(id) ?? null);
+    },
     decide: (id, action, comment) => {
       if (decideAnswer !== 'ok') return Promise.reject(new FlutterwaveQueryError(decideAnswer));
       decided.push([id, action, comment]);
@@ -357,6 +362,35 @@ describe.skipIf(!databaseTestsReady)('billing.disputes_sync and dispute decision
     expect(await run([knownEvent])).toMatchObject({ processed: 1 });
     expect(decided).toEqual([]);
     expect(await dispute(known.id)).toMatchObject({ status: 'under_review', submitted: true });
+  });
+
+  test('Flutterwave asking us to slow down (429) is retried, never left to an admin', async () => {
+    const cb = chargeback((await paid()).flw, 'initiated');
+    only(cb.id);
+    await sync();
+    const eventId = await decide(cb.id, 'declined');
+    decideAnswer = 429;
+    expect(await run([eventId])).toMatchObject({ failed: 1 });
+    const last = (await attempt(eventId)).log.at(-1);
+    expect(last).toMatchObject({ error: 'FlutterwaveQueryError' });
+    expect(last?.permanent).toBeUndefined();
+    decideAnswer = 'ok';
+    decided.length = 0;
+    expect(await again(eventId)).toMatchObject({ processed: 1 });
+    expect(decided).toEqual([[cb.id, 'decline', 'Service was delivered; receipt attached.']]);
+  });
+
+  test('a dispute already submitted is neither looked up nor sent again', async () => {
+    const cb = chargeback((await paid()).flw, 'initiated');
+    only(cb.id);
+    await sync();
+    const eventId = await decide(cb.id, 'declined');
+    await owner`UPDATE disputes SET evidence_submitted_at = now() WHERE provider_dispute_id = ${cb.id}`;
+    looked.length = 0;
+    decided.length = 0;
+    expect(await run([eventId])).toMatchObject({ processed: 1 });
+    expect(looked).toEqual([]);
+    expect(decided).toEqual([]);
   });
 
   test('a refusal is left to an admin; a provider error or a missing key waits for a retry', async () => {
