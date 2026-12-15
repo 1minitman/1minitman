@@ -434,7 +434,7 @@ export interface paths {
         put?: never;
         /**
          * Read or change newsletter topics and language with the manage token
-         * @description With no change, answers the state as it stands. Changing topics of an unsubscribed address subscribes it again.
+         * @description With no change, answers the state as it stands. Changing topics of an unsubscribed address subscribes it again, with `consent_text_version` (422 without it); in production 503 while the consent text is a placeholder.
          */
         post: {
             parameters: {
@@ -992,6 +992,8 @@ export interface components {
             topics?: components["schemas"]["NewsletterTopic"][];
             /** @enum {string} */
             locale?: "en" | "pcm" | "fr";
+            /** @description Required when the topics subscribe an unsubscribed address again: the version of the consent text the page showed. */
+            consent_text_version?: string;
         };
         NewsletterUnsubscribeRequest: {
             /** @description The manage token. */
