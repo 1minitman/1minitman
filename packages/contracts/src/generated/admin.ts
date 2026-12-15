@@ -17,6 +17,7 @@ import type { paths as paths_approvals } from './admin/paths-approvals';
 import type { paths as paths_audit } from './admin/paths-audit';
 import type { paths as paths_auth } from './admin/paths-auth';
 import type { paths as paths_badges } from './admin/paths-badges';
+import type { paths as paths_billing } from './admin/paths-billing';
 import type { paths as paths_break_glass } from './admin/paths-break-glass';
 import type { paths as paths_broadcasts } from './admin/paths-broadcasts';
 import type { paths as paths_cases } from './admin/paths-cases';
@@ -61,6 +62,7 @@ export interface paths
     paths_audit,
     paths_auth,
     paths_badges,
+    paths_billing,
     paths_break_glass,
     paths_broadcasts,
     paths_cases,

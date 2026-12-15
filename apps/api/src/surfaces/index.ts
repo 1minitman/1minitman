@@ -106,7 +106,12 @@ import {
   type Moderation,
   type ModerationRoutesDeps,
 } from '../modules/media-moderation';
-import { mountWebBillingRoutes, type WebCheckout } from '../modules/billing';
+import {
+  mountAdminBillingRoutes,
+  mountWebBillingRoutes,
+  type RefundReads,
+  type WebCheckout,
+} from '../modules/billing';
 import { mountCatalogueRoutes, type SafetyCatalogue } from '../modules/safety-catalogue';
 import { mountSafetyCaseRoutes, type CaseExtras, type SafetyCases } from '../modules/safety-cases';
 import { mountRuleRoutes, type SafetyRules } from '../modules/safety-rules';
@@ -338,6 +343,8 @@ export interface SurfaceDeps {
    * Absent, the routes are listed and refuse with 503.
    */
   catalogues?: { repository?: CatalogueRepository; memberOptions?: MemberOptionsSource };
+  /** MOD-10-API-08a: admin refunds. Absent, the reads answer 503 (the request needs approvals). */
+  adminRefunds?: RefundReads;
   /**
    * MOD-03: the member token service (`POST /v1/auth/refresh`), member sign-in (API-04, with
    * the bound `signInMember` that API-06a and API-07 call) and password reset (API-05); each
@@ -658,6 +665,13 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       idempotency: deps.idempotency,
       ...(deps.catalogues?.repository ? { repository: deps.catalogues.repository } : {}),
       ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+    });
+    // MOD-10-API-08a: refunds, approved by a second admin (rule 14).
+    mountAdminBillingRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+      ...(deps.adminRefunds ? { reads: deps.adminRefunds } : {}),
     });
     mountConfigAdminRoutes(router, {
       guards: deps.auth.admin,
