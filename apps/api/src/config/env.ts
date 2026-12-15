@@ -18,6 +18,15 @@ const ORIGIN_SECRET_MIN_LENGTH = 32;
 /** **Recommendation** (GAP-MOD00-39): a low rate, as GAP-MOD00-12 asks, within the free plan. */
 const DEFAULT_TRACES_SAMPLE_RATE = 0.1;
 
+/** The `.env.example` bucket names, which stand in for missing ones on a local machine only. */
+export const LOCAL_BUCKETS = {
+  R2_BUCKET_QUARANTINE: 'media-quarantine',
+  R2_BUCKET_ORIGINALS: 'media-originals',
+  R2_BUCKET_VARIANTS: 'media-variants',
+  R2_BUCKET_EXPORTS: 'exports',
+  R2_BUCKET_BACKUPS: 'backups',
+} as const;
+
 /** Everything the API reads from the environment, validated once at start-up. */
 const EnvSchema = z
   .object({
@@ -70,11 +79,16 @@ const EnvSchema = z
     R2_ENDPOINT: z.union([z.literal(''), z.url()]).default(''),
     R2_ACCESS_KEY_ID: z.string().default(''),
     R2_SECRET_ACCESS_KEY: z.string().default(''),
-    R2_BUCKET_QUARANTINE: z.string().min(1).default('media-quarantine'),
-    R2_BUCKET_ORIGINALS: z.string().min(1).default('media-originals'),
-    R2_BUCKET_VARIANTS: z.string().min(1).default('media-variants'),
-    R2_BUCKET_EXPORTS: z.string().min(1).default('exports'),
-    R2_BUCKET_BACKUPS: z.string().min(1).default('backups'),
+    /**
+     * The bucket names (P-0532, TRX-317): required outside local, where a missing one stops the
+     * API at start and is named; on a local machine the `.env.example` name stands in
+     * (`LOCAL_BUCKETS`). Never a default name on a hosted environment.
+     */
+    R2_BUCKET_QUARANTINE: z.string().default(''),
+    R2_BUCKET_ORIGINALS: z.string().default(''),
+    R2_BUCKET_VARIANTS: z.string().default(''),
+    R2_BUCKET_EXPORTS: z.string().default(''),
+    R2_BUCKET_BACKUPS: z.string().default(''),
     /**
      * Translation publish snapshots (MOD-02-API-08, TRX-129): a directory until the owner creates
      * an R2 bucket for them. Relative paths are from the API's working directory.
@@ -86,6 +100,12 @@ const EnvSchema = z
      * is unused; empty (local, tests), they stay in the directory.
      */
     R2_BUCKET_I18N_SNAPSHOTS: z.string().default(''),
+    /**
+     * The private bucket for receipt PDFs (`<env>-invoice-documents`, no expiry; GAP-MOD10-36,
+     * P-0510). Set, the receipt route signs links there with the `R2_*` credentials above; empty,
+     * it answers 503 for a rendered receipt.
+     */
+    R2_BUCKET_INVOICES: z.string().default(''),
     /**
      * Messaging vendors (MOD-11-API-01, slice A). All optional: without the Resend or Termii
      * settings the sender prints on `local` and refuses every send elsewhere, and a webhook whose
@@ -107,6 +127,14 @@ const EnvSchema = z
     TERMII_BASE_URL: z.union([z.literal(''), z.url()]).default(''),
     /** The account's secret key: Termii signs its delivery receipts with it. */
     TERMII_SECRET_KEY: z.string().default(''),
+    // MOD-10-API-03 (GAP-MOD10-25, PLACEHOLDER): the Authorization value RevenueCat sends with each
+    // webhook. Unset, /webhooks/revenuecat answers 503 and accepts nothing.
+    REVENUECAT_WEBHOOK_AUTH: z.string().default(''),
+    // MOD-10-API-04a (GAP-MOD10-25, PLACEHOLDER): Flutterwave's secret key and webhook hash, and
+    // where checkout sends the member back. Unset, web checkout and its webhook answer 503.
+    FLUTTERWAVE_SECRET_KEY: z.string().default(''),
+    FLUTTERWAVE_WEBHOOK_HASH: z.string().default(''),
+    BILLING_WEB_URL: z.string().default(''),
     /**
      * Twilio Programmable Messaging (GAP-MOD11-18, TRX-156): the SMS sender when Termii's settings
      * are not set. The Messaging Service is preferred and is the only sender production accepts
@@ -257,6 +285,17 @@ const EnvSchema = z
           'refused in production: only a SIM-swap vendor turns phone sign-in on (GAP-MOD03-77)',
       });
     }
+    if (env.APP_ENV !== 'local') {
+      for (const key of Object.keys(LOCAL_BUCKETS) as (keyof typeof LOCAL_BUCKETS)[]) {
+        if (!env[key].trim()) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [key],
+            message: 'required outside local: the bucket name (no default name on a hosted API)',
+          });
+        }
+      }
+    }
     if (env.APP_ENV !== 'local' && env.ORIGIN_SHARED_SECRET.length < ORIGIN_SECRET_MIN_LENGTH) {
       ctx.addIssue({
         code: 'custom',
@@ -264,6 +303,14 @@ const EnvSchema = z
         message: `required outside local, at least ${ORIGIN_SECRET_MIN_LENGTH} characters (openssl rand -hex 32)`,
       });
     }
+  })
+  .transform((env) => {
+    if (env.APP_ENV !== 'local') return env;
+    const named = { ...env };
+    for (const key of Object.keys(LOCAL_BUCKETS) as (keyof typeof LOCAL_BUCKETS)[]) {
+      if (!named[key].trim()) named[key] = LOCAL_BUCKETS[key];
+    }
+    return named;
   });
 
 export type Env = z.infer<typeof EnvSchema>;

@@ -1,0 +1,60 @@
+// MOD-05-API-01: the PII masks, the reveal, `member.view` and the no-unmasked-PII check.
+export {
+  ageOn,
+  identifierQuery,
+  maskedMember,
+  maskedQuery,
+  maskEmailOf,
+  maskIp,
+  maskName,
+  maskPhoneOf,
+  maskUserAgent,
+  type IdentifierQuery,
+  type MaskedMemberPii,
+  type MemberPii,
+} from './domain/masking';
+export {
+  createMemberReveals,
+  MEMBER_PII_REVEAL_ACTION,
+  PII_READ_PERMISSION,
+  REVEAL_SECONDS_KEY,
+  revealSeconds,
+  SEEDED_REVEAL_SECONDS,
+  type MemberReveals,
+  type RevealStore,
+} from './application/reveal';
+export { createRevealStore } from './infrastructure/reveal-store';
+export { memberInScope } from './infrastructure/member-scope';
+export { MEMBER_VIEW_ACTION, recordMemberView } from './infrastructure/member-view';
+export { mountMemberAdminRoutes, type MemberAdminRoutesDeps } from './http/member-admin-routes';
+export { assertNoUnmaskedPii, findUnmaskedPii, type PiiSubject } from './testing/no-unmasked-pii';
+// MOD-05-API-03a: Member 360 (header, overview, the first tabs) and the row-level reveal.
+export {
+  AUDITED_TABS,
+  headerBanners,
+  MEMBER_TAB_VIEW_ACTION,
+  OVERVIEW_ITEMS_KEY,
+  overviewItems,
+  PLAN_ROWS,
+  SEEDED_OVERVIEW_ITEMS,
+  TAB_SOURCES,
+  type Member360Part,
+} from './domain/member-360';
+export type { Member360Reads, RowRevealStore, RowReveals } from './application/member-360-ports';
+export { createRowReveals } from './application/row-reveal';
+export { createMember360Store, SECTION_SPECS } from './infrastructure/member-360-store';
+export { createRowRevealStore } from './infrastructure/row-reveal-store';
+export { mountMember360Routes, type Member360RoutesDeps } from './http/member-360-routes';
+// MOD-05-API-03b (TRX-218): the remaining tabs' view rules, the reference catalogues and the
+// denied-reveal audit.
+export { MEMBER_PII_REVEAL_DENIED_ACTION, type RevealDeniedCause } from './application/reveal';
+export {
+  NARROW_VIEW,
+  REFERENCE_CATALOGUES,
+  TIMELINE_SKIPPED_ACTIONS,
+  VIEW_FLAGS,
+  VIEW_PERMISSIONS,
+  type TabView,
+} from './domain/member-360';
+export { memberScope } from './infrastructure/member-scope';
+export { recordRevealDenied } from './infrastructure/reveal-store';

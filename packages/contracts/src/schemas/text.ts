@@ -96,11 +96,20 @@ const issue = (code: FieldCode, message: string, bound?: { min?: number; max?: n
 /**
  * A text field with optional bounds (1MM-STD-21 section 3). A bound that is `undefined` is
  * skipped, so a client with no config value never refuses what the server would accept.
- * Failures carry the field code (`required`, `too_short`, `too_long`) and the bound.
+ * Failures carry the field code (`required`, `too_short`, `too_long`) and the bound. The bounds
+ * are also declared as the OpenAPI `minLength` and `maxLength` (code points, as JSON Schema
+ * counts), which the custom check alone would leave out of the generated document. The server
+ * counts after normalising (trimmed, control characters removed), so it never refuses a value for
+ * `maxLength` that the declared bound allows; a value padded with spaces can meet `minLength` as
+ * sent and still be too short once trimmed.
  */
 export const boundedText = ({ min, max, multiline = false }: BoundedTextOptions = {}) =>
   z
     .string()
+    .meta({
+      ...(min !== undefined ? { minLength: min } : {}),
+      ...(max !== undefined ? { maxLength: max } : {}),
+    })
     .overwrite(multiline ? normalizeMultiLine : normalizeSingleLine)
     .superRefine((value, ctx) => {
       const length = codePointLength(value);

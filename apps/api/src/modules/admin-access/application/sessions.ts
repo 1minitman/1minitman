@@ -61,6 +61,8 @@ export interface LoginAttemptRow {
   id: string;
   createdAt: Date;
   adminId: string | null;
+  /** `admin_users.display_name`; null when there is no admin id (GAP-MOD01-66). */
+  adminDisplayName: string | null;
   step: 'password' | 'mfa' | 'invite';
   success: boolean;
   failureReason: string | null;
@@ -68,6 +70,19 @@ export interface LoginAttemptRow {
   ipCountry: string | null;
   ipCity: string | null;
   userAgent: string | null;
+}
+
+/**
+ * The filters of `GET /admin-login-attempts` (GAP-MOD01-64, TRX-201), joined with "and": `from`
+ * inclusive, `to` exclusive; `network` is an address or CIDR block the attempt's address lies in.
+ */
+export interface LoginAttemptFilter {
+  adminId?: string;
+  success?: boolean;
+  step?: LoginAttemptRow['step'];
+  from?: Date;
+  to?: Date;
+  network?: string;
 }
 
 /** A permission route's caller: who, under which permission, and why (rules 5 and 37). */
@@ -119,7 +134,10 @@ export interface SessionRepository {
     at: Date,
   ): Promise<SessionPage<AdminSessionRow>>;
   /** `GET /admin-login-attempts`: one keyset page of the sign-in log. */
-  listLoginAttempts(query: SessionListQuery): Promise<SessionPage<LoginAttemptRow>>;
+  listLoginAttempts(
+    query: SessionListQuery,
+    filter: LoginAttemptFilter,
+  ): Promise<SessionPage<LoginAttemptRow>>;
   /** Ends any admin's live session (`admin.session.revoke`, reason `admin`). */
   revokeAny(input: {
     authority: Authority;
@@ -361,7 +379,8 @@ export const createSessions = (deps: SessionsDeps) => {
     revokeOwn,
     revokeOwnOthers,
     listSessions,
-    listLoginAttempts: (query: SessionListQuery) => repo.listLoginAttempts(query),
+    listLoginAttempts: (query: SessionListQuery, filter: LoginAttemptFilter = {}) =>
+      repo.listLoginAttempts(query, filter),
     revokeAny,
     revokeAll,
   };
