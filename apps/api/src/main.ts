@@ -46,7 +46,12 @@ import {
   createMemberOptionsSource,
   registerCatalogueExecutors,
 } from './modules/catalogues';
-import { createWebCheckoutModule, registerBillingWebhooks } from './modules/billing';
+import {
+  createWebCheckoutModule,
+  postgresRefundReads,
+  registerBillingExecutors,
+  registerBillingWebhooks,
+} from './modules/billing';
 import {
   createAnnouncementRepository,
   createMemberAnnouncements,
@@ -181,11 +186,16 @@ import {
 import { createAdminSearch, createAdminSearchRegistry } from './platform/search';
 import { createConsoleRepository } from './modules/console';
 import {
-  createAppealService,
-  createStandingService,
-  postgresStandingStore,
-} from './modules/member-administration';
-import { postgresBadgeStore, postgresVerificationStore } from './modules/verification';
+  createPhoneStep,
+  ensureDraft,
+  markStepDone,
+  placeholderNumberLookup,
+  postgresBadgeStore,
+  postgresVerificationStore,
+  postgresPhoneStepStore,
+  readApplicationView,
+  redisPendingPhones,
+} from './modules/verification';
 import { createMemberBillingStore, invoiceStorageFromEnv } from './modules/billing';
 import { createMemberReveals, createRevealStore } from './modules/member-administration';
 import {
@@ -414,6 +424,8 @@ registerPlatformExecutors(
 );
 // MOD-02-API-07: the catalogue changes that need a second admin.
 registerCatalogueExecutors(adminAccess.approvalRegistry);
+// MOD-10-API-08a: refunds wait for a second admin (rule 14).
+registerBillingExecutors(adminAccess.approvalRegistry);
 registerTemplateExecutors(adminAccess.approvalRegistry);
 registerBroadcastExecutors(adminAccess.approvalRegistry);
 registerAnnouncementExecutors(adminAccess.approvalRegistry);
@@ -914,15 +926,20 @@ const app = createApp({
       codec: blockedListCodec(),
       logger,
     }),
+    // MOD-06-API-03: B1 and B2. No code sender is wired until MOD-11's template (GAP-MOD03-36,
+    // P-0420), so both routes answer 503; the line-type lookup is a placeholder (GAP-MOD06-14).
+    badgePhone: createPhoneStep({
+      otp: credentialCore.otp,
+      store: postgresPhoneStepStore(database),
+      lookup: placeholderNumberLookup(env.APP_ENV),
+      pending: redisPendingPhones(redis),
+      tracking: { ensureDraft, markStepDone, readApplicationView },
+    }),
     ...(memberPhone ? { memberPhone } : {}),
     ...(memberSignInMethods ? { memberSignInMethods } : {}),
     memberPrompts,
     // MOD-09-API-02b (TRX-281): the client abuse-rule pack.
     memberRulePack: postgresRulePackSource(database),
-    memberStanding: {
-      standing: createStandingService({ store: postgresStandingStore(database) }),
-      appeals: createAppealService({ store: postgresStandingStore(database) }),
-    },
     memberAnnouncements: createMemberAnnouncements(database),
     memberPushTokens: createMemberPushTokens(database),
     memberPreferences: createMemberPreferences(database),
@@ -1004,6 +1021,7 @@ const app = createApp({
     },
     platformAdmin: { repository: createPlatformAdminRepository(adminDatabase) },
     translations,
+    adminRefunds: postgresRefundReads(adminDatabase),
     // MOD-10-API-01 (P-0506): the plans read; the max-age and the compare-row flags are read at
     // each request.
     plans: createPlans({
