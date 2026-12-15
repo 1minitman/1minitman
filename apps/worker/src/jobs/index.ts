@@ -43,6 +43,12 @@ import { partitionsRetain } from './partitions-retain';
 import { createVendorHealth } from './vendor-health';
 import { cooldownsPurge } from './cooldowns-purge';
 import { quotaReset } from './quota-reset';
+import { createContactRetention } from './contact-retention';
+import { helpStaleReview } from './help-stale-review';
+import { createWebUploadsPurge } from './web-uploads-purge';
+import { createWebUploadsScan } from './web-uploads-scan';
+import { placeholderUploadScanner } from '../web-uploads/scanner';
+import { webUploadStorageFromProcess } from '../web-uploads/storage';
 
 export { pendingJobs } from './pending';
 
@@ -132,4 +138,21 @@ export const jobs: JobDefinition[] = [
       appEnv: process.env.APP_ENV ?? 'local',
     }),
   ]),
+  // MOD-14-WRK-01 (P-0567, TRX-352): website uploads and submissions. The scan runs the
+  // PLACEHOLDER scanner (GAP-MOD14-37) until the owner-reserved ClamAV PR (DEC-036); the quarantine
+  // bucket is read when each run starts.
+  createWebUploadsScan({
+    storage: webUploadStorageFromProcess,
+    scanner: placeholderUploadScanner(process.env.APP_ENV ?? 'local'),
+    appEnv: process.env.APP_ENV ?? 'local',
+  }),
+  createWebUploadsPurge({
+    storage: webUploadStorageFromProcess,
+    appEnv: process.env.APP_ENV ?? 'local',
+  }),
+  createContactRetention({
+    storage: webUploadStorageFromProcess,
+    appEnv: process.env.APP_ENV ?? 'local',
+  }),
+  helpStaleReview,
 ];
