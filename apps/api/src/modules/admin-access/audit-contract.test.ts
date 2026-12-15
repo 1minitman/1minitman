@@ -47,6 +47,10 @@ const mod09 = (...writes: string[][]): Row => ({
   writes,
   proof: "MOD-09's own tests (safety-cases/safety-cases.integration.test.ts)",
 });
+const P0490_PROOF = [
+  "MOD-09's own tests (safety-cases/case-extras.integration.test.ts)",
+  "MOD-09's own tests (safety-cases/age-check.integration.test.ts)",
+];
 const catalogue = (resource: string, ...more: string[][]) => ({
   create: mod02([`catalogue.${resource}.create`]),
   patch: mod02([`catalogue.${resource}.update`], [`catalogue.${resource}.deactivate`], ...more),
@@ -516,19 +520,35 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   'POST /admin/v1/cases/{id}/assign': mod09(['case.assign']),
   'POST /admin/v1/cases/{id}/decide': mod09(['case.decide']),
 
-  // MOD-09 A17 rules (MOD-09-API-09, TRX-287): every change is an approval request (rule 28); the
-  // test panel's run is one audit row of counts (rule 31).
-  'POST /admin/v1/abuse-rules': {
+  // MOD-09 A17 reason codes (MOD-09-API-09c, TRX-290): every change is an approval request
+  // (GAP-MOD09-72); A14 safety macros are audited edits.
+  'POST /admin/v1/sanctions/reasons': {
     module: 'MOD-09',
-    writes: [['abuse_rule.create.request']],
-    executes: 'abuse_rule.create',
-    proof: "MOD-09's own tests (safety-rules/safety-rules.integration.test.ts)",
+    writes: [['sanction_reason.create.request']],
+    executes: 'sanction_reason.create',
+    proof: "MOD-09's own tests (safety-catalogue/safety-catalogue.integration.test.ts)",
   },
-  'PATCH /admin/v1/abuse-rules/{id}': mod09(
-    ['abuse_rule.disable.request'],
-    ['abuse_rule.update.request'],
-  ),
-  'POST /admin/v1/abuse-rules/{id}/test': mod09(['abuse_rule.test']),
+  'PATCH /admin/v1/sanctions/reasons/{code}': {
+    module: 'MOD-09',
+    writes: [['sanction_reason.update.request']],
+    executes: 'sanction_reason.update',
+    proof: "MOD-09's own tests (safety-catalogue/safety-catalogue.integration.test.ts)",
+  },
+  'POST /admin/v1/macros': mod09(['macro.create']),
+  'PATCH /admin/v1/macros/{id}': mod09(['macro.update']),
+  'DELETE /admin/v1/macros/{id}': mod09(['macro.delete']),
+  // MOD-09-API-06b (P-0490, TRX-282): each write one audit action (MOD-01 rule 37, watching too).
+  // A failed check's ban runs MOD-05's command, which audits itself.
+  'PUT /admin/v1/cases/{id}/watch': { ...mod09(['case.watch']), proof: P0490_PROOF },
+  'DELETE /admin/v1/cases/{id}/watch': { ...mod09(['case.unwatch']), proof: P0490_PROOF },
+  'POST /admin/v1/cases/{id}/qa': { ...mod09(['case.qa']), proof: P0490_PROOF },
+  'POST /admin/v1/cases/{id}/age-check': { ...mod09(['case.decide']), proof: P0490_PROOF },
+  'POST /admin/v1/age-checks/{id}/decide': { ...mod09(['age_check.decide']), proof: P0490_PROOF },
+  // An ID open writes one evidence-view row, the field names only.
+  'POST /admin/v1/age-checks/{id}/document': {
+    ...mod09(['age_check.document.view']),
+    proof: P0490_PROOF,
+  },
   // MOD-09-API-09b (P-0499, TRX-289): the related-account review, and device ban and unban, each
   // an approval request under users.ban (GAP-MOD09-06); MOD-09's own tests drive them.
   'PATCH /admin/v1/risk/identity-links/{id}': {
@@ -546,6 +566,21 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     "MOD-09's own tests (safety-risk/safety-risk.integration.test.ts)",
     'MOD-09',
   ),
+  // MOD-09 A16 (MOD-09-API-08, TRX-284): the ladder changes only by approval; an appeal decision
+  // is one action, and an overturn that credits paid days also writes `member.credit.create`.
+  'PUT /admin/v1/sanctions/ladder': {
+    module: 'MOD-09',
+    writes: [['sanctions.ladder.update.request']],
+    executes: 'sanctions.ladder.update',
+    proof: "MOD-09's own tests (safety-ladder/safety-ladder.integration.test.ts)",
+  },
+  'POST /admin/v1/appeals/{id}/claim': mod09(['appeal.claim']),
+  'POST /admin/v1/appeals/{id}/decide': mod09(
+    ['appeal.overturn'],
+    ['appeal.overturn', 'member.credit.create'],
+    ['appeal.uphold'],
+  ),
+  'POST /admin/v1/appeals/{id}/evidence': mod09(['appeal.evidence.view']),
   // MOD-09 A14 reports (MOD-09-API-07, P-0491, TRX-283): each write one audit action; each evidence
   // open one `report.evidence.view` row with its reason (rule 16); a refusal writes none.
   'PATCH /admin/v1/reports/{id}': {
@@ -734,9 +769,10 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
   test('every admin write in the OpenAPI document has a row, and every row a write', () => {
     const doc = buildOpenApiDocument(testAppDeps(), 'admin');
     const writes = adminWrites(doc);
-    // 126 on develop (MOD-09-API-09b's three risk writes, P-0499, among them), plus MOD-09-API-09's
-    // three abuse-rule writes (P-0498).
-    expect(writes.length).toBe(129);
+    // 136 on develop (123, MOD-09-API-09b's three risk writes (P-0499), P-0490's six
+    // (MOD-09-API-06b) and MOD-09-API-08's four ladder and appeal writes (P-0494)), plus
+    // MOD-09-API-09c's five reason-code and macro writes (P-0501).
+    expect(writes.length).toBe(141);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
