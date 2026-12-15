@@ -107,16 +107,23 @@ describe.skipIf(!ready)('0134 · the Groups schema gaps', () => {
         INSERT INTO groups (owner_id, name, guidelines_accepted_at)
         VALUES (${ownerId}, 'Synthetic runners', now()) RETURNING id::text AS id`;
       const g = group!.id;
+      // A second group the active member is not in.
+      const [elsewhere] = await tx<{ id: string }[]>`
+        INSERT INTO groups (owner_id, name, guidelines_accepted_at)
+        VALUES (${outsider}, 'Synthetic swimmers', now()) RETURNING id::text AS id`;
+      await tx`
+        INSERT INTO group_members (group_id, user_id, role, status, joined_at)
+        VALUES (${elsewhere!.id}, ${outsider}, 'owner', 'active', now())`;
       await tx`
         INSERT INTO group_members (group_id, user_id, role, status, joined_at, requested_at) VALUES
           (${g}, ${ownerId}, 'owner', 'active', now(), NULL),
           (${g}, ${active}, 'member', 'active', now(), NULL),
           (${g}, ${pending}, 'member', 'pending_approval', NULL, now())`;
-      const add = (as: string, sender: string) =>
+      const add = (as: string, sender: string, groupId = g) =>
         asMember(tx, as, async () => {
           await tx`
             INSERT INTO group_message_client_ids (sender_id, client_msg_id, group_id, message_id)
-            VALUES (${sender}, gen_random_uuid(), ${g}, gen_random_uuid())`;
+            VALUES (${sender}, gen_random_uuid(), ${groupId}, gen_random_uuid())`;
           return 'ok';
         });
       const count = (as: string) =>
@@ -128,6 +135,8 @@ describe.skipIf(!ready)('0134 · the Groups schema gaps', () => {
       return {
         active: await add(active, active),
         asSomeoneElse: await add(active, ownerId),
+        // Active in this group, but the key names another group (review, 15 Dec 2026).
+        otherGroup: await add(active, active, elsewhere!.id),
         pending: await add(pending, pending),
         outsider: await add(outsider, outsider),
         owner: await add(ownerId, ownerId),
@@ -141,6 +150,7 @@ describe.skipIf(!ready)('0134 · the Groups schema gaps', () => {
     expect(seen).toEqual({
       active: 'ok',
       asSomeoneElse: '42501',
+      otherGroup: '42501',
       pending: '42501',
       outsider: '42501',
       owner: 'ok',
