@@ -18,8 +18,9 @@
 //     (`\d*` then 200 `\d`, then `x`): each one is tried again at every place the repeat can stop;
 //   * a bounded repeat over `RULE_REPEAT_MAX` (20) and more than `RULE_PATTERN_MAX_PATHS` (512) paths;
 //   * patterns over `RULE_PATTERN_MAX_LENGTH` characters.
-// What is accepted runs, on 4,000 characters of adversarial text, in at most a few milliseconds
-// with bounded repeats only, and under twenty with the one unbounded repeat (quadratic in the text);
+// What is accepted runs, on 2,000 characters of adversarial text (the API's `MAX_CHECKED_TEXT`), in
+// about a millisecond with bounded repeats only, and a few with the one unbounded repeat (quadratic
+// in the text);
 // pattern.test.ts and the API's budget test measure both. The check is one pass over the pattern
 // with a stack of open groups; it uses no regular expression of its own on the pattern.
 

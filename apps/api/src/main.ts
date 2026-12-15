@@ -27,6 +27,8 @@ import {
 } from './modules/admin-access';
 import { createModerationModule } from './modules/media-moderation';
 import { createSafetyCasesModule } from './modules/safety-cases';
+import { postgresSafetyRisk, registerRiskExecutors } from './modules/safety-risk';
+import { postgresSafetyReports } from './modules/safety-reports';
 import { banRequesterFrom, createBadgeReviewModule } from './modules/verification';
 import { createQueueRegistry, moderationCaseReassigner } from './modules/review-queue';
 import { createRangeBreachCheck, dummyPasswordHash } from './platform/passwords';
@@ -90,7 +92,7 @@ import {
   postgresEntitlementSource,
   redisEntitlementCache,
 } from './modules/member-identity';
-import { postgresAbuseRuleEvaluator, postgresRulePackSource } from './modules/safety';
+import { postgresAbuseRuleEvaluator } from './modules/safety';
 import {
   createMediaService,
   createPreferencesService,
@@ -376,6 +378,8 @@ registerCatalogueExecutors(adminAccess.approvalRegistry);
 registerTemplateExecutors(adminAccess.approvalRegistry);
 registerBroadcastExecutors(adminAccess.approvalRegistry);
 registerAnnouncementExecutors(adminAccess.approvalRegistry);
+// MOD-09-API-09b (P-0499): device ban and unban, four eyes under users.ban (GAP-MOD09-06).
+registerRiskExecutors(adminAccess.approvalRegistry);
 // Admin global search (MOD-00 stage B): modules register their result types here; each is read
 // only by the holders of its permission, checked by MOD-01's pipeline. None is registered yet
 // (members come with MOD-04).
@@ -550,6 +554,13 @@ const safetyCases = createSafetyCasesModule({
   adminStream,
   logger,
 });
+// MOD-09-API-07 (P-0491): A14 reports and the frozen evidence viewer; evidence media is signed
+// with P-0407's signer for the console (at most 5 minutes), none without storage.
+const safetyReports = postgresSafetyReports({
+  database: adminDatabase,
+  config: platformConfig.remoteConfig,
+  ...(variantSigner ? { signer: variantSigner } : {}),
+});
 // MOD-06-API-07: A12, the Black Badge review, on the same registry and claim rules. "Also ban"
 // goes through A11's approval (`member.ban`), asked only by a decider who holds `users.ban`.
 // Refunds are the worker's `badge.refund` (rule 15), never a decision's.
@@ -721,6 +732,15 @@ const app = createApp({
       cases: safetyCases,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
     },
+    // MOD-09-API-09b (P-0499): the A17 risk views; counts, ids and enums only.
+    safetyRisk: {
+      risk: postgresSafetyRisk({ database: adminDatabase, config: platformConfig.remoteConfig }),
+      scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
+    },
+    safetyReports: {
+      reports: safetyReports,
+      scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
+    },
     badgeReview: {
       review: badgeReview,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
@@ -809,8 +829,6 @@ const app = createApp({
     ...(memberPhone ? { memberPhone } : {}),
     ...(memberSignInMethods ? { memberSignInMethods } : {}),
     memberPrompts,
-    // MOD-09-API-02b (TRX-281): the client abuse-rule pack.
-    memberRulePack: postgresRulePackSource(database),
     memberAnnouncements: createMemberAnnouncements(database),
     memberPushTokens: createMemberPushTokens(database),
     memberPreferences: createMemberPreferences(database),

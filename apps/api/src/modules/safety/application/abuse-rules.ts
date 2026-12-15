@@ -98,8 +98,9 @@ export interface AbuseRuleEvaluator {
 
 /**
  * Rule 29's backstop: a rule taking longer than this on one text is skipped until edited. The
- * complexity check keeps every accepted pattern well under it: about ten milliseconds at worst for
- * the one unbounded repeat over 4,000 adversarial characters, a few with bounded repeats only
+ * complexity check keeps every accepted pattern well under it: about four milliseconds at worst
+ * for the one unbounded repeat over `MAX_CHECKED_TEXT` (2,000) adversarial characters, under one
+ * with bounded repeats only
  * (abuse-rules.test.ts measures each shape against this budget).
  */
 export const RULE_TIME_BUDGET_MS = 50;

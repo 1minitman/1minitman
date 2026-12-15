@@ -104,7 +104,8 @@ import {
   type ModerationRoutesDeps,
 } from '../modules/media-moderation';
 import { mountSafetyCaseRoutes, type SafetyCases } from '../modules/safety-cases';
-import { mountRulePackRoutes, type RulePackSource } from '../modules/safety';
+import { mountRiskRoutes, type SafetyRisk } from '../modules/safety-risk';
+import { mountReportRoutes, type SafetyReports } from '../modules/safety-reports';
 import type { IdempotencyStore } from '../platform/idempotency';
 import {
   mountActionsRoutes,
@@ -247,6 +248,22 @@ export interface SurfaceDeps {
     scopesOf: ModerationRoutesDeps['scopesOf'];
   };
   /**
+   * MOD-09-API-09b (P-0499): the A17 risk views and device bans. Left out, the reads answer 503;
+   * device ban and unban use `adminAccess.approvals`. `scopesOf` reads an admin's scopes.
+   */
+  safetyRisk?: {
+    risk: SafetyRisk;
+    scopesOf: ModerationRoutesDeps['scopesOf'];
+  };
+  /**
+   * MOD-09-API-07 (P-0491): A14 reports and their frozen evidence. Left out, the routes exist and
+   * answer 503; `scopesOf` reads an admin's scopes for a permission (`adminScopes`).
+   */
+  safetyReports?: {
+    reports: SafetyReports;
+    scopesOf: ModerationRoutesDeps['scopesOf'];
+  };
+  /**
    * MOD-06-API-07: A12, the Black Badge review. Left out, the routes exist and answer 503;
    * `adminChecks` (the admin pipeline's ports) decides whether "Also ban" may be asked.
    */
@@ -334,8 +351,6 @@ export interface SurfaceDeps {
   memberSignInMethods?: SignInMethods;
   /** PM8 prompts (MOD-04-API-03). */
   memberPrompts?: Prompts;
-  /** MOD-09-API-02b: the client abuse-rule pack. Absent, the route answers 503. */
-  memberRulePack?: RulePackSource;
   /** MOD-11-API-05c-b: the member's announcements. Absent, both routes answer 503. */
   memberAnnouncements?: MemberAnnouncements;
   memberPushTokens?: MemberPushTokens;
@@ -481,11 +496,6 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.member,
       ...(deps.memberCloser ? { closer: deps.memberCloser } : {}),
     });
-    // MOD-09-API-02b: the client abuse-rule pack (GAP-MOD09-12).
-    mountRulePackRoutes(router, {
-      guards: deps.auth.member,
-      ...(deps.memberRulePack ? { pack: deps.memberRulePack } : {}),
-    });
     // Not built yet: in the document only, 404 at runtime (docs-only.ts).
     registerDocsOnlyMemberRoutes(router);
     mountPhoneSignInRoutes(router, {
@@ -596,6 +606,21 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       idempotency: deps.idempotency,
       scopesOf: deps.safetyCases?.scopesOf ?? noScopes,
       ...(deps.safetyCases ? { cases: deps.safetyCases.cases } : {}),
+    });
+    // MOD-09-API-09b (P-0499): A17 risk views and device bans, its own registrar.
+    mountRiskRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      scopesOf: deps.safetyRisk?.scopesOf ?? noScopes,
+      ...(deps.safetyRisk ? { risk: deps.safetyRisk.risk } : {}),
+      ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+    });
+    // MOD-09-API-07 (P-0491): A14 reports, its own registrar beside the case routes.
+    mountReportRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      scopesOf: deps.safetyReports?.scopesOf ?? noScopes,
+      ...(deps.safetyReports ? { reports: deps.safetyReports.reports } : {}),
     });
     mountBadgeAdminRoutes(router, {
       guards: deps.auth.admin,
