@@ -4200,6 +4200,181 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/consents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My consent history (LG6)
+         * @description The current state per kind (the newest row of each, `v_current_consents`) and one page of the append-only history, newest first (rule 9: every acceptance and withdrawal is its own row). Genotype and faith carry `erase_by` while a withdrawal’s erasure is open.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    limit?: number;
+                    cursor?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The state and one page of history. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MyConsents"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/privacy/sensitive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Grant or withdraw genotype and faith consent (LG6)
+         * @description Rule 10: a withdrawal writes a `withdrawn` consent row and opens a privacy request of kind `erase_sensitive` (`source` `app`, one open request per kind) due `privacy.sla_days.erase_sensitive` days later; `sensitive.erase` erases the answers by then. A grant writes a `granted` row. The row takes the Privacy Policy version served to the member (GAP-MOD16-25). A switch already in the state asked writes nothing. Answers with the state of both kinds.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SensitiveConsentsRequest"];
+                };
+            };
+            responses: {
+                /** @description The state of both kinds. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SensitiveConsents"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/reactions": {
         parameters: {
             query?: never;
@@ -11446,6 +11621,70 @@ export interface components {
         };
         /** @enum {string} */
         LegalKind: "terms" | "privacy" | "guidelines" | "biometric_notice" | "cookies" | "accessibility" | "offer_terms" | "refund_policy";
+        MyConsents: {
+            current: components["schemas"]["CurrentConsent"][];
+            items: components["schemas"]["ConsentHistoryItem"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        CurrentConsent: {
+            kind: components["schemas"]["ConsentRecordKind"];
+            action: components["schemas"]["ConsentAction"];
+            version: string;
+            /** @description The legal document the consent names, when it names one. */
+            document: {
+                kind: string;
+                version: string;
+                locale: string;
+            } | null;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description Genotype and faith only: while an `erase_sensitive` request opened by a withdrawal is open, the date by which `sensitive.erase` erases the answers given before it (its `due_at`, from `privacy.sla_days.erase_sensitive`); otherwise null.
+             */
+            erase_by: string | null;
+        };
+        /** @enum {string} */
+        ConsentRecordKind: "age_18" | "terms" | "privacy" | "guidelines" | "biometric" | "genotype" | "faith" | "marketing" | "research" | "location" | "push" | "analytics" | "cross_border_safety" | "trusted_contact";
+        /** @enum {string} */
+        ConsentAction: "granted" | "withdrawn";
+        ConsentHistoryItem: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["ConsentRecordKind"];
+            action: components["schemas"]["ConsentAction"];
+            version: string;
+            /** @description The legal document the consent names, when it names one. */
+            document: {
+                kind: string;
+                version: string;
+                locale: string;
+            } | null;
+            screen_code: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        SensitiveConsents: {
+            genotype: components["schemas"]["SensitiveConsentState"];
+            faith: components["schemas"]["SensitiveConsentState"];
+        };
+        SensitiveConsentState: {
+            /** @description The newest row of the kind is a grant. */
+            granted: boolean;
+            /**
+             * Format: date-time
+             * @description Genotype and faith only: while an `erase_sensitive` request opened by a withdrawal is open, the date by which `sensitive.erase` erases the answers given before it (its `due_at`, from `privacy.sla_days.erase_sensitive`); otherwise null.
+             */
+            erase_by: string | null;
+        };
+        /** @description LG6 switches: `true` grants the consent, `false` withdraws it. A switch already in the state asked writes nothing. Answers are never sent here. */
+        SensitiveConsentsRequest: {
+            genotype?: boolean;
+            faith?: boolean;
+        };
         ReactionResult: {
             /** Format: uuid */
             reaction_id: string;
