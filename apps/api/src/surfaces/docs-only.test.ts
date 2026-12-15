@@ -78,14 +78,8 @@ const EXPECTED = [
   'PUT /v1/groups/{id}/messages/{messageId}/reaction',
   'DELETE /v1/groups/{id}/messages/{messageId}/reaction',
   'POST /v1/groups/{id}/read',
-  'GET /v1/groups/{id}/members',
   'PUT /v1/groups/{id}/members/{userId}/role',
   'POST /v1/groups/{id}/transfer',
-  'POST /v1/groups/{id}/invites',
-  'GET /v1/me/group-invites',
-  'GET /v1/groups/invite-candidates',
-  'POST /v1/group-invites/{id}/accept',
-  'POST /v1/group-invites/{id}/decline',
 ];
 
 type Operation = Record<string, unknown>;

@@ -72,7 +72,7 @@ export const problemOf = (refusal: MembershipRefusal): ProblemError => {
   }
 };
 
-const membershipView = (row: MembershipRow) => ({
+export const membershipView = (row: MembershipRow) => ({
   status: row.status,
   role: row.role,
   muted: row.muted,
@@ -82,7 +82,7 @@ const membershipView = (row: MembershipRow) => ({
   requested_at: row.requestedAt,
 });
 
-const memberView = (row: GroupMemberRow) => ({
+export const memberView = (row: GroupMemberRow) => ({
   user_id: row.userId,
   nickname: row.nickname,
   photo_url: null,
