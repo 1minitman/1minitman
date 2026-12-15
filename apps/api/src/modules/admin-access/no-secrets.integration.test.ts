@@ -67,6 +67,7 @@ import { createSafetyCasesModule } from '../safety-cases';
 import { postgresSafetyRisk, registerRiskExecutors } from '../safety-risk';
 import { postgresSafetyReports } from '../safety-reports';
 import { createBadgeReviewModule } from '../verification';
+import { createSafetyAppealsModule } from '../safety-appeals';
 import { newRecoveryCodes } from './domain/recovery-codes';
 import { base32Decode, base32Encode, generateTotpSecret, totpCode, totpStep } from './domain/totp';
 import {
@@ -164,6 +165,9 @@ const A17_WRITE =
 const A14_REPORT_WRITE =
   'a MOD-09 A14 report write or evidence open: it needs a member’s report, which the scan does not create; its answer carries report, case and frozen-evidence fields only, never admin, session or factor data (MOD-09-API-07’s own tests drive each to success); it answers here with 404';
 
+const A16_WRITE =
+  'a MOD-09 A16 write: an appeal needs a member’s sanction and appeal, which the scan does not create (404), and a ladder change needs If-Match with the stored version (428); their answers carry appeal, ladder and approval fields only, never session, factor or credential data (MOD-09’s own tests drive each to success)';
+
 /**
  * The write operations the scan does not drive to a 2xx, each with the reason. The gate checks
  * that exactly these, and no other write, never answered 2xx: a new operation, or a write that
@@ -223,6 +227,10 @@ export const NO_SUCCESS: Record<string, string> = {
   'PATCH /risk/identity-links/{id}': A17_WRITE,
   'POST /risk/devices/{hash}/ban': A17_WRITE,
   'POST /risk/devices/{hash}/unban': A17_WRITE,
+  'PUT /sanctions/ladder': A16_WRITE,
+  'POST /appeals/{id}/claim': A16_WRITE,
+  'POST /appeals/{id}/decide': A16_WRITE,
+  'POST /appeals/{id}/evidence': A16_WRITE,
   'PATCH /reports/{id}': A14_REPORT_WRITE,
   'POST /reports/{id}/resolve': A14_REPORT_WRITE,
   'POST /reports/{id}/duplicate': A14_REPORT_WRITE,
@@ -716,6 +724,19 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
           } as never,
           appEnv: 'local',
           logger: base.logger,
+        }),
+        scopesOf: (adminId: string, permission: string) =>
+          adminScopes(database, adminId, permission),
+      },
+      // MOD-09-API-08: the ladder and A16 appeals on the real store; config at its fallbacks.
+      safetyLadder: { database },
+      safetyAppeals: {
+        appeals: createSafetyAppealsModule({
+          database,
+          config: {
+            getOr: (_key: string, fallback: unknown) => Promise.resolve(fallback),
+          } as never,
+          registry: createQueueRegistry(),
         }),
         scopesOf: (adminId: string, permission: string) =>
           adminScopes(database, adminId, permission),
