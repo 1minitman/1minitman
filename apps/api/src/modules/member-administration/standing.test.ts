@@ -354,7 +354,9 @@ describe('routes and TRX-005', () => {
     const ports: MemberAuthPorts = {
       tokens: {
         verify: (token) =>
-          Promise.resolve(token === 'good' ? { memberId: MEMBER, sessionId: SESSION } : null),
+          Promise.resolve(
+            token === 'good' ? { memberId: MEMBER, sessionId: SESSION, clientKind: 'app' } : null,
+          ),
       },
       denyList: { isDenied: () => Promise.resolve(false) },
       recentAuth: { isRecent: () => Promise.resolve(false) },
@@ -403,7 +405,10 @@ describe('routes and TRX-005', () => {
     for (const status of ['suspended', 'banned'] as const) {
       const app = appWith(status);
       const guards = createMemberGuards({
-        tokens: { verify: () => Promise.resolve({ memberId: MEMBER, sessionId: SESSION }) },
+        tokens: {
+          verify: () =>
+            Promise.resolve({ memberId: MEMBER, sessionId: SESSION, clientKind: 'app' }),
+        },
         denyList: { isDenied: () => Promise.resolve(false) },
         recentAuth: { isRecent: () => Promise.resolve(false) },
         accountStatus: { statusOf: () => Promise.resolve(status) },
@@ -454,7 +459,9 @@ describe('routes and TRX-005', () => {
 
   test('without services both routes answer 503', async () => {
     const ports: MemberAuthPorts = {
-      tokens: { verify: () => Promise.resolve({ memberId: MEMBER, sessionId: SESSION }) },
+      tokens: {
+        verify: () => Promise.resolve({ memberId: MEMBER, sessionId: SESSION, clientKind: 'app' }),
+      },
       denyList: { isDenied: () => Promise.resolve(false) },
       recentAuth: { isRecent: () => Promise.resolve(false) },
       accountStatus: { statusOf: () => Promise.resolve('banned') },
