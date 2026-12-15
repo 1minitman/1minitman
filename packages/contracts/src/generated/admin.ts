@@ -16646,22 +16646,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/v1/risk/cross-border": {
+    "/admin/v1/badges/queue": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /**
-         * Cross-border risk
-         * @description Counts only; message text never appears.
-         */
+        /** The Black Badge review queue (A12) */
         get: {
             parameters: {
                 query?: {
-                    days?: number;
+                    limit?: number;
+                    cursor?: string;
+                    sort?: "sla_due_at" | "submitted_at";
+                    status?: "submitted" | "in_review";
                     country?: string;
+                    overdue?: "true" | "false";
+                    claimed?: "true" | "false";
                 };
                 header?: never;
                 path?: never;
@@ -16669,13 +16671,13 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description The cross-border view. */
+                /** @description One page. */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["AdminRiskCrossBorder"];
+                        "application/json": components["schemas"]["BadgeQueuePage"];
                     };
                 };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
@@ -16687,7 +16689,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -16733,23 +16735,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/v1/risk/identity-links": {
+    "/admin/v1/badges/qa": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /**
-         * A member’s related accounts
-         * @description Links of the member either way, highest confidence first.
-         */
+        /** Auto-decided applications sampled for QA */
         get: {
             parameters: {
-                query: {
+                query?: {
                     limit?: number;
                     cursor?: string;
-                    user_id: string;
+                    sort?: "sla_due_at" | "submitted_at";
+                    status?: "submitted" | "in_review";
+                    country?: string;
+                    overdue?: "true" | "false";
+                    claimed?: "true" | "false";
                 };
                 header?: never;
                 path?: never;
@@ -16757,13 +16760,13 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description One page of links. */
+                /** @description One page. */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["AdminIdentityLinkPage"];
+                        "application/json": components["schemas"]["BadgeQueuePage"];
                     };
                 };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
@@ -16775,7 +16778,90 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/badges/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A Black Badge application to review (A12; GAP-MOD06-07, TRX-026) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The application and its checks. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BadgeReview"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -16793,15 +16879,6 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `validation`: Validation failed */
-                422: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
                 /** @description `locked`: Locked */
                 423: {
                     headers: {
@@ -16830,7 +16907,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/v1/risk/identity-links/{id}": {
+    "/admin/v1/badges/claim-next": {
         parameters: {
             query?: never;
             header?: never;
@@ -16839,39 +16916,28 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
         /**
-         * Review a related-account link
-         * @description Confirmed or not a duplicate (GAP-MOD09-06). `If-Match` is the link’s `reviewed_at`, or `"unreviewed"`. Audited `risk.identity_link.review`.
+         * Claim the oldest unclaimed application in scope ("Claim next")
+         * @description Oldest by `sla_due_at`; 404 `not_found` when none waits in the admin's scope.
          */
-        patch: {
+        post: {
             parameters: {
                 query?: never;
                 header: {
                     "idempotency-key": string;
-                    "if-match": string;
                 };
-                path: {
-                    id: string;
-                };
+                path?: never;
                 cookie?: never;
             };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["AdminIdentityLinkReview"];
-                };
-            };
+            requestBody?: never;
             responses: {
-                /** @description The link. */
+                /** @description Claimed. */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["AdminIdentityLink"];
+                        "application/json": components["schemas"]["BadgeReview"];
                     };
                 };
                 /** @description `idempotency_key_required`: Idempotency-Key required */
@@ -16892,7 +16958,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -16919,105 +16985,6 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `precondition_failed`: If-Match does not match */
-                412: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `validation`: Validation failed */
-                422: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `locked`: Locked */
-                423: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `precondition_required`: If-Match required */
-                428: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `internal`: Internal error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-            };
-        };
-        trace?: never;
-    };
-    "/admin/v1/risk/blocks": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Block analytics
-         * @description Counts only; who blocked whom is never listed.
-         */
-        get: {
-            parameters: {
-                query?: {
-                    days?: number;
-                    country?: string;
-                };
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description The block view. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["AdminRiskBlocks"];
-                    };
-                };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
                 /** @description `validation`: Validation failed */
                 422: {
                     headers: {
@@ -17047,194 +17014,13 @@ export interface paths {
                 };
             };
         };
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/admin/v1/risk/devices": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Device reputation
-         * @description Device fingerprints by risk.
-         */
-        get: {
-            parameters: {
-                query?: {
-                    limit?: number;
-                    cursor?: string;
-                    sort?: "risk_score:desc" | "last_seen_at:desc" | "risk_score" | "last_seen_at";
-                    banned?: string;
-                };
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description One page of devices. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["AdminRiskDevicePage"];
-                    };
-                };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `validation`: Validation failed */
-                422: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `locked`: Locked */
-                423: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `internal`: Internal error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/admin/v1/risk/ips": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * IP reputation
-         * @description IP addresses by risk; the network view (A32) has the detail.
-         */
-        get: {
-            parameters: {
-                query?: {
-                    limit?: number;
-                    cursor?: string;
-                    sort?: "risk_score:desc" | "updated_at:desc" | "risk_score" | "updated_at";
-                    is_vpn?: string;
-                    is_hosting?: string;
-                };
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description One page of IP addresses. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["AdminRiskIpPage"];
-                    };
-                };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `validation`: Validation failed */
-                422: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `locked`: Locked */
-                423: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `internal`: Internal error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/admin/v1/risk/devices/{hash}/ban": {
+    "/admin/v1/badges/{id}/claim": {
         parameters: {
             query?: never;
             header?: never;
@@ -17243,10 +17029,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * Ban a device (approval)
-         * @description An approval request (`risk.device.ban.request`); a banned device is 409 `illegal_state`.
-         */
+        /** Claim an application */
         post: {
             parameters: {
                 query?: never;
@@ -17254,23 +17037,19 @@ export interface paths {
                     "idempotency-key": string;
                 };
                 path: {
-                    hash: string;
+                    id: string;
                 };
                 cookie?: never;
             };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["AdminDeviceBan"];
-                };
-            };
+            requestBody?: never;
             responses: {
-                /** @description Sent for approval; nothing has changed yet. */
-                202: {
+                /** @description Claimed. */
+                200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["AdminApprovalAccepted"];
+                        "application/json": components["schemas"]["BadgeReview"];
                     };
                 };
                 /** @description `idempotency_key_required`: Idempotency-Key required */
@@ -17291,7 +17070,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -17309,7 +17088,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `illegal_state`: Illegal state */
+                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `already_claimed`: Already claimed; `illegal_state`: Illegal state */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -17353,7 +17132,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/v1/risk/devices/{hash}/unban": {
+    "/admin/v1/badges/{id}/release": {
         parameters: {
             query?: never;
             header?: never;
@@ -17362,10 +17141,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * Lift a device ban (approval)
-         * @description An approval request (`risk.device.unban.request`); a device not banned is 409 `illegal_state`.
-         */
+        /** Release a claim */
         post: {
             parameters: {
                 query?: never;
@@ -17373,23 +17149,19 @@ export interface paths {
                     "idempotency-key": string;
                 };
                 path: {
-                    hash: string;
+                    id: string;
                 };
                 cookie?: never;
             };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["AdminSafetyReason"];
-                };
-            };
+            requestBody?: never;
             responses: {
-                /** @description Sent for approval; nothing has changed yet. */
-                202: {
+                /** @description Released. */
+                200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["AdminApprovalAccepted"];
+                        "application/json": components["schemas"]["BadgeReview"];
                     };
                 };
                 /** @description `idempotency_key_required`: Idempotency-Key required */
@@ -17410,7 +17182,248 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `already_claimed`: Already claimed; `illegal_state`: Illegal state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/badges/{id}/decide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decide an application */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "idempotency-key": string;
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["BadgeDecision"];
+                };
+            };
+            responses: {
+                /** @description Decided. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BadgeReview"];
+                    };
+                };
+                /** @description `idempotency_key_required`: Idempotency-Key required */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `payment_required`: Payment required */
+                402: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `vendor_result_pending`: Vendor result pending; `already_claimed`: Already claimed; `illegal_state`: Illegal state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/badges/qa/{case_id}/verdict": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record a QA verdict (GAP-MOD06-07, TRX-026) */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "idempotency-key": string;
+                };
+                path: {
+                    case_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["BadgeQaVerdict"];
+                };
+            };
+            responses: {
+                /** @description Recorded. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BadgeQaVerdictRecorded"];
+                    };
+                };
+                /** @description `idempotency_key_required`: Idempotency-Key required */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -24333,165 +24346,184 @@ export interface components {
             ladder_version?: number;
             reason: string;
         };
-        AdminRiskCrossBorder: {
-            new_gold_abroad_limit: number;
-            new_gold_abroad: {
-                member: {
-                    /** Format: uuid */
-                    user_id: string | null;
-                    nickname: string | null;
-                    country: string | null;
-                    erased: boolean;
-                };
-                count: number;
-            }[];
-            filtered_dm_requests_by_day: {
-                /** Format: date */
-                day: string;
-                count: number;
-            }[];
-            money_scam_escalations_by_day: {
-                /** Format: date */
-                day: string;
-                count: number;
-            }[];
-            money_report_members: {
-                member: {
-                    /** Format: uuid */
-                    user_id: string | null;
-                    nickname: string | null;
-                    country: string | null;
-                    erased: boolean;
-                };
-                count: number;
-            }[];
-            warned_messages: {
-                /** Format: date */
-                day: string;
-                sender_country: string | null;
-                receiver_country: string | null;
-                count: number;
-            }[];
-        };
-        AdminIdentityLinkPage: {
-            items: components["schemas"]["AdminIdentityLink"][];
+        BadgeQueuePage: {
+            items: components["schemas"]["BadgeQueueItem"][];
             next_cursor: string | null;
             prev_cursor: string | null;
             has_more: boolean;
             count_estimate?: number;
         };
-        AdminIdentityLink: {
+        BadgeQueueItem: {
             /** Format: uuid */
             id: string;
-            member: {
-                /** Format: uuid */
-                user_id: string | null;
-                nickname: string | null;
-                country: string | null;
-                erased: boolean;
-            };
-            linked: {
-                /** Format: uuid */
-                user_id: string | null;
-                nickname: string | null;
-                country: string | null;
-                erased: boolean;
-            };
-            linked_banned: boolean;
-            /** @enum {string} */
-            link_type: "device" | "phone" | "face" | "payment" | "ip";
-            confidence: number;
-            /** @enum {string} */
-            review_status: "unreviewed" | "confirmed" | "not_duplicate";
-            reviewed_by: {
-                /** Format: uuid */
-                admin_id: string;
-                display_name: string;
-            } | null;
+            /** Format: uuid */
+            member_id: string;
+            status: components["schemas"]["BadgeStatus"];
+            country: string | null;
             /** Format: date-time */
-            reviewed_at: string | null;
+            submitted_at: string;
+            /** Format: date-time */
+            sla_due_at: string | null;
+            /** Format: uuid */
+            claimed_by: string | null;
+            auto_decided: boolean;
+            /** Format: uuid */
+            case_id: string;
+        };
+        /** @enum {string} */
+        BadgeStatus: "draft" | "submitted" | "in_review" | "needs_fix" | "approved" | "not_approved" | "withdrawn";
+        BadgeReview: {
+            application: components["schemas"]["BadgeApplication"];
+            /** Format: uuid */
+            member_id: string;
+            auto_decided: boolean;
+            risk_score: string | null;
+            /** Format: uuid */
+            claimed_by: string | null;
+            checks: {
+                /** @enum {string} */
+                kind: "email" | "phone" | "liveness" | "face_match" | "carrier" | "manual_review";
+                /** @enum {string} */
+                result: "pending" | "pass" | "fail" | "review" | "expired";
+                score: string | null;
+                reason_codes: string[];
+                /** Format: date-time */
+                created_at: string;
+            }[];
+            case: components["schemas"]["BadgeReviewCase"];
+            member: {
+                nickname: string | null;
+                age: number | null;
+                country: string | null;
+                phone: {
+                    masked: string;
+                    country: string;
+                    number_type: string;
+                    /** Format: date-time */
+                    verified_at: string | null;
+                } | null;
+            };
+            decision: {
+                fix_step: components["schemas"]["BadgeStep"] & (string | null);
+                reason_code: string | null;
+                member_message_key: string | null;
+                note: string | null;
+                is_fraud: boolean;
+                /** Format: uuid */
+                reviewer_admin_id: string | null;
+                /** Format: date-time */
+                decided_at: string | null;
+                /** Format: uuid */
+                refund_id: string | null;
+            };
+            payment: {
+                /** Format: uuid */
+                transaction_id: string;
+                /** @description The transaction's status; null when no such transaction exists. */
+                status: string | null;
+                provider: string | null;
+            } | null;
+            liveness: {
+                attempt_no: number;
+                /** @enum {string} */
+                status: "pending" | "pass" | "fail" | "review" | "expired";
+                sent_to_manual_review: boolean;
+                video_deleted: boolean;
+                /** Format: date-time */
+                created_at: string;
+                /** Format: date-time */
+                completed_at: string | null;
+            }[];
+            /** @description The latest biometric consent the member granted. */
+            consent: {
+                version: string;
+                /** Format: date-time */
+                granted_at: string;
+            } | null;
+            pending_action: components["schemas"]["PendingActionSummary"];
+            ban_requested?: boolean;
+            ban_cause?: components["schemas"]["BadgeBanCause"];
+            /** Format: uuid */
+            ban_approval_id?: string | null;
+        };
+        BadgeApplication: {
+            /** Format: uuid */
+            id: string;
+            status: components["schemas"]["BadgeStatus"];
+            steps_done: components["schemas"]["BadgeStep"][];
+            current_step: components["schemas"]["BadgeStep"];
+            trigger_surface: components["schemas"]["BadgeTriggerSurface"];
+            fix_step: components["schemas"]["BadgeStep"] & (string | null);
+            /** Format: date-time */
+            submitted_at: string | null;
+            /** Format: date-time */
+            sla_due_at: string | null;
+        };
+        /** @enum {string} */
+        BadgeStep: "phone" | "consent" | "photo" | "face_check" | "about" | "vibe" | "media" | "pay";
+        /** @enum {string|null} */
+        BadgeTriggerSurface: "like" | "somewhat" | "open_profile" | "chat" | "likes_tab" | "banner" | "daily_limit" | "help_article" | "maybe_match" | "spotlight" | "verification_status" | null;
+        BadgeReviewCase: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            status: "queued" | "claimed" | "awaiting_member" | "decided" | "closed";
+            /** Format: date-time */
+            sla_due_at: string;
+            /** Format: uuid */
+            claimed_by: string | null;
+            /** Format: date-time */
+            claimed_at: string | null;
+            /** Format: date-time */
+            decided_at: string | null;
+            decision: string | null;
+            auto_decided: boolean;
+            sampled_for_qa: boolean;
+            /** @enum {string|null} */
+            qa_verdict: "agree" | "disagree" | null;
+            /**
+             * Format: uuid
+             * @description The `member.ban` approval an "Also ban" opened (rule 16), else null.
+             */
+            pending_approval_id: string | null;
+        } | null;
+        PendingActionSummary: {
+            /** @enum {string} */
+            kind: "like" | "somewhat" | "open_profile" | "open_chat" | "keep_talking" | "direct_spec" | "go_international";
+            /** @enum {string} */
+            gate: "black_badge" | "premium" | "gold";
+            /** Format: uuid */
+            target_user_id: string | null;
             /** Format: date-time */
             created_at: string;
-        };
-        AdminIdentityLinkReview: {
+            /** Format: date-time */
+            expires_at: string;
+        } | null;
+        /** @description `permission` or `reauth_required` (the decider does not hold `users.ban` now, with re-auth), `unavailable` (no `member.ban` executor yet, GAP-MOD06-13), or the approval engine's problem code. */
+        BadgeBanCause: string | null;
+        BadgeDecision: {
             /** @enum {string} */
-            review_status: "confirmed" | "not_duplicate";
+            decision: "approve" | "needs_fix" | "not_approved";
+            fix_step?: components["schemas"]["BadgeStep"];
+            reason_code?: string;
+            member_message_key?: string;
+            note?: string;
+            is_fraud?: boolean;
+            also_ban?: boolean;
             reason: string;
         };
-        AdminRiskBlocks: {
-            by_day: {
-                /** Format: date */
-                day: string;
-                count: number;
-            }[];
-            by_surface: {
-                /** @enum {string} */
-                surface: "chat_actions" | "spec_profile" | "dm_thread" | "call_ended" | "group" | "report";
-                count: number;
-            }[];
-            blocked_by_many: {
-                member: {
-                    /** Format: uuid */
-                    user_id: string | null;
-                    nickname: string | null;
-                    country: string | null;
-                    erased: boolean;
-                };
-                count: number;
-            }[];
-            unblock_rate: number;
-        };
-        AdminRiskDevicePage: {
-            items: components["schemas"]["AdminRiskDevice"][];
-            next_cursor: string | null;
-            prev_cursor: string | null;
-            has_more: boolean;
-            count_estimate?: number;
-        };
-        AdminRiskDevice: {
-            fingerprint_hash: string;
-            risk_score: number;
-            risk_reasons: string[];
-            linked_users: number;
-            /** Format: date-time */
-            banned_at: string | null;
-            ban_reason: string | null;
-            banned_by: {
-                /** Format: uuid */
-                admin_id: string;
-                display_name: string;
-            } | null;
+        BadgeQaVerdictRecorded: {
             /** Format: uuid */
-            pending_approval_id: string | null;
+            case_id: string;
+            /** @enum {string} */
+            verdict: "agree" | "disagree";
             /** Format: date-time */
-            first_seen_at: string;
-            /** Format: date-time */
-            last_seen_at: string;
+            recorded_at: string;
         };
-        AdminRiskIpPage: {
-            items: components["schemas"]["AdminRiskIp"][];
-            next_cursor: string | null;
-            prev_cursor: string | null;
-            has_more: boolean;
-            count_estimate?: number;
-        };
-        AdminRiskIp: {
-            ip: string;
-            asn: number | null;
-            as_org: string | null;
-            country: string | null;
-            is_vpn: boolean | null;
-            is_hosting: boolean | null;
-            risk_score: number;
-            /** Format: date-time */
-            updated_at: string;
-        };
-        AdminDeviceBan: {
-            ban_reason: string;
-            reason: string;
-        };
-        AdminSafetyReason: {
-            reason: string;
+        BadgeQaVerdict: {
+            /** @enum {string} */
+            verdict: "agree" | "disagree";
+            reason?: string;
         };
         AdminBroadcastPage: {
             items: components["schemas"]["AdminBroadcast"][];
