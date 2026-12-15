@@ -247,4 +247,150 @@ describe.skipIf(!databaseTestsReady)('the check-in jobs', () => {
     const failure = logger.lines.find((l) => l.message === 'missed check-in not escalated');
     expect(failure?.fields).toEqual({ checkin_id: bad!.id, error: 'Error' });
   });
+
+  // ---- The paths the review of #555 pinned ----
+
+  const setTimes = (id: string, due: number, respond: number, extra = sql``) =>
+    db.db.execute(sql`
+      UPDATE safety_checkins SET due_at = ${at(due)}::timestamptz, respond_by = ${at(respond)}::timestamptz ${extra}
+       WHERE id = ${id}::uuid`);
+
+  test('checkin.due: a snoozed check-in at its time is due, an answered one is not; due_at equal to now counts; a snooze’s new time sends N25 again, a rerun does not', async () => {
+    const date = await acceptedDate(60);
+    const [snoozed, answered] = date.checkins as [string, string];
+    await setTimes(snoozed, 0, 15, sql`, status = 'snoozed', snooze_count = 1`);
+    await setTimes(
+      answered,
+      -5,
+      10,
+      sql`, status = 'scheduled', response = 'ok', responded_at = ${at(-6)}::timestamptz`,
+    );
+    const options = { logger: recordingLogger(), now: NOW, onlyIds: date.checkins };
+    expect(await markCheckinsDue(db, options)).toEqual({ due: 1 });
+    // An answer never becomes due again, whatever its status says.
+    expect((await state(date.checkins)).map((s) => s.status)).toEqual(['due', 'scheduled']);
+    // The member snoozes: a new due time, and N25 again at it; a rerun at that time sends nothing.
+    await setTimes(snoozed, 60, 75, sql`, status = 'snoozed', snooze_count = 2`);
+    const later = { ...options, now: new Date(NOW.getTime() + 60 * 60_000) };
+    expect(await markCheckinsDue(db, later)).toEqual({ due: 1 });
+    await setTimes(snoozed, 60, 75, sql`, status = 'snoozed'`);
+    expect(await markCheckinsDue(db, later)).toEqual({ due: 1 });
+    const [row] = await db.db.execute<{ user_id: string }>(sql`
+      SELECT user_id::text AS user_id FROM safety_checkins WHERE id = ${snoozed}::uuid`);
+    const [count] = await db.db.execute<{ n: number }>(sql`
+      SELECT count(*)::int AS n FROM notifications
+       WHERE template_code = 'N25' AND user_id = ${row!.user_id}::uuid`);
+    expect(count!.n).toBe(2);
+  });
+
+  test('checkin.escalate: a due check-in past respond_by escalates, an answered one does not, and respond_by equal to now is still in time', async () => {
+    const date = await acceptedDate(60);
+    const [due, answered] = date.checkins as [string, string];
+    await setTimes(due, -20, -5, sql`, status = 'due'`);
+    await setTimes(
+      answered,
+      -20,
+      -5,
+      sql`, status = 'due', response = 'ok', responded_at = ${at(-10)}::timestamptz`,
+    );
+    const other = await acceptedDate(60);
+    const [edge] = other.checkins as [string, string];
+    await setTimes(edge, -15, 0, sql`, status = 'due'`);
+    const outcome = await escalateMissedCheckins(db, {
+      logger: recordingLogger(),
+      now: NOW,
+      onlyIds: [due, answered, edge],
+    });
+    expect(outcome.escalated).toBe(1);
+    expect((await state([due, answered])).map((s) => s.status)).toEqual(['alerted', 'due']);
+    expect((await state([edge]))[0]!.status).toBe('due');
+  });
+
+  test('desk notices: an active admin holding safety.escalations gets one; a revoked, expired or archived role, a role without it, and an inactive admin get none; a rerun adds none', async () => {
+    const word = `ck${run.replace(/[0-9]/g, (d) => 'ghijklmnop'[Number(d)]!)}`;
+    const role = async (key: string, withPermission: boolean, archived = false) => {
+      const [r] = await db.db.execute<{ id: string }>(sql`
+        INSERT INTO admin_roles (key, name, description, archived_at)
+        VALUES (${key}, ${key}, 'Synthetic role for the check-in job test', ${archived ? sql`now()` : sql`NULL`})
+        RETURNING id::text AS id`);
+      // Every role holds some permission; only safety.escalations brings the notice.
+      await db.db.execute(sql`
+        INSERT INTO admin_role_permissions (role_id, permission_key)
+        VALUES (${r!.id}::uuid, ${withPermission ? 'safety.escalations' : 'users.read'})`);
+      return r!.id;
+    };
+    const yes = await role(`${word}_yes`, true);
+    const no = await role(`${word}_no`, false);
+    const archived = await role(`${word}_old`, true, true);
+    const admins: Record<string, string> = {};
+    const adminWith = async (
+      label: string,
+      roleId: string,
+      opts: { status?: string; revoked?: boolean; expired?: boolean } = {},
+    ) => {
+      const [a] = await db.db.execute<{ id: string }>(sql`
+        INSERT INTO admin_users (email, full_name, display_name, status, password_hash)
+        VALUES (${`ck-${run}-${label}@example.com`}, 'Synthetic Desk', 'Desk', ${opts.status ?? 'active'}::admin_status_t,
+                'not-a-real-hash')
+        RETURNING id::text AS id`);
+      await db.db.execute(sql`
+        INSERT INTO admin_user_roles (admin_id, role_id, granted_at, expires_at, revoked_at)
+        VALUES (${a!.id}::uuid, ${roleId}::uuid, now() - interval '2 days',
+                ${opts.expired ? sql`now() - interval '1 day'` : sql`NULL`},
+                ${opts.revoked ? sql`now() - interval '1 day'` : sql`NULL`})`);
+      admins[label] = a!.id;
+    };
+    try {
+      await adminWith('holder', yes);
+      await adminWith('revoked', yes, { revoked: true });
+      await adminWith('expired', yes, { expired: true });
+      await adminWith('archived', archived);
+      await adminWith('noperm', no);
+      await adminWith('inactive', yes, { status: 'suspended' });
+      const date = await acceptedDate(-30);
+      const options = { logger: recordingLogger(), now: NOW, onlyIds: date.checkins };
+      await escalateMissedCheckins(db, options);
+      // A rerun of the same escalation (the check-ins put back as live): no second notice.
+      await db.db.execute(sql`
+        UPDATE safety_checkins SET status = 'due', alert_sent_at = NULL
+         WHERE id = ANY(${`{${date.checkins.join(',')}}`}::uuid[])`);
+      const rerun = await escalateMissedCheckins(db, options);
+      expect([rerun.escalated, rerun.failed]).toEqual([2, 0]);
+      const counts = await db.db.execute<{ admin_id: string; n: number }>(sql`
+        SELECT admin_id::text AS admin_id, count(*)::int AS n FROM admin_notifications
+         WHERE admin_id = ANY(${`{${Object.values(admins).join(',')}}`}::uuid[])
+           AND type = 'safety.escalation_created'
+         GROUP BY admin_id`);
+      const byLabel = Object.fromEntries(
+        Object.entries(admins).map(([label, id]) => [
+          label,
+          counts.find((c) => c.admin_id === id)?.n ?? 0,
+        ]),
+      );
+      // Two members missed the check-in: two escalations, one notice each for the holder.
+      expect(byLabel).toEqual({
+        holder: 2,
+        revoked: 0,
+        expired: 0,
+        archived: 0,
+        noperm: 0,
+        inactive: 0,
+      });
+    } finally {
+      await locked(async () => {
+        await db.db.execute(
+          sql`DELETE FROM admin_notifications WHERE admin_id = ANY(${`{${Object.values(admins).join(',')}}`}::uuid[])`,
+        );
+        await db.db.execute(
+          sql`DELETE FROM admin_user_roles WHERE admin_id = ANY(${`{${Object.values(admins).join(',')}}`}::uuid[])`,
+        );
+        await db.db.execute(
+          sql`DELETE FROM admin_users WHERE id = ANY(${`{${Object.values(admins).join(',')}}`}::uuid[])`,
+        );
+        await db.db.execute(
+          sql`DELETE FROM admin_roles WHERE id = ANY(${`{${yes},${no},${archived}}`}::uuid[])`,
+        );
+      });
+    }
+  });
 });
