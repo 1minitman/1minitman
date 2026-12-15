@@ -7,7 +7,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./routes": "./src/routes/index.ts",
-    "./client": "./src/client.ts"
+    "./client": "./src/client.ts",
+    "./openapi-parts": "./scripts/openapi-parts.mjs"
   },
   "scripts": {
     "generate": "node scripts/generate.mjs",

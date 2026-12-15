@@ -104,6 +104,7 @@ const openAccount = async () => {
   deviceHashes.add(deviceHash);
   const sessions = createSessionTokens({ database: database!, redis: redis!, access });
   await postgresSignupAccounts(database!, sessions).open({
+    clientKind: 'app',
     email,
     locale: 'en',
     deviceHash,
@@ -116,7 +117,11 @@ const openAccount = async () => {
       FROM users u JOIN sessions s ON s.user_id = u.id WHERE u.email = ${email}`);
   redisKeys.add(sessionDenyKey(row!.session));
   redisKeys.add(entitlementCacheKey(row!.member));
-  return { email, deviceHash, caller: { memberId: row!.member, sessionId: row!.session } };
+  return {
+    email,
+    deviceHash,
+    caller: { memberId: row!.member, sessionId: row!.session, clientKind: 'app' },
+  };
 };
 
 const module = () =>
@@ -172,7 +177,7 @@ describe.skipIf(!ready)('onboarding on PostgreSQL and Redis (MOD-03-API-03b)', (
       last_name: 'Lovelace',
       draft: { birth_date: ADULT, gender: 'woman', interested_in: 'men' },
     });
-    const [password] = await admin!.db.execute<{ hash: string }>(sql`
+    const [password] = await database!.db.execute<{ hash: string }>(sql`
       SELECT password_hash AS hash FROM password_credentials WHERE user_id = ${caller.memberId}::uuid`);
     expect(password!.hash.startsWith('$argon2id$')).toBe(true);
 

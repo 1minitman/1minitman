@@ -1,3 +1,4 @@
+import type { ClientKind } from '../../../platform/auth';
 import { isIP } from 'node:net';
 import { ProblemError } from '../../../platform/errors';
 import type { Logger } from '../../../platform/logger';
@@ -45,6 +46,8 @@ export interface SignupAccounts {
     platform: ClientPlatform;
     verdict: IntegrityVerdict;
     ip: string | null;
+    /** `web` in web mode, else `app`; fixed on the session (P-0517). */
+    clientKind: ClientKind;
     /** Display only, cleaned (TRX-182). */
     details?: DeviceDetails;
   }): Promise<SignupOutcome>;
@@ -92,6 +95,8 @@ export interface EmailVerifyInput {
   locale: SignupLocale;
   platform: ClientPlatform;
   ip: string;
+  /** `web` in web mode, else `app`; fixed on the session (P-0517). */
+  clientKind: ClientKind;
   /** Display only, cleaned (TRX-182). */
   details?: DeviceDetails;
 }
@@ -201,6 +206,7 @@ export const createEmailSignup = (deps: EmailSignupDeps) => {
       platform: input.platform,
       verdict,
       ip: inetOrNull(input.ip),
+      clientKind: input.clientKind,
       details: input.details,
     });
   };
