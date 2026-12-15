@@ -91,10 +91,8 @@ import {
   postgresAccountStatus,
   postgresEntitlementSource,
   redisEntitlementCache,
-  createAbuseRuleEvaluator,
-  postgresAbuseHitRecorder,
-  postgresAbuseRuleSource,
 } from './modules/member-identity';
+import { postgresAbuseRuleEvaluator } from './modules/safety';
 import {
   createMediaService,
   createPreferencesService,
@@ -513,11 +511,7 @@ const variantSigner = exportsStorage
 const memberProfile = createProfileService({
   store: postgresProfileStore(database, variantSigner ? { signer: variantSigner } : {}),
   entitlements: memberEntitlements,
-  abuse: createAbuseRuleEvaluator({
-    source: postgresAbuseRuleSource(database),
-    hits: postgresAbuseHitRecorder(database),
-    logger,
-  }),
+  abuse: postgresAbuseRuleEvaluator({ database, logger, limiter: rateLimits.limiter }),
 });
 // MOD-04-API-04: the member's media. Uploads go to the quarantine bucket with the same R2 token
 // as the export links; without storage the routes answer 503. `media.process` takes the
@@ -653,11 +647,7 @@ const memberIntros = createIntroService({
     source: postgresEntitlementSource(database),
     cache: redisEntitlementCache(redis),
   }),
-  abuse: createAbuseRuleEvaluator({
-    source: postgresAbuseRuleSource(database),
-    hits: postgresAbuseHitRecorder(database),
-    logger,
-  }),
+  abuse: postgresAbuseRuleEvaluator({ database, logger, limiter: rateLimits.limiter }),
   presence: redisIntroPresence(redis),
   publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
   logger,
@@ -684,11 +674,7 @@ const memberSend = createMessageSender({
     source: postgresEntitlementSource(database),
     cache: redisEntitlementCache(redis),
   }),
-  abuse: createAbuseRuleEvaluator({
-    source: postgresAbuseRuleSource(database),
-    hits: postgresAbuseHitRecorder(database),
-    logger,
-  }),
+  abuse: postgresAbuseRuleEvaluator({ database, logger, limiter: rateLimits.limiter }),
   limit: (policy, memberId) => checkRateLimit(rateLimits, policy, memberId, logger),
   publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
   logger,
@@ -828,11 +814,7 @@ const app = createApp({
         source: postgresEntitlementSource(database),
         cache: redisEntitlementCache(redis),
       }),
-      abuse: createAbuseRuleEvaluator({
-        source: postgresAbuseRuleSource(database),
-        hits: postgresAbuseHitRecorder(database),
-        logger,
-      }),
+      abuse: postgresAbuseRuleEvaluator({ database, logger, limiter: rateLimits.limiter }),
       signer: nullChatSigner,
       codec: requestsCodec(),
       publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
