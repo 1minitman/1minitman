@@ -95,3 +95,8 @@ export const placeholderProviders = (appEnv: string): MediaProviders => {
 export const placeholderProvidersFromProcess = (
   source: Record<string, string | undefined> = process.env,
 ): MediaProviders => placeholderProviders(source.APP_ENV ?? 'local');
+
+/** The placeholder face matcher alone (P-0423's re-match), for the process's `APP_ENV`. */
+export const placeholderFaceMatcherFromProcess = (
+  source: Record<string, string | undefined> = process.env,
+) => placeholderProvidersFromProcess(source).faceMatcher;
