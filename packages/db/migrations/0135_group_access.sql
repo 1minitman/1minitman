@@ -122,8 +122,10 @@ CREATE POLICY group_message_reactions_own_add ON group_message_reactions FOR INS
                              AND m.id = group_message_reactions.message_id
                              AND m.created_at = group_message_reactions.message_created_at
                              AND m.deleted_at IS NULL));
+-- A change reaches only rows the member can read (group_message_reactions_member_read: active in
+-- the group), so a member who left changes nothing; the column grant leaves only the emoji.
 CREATE POLICY group_message_reactions_own_change ON group_message_reactions FOR UPDATE
   USING (user_id = app_current_user_id())
-  WITH CHECK (user_id = app_current_user_id() AND group_member_status(group_id) = 'active');
+  WITH CHECK (user_id = app_current_user_id());
 CREATE POLICY group_message_reactions_own_remove ON group_message_reactions FOR DELETE
   USING (user_id = app_current_user_id());
