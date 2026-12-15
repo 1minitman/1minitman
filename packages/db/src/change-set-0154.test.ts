@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import postgres from 'postgres';
 import { databaseReady } from './test-env';
+import { withRemoteConfigForTest } from './test-fixtures';
 
 // Proves migration 0154_meetup_writes.sql (MOD-13-API-03, P-0555; TRX-340; rules 1–8, 29) with
 // roles.sql: the member's only write paths for meet-ups. Each case runs in an owner transaction
@@ -636,5 +637,202 @@ describe.skipIf(!ready)('migration 0154: the meet-up write paths', () => {
       { name: 'propose_meetup_time', ...write },
       { name: 'respond_meetup', ...write },
     ]);
+  });
+});
+
+describe.skipIf(!ready)('migration 0154: the paths the review of #549 pinned', () => {
+  const proposals = async (tx: Tx, meetup: string) =>
+    Object.fromEntries(
+      (
+        await tx<{ id: string; status: string }[]>`
+          SELECT id::text AS id, status FROM meetup_time_proposals WHERE meetup_id = ${meetup}::uuid`
+      ).map((p) => [p.id, p.status]),
+    );
+  const checkinOf = async (tx: Tx, meetup: string, user: string) => {
+    await tx`INSERT INTO safety_checkins (meetup_id, user_id, due_at, respond_by)
+             VALUES (${meetup}::uuid, ${user}::uuid, now() + interval '26 hours',
+                     now() + interval '26 hours 15 minutes')`;
+  };
+  const checkinStatus = async (tx: Tx, meetup: string) =>
+    (
+      await tx<{ s: string }[]>`
+        SELECT status::text AS s FROM safety_checkins WHERE meetup_id = ${meetup}::uuid`
+    ).map((r) => r.s);
+
+  test('create: an expired invite does not hold the chat; a first message takes a slot and is refused under a new_conversations restriction; the invite expiry is its key; a paused group is not found', async () => {
+    const seen = await withRemoteConfigForTest({ 'meetup.invite_expiry_hours': 12 }, () =>
+      rolledBack(async (tx) => {
+        const w = await world(tx);
+        const old = String(await date(tx, w, w.A));
+        await tx`UPDATE meetups SET invite_expires_at = now() - interval '1 minute' WHERE id = ${old}::uuid`;
+        const fresh = String(await date(tx, w, w.B));
+        const [m] = await tx<
+          { e: Date }[]
+        >`SELECT invite_expires_at AS e FROM meetups WHERE id = ${fresh}::uuid`;
+        // A chat where C has not written yet: the date is their first message.
+        const ac = await w.conversation(w.A, w.C);
+        await tx`UPDATE conversation_participants SET holds_slot = false, slot_acquired_at = NULL
+                  WHERE conversation_id = ${ac}::uuid AND user_id = ${w.C}::uuid`;
+        await tx`SAVEPOINT r`;
+        await tx`INSERT INTO account_restrictions (user_id, kind, scope, source, reason_code)
+                 VALUES (${w.C}::uuid, 'restricted', '{new_conversations}', 'moderator', 'test')`;
+        const restricted = await date(tx, w, w.C, { chat: ac });
+        await tx`ROLLBACK TO SAVEPOINT r`;
+        const slotted = typeof (await date(tx, w, w.C, { chat: ac }));
+        const [slot] = await tx<{ h: boolean }[]>`
+          SELECT holds_slot AS h FROM conversation_participants
+           WHERE conversation_id = ${ac}::uuid AND user_id = ${w.C}::uuid`;
+        await tx`UPDATE groups SET status = 'paused' WHERE id = ${w.group}::uuid`;
+        const paused = await event(tx, w, w.A);
+        return {
+          fresh: typeof fresh,
+          expiry: m!.e.getTime(),
+          restricted,
+          slotted,
+          slot: slot!.h,
+          paused,
+        };
+      }),
+    );
+    expect(Math.abs(seen.expiry - (Date.now() + 12 * HOUR))).toBeLessThan(60_000);
+    expect({ ...seen, expiry: 0 }).toEqual({
+      fresh: 'string',
+      expiry: 0,
+      restricted: '42501 restricted',
+      slotted: 'string',
+      slot: true,
+      paused: 'P0002 not found',
+    });
+  });
+
+  test('respond: only an answer status; never after the end; a decline cancels live check-ins; acceptance clears the invite expiry', async () => {
+    const seen = await rolledBack(async (tx) => {
+      const w = await world(tx);
+      const id = String(await date(tx, w, w.A));
+      const out: Record<string, unknown> = {};
+      for (const status of ['invited', 'pending_approval', 'waitlist']) {
+        out[status] = await respond(tx, w.B, id, status);
+      }
+      await respond(tx, w.B, id, 'going');
+      out.expiry = (await meetupRow(tx, id)).invite_expires_at;
+      await tx`UPDATE meetups SET starts_at = now() - interval '3 hours', ends_at = now() - interval '1 hour'
+                WHERE id = ${id}::uuid`;
+      out.ended = await respond(tx, w.B, id, 'declined');
+      await tx`DELETE FROM meetups WHERE id = ${id}::uuid`;
+      const no = String(await date(tx, w, w.A));
+      await checkinOf(tx, no, w.A);
+      await respond(tx, w.B, no, 'declined');
+      out.checkins = await checkinStatus(tx, no);
+      return out;
+    });
+    expect(seen).toEqual({
+      invited: '22023 invalid',
+      pending_approval: '22023 invalid',
+      waitlist: '22023 invalid',
+      expiry: null,
+      ended: '55000 not open',
+      checkins: ['cancelled'],
+    });
+  });
+
+  test('accepting a new time: refused once it has passed; keeps the meet-up’s own length; supersedes every other pending proposal', async () => {
+    const seen = await rolledBack(async (tx) => {
+      const w = await world(tx);
+      // Three hours long, not the default.
+      const id = String(await date(tx, w, w.A, { starts: inHours(24), ends: inHours(27) }));
+      const mine = String(await propose(tx, w.A, id, inHours(28)));
+      const theirs = String(await propose(tx, w.B, id, inHours(40)));
+      // An older pending proposal of A's, as a second device might leave it.
+      await tx`UPDATE meetup_time_proposals SET status = 'pending' WHERE id = ${mine}::uuid`;
+      await tx`SAVEPOINT p`;
+      await tx`UPDATE meetup_time_proposals SET starts_at = now() - interval '1 hour' WHERE id = ${theirs}::uuid`;
+      const past = await respond(tx, w.A, id, 'going');
+      await tx`ROLLBACK TO SAVEPOINT p`;
+      const accepted = await respond(tx, w.A, id, 'going');
+      const m = await meetupRow(tx, id);
+      return {
+        past,
+        accepted,
+        length: m.ends_at.getTime() - m.starts_at.getTime(),
+        p: await proposals(tx, id),
+        mine,
+        theirs,
+      };
+    });
+    expect([seen.past, seen.accepted, seen.length]).toEqual([
+      '22023 time in the past',
+      'going accepted',
+      3 * HOUR,
+    ]);
+    expect([seen.p[seen.mine], seen.p[seen.theirs]]).toEqual(['superseded', 'accepted']);
+  });
+
+  test('propose: an earlier pending proposal is superseded at once; refused on a cancelled date or an expired invite', async () => {
+    const seen = await rolledBack(async (tx) => {
+      const w = await world(tx);
+      const id = String(await date(tx, w, w.A));
+      const first = String(await propose(tx, w.B, id, inHours(30)));
+      const second = String(await propose(tx, w.A, id, inHours(31)));
+      const after = await proposals(tx, id);
+      await tx`SAVEPOINT x`;
+      await tx`UPDATE meetups SET status = 'proposed', invite_expires_at = now() - interval '1 minute' WHERE id = ${id}::uuid`;
+      const expired = await propose(tx, w.B, id, inHours(32));
+      await tx`ROLLBACK TO SAVEPOINT x`;
+      await cancel(tx, w.A, id);
+      const cancelled = await propose(tx, w.B, id, inHours(32));
+      return {
+        first: after[first],
+        second: after[second],
+        expired,
+        cancelled,
+        declined: (await proposals(tx, id))[second],
+      };
+    });
+    expect(seen).toEqual({
+      first: 'superseded',
+      second: 'pending',
+      expired: '55000 not open',
+      cancelled: '55000 not open',
+      // cancel: pending proposals become declined
+      declined: 'declined',
+    });
+  });
+
+  test('the pair cancel: an ended date is left as it is; live check-ins of a cancelled date are cancelled', async () => {
+    const seen = await rolledBack(async (tx) => {
+      const w = await world(tx);
+      const live = String(await date(tx, w, w.A));
+      await checkinOf(tx, live, w.A);
+      const cd = await w.conversation(w.A, w.C);
+      const ended = String(await date(tx, w, w.A, { chat: cd }));
+      await tx`UPDATE meetups SET starts_at = now() - interval '3 hours', ends_at = now() - interval '1 hour'
+                WHERE id = ${ended}::uuid`;
+      await tx`INSERT INTO blocks (blocker_id, blocked_id, surface)
+               VALUES (${w.A}, ${w.B}, 'chat_actions'), (${w.A}, ${w.C}, 'chat_actions')`;
+      const b = await as(tx, w.A, 'SELECT cancel_meetups_for_pair($1::uuid, $2::uuid)', [w.A, w.B]);
+      const c = await as(tx, w.A, 'SELECT cancel_meetups_for_pair($1::uuid, $2::uuid)', [w.A, w.C]);
+      return {
+        b,
+        c,
+        checkins: await checkinStatus(tx, live),
+        ended: (await meetupRow(tx, ended)).status,
+      };
+    });
+    expect(seen).toEqual({ b: 1, c: 0, checkins: ['cancelled'], ended: 'proposed' });
+  });
+
+  test('live and visible: a hidden participant cannot answer a date; a group member blocked by the event’s creator finds nothing', async () => {
+    const seen = await rolledBack(async (tx) => {
+      const w = await world(tx);
+      const id = String(await date(tx, w, w.A));
+      await tx`UPDATE conversation_participants SET hidden_at = now()
+                WHERE conversation_id = ${w.chat}::uuid AND user_id = ${w.B}::uuid`;
+      const hidden = await respond(tx, w.B, id, 'going');
+      const ev = String(await event(tx, w, w.A, { rule: 'any_member' }));
+      await tx`INSERT INTO blocks (blocker_id, blocked_id, surface) VALUES (${w.A}, ${w.C}, 'group')`;
+      const blocked = await respond(tx, w.C, ev, 'going');
+      return { hidden, blocked };
+    });
+    expect(seen).toEqual({ hidden: '55000 not live', blocked: 'P0002 not found' });
   });
 });
