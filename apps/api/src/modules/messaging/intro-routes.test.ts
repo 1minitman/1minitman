@@ -170,6 +170,8 @@ describe('the intro routes', () => {
     const intros: IntroService = {
       open: () => Promise.resolve(session),
       message: () => Promise.resolve(message),
+      decide: () => Promise.reject(new Error('not called')),
+      skip: () => Promise.reject(new Error('not called')),
     };
     const app = appWith(intros, 1);
     await policies.reload();
