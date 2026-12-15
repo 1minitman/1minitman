@@ -610,6 +610,12 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     proof: LEGAL_PROOF,
   },
   'POST /admin/v1/legal/{id}/publish': gated('legal.publish', LEGAL_PROOF, 'MOD-16'),
+  // MOD-16-API-01b (P-0583, TRX-368; GAP-MOD16-18): the native review of a pcm or fr draft.
+  'POST /admin/v1/legal/{id}/native-review': {
+    module: 'MOD-16',
+    writes: [['legal.version.native_review']],
+    proof: LEGAL_PROOF,
+  },
 
   // MOD-11 templates (MOD-11-API-04a, TRX-152): a create, and a PATCH that is either a direct
   // edit or, for `required_channels` alone, an approval request (GAP-MOD11-17).
@@ -779,8 +785,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // 123 on develop, plus MOD-09-API-09b's three risk writes (P-0499), P-0490's six
     // (MOD-09-API-06b): watch, unwatch, QA, the age check's two writes and the ID open, and
     // MOD-09-API-08's four ladder and appeal writes (P-0494), and MOD-16-API-01's three legal
-    // writes (P-0575).
-    expect(writes.length).toBe(139);
+    // writes (P-0575), and MOD-16-API-01b's legal native review (P-0583).
+    expect(writes.length).toBe(140);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

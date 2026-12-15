@@ -3,6 +3,7 @@ import {
   adminLegalCreateRoute,
   adminLegalDiffRoute,
   adminLegalListRoute,
+  adminLegalNativeReviewRoute,
   adminLegalPatchRoute,
   adminLegalPublishRoute,
 } from '@1minitman/contracts/routes';
@@ -24,10 +25,12 @@ import { LEGAL_PUBLISH_ACTION } from '../infrastructure/legal-publish-executor';
 // TRX-360). Legal documents are not country-scoped (no country on the row), so every guard is
 // global. Drafts under `content.manage`; publishing is an approval request under `legal.publish`
 // (its seeded `requires_reauth` makes the guard ask for a fresh step-up); acceptance under
-// `privacy.requests` or `analytics.read`, counts only.
+// `privacy.requests` or `analytics.read`, counts only. The native review of a pcm or fr draft
+// (MOD-16-API-01b; GAP-MOD16-18) under `content.review`, as help articles record theirs.
 
 const MANAGE = 'content.manage';
 const PUBLISH = 'legal.publish';
+const REVIEW = 'content.review';
 /** `privacy.requests` last: it is the route's documented permission (`requireAnyAdmin`). */
 const ACCEPTANCE = ['analytics.read', 'privacy.requests'] as const;
 
@@ -44,6 +47,7 @@ const unwiredRepository: LegalRepository = {
   list: down,
   create: down,
   update: down,
+  nativeReview: down,
   diff: down,
   acceptance: down,
 };
@@ -62,6 +66,7 @@ export const mountLegalAdminRoutes = (router: Router, deps: LegalAdminDeps): Rou
   router.on('GET', ['/legal', '/legal/:id/diff'], guards.requireAdmin(MANAGE));
   router.on('POST', '/legal', guards.requireAdmin(MANAGE), write);
   router.on('PATCH', '/legal/:id', guards.requireAdmin(MANAGE), requireIfMatch(), write);
+  router.on('POST', '/legal/:id/native-review', guards.requireAdmin(REVIEW), write);
   router.on('POST', '/legal/:id/publish', guards.requireAdmin(PUBLISH), write);
   router.on('GET', '/legal/:id/acceptance', requireAnyAdmin(guards, ACCEPTANCE));
 
@@ -102,6 +107,18 @@ export const mountLegalAdminRoutes = (router: Router, deps: LegalAdminDeps): Rou
       id,
       expectedVersion(c),
       changes,
+    );
+    if (!result.ok) return refuse(result);
+    setETag(c, result.value.etag);
+    return c.json(result.value, 200);
+  });
+
+  router.openapi(adminLegalNativeReviewRoute, async (c) => {
+    const id = c.req.valid('param').id.toLowerCase();
+    const { reason } = c.req.valid('json');
+    const result = await repository.nativeReview(
+      auditContextFrom(c, { permissionKey: REVIEW, reason }),
+      id,
     );
     if (!result.ok) return refuse(result);
     setETag(c, result.value.etag);

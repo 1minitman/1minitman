@@ -332,6 +332,137 @@ describe.skipIf(!ready)('member set-up on PostgreSQL (MOD-03-API-03c)', () => {
     });
   });
 
+  test('re-acceptance (MOD-16-API-01b): the legal block, and POST /consents in the re-accept window only', async () => {
+    // Published rows dated in the past cannot be made through the workflow (`published_at` is
+    // stamped now and `ck_legal_reaccept` needs 14 days), so they are written as the owner with
+    // triggers off, under a version no other file uses, and removed at the end.
+    const major = 700_000 + Math.floor(Math.random() * 99_999);
+    const v = (minor: number) => `${major}.${minor}`;
+    const owner = postgres(ownerUrl!, { max: 1, onnotice: () => {} });
+    const ids: string[] = [];
+    const publishedRow = async (
+      kind: string,
+      locale: string,
+      version: string,
+      days: { published: number; reaccept: number; effective: number },
+    ) => {
+      const [row] = await owner.begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = replica`;
+        return tx<{ id: string }[]>`
+          INSERT INTO legal_documents (kind, locale, version, title, short_version_md, body_md,
+                                       is_material_change, status, published_at, reaccept_from,
+                                       effective_at, counsel_review_ref, change_summary)
+          VALUES (${kind}::legal_doc_kind_t, ${locale}::app_locale, ${version}, 'Re-accept test',
+                  'Short', 'Body', true, 'published',
+                  now() + make_interval(days => ${days.published}),
+                  now() + make_interval(days => ${days.reaccept}),
+                  now() + make_interval(days => ${days.effective}),
+                  'CR-TEST', 'A new section')
+          RETURNING id::text AS id`;
+      });
+      ids.push(row!.id);
+      return row!.id;
+    };
+    try {
+      // Terms in its window: asked from 3 days ago, in effect in 5 days.
+      const windowed = await publishedRow('terms', 'en', v(1), {
+        published: -20,
+        reaccept: -3,
+        effective: 5,
+      });
+      // Privacy asked only in 13 days: outside its window.
+      const early = await publishedRow('privacy', 'en', v(2), {
+        published: -1,
+        reaccept: 13,
+        effective: 20,
+      });
+      // French Guidelines in effect since yesterday, asked from 10 days ago.
+      await publishedRow('guidelines', 'fr', v(3), {
+        published: -30,
+        reaccept: -10,
+        effective: -1,
+      });
+
+      const { caller } = await accountAtC5();
+      await grantC5(caller.memberId);
+      const s = setup();
+      const pendingOf = async (memberId: string) =>
+        (await s.legalPending({ memberId })).pending.filter((p) =>
+          p.version.startsWith(`${major}.`),
+        );
+
+      expect(await pendingOf(caller.memberId)).toEqual([
+        expect.objectContaining({ kind: 'terms', version: v(1), blocking: false }),
+      ]);
+      const [read] = await pendingOf(caller.memberId);
+      expect(new Date(read!.effective_at!).getTime()).toBeGreaterThan(Date.now());
+      expect(new Date(read!.reaccept_from).getTime()).toBeLessThan(Date.now());
+
+      const base = {
+        action: 'granted' as const,
+        screenCode: 'LG1',
+        textHash: null,
+        ip: null,
+        userAgent: null,
+      };
+      // The pending version is accepted in its window; the one in effect still is.
+      expect(
+        await s.recordConsent(caller, { ...base, kind: 'terms', documentId: windowed }),
+      ).toMatchObject({ kind: 'terms', version: v(1) });
+      expect(
+        await s.recordConsent(caller, {
+          ...base,
+          kind: 'terms',
+          documentId: await draftId('terms'),
+        }),
+      ).toMatchObject({ kind: 'terms', version: '0.9' });
+      // Outside its window: refused, nothing written.
+      expect(
+        await failure(s.recordConsent(caller, { ...base, kind: 'privacy', documentId: early })),
+      ).toBe('version_not_current');
+      const rows = await admin!.db.execute<{ version: string; doc: string | null }>(sql`
+        SELECT version, document_id::text AS doc FROM consent_records
+         WHERE user_id = ${caller.memberId}::uuid AND kind IN ('terms', 'privacy')
+           AND screen_code = 'LG1' ORDER BY created_at, id`);
+      expect([...rows].map((r) => r.version)).toEqual([v(1), '0.9']);
+      expect(rows[0]!.doc).toBe(windowed);
+
+      // The block reads the newest consent row of the kind (as `v_current_consents`): after the
+      // later grant of 0.9 the new version is due again; accepting it clears it.
+      expect((await pendingOf(caller.memberId)).map((p) => p.version)).toEqual([v(1)]);
+      await s.recordConsent(caller, { ...base, kind: 'terms', documentId: windowed });
+      expect(await pendingOf(caller.memberId)).toEqual([]);
+
+      // A French member: the Guidelines version in effect and not accepted is blocking; the
+      // account itself is not touched.
+      const fr = await accountAtC5('Bola');
+      await grantC5(fr.caller.memberId);
+      await admin!.db.execute(sql`
+        UPDATE users SET locale = 'fr' WHERE id = ${fr.caller.memberId}::uuid`);
+      const [before] = await admin!.db.execute<{ status: string; step: number }>(sql`
+        SELECT status::text AS status, onboarding_step AS step FROM users
+         WHERE id = ${fr.caller.memberId}::uuid`);
+      const frPending = await pendingOf(fr.caller.memberId);
+      expect(frPending).toContainEqual(
+        expect.objectContaining({ kind: 'guidelines', version: v(3), blocking: true }),
+      );
+      expect(frPending).toContainEqual(
+        expect.objectContaining({ kind: 'terms', version: v(1), blocking: false }),
+      );
+      const [after] = await admin!.db.execute<{ status: string; step: number }>(sql`
+        SELECT status::text AS status, onboarding_step AS step FROM users
+         WHERE id = ${fr.caller.memberId}::uuid`);
+      expect(after).toEqual(before!);
+    } finally {
+      await owner.begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = replica`;
+        await tx`DELETE FROM consent_records WHERE document_id = ANY(${`{${ids.join(',')}}`}::uuid[])`;
+        await tx`DELETE FROM legal_documents WHERE id = ANY(${`{${ids.join(',')}}`}::uuid[])`;
+      });
+      await owner.end();
+    }
+  });
+
   test('legal read: English fallback; production serves published documents only', async () => {
     const s = setup();
     const terms = await s.readLegal('terms', 'pcm');
