@@ -106,6 +106,7 @@ import {
   type Moderation,
   type ModerationRoutesDeps,
 } from '../modules/media-moderation';
+import { mountWebBillingRoutes, type WebCheckout } from '../modules/billing';
 import { mountCatalogueRoutes, type SafetyCatalogue } from '../modules/safety-catalogue';
 import { mountSafetyCaseRoutes, type CaseExtras, type SafetyCases } from '../modules/safety-cases';
 import { mountRuleRoutes, type SafetyRules } from '../modules/safety-rules';
@@ -350,6 +351,8 @@ export interface SurfaceDeps {
    * no database), the routes answer 503 after their guards.
    */
   memberMedia?: MediaService;
+  /** MOD-10-API-04a: web checkout through Flutterwave (`/v1/billing/flutterwave/*`); absent, 503. */
+  webCheckout?: WebCheckout;
   /**
    * MOD-03-API-03a: email sign-up (`POST /v1/auth/email/start`, `/verify`). Absent, both answer
    * 503.
@@ -454,6 +457,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.member,
       rateLimits: deps.rateLimits,
       ...(deps.memberMedia ? { media: deps.memberMedia } : {}),
+    });
+    mountWebBillingRoutes(router, {
+      guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
+      idempotency: deps.idempotency,
+      ...(deps.webCheckout ? { checkout: deps.webCheckout } : {}),
     });
     mountSignInRoutes(router, {
       guards: deps.auth.member,

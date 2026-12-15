@@ -5,6 +5,7 @@
     "paths-abuse-rules.json",
     "paths-auth.json",
     "paths-badge.json",
+    "paths-billing.json",
     "paths-blocks.json",
     "paths-calls.json",
     "paths-config.json",
