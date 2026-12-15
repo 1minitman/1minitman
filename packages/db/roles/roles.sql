@@ -86,11 +86,16 @@ REVOKE DELETE ON partner_preferences FROM app_api;
 REVOKE UPDATE, DELETE ON nickname_history FROM app_api;
 REVOKE INSERT, UPDATE, DELETE ON badge_applications FROM app_api;
 GRANT INSERT (user_id, trigger_surface) ON badge_applications TO app_api;
-GRANT UPDATE (status, steps_done, current_step, submitted_at, payment_transaction_id, sla_due_at,
-              reminder_sent_at, updated_at) ON badge_applications TO app_api;
-REVOKE UPDATE, DELETE ON liveness_sessions FROM app_api;
-GRANT UPDATE (status, completed_at, sent_to_manual_review) ON liveness_sessions TO app_api;
-REVOKE UPDATE, DELETE ON verification_records FROM app_api;
+-- sla_due_at is computed at submit by badge_applications_member_bounds() (migration 0088,
+-- TRX-263). The face check's result and the verification records are written only through the
+-- 0088 definers below; a member inserts only a new pending face-check session. A table REVOKE
+-- also takes back the column grants of earlier runs.
+GRANT UPDATE (status, steps_done, current_step, submitted_at, payment_transaction_id, reminder_sent_at,
+              updated_at) ON badge_applications TO app_api;
+REVOKE INSERT, UPDATE, DELETE ON liveness_sessions FROM app_api;
+GRANT INSERT (user_id, vendor, vendor_session_id, attempt_no, badge_application_id)
+  ON liveness_sessions TO app_api;
+REVOKE INSERT, UPDATE, DELETE ON verification_records FROM app_api;
 
 -- Member words (TRX-243, P-0442, GAP-MOD08-17): the admin API reads every column of these tables
 -- but the member-written text (messages.body, intro_messages.body and transcript,
@@ -136,9 +141,9 @@ END $$;
 -- messages.edited_at has no member action (MOD-08 plan §3.2), so neither is granted (migration
 -- 0074, TRX-250). Same pattern: table UPDATE taken back, columns granted by name.
 REVOKE UPDATE ON conversation_participants, messages FROM app_api;
-GRANT UPDATE (last_read_message_id, last_read_at, unread_count, muted_until, archived_at,
-              send_read_receipts) ON conversation_participants TO app_api;
-GRANT UPDATE (body, deleted_at) ON messages TO app_api;
+-- Migration 0087 (TRX-262): the read position and the unread count move only through mark_read(),
+-- and a message changes only through delete_message() (a member could otherwise forge either).
+GRANT UPDATE (muted_until, archived_at, send_read_receipts) ON conversation_participants TO app_api;
 -- What a member writes on insert (migration 0074, TRX-250; the row policies messages_send,
 -- intro_messages_send and dm_requests_send pick the row): the member-chosen columns only. Server
 -- columns take their defaults (created_at, safety_flags, safety_verdict, status, spam_score,
@@ -151,8 +156,8 @@ REVOKE INSERT ON messages, intro_messages, dm_requests FROM app_api;
 GRANT INSERT (conversation_id, id, sender_id, kind, body, reply_to_id, effect_key, meetup_id)
   ON messages TO app_api;
 GRANT INSERT (id, intro_session_id, sender_id, kind, body, media_id, duration_ms) ON intro_messages TO app_api;
--- dm_requests: no member insert at all since migration 0089 (P-0452): a request and its
--- conversation are written only by send_direct_spec(), whose checks a direct insert would skip.
+GRANT INSERT (id, conversation_id, sender_id, recipient_id, kind, note, group_id, replied_prompt_answer_id)
+  ON dm_requests TO app_api;
 -- The environment marker (migration 0042, TRX-187): every login reads it, only the migration role
 -- writes it, so no app login can change what app_env() reports.
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON app_environment FROM app_api, app_admin_api, app_worker;
@@ -287,11 +292,9 @@ GRANT EXECUTE ON FUNCTION send_message(uuid, uuid, uuid, message_kind_t, text, u
 GRANT EXECUTE ON FUNCTION record_message_failure(uuid, uuid, uuid, send_failure_t, uuid[], bytea) TO app_api;
 -- acquire_conversation_slot() (migration 0084): send_message() calls it; the member API's intro skip, decide and request accept will too.
 GRANT EXECUTE ON FUNCTION acquire_conversation_slot(uuid, uuid, int) TO app_api;
--- Direct Specs and their answers (migration 0089, P-0452, TRX-264): the only writers of dm_requests'
--- server-set columns and of a request's conversation.
-GRANT EXECUTE ON FUNCTION send_direct_spec(uuid, uuid, text, uuid, real, boolean, int, int, int) TO app_api;
-GRANT EXECUTE ON FUNCTION accept_dm_request(uuid, uuid, int) TO app_api;
-GRANT EXECUTE ON FUNCTION decline_dm_request(uuid, uuid) TO app_api;
+-- delete_message() and mark_read() (migration 0087, TRX-262): the member API's delete and read marking.
+GRANT EXECUTE ON FUNCTION delete_message(uuid, uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION mark_read(uuid, uuid, uuid) TO app_api;
 -- The intro message write path (migration 0074, TRX-250), same actor guard.
 GRANT EXECUTE ON FUNCTION send_intro_message(uuid, uuid, prompt_answer_kind_t, text, uuid, int, safety_verdict_t)
   TO app_api, app_worker;
@@ -328,6 +331,13 @@ GRANT EXECUTE ON FUNCTION nickname_is_held(text) TO app_api, app_worker;
 GRANT EXECUTE ON FUNCTION reorder_profile_media(uuid, media_kind_t, uuid[], uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION append_profile_media(uuid, uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION remove_profile_media(uuid, uuid) TO app_api;
+-- Migration 0088 (TRX-263, GAP-MOD06-28): the face check's and the phone step's writes (definers,
+-- 0007 actor guard). Only the member API records them; the worker and the console write these
+-- tables directly (BYPASSRLS, table grants unchanged).
+GRANT EXECUTE ON FUNCTION record_liveness_result(uuid, uuid, verification_result_t) TO app_api;
+GRANT EXECUTE ON FUNCTION request_liveness_manual_review(uuid, uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION record_verification(uuid, verification_kind_t, text, text, integer,
+                                              verification_result_t, numeric, uuid) TO app_api;
 
 -- Analytics: aggregates only.
 GRANT SELECT ON mv_admin_daily_kpis, mv_revenue_daily, mv_moderation_sla, v_research_summary TO app_readonly;

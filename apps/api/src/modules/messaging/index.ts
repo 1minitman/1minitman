@@ -58,24 +58,20 @@ export {
 export { mountSendRoutes, type SendRoutesDeps } from './http/send-routes';
 export { postgresSendStore } from './infrastructure/send-store';
 export { messageView, type MessageView } from './application/chat';
-// MOD-08-API-08 (P-0452, TRX-264): Direct Specs and DM requests.
+
+// MOD-08-API-07 (P-0451, TRX-262): read marking, settings, reactions and delete.
 export {
-  CHAT_FULL_ENTITLEMENT,
-  DIRECT_SPECS_ENTITLEMENT,
-  DIRECT_SPECS_UPSELL,
-  DS_CONFIG,
-  DS_DEFAULTS,
-  intOr,
-  limitOf,
-  overFairUse,
-  REQUESTS_PAGE_SIZE,
-} from './domain/direct-specs';
-export {
-  createDirectSpecs,
-  type DirectSpecRequest,
-  type DirectSpecs,
-  type DirectSpecsDeps,
-} from './application/direct-specs';
-export type { AnswerContext, DirectSpecStore, InboxRow } from './application/direct-spec-ports';
-export { mountDirectSpecRoutes, type DirectSpecRoutesDeps } from './http/direct-spec-routes';
-export { postgresDirectSpecStore, requestsCodec } from './infrastructure/direct-spec-store';
+  createConversationActions,
+  type ConversationActions,
+  type ConversationActionsDeps,
+} from './application/actions';
+export type {
+  ActionsStore,
+  ReactionRow,
+  ReactionTarget,
+  ReadContext,
+  SettingsPatch,
+} from './application/actions-ports';
+export { participantView } from './application/chat';
+export { mountActionsRoutes, type ActionsRoutesDeps } from './http/actions-routes';
+export { postgresActionsStore } from './infrastructure/actions-store';
