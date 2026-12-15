@@ -55,6 +55,13 @@ describe('create a meet-up (rules 2, 4)', () => {
       CreateMeetupRequestSchema.safeParse({ ...date, ends_at: '2027-01-02T09:00:00+01:00' })
         .success,
     ).toBe(false);
+    // The same instant (another offset) is not after it: refused.
+    expect(
+      CreateMeetupRequestSchema.safeParse({ ...date, ends_at: '2027-01-02T09:00:00Z' }).success,
+    ).toBe(false);
+    expect(
+      CreateMeetupRequestSchema.safeParse({ ...date, ends_at: '2027-01-02T09:00:01Z' }).success,
+    ).toBe(true);
     expect(CreateMeetupRequestSchema.safeParse({ ...date, title: 'x' }).success).toBe(false);
     expect(
       CreateMeetupRequestSchema.safeParse({ ...date, title: 'x'.repeat(MEETUP_TITLE_MAX + 1) })
