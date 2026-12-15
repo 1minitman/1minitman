@@ -18,6 +18,7 @@ describe.skipIf(!url || !ownerUrl)('disputes on PostgreSQL', () => {
   const admin = crypto.randomUUID();
   const users: string[] = [];
   const events: string[] = [];
+  const policies: string[] = [];
 
   beforeAll(async () => {
     database = createDatabase({ url: url!, surface: 'admin', appEnv: 'local' });
@@ -29,6 +30,22 @@ describe.skipIf(!url || !ownerUrl)('disputes on PostgreSQL', () => {
   });
 
   afterAll(async () => {
+    if (users.length > 0) {
+      await owner`DELETE FROM support_tickets WHERE user_id = ANY(${users}::uuid[])`;
+      await owner`DELETE FROM usage_counters WHERE user_id = ANY(${users}::uuid[])`;
+      await owner`DELETE FROM entitlement_grants WHERE user_id = ANY(${users}::uuid[])`;
+      // Clean-up only: `consent_records` is append-only (as in preferences.integration.test.ts).
+      await owner.begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = replica`;
+        await tx`DELETE FROM consent_records WHERE user_id = ANY(${users}::uuid[])`;
+      });
+      await owner`DELETE FROM invoices WHERE user_id = ANY(${users}::uuid[])`;
+      await owner`UPDATE transactions SET device_id = NULL, refund_policy_document_id = NULL
+                   WHERE user_id = ANY(${users}::uuid[])`;
+      await owner`DELETE FROM devices WHERE user_id = ANY(${users}::uuid[])`;
+    }
+    if (policies.length > 0)
+      await owner`DELETE FROM legal_documents WHERE id = ANY(${policies}::uuid[])`;
     if (users.length > 0) {
       await owner`DELETE FROM disputes WHERE transaction_id IN
                     (SELECT id FROM transactions WHERE user_id = ANY(${users}::uuid[]))`;
@@ -125,6 +142,7 @@ describe.skipIf(!url || !ownerUrl)('disputes on PostgreSQL', () => {
       decided_by: null,
       decided_at: null,
       created_at: expect.any(String),
+      evidence: [],
       transaction: {
         kind: 'purchase',
         status: 'succeeded',
@@ -195,6 +213,157 @@ describe.skipIf(!url || !ownerUrl)('disputes on PostgreSQL', () => {
     expect(await audited(d.id)).toMatchObject([
       { action: 'billing.dispute.submit', after: { decision: 'declined' } },
     ]);
+  });
+
+  test('the evidence pack: seven sections from what we hold, facts and counts only; rebuilt until decided', async () => {
+    const store = postgresDisputeStore(database);
+    // Nothing held yet but the payment: every section built, most not recorded.
+    const bare = await disputed();
+    const empty = await store.buildEvidence(context('reviewing the chargeback'), bare.id);
+    expect(empty.evidence.map((s) => [s.key, s.recorded, s.included])).toEqual([
+      ['receipt', false, true],
+      ['terms', false, true],
+      ['refund_policy', false, true],
+      ['service', false, true],
+      ['purchase_context', false, true],
+      ['three_ds', false, true],
+      ['communications', false, true],
+    ]);
+    expect(empty.evidence[0]!.facts).toEqual({
+      product_code: bare.product,
+      amount_usd_cents: 975,
+      paid_at: '2026-12-01T10:00:00.000Z',
+      invoice: null,
+    });
+
+    // Everything held: the invoice, consents, policy, grant and usage, device, 3-DS, tickets.
+    const d = await disputed();
+    const [policy] = await owner<{ id: string }[]>`
+      INSERT INTO legal_documents (kind, version, locale, title, short_version_md, body_md)
+      VALUES ('refund_policy', ${`9.${Math.floor(Math.random() * 1e6)}`}, 'en', 'Refunds', 'Short', 'Body')
+      RETURNING id::text AS id`;
+    policies.push(policy!.id);
+    const [device] = await owner<{ id: string }[]>`
+      INSERT INTO devices (user_id, fingerprint_hash, platform, model)
+      VALUES (${d.user}::uuid, ${Buffer.alloc(32, 7)}, 'android', 'Pixel 9')
+      RETURNING id::text AS id`;
+    await owner`
+      UPDATE transactions SET refund_policy_document_id = ${policy!.id}::uuid, three_ds_result = 'passed',
+             device_id = ${device!.id}::uuid, ip_country = 'NG'
+       WHERE id = ${d.transactionId}::uuid`;
+    await owner`
+      INSERT INTO invoices (user_id, transaction_id, number, line_description, subtotal_usd_cents,
+                            total_usd_cents, billed_via, issued_at)
+      VALUES (${d.user}::uuid, ${d.transactionId}::uuid, ${`1MM-2026-R${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`},
+              'Premium, 1 month', 975, 975, 'flutterwave', '2026-12-01T10:01:00Z')`;
+    for (const [kind, version, at] of [
+      ['terms', '1.0', '2026-11-01T00:00:00Z'],
+      ['terms', '1.1', '2026-11-20T00:00:00Z'],
+      ['privacy', '2.0', '2026-11-20T00:00:00Z'],
+      // Accepted after the payment: not evidence for it.
+      ['terms', '1.2', '2026-12-05T00:00:00Z'],
+    ] as const) {
+      await owner`
+        INSERT INTO consent_records (user_id, kind, action, version, screen_code, ip, user_agent, created_at)
+        VALUES (${d.user}::uuid, ${kind}, 'granted', ${version}, 'B1', '203.0.113.9', 'test-agent', ${at})`;
+    }
+    await owner`
+      INSERT INTO entitlement_grants (user_id, source, plan_code, starts_at, ends_at)
+      VALUES (${d.user}::uuid, 'subscription', 'premium', '2026-12-01T10:00:05Z', '2026-12-31T10:00:05Z')`;
+    for (const [metric, day, count] of [
+      ['specs_viewed', '2026-12-02', 4],
+      ['specs_viewed', '2026-12-03', 2],
+      ['direct_specs_sent', '2026-12-03', 1],
+      // Before the plan: not counted.
+      ['specs_viewed', '2026-11-20', 9],
+    ] as const) {
+      await owner`
+        INSERT INTO usage_counters (user_id, metric, period_start, period_kind, count)
+        VALUES (${d.user}::uuid, ${metric}, ${day}, 'day', ${count})`;
+    }
+    await owner`
+      INSERT INTO support_tickets (user_id, channel, subject)
+      VALUES (${d.user}::uuid, 'email', 'About my charge')`;
+
+    const pack = await store.buildEvidence(context('reviewing the chargeback'), d.id);
+    const facts = Object.fromEntries(pack.evidence.map((s) => [s.key, s]));
+    expect(pack.evidence.every((s) => s.recorded && s.included)).toBe(true);
+    expect(facts.receipt!.facts).toMatchObject({
+      invoice: { line_description: 'Premium, 1 month', total_usd_cents: 975, credit_usd_cents: 0 },
+    });
+    expect(facts.terms!.facts).toEqual({
+      accepted: [
+        { kind: 'privacy', version: '2.0', accepted_at: '2026-11-20T00:00:00.000Z' },
+        { kind: 'terms', version: '1.1', accepted_at: '2026-11-20T00:00:00.000Z' },
+      ],
+    });
+    expect(facts.refund_policy!.facts).toMatchObject({ document: { locale: 'en' } });
+    expect(facts.service!.facts).toEqual({
+      grant: {
+        source: 'subscription',
+        plan_code: 'premium',
+        starts_at: '2026-12-01T10:00:05.000Z',
+        ends_at: '2026-12-31T10:00:05.000Z',
+        revoked_at: null,
+      },
+      usage: { direct_specs_sent: 1, specs_viewed: 6 },
+      messages_sent: 0,
+    });
+    expect(facts.purchase_context!.facts).toEqual({ ip_country: 'NG', device_platform: 'android' });
+    expect(facts.three_ds!.facts).toEqual({ result: 'passed' });
+    expect(facts.communications!.facts).toEqual({
+      tickets: [{ ref: expect.stringMatching(/^S-\d+$/), opened_at: expect.any(String) }],
+    });
+    // No member words, address, IP, agent or device model anywhere in the pack.
+    const text = JSON.stringify(pack.evidence);
+    for (const secret of ['About my charge', '203.0.113.9', 'test-agent', 'Pixel 9', '@example']) {
+      expect(text).not.toContain(secret);
+    }
+    // Its audit row names the sections recorded, never their facts.
+    const rows = await audited(d.id);
+    expect(rows.at(-1)).toMatchObject({
+      action: 'billing.dispute.evidence_build',
+      permission_key: 'billing.disputes',
+      after: { recorded: [...pack.evidence.map((s) => s.key)] },
+    });
+    expect(JSON.stringify(rows)).not.toContain('Premium, 1 month');
+
+    // A decline keeps the sections named; once decided the pack is not rebuilt.
+    await store.decide(context('the plan was used'), d.id, {
+      action: 'decline',
+      comment: 'Service delivered and used.',
+      sections: ['receipt', 'service', 'service', 'three_ds'],
+    });
+    const kept = await store.get(d.id);
+    expect(kept!.evidence.filter((s) => s.included).map((s) => s.key)).toEqual([
+      'receipt',
+      'service',
+      'three_ds',
+    ]);
+    expect((await audited(d.id)).at(-1)).toMatchObject({
+      action: 'billing.dispute.submit',
+      after: { decision: 'declined', sections: ['receipt', 'service', 'service', 'three_ds'] },
+    });
+    await expect(store.buildEvidence(context('again'), d.id)).rejects.toMatchObject({
+      code: 'already_decided',
+    });
+    for (const status of ['won', 'closed']) {
+      const shut = await disputed(null, status);
+      await expect(store.buildEvidence(context('too late'), shut.id)).rejects.toMatchObject({
+        code: 'not_pending',
+      });
+    }
+    await expect(store.buildEvidence(context('none'), crypto.randomUUID())).rejects.toMatchObject({
+      code: 'not_found',
+    });
+    // A decline without sections leaves the pack as built.
+    const plain = await disputed();
+    await store.buildEvidence(context('reviewing the chargeback'), plain.id);
+    await store.decide(context('declining'), plain.id, {
+      action: 'decline',
+      comment: 'Used daily.',
+    });
+    expect((await store.get(plain.id))!.evidence.every((s) => s.included)).toBe(true);
   });
 
   test('a dispute no longer open, or none, is refused with nothing written', async () => {
