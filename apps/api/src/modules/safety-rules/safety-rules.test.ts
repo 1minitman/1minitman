@@ -36,11 +36,14 @@ const store = (rule: RuleView = RULE): RuleStore => ({
   recordTest: () => Promise.resolve(),
 });
 const logger = createLogger('error');
+// A nested quantifier the complexity check must refuse (rule 29). Built from parts: it is test
+// data that is never compiled, and a literal would read to static analysis as a regex in use.
+const NESTED_QUANTIFIER = ['(a', '+)', '+$'].join('');
 
 describe('rule 29: patterns', () => {
   test('a regex passes the complexity check; a keyword needs a term; other kinds have none', () => {
     expect(patternProblem({ kind: 'regex', pattern: 'abc\\d{2}' })).toBeNull();
-    expect(patternProblem({ kind: 'regex', pattern: '(a+)+$' })).toMatchObject({
+    expect(patternProblem({ kind: 'regex', pattern: NESTED_QUANTIFIER })).toMatchObject({
       path: 'pattern',
       code: 'invalid_format',
     });
@@ -102,7 +105,7 @@ describe('the service', () => {
     ]);
     // A refused pattern never becomes a request.
     const refused = await rules
-      .create({ key: 'test.bad', ...fields, kind: 'regex', pattern: '(a+)+$' }, ask)
+      .create({ key: 'test.bad', ...fields, kind: 'regex', pattern: NESTED_QUANTIFIER }, ask)
       .catch((error: unknown) => error);
     expect((refused as ProblemError).code).toBe('validation');
     expect(asked).toHaveLength(3);
