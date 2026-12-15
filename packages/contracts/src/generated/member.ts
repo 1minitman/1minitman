@@ -6550,6 +6550,82 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/abuse-rules/pack": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The client abuse-rule pack
+         * @description Active `block_inline` keyword and regex rules, for instant feedback on nickname, bio and notes (GAP-MOD09-12). The server applies the same rules again; `flag`, `warn_receiver` and `auto_restrict` rules never appear. Answered with an `ETag` (the pack `version`); a matching `If-None-Match` is 304.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: {
+                    "if-none-match"?: string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The pack. */
+                200: {
+                    headers: {
+                        ETag: string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AbuseRulePack"];
+                    };
+                };
+                /** @description Not changed since the `If-None-Match` version. */
+                304: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/verification/phone/start": {
         parameters: {
             query?: never;
@@ -7149,82 +7225,6 @@ export interface paths {
                 };
             };
         };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/abuse-rules/pack": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * The client abuse-rule pack
-         * @description Active `block_inline` keyword and regex rules, for instant feedback on nickname, bio and notes (GAP-MOD09-12). The server applies the same rules again; `flag`, `warn_receiver` and `auto_restrict` rules never appear. Answered with an `ETag` (the pack `version`); a matching `If-None-Match` is 304.
-         */
-        get: {
-            parameters: {
-                query?: never;
-                header?: {
-                    "if-none-match"?: string;
-                };
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description The pack. */
-                200: {
-                    headers: {
-                        ETag: string;
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["AbuseRulePack"];
-                    };
-                };
-                /** @description Not changed since the `If-None-Match` version. */
-                304: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `suspended`: Account suspended */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `internal`: Internal error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -11869,6 +11869,18 @@ export interface components {
             conversation_id: string;
             notice?: components["schemas"]["FairUseNotice"];
         };
+        AbuseRulePack: {
+            version: string;
+            rules: components["schemas"]["AbuseRulePackRule"][];
+        };
+        AbuseRulePackRule: {
+            key: string;
+            /** @enum {string} */
+            kind: "keyword" | "regex";
+            pattern: string;
+            applies_to: ("nickname" | "first_name" | "bio" | "job_title" | "message_early" | "message" | "group_name" | "group_rule" | "dm_note" | "prompt_text" | "status_note" | "report" | "email")[];
+            locales: ("en" | "pcm" | "fr")[];
+        };
         BadgePhoneChallenge: {
             /** Format: uuid */
             challenge_id: string;
@@ -11929,18 +11941,6 @@ export interface components {
             /** @description True when the refund must be asked of Apple (store purchase). */
             apple_guidance: boolean;
         } | null;
-        AbuseRulePack: {
-            version: string;
-            rules: components["schemas"]["AbuseRulePackRule"][];
-        };
-        AbuseRulePackRule: {
-            key: string;
-            /** @enum {string} */
-            kind: "keyword" | "regex";
-            pattern: string;
-            applies_to: ("nickname" | "first_name" | "bio" | "job_title" | "message_early" | "message" | "group_name" | "group_rule" | "dm_note" | "prompt_text" | "status_note" | "report" | "email")[];
-            locales: ("en" | "pcm" | "fr")[];
-        };
         Block: {
             /** Format: uuid */
             id: string;

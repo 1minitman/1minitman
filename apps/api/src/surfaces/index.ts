@@ -106,6 +106,7 @@ import {
 import { mountSafetyCaseRoutes, type CaseExtras, type SafetyCases } from '../modules/safety-cases';
 import { mountRiskRoutes, type SafetyRisk } from '../modules/safety-risk';
 import { mountReportRoutes, type SafetyReports } from '../modules/safety-reports';
+import { mountRulePackRoutes, type RulePackSource } from '../modules/safety';
 import type { IdempotencyStore } from '../platform/idempotency';
 import {
   mountActionsRoutes,
@@ -353,6 +354,8 @@ export interface SurfaceDeps {
   memberSignInMethods?: SignInMethods;
   /** PM8 prompts (MOD-04-API-03). */
   memberPrompts?: Prompts;
+  /** MOD-09-API-02b: the client abuse-rule pack. Absent, the route answers 503. */
+  memberRulePack?: RulePackSource;
   /** MOD-11-API-05c-b: the member's announcements. Absent, both routes answer 503. */
   memberAnnouncements?: MemberAnnouncements;
   memberPushTokens?: MemberPushTokens;
@@ -497,6 +500,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountUnmatchRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberCloser ? { closer: deps.memberCloser } : {}),
+    });
+    // MOD-09-API-02b: the client abuse-rule pack (GAP-MOD09-12).
+    mountRulePackRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberRulePack ? { pack: deps.memberRulePack } : {}),
     });
     // Not built yet: in the document only, 404 at runtime (docs-only.ts).
     registerDocsOnlyMemberRoutes(router);

@@ -5208,6 +5208,81 @@
           "conversation_id"
         ]
       },
+      "AbuseRulePack": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string"
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AbuseRulePackRule"
+            }
+          }
+        },
+        "required": [
+          "version",
+          "rules"
+        ]
+      },
+      "AbuseRulePackRule": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "keyword",
+              "regex"
+            ]
+          },
+          "pattern": {
+            "type": "string"
+          },
+          "applies_to": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "nickname",
+                "first_name",
+                "bio",
+                "job_title",
+                "message_early",
+                "message",
+                "group_name",
+                "group_rule",
+                "dm_note",
+                "prompt_text",
+                "status_note",
+                "report",
+                "email"
+              ]
+            }
+          },
+          "locales": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "en",
+                "pcm",
+                "fr"
+              ]
+            }
+          }
+        },
+        "required": [
+          "key",
+          "kind",
+          "pattern",
+          "applies_to",
+          "locales"
+        ]
+      },
       "BadgePhoneChallenge": {
         "type": "object",
         "properties": {
@@ -5455,81 +5530,6 @@
           "state",
           "provider",
           "apple_guidance"
-        ]
-      },
-      "AbuseRulePack": {
-        "type": "object",
-        "properties": {
-          "version": {
-            "type": "string"
-          },
-          "rules": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/AbuseRulePackRule"
-            }
-          }
-        },
-        "required": [
-          "version",
-          "rules"
-        ]
-      },
-      "AbuseRulePackRule": {
-        "type": "object",
-        "properties": {
-          "key": {
-            "type": "string"
-          },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "keyword",
-              "regex"
-            ]
-          },
-          "pattern": {
-            "type": "string"
-          },
-          "applies_to": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "enum": [
-                "nickname",
-                "first_name",
-                "bio",
-                "job_title",
-                "message_early",
-                "message",
-                "group_name",
-                "group_rule",
-                "dm_note",
-                "prompt_text",
-                "status_note",
-                "report",
-                "email"
-              ]
-            }
-          },
-          "locales": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "enum": [
-                "en",
-                "pcm",
-                "fr"
-              ]
-            }
-          }
-        },
-        "required": [
-          "key",
-          "kind",
-          "pattern",
-          "applies_to",
-          "locales"
         ]
       },
       "Block": {
@@ -15611,6 +15611,96 @@
         }
       }
     },
+    "/v1/abuse-rules/pack": {
+      "get": {
+        "tags": [
+          "Member safety"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "The client abuse-rule pack",
+        "description": "Active `block_inline` keyword and regex rules, for instant feedback on nickname, bio and notes (GAP-MOD09-12). The server applies the same rules again; `flag`, `warn_receiver` and `auto_restrict` rules never appear. Answered with an `ETag` (the pack `version`); a matching `If-None-Match` is 304.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^(W\\/)?\"[\\x21\\x23-\\x7E]*\"$"
+            },
+            "required": false,
+            "name": "if-none-match",
+            "in": "header"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The pack.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string",
+                  "pattern": "^(W\\/)?\"[\\x21\\x23-\\x7E]*\"$"
+                },
+                "required": true
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AbuseRulePack"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not changed since the `If-None-Match` version."
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended",
+            "x-problem-codes": [
+              "suspended"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/verification/phone/start": {
       "post": {
         "tags": [
@@ -16313,97 +16403,6 @@
               "badge_steps_incomplete",
               "idempotency_key_reused",
               "idempotency_in_progress"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "`internal`: Internal error",
-            "x-problem-codes": [
-              "internal"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/abuse-rules/pack": {
-      "get": {
-        "tags": [
-          "Member safety"
-        ],
-        "security": [
-          {
-            "memberToken": []
-          }
-        ],
-        "x-rate-limit-policy": null,
-        "summary": "The client abuse-rule pack",
-        "description": "Active `block_inline` keyword and regex rules, for instant feedback on nickname, bio and notes (GAP-MOD09-12). The server applies the same rules again; `flag`, `warn_receiver` and `auto_restrict` rules never appear. Answered with an `ETag` (the pack `version`); a matching `If-None-Match` is 304.",
-        "x-1mm-status": "not-built",
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "pattern": "^(W\\/)?\"[\\x21\\x23-\\x7E]*\"$"
-            },
-            "required": false,
-            "name": "if-none-match",
-            "in": "header"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The pack.",
-            "headers": {
-              "ETag": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^(W\\/)?\"[\\x21\\x23-\\x7E]*\"$"
-                },
-                "required": true
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AbuseRulePack"
-                }
-              }
-            }
-          },
-          "304": {
-            "description": "Not changed since the `If-None-Match` version."
-          },
-          "401": {
-            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
-            "x-problem-codes": [
-              "unauthenticated",
-              "session_expired"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`suspended`: Account suspended",
-            "x-problem-codes": [
-              "suspended"
             ],
             "content": {
               "application/problem+json": {
