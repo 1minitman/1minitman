@@ -7,7 +7,7 @@ import {
   Member360Schema,
 } from '@1minitman/contracts';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
-import { withSharedTablesLock } from '@1minitman/db/test-support';
+import { setMemberRoleForTest, withSharedTablesLock } from '@1minitman/db/test-support';
 import {
   adminAuditLog,
   adminMfaFactors,
@@ -277,9 +277,6 @@ describe.skipIf(!url || !ownerUrl)('Member 360 tabs of MOD-05-API-03b on Postgre
                               evidence_pdf_storage_key)
         VALUES (${trx}::uuid, ${`dp-${run}`}, 'fraudulent', 1999, ${seeded.disputeKey})`);
       await tx.execute(sql`
-        INSERT INTO entitlement_grants (user_id, source, plan_code, ends_at)
-        VALUES (${id}, 'admin_comp', 'premium', now() + interval '30 days')`);
-      await tx.execute(sql`
         INSERT INTO trials (user_id, identity_key_hash, plan_code, provider, ends_at)
         VALUES (${id}, ${Buffer.from(seeded.trialHash)}, 'premium', 'flutterwave', now() + interval '7 days')`);
       await tx.execute(sql`
@@ -290,11 +287,6 @@ describe.skipIf(!url || !ownerUrl)('Member 360 tabs of MOD-05-API-03b on Postgre
       await tx.execute(sql`
         INSERT INTO billing_customers (user_id, provider, provider_customer_id)
         VALUES (${id}, 'flutterwave', ${seeded.customerId})`);
-      for (let i = 0; i < 27; i += 1) {
-        await tx.execute(sql`
-          INSERT INTO role_history (user_id, to_role, to_plan, reason, actor_kind, created_at)
-          VALUES (${id}, 'ACTIVE', 'premium', 'synthetic', 'system', now() - make_interval(mins => ${i}::int))`);
-      }
       await tx.execute(sql`
         INSERT INTO usage_counters (user_id, metric, period_start, period_kind, count)
         VALUES (${id}, 'specs_viewed', current_date, 'day', 3)`);
@@ -476,6 +468,31 @@ describe.skipIf(!url || !ownerUrl)('Member 360 tabs of MOD-05-API-03b on Postgre
         INSERT INTO consent_records (user_id, kind, action, version, screen_code)
         VALUES (${id}, 'terms', 'granted', '0.9', 'C5')`);
     });
+    // Grants and role history are written only by the entitlement service's definers (0115, MOD-10
+    // rule 4), so the app logins may not insert them even in a fixture: the owner's helper does,
+    // after the member's rows have committed (api-coordinator, 16 Dec 2026).
+    await setMemberRoleForTest(
+      m.id,
+      {
+        role: 'BASIC',
+        grant: {
+          source: 'admin_comp',
+          plan: 'premium',
+          endsAt: new Date(Date.now() + 30 * 86_400_000),
+        },
+      },
+      ownerUrl,
+    );
+    for (let i = 0; i < 27; i += 1) {
+      await setMemberRoleForTest(
+        m.id,
+        {
+          role: 'BASIC',
+          history: { reason: 'synthetic', createdAt: new Date(Date.now() - i * 60_000) },
+        },
+        ownerUrl,
+      );
+    }
   };
 
   const subject = (m: Member): PiiSubject => ({
@@ -1014,14 +1031,14 @@ describe.skipIf(!url || !ownerUrl)('Member 360 tabs of MOD-05-API-03b on Postgre
       }
     }
     // The search is real: the values are in the database.
-    const [stored] = (await database.db.execute(sql`
+    // As the owner: the admin login may not read message bodies, notes or contacts (0080, rule 5).
+    const asOwner = postgres(ownerUrl ?? '', { max: 1, onnotice: () => {} });
+    const [stored] = await asOwner<Record<string, string>[]>`
       SELECT (SELECT body FROM messages WHERE sender_id = ${nigerian.id}::uuid LIMIT 1) AS chat,
              (SELECT note FROM dm_requests WHERE sender_id = ${nigerian.id}::uuid) AS note,
              (SELECT phone FROM trusted_contacts WHERE user_id = ${nigerian.id}::uuid) AS phone,
-             (SELECT last_message_preview FROM conversations WHERE last_sender_id = ${nigerian.id}::uuid) AS preview`)) as unknown as Record<
-      string,
-      string
-    >[];
+             (SELECT last_message_preview FROM conversations WHERE last_sender_id = ${nigerian.id}::uuid) AS preview`;
+    await asOwner.end();
     expect(stored).toEqual({
       chat: seeded.chatText,
       note: seeded.dmNote,
