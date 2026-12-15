@@ -345,19 +345,21 @@ describe.skipIf(!ready)('member set-up on PostgreSQL (MOD-03-API-03c)', () => {
       locale: string,
       version: string,
       days: { published: number; reaccept: number; effective: number },
+      status = 'published',
     ) => {
       const [row] = await owner.begin(async (tx) => {
         await tx`SET LOCAL session_replication_role = replica`;
         return tx<{ id: string }[]>`
           INSERT INTO legal_documents (kind, locale, version, title, short_version_md, body_md,
                                        is_material_change, status, published_at, reaccept_from,
-                                       effective_at, counsel_review_ref, change_summary)
+                                       effective_at, counsel_review_ref, change_summary, archived_at)
           VALUES (${kind}::legal_doc_kind_t, ${locale}::app_locale, ${version}, 'Re-accept test',
-                  'Short', 'Body', true, 'published',
+                  'Short', 'Body', true, ${status}::content_status_t,
                   now() + make_interval(days => ${days.published}),
                   now() + make_interval(days => ${days.reaccept}),
                   now() + make_interval(days => ${days.effective}),
-                  'CR-TEST', 'A new section')
+                  'CR-TEST', 'A new section',
+                  CASE WHEN ${status} = 'archived' THEN now() END)
           RETURNING id::text AS id`;
       });
       ids.push(row!.id);
@@ -382,6 +384,20 @@ describe.skipIf(!ready)('member set-up on PostgreSQL (MOD-03-API-03c)', () => {
         reaccept: -10,
         effective: -1,
       });
+
+      // Privacy: two published versions both past reaccept_from; the newest is the one asked
+      // ('asking oldest'). A newer row that is no longer published (archived) keeps its dates but
+      // is never offered ('asking unpublished'). Each row keeps ck_legal_reaccept's 14 days between
+      // publish and re-accept (a CHECK holds with triggers off).
+      await publishedRow('privacy', 'pcm', v(4), { published: -40, reaccept: -20, effective: -5 });
+      await publishedRow('privacy', 'pcm', v(5), { published: -20, reaccept: -5, effective: 10 });
+      await publishedRow(
+        'privacy',
+        'pcm',
+        v(6),
+        { published: -16, reaccept: -1, effective: 30 },
+        'archived',
+      );
 
       const { caller } = await accountAtC5();
       await grantC5(caller.memberId);
@@ -449,6 +465,17 @@ describe.skipIf(!ready)('member set-up on PostgreSQL (MOD-03-API-03c)', () => {
       expect(frPending).toContainEqual(
         expect.objectContaining({ kind: 'terms', version: v(1), blocking: false }),
       );
+      // A Pidgin member: of the privacy rows, only the newest published one is asked.
+      const pcm = await accountAtC5('Chidi');
+      await grantC5(pcm.caller.memberId);
+      await admin!.db.execute(sql`
+        UPDATE users SET locale = 'pcm' WHERE id = ${pcm.caller.memberId}::uuid`);
+      expect(
+        (await pendingOf(pcm.caller.memberId))
+          .filter((p) => p.kind === 'privacy')
+          .map((p) => p.version),
+      ).toEqual([v(5)]);
+
       const [after] = await admin!.db.execute<{ status: string; step: number }>(sql`
         SELECT status::text AS status, onboarding_step AS step FROM users
          WHERE id = ${fr.caller.memberId}::uuid`);
