@@ -16646,7 +16646,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/v1/sanctions/reasons": {
+    "/admin/v1/reports": {
         parameters: {
             query?: never;
             header?: never;
@@ -16654,337 +16654,23 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Sanction reason codes
-         * @description `decision_reasons` of domain `sanction`, in `sort` order.
-         */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description The reason codes. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["AdminSanctionReasonList"];
-                    };
-                };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `validation`: Validation failed */
-                422: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `locked`: Locked */
-                423: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `internal`: Internal error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-            };
-        };
-        put?: never;
-        /**
-         * Add a sanction reason code (approval)
-         * @description A code in use is 409 `duplicate`; a permanent code starts with `permanent` (422). An approval request.
-         */
-        post: {
-            parameters: {
-                query?: never;
-                header: {
-                    "idempotency-key": string;
-                };
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["AdminSanctionReasonCreate"];
-                };
-            };
-            responses: {
-                /** @description Sent for approval; nothing has changed yet. */
-                202: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["AdminApprovalAccepted"];
-                    };
-                };
-                /** @description `idempotency_key_required`: Idempotency-Key required */
-                400: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `not_found`: Not found */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `duplicate`: Duplicate */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `validation`: Validation failed */
-                422: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `locked`: Locked */
-                423: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `internal`: Internal error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/admin/v1/sanctions/reasons/{code}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /**
-         * Change a sanction reason code (approval)
-         * @description The code is immutable; retire one with `is_active: false`. `If-Match` is the row’s ETag from the list. An approval request.
-         */
-        patch: {
-            parameters: {
-                query?: never;
-                header: {
-                    "idempotency-key": string;
-                    "if-match": string;
-                };
-                path: {
-                    code: string;
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["AdminSanctionReasonPatch"];
-                };
-            };
-            responses: {
-                /** @description Sent for approval; nothing has changed yet. */
-                202: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["AdminApprovalAccepted"];
-                    };
-                };
-                /** @description `idempotency_key_required`: Idempotency-Key required */
-                400: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `not_found`: Not found */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `precondition_failed`: If-Match does not match */
-                412: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `validation`: Validation failed */
-                422: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `locked`: Locked */
-                423: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `precondition_required`: If-Match required */
-                428: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `internal`: Internal error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-            };
-        };
-        trace?: never;
-    };
-    "/admin/v1/macros": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Safety macros
-         * @description For the decision panel’s picker; using one still needs the reviewer to confirm.
+         * Reports
+         * @description Report-centric list; `public_ref` finds one report. Frozen evidence is not here: it opens only through the evidence route.
          */
         get: {
             parameters: {
                 query?: {
-                    case_kind?: "report" | "badge_review" | "media_review" | "face_mismatch_review" | "group_review" | "appeal" | "restriction_review" | "safety_escalation" | "abuse_rule_hit" | "payment_risk";
-                    active?: string;
+                    limit?: number;
+                    cursor?: string;
+                    sort?: "created_at:desc" | "sla_due_at:asc" | "severity:desc" | "created_at" | "sla_due_at" | "severity";
+                    public_ref?: string;
+                    status?: "open" | "triaged" | "in_review" | "actioned" | "dismissed" | "duplicate";
+                    reason_key?: string;
+                    context?: "chat_actions" | "spec_profile" | "call" | "call_feedback" | "cancel_plan" | "group_info" | "dm_thread" | "meetup_after" | "safety_centre" | "block_sheet" | "delete_account" | "new_sign_in";
+                    severity?: number;
+                    country?: string;
+                    overdue?: string;
+                    reported_user_id?: string;
                 };
                 header?: never;
                 path?: never;
@@ -16992,13 +16678,13 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description The macros. */
+                /** @description One page of reports. */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["AdminMacroList"];
+                        "application/json": components["schemas"]["AdminReportPage"];
                     };
                 };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
@@ -17049,116 +16735,14 @@ export interface paths {
             };
         };
         put?: never;
-        /**
-         * Add a safety macro
-         * @description A name in use is 409 `duplicate`. Audited `macro.create`.
-         */
-        post: {
-            parameters: {
-                query?: never;
-                header: {
-                    "idempotency-key": string;
-                };
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["AdminMacroCreate"];
-                };
-            };
-            responses: {
-                /** @description The macro. */
-                201: {
-                    headers: {
-                        ETag: string;
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["AdminMacro"];
-                    };
-                };
-                /** @description `idempotency_key_required`: Idempotency-Key required */
-                400: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `not_found`: Not found */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `duplicate`: Duplicate */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `validation`: Validation failed */
-                422: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `locked`: Locked */
-                423: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `internal`: Internal error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-            };
-        };
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/admin/v1/macros/{id}": {
+    "/admin/v1/reports/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -17168,113 +16752,12 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /**
-         * Delete a safety macro
-         * @description A macro already used by a decision is kept for the ledger and deactivated instead (`moderation_actions.macro_id`). Audited `macro.delete`.
-         */
-        delete: {
-            parameters: {
-                query?: never;
-                header: {
-                    "idempotency-key": string;
-                };
-                path: {
-                    id: string;
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["AdminSafetyReason"];
-                };
-            };
-            responses: {
-                /** @description Deleted or deactivated. */
-                204: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                /** @description `idempotency_key_required`: Idempotency-Key required */
-                400: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `not_found`: Not found */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `validation`: Validation failed */
-                422: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `locked`: Locked */
-                423: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `internal`: Internal error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-            };
-        };
+        delete?: never;
         options?: never;
         head?: never;
         /**
-         * Change a safety macro
-         * @description `If-Match` is the macro’s `updated_at`. Audited `macro.update`.
+         * Triage a report
+         * @description Severity, status `triaged` or `in_review`, and the case priority. `If-Match` is the report’s `updated_at`. A resolved report is 409 `illegal_state`. Audited `report.triage`.
          */
         patch: {
             parameters: {
@@ -17290,18 +16773,18 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["AdminMacroPatch"];
+                    "application/json": components["schemas"]["AdminReportTriage"];
                 };
             };
             responses: {
-                /** @description The macro. */
+                /** @description The report. */
                 200: {
                     headers: {
                         ETag: string;
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["AdminMacro"];
+                        "application/json": components["schemas"]["AdminReport"];
                     };
                 };
                 /** @description `idempotency_key_required`: Idempotency-Key required */
@@ -17340,7 +16823,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `duplicate`: Duplicate */
+                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `illegal_state`: Illegal state */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -17396,6 +16879,353 @@ export interface paths {
                 };
             };
         };
+        trace?: never;
+    };
+    "/admin/v1/reports/{id}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resolve a report
+         * @description Actioned or dismissed with a resolution code; its duplicates close with it; the reporter gets N22 (rule 18). A resolved report is 409 `illegal_state`. Audited `report.resolve`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "idempotency-key": string;
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AdminReportResolve"];
+                };
+            };
+            responses: {
+                /** @description The report. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminReport"];
+                    };
+                };
+                /** @description `idempotency_key_required`: Idempotency-Key required */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `illegal_state`: Illegal state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/reports/{id}/duplicate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark a report a duplicate
+         * @description Links the report to an open primary (`duplicate_of`, `ck_reports_duplicate`); its case closes into the primary’s. Itself, a duplicate or a resolved primary is 409 `illegal_state`. Audited `report.duplicate`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "idempotency-key": string;
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AdminReportDuplicate"];
+                };
+            };
+            responses: {
+                /** @description The report. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminReport"];
+                    };
+                };
+                /** @description `idempotency_key_required`: Idempotency-Key required */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `illegal_state`: Illegal state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/reports/{id}/evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open a report’s frozen evidence
+         * @description Rule 16: the report’s `report_evidence` rows only, never live messages; needs a reason and a step-up within 5 minutes (403 `reauth_required`). Each open writes `report.evidence.view`; if that row cannot be written, 503 `dependency_unavailable` and no evidence. Rule 17: answered with `Cache-Control: no-store`; no `Idempotency-Key`, so nothing is kept for a replay.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AdminEvidenceOpen"];
+                };
+            };
+            responses: {
+                /** @description The frozen evidence. */
+                200: {
+                    headers: {
+                        "Cache-Control": "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminReportEvidence"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/admin/v1/badges/queue": {
@@ -25098,90 +24928,129 @@ export interface components {
             ladder_version?: number;
             reason: string;
         };
-        AdminSanctionReasonList: {
-            items: components["schemas"]["AdminSanctionReason"][];
+        AdminReportPage: {
+            items: components["schemas"]["AdminReport"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
         };
-        AdminSanctionReason: {
-            code: string;
-            /** @enum {string} */
-            category: "minor" | "fake" | "harass" | "photos" | "money" | "offline" | "contact_details" | "other" | "abuse_rule" | "chargeback" | "ban_evasion";
-            label_key: string;
-            member_message_key: string | null;
-            is_permanent: boolean;
-            is_active: boolean;
-            sort: number;
-            etag: string;
-        };
-        AdminSanctionReasonCreate: {
-            code: string;
-            /** @enum {string} */
-            category: "minor" | "fake" | "harass" | "photos" | "money" | "offline" | "contact_details" | "other" | "abuse_rule" | "chargeback" | "ban_evasion";
-            label_key: string;
-            member_message_key?: string;
-            /** @default false */
-            is_permanent: boolean;
-            /** @default 0 */
-            sort: number;
-            reason: string;
-        };
-        AdminSanctionReasonPatch: {
-            /** @enum {string} */
-            category?: "minor" | "fake" | "harass" | "photos" | "money" | "offline" | "contact_details" | "other" | "abuse_rule" | "chargeback" | "ban_evasion";
-            label_key?: string;
-            member_message_key?: string | null;
-            is_active?: boolean;
-            sort?: number;
-            reason: string;
-        };
-        AdminMacroList: {
-            items: components["schemas"]["AdminMacro"][];
-        };
-        AdminMacro: {
+        AdminReport: {
             /** Format: uuid */
             id: string;
+            public_ref: string;
             /** @enum {string} */
-            domain: "safety" | "support";
-            name: string;
-            case_kinds: ("report" | "badge_review" | "media_review" | "face_mismatch_review" | "group_review" | "appeal" | "restriction_review" | "safety_escalation" | "abuse_rule_hit" | "payment_risk")[];
-            /** @enum {string|null} */
-            decision: "warn" | "hide_content" | "remove_content" | "approve_media" | "reject_media" | "restrict" | "lift_restriction" | "suspend" | "unsuspend" | "ban" | "unban" | "approve_badge" | "badge_needs_fix" | "reject_badge" | "approve_group" | "remove_group" | "dismiss" | "escalate" | "refund" | "credit_days" | "request_age_check" | null;
-            reason_code: string | null;
-            member_message_key: string | null;
-            duration_hours: number | null;
-            restriction_scope: ("new_conversations" | "direct_specs" | "group_posts" | "discovery" | "spotlight")[] | null;
-            note_template: string | null;
-            is_active: boolean;
+            subject_type: "user" | "message" | "group" | "group_message" | "media" | "call" | "meetup" | "dm_request";
+            /** Format: uuid */
+            subject_id: string | null;
+            reporter: {
+                /** Format: uuid */
+                user_id: string | null;
+                nickname: string | null;
+                country: string | null;
+                erased: boolean;
+            } | null;
+            reported: {
+                /** Format: uuid */
+                user_id: string | null;
+                nickname: string | null;
+                country: string | null;
+                erased: boolean;
+            } | null;
+            /** @enum {string} */
+            context: "chat_actions" | "spec_profile" | "call" | "call_feedback" | "cancel_plan" | "group_info" | "dm_thread" | "meetup_after" | "safety_centre" | "block_sheet" | "delete_account" | "new_sign_in";
+            reason_key: string;
+            human_within_1h: boolean;
+            details: string | null;
+            include_messages: boolean;
+            also_blocked: boolean;
+            /** @enum {string} */
+            status: "open" | "triaged" | "in_review" | "actioned" | "dismissed" | "duplicate";
+            severity: number;
+            /** Format: date-time */
+            sla_due_at: string;
+            overdue: boolean;
+            /** Format: uuid */
+            case_id: string | null;
+            /** Format: uuid */
+            duplicate_of: string | null;
+            resolution_code: string | null;
+            /** Format: date-time */
+            resolved_at: string | null;
+            /** Format: date-time */
+            reporter_notified_at: string | null;
+            evidence_count: number;
+            /** Format: date-time */
+            created_at: string;
             /** Format: date-time */
             updated_at: string;
         };
-        AdminMacroCreate: {
-            name: string;
-            case_kinds: ("report" | "badge_review" | "media_review" | "face_mismatch_review" | "group_review" | "appeal" | "restriction_review" | "safety_escalation" | "abuse_rule_hit" | "payment_risk")[];
+        AdminReportTriage: {
+            severity?: number;
             /** @enum {string} */
-            decision: "dismiss" | "warn" | "hide_content" | "remove_content" | "restrict" | "suspend" | "ban" | "escalate" | "approve_group" | "remove_group" | "refund";
-            reason_code: string;
-            member_message_key?: string | null;
-            duration_hours?: number | null;
-            restriction_scope?: ("new_conversations" | "direct_specs" | "group_posts" | "discovery" | "spotlight")[] | null;
-            note_template?: string | null;
-            /** @default true */
-            is_active: boolean;
+            status?: "triaged" | "in_review";
+            priority?: number;
             reason: string;
         };
-        AdminMacroPatch: {
-            name?: string;
-            case_kinds?: ("report" | "badge_review" | "media_review" | "face_mismatch_review" | "group_review" | "appeal" | "restriction_review" | "safety_escalation" | "abuse_rule_hit" | "payment_risk")[];
+        AdminReportResolve: {
             /** @enum {string} */
-            decision?: "dismiss" | "warn" | "hide_content" | "remove_content" | "restrict" | "suspend" | "ban" | "escalate" | "approve_group" | "remove_group" | "refund";
-            reason_code?: string;
-            member_message_key?: string | null;
-            duration_hours?: number | null;
-            restriction_scope?: ("new_conversations" | "direct_specs" | "group_posts" | "discovery" | "spotlight")[] | null;
-            note_template?: string | null;
-            is_active?: boolean;
+            resolution: "actioned" | "dismissed";
+            resolution_code: string;
             reason: string;
         };
-        AdminSafetyReason: {
+        AdminReportDuplicate: {
+            /** Format: uuid */
+            primary_report_id: string;
+            reason: string;
+        };
+        AdminReportEvidence: {
+            /** Format: uuid */
+            report_id: string;
+            public_ref: string;
+            include_messages: boolean;
+            items: components["schemas"]["AdminEvidenceItem"][];
+            watermark: {
+                display_name: string;
+                /** Format: date-time */
+                opened_at: string;
+            };
+            idle_close_minutes: number;
+        };
+        AdminEvidenceItem: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "message_snapshot" | "screenshot" | "call_metadata" | "profile_snapshot" | "media" | "group_message_snapshot";
+            messages: {
+                /** @enum {string} */
+                sender: "reporter" | "reported_member" | "other";
+                kind: string;
+                text: string | null;
+                /** Format: date-time */
+                sent_at: string;
+                safety_flags: string[];
+            }[] | null;
+            media: {
+                /** Format: uuid */
+                media_id: string;
+                url: string | null;
+                /** Format: date-time */
+                url_expires_at: string | null;
+            } | null;
+            call: {
+                /** Format: date-time */
+                started_at: string;
+                duration_seconds: number;
+                answered: boolean;
+                ended: boolean;
+            } | null;
+            profile: {
+                [key: string]: unknown;
+            } | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        AdminEvidenceOpen: {
             reason: string;
         };
         BadgeQueuePage: {
