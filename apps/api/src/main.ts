@@ -1,4 +1,5 @@
 import {
+  createGroupsAdmin,
   createGroupsCreate,
   createGroupsInvites,
   createGroupsManage,
@@ -8,6 +9,7 @@ import {
   groupMessagesCodec,
   groupsCodecs,
   groupsInvitesCodecs,
+  postgresGroupsAdminStore,
   postgresGroupsInvitesStore,
   postgresGroupsManageStore,
   postgresGroupsMessagesStore,
@@ -663,6 +665,15 @@ const app = createApp({
     ...(memberMedia ? { memberMedia } : {}),
     mediaModeration: {
       moderation: mediaModeration,
+      scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
+    },
+    // MOD-12-API-09 (TRX-369): A18 Groups for staff, written by the admin API itself.
+    adminGroups: {
+      groups: createGroupsAdmin({
+        store: postgresGroupsAdminStore(adminDatabase),
+        publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
+        logger,
+      }),
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
     },
     badgeReview: {

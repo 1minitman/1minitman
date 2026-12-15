@@ -73,6 +73,7 @@ import {
   TOTP_SECRET_COLUMN,
 } from './index';
 import { adminScopes } from './infrastructure/admin-reader';
+import { createGroupsAdmin, postgresGroupsAdminStore } from '../groups';
 import { softwareAuthenticator } from './software-authenticator.test-support';
 
 // MOD-01 exit gate, item 8 (plan §10; MOD-01-QA-followup-no-secrets-in-responses, P-0219): no
@@ -153,6 +154,9 @@ const CONFIG_WRITE =
 const A13_WRITE =
   'a MOD-04 A13 decision: it needs a member’s media or prompt answer waiting in a review queue, which the scan does not create; its answer carries media, case and answer fields only, never admin, session or factor data (MOD-04’s own tests drive each to success); it answers here with 404';
 
+const A18_WRITE =
+  'a MOD-12 A18 group action: it needs a group within the admin’s scope, which the scan does not create; its answer carries group fields and counts only, never admin, session or factor data, nor a message body (MOD-12’s own tests drive each to success: groups-admin.integration.test.ts); it answers here with 404';
+
 /**
  * The write operations the scan does not drive to a 2xx, each with the reason. The gate checks
  * that exactly these, and no other write, never answered 2xx: a new operation, or a write that
@@ -204,6 +208,13 @@ export const NO_SUCCESS: Record<string, string> = {
   'POST /media/{id}/decide': A13_WRITE,
   'POST /media/bulk-decide': A13_WRITE,
   'POST /prompts/{id}/decide': A13_WRITE,
+  'POST /groups/{id}/approve': A18_WRITE,
+  'POST /groups/{id}/pause': A18_WRITE,
+  'POST /groups/{id}/resume': A18_WRITE,
+  'POST /groups/{id}/remove': A18_WRITE,
+  'POST /groups/{id}/transfer': A18_WRITE,
+  'POST /groups/{id}/request-rename': A18_WRITE,
+  'POST /groups/{id}/members/{userId}/remove': A18_WRITE,
 };
 
 /** One argon2 hash of the test password for every fixture in this file: each hash costs
@@ -680,6 +691,16 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       catalogues: { repository: createCatalogueRepository(database) },
       console: { repository: createConsoleRepository(database) },
       // MOD-04-API-05: A13 on the real store; config at its fallbacks, no stream, no storage.
+      // MOD-12-API-09: A18 Groups on the real store (no frames: nobody is connected).
+      adminGroups: {
+        groups: createGroupsAdmin({
+          store: postgresGroupsAdminStore(database),
+          publish: () => Promise.resolve(),
+          logger: base.logger,
+        }),
+        scopesOf: (adminId: string, permission: string) =>
+          adminScopes(database, adminId, permission),
+      },
       mediaModeration: {
         moderation: createModerationModule({
           database,

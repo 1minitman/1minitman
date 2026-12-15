@@ -5,12 +5,14 @@ import {
   type VerificationStore,
 } from '../modules/verification';
 import {
+  mountGroupsAdminRoutes,
   mountGroupsCreateRoutes,
   mountGroupsManageRoutes,
   mountGroupsInvitesRoutes,
   mountGroupsMembershipRoutes,
   mountGroupsMessagesRoutes,
   mountGroupsReadRoutes,
+  type GroupsAdmin,
   type GroupsCreate,
   type GroupsInvites,
   type GroupsManage,
@@ -235,6 +237,14 @@ export interface SurfaceDeps {
    */
   mediaModeration?: {
     moderation: Moderation;
+    scopesOf: ModerationRoutesDeps['scopesOf'];
+  };
+  /**
+   * MOD-12-API-09: A18 Groups for staff. Left out, the routes exist and answer 503; `scopesOf`
+   * reads an admin's scopes for a permission (`adminScopes`).
+   */
+  adminGroups?: {
+    groups: GroupsAdmin;
     scopesOf: ModerationRoutesDeps['scopesOf'];
   };
   /**
@@ -594,6 +604,13 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       idempotency: deps.idempotency,
       scopesOf: deps.mediaModeration?.scopesOf ?? (() => Promise.resolve([])),
       ...(deps.mediaModeration ? { moderation: deps.mediaModeration.moderation } : {}),
+    });
+    mountGroupsAdminRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.adminGroups
+        ? { groups: deps.adminGroups.groups, scopesOf: deps.adminGroups.scopesOf }
+        : {}),
     });
     mountBadgeAdminRoutes(router, {
       guards: deps.auth.admin,
