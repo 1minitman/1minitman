@@ -437,6 +437,145 @@ describe.skipIf(!memberUrl || !ownerUrl)('group messages through the member logi
     }).toEqual({ bySender: all, byAdmin: all, unknown: [], outsider: '42501' });
   });
 
+  test('reach and rule 19 edges: a group in review or removed is not found; a blocked reactor is not counted; a reply to or a read at a blocked sender is refused', async () => {
+    const host = await person();
+    const [viewer, reactor, other] = [await person(), await person(), await person()];
+    const review = await group(host, { status: 'pending_review' });
+    const removed = await group(host, { status: 'removed' });
+    for (const g0 of [review, removed]) await join(g0, viewer);
+    const g = await group(host);
+    for (const m of [viewer, reactor, other]) await join(g, m);
+    const fromHost = idOf(await post(host, g, 'react here'));
+    const fromReactor = idOf(await post(reactor, g, 'from the reactor'));
+    await block(viewer, reactor);
+    const counts = await withRemoteConfigForTest(
+      { 'groups.reaction_set': ['👍'] },
+      async () => {
+        await s().react(reactor, g, fromHost, '👍');
+        await s().react(other, g, fromHost, '👍');
+        const seenByViewer = await s().list(viewer, g, undefined, 21);
+        const seenByHost = await s().list(host, g, undefined, 21);
+        const pick = (l: typeof seenByViewer) =>
+          l.ok ? l.value.find((m) => m.id === fromHost)?.reactions : null;
+        return { viewer: pick(seenByViewer), host: pick(seenByHost) };
+      },
+      ownerUrl,
+    );
+    expect({
+      postInReview: result(await post(viewer, review, 'hi')),
+      listInReview: result(await s().list(viewer, review, undefined, 21)),
+      postInRemoved: result(await post(viewer, removed, 'hi')),
+      listInRemoved: result(await s().list(viewer, removed, undefined, 21)),
+      counts,
+      replyToBlocked: result(await post(viewer, g, 'reply', { replyToId: fromReactor })),
+      readAtBlocked: result(await s().read(viewer, g, fromReactor)),
+    }).toEqual({
+      postInReview: 'not found',
+      listInReview: 'not found',
+      postInRemoved: 'not found',
+      listInRemoved: 'not found',
+      counts: {
+        viewer: [{ emoji: '👍', count: 1, mine: false }],
+        host: [{ emoji: '👍', count: 2, mine: false }],
+      },
+      replyToBlocked: 'not found',
+      readAtBlocked: 'message not in group',
+    });
+  });
+
+  test('unread and audience edges: a member who left, a late joiner, a reader past it, a lifted block, an active block and the sender', async () => {
+    const host = await person();
+    const [sender, other, left, late, reader, lifted, blocked] = [
+      await person(),
+      await person(),
+      await person(),
+      await person(),
+      await person(),
+      await person(),
+      await person(),
+    ];
+    const g = await group(host);
+    for (const m of [sender, other, reader, lifted, blocked]) await join(g, m);
+    await owner`
+      INSERT INTO group_members (group_id, user_id, role, status, joined_at, left_at)
+      VALUES (${g}, ${left}, 'member', 'left', now() - interval '1 hour', now() - interval '30 minutes')`;
+    await owner`
+      INSERT INTO blocks (blocker_id, blocked_id, surface, unblocked_at, unblock_via)
+      VALUES (${lifted}, ${sender}, 'group', now(), 'blocked_list')`;
+    await block(blocked, sender);
+    await post(other, g, 'o1');
+    const m = idOf(await post(sender, g, 'the message'));
+    await s().read(reader, g, m);
+    await owner`
+      INSERT INTO group_members (group_id, user_id, role, status, joined_at)
+      VALUES (${g}, ${late}, 'member', 'active', now())`;
+    await post(other, g, 'o2');
+    const audience = await s().audience(sender, g, m);
+    const before = await unread(g, host, sender, other, left, late, reader, lifted, blocked);
+    await s().remove(host, g, m);
+    const after = await unread(g, host, sender, other, left, late, reader, lifted, blocked);
+    const liveNull = await sqlState(
+      owner`UPDATE group_messages SET body = NULL WHERE group_id = ${g} AND body = 'o2'`,
+    );
+    expect({
+      audience: {
+        lifted: audience.includes(lifted),
+        blocked: audience.includes(blocked),
+        left: audience.includes(left),
+        late: audience.includes(late),
+      },
+      before,
+      after,
+      liveNull,
+    }).toEqual({
+      audience: { lifted: true, blocked: false, left: false, late: true },
+      // o1, m and o2 as each could see them: the one who left gets nothing; the late joiner only o2.
+      before: {
+        [host]: 3,
+        [sender]: 2,
+        [other]: 1,
+        [left]: 0,
+        [late]: 1,
+        [reader]: 1,
+        [lifted]: 3,
+        [blocked]: 2,
+      },
+      // Only those who joined before m, had not read it and are not blocked with its sender lose one.
+      after: {
+        [host]: 2,
+        [sender]: 2,
+        [other]: 0,
+        [left]: 0,
+        [late]: 1,
+        [reader]: 1,
+        [lifted]: 2,
+        [blocked]: 2,
+      },
+      liveNull: '55000',
+    });
+  });
+
+  test('the mark-read recount leaves out deleted, own, pre-join and blocked messages', async () => {
+    const host = await person();
+    const [viewer, blockedSender] = [await person(), await person()];
+    const g = await group(host);
+    await join(g, blockedSender);
+    const first = idOf(await post(host, g, 'first'));
+    await post(host, g, 'before the viewer joined');
+    await owner`
+      INSERT INTO group_members (group_id, user_id, role, status, joined_at)
+      VALUES (${g}, ${viewer}, 'member', 'active', now())`;
+    await block(viewer, blockedSender);
+    await post(viewer, g, 'my own');
+    const gone = idOf(await post(host, g, 'deleted later'));
+    await post(blockedSender, g, 'from a blocked sender');
+    await post(host, g, 'the one that counts');
+    await s().remove(host, g, gone);
+    // The viewer reads at a message from before they joined; only "the one that counts" remains.
+    const read = await s().read(viewer, g, first);
+    expect(read.ok && read.value.unreadCount).toBe(1);
+  });
+
   test('the post context: the post rule and an active role, else null', async () => {
     const host = await person();
     const outsider = await person();
