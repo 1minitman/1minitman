@@ -82,10 +82,9 @@ const setupTx = (tx: Tx, memberId: string): SetupTx => ({
   },
 
   async heldByOther(nickname) {
+    // nickname_is_held() (migration 0077) answers for the acting member: held by anyone else.
     const [row] = await tx.execute<{ held: boolean }>(sql`
-      SELECT EXISTS (SELECT 1 FROM nickname_history
-                      WHERE lower(nickname) = lower(${nickname})
-                        AND user_id <> ${memberId}::uuid AND held_until > now()) AS held`);
+      SELECT nickname_is_held(${nickname}) AS held`);
     return row?.held === true;
   },
 

@@ -607,13 +607,14 @@ export const SECTION_SPECS: {
       from: (id) => sql`FROM password_credentials pc WHERE pc.user_id = ${id}::uuid`,
       order: sql`pc.user_id`,
     },
-    // The token's last four characters are cut in the database: the token never leaves it.
+    // The token's last four characters, the generated column 0080 keeps (M6, TRX-253): the admin
+    // API has no grant on the token itself, so it never leaves the database.
     push_tokens: {
       sources: ['push_tokens'],
       columns: cols([
         sql`pt.device_id::text AS device_id`,
         sql`pt.provider`,
-        sql`CASE WHEN char_length(pt.token) > 4 THEN right(pt.token, 4) ELSE '' END AS token_last4`,
+        sql`pt.token_last4`,
         sql`pt.platform::text AS platform`,
         sql`pt.os_permission`,
         sql`pt.is_active`,
