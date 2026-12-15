@@ -1,10 +1,12 @@
 import { RedisClient } from 'bun';
 import type { EntitlementSignalRedis } from '@1minitman/entitlements';
 import {
+  createFlutterwaveChargebacks,
   createFlutterwaveClient,
   createFlutterwaveRefunds,
   createRevenueCatClient,
   createRevenueCatRefunds,
+  type FlutterwaveChargebacks,
   type FlutterwaveClient,
   type FlutterwaveEnvironment,
   type RevenueCatClient,
@@ -32,6 +34,8 @@ export const createBillingSync = (options: {
   flutterwave?: () => { flutterwave: FlutterwaveClient | null; deployment: FlutterwaveEnvironment };
   /** The refund calls (P-0519). */
   refunds?: () => NonNullable<Parameters<typeof syncRevenueCatEvents>[0]['refunds']>;
+  /** Flutterwave's chargebacks, for dispute decisions (P-0520). */
+  chargebacks?: () => FlutterwaveChargebacks | null;
 }) =>
   defineJob({
     name: 'billing.sync',
@@ -47,6 +51,7 @@ export const createBillingSync = (options: {
             revenueCat: options.revenueCat(),
             ...flutterwave,
             ...(options.refunds ? { refunds: options.refunds() } : {}),
+            ...(options.chargebacks ? { chargebacks: options.chargebacks() } : {}),
             logger,
             notify: (memberId) => entitlements?.changed(memberId) ?? Promise.resolve(),
           },
@@ -100,9 +105,16 @@ export const refundsFromProcess = () => {
   };
 };
 
+/** Flutterwave's chargebacks from the process settings (P-0520); null without the key. */
+export const chargebacksFromProcess = (): FlutterwaveChargebacks | null => {
+  const secretKey = process.env.FLUTTERWAVE_SECRET_KEY?.trim() ?? '';
+  return secretKey ? createFlutterwaveChargebacks({ secretKey }) : null;
+};
+
 export const billingSync = createBillingSync({
   revenueCat: revenueCatFromProcess,
   redis: signalRedisFromProcess,
   flutterwave: flutterwaveFromProcess,
   refunds: refundsFromProcess,
+  chargebacks: chargebacksFromProcess,
 });

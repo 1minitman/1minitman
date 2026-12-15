@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { flutterwaveFromProcess, refundsFromProcess } from './billing-sync';
+import { chargebacksFromProcess, flutterwaveFromProcess, refundsFromProcess } from './billing-sync';
 
 // MOD-10-API-04a (P-0512; TRX-302): Flutterwave from the process settings. The keys below are
 // test values set and restored here; no real key is read and no request leaves the process.
@@ -65,5 +65,18 @@ describe('refundsFromProcess (P-0519)', () => {
     );
     expect(both.flutterwaveRefunds).not.toBeNull();
     expect(both.revenueCatRefunds).not.toBeNull();
+  });
+});
+
+describe('chargebacksFromProcess (P-0520)', () => {
+  test('the chargeback client only with the key', () => {
+    for (const key of [undefined, '', '  ']) {
+      expect(withEnv({ FLUTTERWAVE_SECRET_KEY: key }, chargebacksFromProcess)).toBeNull();
+    }
+    const client = withEnv(
+      { FLUTTERWAVE_SECRET_KEY: 'FLWSECK_TEST-not-a-real-key-X' },
+      chargebacksFromProcess,
+    );
+    expect(typeof client?.list).toBe('function');
   });
 });

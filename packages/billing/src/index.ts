@@ -3,6 +3,7 @@
 // it; check:client-bundles fails any bundle that names a server-only setting.
 
 export {
+  createFlutterwaveChargebacks,
   createFlutterwaveClient,
   createFlutterwaveRefunds,
   environmentOfKey,
@@ -14,6 +15,8 @@ export {
   refundStateOf,
   type RefundState,
   toCents,
+  type Chargeback,
+  type FlutterwaveChargebacks,
   type FlutterwaveClient,
   type FlutterwaveEnvironment,
   type FlutterwaveRefunds,

@@ -102,6 +102,7 @@ import {
 import {
   mountAdminBillingRoutes,
   mountWebBillingRoutes,
+  type DisputeStore,
   type RefundReads,
   type WebCheckout,
 } from '../modules/billing';
@@ -262,6 +263,8 @@ export interface SurfaceDeps {
   catalogues?: { repository?: CatalogueRepository; memberOptions?: MemberOptionsSource };
   /** MOD-10-API-08a: admin refunds. Absent, the reads answer 503 (the request needs approvals). */
   adminRefunds?: RefundReads;
+  /** MOD-10-API-08b (P-0520): disputes. */
+  adminDisputes?: DisputeStore;
   /**
    * MOD-03: the member token service (`POST /v1/auth/refresh`), member sign-in (API-04, with
    * the bound `signInMember` that API-06a and API-07 call) and password reset (API-05); each
@@ -503,12 +506,13 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       ...(deps.catalogues?.repository ? { repository: deps.catalogues.repository } : {}),
       ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
     });
-    // MOD-10-API-08a: refunds, approved by a second admin (rule 14).
+    // MOD-10-API-08a: refunds, approved by a second admin (rule 14); 08b: disputes.
     mountAdminBillingRoutes(router, {
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
       ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
       ...(deps.adminRefunds ? { reads: deps.adminRefunds } : {}),
+      ...(deps.adminDisputes ? { disputes: deps.adminDisputes } : {}),
     });
     mountConfigAdminRoutes(router, {
       guards: deps.auth.admin,

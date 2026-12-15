@@ -85,3 +85,78 @@ export const AdminRefundListSchema = z
     items: z.array(AdminRefundSchema),
   })
   .openapi('AdminRefundList');
+
+// Disputes (MOD-10-API-08b, P-0520; ADM A20; rule 23; TRX-308). Flutterwave's chargebacks, copied
+// hourly by `billing.disputes_sync`; an admin accepts one or declines it with a comment
+// (`billing.disputes`, with a reason), once, and `billing.sync` sends that to Flutterwave. A lost
+// dispute only suggests a restriction (rule 23). The evidence pack is P-0525's.
+
+export const DISPUTE_STATUSES = [
+  'needs_response',
+  'under_review',
+  'won',
+  'lost',
+  'closed',
+] as const;
+
+export const AdminDisputeSchema = z
+  .object({
+    id: z.uuid(),
+    transaction_id: z.uuid(),
+    user_id: z.uuid(),
+    /** Flutterwave's chargeback id. */
+    provider_dispute_id: z.string(),
+    reason: z.string(),
+    amount_usd_cents: z.number().int(),
+    status: z.enum(DISPUTE_STATUSES),
+    evidence_due_by: z.iso.datetime({ offset: true }).nullable(),
+    /** Open, undecided or not yet sent, and past its due date. */
+    overdue: z.boolean(),
+    evidence_submitted_at: z.iso.datetime({ offset: true }).nullable(),
+    closed_at: z.iso.datetime({ offset: true }).nullable(),
+    decision: z.enum(['accepted', 'declined']).nullable(),
+    decided_by: z.uuid().nullable(),
+    decided_at: z.iso.datetime({ offset: true }).nullable(),
+    created_at: z.iso.datetime({ offset: true }),
+  })
+  .openapi('AdminDispute');
+
+export const AdminDisputeDetailSchema = z
+  .object({
+    ...AdminDisputeSchema.shape,
+    /** The disputed payment. */
+    transaction: z.object({
+      kind: z.string(),
+      status: z.string(),
+      amount_usd_cents: z.number().int(),
+      product_code: z.string(),
+      occurred_at: z.iso.datetime({ offset: true }).nullable(),
+    }),
+  })
+  .openapi('AdminDisputeDetail');
+
+export const AdminDisputeQuerySchema = z
+  .object({
+    status: z.enum(DISPUTE_STATUSES).optional(),
+    transaction_id: z.uuid().optional(),
+  })
+  .openapi('AdminDisputeQuery');
+
+export const AdminDisputeListSchema = z
+  .object({
+    /** Soonest due first (those without a date last), then newest; at most 100. */
+    items: z.array(AdminDisputeSchema),
+  })
+  .openapi('AdminDisputeList');
+
+export const AdminDisputeAcceptSchema = z
+  .strictObject({ reason: AdminReasonSchema })
+  .openapi('AdminDisputeAccept');
+
+export const AdminDisputeSubmitSchema = z
+  .strictObject({
+    /** Sent to Flutterwave with the decline; Flutterwave keeps at most 500 characters. */
+    comment: z.string().trim().min(5).max(500),
+    reason: AdminReasonSchema,
+  })
+  .openapi('AdminDisputeSubmit');

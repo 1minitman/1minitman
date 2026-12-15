@@ -27,6 +27,8 @@ export const HAND_OFF_PREFIXES = [
   // P-0519: a refund request, and a later look at it.
   'refund:',
   'refund-check:',
+  // P-0520: an admin's decision on a dispute.
+  'dispute:',
 ] as const;
 
 /** `secret` is `FLUTTERWAVE_WEBHOOK_HASH`; empty, the route answers 503 and stores nothing. */

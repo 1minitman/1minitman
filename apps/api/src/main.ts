@@ -38,6 +38,7 @@ import {
 } from './modules/catalogues';
 import {
   createWebCheckoutModule,
+  postgresDisputeStore,
   postgresRefundReads,
   registerBillingExecutors,
   registerBillingWebhooks,
@@ -786,6 +787,7 @@ const app = createApp({
     platformAdmin: { repository: createPlatformAdminRepository(adminDatabase) },
     translations,
     adminRefunds: postgresRefundReads(adminDatabase),
+    adminDisputes: postgresDisputeStore(adminDatabase),
     catalogues: {
       repository: createCatalogueRepository(adminDatabase),
       memberOptions: createMemberOptionsSource(database),
