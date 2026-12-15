@@ -12144,20 +12144,6 @@
           "member_message_key"
         ]
       },
-      "AdminSafetyReason": {
-        "type": "object",
-        "properties": {
-          "reason": {
-            "type": "string",
-            "minLength": 5,
-            "maxLength": 2000
-          }
-        },
-        "required": [
-          "reason"
-        ],
-        "additionalProperties": false
-      },
       "AdminAppealDecide": {
         "type": "object",
         "properties": {
