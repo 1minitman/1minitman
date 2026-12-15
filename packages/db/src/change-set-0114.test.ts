@@ -31,6 +31,7 @@ export const EVIDENCE_PURGE_REFERENCES = [
   'intro_messages.media_id',
   'message_attachments.media_id',
   'profile_media.media_id',
+  'profile_media_removed_hides.media_id',
   'prompt_answers.media_id',
   'report_evidence.media_id',
 ] as const;
@@ -137,6 +138,9 @@ const REFERENCE: Record<string, (tx: Tx, user: string, media: string) => Promise
   'profile_media.media_id': (tx, user, media) =>
     tx`INSERT INTO profile_media (user_id, media_id, kind, position)
        VALUES (${user}::uuid, ${media}::uuid, 'photo', 1)`,
+  'profile_media_removed_hides.media_id': (tx, user, media) =>
+    tx`INSERT INTO profile_media_removed_hides (media_id, user_id, hidden_reason)
+       VALUES (${media}::uuid, ${user}::uuid, 'plan_lapsed')`,
   'prompt_answers.media_id': async (tx, user, media) => {
     const [p] = await tx<{ id: number }[]>`SELECT id FROM prompts ORDER BY id LIMIT 1`;
     return tx`INSERT INTO prompt_answers (user_id, prompt_id, position, kind, media_id, voice_duration_ms)

@@ -31,7 +31,7 @@
 -- The references (the media_assets foreign keys on this tree, in table order):
 --   age_verification_requests.media_id, appeal_evidence.media_id, groups.avatar_media_id,
 --   intro_messages.media_id, message_attachments.media_id, profile_media.media_id,
---   prompt_answers.media_id, report_evidence.media_id.
+--   profile_media_removed_hides.media_id, prompt_answers.media_id, report_evidence.media_id.
 -- Plus, not a foreign key: a report about the asset itself (`reports.subject_type = 'media'`).
 --
 -- Run notes
@@ -64,6 +64,7 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, p
      AND NOT EXISTS (SELECT 1 FROM intro_messages i WHERE i.media_id = p_media)
      AND NOT EXISTS (SELECT 1 FROM message_attachments a WHERE a.media_id = p_media)
      AND NOT EXISTS (SELECT 1 FROM profile_media pm WHERE pm.media_id = p_media)
+     AND NOT EXISTS (SELECT 1 FROM profile_media_removed_hides h WHERE h.media_id = p_media)
      AND NOT EXISTS (SELECT 1 FROM prompt_answers pa WHERE pa.media_id = p_media)
      AND NOT EXISTS (SELECT 1 FROM report_evidence re WHERE re.media_id = p_media)
      AND NOT EXISTS (SELECT 1 FROM reports rp WHERE rp.subject_type = 'media' AND rp.subject_id = p_media)
