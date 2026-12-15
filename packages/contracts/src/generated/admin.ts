@@ -16646,7 +16646,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/v1/sanctions/reasons": {
+    "/admin/v1/risk/cross-border": {
         parameters: {
             query?: never;
             header?: never;
@@ -16654,25 +16654,28 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Sanction reason codes
-         * @description `decision_reasons` of domain `sanction`, in `sort` order.
+         * Cross-border risk
+         * @description Counts only; message text never appears.
          */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    days?: number;
+                    country?: string;
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
             };
             requestBody?: never;
             responses: {
-                /** @description The reason codes. */
+                /** @description The cross-border view. */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["AdminSanctionReasonList"];
+                        "application/json": components["schemas"]["AdminRiskCrossBorder"];
                     };
                 };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
@@ -16723,41 +16726,44 @@ export interface paths {
             };
         };
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/risk/identity-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
         /**
-         * Add a sanction reason code (approval)
-         * @description A code in use is 409 `duplicate`; a permanent code starts with `permanent` (422). An approval request.
+         * A member’s related accounts
+         * @description Links of the member either way, highest confidence first.
          */
-        post: {
+        get: {
             parameters: {
-                query?: never;
-                header: {
-                    "idempotency-key": string;
+                query: {
+                    limit?: number;
+                    cursor?: string;
+                    user_id: string;
                 };
+                header?: never;
                 path?: never;
                 cookie?: never;
             };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["AdminSanctionReasonCreate"];
-                };
-            };
+            requestBody?: never;
             responses: {
-                /** @description Sent for approval; nothing has changed yet. */
-                202: {
+                /** @description One page of links. */
+                200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["AdminApprovalAccepted"];
-                    };
-                };
-                /** @description `idempotency_key_required`: Idempotency-Key required */
-                400: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
+                        "application/json": components["schemas"]["AdminIdentityLinkPage"];
                     };
                 };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
@@ -16787,15 +16793,6 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `duplicate`: Duplicate */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
                 /** @description `validation`: Validation failed */
                 422: {
                     headers: {
@@ -16825,13 +16822,15 @@ export interface paths {
                 };
             };
         };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/admin/v1/sanctions/reasons/{code}": {
+    "/admin/v1/risk/identity-links/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -16845,8 +16844,8 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Change a sanction reason code (approval)
-         * @description The code is immutable; retire one with `is_active: false`. `If-Match` is the row’s ETag from the list. An approval request.
+         * Review a related-account link
+         * @description Confirmed or not a duplicate (GAP-MOD09-06). `If-Match` is the link’s `reviewed_at`, or `"unreviewed"`. Audited `risk.identity_link.review`.
          */
         patch: {
             parameters: {
@@ -16856,23 +16855,23 @@ export interface paths {
                     "if-match": string;
                 };
                 path: {
-                    code: string;
+                    id: string;
                 };
                 cookie?: never;
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["AdminSanctionReasonPatch"];
+                    "application/json": components["schemas"]["AdminIdentityLinkReview"];
                 };
             };
             responses: {
-                /** @description Sent for approval; nothing has changed yet. */
-                202: {
+                /** @description The link. */
+                200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["AdminApprovalAccepted"];
+                        "application/json": components["schemas"]["AdminIdentityLink"];
                     };
                 };
                 /** @description `idempotency_key_required`: Idempotency-Key required */
@@ -16969,7 +16968,7 @@ export interface paths {
         };
         trace?: never;
     };
-    "/admin/v1/macros": {
+    "/admin/v1/risk/blocks": {
         parameters: {
             query?: never;
             header?: never;
@@ -16977,14 +16976,14 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Safety macros
-         * @description For the decision panel’s picker; using one still needs the reviewer to confirm.
+         * Block analytics
+         * @description Counts only; who blocked whom is never listed.
          */
         get: {
             parameters: {
                 query?: {
-                    case_kind?: "report" | "badge_review" | "media_review" | "face_mismatch_review" | "group_review" | "appeal" | "restriction_review" | "safety_escalation" | "abuse_rule_hit" | "payment_risk";
-                    active?: string;
+                    days?: number;
+                    country?: string;
                 };
                 header?: never;
                 path?: never;
@@ -16992,13 +16991,13 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description The macros. */
+                /** @description The block view. */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["AdminMacroList"];
+                        "application/json": components["schemas"]["AdminRiskBlocks"];
                     };
                 };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
@@ -17049,9 +17048,204 @@ export interface paths {
             };
         };
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/risk/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
         /**
-         * Add a safety macro
-         * @description A name in use is 409 `duplicate`. Audited `macro.create`.
+         * Device reputation
+         * @description Device fingerprints by risk.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    limit?: number;
+                    cursor?: string;
+                    sort?: "risk_score:desc" | "last_seen_at:desc" | "risk_score" | "last_seen_at";
+                    banned?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description One page of devices. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminRiskDevicePage"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/risk/ips": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * IP reputation
+         * @description IP addresses by risk; the network view (A32) has the detail.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    limit?: number;
+                    cursor?: string;
+                    sort?: "risk_score:desc" | "updated_at:desc" | "risk_score" | "updated_at";
+                    is_vpn?: string;
+                    is_hosting?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description One page of IP addresses. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminRiskIpPage"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/risk/devices/{hash}/ban": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ban a device (approval)
+         * @description An approval request (`risk.device.ban.request`); a banned device is 409 `illegal_state`.
          */
         post: {
             parameters: {
@@ -17059,23 +17253,24 @@ export interface paths {
                 header: {
                     "idempotency-key": string;
                 };
-                path?: never;
+                path: {
+                    hash: string;
+                };
                 cookie?: never;
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["AdminMacroCreate"];
+                    "application/json": components["schemas"]["AdminDeviceBan"];
                 };
             };
             responses: {
-                /** @description The macro. */
-                201: {
+                /** @description Sent for approval; nothing has changed yet. */
+                202: {
                     headers: {
-                        ETag: string;
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["AdminMacro"];
+                        "application/json": components["schemas"]["AdminApprovalAccepted"];
                     };
                 };
                 /** @description `idempotency_key_required`: Idempotency-Key required */
@@ -17114,7 +17309,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `duplicate`: Duplicate */
+                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `illegal_state`: Illegal state */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -17158,7 +17353,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/v1/macros/{id}": {
+    "/admin/v1/risk/devices/{hash}/unban": {
         parameters: {
             query?: never;
             header?: never;
@@ -17167,19 +17362,18 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post?: never;
         /**
-         * Delete a safety macro
-         * @description A macro already used by a decision is kept for the ledger and deactivated instead (`moderation_actions.macro_id`). Audited `macro.delete`.
+         * Lift a device ban (approval)
+         * @description An approval request (`risk.device.unban.request`); a device not banned is 409 `illegal_state`.
          */
-        delete: {
+        post: {
             parameters: {
                 query?: never;
                 header: {
                     "idempotency-key": string;
                 };
                 path: {
-                    id: string;
+                    hash: string;
                 };
                 cookie?: never;
             };
@@ -17189,12 +17383,14 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description Deleted or deactivated. */
-                204: {
+                /** @description Sent for approval; nothing has changed yet. */
+                202: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["AdminApprovalAccepted"];
+                    };
                 };
                 /** @description `idempotency_key_required`: Idempotency-Key required */
                 400: {
@@ -17232,7 +17428,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress */
+                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `illegal_state`: Illegal state */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -17270,132 +17466,10 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
         options?: never;
         head?: never;
-        /**
-         * Change a safety macro
-         * @description `If-Match` is the macro’s `updated_at`. Audited `macro.update`.
-         */
-        patch: {
-            parameters: {
-                query?: never;
-                header: {
-                    "idempotency-key": string;
-                    "if-match": string;
-                };
-                path: {
-                    id: string;
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["AdminMacroPatch"];
-                };
-            };
-            responses: {
-                /** @description The macro. */
-                200: {
-                    headers: {
-                        ETag: string;
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["AdminMacro"];
-                    };
-                };
-                /** @description `idempotency_key_required`: Idempotency-Key required */
-                400: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `not_found`: Not found */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `duplicate`: Duplicate */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `precondition_failed`: If-Match does not match */
-                412: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `validation`: Validation failed */
-                422: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `locked`: Locked */
-                423: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `precondition_required`: If-Match required */
-                428: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `internal`: Internal error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-            };
-        };
+        patch?: never;
         trace?: never;
     };
     "/admin/v1/reports": {
@@ -25680,87 +25754,161 @@ export interface components {
             ladder_version?: number;
             reason: string;
         };
-        AdminSanctionReasonList: {
-            items: components["schemas"]["AdminSanctionReason"][];
+        AdminRiskCrossBorder: {
+            new_gold_abroad_limit: number;
+            new_gold_abroad: {
+                member: {
+                    /** Format: uuid */
+                    user_id: string | null;
+                    nickname: string | null;
+                    country: string | null;
+                    erased: boolean;
+                };
+                count: number;
+            }[];
+            filtered_dm_requests_by_day: {
+                /** Format: date */
+                day: string;
+                count: number;
+            }[];
+            money_scam_escalations_by_day: {
+                /** Format: date */
+                day: string;
+                count: number;
+            }[];
+            money_report_members: {
+                member: {
+                    /** Format: uuid */
+                    user_id: string | null;
+                    nickname: string | null;
+                    country: string | null;
+                    erased: boolean;
+                };
+                count: number;
+            }[];
+            warned_messages: {
+                /** Format: date */
+                day: string;
+                sender_country: string | null;
+                receiver_country: string | null;
+                count: number;
+            }[];
         };
-        AdminSanctionReason: {
-            code: string;
-            /** @enum {string} */
-            category: "minor" | "fake" | "harass" | "photos" | "money" | "offline" | "contact_details" | "other" | "abuse_rule" | "chargeback" | "ban_evasion";
-            label_key: string;
-            member_message_key: string | null;
-            is_permanent: boolean;
-            is_active: boolean;
-            sort: number;
-            etag: string;
+        AdminIdentityLinkPage: {
+            items: components["schemas"]["AdminIdentityLink"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
         };
-        AdminSanctionReasonCreate: {
-            code: string;
-            /** @enum {string} */
-            category: "minor" | "fake" | "harass" | "photos" | "money" | "offline" | "contact_details" | "other" | "abuse_rule" | "chargeback" | "ban_evasion";
-            label_key: string;
-            member_message_key?: string;
-            /** @default false */
-            is_permanent: boolean;
-            /** @default 0 */
-            sort: number;
-            reason: string;
-        };
-        AdminSanctionReasonPatch: {
-            /** @enum {string} */
-            category?: "minor" | "fake" | "harass" | "photos" | "money" | "offline" | "contact_details" | "other" | "abuse_rule" | "chargeback" | "ban_evasion";
-            label_key?: string;
-            member_message_key?: string | null;
-            is_active?: boolean;
-            sort?: number;
-            reason: string;
-        };
-        AdminMacroList: {
-            items: components["schemas"]["AdminMacro"][];
-        };
-        AdminMacro: {
+        AdminIdentityLink: {
             /** Format: uuid */
             id: string;
+            member: {
+                /** Format: uuid */
+                user_id: string | null;
+                nickname: string | null;
+                country: string | null;
+                erased: boolean;
+            };
+            linked: {
+                /** Format: uuid */
+                user_id: string | null;
+                nickname: string | null;
+                country: string | null;
+                erased: boolean;
+            };
+            linked_banned: boolean;
             /** @enum {string} */
-            domain: "safety" | "support";
-            name: string;
-            case_kinds: ("report" | "badge_review" | "media_review" | "face_mismatch_review" | "group_review" | "appeal" | "restriction_review" | "safety_escalation" | "abuse_rule_hit" | "payment_risk")[];
-            /** @enum {string|null} */
-            decision: "warn" | "hide_content" | "remove_content" | "approve_media" | "reject_media" | "restrict" | "lift_restriction" | "suspend" | "unsuspend" | "ban" | "unban" | "approve_badge" | "badge_needs_fix" | "reject_badge" | "approve_group" | "remove_group" | "dismiss" | "escalate" | "refund" | "credit_days" | "request_age_check" | null;
-            reason_code: string | null;
-            member_message_key: string | null;
-            duration_hours: number | null;
-            restriction_scope: ("new_conversations" | "direct_specs" | "group_posts" | "discovery" | "spotlight")[] | null;
-            note_template: string | null;
-            is_active: boolean;
+            link_type: "device" | "phone" | "face" | "payment" | "ip";
+            confidence: number;
+            /** @enum {string} */
+            review_status: "unreviewed" | "confirmed" | "not_duplicate";
+            reviewed_by: {
+                /** Format: uuid */
+                admin_id: string;
+                display_name: string;
+            } | null;
+            /** Format: date-time */
+            reviewed_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        AdminIdentityLinkReview: {
+            /** @enum {string} */
+            review_status: "confirmed" | "not_duplicate";
+            reason: string;
+        };
+        AdminRiskBlocks: {
+            by_day: {
+                /** Format: date */
+                day: string;
+                count: number;
+            }[];
+            by_surface: {
+                /** @enum {string} */
+                surface: "chat_actions" | "spec_profile" | "dm_thread" | "call_ended" | "group" | "report";
+                count: number;
+            }[];
+            blocked_by_many: {
+                member: {
+                    /** Format: uuid */
+                    user_id: string | null;
+                    nickname: string | null;
+                    country: string | null;
+                    erased: boolean;
+                };
+                count: number;
+            }[];
+            unblock_rate: number;
+        };
+        AdminRiskDevicePage: {
+            items: components["schemas"]["AdminRiskDevice"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminRiskDevice: {
+            fingerprint_hash: string;
+            risk_score: number;
+            risk_reasons: string[];
+            linked_users: number;
+            /** Format: date-time */
+            banned_at: string | null;
+            ban_reason: string | null;
+            banned_by: {
+                /** Format: uuid */
+                admin_id: string;
+                display_name: string;
+            } | null;
+            /** Format: uuid */
+            pending_approval_id: string | null;
+            /** Format: date-time */
+            first_seen_at: string;
+            /** Format: date-time */
+            last_seen_at: string;
+        };
+        AdminRiskIpPage: {
+            items: components["schemas"]["AdminRiskIp"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminRiskIp: {
+            ip: string;
+            asn: number | null;
+            as_org: string | null;
+            country: string | null;
+            is_vpn: boolean | null;
+            is_hosting: boolean | null;
+            risk_score: number;
             /** Format: date-time */
             updated_at: string;
         };
-        AdminMacroCreate: {
-            name: string;
-            case_kinds: ("report" | "badge_review" | "media_review" | "face_mismatch_review" | "group_review" | "appeal" | "restriction_review" | "safety_escalation" | "abuse_rule_hit" | "payment_risk")[];
-            /** @enum {string} */
-            decision: "dismiss" | "warn" | "hide_content" | "remove_content" | "restrict" | "suspend" | "ban" | "escalate" | "approve_group" | "remove_group" | "refund";
-            reason_code: string;
-            member_message_key?: string | null;
-            duration_hours?: number | null;
-            restriction_scope?: ("new_conversations" | "direct_specs" | "group_posts" | "discovery" | "spotlight")[] | null;
-            note_template?: string | null;
-            /** @default true */
-            is_active: boolean;
-            reason: string;
-        };
-        AdminMacroPatch: {
-            name?: string;
-            case_kinds?: ("report" | "badge_review" | "media_review" | "face_mismatch_review" | "group_review" | "appeal" | "restriction_review" | "safety_escalation" | "abuse_rule_hit" | "payment_risk")[];
-            /** @enum {string} */
-            decision?: "dismiss" | "warn" | "hide_content" | "remove_content" | "restrict" | "suspend" | "ban" | "escalate" | "approve_group" | "remove_group" | "refund";
-            reason_code?: string;
-            member_message_key?: string | null;
-            duration_hours?: number | null;
-            restriction_scope?: ("new_conversations" | "direct_specs" | "group_posts" | "discovery" | "spotlight")[] | null;
-            note_template?: string | null;
-            is_active?: boolean;
+        AdminDeviceBan: {
+            ban_reason: string;
             reason: string;
         };
         AdminSafetyReason: {
