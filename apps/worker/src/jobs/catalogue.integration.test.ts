@@ -55,6 +55,16 @@ describe.skipIf(!databaseTestsReady)('job catalogue against worker_jobs', () => 
     expect(await catalogue.get('no_such.job')).toBeUndefined();
   });
 
+  test('retention.purge runs daily at 03:30 UTC (migration 0173, TRX-363) and never on demand', async () => {
+    expect(await postgresCatalogue(database).get('retention.purge')).toEqual({
+      name: 'retention.purge',
+      cron: '30 3 * * *',
+      isActive: true,
+      runNowAllowed: false,
+      isDestructive: true,
+    });
+  });
+
   test('the MOD-00 jobs of WRK-02 carry their cron (migration 0008) and their run-now rule', async () => {
     const catalogue = postgresCatalogue(database);
     expect(await catalogue.get('backups.dump')).toEqual({
