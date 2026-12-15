@@ -2,54 +2,20 @@ import type { MemberRevealField } from '@1minitman/contracts';
 import type { Database, Tx } from '@1minitman/db';
 import { remoteConfig } from '@1minitman/db/schema';
 import { eq, sql } from 'drizzle-orm';
-import { withAuditedAdminTx, type AuditContext } from '../../admin-access';
+import { withAuditedAdminTx } from '../../admin-access';
 import {
   MEMBER_PII_REVEAL_ACTION,
-  MEMBER_PII_REVEAL_DENIED_ACTION,
   PII_READ_PERMISSION,
   REVEAL_SECONDS_KEY,
   revealSeconds,
   type RevealInput,
-  type RevealDeniedCause,
   type RevealOutcome,
   type RevealStore,
 } from '../application/reveal';
-import { memberScope } from './member-scope';
+import { memberInScope } from './member-scope';
 
 // The reveal on the admin pool (MOD-05-API-01). One transaction reads the member, checks scope,
-// writes the audit row and reads the window; a member it may not show writes nothing there, and
-// then (MOD-05-API-03b, TRX-218) one `member.pii.reveal.denied` row in a transaction of its own.
-
-/**
- * The denied reveal's row, in its own transaction after the refusal is decided and the reveal's
- * transaction has rolled back: who asked, why (the request's reason), for which member, which
- * fields and (row-level) which row, and the cause. Never a value: a refused reveal read none.
- */
-export const recordRevealDenied = async (
-  database: Database,
-  context: Extract<AuditContext, { actorKind: 'admin' }>,
-  denied: {
-    memberId: string;
-    fields: readonly string[];
-    cause: RevealDeniedCause;
-    target?: Record<string, string>;
-  },
-): Promise<void> => {
-  await withAuditedAdminTx(database, context, (_tx, audit) =>
-    audit({
-      action: MEMBER_PII_REVEAL_DENIED_ACTION,
-      targetType: 'users',
-      targetId: denied.memberId,
-      before: null,
-      after: {
-        requested: [...new Set(denied.fields)].sort(),
-        cause: denied.cause,
-        ...denied.target,
-      },
-      plain: ['requested', 'cause'],
-    }),
-  );
-};
+// writes the audit row and reads the window; a member it may not show writes nothing.
 
 /** A member's row as the reveal reads it. */
 interface MemberRow extends Record<string, unknown> {
@@ -93,27 +59,22 @@ const valueOf = (row: MemberRow, field: MemberRevealField): string | null => {
 };
 
 /** Thrown inside the transaction so it rolls back with nothing written. */
-class NotRevealable extends Error {
-  constructor(readonly denial: RevealDeniedCause) {
-    super(denial);
-  }
-}
+class NotRevealable extends Error {}
 
 export const createRevealStore = (database: Database): RevealStore => ({
   async reveal({ context, memberId, fields }: RevealInput): Promise<RevealOutcome> {
     try {
       return await withAuditedAdminTx(database, context, async (tx, audit) => {
         // Rule 2 (the guard let a scoped grant in): unknown, erased or outside scope is 404.
-        const scope = await memberScope(
+        const inScope = await memberInScope(
           database,
           context.adminId,
           PII_READ_PERMISSION,
           memberId,
           tx,
         );
-        if (scope !== 'in_scope') throw new NotRevealable(scope);
-        const member = await readMember(tx, memberId);
-        if (!member) throw new NotRevealable('not_found');
+        const member = inScope ? await readMember(tx, memberId) : undefined;
+        if (!member) throw new NotRevealable();
         // Rule 3: the row names the fields shown, never their values (`revealed`, DEC-054).
         await audit({
           action: MEMBER_PII_REVEAL_ACTION,
@@ -137,9 +98,8 @@ export const createRevealStore = (database: Database): RevealStore => ({
         };
       });
     } catch (error) {
-      if (!(error instanceof NotRevealable)) throw error;
-      await recordRevealDenied(database, context, { memberId, fields, cause: error.denial });
-      return { ok: false, code: 'not_found' };
+      if (error instanceof NotRevealable) return { ok: false, code: 'not_found' };
+      throw error;
     }
   },
 });

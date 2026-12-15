@@ -12,15 +12,12 @@ import {
   PII_READ_PERMISSION,
   REVEAL_SECONDS_KEY,
   revealSeconds,
-  type RevealDeniedCause,
 } from '../application/reveal';
-import { memberScope } from './member-scope';
-import { recordRevealDenied } from './reveal-store';
+import { memberInScope } from './member-scope';
 
 // The row-level reveal on the admin pool (MOD-05-API-03a). One transaction checks scope, reads
 // the row only when it is the member's, writes the audit row and reads the window; a member or a
-// row it may not show writes nothing there, and then (MOD-05-API-03b, TRX-218) one
-// `member.pii.reveal.denied` row naming the fields and the row, in a transaction of its own.
+// row it may not show writes nothing.
 
 type Values = Record<string, string | null>;
 
@@ -43,28 +40,22 @@ const readRow = async (
 };
 
 /** Thrown inside the transaction so it rolls back with nothing written. */
-class NotRevealable extends Error {
-  constructor(readonly denial: RevealDeniedCause) {
-    super(denial);
-  }
-}
+class NotRevealable extends Error {}
 
 export const createRowRevealStore = (database: Database): RowRevealStore => ({
   async reveal({ context, memberId, request }: RowRevealInput): Promise<RowRevealOutcome> {
     try {
       return await withAuditedAdminTx(database, context, async (tx, audit) => {
         // Rule 2: unknown, erased or outside scope is 404; so is a row of another member.
-        const scope = await memberScope(
+        const inScope = await memberInScope(
           database,
           context.adminId,
           PII_READ_PERMISSION,
           memberId,
           tx,
         );
-        if (scope !== 'in_scope') throw new NotRevealable(scope);
-        // A row of another member, or none, is `not_found` like an unknown member.
-        const row = await readRow(tx, memberId, request);
-        if (!row) throw new NotRevealable('not_found');
+        const row = inScope ? await readRow(tx, memberId, request) : undefined;
+        if (!row) throw new NotRevealable();
         // Rule 3: the row names the fields shown and the row they came from, never a value.
         await audit({
           action: MEMBER_PII_REVEAL_ACTION,
@@ -92,14 +83,8 @@ export const createRowRevealStore = (database: Database): RowRevealStore => ({
         };
       });
     } catch (error) {
-      if (!(error instanceof NotRevealable)) throw error;
-      await recordRevealDenied(database, context, {
-        memberId,
-        fields: request.fields,
-        cause: error.denial,
-        target: request.target as Record<string, string>,
-      });
-      return { ok: false, code: 'not_found' };
+      if (error instanceof NotRevealable) return { ok: false, code: 'not_found' };
+      throw error;
     }
   },
 });

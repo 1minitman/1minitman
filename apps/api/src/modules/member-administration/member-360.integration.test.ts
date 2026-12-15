@@ -7,7 +7,7 @@ import {
   type Member360Tab,
 } from '@1minitman/contracts';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
-import { withSharedTablesLock } from '@1minitman/db/test-support';
+import { insertFaceTemplateFixture, withSharedTablesLock } from '@1minitman/db/test-support';
 import {
   adminAuditLog,
   adminMfaFactors,
@@ -316,10 +316,12 @@ describe.skipIf(!url || !ownerUrl)('Member 360 on PostgreSQL (MOD-05-API-03a)', 
       await tx.execute(sql`
         INSERT INTO liveness_sessions (user_id, vendor, vendor_session_id, attempt_no, status)
         VALUES (${id}, 'aws_rekognition', ${seeded.livenessRef}, 1, 'pass')`);
-      await tx.execute(sql`
-        INSERT INTO face_templates (user_id, vendor, vendor_template_ref_enc, dedupe_fingerprint)
-        VALUES (${id}, 'aws_rekognition', ${Buffer.from(seeded.templateRef)},
-                ${Buffer.from(seeded.fingerprint)})`);
+      await insertFaceTemplateFixture(tx, {
+        userId: m.id,
+        vendor: 'aws_rekognition',
+        sealedRef: seeded.templateRef,
+        fingerprint: seeded.fingerprint,
+      });
       await tx.execute(sql`
         INSERT INTO carrier_checks (user_id, phone_number_id, vendor, trigger, result, next_check_due_at)
         SELECT ${id}, n.id, 'carrier_vendor', 'manual', 'clear', now() + interval '90 days'
@@ -436,7 +438,7 @@ describe.skipIf(!url || !ownerUrl)('Member 360 on PostgreSQL (MOD-05-API-03a)', 
     return [
       ['a sensitive option value (faith)', ['christian', 'muslim', 'opt.faith.']],
       ['profiles.location', seeded.locationForms],
-      ['face_templates.vendor_template_ref_enc', bytes(seeded.templateRef)],
+      ['the sealed face template reference', bytes(seeded.templateRef)],
       ['face_templates.dedupe_fingerprint', bytes(seeded.fingerprint)],
       ['liveness_sessions.vendor_session_id', [seeded.livenessRef]],
       ['password_credentials.password_hash', [seeded.passwordHash, '$argon2id$']],
@@ -607,10 +609,12 @@ describe.skipIf(!url || !ownerUrl)('Member 360 on PostgreSQL (MOD-05-API-03a)', 
     expect(body.header.role_drift).toMatchObject({ cached_plan: 'premium', computed_plan: 'free' });
     expect(body.overview.summary.email).toBe(`m***@e***.test`);
     expect(body.overview.summary.first_name).toBe('S***');
-    expect(body.overview).toMatchObject({ open_reports: 1, open_cases: 1, timeline_limit: 10 });
-    // MOD-05-API-03b: the timeline's first items (signed up, restriction, report, media, consents).
-    expect(body.overview.timeline.length).toBeGreaterThan(0);
-    expect(body.overview.timeline.length).toBeLessThanOrEqual(10);
+    expect(body.overview).toMatchObject({
+      open_reports: 1,
+      open_cases: 1,
+      timeline: [],
+      timeline_limit: 10,
+    });
     expect(body.overview.restrictions).toHaveLength(1);
     expect(body.overview.restrictions[0]).toMatchObject({
       kind: 'restricted',
@@ -709,8 +713,7 @@ describe.skipIf(!url || !ownerUrl)('Member 360 on PostgreSQL (MOD-05-API-03a)', 
     expect(terms).toMatchObject({ ip: '198.51.*.*', user_agent: 'Chrome on Android' });
     expect(consents.current!.items.map((item) => item.kind).sort()).toEqual(['faith', 'terms']);
     const verification = await tab('verification');
-    // MOD-05-API-03b: the dial code from `countries` (a reference catalogue).
-    expect(verification.phones!.items[0]!.phone).toBe(`+234 *** *** ${nigerian.phone.slice(-4)}`);
+    expect(verification.phones!.items[0]!.phone).toBe(`+*** *** *** ${nigerian.phone.slice(-4)}`);
     expect(verification.face_template!.items[0]).toMatchObject({
       vendor: 'aws_rekognition',
       retained_for_ban: false,
@@ -835,15 +838,15 @@ describe.skipIf(!url || !ownerUrl)('Member 360 on PostgreSQL (MOD-05-API-03a)', 
       expect(leaks(text)).toEqual([]);
       assertNoUnmaskedPii(JSON.parse(text), subject(nigerian));
     }
-    // The search is real: each value is in the database.
-    const [stored] = (await database.db.execute(sql`
+    // The search is real: each value is in the database. Read as the owner: since 0080 (M6,
+    // TRX-253) the admin API has no grant on the hash or the token at all.
+    const owner = postgres(ownerUrl ?? '', { max: 1, onnotice: () => {} });
+    const [stored] = await owner<Record<string, string>[]>`
       SELECT (SELECT password_hash FROM password_credentials WHERE user_id = ${nigerian.id}::uuid) AS hash,
              (SELECT token FROM push_tokens WHERE user_id = ${nigerian.id}::uuid) AS token,
-             (SELECT vendor_session_id FROM liveness_sessions WHERE user_id = ${nigerian.id}::uuid) AS liveness`)) as unknown as Record<
-      string,
-      string
-    >[];
-    expect(stored).toEqual({
+             (SELECT vendor_session_id FROM liveness_sessions WHERE user_id = ${nigerian.id}::uuid) AS liveness`;
+    await owner.end();
+    expect({ ...stored }).toEqual({
       hash: seeded.passwordHash,
       token: seeded.pushToken,
       liveness: seeded.livenessRef,
