@@ -101,11 +101,19 @@ describe.skipIf(!ready)('migration 0118: members read their own billing rows', (
         SELECT has_column_privilege('app_api', ${`public.${table}`}, ${column}, 'SELECT') AS ok`;
       expect({ table, column, ok: row!.ok }).toEqual({ table, column, ok: true });
     }
-    // The worker and the admin API keep every column.
-    for (const role of ['app_worker', 'app_admin_api']) {
+    // 0118 takes nothing from the worker or the admin API: the worker keeps the token reference;
+    // the admin API reads the card's descriptive columns but never the token reference, which #447's
+    // M6 bound (migration 0080, roles.sql) withholds from it.
+    const others: [string, string, boolean][] = [
+      ['app_worker', 'provider_token_ref', true],
+      ['app_worker', 'card_brand', true],
+      ['app_admin_api', 'card_brand', true],
+      ['app_admin_api', 'provider_token_ref', false],
+    ];
+    for (const [role, column, ok] of others) {
       const [row] = await owner<{ ok: boolean }[]>`
-        SELECT has_column_privilege(${role}, 'public.payment_methods', 'provider_token_ref', 'SELECT') AS ok`;
-      expect(row!.ok).toBe(true);
+        SELECT has_column_privilege(${role}, 'public.payment_methods', ${column}, 'SELECT') AS ok`;
+      expect({ role, column, ok: row!.ok }).toEqual({ role, column, ok });
     }
   });
 
