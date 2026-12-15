@@ -27,18 +27,8 @@ export const errorMessage = (t: Translate, error: AppError): string =>
   });
 
 /**
- * How full each of the bar's three segments is at a step: the M-E and M-C boards split the ten
- * steps 4 + 4 + 2 (account, about you, finish), drawn 5fr 4fr 3fr wide (MOD-03-MOB-05).
- */
-export const progressSegments = (step: number): [number, number, number] => {
-  const fill = (value: number) => Math.max(0, Math.min(1, value));
-  return [fill(step / 4), fill((step - 4) / 4), fill((step - 8) / 2)];
-};
-const SEGMENT_FLEX = [5, 4, 3] as const;
-
-/**
- * SignUpProgress: Back, the 1–10 bar in three segments and "n/10". Back is drawn only when there
- * is a screen to go back to; a member who resumes at a step (rule 19) has none in this session.
+ * SignUpProgress: Back, the 1–10 bar and "n/10". Back is drawn only when there is a screen to go
+ * back to; a member who resumes at a step (rule 19) has none in this session.
  */
 export const SignUpProgress = ({ step }: { step: number }) => {
   const t = useTranslate();
@@ -65,19 +55,11 @@ export const SignUpProgress = ({ step }: { step: number }) => {
         accessibilityRole="progressbar"
         accessibilityLabel={t('auth.signUp.progress.label')}
         accessibilityValue={{ min: 1, max: SIGN_UP_STEPS, now: step }}
-        className="flex-1 flex-row gap-1"
+        className="h-1 flex-1 flex-row overflow-hidden rounded-full bg-sunken"
         testID="signUp.progress"
       >
-        {progressSegments(step).map((filled, index) => (
-          <View
-            key={SEGMENT_FLEX[index]}
-            className="h-1 overflow-hidden rounded-full bg-border"
-            style={{ flex: SEGMENT_FLEX[index] }}
-            testID={`signUp.progress.segment${index + 1}`}
-          >
-            <View className="h-1 bg-fg" style={{ width: `${Math.round(filled * 100)}%` }} />
-          </View>
-        ))}
+        <View className="bg-fg" style={{ flex: step }} />
+        <View style={{ flex: SIGN_UP_STEPS - step }} />
       </View>
       <Text variant="caption" muted className="min-w-touch text-right">
         {fillMessage(t('auth.signUp.progress.count'), { step, total: SIGN_UP_STEPS })}
@@ -88,8 +70,6 @@ export const SignUpProgress = ({ step }: { step: number }) => {
 
 export interface SignUpFrameProps {
   step: number;
-  /** The overline above the title: "ACCOUNT" (E1–E5) unless given ("ABOUT YOU", "FINISH"). */
-  overline?: string;
   title: string;
   body: ReactNode;
   children: ReactNode;
@@ -98,16 +78,8 @@ export interface SignUpFrameProps {
   testID: string;
 }
 
-/** The shared frame of E1–E5 and C1–C6: progress, the overline, the title and body, the form. */
-export const SignUpFrame = ({
-  step,
-  overline,
-  title,
-  body,
-  children,
-  footer,
-  testID,
-}: SignUpFrameProps) => {
+/** The shared frame of E1–E5: progress, the "ACCOUNT" overline, the title and body, the form. */
+export const SignUpFrame = ({ step, title, body, children, footer, testID }: SignUpFrameProps) => {
   const t = useTranslate();
   return (
     <SafeAreaView className="flex-1 bg-bg" testID={testID}>
@@ -125,7 +97,7 @@ export const SignUpFrame = ({
         >
           <View className="gap-2">
             <Text variant="label" muted>
-              {overline ?? t('auth.signUp.overline')}
+              {t('auth.signUp.overline')}
             </Text>
             <Text variant="h1" accessibilityRole="header">
               {title}

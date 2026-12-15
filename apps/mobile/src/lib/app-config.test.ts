@@ -54,24 +54,22 @@ describe('the native plugins (P-0364)', () => {
     expect(JSON.stringify(config)).not.toMatch(/Always|BACKGROUND_LOCATION/);
   });
 
-  it('adds notifications and Apple sign-in, and Google only with an iOS client id', () => {
+  it('adds notifications and Apple sign-in; no Google plugin, and only the app scheme without an iOS client id', () => {
     expect(plugin('expo-notifications')).toBe('expo-notifications');
     expect(plugin('expo-apple-authentication')).toBe('expo-apple-authentication');
-    expect(plugin('@react-native-google-signin/google-signin')).toBeUndefined();
+    expect(JSON.stringify(config.plugins)).not.toContain('google-signin');
+    expect(config.scheme).toBe('oneminitman');
   });
 
-  it('adds the Google plugin with its URL scheme once an iOS client id is set', () => {
+  it('registers the reversed iOS client id as a scheme once it is set (Google iOS sign-in)', () => {
     const before = process.env.EXPO_PUBLIC_GOOGLE_OAUTH_IOS_CLIENT_ID;
     process.env.EXPO_PUBLIC_GOOGLE_OAUTH_IOS_CLIENT_ID = '123-abc.apps.googleusercontent.com';
     try {
       jest.isolateModules(() => {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         const withId = require('../../app.config').default as typeof makeConfig;
-        const plugins = withId({ config: {} } as Parameters<typeof makeConfig>[0]).plugins ?? [];
-        expect(plugins).toContainEqual([
-          '@react-native-google-signin/google-signin',
-          { iosUrlScheme: 'com.googleusercontent.apps.123-abc' },
-        ]);
+        const withScheme = withId({ config: {} } as Parameters<typeof makeConfig>[0]);
+        expect(withScheme.scheme).toEqual(['oneminitman', 'com.googleusercontent.apps.123-abc']);
       });
     } finally {
       if (before === undefined) delete process.env.EXPO_PUBLIC_GOOGLE_OAUTH_IOS_CLIENT_ID;
