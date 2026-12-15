@@ -1680,6 +1680,34 @@ export interface components {
             sort: number;
             is_prefer_not_to_say: boolean;
         };
+        /** @description Active plans, by rank. */
+        PlanList: {
+            plans: components["schemas"]["Plan"][];
+        };
+        Plan: {
+            /** @enum {string} */
+            code: "free" | "premium" | "gold";
+            rank: number;
+            name_key: string;
+            tagline_key: string | null;
+            key_perk_keys: string[];
+            tier_colour: {
+                light: string;
+                dark: string;
+            };
+            /** @description `[]`: the plan is sold by no product (Free). `null`: the plan is sold, but no price can be charged yet ("price not set": every price is still a store placeholder or none is active; GAP-MOD10-30). */
+            prices: components["schemas"]["PlanPrice"][] | null;
+        };
+        /** @description A current list price a store can charge: active, not ended, and with a real store product (a `TBD:` placeholder id is never shown; GAP-MOD10-30). */
+        PlanPrice: {
+            /** @enum {string} */
+            provider: "app_store" | "google_play" | "stripe" | "flutterwave";
+            amount_usd_cents: number;
+            currency: string;
+            /** @enum {string} */
+            interval: "none" | "month";
+            trial_days: number;
+        };
         PromptList: {
             items: components["schemas"]["Prompt"][];
         };
