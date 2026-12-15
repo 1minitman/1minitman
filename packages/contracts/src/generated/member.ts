@@ -4127,13 +4127,15 @@ export interface paths {
         };
         /**
          * Read a legal document
-         * @description C5 and A5. The current version in the locale asked, else English (GAP-MOD03-60). Outside production the latest draft stands in while nothing is published.
+         * @description C5 and A5. The current version in the locale asked, else English (GAP-MOD03-60). Outside production the latest draft stands in while nothing is published. With `version`, that published version instead, in effect or not (GAP-MOD16-03, TRX-021; MOD-16-API-01); an unknown or unpublished version is 404.
          */
         get: {
             parameters: {
                 query?: {
                     /** @description Defaults to `en`; a locale without the document falls back to `en` (GAP-MOD03-60). */
                     locale?: "en" | "pcm" | "fr";
+                    /** @description One named published version instead of the one in effect (GAP-MOD16-03, TRX-021; MOD-16-API-01). The same locale fallback applies. */
+                    version?: string;
                 };
                 header?: never;
                 path: {
@@ -11434,6 +11436,13 @@ export interface components {
             published_at: string | null;
             /** Format: date-time */
             effective_at: string | null;
+            is_material_change: boolean;
+            /**
+             * Format: date-time
+             * @description From this time a member is asked to accept this version (rule 8).
+             */
+            reaccept_from: string | null;
+            change_summary: string | null;
         };
         /** @enum {string} */
         LegalKind: "terms" | "privacy" | "guidelines" | "biometric_notice" | "cookies" | "accessibility" | "offer_terms" | "refund_policy";
