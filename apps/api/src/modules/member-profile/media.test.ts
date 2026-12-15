@@ -13,6 +13,10 @@ import {
 import { pendingRowMediaQueue } from './application/media';
 import {
   isSlotted,
+  limitsOfKind,
+  matchesSignature,
+  PDF_SANITISER_READY,
+  pdfEvidenceRefused,
   MAX_SLOTS,
   parseUploadLimits,
   planMain,
@@ -42,7 +46,40 @@ describe('parseUploadLimits (GAP-MOD04-10)', () => {
     ).toEqual({
       mimeTypes: { ...TYPES, photo: ['image/jpeg'] },
       maxBytes: { ...SIZES, clip: 104_857_600 },
+      evidence: null,
     });
+  });
+
+  test('evidence (P-0503): its own optional entries; missing or malformed, only evidence has none', () => {
+    const withEvidence = parseUploadLimits(
+      { ...TYPES, evidence: [' Application/PDF ', 'image/jpeg'] },
+      { ...SIZES, evidence: 500_000_000 },
+    );
+    expect(withEvidence?.evidence).toEqual({
+      mimeTypes: ['application/pdf', 'image/jpeg'],
+      maxBytes: 104_857_600,
+    });
+    expect(limitsOfKind(withEvidence!, 'evidence')).toEqual(withEvidence!.evidence);
+    expect(limitsOfKind(withEvidence!, 'clip')).toEqual({ mimeTypes: TYPES.clip, maxBytes: 200 });
+    for (const [types, sizes] of [
+      [TYPES, SIZES],
+      [{ ...TYPES, evidence: ['image/jpeg'] }, SIZES],
+      [
+        { ...TYPES, evidence: 'image/jpeg' },
+        { ...SIZES, evidence: 10 },
+      ],
+      [
+        { ...TYPES, evidence: ['image/jpeg'] },
+        { ...SIZES, evidence: 0 },
+      ],
+    ] as const) {
+      const limits = parseUploadLimits(types, sizes);
+      expect({ photo: limits?.maxBytes.photo, evidence: limits?.evidence }).toEqual({
+        photo: 100,
+        evidence: null,
+      });
+      expect(limitsOfKind(limits!, 'evidence')).toBeNull();
+    }
   });
 
   test('a key not set, a kind missing or a value of the wrong shape is no limits at all', () => {
@@ -216,5 +253,73 @@ describe('the media routes before the service is wired', () => {
       }),
     ).toBeUndefined();
     expect(MediaProcessJobSchema.safeParse({ media_id: id, extra: 1 }).success).toBe(false);
+  });
+});
+
+describe('matchesSignature (evidence on complete, GAP-MOD04-43)', () => {
+  const bytes = (...parts: (string | number[])[]) =>
+    Uint8Array.from(
+      parts.flatMap((part) =>
+        typeof part === 'string' ? Array.from(part, (c) => c.charCodeAt(0)) : part,
+      ),
+    );
+  const jpeg = bytes([0xff, 0xd8, 0xff, 0xe1]);
+  const png = bytes([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const webp = bytes('RIFF', [1, 2, 3, 4], 'WEBPVP8 ');
+  const heic = (brand: string) => bytes([0, 0, 0, 0x18], 'ftyp', brand);
+  const pdf = bytes('%PDF-1.4');
+
+  test('each type matches its own signature, whatever the case or spaces of the type', () => {
+    expect([
+      matchesSignature('image/jpeg', jpeg),
+      matchesSignature(' Image/JPEG ', jpeg),
+      matchesSignature('image/png', png),
+      matchesSignature('image/webp', webp),
+      ...['heic', 'heix', 'hevc', 'hevx', 'heim', 'heis', 'mif1', 'msf1'].map((brand) =>
+        matchesSignature('image/heic', heic(brand)),
+      ),
+      matchesSignature('image/heif', heic('mif1')),
+      matchesSignature('application/pdf', pdf),
+    ]).toEqual(Array(14).fill(true));
+  });
+
+  test('a renamed, truncated or unknown file does not match', () => {
+    expect([
+      matchesSignature('image/jpeg', pdf),
+      matchesSignature('application/pdf', jpeg),
+      matchesSignature('image/png', png.slice(0, 7)),
+      matchesSignature('image/jpeg', bytes([0xff, 0xd8])),
+      matchesSignature('image/webp', bytes('RIFF', [1, 2, 3, 4], 'AVI ')),
+      matchesSignature('image/heic', heic('avif')),
+      matchesSignature('image/heic', bytes([0, 0, 0, 0x18], 'moov', 'heic')),
+      matchesSignature('application/pdf', bytes('%PDF')),
+      matchesSignature('application/pdf', bytes(' %PDF-1.4')),
+      matchesSignature('text/plain', bytes('hello')),
+      matchesSignature('image/jpeg', new Uint8Array()),
+    ]).toEqual(Array(11).fill(false));
+  });
+});
+
+describe('pdfEvidenceRefused (GAP-MOD04-43)', () => {
+  test('production refuses PDF evidence while the sanitiser is missing; nothing else is refused', () => {
+    expect({
+      ready: PDF_SANITISER_READY,
+      production: pdfEvidenceRefused('production', 'evidence', ' Application/PDF '),
+      staging: pdfEvidenceRefused('staging', 'evidence', 'application/pdf'),
+      local: pdfEvidenceRefused('local', 'evidence', 'application/pdf'),
+      unset: pdfEvidenceRefused(undefined, 'evidence', 'application/pdf'),
+      jpeg: pdfEvidenceRefused('production', 'evidence', 'image/jpeg'),
+      photo: pdfEvidenceRefused('production', 'photo', 'application/pdf'),
+      closed: pdfEvidenceRefused('production', 'evidence', 'application/pdf', true),
+    }).toEqual({
+      ready: false,
+      production: true,
+      staging: false,
+      local: false,
+      unset: false,
+      jpeg: false,
+      photo: false,
+      closed: false,
+    });
   });
 });

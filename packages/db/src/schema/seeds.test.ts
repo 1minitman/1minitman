@@ -60,7 +60,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
   const keysOf = async (rows: Promise<{ key: string }[]>) =>
     (await rows).map((row) => row.key).sort();
 
-  test('remote_config: 154 keys, 54 public, 14 not set', async () => {
+  test('remote_config: 155 keys, 55 public, 14 not set', async () => {
     // 86 in the baseline, 11 added by 0007 (TRX change set), 13 by 0009 (admin access), 4 by
     // 0014 (admin sign-in alerts, none public); 0018 (MOD-03) removes 3 (one public,
     // login.lockout_minutes) and adds 2, neither public; 0025 (MOD-02-WRK-01) adds 3, none public;
@@ -86,9 +86,10 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // MOD-09-DB-01) adds evidence.viewer_idle_minutes and reports.evidence_message_count, neither
     // public; 0098 (TRX-275, P-0482) adds trust.signal_weights and
     // abuse_rules.max_active_regex_per_surface, neither public; 0102 (GAP-MOD09-46, P-0490) adds
-    // cases.age_check_due_days, not public, set to 7 (owner, 14 Dec 2026).
+    // cases.age_check_due_days, not public, set to 7 (owner, 14 Dec 2026); 0111 (TRX-292, P-0503) adds
+    // appeals.evidence_max, public, set to 5 (owner, 14 Dec 2026).
     // Public: 41 in the baseline, 4 of the added keys, and 2 SLA keys made public by 0007 (SC-11),
-    // less the one 0018 removes, plus 0030's, 0051's, 0052's two, 0055's, 0066's and 0084's two.
+    // less the one 0018 removes, plus 0030's, 0051's, 0052's two, 0055's, 0066's, 0084's two and 0111's.
     const [row] = await admin.db
       .select({
         all: count(),
@@ -97,7 +98,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       })
       .from(remoteConfig)
       .where(sql`NOT starts_with(${remoteConfig.key}, ${TEST_KEY_PREFIX})`);
-    expect(row).toEqual({ all: 154, public: 54, notSet: 14 });
+    expect(row).toEqual({ all: 155, public: 55, notSet: 14 });
     const [snooze] = await admin.db
       .select()
       .from(remoteConfig)
