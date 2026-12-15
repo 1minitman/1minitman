@@ -45,9 +45,11 @@ export type AbuseRuleFailureReason =
 
 /**
  * Only the first characters of a text are checked, so one long input cannot hold the event loop
- * (rule 29); every surface's own limit is below it.
+ * (rule 29). 2,000 is the longest member text (a chat or group message, `chat.message_max_chars`
+ * and its database ceiling); every other checked surface's limit is below it, so no real input is
+ * cut. The worst accepted pattern is quadratic in the text, so this length sets its cost.
  */
-export const MAX_CHECKED_TEXT = 4000;
+export const MAX_CHECKED_TEXT = 2000;
 
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 

@@ -152,7 +152,7 @@ describe('MOD-09-API-02: the abuse-rule evaluator', () => {
     expect((await h.evaluator.evaluate(check('slow'))).blocked).toBe(true);
   });
 
-  test('rule 29: every accepted pattern shape finishes under the budget on 4,000 adversarial characters', () => {
+  test('rule 29: every accepted pattern shape finishes under the budget on MAX_CHECKED_TEXT adversarial characters', () => {
     const { shapes } = timings();
     expect(shapes.length).toBeGreaterThan(10);
     for (const shape of shapes) {
