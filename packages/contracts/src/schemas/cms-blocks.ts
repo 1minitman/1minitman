@@ -22,11 +22,49 @@ const optionalText = (max?: number) => text(max).optional();
 const longText = (max?: number) =>
   boundedText({ min: 1, multiline: true, ...(max !== undefined ? { max } : {}) });
 
+/** True when the text holds a backslash, whitespace or a control character. */
+const hasUnsafeCharacter = (value: string): boolean => {
+  for (const character of value) {
+    const code = character.codePointAt(0)!;
+    if (character === '\\' || code <= 0x20 || (code >= 0x7f && code <= 0x9f)) return true;
+    if (/\s/u.test(character)) return true;
+  }
+  return false;
+};
+
+/**
+ * An https URL a visitor may be sent to: written `https://` and a host, it parses, and it carries
+ * no credentials.
+ */
+export const isHttpsUrl = (value: string): boolean => {
+  // As typed, not as the parser would repair it (`https:///x` and `HTTPS:x` parse to a host).
+  if (!value.startsWith('https://') || value[8] === '/' || hasUnsafeCharacter(value)) return false;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  return (
+    url.protocol === 'https:' &&
+    url.hostname.length > 0 &&
+    url.username === '' &&
+    url.password === ''
+  );
+};
+
+/**
+ * A path on this site: it starts with one `/` (never `//` or `/\`, which a browser reads as
+ * another host) and has no backslash, whitespace or control character.
+ */
+export const isInternalPath = (value: string): boolean =>
+  value.startsWith('/') && value[1] !== '/' && value[1] !== '\\' && !hasUnsafeCharacter(value);
+
 /** A link target: an internal path or an https URL ([WEB §6.4] rule 2). */
 export const LinkTargetSchema = z
   .string()
   .min(1)
-  .refine((value) => value.startsWith('/') || value.startsWith('https://'), {
+  .refine((value) => isInternalPath(value) || isHttpsUrl(value), {
     message: 'An internal path or an https URL',
   })
   .meta({ id: 'CmsLinkTarget' });

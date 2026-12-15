@@ -1,5 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  isHttpsUrl,
+  isInternalPath,
+  LinkTargetSchema,
   CMS_BLOCK_SCHEMAS,
   CMS_LEGACY_BLOCK_KINDS,
   CMS_UNDEFINED_BLOCK_KINDS,
@@ -391,5 +394,56 @@ describe('MOD-15 settings schemas', () => {
   test('every settings schema exports as JSON Schema', () => {
     const schemas = cmsSettingsJsonSchemas() as Record<string, unknown>;
     expect(Object.keys(schemas).sort()).toEqual(Object.keys(CMS_SETTINGS_SCHEMAS).sort());
+  });
+});
+
+describe('link targets ([WEB §6.4] rule 2)', () => {
+  test('internal paths and https URLs to a host pass', () => {
+    for (const value of [
+      '/',
+      '/safety',
+      '/help/getting-started?x=1#top',
+      'https://example.com/a?b=c',
+    ]) {
+      expect({ value, ok: LinkTargetSchema.safeParse(value).success }).toEqual({ value, ok: true });
+    }
+  });
+
+  test('other hosts in disguise, credentials, other schemes and unsafe characters are refused', () => {
+    for (const value of [
+      '//evil.example',
+      '/\\evil.example',
+      '/a\\b',
+      'https://',
+      'https:///path',
+      'https://u:p@x.test',
+      'https://user@x.test',
+      'http://x.test',
+      'javascript:alert(1)',
+      'data:text/html,x',
+      'HTTPS:x',
+      '/a b',
+      ' /a',
+      '/a\nb',
+      'https://x.test/\tpath',
+      '/a\u0085b',
+      '/a\u2028b',
+      'evil.example',
+    ]) {
+      expect({ value, ok: LinkTargetSchema.safeParse(value).success }).toEqual({
+        value,
+        ok: false,
+      });
+    }
+    expect(isInternalPath('https://x.test')).toBe(false);
+    expect(isHttpsUrl('/safety')).toBe(false);
+  });
+
+  test('settings URLs are https URLs to a host, never paths', () => {
+    expect(checkSettingsValue('socials', [{ network: 'x', url: '//evil.example' }]).ok).toBe(false);
+    expect(checkSettingsValue('socials', [{ network: 'x', url: 'https://u:p@x.test' }]).ok).toBe(
+      false,
+    );
+    expect(checkSettingsValue('socials', [{ network: 'x', url: '/x' }]).ok).toBe(false);
   });
 });

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { LinkTargetSchema } from './cms-blocks';
+import { isHttpsUrl, LinkTargetSchema } from './cms-blocks';
 import { boundedText } from './text';
 
 /*
@@ -22,9 +22,7 @@ export const localised = (max?: number) =>
     )
     .refine((value) => value.en !== undefined, { message: 'English (en) is required' });
 
-const Https = z
-  .string()
-  .refine((value) => value.startsWith('https://'), { message: 'An https URL' });
+const Https = z.string().refine(isHttpsUrl, { message: 'An https URL' });
 const IsoCountry = z.string().regex(/^[A-Z]{2}$/);
 const Email = z.email();
 
