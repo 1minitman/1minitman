@@ -202,7 +202,49 @@ describe.skipIf(!databaseTestsReady)('the check-in jobs', () => {
     expect(createCheckinEscalate().name).toBe('checkin.escalate');
     const lines = logger.lines.map((l) => [l.message, Object.keys(l.fields ?? {}).sort()]);
     expect(lines).toContainEqual(['check-ins due', ['due']]);
-    expect(lines).toContainEqual(['missed check-ins escalated', ['escalated', 'noticed']]);
+    expect(lines).toContainEqual([
+      'missed check-ins escalated',
+      ['escalated', 'failed', 'noticed'],
+    ]);
     expect(JSON.stringify(logger.lines)).not.toMatch(/\+\d{6,}|latitude|longitude/);
+  });
+
+  test('a block after the date does not stop the missed check-in reaching the desk (review of #555)', async () => {
+    const date = await acceptedDate(-30);
+    // The creator blocks the other person after the date: rule 19 hides the meet-up from B.
+    await db.db.execute(sql`
+      INSERT INTO blocks (blocker_id, blocked_id, surface) VALUES (${date.a}::uuid, ${date.b}::uuid, 'chat_actions')`);
+    const outcome = await escalateMissedCheckins(db, {
+      logger: recordingLogger(),
+      now: NOW,
+      onlyIds: date.checkins,
+    });
+    expect([outcome.escalated, outcome.failed]).toEqual([2, 0]);
+    const [b] = await db.db.execute<{ n: number }>(sql`
+      SELECT count(*)::int AS n FROM safety_escalations
+       WHERE user_id = ${date.b}::uuid AND kind = 'missed_checkin'`);
+    expect(b!.n).toBe(1);
+  });
+
+  test('a row that cannot be escalated is left live and logged by id; the others in the same run still escalate, with no spin at a batch of 1', async () => {
+    const date = await acceptedDate(-30);
+    const stranger = await user();
+    // A check-in of someone who is not part of the meet-up: raise_escalation refuses it.
+    const [bad] = await db.db.execute<{ id: string }>(sql`
+      INSERT INTO safety_checkins (meetup_id, user_id, due_at, respond_by)
+      VALUES (${date.meetup}::uuid, ${stranger}::uuid, ${at(-60)}::timestamptz, ${at(-45)}::timestamptz)
+      RETURNING id::text AS id`);
+    const logger = recordingLogger();
+    const outcome = await escalateMissedCheckins(db, {
+      logger,
+      now: NOW,
+      batchSize: 1,
+      onlyIds: [bad!.id, ...date.checkins],
+    });
+    expect(outcome).toMatchObject({ escalated: 2, failed: 1 });
+    expect(await state([bad!.id])).toEqual([{ status: 'scheduled', alerted: false }]);
+    expect((await state(date.checkins)).map((s) => s.status)).toEqual(['alerted', 'alerted']);
+    const failure = logger.lines.find((l) => l.message === 'missed check-in not escalated');
+    expect(failure?.fields).toEqual({ checkin_id: bad!.id, error: 'Error' });
   });
 });

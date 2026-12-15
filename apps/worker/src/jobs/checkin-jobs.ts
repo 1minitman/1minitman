@@ -31,6 +31,8 @@ export interface CheckinJobOptions {
   now?: Date;
   /** Tests only: touch these check-ins alone (the database is shared in CI). */
   onlyIds?: readonly string[];
+  /** Tests only: rows per transaction (default CHECKIN_BATCH_SIZE). */
+  batchSize?: number;
 }
 
 const scopeOf = (options: CheckinJobOptions): SQL =>
@@ -60,7 +62,7 @@ export const markCheckinsDue = async (
          WHERE c.status IN ('scheduled', 'snoozed') AND c.responded_at IS NULL
            AND c.due_at <= ${at}::timestamptz ${scopeOf(options)}
          ORDER BY c.due_at, c.id
-         LIMIT ${CHECKIN_BATCH_SIZE}
+         LIMIT ${options.batchSize ?? CHECKIN_BATCH_SIZE}
            FOR UPDATE SKIP LOCKED`);
       for (const row of rows) {
         await tx.execute(sql`UPDATE safety_checkins SET status = 'due' WHERE id = ${row.id}::uuid`);
@@ -75,7 +77,7 @@ export const markCheckinsDue = async (
       }
       return rows.length;
     });
-    if (batch < CHECKIN_BATCH_SIZE) break;
+    if (batch < (options.batchSize ?? CHECKIN_BATCH_SIZE)) break;
   }
   return { due };
 };
@@ -90,56 +92,74 @@ export const markCheckinsDue = async (
 export const escalateMissedCheckins = async (
   database: Database,
   options: CheckinJobOptions,
-): Promise<{ escalated: number; noticed: number }> => {
+): Promise<{ escalated: number; noticed: number; failed: number }> => {
   const at = (options.now ?? new Date()).toISOString();
   let escalated = 0;
   let noticed = 0;
+  // A row that cannot be escalated is left live for the next run and skipped for the rest of this
+  // one; it never fails the batch (review of #555: one bad row must not hold every other alert).
+  const failedIds: string[] = [];
   for (;;) {
     const batch = await withWorkerTx(database, async (tx) => {
+      const skip = failedIds.length
+        ? sql`AND c.id <> ALL(${`{${failedIds.join(',')}}`}::uuid[])`
+        : sql``;
       // idx_checkins_due: (respond_by) WHERE status IN ('scheduled', 'due', 'snoozed').
       const rows = await tx.execute<{ id: string; user_id: string; meetup_id: string }>(sql`
         SELECT c.id::text AS id, c.user_id::text AS user_id, c.meetup_id::text AS meetup_id
           FROM safety_checkins c
          WHERE c.status IN ('scheduled', 'due', 'snoozed') AND c.responded_at IS NULL
-           AND c.respond_by < ${at}::timestamptz ${scopeOf(options)}
+           AND c.respond_by < ${at}::timestamptz ${scopeOf(options)} ${skip}
          ORDER BY c.respond_by, c.id
-         LIMIT ${CHECKIN_BATCH_SIZE}
+         LIMIT ${options.batchSize ?? CHECKIN_BATCH_SIZE}
            FOR UPDATE SKIP LOCKED`);
       for (const row of rows) {
-        await tx.execute(sql`
-          UPDATE safety_checkins SET status = 'alerted', alert_sent_at = ${at}::timestamptz
-           WHERE id = ${row.id}::uuid`);
-        const raised = await raiseEscalation(tx, {
-          userId: row.user_id,
-          kind: 'missed_checkin',
-          meetupId: row.meetup_id,
-          checkinId: row.id,
-        });
-        // A refusal here is a fault (the check-in is the member's own): fail the batch.
-        if (!raised.ok) throw new Error(`missed check-in escalation refused: ${raised.refusal}`);
-        const notices = await tx.execute<{ admin_id: string }>(sql`
-          INSERT INTO admin_notifications (admin_id, type, priority, title, link, dedupe_key)
-          SELECT DISTINCT u.id, ${ESCALATION_NOTICE_TYPE}, 1,
-                 ${`Missed check-in ${raised.value.publicRef}`},
-                 ${`/safety/escalations/${raised.value.id}`},
-                 ${`${ESCALATION_NOTICE_TYPE}:${raised.value.id}`}
-            FROM admin_users u
-            JOIN admin_user_roles ur ON ur.admin_id = u.id AND ur.revoked_at IS NULL
-                                    AND (ur.expires_at IS NULL OR ur.expires_at > now())
-            JOIN admin_roles r ON r.id = ur.role_id AND r.archived_at IS NULL
-            JOIN admin_role_permissions rp ON rp.role_id = r.id
-                                          AND rp.permission_key = ${ESCALATION_PERMISSION}
-           WHERE u.status = 'active'
-          ON CONFLICT (admin_id, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING
-          RETURNING admin_id::text AS admin_id`);
-        escalated += 1;
-        noticed += notices.length;
+        try {
+          // Each check-in in its own savepoint: a failure undoes that row's writes only.
+          noticed += await tx.transaction(async (one) => {
+            await one.execute(sql`
+              UPDATE safety_checkins SET status = 'alerted', alert_sent_at = ${at}::timestamptz
+               WHERE id = ${row.id}::uuid`);
+            const raised = await raiseEscalation(one, {
+              userId: row.user_id,
+              kind: 'missed_checkin',
+              meetupId: row.meetup_id,
+              checkinId: row.id,
+            });
+            if (!raised.ok)
+              throw new Error(`missed check-in escalation refused: ${raised.refusal}`);
+            const notices = await one.execute<{ admin_id: string }>(sql`
+              INSERT INTO admin_notifications (admin_id, type, priority, title, link, dedupe_key)
+              SELECT DISTINCT u.id, ${ESCALATION_NOTICE_TYPE}, 1,
+                     ${`Missed check-in ${raised.value.publicRef}`},
+                     ${`/safety/escalations/${raised.value.id}`},
+                     ${`${ESCALATION_NOTICE_TYPE}:${raised.value.id}`}
+                FROM admin_users u
+                JOIN admin_user_roles ur ON ur.admin_id = u.id AND ur.revoked_at IS NULL
+                                        AND (ur.expires_at IS NULL OR ur.expires_at > now())
+                JOIN admin_roles r ON r.id = ur.role_id AND r.archived_at IS NULL
+                JOIN admin_role_permissions rp ON rp.role_id = r.id
+                                              AND rp.permission_key = ${ESCALATION_PERMISSION}
+               WHERE u.status = 'active'
+              ON CONFLICT (admin_id, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING
+              RETURNING admin_id::text AS admin_id`);
+            return notices.length;
+          });
+          escalated += 1;
+        } catch (error) {
+          failedIds.push(row.id);
+          // The check-in id only: never a phone, a name or a location (rule 28).
+          options.logger.error('missed check-in not escalated', {
+            checkin_id: row.id,
+            error: error instanceof Error ? error.name : 'unknown',
+          });
+        }
       }
       return rows.length;
     });
-    if (batch < CHECKIN_BATCH_SIZE) break;
+    if (batch < (options.batchSize ?? CHECKIN_BATCH_SIZE)) break;
   }
-  return { escalated, noticed };
+  return { escalated, noticed, failed: failedIds.length };
 };
 
 /** `checkin.due`: every minute (`worker_jobs.cron`, migration 0141). */
