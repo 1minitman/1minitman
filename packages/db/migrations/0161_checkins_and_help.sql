@@ -70,6 +70,23 @@ DROP TRIGGER IF EXISTS trg_meetups_checkins ON meetups;
 CREATE TRIGGER trg_meetups_checkins AFTER INSERT OR UPDATE OF status, starts_at, ends_at ON meetups
   FOR EACH ROW EXECUTE FUNCTION meetup_checkins_sync();
 
+-- A meet-up the member takes part in, whatever any block says since: its creator, a date's
+-- participant or RSVP holder, or (rule 19's read aside) a group event's member who holds a check-in
+-- or an RSVP for it. Only raise_escalation() uses it, to tie an escalation to its meet-up.
+CREATE OR REPLACE FUNCTION meetup_part_of(p_meetup uuid, p_user uuid) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.meetups m
+     WHERE m.id = p_meetup
+       AND (m.created_by = p_user
+            OR EXISTS (SELECT 1 FROM public.meetup_rsvps r WHERE r.meetup_id = m.id AND r.user_id = p_user)
+            OR EXISTS (SELECT 1 FROM public.safety_checkins c WHERE c.meetup_id = m.id AND c.user_id = p_user)
+            OR (m.kind = 'date' AND EXISTS (
+                  SELECT 1 FROM public.conversation_participants p
+                   WHERE p.conversation_id = m.conversation_id AND p.user_id = p_user))));
+$$;
+REVOKE ALL ON FUNCTION meetup_part_of(uuid, uuid) FROM PUBLIC;
+
 -- ---------------------------------------------------------------------------------------------
 -- 4. raise_escalation() (first: answer_checkin() calls it)
 -- ---------------------------------------------------------------------------------------------
@@ -84,8 +101,10 @@ BEGIN
   IF p_kind IS NULL THEN
     RAISE EXCEPTION 'invalid' USING ERRCODE = '22023';
   END IF;
-  -- What it names must be the member's own.
-  IF p_meetup IS NOT NULL AND NOT meetup_visible_to(p_meetup, p_user) THEN
+  -- What it names must be the member's own: a meet-up they take part in. A block does not take
+  -- that away (review of #555): after a bad date the other person often blocks, and the member
+  -- must still be able to ask for help, and a missed check-in must still reach the desk.
+  IF p_meetup IS NOT NULL AND NOT meetup_part_of(p_meetup, p_user) THEN
     RAISE EXCEPTION 'not found' USING ERRCODE = 'P0002';
   END IF;
   IF p_checkin IS NOT NULL AND NOT EXISTS (SELECT 1 FROM safety_checkins c

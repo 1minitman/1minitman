@@ -421,6 +421,30 @@ describe.skipIf(!ready)('migration 0161: check-ins and help', () => {
     ]);
   });
 
+  test('a block after the date does not stop the member’s help or the missed check-in: both are tied to the meet-up (review of #555)', async () => {
+    const seen = await rolledBack(async (tx) => {
+      const w = await world(tx);
+      const id = await accepted(tx, w);
+      // A, the creator, blocks B after the date: a block is either way round (is_blocked_pair).
+      await tx`INSERT INTO blocks (blocker_id, blocked_id, surface) VALUES (${w.A}, ${w.B}, 'chat_actions')`;
+      const [bCheckin] = await tx<{ id: string }[]>`
+        SELECT id::text AS id FROM safety_checkins WHERE meetup_id = ${id}::uuid AND user_id = ${w.B}::uuid`;
+      // B is not the creator, so the meet-up is no longer readable to B (rule 19).
+      const help = String(await raise(tx, w.B, [w.B, 'need_help', id, null, crypto.randomUUID()]));
+      await tx`SAVEPOINT s`;
+      await tx.unsafe('SET LOCAL ROLE app_worker');
+      const [missed] = await tx<{ ref: string; created: boolean }[]>`
+        SELECT o_public_ref AS ref, o_created AS created
+          FROM raise_escalation(${w.B}::uuid, 'missed_checkin', NULL, ${id}::uuid, ${bCheckin!.id}::uuid, NULL)`;
+      await tx`RESET ROLE`;
+      await tx`RELEASE SAVEPOINT s`;
+      return { help, missed: { ...missed! }, raised: await escalations(tx, w.B) };
+    });
+    expect(seen.help.endsWith(' open true')).toBe(true);
+    expect(seen.missed.created).toBe(true);
+    expect(seen.raised.map((r) => r.kind).sort()).toEqual(['missed_checkin', 'need_help']);
+  });
+
   test('a staff or worker login raises for any member (the service callers); the member API only for itself', async () => {
     const seen = await rolledBack(async (tx) => {
       const w = await world(tx);
@@ -455,7 +479,7 @@ describe.skipIf(!ready)('migration 0161: check-ins and help', () => {
              has_function_privilege('app_worker', p.oid, 'EXECUTE') AS worker
         FROM pg_proc p
        WHERE p.proname IN ('answer_checkin', 'snooze_checkin', 'raise_escalation',
-                           'checkin_response_window', 'meetup_checkins_sync')
+                           'checkin_response_window', 'meetup_checkins_sync', 'meetup_part_of')
        ORDER BY p.proname`;
     const pinned = ['search_path=public, pg_temp'];
     expect(rows.map((r) => ({ ...r }))).toEqual([
@@ -478,6 +502,14 @@ describe.skipIf(!ready)('migration 0161: check-ins and help', () => {
       {
         name: 'meetup_checkins_sync',
         definer: true,
+        config: pinned,
+        api: false,
+        admin: false,
+        worker: false,
+      },
+      {
+        name: 'meetup_part_of',
+        definer: false,
         config: pinned,
         api: false,
         admin: false,
