@@ -21,14 +21,18 @@ import {
 const memberUrl = process.env.DATABASE_URL;
 const adminUrl = process.env.ADMIN_DATABASE_URL;
 const redisUrl = process.env.REDIS_URL;
+// Only the owner changes a config value (migration 0095): the test does it in a rolled-back
+// transaction and then runs as the member API.
+const ownerUrl = process.env.DATABASE_MIGRATION_URL;
 const run = crypto.randomUUID().slice(0, 8);
 const DAY = 86_400_000;
 
-describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
+describe.skipIf(!memberUrl || !adminUrl || !redisUrl || !ownerUrl)(
   'the member token service on PostgreSQL and Redis (MOD-03-API-02)',
   () => {
     let database: Database;
     let admin: Database;
+    let owner: Database;
     let redis: RedisClient;
     let service: SessionTokens;
     const { privateKey, publicKey } = generateKeyPairSync('ed25519');
@@ -75,6 +79,7 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
     beforeAll(() => {
       database = createDatabase({ url: memberUrl!, surface: 'member', appEnv: 'local', max: 4 });
       admin = createDatabase({ url: adminUrl!, surface: 'admin', appEnv: 'local', max: 2 });
+      owner = createDatabase({ url: ownerUrl!, surface: 'member', appEnv: 'local', max: 1 });
       redis = new RedisClient(redisUrl!);
       service = createSessionTokens({ database, redis, access });
     });
@@ -88,6 +93,7 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       redis.close();
       await database.close();
       await admin.close();
+      await owner.close();
     });
 
     test('a session opens with a 90-day end, a 30-day refresh token and a verifying access token', async () => {
@@ -103,7 +109,7 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
         sessionId: pair.sessionId,
       });
       // Only the digest is stored.
-      const [stored] = await admin.db.execute<{ n: number }>(sql`
+      const [stored] = await database.db.execute<{ n: number }>(sql`
         SELECT count(*)::int AS n FROM refresh_tokens
         WHERE session_id = ${pair.sessionId}::uuid AND token_hash = sha256(${pair.refreshToken}::bytea)`);
       expect(stored!.n).toBe(1);
@@ -183,7 +189,7 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       const { pair } = await start();
       // Another transaction holds the token row while all five start, so they really contend.
       let pending: Promise<unknown>[] = [];
-      await admin.db.transaction(async (tx) => {
+      await database.db.transaction(async (tx) => {
         await tx.execute(sql`
           SELECT id FROM refresh_tokens WHERE token_hash = sha256(${pair.refreshToken}::bytea)
           FOR UPDATE`);
@@ -340,10 +346,11 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       class RolledBack extends Error {}
       let thrown: unknown;
       try {
-        await withMemberTx(database, memberId, async (tx) => {
+        await withMemberTx(owner, memberId, async (tx) => {
           await tx.execute(
             sql`UPDATE remote_config SET value = '"none"' WHERE key = 'auth.session_absolute_days'`,
           );
+          await tx.execute(sql`SET LOCAL ROLE app_api`);
           try {
             await service.startSession(tx, { memberId, authMethod: 'password' });
           } catch (error) {
