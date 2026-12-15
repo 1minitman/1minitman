@@ -98,7 +98,8 @@ afterAll(async () => {
     });
   }
   await Promise.all([api.end(), worker.end(), admin.end(), queue.end()]);
-});
+  // The clean-up waits for the shared-tables lock, which another suite may hold (P-0325).
+}, 120_000);
 
 describe.skipIf(!ready)(
   'change set 0007 · matching functions as the member API (SC-02, SC-06)',
@@ -294,8 +295,12 @@ describe.skipIf(!ready)('change set 0007 · profiles_read and is_blocked_pair (S
   });
 
   test('is_blocked_pair is callable by the application roles only', async () => {
-    const [asApi] = await api<{ blocked: boolean }[]>`
-      SELECT is_blocked_pair(${m.a}, ${m.d}) AS blocked`;
+    // Since migration 0071 (TRX-243) the member API calls it with a member context, as one of
+    // the pair (change-set-0071.test.ts pins the caller check).
+    const [asApi] = await asMember(
+      m.a,
+      (tx) => tx<{ blocked: boolean }[]>`SELECT is_blocked_pair(${m.a}, ${m.d}) AS blocked`,
+    );
     expect(asApi?.blocked).toBe(true);
     const [asAdmin] = await admin<{ blocked: boolean }[]>`
       SELECT is_blocked_pair(${m.a}, ${m.b}) AS blocked`;
@@ -384,8 +389,16 @@ describe.skipIf(!ready)('change set 0007 · tables, indexes and seeds', () => {
        WHERE c.relname = ANY(${names}) AND i.indisvalid AND i.indisready`;
     expect(valid.map((row) => row.name).sort()).toEqual([...names].sort());
 
+    // The plan must not depend on the tables' statistics, which autovacuum may refresh at any
+    // moment. With `users` analyzed while (nearly) empty, an index-only scan of `users_pkey` with a
+    // filter costs less than the expression index, so the last-8 lookup flaked; on a used
+    // database a second pass planned it as a bitmap scan of `users_pkey` with a filter (P-0325's
+    // proof), so bitmap scans are off too. The settings are scoped to this rolled-back transaction. (No ANALYZE here: the app logins may not analyze, and
+    // Postgres skips it with only a warning.)
     await rolledBack(worker, async (tx) => {
       await tx`SET LOCAL enable_seqscan = off`;
+      await tx`SET LOCAL enable_indexonlyscan = off`;
+      await tx`SET LOCAL enable_bitmapscan = off`;
       for (const [index, query] of Object.entries(lookups)) {
         const plan = await tx.unsafe<{ 'QUERY PLAN': string }[]>(`EXPLAIN ${query}`);
         expect(plan.map((row) => row['QUERY PLAN']).join('\n')).toContain(index);

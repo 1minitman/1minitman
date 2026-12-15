@@ -16,11 +16,11 @@ import { createAdminAccess } from './index';
  * - `proof`: the tests that assert the row's sets with `toEqual` on the whole set (MOD-01's rows),
  *   as `file › title`; the title must be a plain `test(` in that file, not skipped. MOD-02's
  *   rows are mapped here only; their exact assertions are MOD-02's own gate (coordinator,
- *   9 Dec 2026), and MOD-11's are MOD-11's. MOD-00's console rows name their proofs as MOD-01's
- *   do, as paths from this folder.
+ *   9 Dec 2026), and MOD-11's and MOD-04's are their own. MOD-00's console rows name their proofs as MOD-01's
+ *   do, as paths from this folder, and so do MOD-05's and MOD-06's (MOD-06-API-07).
  */
 interface Row {
-  module: 'MOD-00' | 'MOD-01' | 'MOD-02' | 'MOD-11';
+  module: 'MOD-00' | 'MOD-01' | 'MOD-02' | 'MOD-04' | 'MOD-05' | 'MOD-06' | 'MOD-11';
   writes: string[][];
   executes?: string;
   proof: string | string[];
@@ -36,6 +36,11 @@ const mod02 = (...writes: string[][]): Row => ({
   module: 'MOD-02',
   writes,
   proof: "MOD-02's gate",
+});
+const mod04 = (...writes: string[][]): Row => ({
+  module: 'MOD-04',
+  writes,
+  proof: "MOD-04's own tests (media-moderation/moderation.integration.test.ts)",
 });
 const catalogue = (resource: string, ...more: string[][]) => ({
   create: mod02([`catalogue.${resource}.create`]),
@@ -58,8 +63,18 @@ const testTitles = async (file: string): Promise<Set<string>> => {
   return titles;
 };
 
+const BADGE = '../verification/admin-review.integration.test.ts › ';
+const mod06 = (proof: string[], ...writes: string[][]): Row => ({
+  module: 'MOD-06',
+  writes,
+  proof: proof.map((title) => `${BADGE}${title}`),
+});
+
 const CONSOLE_READ =
   "../console/console.test.ts › notifications: read one, read all, and another admin's id is an unknown id";
+const MEMBER_REVEAL =
+  '../member-administration/member-admin.integration.test.ts › the audit row names the fields only, never a value (rule 3)';
+const M360 = '../member-administration/member-360.integration.test.ts';
 const CONSOLE_VIEWS =
   '../console/console.test.ts › saved views: create, list, change with If-Match, delete; each write audited';
 
@@ -296,6 +311,12 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     proof:
       'audit-log.test.ts › needs audit.verify_chain; files one request with the range; audited once; one waits at a time',
   },
+  'POST /admin/v1/matrix/exports': {
+    module: 'MOD-01',
+    writes: [['role.matrix.export']],
+    proof:
+      'audit-log.test.ts › matrix export (GAP-MOD01-42): step-up, one A05 row, role.matrix.export once, replays',
+  },
   'POST /admin/v1/exports/{id}/download-link': {
     module: 'MOD-01',
     writes: [['audit.export.download']],
@@ -432,6 +453,53 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   'POST /admin/v1/i18n/{key}/{locale}/review': mod02(['i18n.review']),
   'POST /admin/v1/i18n/publish': mod02(['i18n.publish']),
 
+  // MOD-04 A13 (MOD-04-API-05, TRX-206): each write one audit action; a bulk decision one row for
+  // the request (each item has its `moderation_actions` row instead).
+  'POST /admin/v1/media/{id}/claim': mod04(['media.claim']),
+  'POST /admin/v1/media/{id}/release': mod04(['media.release']),
+  'POST /admin/v1/media/{id}/decide': mod04(
+    ['media.approve'],
+    ['media.escalate'],
+    ['media.hide'],
+    ['media.reject'],
+  ),
+  'POST /admin/v1/media/bulk-decide': mod04(['media.bulk_decide']),
+
+  // MOD-06 A12 (MOD-06-API-07, TRX-222): each write one audit action. "Also ban" (rule 16) asks
+  // A11's approval after the decision commits, in its own transaction: `member.ban.request` with
+  // the approval's id, written only for a decider who holds `users.ban` and once the `member.ban`
+  // executor is registered (MOD-05-API-06, GAP-MOD06-13).
+  'POST /admin/v1/badges/{id}/claim': mod06(
+    ['claim: in review and audited badge.claim; another reviewer gets 409 naming the holder'],
+    ['badge.claim'],
+  ),
+  'POST /admin/v1/badges/claim-next': mod06(
+    ['claim next takes the oldest unclaimed application in scope'],
+    ['badge.claim'],
+  ),
+  'POST /admin/v1/badges/{id}/release': mod06(
+    ['release: back to the queue and audited badge.release; only the holder releases'],
+    ['badge.release'],
+  ),
+  'POST /admin/v1/badges/{id}/decide': mod06(
+    [
+      'approve: approved, verified, ACTIVE, badge grant, case decided, ledger, N12, audited',
+      'needs fix: one step to redo, no charge, N13, audited badge.needs_fix; bad input refused',
+      'not approved: BASIC, N29, case decided, audited badge.not_approve; refund_id left null',
+      'also ban with users.ban: the member.ban approval is asked, or unavailable while no executor is registered',
+    ],
+    ['badge.approve'],
+    ['badge.needs_fix'],
+    ['badge.not_approve'],
+    ['badge.ban.link', 'badge.not_approve', 'member.ban.request'],
+  ),
+  'POST /admin/v1/badges/qa/{case_id}/verdict': mod06(
+    ['QA list and verdict: sampled auto-decisions; disagree needs a reason; audited badge.qa.*'],
+    ['badge.qa.agree'],
+    ['badge.qa.disagree'],
+  ),
+  'POST /admin/v1/prompts/{id}/decide': mod04(['prompt.approve'], ['prompt.remove']),
+
   // MOD-11 templates (MOD-11-API-04a, TRX-152): a create, and a PATCH that is either a direct
   // edit or, for `required_channels` alone, an approval request (GAP-MOD11-17).
   'POST /admin/v1/templates': {
@@ -498,6 +566,20 @@ const AUDIT_CONTRACT: Record<string, Row> = {
       'logs-admin.integration.test.ts › a removal deletes the row and is audited with only the masked address',
   },
 
+  // MOD-05 member administration (MOD-05-API-01): a reveal writes one row naming the fields;
+  // a refusal (out of scope, unknown, erased) writes none.
+  'POST /admin/v1/members/{id}/pii/reveal': {
+    module: 'MOD-05',
+    writes: [['member.pii.reveal'], []],
+    proof: [
+      MEMBER_REVEAL,
+      '../member-administration/member-admin.integration.test.ts › 404 out of scope (country and city grants), unknown or erased; nothing audited',
+      // MOD-05-API-03a: the row-level reveal writes the same action, naming the row.
+      `${M360} › row-level reveal: a device last_ip and a consent ip and user_agent; the audit row holds no value`,
+      `${M360} › row-level reveal: another member's row, or a field of the wrong row kind, is refused`,
+    ],
+  },
+
   // MOD-11 broadcasts (MOD-11-API-05a): drafts and estimates are direct writes; scheduling is an
   // approval request (rule 15); a cancel also withdraws the requester's own open request.
   'POST /admin/v1/broadcasts': {
@@ -538,6 +620,36 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   },
 };
 
+/**
+ * MOD-05-API-03a: the reads that write an audit row (plan §4.1, rule 7), in the same form. They are
+ * not writes, so they are not in `AUDIT_CONTRACT`; every Member 360 read of the document
+ * (`GET /admin/v1/members/{id}…`) has a row here, the tabs that audit nothing with `[[]]`. A
+ * refusal (out of scope, unknown, erased) writes nothing.
+ */
+const M360_TAB_PROOF = `${M360} › the devices tab writes exactly one member.tab.view; the other tabs write none`;
+const quietTab: Row = { module: 'MOD-05', writes: [[]], proof: M360_TAB_PROOF };
+const READ_AUDITS: Record<string, Row> = {
+  'GET /admin/v1/members/{id}': {
+    module: 'MOD-05',
+    writes: [[], ['member.view']],
+    proof: [
+      `${M360} › GET /members/{id}: the header and overview, masked, and exactly one member.view`,
+      `${M360} › GET /members/{id}: out of scope, unknown or erased is 404, and nothing is audited`,
+    ],
+  },
+  'GET /admin/v1/members/{id}/devices': {
+    module: 'MOD-05',
+    writes: [[], ['member.tab.view']],
+    proof: M360_TAB_PROOF,
+  },
+  'GET /admin/v1/members/{id}/profile': quietTab,
+  'GET /admin/v1/members/{id}/media': quietTab,
+  'GET /admin/v1/members/{id}/prompts': quietTab,
+  'GET /admin/v1/members/{id}/verification': quietTab,
+  'GET /admin/v1/members/{id}/consents': quietTab,
+  'GET /admin/v1/members/{id}/audit': quietTab,
+};
+
 /** Every write under `/admin/v1` in the built admin document, as `METHOD /path{template}`. */
 const adminWrites = (doc: { paths?: Record<string, unknown> }): string[] =>
   Object.entries(doc.paths ?? {})
@@ -553,7 +665,7 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
   test('every admin write in the OpenAPI document has a row, and every row a write', () => {
     const doc = buildOpenApiDocument(testAppDeps(), 'admin');
     const writes = adminWrites(doc);
-    expect(writes.length).toBe(102);
+    expect(writes.length).toBe(114);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
@@ -572,10 +684,32 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     expect([...new Set(verbs)].sort()).toEqual(approvalRegistry.actions());
   });
 
+  test('every Member 360 read in the OpenAPI document has a read-audit row, and every row a read', () => {
+    const doc = buildOpenApiDocument(testAppDeps(), 'admin');
+    const reads = Object.entries(doc.paths ?? {})
+      .filter(([path]) => path.startsWith('/admin/v1/members/{id}'))
+      .flatMap(([path, item]) =>
+        Object.keys(item as Record<string, unknown>)
+          .filter((method) => method === 'get')
+          .map(() => `GET ${path}`),
+      )
+      .sort();
+    expect(Object.keys(READ_AUDITS).sort()).toEqual(reads);
+  });
+
   test("each of MOD-01's rows names its proofs as plain, non-skipped tests", async () => {
     const problems: string[] = [];
-    for (const [write, row] of Object.entries(AUDIT_CONTRACT)) {
-      if (row.module !== 'MOD-01' && row.module !== 'MOD-00') continue;
+    for (const [write, row] of [
+      ...Object.entries(AUDIT_CONTRACT),
+      ...Object.entries(READ_AUDITS),
+    ]) {
+      if (
+        row.module !== 'MOD-01' &&
+        row.module !== 'MOD-00' &&
+        row.module !== 'MOD-05' &&
+        row.module !== 'MOD-06'
+      )
+        continue;
       for (const proof of [row.proof].flat()) {
         const [file, name] = proof.split(' › ');
         if (!file?.endsWith('.test.ts') || !name) {
@@ -591,7 +725,10 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
   });
 
   test('the sets of a row are sorted and distinct, so a reviewer reads one form', () => {
-    for (const [write, row] of Object.entries(AUDIT_CONTRACT)) {
+    for (const [write, row] of [
+      ...Object.entries(AUDIT_CONTRACT),
+      ...Object.entries(READ_AUDITS),
+    ]) {
       for (const set of row.writes) expect({ write, set }).toEqual({ write, set: [...set].sort() });
       const keys = row.writes.map((set) => set.join(','));
       expect({ write, distinct: new Set(keys).size }).toEqual({ write, distinct: keys.length });

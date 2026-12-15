@@ -31,6 +31,15 @@ import {
 // [1MM-STD-01 §3.3 Models]. The admin login is used with app.env = staging. Every row is
 // synthetic and written in a transaction that is rolled back.
 const url = process.env.ADMIN_DATABASE_URL;
+const memberUrl = process.env.DATABASE_URL;
+/** Tables with a column the admin login may not read (migration 0080, TRX-253). */
+const ADMIN_HIDDEN_SECRETS: ReadonlySet<string> = new Set([
+  'password_credentials',
+  'refresh_tokens',
+  'otp_challenges',
+  'push_tokens',
+  'payment_methods',
+]);
 const ready = databaseReady({ ADMIN_DATABASE_URL: url });
 
 const TABLES: PgTable[] = [
@@ -73,6 +82,9 @@ describe.skipIf(!ready)('MOD-03 identity models on PostgreSQL', () => {
       throw e;
     });
 
+  /** The member login, for the tables whose secret columns the admin login does not read. */
+  let member: Database | null = null;
+
   beforeAll(() => {
     admin = createDatabase({
       url: url ?? '',
@@ -81,13 +93,22 @@ describe.skipIf(!ready)('MOD-03 identity models on PostgreSQL', () => {
       max: 1,
       applicationName: 'db-tests',
     });
+    if (memberUrl) {
+      member = createDatabase({ url: memberUrl, surface: 'member', appEnv: 'staging', max: 1 });
+    }
   });
-  afterAll(() => admin.close());
+  afterAll(async () => {
+    await admin.close();
+    await member?.close();
+  });
 
   test.each(TABLES.map((table) => [getTableName(table), table] as const))(
     '%s: every model column can be selected',
-    async (_name, table) => {
-      expect(await admin.db.select().from(table).limit(0)).toEqual([]);
+    async (name, table) => {
+      // Migration 0080 (TRX-253) keeps the admin login off these tables' secret columns, so every
+      // model column is selected on the member login there.
+      const db = ADMIN_HIDDEN_SECRETS.has(name) && member ? member : admin;
+      expect(await db.db.select().from(table).limit(0)).toEqual([]);
     },
   );
 

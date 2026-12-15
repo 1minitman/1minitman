@@ -170,6 +170,9 @@ export const PROBLEM_CODES = {
   // MOD-01 rules 11 and 15: no confirmed factor at sign-in, or a recovery-code session that must
   // enrol a new factor before anything else.
   mfa_enrolment_required: def('admin', 403, 'never', 'Second factor required'),
+  // GAP-MOD01-34 / GAP-MOD01-59 (TRX-186): while trusted-device enforcement is on, a holder of a
+  // listed role not signed in with an approved device's passkey reaches only device registration.
+  device_required: def('admin', 403, 'never', 'Trusted device required'),
 
   // ---- 4.7 Webhooks
   webhook_signature_invalid: def('webhook', 401, 'never', 'Webhook signature invalid'),

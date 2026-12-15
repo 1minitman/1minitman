@@ -82,6 +82,13 @@ describe.skipIf(!ready)('admin access schema (migration 0009) and seed', () => {
       'admin.audit_query_max_days': 31,
       'admin.export_link_valid_hours': 24,
       'admin.recovery_codes_low_water': 2,
+      // Trusted-device enforcement, off until set (migration 0041, GAP-MOD01-59).
+      'admin.trusted_device_enforcement': false,
+      // The member-administration constants of migration 0055 (MOD-05-DB-01, GAP-MOD05-05).
+      'admin.bulk_action_max': 50,
+      'admin.pii_reveal_seconds': 300,
+      // The Member 360 overview length of migration 0057 (MOD-05-API-03a, GAP-MOD05-11).
+      'admin.member360_overview_items': 10,
     };
     expect(Object.keys(byKey).sort()).toEqual(Object.keys(expected).sort());
     for (const [key, value] of Object.entries(expected)) expect(byKey[key]?.value).toEqual(value);
@@ -101,6 +108,9 @@ describe.skipIf(!ready)('admin access schema (migration 0009) and seed', () => {
     expect(bounds('admin.invite_valid_hours')).toEqual([1, 72, 'hours']);
     expect(bounds('admin.security_alert_lock_hours')).toEqual([24, 168, 'hours']);
     expect(bounds('admin.alerts.travel_kmh')).toEqual([100, 2000, 'km/h']);
+    expect(bounds('admin.bulk_action_max')).toEqual([1, 50, 'members']);
+    expect(bounds('admin.pii_reveal_seconds')).toEqual([60, 1800, 'seconds']);
+    expect(bounds('admin.member360_overview_items')).toEqual([1, 25, 'items']);
     const ints = rows.filter((r) => typeof r.value === 'number');
     for (const r of ints) {
       expect(Number(r.value)).toBeGreaterThanOrEqual(Number(r.min));

@@ -64,6 +64,11 @@ export interface PushMessage {
   priority?: 'default' | 'normal' | 'high';
   /** iOS background delivery with no alert or sound (`_contentAvailable`). */
   contentAvailable?: boolean;
+  /**
+   * `default` plays the device's notification sound; left out, the push arrives without one
+   * (MOD-11 rule 7: a push in quiet hours is delivered silently).
+   */
+  sound?: 'default';
 }
 
 /**
@@ -80,6 +85,12 @@ export type PushTicketError =
 /** The vendor's answer for one push, in the order the messages were given. */
 export type PushTicket = { status: 'ok'; id: string } | { status: 'error'; error: PushTicketError };
 
+/**
+ * The vendor's later word on one ticket (Expo's push receipt): delivered to the platform's push
+ * service, or refused there. `device_not_registered` invalidates the token (rule 12).
+ */
+export type PushReceipt = { status: 'ok' } | { status: 'error'; error: PushTicketError };
+
 export interface PushSender {
   readonly provider: string;
   /**
@@ -87,6 +98,13 @@ export interface PushSender {
    * per message, in order. A whole-call failure throws a `SenderError`.
    */
   send(messages: readonly PushMessage[], options?: SendOptions): Promise<PushTicket[]>;
+  /**
+   * The receipts of earlier tickets (MOD-11-WRK-02c, TRX-193): one vendor call of at most the
+   * vendor's receipt batch (Expo: 1000 ids), refused above it. A ticket whose receipt is not ready
+   * yet is absent from the answer. A whole-call failure throws a `SenderError`. Absent on a
+   * sender without receipts.
+   */
+  receipts?(ids: readonly string[], options?: SendOptions): Promise<Map<string, PushReceipt>>;
 }
 
 /**

@@ -3,7 +3,9 @@
 // Tested in apps/site/scripts/contract-breaking.test.mjs (that workspace has the test runner).
 // Released apps keep calling old endpoints for months, so a contract may grow but not shrink.
 // Checked per surface: removed paths, removed operations, removed success responses,
-// removed response fields, and newly required request fields.
+// removed response fields, and newly required request fields. An `allOf` (what zod's `.extend()`
+// emits) is read as the object its branches make together, so a change inside a branch counts
+// (MOD-00-CI-followup-breaking-check-allof, P-0411).
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -38,7 +40,29 @@ const resolve = (doc, schema) => {
     );
   return schema;
 };
-const jsonSchema = (doc, holder) => resolve(doc, holder?.content?.['application/json']?.schema);
+/**
+ * A schema with `allOf` merged into one object: the properties and `required` of every branch
+ * (each resolved and merged in turn) and of the schema itself. Other keywords of the schema are
+ * kept. A union inside a branch adds no properties here (contracts do not nest them so today).
+ * Without `allOf`, the resolved schema.
+ */
+export const flattened = (doc, schema, seen = new Set()) => {
+  const resolved = resolve(doc, schema);
+  if (!Array.isArray(resolved.allOf) || seen.has(resolved)) return resolved;
+  seen.add(resolved);
+  const { allOf, ...own } = resolved;
+  const merged = { ...own, properties: { ...own.properties }, required: [...(own.required ?? [])] };
+  for (const branch of allOf) {
+    const part = flattened(doc, branch, seen);
+    Object.assign(merged.properties, part.properties ?? {});
+    merged.required.push(...(part.required ?? []));
+    if (!merged.type && part.type) merged.type = part.type;
+  }
+  merged.required = [...new Set(merged.required)];
+  return merged;
+};
+
+const jsonSchema = (doc, holder) => flattened(doc, holder?.content?.['application/json']?.schema);
 
 /** The branches of a union (`anyOf`, `oneOf`), resolved; null when the schema is not one. */
 const branchesOf = (doc, schema) => {
@@ -55,8 +79,8 @@ const branchesOf = (doc, schema) => {
  * (by some branch, if the new one is a union), so a union already released cannot shrink.
  */
 export const removedFields = (oldDoc, oldSchema, newDoc, newSchema, path = '') => {
-  const before = resolve(oldDoc, oldSchema);
-  const after = resolve(newDoc, newSchema);
+  const before = flattened(oldDoc, oldSchema);
+  const after = flattened(newDoc, newSchema);
   const oldBranches = branchesOf(oldDoc, before);
   if (oldBranches) {
     const each = oldBranches.flatMap((branch) =>

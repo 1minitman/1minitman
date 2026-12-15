@@ -81,6 +81,7 @@ import {
   AuditEntryPageSchema,
   AuditExportRequestSchema,
   AuditListQuerySchema,
+  RoleMatrixExportRequestSchema,
 } from '../schemas/admin';
 import { IdempotencyHeadersSchema } from '../schemas/headers';
 import { AdminStreamEventSchema } from '../schemas/realtime';
@@ -834,6 +835,29 @@ export const auditChainRunRequestRoute = createRoute({
     202: {
       description: 'The request is filed.',
       content: { 'application/json': { schema: AuditChainRunRequestedSchema } },
+    },
+  },
+});
+
+export const roleMatrixExportRoute = createRoute({
+  method: 'post',
+  path: '/matrix/exports',
+  tags: ['Admin access'],
+  summary: 'Ask for a permission matrix export',
+  description:
+    '[ADM A05] "Export CSV" (GAP-MOD01-42, TRX-184): a reason and step-up under `audit.export`. ' +
+    'Queues a CSV of every permission against every live role for `exports.admin.build` ' +
+    '(module `A05`, kind `role_matrix`); a granted cell holds the allowed scope kinds. Writes ' +
+    '`role.matrix.export` (GAP-MOD01-57).',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: 'audit.export',
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: { headers: IdempotencyHeadersSchema, body: json(RoleMatrixExportRequestSchema) },
+  responses: {
+    ...problemResponses(...PERMISSION_PROBLEMS, ...IDEMPOTENT_WRITE_PROBLEMS),
+    202: {
+      description: 'The queued export.',
+      content: { 'application/json': { schema: AdminExportSchema } },
     },
   },
 });

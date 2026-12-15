@@ -204,6 +204,19 @@ describe('presigned GET', () => {
     expect((await res.arrayBuffer()).byteLength).toBe(10);
   });
 
+  test('a pinned response type is signed in: the URL answers, and a changed type is refused', async () => {
+    local.seed('media-variants', 'v/2.jpg', jpeg(4), 'image/jpeg');
+    const download = storage.presignDownload(
+      { bucket: 'variants', key: 'v/2.jpg' },
+      { expiresInSeconds: 60, responseContentType: 'image/jpeg' },
+    );
+    const url = new URL(download.url);
+    expect(url.searchParams.get('response-content-type')).toBe('image/jpeg');
+    expect((await fetch(url)).status).toBe(200);
+    url.searchParams.set('response-content-type', 'text/html');
+    expect((await fetch(url)).status).toBe(403);
+  });
+
   test('cannot be turned into an upload', async () => {
     const download = storage.presignDownload({ bucket: 'variants', key: 'v/1.webp' });
     expect((await put(download.url, jpeg(1), {})).status).toBe(403);
