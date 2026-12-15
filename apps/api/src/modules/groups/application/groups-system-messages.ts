@@ -1,0 +1,74 @@
+import { ProblemError } from '../../../platform/errors';
+import type { Logger } from '../../../platform/logger';
+import {
+  announceGroupFrame,
+  groupMessageView,
+  messagesProblemOf,
+  type GroupMessageView,
+  type GroupPublish,
+  type GroupsMessagesStore,
+} from './groups-messages';
+
+// The group system message (MOD-12-API-07, P-0576; TRX-361; MOD-12 plan §2): the card MOD-13 posts
+// for a group meet-up, D13's pinned event card and GC5's slot. Server-only: no member route.
+
+export interface GroupSystemMessageInput {
+  /** The group meet-up the card shows (`meetups.kind = 'group'` of this group, not cancelled). */
+  meetupId: string;
+  /** Whether the card is pinned (`group_messages.is_pinned`); unpinning is MOD-12-API-08's. */
+  pinned: boolean;
+  /**
+   * The member whose action this carries out: the creator in MOD-13's `create_meetup` flow. The
+   * card runs as that member (the 0007 guard) and they must be an active member of the group. Who
+   * may create a group meet-up is MOD-13's rule, held by `create_meetup` (api-coordinator,
+   * 15 Dec 2026), so call this only from that flow, after the meet-up commits.
+   */
+  actorId: string;
+}
+
+export interface GroupSystemMessagesDeps {
+  store: GroupsMessagesStore;
+  publish: GroupPublish;
+  logger: Logger;
+}
+
+/**
+ * `postGroupSystemMessage(groupId, { meetupId, pinned, actorId })` → `{ message, replayed }`.
+ *
+ * Writes one `group_messages` row of kind `system` (no sender, no body, `meetup_id`, `is_pinned`)
+ * through `post_group_system_message()` (0171), in the actor's own transaction; one card per group
+ * and meet-up, so a retry answers the first card (`replayed`). No unread count moves. A new card is
+ * published as `group.message.new` to every active member (a card has no sender to be blocked
+ * with); a replay is not. Refusals are thrown as the contract's problems: 404 `not_found` (the
+ * group or meet-up), 403 `group_role_required` (the actor is not an active member), 409
+ * `group_paused`.
+ */
+export type PostGroupSystemMessage = (
+  groupId: string,
+  input: GroupSystemMessageInput,
+) => Promise<{ message: GroupMessageView; replayed: boolean }>;
+
+export const createGroupSystemMessages = (deps: GroupSystemMessagesDeps) => {
+  const postGroupSystemMessage: PostGroupSystemMessage = async (groupId, input) => {
+    const posted = await deps.store.postSystem(
+      input.actorId,
+      groupId,
+      input.meetupId,
+      input.pinned,
+    );
+    if (!posted.ok) throw messagesProblemOf(posted.refusal);
+    const row = await deps.store.message(input.actorId, groupId, posted.value.messageId);
+    if (!row) throw new ProblemError('not_found');
+    const message = groupMessageView(row);
+    if (!posted.value.replayed) {
+      await announceGroupFrame(deps, input.actorId, groupId, message.id, {
+        type: 'group.message.new',
+        data: { message },
+      });
+    }
+    return { message, replayed: posted.value.replayed };
+  };
+  return { postGroupSystemMessage };
+};
+
+export type GroupSystemMessages = ReturnType<typeof createGroupSystemMessages>;
