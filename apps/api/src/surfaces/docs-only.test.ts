@@ -20,10 +20,6 @@ const EXPECTED = [
   'POST /v1/badge/fix',
   // MOD-09-API-02
   'GET /v1/abuse-rules/pack',
-  // MOD-09-API-03
-  'POST /v1/blocks',
-  'DELETE /v1/blocks/{id}',
-  'GET /v1/me/blocked',
   // MOD-09-API-04
   'POST /v1/reports',
   'GET /v1/me/reports',

@@ -107,6 +107,7 @@ import { mountSafetyCaseRoutes, type CaseExtras, type SafetyCases } from '../mod
 import { mountRiskRoutes, type SafetyRisk } from '../modules/safety-risk';
 import { mountReportRoutes, type SafetyReports } from '../modules/safety-reports';
 import type { IdempotencyStore } from '../platform/idempotency';
+import { mountBlockRoutes, type BlockService } from '../modules/safety-blocks';
 import {
   mountActionsRoutes,
   mountChatListRoutes,
@@ -347,6 +348,8 @@ export interface SurfaceDeps {
   memberDirectSpecs?: DirectSpecs;
   /** MOD-08-API-09: unmatch and the close path. Absent, the unmatch route answers 503. */
   memberCloser?: ConversationCloser;
+  /** MOD-09-API-03: blocks (H4, H5). Absent, the three routes answer 503. */
+  memberBlocks?: BlockService;
   /** MOD-03-API-07: phone sign-in (P1). Absent, both routes answer 503. */
   memberPhone?: PhoneSignIn;
   /** MOD-03-API-06b: D17's sign-in methods. Absent, the three routes answer 503. */
@@ -497,6 +500,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountUnmatchRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberCloser ? { closer: deps.memberCloser } : {}),
+    });
+    // MOD-09-API-03: block, Undo and unblock, the blocked list.
+    mountBlockRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberBlocks ? { blocks: deps.memberBlocks } : {}),
     });
     // Not built yet: in the document only, 404 at runtime (docs-only.ts).
     registerDocsOnlyMemberRoutes(router);

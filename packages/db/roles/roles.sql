@@ -375,6 +375,13 @@ GRANT EXECUTE ON FUNCTION purge_messages(int) TO app_worker;
 -- claim_intro_purge() and finish_intro_purge() (migration 0094, TRX-269): only the worker's intro.audio.purge job calls them.
 GRANT EXECUTE ON FUNCTION claim_intro_purge(int) TO app_worker;
 GRANT EXECUTE ON FUNCTION finish_intro_purge(uuid[]) TO app_worker;
+-- MOD-09-API-03 (P-0484, TRX-277, migration 0099): blocks. block_member(), unblock_member() and
+-- list_my_blocks() for the member API; finalize_block() for the worker's deferred close only (a
+-- member reaches it through unblock_member(), which runs as definer).
+GRANT EXECUTE ON FUNCTION block_member(uuid, uuid, text, int) TO app_api;
+GRANT EXECUTE ON FUNCTION unblock_member(uuid, uuid, int) TO app_api;
+GRANT EXECUTE ON FUNCTION list_my_blocks(uuid, timestamptz, uuid, int) TO app_api;
+GRANT EXECUTE ON FUNCTION finalize_block(uuid) TO app_worker;
 
 -- Analytics: aggregates only.
 GRANT SELECT ON mv_admin_daily_kpis, mv_revenue_daily, mv_moderation_sla, v_research_summary TO app_readonly;

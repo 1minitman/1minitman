@@ -189,8 +189,7 @@ export type {
 } from './application/abuse-rules';
 export { mountSignupRoutes, type SignupRoutesDeps } from './http/signup-routes';
 // The evaluator and its PostgreSQL ports, for the other modules that check member text
-// (MOD-04-API-01: bio, job title and employer; ruling R9: MOD-04's prompts use it on `prompt_text`;
-// MOD-08-API-03, P-0446: the intro message filter, GAP-MOD08-21).
+// (MOD-04-API-01: bio, job title and employer; ruling R9: MOD-04's prompts use it on `prompt_text`).
 export { createAbuseRuleEvaluator } from './application/abuse-rules';
 export { postgresAbuseHitRecorder, postgresAbuseRuleSource } from './infrastructure/signup-store';
 
