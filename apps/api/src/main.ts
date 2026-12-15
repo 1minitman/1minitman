@@ -102,6 +102,18 @@ import {
   postgresProfileStore,
   createVariantSigner,
 } from './modules/member-profile';
+import {
+  chatCodecs,
+  createChatReads,
+  createConversationActions,
+  createIntroService,
+  createMessageSender,
+  postgresSendStore,
+  nullChatSigner,
+  postgresActionsStore,
+  postgresChatReader,
+  redisIntroPresence,
+} from './modules/messaging';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
 import { MAX_BODY_BYTES } from './platform/body-limit';
 import {
@@ -135,6 +147,7 @@ import {
   postgresPolicySource,
   publishPolicyChange,
   subscribeToPolicyChanges,
+  checkRateLimit,
 } from './platform/rate-limit';
 import { createAdminSearch, createAdminSearchRegistry } from './platform/search';
 import { createConsoleRepository } from './modules/console';
@@ -683,6 +696,61 @@ const app = createApp({
         'publish',
       );
     },
+    // MOD-08-API-03 (TRX-247): intro open and message; presence in Redis, frames on the gateway.
+    memberIntros: createIntroService({
+      database,
+      entitlements: createEntitlementResolver({
+        source: postgresEntitlementSource(database),
+        cache: redisEntitlementCache(redis),
+      }),
+      abuse: createAbuseRuleEvaluator({
+        source: postgresAbuseRuleSource(database),
+        hits: postgresAbuseHitRecorder(database),
+        logger,
+      }),
+      presence: redisIntroPresence(redis),
+      publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
+      logger,
+    }),
+    // MOD-08-API-05 (TRX-255): the chat list and search, mounted; photos wait for #400's signer.
+    memberChat: createChatReads({
+      reader: postgresChatReader(database),
+      signer: nullChatSigner,
+      entitlements: createEntitlementResolver({
+        source: postgresEntitlementSource(database),
+        cache: redisEntitlementCache(redis),
+      }),
+      codecs: chatCodecs(),
+    }),
+    // MOD-08-API-07 (TRX-262): read marking, settings, reactions and delete (migration 0087).
+    memberConversationActions: createConversationActions({
+      store: postgresActionsStore(database),
+      reader: postgresChatReader(database),
+      entitlements: createEntitlementResolver({
+        source: postgresEntitlementSource(database),
+        cache: redisEntitlementCache(redis),
+      }),
+      publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
+      logger,
+    }),
+    // MOD-08-API-06 (TRX-257): the chat send through send_message() (migration 0084).
+    memberSend: createMessageSender({
+      store: postgresSendStore(database),
+      reader: postgresChatReader(database),
+      signer: nullChatSigner,
+      entitlements: createEntitlementResolver({
+        source: postgresEntitlementSource(database),
+        cache: redisEntitlementCache(redis),
+      }),
+      abuse: createAbuseRuleEvaluator({
+        source: postgresAbuseRuleSource(database),
+        hits: postgresAbuseHitRecorder(database),
+        logger,
+      }),
+      limit: (policy, memberId) => checkRateLimit(rateLimits, policy, memberId, logger),
+      publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
+      logger,
+    }),
     ...(memberPhone ? { memberPhone } : {}),
     ...(memberSignInMethods ? { memberSignInMethods } : {}),
     memberPrompts,
