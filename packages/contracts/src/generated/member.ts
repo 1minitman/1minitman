@@ -4041,7 +4041,7 @@ export interface paths {
         put?: never;
         /**
          * Record a consent
-         * @description C5 and C6. Append-only. During sign-up the C5 kinds need step 9 and `location` step 10; the fourth C5 consent granted moves the account to step 10.
+         * @description C5 and C6. Append-only. During sign-up the C5 kinds need step 9 and `location` step 10; the fourth C5 consent granted moves the account to step 10. A document consent accepts the version in effect and, during its re-accept window, the published version members are asked to accept (MOD-16-API-01b); any other version is 422 `version_not_current`.
          */
         post: {
             parameters: {
@@ -11404,7 +11404,7 @@ export interface components {
             action: "granted" | "withdrawn";
             /**
              * Format: uuid
-             * @description The document shown, for `terms`, `privacy` and `guidelines`. `age_18` and `location` name none and take the current Terms and Privacy versions (GAP-MOD03-59, -61).
+             * @description The document shown, for `terms`, `privacy` and `guidelines`: the version in effect, or a published version in its re-accept window (`reaccept_from` passed, `effective_at` not yet; MOD-16-API-01b); any other is 422 `version_not_current`. `age_18` and `location` name none and take the current Terms and Privacy versions (GAP-MOD03-59, -61).
              */
             document_id?: string | null;
             /** @description The version shown; when it is no longer current, 422 `version_not_current`. */
