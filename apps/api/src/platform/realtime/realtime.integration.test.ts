@@ -35,7 +35,7 @@ const tokens: AccessTokenVerifier = {
     const [kind, memberId, sessionId, expires] = token.split(':');
     if (kind !== 'tok' || !memberId || !sessionId) return Promise.resolve(null);
     const expiresAt = new Date(expires ? Number(expires) : Date.now() + 15 * 60_000);
-    return Promise.resolve({ memberId, sessionId, expiresAt });
+    return Promise.resolve({ memberId, sessionId, clientKind: 'app' as const, expiresAt });
   },
 };
 

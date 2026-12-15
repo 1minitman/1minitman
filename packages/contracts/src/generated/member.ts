@@ -25,6 +25,7 @@ import type { paths as paths_me } from './member/paths-me';
 import type { paths as paths_media } from './member/paths-media';
 import type { paths as paths_messages } from './member/paths-messages';
 import type { paths as paths_options } from './member/paths-options';
+import type { paths as paths_plans } from './member/paths-plans';
 import type { paths as paths_prompts } from './member/paths-prompts';
 import type { paths as paths_reactions } from './member/paths-reactions';
 import type { paths as paths_reports } from './member/paths-reports';
@@ -55,6 +56,7 @@ export interface paths
     paths_media,
     paths_messages,
     paths_options,
+    paths_plans,
     paths_prompts,
     paths_reactions,
     paths_reports,

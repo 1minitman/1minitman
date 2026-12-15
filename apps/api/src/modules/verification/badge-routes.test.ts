@@ -16,7 +16,7 @@ const MEMBER = '0190a8a4-0000-7000-8000-000000000001';
 const guards: MemberGuards = {
   requireMember: () =>
     createMiddleware<AppEnv>(async (c, next) => {
-      c.set('member', { memberId: MEMBER, sessionId: 's' });
+      c.set('member', { memberId: MEMBER, sessionId: 's', clientKind: 'app' });
       await next();
     }),
   requireRecentAuth: () => createMiddleware<AppEnv>(async (_c, next) => next()),
