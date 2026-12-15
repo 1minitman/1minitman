@@ -257,6 +257,11 @@ describe.skipIf(!memberUrl || !ownerUrl)('the Groups reads on PostgreSQL', () =>
     const removed = await group(host, { city: town, name: `Out ${word}`, status: 'removed' });
     const blocked = await group(blockedOwner, { city: town, name: `Theirs ${word}` });
     await owner`INSERT INTO group_rules (group_id, position, text) VALUES (${listed}, 1, 'Be kind')`;
+    // A request to join: not in "mine" (active only), but the read shows it (coordinator).
+    const asking = await group(host, { city: town, name: `Asking ${word}`, joinRule: 'ask' });
+    await owner`
+      INSERT INTO group_members (group_id, user_id, role, status, requested_at)
+      VALUES (${asking}, ${me}, 'member', 'pending_approval', now())`;
     const groups = reads();
     const read = (id: string) =>
       groups.detail(me, id).then(
@@ -265,6 +270,8 @@ describe.skipIf(!memberUrl || !ownerUrl)('the Groups reads on PostgreSQL', () =>
       );
     const open = (await read(listed)) as { rules: unknown; review_note_key: unknown };
     const owned = (await read(mineInReview)) as { review_note_key: unknown };
+    const requested = (await read(asking)) as { my: { status: string; requested_at: unknown } };
+    const mine = (await groups.list(me, { mine: true })).items.map((g) => g.id);
     expect({
       rules: open.rules,
       openNote: open.review_note_key,
@@ -272,6 +279,7 @@ describe.skipIf(!memberUrl || !ownerUrl)('the Groups reads on PostgreSQL', () =>
       closed: await read(closed),
       review: await read(review),
       ownedNote: owned.review_note_key,
+      request: [requested.my.status, typeof requested.my.requested_at, mine.includes(asking)],
       removed: await read(removed),
       blocked: await read(blocked),
     }).toEqual({
@@ -281,6 +289,7 @@ describe.skipIf(!memberUrl || !ownerUrl)('the Groups reads on PostgreSQL', () =>
       closed: 'not_found',
       review: 'not_found',
       ownedNote: 'groups.rename.contact',
+      request: ['pending_approval', 'string', false],
       removed: 'not_found',
       blocked: 'not_found',
     });
