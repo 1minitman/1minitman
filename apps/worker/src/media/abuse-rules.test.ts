@@ -1,10 +1,17 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { blocksInline, matchRules, type AbuseRule } from './abuse-rules';
+import {
+  blocksInline,
+  compileRule,
+  matchRules,
+  parseVelocityThreshold,
+  type AbuseRule,
+} from './abuse-rules';
 
 // The worker's copy must stay the API's matcher, byte for byte below each file's header (TRX-207).
-const MARKER = '/** `abuse_rules.applies_to` values [SQL]. */';
+const MARKER =
+  '/** `abuse_rules.applies_to`, `rule_kind_t` and `rule_action_t` [SQL], shared with the contracts. */';
 const below = (path: string) => {
   const text = readFileSync(path, 'utf8');
   const at = text.indexOf(MARKER);
@@ -23,15 +30,12 @@ const rule = (values: Partial<AbuseRule>): AbuseRule => ({
 
 describe('the worker copy of matchRules', () => {
   test('is identical to the API copy below the header', () => {
-    const api = join(
-      import.meta.dir,
-      '../../../api/src/modules/member-identity/domain/abuse-rules.ts',
-    );
+    const api = join(import.meta.dir, '../../../api/src/modules/safety/domain/abuse-rules.ts');
     expect(below(join(import.meta.dir, 'abuse-rules.ts'))).toBe(below(api));
   });
 
   test('matches keywords on word edges, regexes, and skips bad patterns and non-text kinds', () => {
-    const bad: AbuseRule[] = [];
+    const bad: [string, string][] = [];
     const matches = matchRules(
       [
         rule({}),
@@ -39,13 +43,28 @@ describe('the worker copy of matchRules', () => {
         rule({ key: 'broken', kind: 'regex', pattern: '(' }),
         rule({ key: 'velocity', kind: 'velocity', pattern: null }),
         rule({ key: 'word', pattern: 'admin' }),
+        // Rule 29: a pattern that can backtrack without bound never runs on a transcript.
+        rule({ key: 'nested', kind: 'regex', pattern: '(\\d+)+x' }),
       ],
       'Text me on WhatsApp 08012345678, I play badminton',
-      (r) => bad.push(r),
+      (r, reason) => bad.push([r.key, reason]),
     );
     expect(matches.map((m) => m.key)).toEqual(['contact_details', 'digits']);
-    expect(bad.map((r) => r.key)).toEqual(['broken']);
+    expect(bad).toEqual([
+      ['broken', 'compile'],
+      ['nested', 'complexity'],
+    ]);
     expect(blocksInline(matches)).toBe(true);
     expect(blocksInline(matches.slice(0, 1))).toBe(false);
+  });
+
+  test('compiles only rules that pass the check, and reads a velocity threshold', () => {
+    expect(compileRule({ kind: 'keyword', pattern: 'whatsapp' })?.test('WhatsApp')).toBe(true);
+    expect(compileRule({ kind: 'regex', pattern: '(\\d+)+x' })).toBeNull();
+    expect(parseVelocityThreshold({ window_seconds: 60, count: 3 })).toEqual({
+      windowSeconds: 60,
+      count: 3,
+    });
+    expect(parseVelocityThreshold({ window_seconds: 0, count: 3 })).toBeNull();
   });
 });
