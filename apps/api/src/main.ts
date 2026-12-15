@@ -90,7 +90,7 @@ import {
   postgresEntitlementSource,
   redisEntitlementCache,
 } from './modules/member-identity';
-import { postgresAbuseRuleEvaluator } from './modules/safety';
+import { postgresAbuseRuleEvaluator, postgresRulePackSource } from './modules/safety';
 import {
   createMediaService,
   createPreferencesService,
@@ -809,6 +809,8 @@ const app = createApp({
     ...(memberPhone ? { memberPhone } : {}),
     ...(memberSignInMethods ? { memberSignInMethods } : {}),
     memberPrompts,
+    // MOD-09-API-02b (TRX-281): the client abuse-rule pack.
+    memberRulePack: postgresRulePackSource(database),
     memberAnnouncements: createMemberAnnouncements(database),
     memberPushTokens: createMemberPushTokens(database),
     memberPreferences: createMemberPreferences(database),
