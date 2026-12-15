@@ -707,17 +707,31 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for Flutterw
             FROM transactions WHERE user_id = ${user}::uuid ORDER BY created_at, id`
       ).map((r) => ({ ...r }));
 
-    // Paid 14 Dec 10:00: the terms accepted on 1 Dec count; those of 20 Dec do not.
+    // Paid 14 Dec 10:00: of the terms accepted on 1 and 5 Dec, the later counts; those of 20 Dec
+    // do not, and a newer consent of another kind changes nothing.
     const user = await member();
-    const before = await terms('2026-12-01T00:00:00Z');
+    await consent(user, await terms('2026-12-01T00:00:00Z'));
+    const before = await terms('2026-12-05T00:00:00Z');
     await consent(user, before);
     await consent(user, await terms('2026-12-20T00:00:00Z'));
+    await owner`
+      INSERT INTO consent_records (user_id, kind, action, version, screen_code, created_at)
+      VALUES (${user}::uuid, 'marketing', 'granted', '1.0', 'B1', '2026-12-10T00:00:00Z')`;
     const mine = await device(user);
     const ref = paid(user, 'black_badge', 100, { deviceId: mine });
     expect(await run([await stored(ref, 'webhook')])).toMatchObject({ processed: 1 });
     expect(await evidence(user)).toEqual([
       { device: mine, terms: before.id, three_ds: null, country: null, policy: null },
     ]);
+
+    // Terms accepted, then withdrawn before the payment: none in force.
+    const withdrew = await member();
+    const accepted = await terms('2026-12-01T00:00:00Z');
+    await consent(withdrew, accepted);
+    await consent(withdrew, { id: accepted.id, at: '2026-12-03T00:00:00Z' }, 'withdrawn');
+    const w = paid(withdrew, 'black_badge', 100);
+    expect(await run([await stored(w, 'webhook')])).toMatchObject({ processed: 1 });
+    expect((await evidence(withdrew))[0]?.terms).toBeNull();
 
     // Another member's device, a malformed one, none, and no terms accepted: all NULL.
     for (const deviceId of [await device(await member()), 'not-a-uuid', undefined]) {
@@ -729,7 +743,8 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for Flutterw
       ]);
     }
 
-    // A declined attempt keeps the evidence too, and a paid retry on the same reference keeps it.
+    // A declined attempt keeps the evidence; a paid retry on the same reference takes the retry's:
+    // its checkout device, and the terms accepted since.
     const retrier = await member();
     const doc = await terms('2026-12-01T00:00:00Z');
     await consent(retrier, doc);
@@ -739,10 +754,18 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for Flutterw
     expect(await evidence(retrier)).toEqual([
       { device: own, terms: doc.id, three_ds: null, country: null, policy: null },
     ]);
-    payments.set(retry, { ...payments.get(retry)!, id: '777000222', status: 'successful' });
+    const newer = await terms('2026-12-10T00:00:00Z');
+    await consent(retrier, newer);
+    const another = await device(retrier);
+    payments.set(retry, {
+      ...payments.get(retry)!,
+      id: '777000222',
+      status: 'successful',
+      deviceId: another,
+    });
     expect(await run([await stored(retry, 'verify')])).toMatchObject({ processed: 1 });
     expect(await evidence(retrier)).toEqual([
-      { device: own, terms: doc.id, three_ds: null, country: null, policy: null },
+      { device: another, terms: newer.id, three_ds: null, country: null, policy: null },
     ]);
   });
 
