@@ -31,6 +31,7 @@ export * from './member-prompts';
 export * from './help';
 export * from './support';
 export * from './admin-support';
+export * from './admin-help';
 export * from './member-profile';
 export * from './member-preferences';
 export * from './member-media';

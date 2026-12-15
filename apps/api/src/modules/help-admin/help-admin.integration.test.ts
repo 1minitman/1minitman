@@ -1,0 +1,507 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { createDatabase, type Database } from '@1minitman/db';
+import postgres from 'postgres';
+import type { AuditContext, Scope } from '../admin-access';
+import { postgresHelpStore } from '../help';
+import {
+  postgresAdminHelpStore,
+  postgresFeedbackStore,
+  postgresSupportMacroStore,
+  type HelpAdminActor,
+} from './index';
+
+// MOD-14-API-04 (P-0572; ADM A27; plan §4.1, rule 2; TRX-357) on PostgreSQL, as the admin API:
+// categories with their row ETag; an article from draft to published through the database's
+// workflow triggers, the member help centre (#530's store) reading the live revision; the
+// two-person rule for approval and publication; the safety category's reviewer; the native review
+// of pcm and fr; an edit returning a published article to draft with a new version; support macros
+// apart from the safety ones; feedback in the admin's scope with its weeks. Each write's audit row is
+// checked. Fixtures are written by the owner and removed afterwards (the audit log stays).
+
+const adminUrl = process.env.ADMIN_DATABASE_URL;
+const memberUrl = process.env.DATABASE_URL;
+const ownerUrl = process.env.DATABASE_MIGRATION_URL;
+
+describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('help admin on PostgreSQL', () => {
+  let admin: Database;
+  let member: Database;
+  let owner: postgres.Sql;
+  const run = crypto.randomUUID().slice(0, 8);
+  const admins: string[] = [];
+  const users: string[] = [];
+  const articles: string[] = [];
+  const categories: number[] = [];
+  let category = '';
+  const GLOBAL: Scope[] = [{ kind: 'global', value: null }];
+  const literal = (values: readonly string[]) => `{${values.join(',')}}`;
+
+  beforeAll(async () => {
+    admin = createDatabase({ url: adminUrl!, surface: 'admin', appEnv: 'local', max: 2 });
+    member = createDatabase({ url: memberUrl!, surface: 'member', appEnv: 'local', max: 2 });
+    owner = postgres(ownerUrl!, { max: 1, onnotice: () => {} });
+    category = `t_${run}`;
+    const [c] = await owner<{ id: number }[]>`
+      INSERT INTO help_categories (key, title_key, icon, sort)
+      VALUES (${category}, 'help.cat.test', 'info', 90) RETURNING id::int AS id`;
+    categories.push(c!.id);
+  });
+
+  afterAll(async () => {
+    if (articles.length > 0) {
+      // Clean-up only: content_revisions is append-only (as in the member help suite).
+      await owner.begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = replica`;
+        await tx`DELETE FROM help_articles WHERE id = ANY(${literal(articles)}::uuid[])`;
+        await tx`DELETE FROM content_revisions WHERE entity_type = 'help_articles'
+                    AND entity_id = ANY(${literal(articles)}::text[])`;
+      });
+    }
+    await owner`DELETE FROM help_categories WHERE key LIKE ${`t%_${run}`}`;
+    await owner`DELETE FROM admin_macros WHERE name LIKE ${`t ${run} %`}`;
+    await owner`DELETE FROM feedback WHERE screen_code = ${`t_${run}`}`;
+    if (users.length > 0) await owner`DELETE FROM users WHERE id = ANY(${literal(users)}::uuid[])`;
+    await owner.end();
+    await admin.close();
+    await member.close();
+  });
+
+  const newAdmin = async (name: string) => {
+    const [row] = await owner<{ id: string }[]>`
+      INSERT INTO admin_users (email, full_name, display_name, status, password_hash)
+      VALUES (${`helpadm.${run}.${admins.length}@1minit.com`}, 'Real Name', ${name}, 'active',
+              'not-a-real-hash')
+      RETURNING id::text AS id`;
+    admins.push(row!.id);
+    return row!.id;
+  };
+  const newMember = async (country: string) => {
+    const [row] = await owner<{ id: string }[]>`
+      INSERT INTO users (email, country)
+      VALUES (${`helpadm.${run}.m${users.length}@example.test`}, ${country})
+      RETURNING id::text AS id`;
+    users.push(row!.id);
+    return row!.id;
+  };
+  const actor = (adminId: string, permission = 'help.manage'): HelpAdminActor => ({
+    adminId,
+    permission,
+    context: {
+      actorKind: 'admin',
+      adminId,
+      permissionKey: permission,
+      reason: 'Help centre integration test',
+    } as AuditContext,
+  });
+  const help = () => postgresAdminHelpStore(admin);
+  const macros = () => postgresSupportMacroStore(admin);
+  const codeOf = (promise: Promise<unknown>) =>
+    promise.then(
+      () => 'ok',
+      (error: unknown) => (error as { code?: string }).code ?? 'error',
+    );
+  const audits = async (targetType: string, id: string | number) =>
+    (
+      await owner<{ action: string; reason: string | null; permission_key: string | null }[]>`
+        SELECT action, reason, permission_key FROM admin_audit_log
+         WHERE target_type = ${targetType} AND target_id = ${String(id)}
+         ORDER BY created_at, id`
+    ).map((r) => ({ ...r }));
+  const actions = async (targetType: string, id: string | number) =>
+    (await audits(targetType, id)).map((r) => r.action);
+  const draft = async (
+    editor: string,
+    name: string,
+    extra: { locale?: 'en' | 'pcm' | 'fr'; category?: string } = {},
+  ) => {
+    const row = await help().createArticle(actor(editor), {
+      category_key: extra.category ?? category,
+      slug: `t-${run}-${name}`,
+      locale: extra.locale ?? 'en',
+      title: `Article ${name}`,
+      summary: 'A short summary',
+      steps: ['Open settings', 'Tap help'],
+    });
+    articles.push(row.id);
+    return row;
+  };
+
+  test('categories: create, change with the row ETag, a key in use is 409; each write audited', async () => {
+    const editor = await newAdmin('Ada');
+    const created = await help().createCategory(actor(editor), {
+      key: `t2_${run}`,
+      title_key: 'help.cat.test_two',
+      icon: 'star',
+      sort: 91,
+    });
+    categories.push(created.id);
+    expect(created).toMatchObject({ key: `t2_${run}`, is_active: true, sort: 91, deep_link: null });
+    expect((await help().categories()).map((c) => c.key)).toContain(`t2_${run}`);
+
+    expect(
+      await codeOf(
+        help().createCategory(actor(editor), { key: `t2_${run}`, title_key: 'help.x', icon: 'a' }),
+      ),
+    ).toBe('duplicate');
+    expect(
+      await codeOf(help().patchCategory(actor(editor), created.id, 'stale', { icon: 'moon' })),
+    ).toBe('precondition_failed');
+    expect(
+      await codeOf(
+        help().patchCategory(actor(editor), created.id, created.etag, { key: 'safety' }),
+      ),
+    ).toBe('duplicate');
+    // No change writes nothing.
+    expect(
+      await help().patchCategory(actor(editor), created.id, created.etag, { icon: 'star' }),
+    ).toEqual(created);
+
+    const changed = await help().patchCategory(actor(editor), created.id, created.etag, {
+      icon: 'moon',
+      is_active: false,
+    });
+    expect(changed).toMatchObject({ icon: 'moon', is_active: false });
+    expect(changed.etag).not.toBe(created.etag);
+    expect(
+      await codeOf(help().patchCategory(actor(editor), 32000, changed.etag, { sort: 1 })),
+    ).toBe('not_found');
+    const rows = await audits('help_categories', created.id);
+    expect(rows.map((r) => r.action)).toEqual(['help.category.create', 'help.category.update']);
+    expect(rows.every((r) => r.reason === 'Help centre integration test')).toBe(true);
+  });
+
+  test('an article from draft to published: submit, approve (last_reviewed_at), publish writes the live revision members read; each step audited', async () => {
+    const editor = await newAdmin('Bola');
+    const reviewer = await newAdmin('Chidi');
+    const created = await draft(editor, 'flow');
+    expect(created).toMatchObject({
+      status: 'draft',
+      version: 1,
+      updated_by: editor,
+      created_by: editor,
+      category_key: category,
+      steps: ['Open settings', 'Tap help'],
+      platforms: ['all'],
+      live_revision_id: null,
+    });
+    expect(await help().article(created.id)).toEqual(created);
+    expect(await help().categoryKeyOf(created.id)).toBe(category);
+    expect((await help().articles({ category, status: 'draft' }, 50)).map((a) => a.id)).toContain(
+      created.id,
+    );
+    expect(await codeOf(help().step(actor(reviewer), created.id, 'publish'))).toBe('illegal_state');
+
+    const submitted = await help().step(actor(editor), created.id, 'submit');
+    expect(submitted).toMatchObject({ status: 'in_review', updated_by: editor });
+    expect(submitted.submitted_at).not.toBeNull();
+
+    const approved = await help().step(actor(reviewer, 'content.review'), created.id, 'approve');
+    expect(approved).toMatchObject({
+      status: 'approved',
+      approved_by: reviewer,
+      updated_by: editor,
+    });
+    expect(approved.last_reviewed_at).not.toBeNull();
+    expect(approved.approved_at).not.toBeNull();
+
+    const published = await help().step(actor(reviewer), created.id, 'publish');
+    expect(published).toMatchObject({ status: 'published', published_by: reviewer });
+    expect(published.live_revision_id).not.toBeNull();
+    const [revision] = await owner<{ kind: string; created_by: string; title: string }[]>`
+      SELECT kind, created_by::text AS created_by, data ->> 'title' AS title
+        FROM content_revisions WHERE id = ${published.live_revision_id!}::uuid
+         AND entity_type = 'help_articles' AND entity_id = ${created.id}`;
+    expect({ ...revision }).toEqual({
+      kind: 'publish',
+      created_by: reviewer,
+      title: 'Article flow',
+    });
+
+    const read = await postgresHelpStore(member).get(`t-${run}-flow`, 'en');
+    expect(read).toMatchObject({ title: 'Article flow', category_key: category, fallback: false });
+
+    expect(await actions('help_articles', created.id)).toEqual([
+      'help.article.create',
+      'help.article.submit',
+      'help.article.approve',
+      'help.article.publish',
+    ]);
+    const rows = await audits('help_articles', created.id);
+    expect(rows.map((r) => r.permission_key)).toEqual([
+      'help.manage',
+      'help.manage',
+      'content.review',
+      'help.manage',
+    ]);
+  });
+
+  test('the two-person rule: the last editor cannot approve or publish (403)', async () => {
+    const editor = await newAdmin('Dayo');
+    const reviewer = await newAdmin('Efe');
+    const created = await draft(editor, 'twoperson');
+    await help().step(actor(editor), created.id, 'submit');
+    expect(await codeOf(help().step(actor(editor, 'content.review'), created.id, 'approve'))).toBe(
+      'permission',
+    );
+    await help().step(actor(reviewer, 'content.review'), created.id, 'approve');
+    expect(await codeOf(help().step(actor(editor), created.id, 'publish'))).toBe('permission');
+    expect((await help().article(created.id))!.status).toBe('approved');
+    // The refusals wrote nothing.
+    expect(await actions('help_articles', created.id)).toEqual([
+      'help.article.create',
+      'help.article.submit',
+      'help.article.approve',
+    ]);
+  });
+
+  test('a safety article: approve without content.review_safety is 403, with it OK', async () => {
+    const editor = await newAdmin('Funke');
+    const reviewer = await newAdmin('Gbenga');
+    const created = await draft(editor, 'safety', { category: 'safety' });
+    expect(await help().categoryKeyOf(created.id)).toBe('safety');
+    await help().step(actor(editor), created.id, 'submit');
+    expect(
+      await codeOf(help().step(actor(reviewer, 'content.review'), created.id, 'approve')),
+    ).toBe('permission');
+    const approved = await help().step(
+      actor(reviewer, 'content.review_safety'),
+      created.id,
+      'approve',
+    );
+    expect(approved.status).toBe('approved');
+    // The other way round: a safety reviewer's permission does not approve another category.
+    const other = await draft(editor, 'notsafety');
+    await help().step(actor(editor), other.id, 'submit');
+    expect(
+      await codeOf(help().step(actor(reviewer, 'content.review_safety'), other.id, 'approve')),
+    ).toBe('permission');
+    const rows = await audits('help_articles', created.id);
+    expect(rows.at(-1)).toMatchObject({
+      action: 'help.article.approve',
+      permission_key: 'content.review_safety',
+    });
+  });
+
+  test('pcm needs a native review: approve without it is 409, after it OK; en has none', async () => {
+    const editor = await newAdmin('Hauwa');
+    const reviewer = await newAdmin('Ike');
+    const native = await newAdmin('Jide');
+    const pcm = await draft(editor, 'native', { locale: 'pcm' });
+    await help().step(actor(editor), pcm.id, 'submit');
+    expect(await codeOf(help().step(actor(reviewer, 'content.review'), pcm.id, 'approve'))).toBe(
+      'illegal_state',
+    );
+    const reviewed = await help().step(actor(native, 'content.review'), pcm.id, 'native_review');
+    expect(reviewed).toMatchObject({ status: 'in_review', native_reviewed_by: native });
+    expect(reviewed.native_reviewed_at).not.toBeNull();
+    await help().step(actor(reviewer, 'content.review'), pcm.id, 'approve');
+    const published = await help().step(actor(reviewer), pcm.id, 'publish');
+    expect(published.status).toBe('published');
+    expect(
+      await codeOf(help().step(actor(native, 'content.review'), pcm.id, 'native_review')),
+    ).toBe('illegal_state');
+    expect(await actions('help_articles', pcm.id)).toEqual([
+      'help.article.create',
+      'help.article.submit',
+      'help.article.native_review',
+      'help.article.approve',
+      'help.article.publish',
+    ]);
+
+    const en = await draft(editor, 'english');
+    expect(await codeOf(help().step(actor(native, 'content.review'), en.id, 'native_review'))).toBe(
+      'illegal_state',
+    );
+  });
+
+  test('an edit of a published article: back to draft with a new version, the live revision still served; archive takes it offline', async () => {
+    const editor = await newAdmin('Kemi');
+    const reviewer = await newAdmin('Lami');
+    const second = await newAdmin('Musa');
+    const created = await draft(editor, 'edit');
+    await help().step(actor(editor), created.id, 'submit');
+    await help().step(actor(reviewer, 'content.review'), created.id, 'approve');
+    const published = await help().step(actor(reviewer), created.id, 'publish');
+
+    expect(
+      await codeOf(help().patchArticle(actor(second), created.id, '7', { title: 'New title' })),
+    ).toBe('precondition_failed');
+    // No change writes nothing.
+    expect(
+      await help().patchArticle(actor(second), created.id, '1', { title: 'Article edit' }),
+    ).toEqual(published);
+    const edited = await help().patchArticle(actor(second), created.id, '1', {
+      title: 'New title',
+      platforms: ['ios', 'android'],
+      applies_to_plans: ['premium'],
+    });
+    expect(edited).toMatchObject({
+      status: 'draft',
+      version: 2,
+      title: 'New title',
+      updated_by: second,
+      approved_by: null,
+      platforms: ['ios', 'android'],
+      applies_to_plans: ['premium'],
+      live_revision_id: published.live_revision_id,
+    });
+    expect((await postgresHelpStore(member).get(`t-${run}-edit`, 'en'))?.title).toBe(
+      'Article edit',
+    );
+    expect(
+      await codeOf(
+        help().patchArticle(actor(second), created.id, '2', { related_ids: [created.id] }),
+      ),
+    ).toBe('validation');
+    expect(
+      await codeOf(
+        help().patchArticle(actor(second), created.id, '2', { category_key: 'no_such_category' }),
+      ),
+    ).toBe('validation');
+    const other = await draft(editor, 'edit-other');
+    expect(
+      await codeOf(help().patchArticle(actor(second), other.id, '1', { slug: `t-${run}-edit` })),
+    ).toBe('duplicate');
+
+    const archived = await help().step(actor(editor), created.id, 'archive');
+    expect(archived).toMatchObject({ status: 'archived', live_revision_id: null });
+    expect(await postgresHelpStore(member).get(`t-${run}-edit`, 'en')).toBeNull();
+    expect(await codeOf(help().step(actor(editor), created.id, 'archive'))).toBe('illegal_state');
+    expect(await actions('help_articles', created.id)).toEqual([
+      'help.article.create',
+      'help.article.submit',
+      'help.article.approve',
+      'help.article.publish',
+      'help.article.update',
+      'help.article.archive',
+    ]);
+  });
+
+  test('support macros: create, change and delete with {nickname}; a name in use is 409; safety macros never seen', async () => {
+    const manager = await newAdmin('Nneka');
+    const ctx = actor(manager, 'macros.manage');
+    const [safety] = await owner<{ id: string }[]>`
+      INSERT INTO admin_macros (domain, name, decision, reason_code)
+      VALUES ('safety', ${`t ${run} safety`}, 'warn', 'scan_reason') RETURNING id::text AS id`;
+    const { macro, version } = await macros().create(ctx, {
+      name: `t ${run} hello`,
+      body: { en: 'Hello {nickname}, thanks for writing.', pcm: 'How far {nickname}' },
+      topic_key: 'billing',
+    });
+    expect(macro).toMatchObject({
+      name: `t ${run} hello`,
+      body: { en: 'Hello {nickname}, thanks for writing.', pcm: 'How far {nickname}' },
+      topic_key: 'billing',
+      is_active: true,
+    });
+    const mine = (await macros().list()).filter((m) => m.name.startsWith(`t ${run} `));
+    expect(mine.map((m) => m.name)).toEqual([`t ${run} hello`]);
+    expect(await macros().list(false)).not.toContainEqual(
+      expect.objectContaining({ id: macro.id }),
+    );
+
+    expect(
+      await codeOf(macros().create(ctx, { name: `t ${run} hello`, body: { en: 'Again' } })),
+    ).toBe('duplicate');
+    expect(await codeOf(macros().patch(ctx, macro.id, 'stale', { is_active: false }))).toBe(
+      'precondition_failed',
+    );
+    expect(await codeOf(macros().patch(ctx, safety!.id, version, { is_active: false }))).toBe(
+      'not_found',
+    );
+    expect(await macros().patch(ctx, macro.id, version, { topic_key: 'billing' })).toEqual({
+      macro,
+      version,
+    });
+    const changed = await macros().patch(ctx, macro.id, version, {
+      is_active: false,
+      body: { en: 'Hi {nickname}' },
+    });
+    expect(changed.macro).toMatchObject({ is_active: false, body: { en: 'Hi {nickname}' } });
+    expect(changed.version).not.toBe(version);
+
+    expect(await codeOf(macros().remove(ctx, safety!.id))).toBe('not_found');
+    await macros().remove(ctx, macro.id);
+    expect((await macros().list()).map((m) => m.id)).not.toContain(macro.id);
+    expect(await actions('admin_macros', macro.id)).toEqual([
+      'support.macro.create',
+      'support.macro.update',
+      'support.macro.delete',
+    ]);
+    expect(await actions('admin_macros', safety!.id)).toEqual([]);
+  });
+
+  test('feedback: a country admin sees their members’ only, a global admin all; weekly counts and averages', async () => {
+    const ng = await newMember('NG');
+    const gh = await newMember('GH');
+    const screen = `t_${run}`;
+    const rows: [string | null, number, string][] = [
+      [ng, 5, '2026-12-07T09:00:00Z'],
+      [ng, 2, '2026-12-08T09:00:00Z'],
+      [gh, 4, '2026-12-14T09:00:00Z'],
+      [null, 1, '2026-12-15T09:00:00Z'],
+    ];
+    for (const [user, rating, at] of rows) {
+      await owner`
+        INSERT INTO feedback (user_id, rating, text, screen_code, platform, app_version, created_at)
+        VALUES (${user}::uuid, ${rating}, 'Nice app', ${screen}, 'ios', '1.2.0', ${at}::timestamptz)`;
+    }
+    const store = postgresFeedbackStore(admin);
+    const NG: Scope[] = [{ kind: 'country', value: 'NG' }];
+
+    const global = await store.list(GLOBAL, { screen }, 50);
+    expect(global.map((f) => [f.member_id, f.rating])).toEqual([
+      [null, 1],
+      [gh, 4],
+      [ng, 2],
+      [ng, 5],
+    ]);
+    expect(Object.keys(global[0]!).sort()).toEqual(
+      [
+        'app_version',
+        'created_at',
+        'id',
+        'member_id',
+        'platform',
+        'position',
+        'rating',
+        'screen_code',
+        'text',
+      ].sort(),
+    );
+    expect((await store.list(NG, { screen }, 50)).map((f) => f.member_id)).toEqual([ng, ng]);
+    expect(await store.list([], { screen }, 50)).toEqual([]);
+    expect((await store.list(GLOBAL, { screen, rating: 4 }, 50)).map((f) => f.member_id)).toEqual([
+      gh,
+    ]);
+    expect(
+      (
+        await store.list(
+          GLOBAL,
+          { screen, from: '2026-12-08T00:00:00Z', to: '2026-12-15T00:00:00Z' },
+          50,
+        )
+      ).map((f) => f.rating),
+    ).toEqual([4, 2]);
+    expect(await store.list(GLOBAL, { screen, platform: 'android', version: '1.2.0' }, 50)).toEqual(
+      [],
+    );
+
+    // Keyset pages: one row a page, newest first.
+    const first = await store.list(GLOBAL, { screen }, 1);
+    expect(first).toHaveLength(2);
+    const next = await store.list(
+      GLOBAL,
+      { screen, after: { at: first[0]!.position, id: first[0]!.id } },
+      1,
+    );
+    expect(next[0]!.rating).toBe(4);
+
+    expect(await store.weekly(GLOBAL, { screen })).toEqual([
+      { week: '2026-W50', week_start: '2026-12-07', count: 2, average_rating: 3.5 },
+      { week: '2026-W51', week_start: '2026-12-14', count: 2, average_rating: 2.5 },
+    ]);
+    expect(await store.weekly(NG, { screen })).toEqual([
+      { week: '2026-W50', week_start: '2026-12-07', count: 2, average_rating: 3.5 },
+    ]);
+  });
+});

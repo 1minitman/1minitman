@@ -15,6 +15,11 @@ import { createApp } from './app';
 import { loadEnv } from './config/env';
 import { postgresHelpStore } from './modules/help';
 import {
+  postgresAdminHelpStore,
+  postgresFeedbackStore,
+  postgresSupportMacroStore,
+} from './modules/help-admin';
+import {
   createSupportReplyAnnouncer,
   postgresAdminSupportStore,
   postgresSupportStore,
@@ -778,6 +783,13 @@ const app = createApp({
           logger,
         }),
       }),
+      scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
+    },
+    // MOD-14-API-04 (P-0572): help centre, support macros and feedback for staff.
+    adminHelp: {
+      help: postgresAdminHelpStore(adminDatabase),
+      macros: postgresSupportMacroStore(adminDatabase),
+      feedback: postgresFeedbackStore(adminDatabase),
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
     },
     memberAnnouncements: createMemberAnnouncements(database),

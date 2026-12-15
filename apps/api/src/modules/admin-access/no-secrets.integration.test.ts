@@ -1,5 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { postgresAdminSupportStore } from '../support';
+import {
+  postgresAdminHelpStore,
+  postgresFeedbackStore,
+  postgresSupportMacroStore,
+} from '../help-admin';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
 import { insertFaceTemplateFixture, withSharedTablesLock } from '@1minitman/db/test-support';
 import {
@@ -154,6 +159,9 @@ const CONFIG_WRITE =
 const A13_WRITE =
   'a MOD-04 A13 decision: it needs a member’s media or prompt answer waiting in a review queue, which the scan does not create; its answer carries media, case and answer fields only, never admin, session or factor data (MOD-04’s own tests drive each to success); it answers here with 404';
 
+const HELP_ADMIN_WRITE =
+  'a help, macro or workflow write needs a reason and its fields in the body, which the scan’s empty body does not carry (422), and an existing category, article or macro; the help-admin integration test proves the 2xx (MOD-14-API-04)';
+
 /**
  * The write operations the scan does not drive to a 2xx, each with the reason. The gate checks
  * that exactly these, and no other write, never answered 2xx: a new operation, or a write that
@@ -170,6 +178,18 @@ export const NO_SUCCESS: Record<string, string> = {
     'needs a support ticket within scope, which the scan does not make; the support integration test proves the 2xx (MOD-14-API-03)',
   'POST /support/tickets/{id}/escalate':
     'needs a support ticket within scope, which the scan does not make; the support integration test proves the 2xx (MOD-14-API-03)',
+  'POST /help/categories': HELP_ADMIN_WRITE,
+  'PATCH /help/categories/{id}': HELP_ADMIN_WRITE,
+  'POST /help/articles': HELP_ADMIN_WRITE,
+  'PATCH /help/articles/{id}': HELP_ADMIN_WRITE,
+  'POST /help/articles/{id}/submit': HELP_ADMIN_WRITE,
+  'POST /help/articles/{id}/native-review': HELP_ADMIN_WRITE,
+  'POST /help/articles/{id}/approve': HELP_ADMIN_WRITE,
+  'POST /help/articles/{id}/publish': HELP_ADMIN_WRITE,
+  'POST /help/articles/{id}/archive': HELP_ADMIN_WRITE,
+  'POST /support/macros': HELP_ADMIN_WRITE,
+  'PATCH /support/macros/{id}': HELP_ADMIN_WRITE,
+  'DELETE /support/macros/{id}': HELP_ADMIN_WRITE,
   'POST /break-glass/close':
     'needs an open break-glass grant on the single break-glass account of the shared database; opening one ends that account’s sessions and opens an incident',
   'POST /exports/{id}/download-link':
@@ -698,6 +718,14 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
           },
         }),
         scopesOf: () => Promise.resolve([{ kind: 'global' as const, value: null }]),
+      },
+      // MOD-14-API-04: help centre, support macros and feedback on the real stores.
+      adminHelp: {
+        help: postgresAdminHelpStore(database),
+        macros: postgresSupportMacroStore(database),
+        feedback: postgresFeedbackStore(database),
+        scopesOf: (adminId: string, permission: string) =>
+          adminScopes(database, adminId, permission),
       },
       console: { repository: createConsoleRepository(database) },
       // MOD-04-API-05: A13 on the real store; config at its fallbacks, no stream, no storage.

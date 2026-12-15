@@ -18,7 +18,7 @@ import { createAdminAccess } from './index';
  *   rows are mapped here only; their exact assertions are MOD-02's own gate (coordinator,
  *   9 Dec 2026), and MOD-11's and MOD-04's are their own. MOD-00's console rows name their proofs as MOD-01's
  *   do, as paths from this folder, and so do MOD-05's and MOD-06's (MOD-06-API-07) and MOD-14's
- *   (MOD-14-API-03).
+ *   (MOD-14-API-03, MOD-14-API-04).
  */
 interface Row {
   module: 'MOD-00' | 'MOD-01' | 'MOD-02' | 'MOD-04' | 'MOD-05' | 'MOD-06' | 'MOD-11' | 'MOD-14';
@@ -115,6 +115,85 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     writes: [[], ['support.escalate']],
     proof:
       '../support/admin-support.integration.test.ts › escalate: 503 and nothing written until the case path is wired; with a port, audited',
+  },
+  // MOD-14-API-04 (P-0572): help centre, support macros (`support.macro.*`, apart from MOD-09's
+  // `macro.*`); every write with a reason; a refusal or a change to nothing writes nothing.
+  'POST /admin/v1/help/categories': {
+    module: 'MOD-14',
+    writes: [['help.category.create']],
+    proof:
+      '../help-admin/help-admin.integration.test.ts › categories: create, change with the row ETag, a key in use is 409; each write audited',
+  },
+  'PATCH /admin/v1/help/categories/{id}': {
+    module: 'MOD-14',
+    writes: [[], ['help.category.update']],
+    proof:
+      '../help-admin/help-admin.integration.test.ts › categories: create, change with the row ETag, a key in use is 409; each write audited',
+  },
+  'POST /admin/v1/help/articles': {
+    module: 'MOD-14',
+    writes: [['help.article.create']],
+    proof:
+      '../help-admin/help-admin.integration.test.ts › an article from draft to published: submit, approve (last_reviewed_at), publish writes the live revision members read; each step audited',
+  },
+  'PATCH /admin/v1/help/articles/{id}': {
+    module: 'MOD-14',
+    writes: [[], ['help.article.update']],
+    proof:
+      '../help-admin/help-admin.integration.test.ts › an edit of a published article: back to draft with a new version, the live revision still served; archive takes it offline',
+  },
+  'POST /admin/v1/help/articles/{id}/submit': {
+    module: 'MOD-14',
+    writes: [['help.article.submit']],
+    proof:
+      '../help-admin/help-admin.integration.test.ts › an article from draft to published: submit, approve (last_reviewed_at), publish writes the live revision members read; each step audited',
+  },
+  'POST /admin/v1/help/articles/{id}/native-review': {
+    module: 'MOD-14',
+    writes: [['help.article.native_review']],
+    proof:
+      '../help-admin/help-admin.integration.test.ts › pcm needs a native review: approve without it is 409, after it OK; en has none',
+  },
+  'POST /admin/v1/help/articles/{id}/approve': {
+    module: 'MOD-14',
+    writes: [['help.article.approve']],
+    proof: [
+      '../help-admin/help-admin.integration.test.ts › an article from draft to published: submit, approve (last_reviewed_at), publish writes the live revision members read; each step audited',
+      '../help-admin/help-admin.integration.test.ts › the two-person rule: the last editor cannot approve or publish (403)',
+      '../help-admin/help-admin.integration.test.ts › a safety article: approve without content.review_safety is 403, with it OK',
+    ],
+  },
+  'POST /admin/v1/help/articles/{id}/publish': {
+    module: 'MOD-14',
+    writes: [['help.article.publish']],
+    proof: [
+      '../help-admin/help-admin.integration.test.ts › an article from draft to published: submit, approve (last_reviewed_at), publish writes the live revision members read; each step audited',
+      '../help-admin/help-admin.integration.test.ts › the two-person rule: the last editor cannot approve or publish (403)',
+    ],
+  },
+  'POST /admin/v1/help/articles/{id}/archive': {
+    module: 'MOD-14',
+    writes: [['help.article.archive']],
+    proof:
+      '../help-admin/help-admin.integration.test.ts › an edit of a published article: back to draft with a new version, the live revision still served; archive takes it offline',
+  },
+  'POST /admin/v1/support/macros': {
+    module: 'MOD-14',
+    writes: [['support.macro.create']],
+    proof:
+      '../help-admin/help-admin.integration.test.ts › support macros: create, change and delete with {nickname}; a name in use is 409; safety macros never seen',
+  },
+  'PATCH /admin/v1/support/macros/{id}': {
+    module: 'MOD-14',
+    writes: [[], ['support.macro.update']],
+    proof:
+      '../help-admin/help-admin.integration.test.ts › support macros: create, change and delete with {nickname}; a name in use is 409; safety macros never seen',
+  },
+  'DELETE /admin/v1/support/macros/{id}': {
+    module: 'MOD-14',
+    writes: [['support.macro.delete']],
+    proof:
+      '../help-admin/help-admin.integration.test.ts › support macros: create, change and delete with {nickname}; a name in use is 409; safety macros never seen',
   },
   // A02 · authentication and own account.
   'POST /admin/v1/auth/password': {
@@ -702,7 +781,7 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
   test('every admin write in the OpenAPI document has a row, and every row a write', () => {
     const doc = buildOpenApiDocument(testAppDeps(), 'admin');
     const writes = adminWrites(doc);
-    expect(writes.length).toBe(119);
+    expect(writes.length).toBe(131);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
