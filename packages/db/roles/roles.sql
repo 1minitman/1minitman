@@ -341,6 +341,9 @@ GRANT EXECUTE ON FUNCTION send_intro_message(uuid, uuid, prompt_answer_kind_t, t
 -- Migration 0075 (TRX-249): the match read's seen flag (member API only), and the quota spend,
 -- which runs as definer with the same actor guard (member API and worker).
 GRANT EXECUTE ON FUNCTION mark_match_seen(uuid) TO app_api;
+-- Migration 0124 (P-0516, TRX-307): whether a member's own web plan can be acted on at
+-- Flutterwave, for the member API only, which reads no vendor reference (TRX-298).
+GRANT EXECUTE ON FUNCTION flutterwave_subscription_actionable(uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION spend_spec_view(uuid, date) TO app_api, app_worker;
 -- feed_impressions partitions are reached through the parent only (0075): the table-wide grant at
 -- the top of this file gave them back, so take them off again on every run.
