@@ -1,6 +1,7 @@
 import {
   MEETUP_MEMBER_ROUTES,
   MEETUP_PUBLIC_ROUTES,
+  venuesSearchRoute,
   abuseRulePackRoute,
   ageCheckSubmitRoute,
   badgeFixRoute,
@@ -93,8 +94,8 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   callDeclineRoute,
   callEndRoute,
   callFeedbackRoute,
-  // MOD-13-API-02 to -07 (MOD-13-API-01, P-0548)
-  ...MEETUP_MEMBER_ROUTES,
+  // MOD-13-API-03 to -07 (MOD-13-API-01, P-0548); MOD-13-API-02 mounted the venue search
+  ...MEETUP_MEMBER_ROUTES.filter((route) => route !== venuesSearchRoute),
 ] as const;
 
 /** The public routes registered docs-only (`/public/v1`), by the task that builds each handler. */

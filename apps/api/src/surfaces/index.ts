@@ -4,6 +4,7 @@ import {
   type BadgeStore,
   type VerificationStore,
 } from '../modules/verification';
+import { mountVenuesRoutes, type VenuesSearch } from '../modules/meetups';
 import { registerDocsOnlyMemberRoutes, registerDocsOnlyPublicRoutes } from './docs-only';
 import { SURFACES, WEBHOOKS_BASE_PATH, type SurfaceName } from '@1minitman/contracts';
 import { mountAdminAccessRoutes, type AdminAccessRoutesDeps } from '../modules/admin-access';
@@ -298,6 +299,8 @@ export interface SurfaceDeps {
   memberChat?: ChatReads;
   /** MOD-08-API-06: the chat send. */
   memberSend?: MessageSender;
+  /** MOD-13-API-02: EV2's venue search. Absent, it answers 503 after its guard. */
+  memberVenues?: VenuesSearch;
   /** MOD-06-API-02: the badge overview and the member's vibes. Absent, the routes answer 503. */
   memberBadge?: BadgeStore;
   /** MOD-06-API-06: PM4; `verificationWithdrawn` runs after a withdrawal commits. */
@@ -407,6 +410,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.member,
       rateLimits: deps.rateLimits,
       ...(deps.discoveryReactions ? { reactions: deps.discoveryReactions } : {}),
+    });
+    // MOD-13-API-02: EV2's venue search.
+    mountVenuesRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberVenues ? { venues: deps.memberVenues } : {}),
     });
     // MOD-08-API-05: the chat list and search.
     mountChatListRoutes(router, {
