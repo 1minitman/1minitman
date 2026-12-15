@@ -160,7 +160,8 @@ BEGIN
     END IF;
     -- N31 "group invite received" to the invitee, one row per channel of the template.
     INSERT INTO notifications (user_id, template_code, channel, locale, params, dedupe_key)
-    SELECT v_id, t.code, ch, u.locale, jsonb_build_object('group_id', p_group, 'group_name', g.name),
+    -- The copy's argument is `group` (packages/i18n notification-copy N31; TRX-176).
+    SELECT v_id, t.code, ch, u.locale, jsonb_build_object('group', g.name, 'group_id', p_group),
            'n31:' || v_invite::text || ':' || ch::text
       FROM notification_templates t, unnest(t.channels) AS ch, users u
      WHERE t.code = 'N31' AND u.id = v_id

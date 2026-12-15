@@ -128,8 +128,10 @@ describe.skipIf(!memberUrl || !ownerUrl)('group membership through the member lo
     const twice = await w.decide(host, ask, a, true);
     const declined = await w.decide(host, ask, b, false);
     const askAgain = await w.join(b, ask);
-    const n32 = await owner<{ channel: string; template: string }[]>`
-      SELECT channel::text AS channel, template_code AS template FROM notifications
+    const n32 = await owner<{ channel: string; template: string; params: string[] }[]>`
+      SELECT channel::text AS channel, template_code AS template,
+             (SELECT array_agg(k ORDER BY k) FROM jsonb_object_keys(params) AS k) AS params
+        FROM notifications
        WHERE user_id = ${a} ORDER BY channel`;
     expect({
       byOutsider: result(byOutsider),
@@ -139,6 +141,8 @@ describe.skipIf(!memberUrl || !ownerUrl)('group membership through the member lo
       askAgain: askAgain.ok && askAgain.value.status,
       count: await count(ask),
       n32: n32.map((r) => `${r.template}/${r.channel}`),
+      // The copy's argument (TRX-176): a row without `group` fails delivery (render_failed).
+      n32Params: [...new Set(n32.map((r) => r.params.join(',')))],
     }).toEqual({
       byOutsider: 'group role required',
       approved: 'active',
@@ -147,6 +151,7 @@ describe.skipIf(!memberUrl || !ownerUrl)('group membership through the member lo
       askAgain: 'pending_approval',
       count: 2,
       n32: ['N32/in_app', 'N32/push'],
+      n32Params: ['group,group_id'],
     });
   });
 
