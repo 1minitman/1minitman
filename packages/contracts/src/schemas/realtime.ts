@@ -44,6 +44,8 @@ export const WS_CLOSE_CODES = {
   invalid_frame: 4005,
   slow_consumer: 4006,
   dependency_unavailable: 4007,
+  /** The socket kept sending over its per-minute frame cap after an error frame (TRX-267). */
+  rate_limited: 4008,
 } as const;
 export type WsCloseReason = keyof typeof WS_CLOSE_CODES;
 
@@ -201,6 +203,39 @@ export const AdminConfigChangedDataSchema = z.strictObject({
   killed: z.boolean().optional(),
 });
 export type AdminConfigChangedData = z.infer<typeof AdminConfigChangedDataSchema>;
+
+/**
+ * MOD-04 `case.claimed` (MOD-04-API-05, TRX-206, [ADM §1.6]): a review case was claimed or released
+ * (`claimed_by` null), so open queues update the row. Sent to holders of the queue's permission,
+ * scoped by the case's country and queue.
+ */
+export const ADMIN_CASE_CLAIMED = 'case.claimed';
+export const AdminCaseClaimedDataSchema = z.strictObject({
+  queue: z.string().min(1).max(60),
+  case_ids: z.array(z.uuid()).min(1),
+  media_id: z.uuid().nullable(),
+  claimed_by: z.uuid().nullable(),
+});
+
+/**
+ * MOD-04 `queue.counts` (MOD-04-API-05, TRX-206, [ADM §1.6]): a queue's open count changed (a
+ * decision). It carries the queue only: counts depend on each admin's scope, so the console
+ * refetches its own instead of reading another country's volume from the event.
+ */
+export const ADMIN_QUEUE_COUNTS = 'queue.counts';
+export const AdminQueueCountsDataSchema = z.strictObject({ queue: z.string().min(1).max(60) });
+
+/**
+ * MOD-09 `case.updated` (MOD-09-API-06, P-0487, TRX-279, [ADM §1.6]; GAP-MOD09-42): an A14 case
+ * was decided, escalated or assigned, so open queues and detail views refetch it. Ids and states
+ * only, never member data. Sent to holders of `cases.read`, scoped by the case's country and queue.
+ */
+export const ADMIN_CASE_UPDATED = 'case.updated';
+export const AdminCaseUpdatedDataSchema = z.strictObject({
+  queue: z.string().min(1).max(60),
+  case_ids: z.array(z.uuid()).min(1),
+  status: z.string().min(1).max(40),
+});
 
 /** The client falls back to polling this often while the stream is down [ADM §1.6]. */
 export const ADMIN_STREAM_POLL_SECONDS = 30;
