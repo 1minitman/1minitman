@@ -51,7 +51,12 @@ export interface NewsletterStore {
   /** The state by the manage token, with topics or locale changed when given. */
   preferences(
     token: string,
-    change: { topics?: NewsletterTopic[] | undefined; locale?: AppLocale | undefined },
+    change: {
+      topics?: NewsletterTopic[] | undefined;
+      locale?: AppLocale | undefined;
+      /** Required when the topics subscribe an unsubscribed address again (a fresh consent). */
+      consentTextVersion?: string | undefined;
+    },
   ): Promise<NewsletterState>;
   /** Unsubscribes by the manage token; again is a no-op answering the same. */
   unsubscribe(token: string): Promise<NewsletterState>;
@@ -197,7 +202,11 @@ export const postgresNewsletterStore = (deps: NewsletterStoreDeps): NewsletterSt
           const [made] = await exec<{ id: string }>(tx, sql`SELECT uuid_v7()::text AS id`);
           id = made!.id;
           const sealed = await cipher.encrypt(EMAIL_COLUMN, id, new TextEncoder().encode(email));
-          await tx.execute(sql`
+          // A sign-up for the same address committed meanwhile wins: its e-mail is on its way, so
+          // this one answers the same 202 and sends nothing (no 500 from the unique index).
+          const inserted = await exec<{ id: string }>(
+            tx,
+            sql`
             INSERT INTO newsletter_subscribers
               (id, email_hash, email_enc, topics, locale, source, source_page, status,
                consent_text_hash, consent_text_version, consented_at, age_confirmed_at,
@@ -205,7 +214,11 @@ export const postgresNewsletterStore = (deps: NewsletterStoreDeps): NewsletterSt
             VALUES (${id}::uuid, ${hash}, ${bytes(sealed)}, ${topicArray(input.topics)},
                     ${input.locale}::app_locale, 'website', ${input.sourcePage ?? null}, 'pending',
                     ${consent}, ${input.consentTextVersion}, now(), now(),
-                    ${input.campaignCode ?? null}, ${input.src ?? null})`);
+                    ${input.campaignCode ?? null}, ${input.src ?? null})
+            ON CONFLICT (email_hash) DO NOTHING
+            RETURNING id::text AS id`,
+          );
+          if (inserted.length === 0) return;
         }
         await sendConfirmation(tx, cipher, { id, email, locale: input.locale });
       });
@@ -242,12 +255,31 @@ export const postgresNewsletterStore = (deps: NewsletterStoreDeps): NewsletterSt
           ...(change.topics ? { topics: change.topics } : {}),
           ...(change.locale ? { locale: change.locale } : {}),
         };
-        // Choosing topics again after leaving subscribes again: the token proves the mailbox.
-        if (change.topics && row.status === 'unsubscribed') next.status = 'confirmed';
+        // Choosing topics again after leaving subscribes again: the manage token proves the
+        // mailbox, and the consent is given afresh, recorded as sign-up records it (coordinator,
+        // 15 Dec 2026, review of #547).
+        let consent = sql``;
+        if (change.topics && row.status === 'unsubscribed') {
+          if (!change.consentTextVersion) {
+            throw new ProblemError('validation', {
+              errors: [
+                {
+                  path: 'consent_text_version',
+                  code: 'required',
+                  message: 'Subscribing again needs the consent text version',
+                },
+              ],
+            });
+          }
+          const text = textHash(await consentText(tx, next.locale));
+          consent = sql`consent_text_hash = ${bytes(text)},
+                        consent_text_version = ${change.consentTextVersion}, consented_at = now(),`;
+          next.status = 'confirmed';
+        }
         if (change.topics || change.locale) {
           await tx.execute(sql`
             UPDATE newsletter_subscribers
-               SET topics = ${topicArray(next.topics)}, locale = ${next.locale}::app_locale,
+               SET ${consent} topics = ${topicArray(next.topics)}, locale = ${next.locale}::app_locale,
                    status = ${next.status}::subscriber_status_t,
                    unsubscribed_at = CASE WHEN ${next.status} = 'unsubscribed'
                                           THEN unsubscribed_at END

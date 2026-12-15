@@ -61,8 +61,15 @@ export const mountNewsletterRoutes = (router: Router, deps: NewsletterRoutesDeps
   );
 
   router.openapi(newsletterPreferencesRoute, async (c) => {
-    const { token, topics, locale } = c.req.valid('json');
-    return c.json(await store().preferences(token, { topics, locale }), 200);
+    const { token, topics, locale, consent_text_version } = c.req.valid('json');
+    return c.json(
+      await store().preferences(token, {
+        topics,
+        locale,
+        consentTextVersion: consent_text_version,
+      }),
+      200,
+    );
   });
 
   router.openapi(newsletterUnsubscribeRoute, async (c) =>

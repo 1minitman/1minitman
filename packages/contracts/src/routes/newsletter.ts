@@ -81,7 +81,8 @@ export const newsletterPreferencesRoute = createRoute({
   summary: 'Read or change newsletter topics and language with the manage token',
   description:
     'With no change, answers the state as it stands. Changing topics of an unsubscribed address ' +
-    'subscribes it again.',
+    'subscribes it again, with `consent_text_version` (422 without it); in production 503 while ' +
+    'the consent text is a placeholder.',
   security: NO_AUTH,
   [RATE_LIMIT_POLICY_EXTENSION]: 'public.forms',
   request: { body: json(NewsletterPreferencesRequestSchema) },

@@ -59,6 +59,10 @@ export const NewsletterPreferencesRequestSchema = z
     token: Token.meta({ description: 'The manage token the confirmation answered.' }),
     topics: Topics.optional(),
     locale: AppLocaleSchema.optional(),
+    consent_text_version: z.string().min(1).max(40).optional().meta({
+      description:
+        'Required when the topics subscribe an unsubscribed address again: the version of the consent text the page showed.',
+    }),
   })
   .meta({ id: 'NewsletterPreferencesRequest' });
 
