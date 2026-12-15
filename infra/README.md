@@ -319,6 +319,13 @@ production refuses it: phone sign-in stays off there until a SIM-swap vendor, GA
 All database URLs use the direct host (Recommendation, GAP-MOD00-42 (f)): staging traffic is
 small, and the pooler can wait until connections run short.
 
+Bucket names have no default outside `APP_ENV=local` (P-0532, TRX-317): on staging, and on
+production when `envs/production` is written, the API and the worker must each be given
+`R2_BUCKET_QUARANTINE`, `R2_BUCKET_ORIGINALS`, `R2_BUCKET_VARIANTS`, `R2_BUCKET_EXPORTS` and
+`R2_BUCKET_BACKUPS` (with `R2_BUCKET_INVOICES` for receipts and `R2_BUCKET_I18N_SNAPSHOTS` for the
+publish snapshots, both optional), from `module.r2.bucket_names`. The API refuses to start
+without one of the five; a worker job that needs one fails and names it.
+
 ### Admin edge checks after apply (MOD-01-API-01 acceptance)
 
 The admin edge Worker's secret binding is written to Terraform state, like every other
