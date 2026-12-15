@@ -50,6 +50,18 @@ REVOKE INSERT, UPDATE, DELETE ON report_evidence, appeal_evidence FROM app_admin
 REVOKE INSERT, UPDATE ON report_evidence, appeal_evidence FROM app_worker;
 -- Admin / worker only: the member API never sees these.
 REVOKE ALL ON admin_recovery_codes, vendor_settings, offer_codes, offer_claims, waitlist_entries FROM app_api;
+-- CMS and public website (migration 0155, TRX-341, GAP-MOD15-18): written by the admin API, read
+-- by it and the worker; the member and public API reads none of it (the website's content comes
+-- through the content export), so it gets nothing, the drafts queue view included, but SELECT on
+-- content_revisions, which row-level security limits to the publish snapshots of the public
+-- entity types (policy content_revisions_public_read, migration 0155; MOD-14's help reads).
+REVOKE ALL ON site_pages, site_page_sections, site_blocks, media_library, redirects,
+  content_revisions, cms_publish_runs, faqs, stories, story_consents, careers_jobs,
+  job_applications, investor_documents, investor_document_grants, press_items,
+  journal_articles, journal_categories, journal_authors, waitlist_entries,
+  web_redirects_daily, v_content_queue
+FROM app_api;
+GRANT SELECT ON content_revisions TO app_api;
 -- An admin's own test destinations (migration 0033, GAP-MOD11-02).
 REVOKE ALL ON admin_test_destinations FROM app_api;
 -- The migration ledger belongs to the migration role alone.
