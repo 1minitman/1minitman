@@ -3,6 +3,7 @@ import { z } from '@hono/zod-openapi';
 import { sql, type SQL } from 'drizzle-orm';
 import { ProblemError } from '../../../platform/errors';
 import type { ApprovalExecutor, ApprovalRegistry } from '../../admin-access';
+import { billingExportExecutor } from './billing-exports';
 
 // A21 changes through MOD-01's approval engine (MOD-10-API-10c, P-0528; [ADM A21]; TRX-311;
 // coordinator rulings D2–D4, 14 Dec 2026). `plans.manage` asks with a reason and re-authenticates;
@@ -291,9 +292,10 @@ export const matrixUpdateExecutor: ApprovalExecutor<MatrixChange> = {
   },
 };
 
-/** Registers the three A21 executors with the approval engine. */
+/** Registers the three A21 executors and A19's export (P-0529) with the approval engine. */
 export const registerBillingExecutors = (registry: ApprovalRegistry) => {
   registry.register(priceCreateExecutor);
   registry.register(priceCloseExecutor);
   registry.register(matrixUpdateExecutor);
+  registry.register(billingExportExecutor);
 };

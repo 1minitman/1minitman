@@ -38,10 +38,14 @@ export const EXPORT_COLUMNS = exportColumns;
 
 /**
  * The audit action prefix per console page: `<prefix>.export.download`, the form of [ADM]
- * `revenue.export.download`. Only the audit log (A07) builds exports so far; a page that adds
- * exports adds its prefix here.
+ * `revenue.export.download`. A page that adds exports adds its prefix here.
  */
-const DOWNLOAD_PREFIX: Record<string, string> = { A07: 'audit' };
+const DOWNLOAD_PREFIX: Record<string, string> = {
+  A07: 'audit',
+  // P-0529 (TRX-311): A19 billing and A23 revenue.
+  A19: 'billing',
+  A23: 'revenue',
+};
 
 /** The export went between the permission read and the lock. */
 class ExportGone extends Error {}

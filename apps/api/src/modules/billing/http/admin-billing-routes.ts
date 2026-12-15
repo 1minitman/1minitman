@@ -1,6 +1,8 @@
 import {
   adminMatrixUpdateRoute,
+  adminBillingExportRoute,
   adminPriceCloseRoute,
+  adminRevenueExportRoute,
   adminPriceCreateRoute,
   adminBillingDriftResyncRoute,
   adminBillingDriftRoute,
@@ -32,7 +34,7 @@ import type { AppEnv } from '../../../platform/http/context';
 import type { Router } from '../../../platform/http/router';
 import { idempotent, type IdempotencyStore } from '../../../platform/idempotency';
 import type { Bucket, ObjectStorage } from '../../../platform/storage';
-import { auditContextFrom } from '../../admin-access';
+import { auditContextFrom, exportItem } from '../../admin-access';
 import { requestApproval, type ApprovalRequester } from '../../platform-config';
 import {
   MATRIX_UPDATE_ACTION,
@@ -40,6 +42,7 @@ import {
   PRICE_CREATE_ACTION,
   priceTarget,
 } from '../infrastructure/billing-executors';
+import { BILLING_EXPORT_ACTION } from '../infrastructure/billing-exports';
 import type { AdminBillingStore } from '../infrastructure/admin-billing-store';
 import type { AdminBillingWrites } from '../infrastructure/admin-billing-writes';
 
@@ -105,6 +108,14 @@ export const mountAdminBillingRoutes = (router: Router, deps: AdminBillingRoutes
   const manage = deps.guards.requireAdmin('plans.manage');
   router.on('POST', ['/prices', '/prices/:id/close'], manage, ...once);
   router.on('PUT', '/entitlements/matrix', manage, ...once);
+  // P-0529: exports. Global scope only (no `scoped`): a country-scoped admin is refused.
+  router.on('POST', '/billing/exports', deps.guards.requireAdmin('billing.export'), ...once);
+  router.on(
+    'POST',
+    '/reports/revenue/exports',
+    deps.guards.requireAdmin('analytics.export'),
+    ...once,
+  );
   const approvals = (): ApprovalRequester => {
     if (!deps.approvals || !deps.idempotency) throw new ProblemError('dependency_unavailable');
     return deps.approvals;
@@ -241,6 +252,25 @@ export const mountAdminBillingRoutes = (router: Router, deps: AdminBillingRoutes
       ),
       202,
     );
+  });
+
+  // P-0529: billing exports are asked for approval (202); the executor queues on approval.
+  router.openapi(adminBillingExportRoute, async (c) => {
+    const { reason, approver_id, ...change } = c.req.valid('json');
+    return c.json(
+      await requestApproval(
+        c,
+        approvals(),
+        { action: BILLING_EXPORT_ACTION, targetId: null, change },
+        { reason, approver_id },
+      ),
+      202,
+    );
+  });
+  router.openapi(adminRevenueExportRoute, async (c) => {
+    const { reason, ...request } = c.req.valid('json');
+    const context = auditContextFrom(c, { permissionKey: 'analytics.export', reason });
+    return c.json(exportItem(await writes().queueRevenueExport(context, request)), 202);
   });
 
   return router;
