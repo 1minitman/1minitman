@@ -11,6 +11,8 @@ const urls = { migration: process.env.DATABASE_MIGRATION_URL, member: process.en
 const ready = databaseReady(urls);
 const owner = postgres(urls.migration ?? '', { max: 1, onnotice: () => {} });
 const run = crypto.randomUUID().slice(0, 8);
+// Letters only for a group name: ck_groups_name_contact refuses a run of five digits.
+const word = run.replace(/[0-9]/g, (d) => 'ghijklmnop'[Number(d)]!);
 let n = 0;
 const HOUR = 3_600_000;
 
@@ -101,7 +103,7 @@ const world = async (tx: Tx, over: { dateEndsHoursAgo?: number } = {}) => {
     VALUES (${date!.id}, ${B}, ${ends})`;
   const [group] = await tx<{ id: string }[]>`
     INSERT INTO groups (owner_id, name, status, guidelines_accepted_at)
-    VALUES (${A}, ${`Readers ${run}`}, 'active', now()) RETURNING id::text AS id`;
+    VALUES (${A}, ${`Readers ${word}`}, 'active', now()) RETURNING id::text AS id`;
   for (const member of [A, C, D, F]) {
     await tx`
       INSERT INTO group_members (group_id, user_id, status, joined_at)
