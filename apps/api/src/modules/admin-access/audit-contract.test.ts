@@ -17,10 +17,10 @@ import { createAdminAccess } from './index';
  *   as `file › title`; the title must be a plain `test(` in that file, not skipped. MOD-02's
  *   rows are mapped here only; their exact assertions are MOD-02's own gate (coordinator,
  *   9 Dec 2026), and MOD-11's and MOD-04's are their own. MOD-00's console rows name their proofs as MOD-01's
- *   do, as paths from this folder, and so do MOD-05's.
+ *   do, as paths from this folder, and so do MOD-05's and MOD-06's (MOD-06-API-07).
  */
 interface Row {
-  module: 'MOD-00' | 'MOD-01' | 'MOD-02' | 'MOD-04' | 'MOD-05' | 'MOD-09' | 'MOD-11';
+  module: 'MOD-00' | 'MOD-01' | 'MOD-02' | 'MOD-04' | 'MOD-05' | 'MOD-06' | 'MOD-09' | 'MOD-11';
   writes: string[][];
   executes?: string;
   proof: string | string[];
@@ -67,6 +67,13 @@ const testTitles = async (file: string): Promise<Set<string>> => {
   }
   return titles;
 };
+
+const BADGE = '../verification/admin-review.integration.test.ts › ';
+const mod06 = (proof: string[], ...writes: string[][]): Row => ({
+  module: 'MOD-06',
+  writes,
+  proof: proof.map((title) => `${BADGE}${title}`),
+});
 
 const CONSOLE_READ =
   "../console/console.test.ts › notifications: read one, read all, and another admin's id is an unknown id";
@@ -317,9 +324,12 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   },
   'POST /admin/v1/exports/{id}/download-link': {
     module: 'MOD-01',
-    writes: [['audit.export.download']],
-    proof:
+    // One action per page of the export: A07's audit log, A05's permission matrix (P-0538).
+    writes: [['audit.export.download'], ['role.matrix.export.download']],
+    proof: [
       'exports.test.ts › the link: a GET of the file, ending with the file, counted and audited, replayed by key',
+      'exports.test.ts › the link to a permission matrix export (A05): counted and audited role.matrix.export.download',
+    ],
   },
 
   // A08 · admins (approval, except a plain unlock).
@@ -462,6 +472,40 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     ['media.reject'],
   ),
   'POST /admin/v1/media/bulk-decide': mod04(['media.bulk_decide']),
+
+  // MOD-06 A12 (MOD-06-API-07, TRX-222): each write one audit action. "Also ban" (rule 16) asks
+  // A11's approval after the decision commits, in its own transaction: `member.ban.request` with
+  // the approval's id, written only for a decider who holds `users.ban` and once the `member.ban`
+  // executor is registered (MOD-05-API-06, GAP-MOD06-13).
+  'POST /admin/v1/badges/{id}/claim': mod06(
+    ['claim: in review and audited badge.claim; another reviewer gets 409 naming the holder'],
+    ['badge.claim'],
+  ),
+  'POST /admin/v1/badges/claim-next': mod06(
+    ['claim next takes the oldest unclaimed application in scope'],
+    ['badge.claim'],
+  ),
+  'POST /admin/v1/badges/{id}/release': mod06(
+    ['release: back to the queue and audited badge.release; only the holder releases'],
+    ['badge.release'],
+  ),
+  'POST /admin/v1/badges/{id}/decide': mod06(
+    [
+      'approve: approved, verified, ACTIVE, badge grant, case decided, ledger, N12, audited',
+      'needs fix: one step to redo, no charge, N13, audited badge.needs_fix; bad input refused',
+      'not approved: BASIC, N29, case decided, audited badge.not_approve; refund_id left null',
+      'also ban with users.ban: the member.ban approval is asked, or unavailable while no executor is registered',
+    ],
+    ['badge.approve'],
+    ['badge.needs_fix'],
+    ['badge.not_approve'],
+    ['badge.ban.link', 'badge.not_approve', 'member.ban.request'],
+  ),
+  'POST /admin/v1/badges/qa/{case_id}/verdict': mod06(
+    ['QA list and verdict: sampled auto-decisions; disagree needs a reason; audited badge.qa.*'],
+    ['badge.qa.agree'],
+    ['badge.qa.disagree'],
+  ),
   'POST /admin/v1/prompts/{id}/decide': mod04(['prompt.approve'], ['prompt.remove']),
 
   // MOD-09 A14 cases (MOD-09-API-06, TRX-279): each write one audit action; a decision also writes
@@ -471,22 +515,6 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   'POST /admin/v1/cases/{id}/release': mod09(['case.release']),
   'POST /admin/v1/cases/{id}/assign': mod09(['case.assign']),
   'POST /admin/v1/cases/{id}/decide': mod09(['case.decide']),
-
-  // MOD-09 A16 (MOD-09-API-08, TRX-284): the ladder changes only by approval; an appeal decision
-  // is one action, and an overturn that credits paid days also writes `member.credit.create`.
-  'PUT /admin/v1/sanctions/ladder': {
-    module: 'MOD-09',
-    writes: [['sanctions.ladder.update.request']],
-    executes: 'sanctions.ladder.update',
-    proof: "MOD-09's own tests (safety-ladder/safety-ladder.integration.test.ts)",
-  },
-  'POST /admin/v1/appeals/{id}/claim': mod09(['appeal.claim']),
-  'POST /admin/v1/appeals/{id}/decide': mod09(
-    ['appeal.overturn'],
-    ['appeal.overturn', 'member.credit.create'],
-    ['appeal.uphold'],
-  ),
-  'POST /admin/v1/appeals/{id}/evidence': mod09(['appeal.evidence.view']),
 
   // MOD-11 templates (MOD-11-API-04a, TRX-152): a create, and a PATCH that is either a direct
   // edit or, for `required_channels` alone, an approval request (GAP-MOD11-17).
@@ -653,7 +681,7 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
   test('every admin write in the OpenAPI document has a row, and every row a write', () => {
     const doc = buildOpenApiDocument(testAppDeps(), 'admin');
     const writes = adminWrites(doc);
-    expect(writes.length).toBe(118);
+    expect(writes.length).toBe(119);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
@@ -691,7 +719,13 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
       ...Object.entries(AUDIT_CONTRACT),
       ...Object.entries(READ_AUDITS),
     ]) {
-      if (row.module !== 'MOD-01' && row.module !== 'MOD-00' && row.module !== 'MOD-05') continue;
+      if (
+        row.module !== 'MOD-01' &&
+        row.module !== 'MOD-00' &&
+        row.module !== 'MOD-05' &&
+        row.module !== 'MOD-06'
+      )
+        continue;
       for (const proof of [row.proof].flat()) {
         const [file, name] = proof.split(' › ');
         if (!file?.endsWith('.test.ts') || !name) {

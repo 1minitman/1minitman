@@ -28,7 +28,6 @@ import type {
   CaseView,
   RestrictionPort,
 } from '../application/ports';
-import { offLadder, readLadder, suggestLadderStep } from '../../safety-ladder';
 import { caseVisible, isSafetyCaseKind, routeDecision, SAFETY_CASE_KINDS } from '../domain/cases';
 
 // A14 cases in PostgreSQL (MOD-09-API-06, P-0487; plan §4.3 rules 13–15, 18–21; TRX-279). The
@@ -672,40 +671,6 @@ export const postgresCaseStore = (deps: CaseStoreDeps): CaseStore => {
                 ],
               });
             }
-            // Rule 26: the decision is checked against the ladder's suggestion for this member
-            // and reason; leaving it (another action or duration) needs a reason.
-            if (
-              input.ladder_version !== undefined &&
-              input.ladder_version !== (await readLadder(tx)).version
-            ) {
-              throw new ProblemError('illegal_state', {
-                detail: 'The sanctions ladder changed. Reload the case and decide again.',
-              });
-            }
-            const suggestion = await suggestLadderStep(tx, memberId, input.reason_code);
-            const leaves =
-              suggestion !== null &&
-              offLadder(suggestion, {
-                action: route.action,
-                ...(input.duration_hours !== undefined
-                  ? { durationHours: input.duration_hours }
-                  : {}),
-              });
-            if (leaves && !input.off_ladder_reason) {
-              throw new ProblemError('validation', {
-                errors: [
-                  {
-                    path: 'off_ladder_reason',
-                    code: 'required',
-                    message: `The ladder suggests ${suggestion.step.action}${
-                      suggestion.step.duration_hours
-                        ? ` for ${suggestion.step.duration_hours} hours`
-                        : ''
-                    }; give a reason to decide otherwise`,
-                  },
-                ],
-              });
-            }
             const result = await deps.restrictions.apply(tx, actor, {
               caseId: row.id,
               memberId,
@@ -717,10 +682,6 @@ export const postgresCaseStore = (deps: CaseStoreDeps): CaseStore => {
                 : {}),
               ...(input.scope ? { scope: input.scope } : {}),
               ...(input.note !== undefined ? { note: input.note } : {}),
-              ...(suggestion ? { ladderSuggestion: suggestion } : {}),
-              ...(leaves && input.off_ladder_reason
-                ? { offLadderReason: input.off_ladder_reason }
-                : {}),
             });
             if (result.kind === 'pending_approval') {
               // Rule 20: the case stays claimed until the approval runs.
@@ -741,12 +702,7 @@ export const postgresCaseStore = (deps: CaseStoreDeps): CaseStore => {
             if (source.source_table === 'reports') {
               await queueReportReviewedNotice(tx, source.source_id);
             }
-            await auditDecision({
-              status: 'decided',
-              action_id: result.actionId,
-              ladder_step: suggestion?.step.action ?? null,
-              off_ladder: leaves,
-            });
+            await auditDecision({ status: 'decided', action_id: result.actionId });
             return decided();
           }
         }

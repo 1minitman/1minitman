@@ -36,10 +36,6 @@ export interface SanctionRequest {
   durationHours?: number;
   scope?: string[];
   note?: string;
-  /** Rule 26: what the ladder suggested, for the command's `moderation_actions.ladder_suggestion`. */
-  ladderSuggestion?: unknown;
-  /** Rule 26: why the decision leaves the ladder, for `moderation_actions.off_ladder_reason`. */
-  offLadderReason?: string;
 }
 
 /** What MOD-05's command answers: done (its action row), or sent for a second admin (rule 20). */

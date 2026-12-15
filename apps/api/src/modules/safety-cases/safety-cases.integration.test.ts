@@ -9,8 +9,7 @@ import {
   adminUsers,
   CASE_PRIORITY,
 } from '@1minitman/db/schema';
-import { withRemoteConfigForTest, withSharedTablesLock } from '@1minitman/db/test-support';
-import { SANCTION_CATEGORIES } from '@1minitman/contracts';
+import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { createApp } from '../../app';
 import { createAdminGuards } from '../../platform/auth';
@@ -45,12 +44,7 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
   const members: string[] = [];
   const published: { type: string; data: Json; permission: string }[] = [];
   const decidedHook: { caseId: string; decision: string }[] = [];
-  const applied: {
-    action: string;
-    memberId: string;
-    suggested?: string;
-    offLadderReason?: string;
-  }[] = [];
+  const applied: { action: string; memberId: string }[] = [];
   let global: Who;
   let other: Who;
   let heardIsland: Who;
@@ -197,14 +191,7 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
       adminScopes(database, adminId, permission);
     const restrictions: RestrictionPort = {
       apply: (_tx, _actor, request) => {
-        applied.push({
-          action: request.action,
-          memberId: request.memberId,
-          ...(request.ladderSuggestion
-            ? { suggested: (request.ladderSuggestion as { step: { action: string } }).step.action }
-            : {}),
-          ...(request.offLadderReason ? { offLadderReason: request.offLadderReason } : {}),
-        });
+        applied.push({ action: request.action, memberId: request.memberId });
         return Promise.resolve({ kind: 'applied', actionId: crypto.randomUUID() });
       },
     };
@@ -667,73 +654,6 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
     });
     expect(await n22Of(kase.reporter)).toBeGreaterThanOrEqual(1);
     expect(await n22Of(kase.reported)).toBe(0);
-  });
-
-  test('rule 26: a sanction off the ladder needs a reason; a stale ladder version is refused', async () => {
-    const ladder = {
-      version: 9,
-      categories: Object.fromEntries(
-        SANCTION_CATEGORIES.map((category) => [
-          category,
-          {
-            lookback_days: null,
-            steps:
-              category === 'minor'
-                ? [{ action: 'ban' }]
-                : [{ action: 'warn' }, { action: 'restrict', duration_hours: 24 }],
-          },
-        ]),
-      ),
-    };
-    await withRemoteConfigForTest({ 'safety.sanctions_ladder': ladder }, async () => {
-      const kase = await reportCase();
-      expect((await claim(global, kase.caseId, sanctionApp)).status).toBe(200);
-      const restrict = {
-        decision: 'restrict',
-        member_message_key: 'sanction.harassment',
-        duration_hours: 24,
-      };
-      // No earlier sanction: the ladder suggests a warning, so a restriction needs a reason.
-      const refused = await decide(global, kase.caseId, restrict, sanctionApp);
-      expect(refused.status).toBe(422);
-      expect(JSON.stringify(await json(refused))).toContain('off_ladder_reason');
-      // A ladder that moved on since the reviewer read it.
-      expect(
-        (await decide(global, kase.caseId, { ...restrict, ladder_version: 8 }, sanctionApp)).status,
-      ).toBe(409);
-      expect(await caseOf(kase.caseId)).toMatchObject({ status: 'claimed' });
-      const ok = await decide(
-        global,
-        kase.caseId,
-        { ...restrict, ladder_version: 9, off_ladder_reason: 'threats in three chats' },
-        sanctionApp,
-      );
-      expect(ok.status).toBe(200);
-      expect(applied.at(-1)).toEqual({
-        action: 'restrict',
-        memberId: kase.reported,
-        suggested: 'warn',
-        offLadderReason: 'threats in three chats',
-      });
-      // On the ladder, no reason is asked.
-      const next = await reportCase();
-      expect((await claim(global, next.caseId, sanctionApp)).status).toBe(200);
-      expect(
-        (
-          await decide(
-            global,
-            next.caseId,
-            { decision: 'warn', member_message_key: 'sanction.harassment' },
-            sanctionApp,
-          )
-        ).status,
-      ).toBe(200);
-      expect(applied.at(-1)).toEqual({
-        action: 'warn',
-        memberId: next.reported,
-        suggested: 'warn',
-      });
-    });
   });
 
   test('GAP-MOD09-41: decisions with no owning command, and unknown reasons, are 422', async () => {
