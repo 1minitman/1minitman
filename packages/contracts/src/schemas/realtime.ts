@@ -200,5 +200,17 @@ export const AdminCaseClaimedDataSchema = z.strictObject({
 export const ADMIN_QUEUE_COUNTS = 'queue.counts';
 export const AdminQueueCountsDataSchema = z.strictObject({ queue: z.string().min(1).max(60) });
 
+/**
+ * MOD-09 `case.updated` (MOD-09-API-06, P-0487, TRX-279, [ADM §1.6]; GAP-MOD09-42): an A14 case
+ * was decided, escalated or assigned, so open queues and detail views refetch it. Ids and states
+ * only, never member data. Sent to holders of `cases.read`, scoped by the case's country and queue.
+ */
+export const ADMIN_CASE_UPDATED = 'case.updated';
+export const AdminCaseUpdatedDataSchema = z.strictObject({
+  queue: z.string().min(1).max(60),
+  case_ids: z.array(z.uuid()).min(1),
+  status: z.string().min(1).max(40),
+});
+
 /** The client falls back to polling this often while the stream is down [ADM §1.6]. */
 export const ADMIN_STREAM_POLL_SECONDS = 30;
