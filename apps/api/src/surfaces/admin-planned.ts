@@ -39,10 +39,10 @@ import { createRouter } from '../platform/http/router';
 
 // Planned admin routes (coordinator, 13 Dec 2026; MOD-09-API-01b, P-0483; TRX-276): their
 // contracts exist, their handlers do not. They are written to `openapi/admin-planned.json` by
-// `pnpm contracts:generate` and are never registered in the served app or in `openapi/admin.json`,
-// so no admin guard, audit or scan sees an operation that cannot answer. The handler task that
-// builds one mounts it on the admin surface and takes it out of this list in the same change;
-// `admin-planned.test.ts` fails while a route is in both.
+// `pnpm contracts:generate` and are never registered in the served app or in the admin document
+// (`openapi/admin/`), so no admin guard, audit or scan sees an operation that cannot answer. The
+// handler task that builds one mounts it on the admin surface and takes it out of this list in the
+// same change; `admin-planned.test.ts` fails while a route is in both.
 
 /** The routes whose handlers are served now, by the task that mounted them. */
 const BUILT: ReadonlySet<(typeof ADMIN_SAFETY_ROUTES)[number]> = new Set([

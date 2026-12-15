@@ -6,23 +6,35 @@
 // removed response fields, and newly required request fields. An `allOf` (what zod's `.extend()`
 // emits) is read as the object its branches make together, so a change inside a branch counts
 // (MOD-00-CI-followup-breaking-check-allof, P-0411).
+// A document committed as parts (packages/contracts/openapi/<surface>/, P-0573) is assembled
+// whole before it is compared, on either side; a base with the one-file layout is read as before.
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import {
+  assembleDocument,
+  readOpenApiDocument,
+} from '../packages/contracts/scripts/openapi-parts.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const base = process.argv[2] ?? 'origin/develop';
 const METHODS = ['get', 'put', 'post', 'delete', 'patch'];
+const OPENAPI = 'packages/contracts/openapi';
 
-const fromGit = (file) => {
+const gitFile = (file) => {
   try {
-    return JSON.parse(
-      execFileSync('git', ['show', `${base}:${file}`], {
-        cwd: root,
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'ignore'],
-      }),
-    );
+    return execFileSync('git', ['show', `${base}:${OPENAPI}/${file}`], {
+      cwd: root,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+  } catch {
+    return null; // the file did not exist on the base branch
+  }
+};
+
+const fromGit = (surface) => {
+  try {
+    return assembleDocument(gitFile, surface);
   } catch {
     return null; // the document did not exist on the base branch
   }
@@ -142,10 +154,10 @@ export const contractBreaks = (surface, before, after) => {
 const main = () => {
   const breaks = [];
   for (const surface of ['member', 'public', 'admin']) {
-    const file = `packages/contracts/openapi/${surface}.json`;
-    const before = fromGit(file);
+    const before = fromGit(surface);
     if (!before) continue;
-    const after = JSON.parse(readFileSync(`${root}/${file}`, 'utf8'));
+    const after = readOpenApiDocument(`${root}/${OPENAPI}`, surface);
+    if (!after) throw new Error(`No OpenAPI document ${surface} in ${OPENAPI}`);
     breaks.push(...contractBreaks(surface, before, after));
   }
   if (breaks.length > 0) {

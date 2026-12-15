@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { readOpenApiDocument } from '../../scripts/openapi-parts.mjs';
 
 // MOD-09 rule 33 (P-0482, TRX-275): trust signals are never shown to members. No property, path or
 // parameter of the member or public OpenAPI documents names a trust value or the score's weights.
@@ -27,24 +27,28 @@ const namesIn = (node: unknown, at: string, out: string[] = []): string[] => {
   return out;
 };
 
-/** Paths, properties and parameters of an OpenAPI document that name a trust value. */
-const trustNamesIn = (file: string): string[] => {
-  const document = JSON.parse(
-    readFileSync(join(import.meta.dir, '../../openapi', file), 'utf8'),
-  ) as { paths?: Record<string, unknown> };
+/**
+ * Paths, properties and parameters of an OpenAPI document that name a trust value. The document
+ * is read whole, also when it is committed as parts (openapi-parts.mjs, P-0573).
+ */
+const trustNamesIn = (name: string): string[] => {
+  const document = readOpenApiDocument(join(import.meta.dir, '../../openapi'), name) as {
+    paths?: Record<string, unknown>;
+  } | null;
+  if (!document) throw new Error(`No OpenAPI document ${name}`);
   const paths = Object.keys(document.paths ?? {});
   expect(paths.length).toBeGreaterThan(0);
-  const named = namesIn(document, file).filter((entry) => FORBIDDEN.test(entry.split(': ')[1]!));
+  const named = namesIn(document, name).filter((entry) => FORBIDDEN.test(entry.split(': ')[1]!));
   return [...paths.filter((path) => FORBIDDEN.test(path)), ...named];
 };
 
 describe('MOD-09 rule 33: trust signals are never shown to members', () => {
   test('rule 33: the member API document names no trust value', () => {
-    expect(trustNamesIn('member.json')).toEqual([]);
+    expect(trustNamesIn('member')).toEqual([]);
   });
 
   test('rule 33: the public API document names no trust value', () => {
-    expect(trustNamesIn('public.json')).toEqual([]);
+    expect(trustNamesIn('public')).toEqual([]);
   });
 
   test('rule 33: the name check finds a trust property where one is', () => {
