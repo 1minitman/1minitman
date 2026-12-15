@@ -264,6 +264,9 @@ describe.skipIf(!ready)('migration 0161: check-ins and help', () => {
       const w = await world(tx);
       const id = await accepted(tx, w);
       await snooze(tx, w.A, id);
+      await tx`UPDATE safety_checkins SET due_at = now() - interval '5 minutes',
+                      respond_by = now() + interval '10 minutes'
+                WHERE meetup_id = ${id}::uuid AND user_id = ${w.B}::uuid`;
       await answer(tx, w.B, id, 'ok');
       await propose(tx, w.A, id, inHours(40));
       await respond(tx, w.B, id, 'going');
@@ -279,10 +282,14 @@ describe.skipIf(!ready)('migration 0161: check-ins and help', () => {
     expect(seen.after.map((r) => r.status).sort()).toEqual(['cancelled', 'ok']);
   });
 
-  test('rule 10: ok closes the check-in once; the other person’s stays; a member with no check-in finds nothing; an answer after the alert is taken', async () => {
+  test('rule 10: ok closes the check-in once it is due, never before; the other person’s stays; a member with no check-in finds nothing; an answer after the alert is taken', async () => {
     const seen = await rolledBack(async (tx) => {
       const w = await world(tx);
       const id = await accepted(tx, w);
+      const early = await answer(tx, w.A, id, 'ok');
+      await tx`UPDATE safety_checkins SET due_at = now() - interval '5 minutes',
+                      respond_by = now() + interval '10 minutes'
+                WHERE meetup_id = ${id}::uuid`;
       const ok = typeof (await answer(tx, w.A, id, 'ok'));
       const again = await answer(tx, w.A, id, 'ok');
       const other = (await checkins(tx, id)).find((r) => r.user_id === w.B)!.status;
@@ -292,6 +299,7 @@ describe.skipIf(!ready)('migration 0161: check-ins and help', () => {
                 WHERE meetup_id = ${id}::uuid AND user_id = ${w.B}::uuid`;
       const late = typeof (await answer(tx, w.B, id, 'ok'));
       return {
+        early,
         ok,
         again,
         other,
@@ -302,6 +310,7 @@ describe.skipIf(!ready)('migration 0161: check-ins and help', () => {
       };
     });
     expect(seen).toEqual({
+      early: '55000 not due',
       ok: 'string',
       again: '55000 not open',
       other: 'scheduled',

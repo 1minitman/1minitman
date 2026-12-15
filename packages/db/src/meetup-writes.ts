@@ -48,6 +48,7 @@ export type MeetupRefusal =
   | 'full'
   | 'not_blocked'
   | 'snooze_limit'
+  | 'not_due'
   | 'conversation_limit';
 
 const REFUSALS: Record<string, Record<string, MeetupRefusal>> = {
@@ -72,6 +73,7 @@ const REFUSALS: Record<string, Record<string, MeetupRefusal>> = {
     full: 'full',
     'not blocked': 'not_blocked',
     'snooze limit': 'snooze_limit',
+    'not due': 'not_due',
   },
   '53400': { 'conversation limit': 'conversation_limit' },
 };

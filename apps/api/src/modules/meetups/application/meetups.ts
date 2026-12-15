@@ -79,6 +79,8 @@ export const problemFor = (refusal: MeetupRefusal): ProblemError => {
       });
     case 'not_open':
       return new ProblemError('illegal_state', { detail: 'The meet-up is not open.' });
+    case 'not_due':
+      return new ProblemError('illegal_state', { detail: 'The check-in is not due yet.' });
     case 'snooze_limit':
       return new ProblemError('illegal_state', {
         detail: 'No snoozes are left for this check-in.',

@@ -260,6 +260,12 @@ describe.skipIf(!memberUrl || !ownerUrl)('meet-ups on PostgreSQL', () => {
     expect(mine!.due_at).toBe((await m.detail(a, created.id)).ends_at);
     const snoozed = await m.snoozeCheckin(a, created.id);
     expect([snoozed.status, snoozed.snooze_count]).toEqual(['snoozed', 1]);
+    await expect(m.answerCheckin(b, created.id, { response: 'ok' })).rejects.toMatchObject({
+      code: 'illegal_state',
+    });
+    await owner`UPDATE safety_checkins SET due_at = now() - interval '5 minutes',
+                       respond_by = now() + interval '10 minutes'
+                 WHERE meetup_id = ${created.id}::uuid AND user_id = ${b}::uuid`;
     const ok = await m.answerCheckin(b, created.id, { response: 'ok' });
     expect([ok.status, ok.response]).toEqual(['ok', 'ok']);
     await expect(m.answerCheckin(b, created.id, { response: 'ok' })).rejects.toMatchObject({

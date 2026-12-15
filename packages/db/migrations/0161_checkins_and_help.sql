@@ -13,7 +13,8 @@
 --    starts over (no snoozes counted, unanswered); an answered or escalated one is left as it is.
 --    A cancel already sets them `cancelled` (0154). Both participants get one (the plan's
 --    recommendation under GAP-MOD13-03, which the coordinator follows).
--- 2. answer_checkin() (rules 10, 12): the member's own live check-in, once: `ok` closes it;
+-- 2. answer_checkin() (rules 10, 12): the member's own live check-in, once: `ok` closes it once it
+--    is due (never before the meet-up's end, which would switch it off in advance);
 --    `need_help` marks it `escalated` and raises a `need_help` escalation at once. After the alert
 --    an answer is still taken (the desk sees it). Refused once answered or cancelled.
 -- 3. snooze_checkin() (rule 10): before `respond_by` and never once alerted, moves `due_at` by
@@ -146,6 +147,11 @@ BEGIN
   END IF;
   IF c.status IN ('ok', 'cancelled') OR c.responded_at IS NOT NULL THEN
     RAISE EXCEPTION 'not open' USING ERRCODE = '55000';
+  END IF;
+  -- An all-clear only once the check-in is due: before the meet-up's end it would switch the
+  -- check-in off in advance (review of #552). Help is taken at any time (rule 12).
+  IF p_response = 'ok' AND c.due_at > now() THEN
+    RAISE EXCEPTION 'not due' USING ERRCODE = '55000';
   END IF;
   UPDATE safety_checkins
      SET status = CASE WHEN p_response = 'ok' THEN 'ok' ELSE 'escalated' END::checkin_status_t,
