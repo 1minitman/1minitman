@@ -5,7 +5,7 @@ import { applyFlutterwave, type StoredFlutterwaveEvent } from './flutterwave-syn
 import { applyDisputeDecision, isDisputeEvent } from './dispute-decision';
 import { applyRefund, isRefundEvent, type RefundDeps } from './refund-sync';
 import { applyTrialStart, isTrialStart } from './trial-sync';
-import { BillingSyncRefusal, memberOf } from './sync-common';
+import { BillingSyncRefusal, memberOf, termsAcceptedAt } from './sync-common';
 import {
   FlutterwaveUnavailableError,
   eventOf,
@@ -146,11 +146,13 @@ const recordPurchase = async (
   await tx`
     INSERT INTO transactions (user_id, product_id, price_id, provider, provider_transaction_id,
                               idempotency_key, kind, status, amount_usd_cents, payment_method,
-                              occurred_at, environment, fulfilment_pending_at)
+                              occurred_at, environment, fulfilment_pending_at, terms_document_id)
     VALUES (${member}::uuid, ${price.product_id}, ${price.price_id}::uuid, ${provider},
             ${purchase.storeTransactionId}, ${`revenuecat:${purchase.storeTransactionId}`},
             'purchase', 'succeeded', ${price.amount_usd_cents}, 'store',
-            ${purchase.purchasedAt}::timestamptz, ${environmentOf(purchase.sandbox)}, now())
+            ${purchase.purchasedAt}::timestamptz, ${environmentOf(purchase.sandbox)}, now(),
+            -- P-0535: the terms accepted; a store purchase brings no device, country or 3-DS.
+            ${termsAcceptedAt(tx, member, purchase.purchasedAt)})
     ON CONFLICT (provider, provider_transaction_id) DO NOTHING`;
 };
 
@@ -290,11 +292,12 @@ const recordSubscription = async (
     await tx`
       INSERT INTO transactions (user_id, subscription_id, product_id, price_id, provider,
                                 provider_transaction_id, idempotency_key, kind, status,
-                                amount_usd_cents, payment_method, environment)
+                                amount_usd_cents, payment_method, environment, terms_document_id)
       VALUES (${member}::uuid, ${subscriptionId}::uuid, ${price.product_id},
               ${price.price_id}::uuid, ${provider}, ${event.transaction_id},
               ${`revenuecat:${event.transaction_id}`}, ${kind}, 'succeeded',
-              ${price.amount_usd_cents}, 'store', ${environmentOf(state.sandbox)})
+              ${price.amount_usd_cents}, 'store', ${environmentOf(state.sandbox)},
+              ${termsAcceptedAt(tx, member, null)})
       ON CONFLICT (provider, provider_transaction_id) DO NOTHING`;
   }
 

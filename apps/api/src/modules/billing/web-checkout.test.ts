@@ -43,6 +43,7 @@ const harness = (
     client?: boolean;
     webUrl?: string | null;
     live?: Partial<LivePlan> | null;
+    device?: string | null;
   } = {},
 ) => {
   const links: PaymentLinkInput[] = [];
@@ -92,6 +93,10 @@ const harness = (
       changes.push(change);
       return Promise.resolve();
     },
+    sessionDevice: (memberId, sessionId) =>
+      Promise.resolve(
+        memberId === MEMBER && sessionId === SESSION ? (over.device ?? null) : 'not-this-member',
+      ),
   };
   const client: FlutterwaveClient = {
     environment: 'sandbox',
@@ -168,6 +173,10 @@ describe('web checkout', () => {
     expect(await reasonOf(harness({ facts: { badgePaid: true } }).checkout.checkout(caller))).toBe(
       'already_paid',
     );
+    // P-0535: the session's device travels in meta as purchase evidence, when it has one.
+    const withDevice = harness({ device: '00000000-0000-7000-8000-0000000000d9' });
+    await withDevice.checkout.checkout(caller);
+    expect(withDevice.links[0]).toMatchObject({ deviceId: '00000000-0000-7000-8000-0000000000d9' });
     expect(await reasonOf(harness({ prices: {} }).checkout.checkout(caller))).toBe(
       'dependency_unavailable',
     );
