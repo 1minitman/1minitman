@@ -1,11 +1,10 @@
 import {
-  type BadgeStore,
-  type SubmissionStore,
-  type VerificationStore,
   mountBadgeRoutes,
   mountPhoneStepRoutes,
   mountVerificationRoutes,
+  type BadgeStore,
   type PhoneStep,
+  type VerificationStore,
 } from '../modules/verification';
 import { registerDocsOnlyMemberRoutes } from './docs-only';
 import { mountMemberBillingRoutes, type MemberBillingStore } from '../modules/billing';
@@ -124,6 +123,7 @@ import { mountAppealRoutes, type SafetyAppeals } from '../modules/safety-appeals
 import type { Database } from '@1minitman/db';
 import { mountReportRoutes, type SafetyReports } from '../modules/safety-reports';
 import { mountRulePackRoutes, type RulePackSource } from '../modules/safety';
+import { mountTrialRoutes, type Trials } from '../modules/billing-trials';
 import type { IdempotencyStore } from '../platform/idempotency';
 import { mountBlockRoutes, type BlockService } from '../modules/safety-blocks';
 import { mountReportRoutes as mountMemberReportRoutes, type Reports } from '../modules/safety';
@@ -150,6 +150,11 @@ import type { RateLimits } from '../platform/rate-limit';
 import type { AdminStreamHub, WebSocketGateway } from '../platform/realtime';
 import { emptyAdminSearch, mountAdminSearchRoute, type AdminSearch } from '../platform/search';
 import { mountConsoleRoutes, type ConsoleRepository } from '../modules/console';
+import {
+  mountStandingRoutes,
+  type AppealService,
+  type StandingService,
+} from '../modules/member-administration';
 import { mountPromptRoutes, type Prompts } from '../modules/profile-prompts';
 import {
   mountMediaRoutes,
@@ -367,6 +372,8 @@ export interface SurfaceDeps {
   memberMedia?: MediaService;
   /** MOD-10-API-04a: web checkout through Flutterwave (`/v1/billing/flutterwave/*`); absent, 503. */
   webCheckout?: WebCheckout;
+  /** MOD-10-API-06: the Premium trial (BL7, B11). Absent, its routes answer 503. */
+  trials?: Trials;
   /**
    * MOD-03-API-03a: email sign-up (`POST /v1/auth/email/start`, `/verify`). Absent, both answer
    * 503.
@@ -383,8 +390,6 @@ export interface SurfaceDeps {
   memberSend?: MessageSender;
   /** MOD-06-API-02: the badge overview and the member's vibes. Absent, the routes answer 503. */
   memberBadge?: BadgeStore;
-  /** MOD-06-API-05: submit, status and fix. Absent, the three routes answer 503. */
-  memberBadgeSubmission?: SubmissionStore;
   /** MOD-06-API-06: PM4; `verificationWithdrawn` runs after a withdrawal commits. */
   memberVerification?: VerificationStore;
   verificationWithdrawn?: (memberId: string) => Promise<void>;
@@ -414,6 +419,8 @@ export interface SurfaceDeps {
   memberPrompts?: Prompts;
   /** MOD-09-API-02b: the client abuse-rule pack. Absent, the route answers 503. */
   memberRulePack?: RulePackSource;
+  /** MOD-05-API-07: standing (H6, AS1) and appeals. Absent, the routes answer 503. */
+  memberStanding?: { standing?: StandingService; appeals?: AppealService };
   /** MOD-11-API-05c-b: the member's announcements. Absent, both routes answer 503. */
   memberAnnouncements?: MemberAnnouncements;
   memberPushTokens?: MemberPushTokens;
@@ -482,6 +489,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       rateLimits: deps.rateLimits,
       ...(deps.memberMedia ? { media: deps.memberMedia } : {}),
     });
+    mountTrialRoutes(router, {
+      guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
+      ...(deps.trials ? { trials: deps.trials } : {}),
+    });
     mountWebBillingRoutes(router, {
       guards: deps.auth.member,
       rateLimits: deps.rateLimits,
@@ -535,8 +547,6 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountBadgeRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberBadge ? { badge: deps.memberBadge } : {}),
-      ...(deps.memberBadgeSubmission ? { submission: deps.memberBadgeSubmission } : {}),
-      idempotency: deps.idempotency,
     });
     // MOD-06-API-06: PM4 and biometric consent withdrawal.
     mountVerificationRoutes(router, {
@@ -617,6 +627,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.member,
       ...(deps.memberPrompts ? { prompts: deps.memberPrompts } : {}),
     });
+    mountStandingRoutes(router, { ...deps.memberStanding, guards: deps.auth.member });
     mountAnnouncementMemberRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberAnnouncements ? { announcements: deps.memberAnnouncements } : {}),

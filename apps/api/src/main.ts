@@ -52,6 +52,7 @@ import {
   registerBillingExecutors,
   registerBillingWebhooks,
 } from './modules/billing';
+import { createTrials } from './modules/billing-trials';
 import {
   createAnnouncementRepository,
   createMemberAnnouncements,
@@ -186,15 +187,18 @@ import {
 import { createAdminSearch, createAdminSearchRegistry } from './platform/search';
 import { createConsoleRepository } from './modules/console';
 import {
-  badgePaymentFor,
+  createAppealService,
+  createStandingService,
+  postgresStandingStore,
+} from './modules/member-administration';
+import {
   createPhoneStep,
   ensureDraft,
   markStepDone,
   placeholderNumberLookup,
   postgresBadgeStore,
-  postgresPhoneStepStore,
-  postgresSubmissionStore,
   postgresVerificationStore,
+  postgresPhoneStepStore,
   readApplicationView,
   redisPendingPhones,
 } from './modules/verification';
@@ -806,6 +810,7 @@ const app = createApp({
     ...(memberMedia ? { memberMedia } : {}),
     // MOD-10-API-04a: web checkout; 503 until Flutterwave is configured, 403 until GAP-MOD10-50.
     webCheckout: createWebCheckoutModule({ database, env }),
+    trials: createTrials(database, { secret: env.TRIAL_IDENTITY_KEY, appEnv: env.APP_ENV }),
     mediaModeration: {
       moderation: mediaModeration,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
@@ -869,9 +874,6 @@ const app = createApp({
     memberSetup,
     // MOD-06-API-02: B0 and B7.
     memberBadge: postgresBadgeStore(database),
-    // MOD-06-API-05: submit, status and fix; payment is the sandbox fake outside production and
-    // 503 in production until MOD-10.
-    memberBadgeSubmission: postgresSubmissionStore(database, badgePaymentFor(env.APP_ENV)),
     // MOD-06-API-06: PM4; after a withdrawal, the entitlement cache goes and the sockets hear it.
     memberVerification: postgresVerificationStore(database),
     // MOD-10-API-05a: BL1 and BL2; sandbox rows never show in production (GAP-MOD10-35). Receipt
@@ -945,6 +947,10 @@ const app = createApp({
     memberPrompts,
     // MOD-09-API-02b (TRX-281): the client abuse-rule pack.
     memberRulePack: postgresRulePackSource(database),
+    memberStanding: {
+      standing: createStandingService({ store: postgresStandingStore(database) }),
+      appeals: createAppealService({ store: postgresStandingStore(database) }),
+    },
     memberAnnouncements: createMemberAnnouncements(database),
     memberPushTokens: createMemberPushTokens(database),
     memberPreferences: createMemberPreferences(database),
