@@ -1,4 +1,4 @@
-import { mountStatusRoutes, type MemberStatusService } from '../modules/discovery';
+import { mountStatusRoutes, type MemberStatusService, type Presence } from '../modules/discovery';
 import {
   type BadgeStore,
   type SubmissionStore,
@@ -18,6 +18,12 @@ import {
   type GroupsMembership,
   type GroupsReads,
 } from '../modules/groups';
+import {
+  mountMeetupsRoutes,
+  mountVenuesRoutes,
+  type Meetups,
+  type VenuesSearch,
+} from '../modules/meetups';
 import { registerDocsOnlyMemberRoutes, registerDocsOnlyPublicRoutes } from './docs-only';
 import { mountMemberBillingRoutes, type MemberBillingStore } from '../modules/billing';
 import type { Bucket, ObjectStorage } from '../platform/storage';
@@ -140,6 +146,11 @@ import { mountTrialRoutes, type Trials } from '../modules/billing-trials';
 import type { IdempotencyStore } from '../platform/idempotency';
 import { mountBlockRoutes, type BlockService } from '../modules/safety-blocks';
 import { mountReportRoutes as mountMemberReportRoutes, type Reports } from '../modules/safety';
+import {
+  mountFormTokenRoute,
+  unwiredFormTimings,
+  type PublicFormDeps,
+} from '../modules/public-forms';
 import {
   mountActionsRoutes,
   mountChatListRoutes,
@@ -269,6 +280,13 @@ export interface SurfaceDeps {
    * `maintenance` during website maintenance, unless the form is exempt (rule 13, OD-32).
    */
   siteConfig?: SiteConfig;
+  /**
+   * MOD-14-API-05 (P-0554, TRX-339): what the public form pipeline needs besides `siteConfig`,
+   * `rateLimits` and `idempotency`. A website form route attaches
+   * `...publicFormPipeline({ ...deps.publicForms, siteConfig, rateLimits, idempotency }, '<form>', …)`.
+   * Absent (tests of other surfaces, the document emitter): the token route answers 503.
+   */
+  publicForms?: Pick<PublicFormDeps, 'tokens' | 'timings' | 'allowedOrigins'>;
   // Absent in tests of other surfaces and in the document emitter: the route answers 503.
   /** MOD-01: what the admin-access routes read (`GET /admin/v1/me`). */
   adminAccess: {
@@ -434,6 +452,10 @@ export interface SurfaceDeps {
   memberGroupsInvites?: GroupsInvites;
   /** MOD-08-API-06: the chat send. */
   memberSend?: MessageSender;
+  /** MOD-13-API-02: EV2's venue search. Absent, it answers 503 after its guard. */
+  memberVenues?: VenuesSearch;
+  /** MOD-13-API-03: meet-ups (create, read, answer, propose, cancel). Absent, 503 after the guard. */
+  memberMeetups?: Meetups;
   /** MOD-06-API-02: the badge overview and the member's vibes. Absent, the routes answer 503. */
   memberBadge?: BadgeStore;
   /** MOD-06-API-05: submit, status and fix. Absent, the three routes answer 503. */
@@ -459,6 +481,8 @@ export interface SurfaceDeps {
   invoiceStorage?: { storage: ObjectStorage; bucket: Bucket };
   /** MOD-07-API-07: D2 status. */
   memberStatus?: MemberStatusService;
+  /** P-0437: the live presence follows a saved status at once. */
+  statusSaved?: (memberId: string, presence: Presence) => Promise<void>;
   /** MOD-06-API-03: the badge phone step (B1, B2). Absent, both routes answer 503. */
   badgePhone?: PhoneStep;
   /** MOD-03-API-07: phone sign-in (P1). Absent, both routes answer 503. */
@@ -591,6 +615,17 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       rateLimits: deps.rateLimits,
       ...(deps.discoveryReactions ? { reactions: deps.discoveryReactions } : {}),
     });
+    // MOD-13-API-02: EV2's venue search.
+    mountVenuesRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberVenues ? { venues: deps.memberVenues } : {}),
+    });
+    // MOD-13-API-03: EV3, EV4 and GC5's meet-ups.
+    mountMeetupsRoutes(router, {
+      guards: deps.auth.member,
+      idempotency: deps.idempotency,
+      ...(deps.memberMeetups ? { meetups: deps.memberMeetups } : {}),
+    });
     // MOD-08-API-05: the chat list and search.
     // MOD-12-API-05: invites and members; before the reads, for the fixed invite-candidates path.
     mountGroupsInvitesRoutes(router, {
@@ -700,6 +735,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountStatusRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberStatus ? { status: deps.memberStatus } : {}),
+      ...(deps.statusSaved ? { afterSave: deps.statusSaved } : {}),
     });
     // Not built yet: in the document only, 404 at runtime (docs-only.ts).
     registerDocsOnlyMemberRoutes(router);
@@ -751,6 +787,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
   },
   public: (router, deps) => {
     mountSiteConfigRoutes(router, { siteConfig: deps.siteConfig ?? unavailableSiteConfig });
+    mountFormTokenRoute(router, {
+      siteConfig: deps.siteConfig ?? unavailableSiteConfig,
+      tokens: deps.publicForms?.tokens ?? null,
+      timings: deps.publicForms?.timings ?? unwiredFormTimings,
+    });
     mountPlanRoutes(router, 'public', deps.plans ?? unwiredPlans);
     // Not built yet: in the document only, 404 at runtime (docs-only.ts).
     registerDocsOnlyPublicRoutes(router);

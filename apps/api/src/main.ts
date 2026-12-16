@@ -1,4 +1,10 @@
-import { createMemberStatus, postgresStatusStore } from './modules/discovery';
+import {
+  createMemberStatus,
+  createPresenceWriter,
+  postgresPreferenceSource,
+  postgresStatusStore,
+  redisLivePresence,
+} from './modules/discovery';
 import {
   createGroupsCreate,
   createGroupsInvites,
@@ -110,6 +116,7 @@ import {
   registerConfigExecutors,
   registerPlatformExecutors,
 } from './modules/platform-config';
+import { FORM_TIMING_KEYS, formTokensFor } from './modules/public-forms';
 import {
   accessTokenIssuer,
   accessTokenKeysFromEnv,
@@ -180,6 +187,13 @@ import {
   redisIntroPresence,
 } from './modules/messaging';
 import { blockedListCodec, createBlockService, postgresBlockStore } from './modules/safety-blocks';
+import {
+  createMeetups,
+  createVenuesSearch,
+  postgresMeetupsStore,
+  postgresVenuesReader,
+  venuesCodecs,
+} from './modules/meetups';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
 import { MAX_BODY_BYTES } from './platform/body-limit';
 import {
@@ -384,7 +398,14 @@ const memberAuthPorts = {
     ? { tokens: accessTokens, recentAuth: sessionTokens.recentAuth }
     : {}),
 };
+// Live presence (P-0437, TRX-238): each heartbeat refreshes or removes `presence:{user_id}`.
+const presence = createPresenceWriter({
+  live: redisLivePresence(redis),
+  preferences: postgresPreferenceSource(database),
+  entitlements: memberEntitlements,
+});
 const gateway = createWebSocketGateway({
+  onHeartbeat: (principal) => presence.heartbeat(principal.memberId),
   tokens: memberAuthPorts.tokens,
   denyList: memberAuthPorts.denyList,
   relay,
@@ -854,6 +875,25 @@ const app = createApp({
     webhooks,
     notifications,
     siteConfig: platformConfig.siteConfig,
+    // MOD-14-API-05 (P-0554, TRX-339): the public form pipeline's token, timings and origins.
+    publicForms: {
+      tokens: formTokensFor(env.APP_ENV, env.PUBLIC_FORM_TOKEN_KEY),
+      timings: async () => ({
+        minSubmitSeconds: Number(
+          await platformConfig.remoteConfig.getOr(
+            FORM_TIMING_KEYS.minSubmitSeconds[0],
+            FORM_TIMING_KEYS.minSubmitSeconds[1],
+          ),
+        ),
+        tokenTtlSeconds: Number(
+          await platformConfig.remoteConfig.getOr(
+            FORM_TIMING_KEYS.tokenTtlSeconds[0],
+            FORM_TIMING_KEYS.tokenTtlSeconds[1],
+          ),
+        ),
+      }),
+      allowedOrigins: env.CORS_ALLOWED_ORIGINS,
+    },
     configBootstrap,
     readOnlyGate,
     memberProfile,
@@ -972,6 +1012,19 @@ const app = createApp({
     }),
     memberConversationActions,
     memberSend,
+    // MOD-13-API-02 (TRX-334): EV2's venue search.
+    memberVenues: createVenuesSearch({
+      reader: postgresVenuesReader(database),
+      codecs: venuesCodecs(),
+    }),
+    // MOD-13-API-03 (TRX-340): meet-ups through migration 0154's definers.
+    memberMeetups: createMeetups({
+      store: postgresMeetupsStore(database),
+      entitlements: createEntitlementResolver({
+        source: postgresEntitlementSource(database),
+        cache: redisEntitlementCache(redis),
+      }),
+    }),
     // MOD-08-API-08 (TRX-264): Direct Specs and DM requests through migration 0089's functions.
     memberDirectSpecs: createDirectSpecs({
       store: postgresDirectSpecStore(database),
@@ -1009,6 +1062,15 @@ const app = createApp({
       logger,
     }),
     // MOD-07-API-07: D2 status; the note passes the abuse rules for status_note.
+    statusSaved: async (memberId, chosen) => {
+      try {
+        await presence.saved(memberId, chosen);
+      } catch (error) {
+        logger.warn('live presence not updated after a status change', {
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    },
     memberStatus: createMemberStatus({
       store: postgresStatusStore(database),
       entitlements: memberEntitlements,

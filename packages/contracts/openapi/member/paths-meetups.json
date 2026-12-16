@@ -13,7 +13,6 @@
         "x-rate-limit-policy": null,
         "summary": "Plan a date or a group event (EV3, GC5)",
         "description": "A date by a participant of an open conversation, a group event by the group’s owner or an admin (rule 3), always at an active venue (rule 1; 422 `validation` otherwise). A date starts `proposed` with `invite_expires_at` from `meetup.invite_expiry_hours` and posts a `date_invite` message (rule 5); a group event starts `scheduled`. 409 `illegal_state` while the conversation already has an open invite; 403 `blocked` for a blocked pair (rule 29).",
-        "x-1mm-status": "not-built",
         "parameters": [
           {
             "schema": {
@@ -171,7 +170,6 @@
         "x-rate-limit-policy": null,
         "summary": "A meet-up (EV4, D13)",
         "description": "For a participant or a member of the group (0142): the meet-up, its venue, the RSVPs of a date or the counts and the caller’s RSVP of a group event (never a member blocked with the caller, rule 19), the proposals, and the caller’s own check-in, never anyone’s location. 404 otherwise.",
-        "x-1mm-status": "not-built",
         "parameters": [
           {
             "schema": {
@@ -263,7 +261,6 @@
         "x-rate-limit-policy": null,
         "summary": "Answer an invite (EV4)",
         "description": "Going, maybe or declined, and whether the member added it to the device calendar (rule 7). A date’s invitee accepting starts both check-ins (rule 9) and, when chosen, the trusted-contact shares (rule 16); a group member per the join rule (rule 8). One row per member (safe to repeat). 409 `illegal_state` when cancelled or full; 410 `expired` after the invite expired.",
-        "x-1mm-status": "not-built",
         "parameters": [
           {
             "schema": {
@@ -418,7 +415,6 @@
         "x-rate-limit-policy": null,
         "summary": "Suggest another time (EV4)",
         "description": "Either participant of a date; the meet-up becomes `new_time_suggested` (rule 6). 409 `illegal_state` when it is not open; 422 `validation` for a past time.",
-        "x-1mm-status": "not-built",
         "parameters": [
           {
             "schema": {
@@ -546,7 +542,6 @@
         "x-rate-limit-policy": null,
         "summary": "Cancel a meet-up",
         "description": "The creator or either participant of a date; the creator or a group owner or admin of a group event. Check-ins become `cancelled` (rule 9). Safe to repeat; 409 `illegal_state` after the end.",
-        "x-1mm-status": "not-built",
         "parameters": [
           {
             "schema": {

@@ -13,7 +13,6 @@
         "x-rate-limit-policy": null,
         "summary": "Public places to meet (EV2)",
         "description": "Active venues only (rule 1): name, area, category, busy-hours note and the place's point (a public place, never a member's). `q` searches names, `category` filters, `near=true` orders by the distance from the caller's stored location and gives it in whole kilometres; no location is sent (GAP-MOD13-03 open).",
-        "x-1mm-status": "not-built",
         "parameters": [
           {
             "schema": {

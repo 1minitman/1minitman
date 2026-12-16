@@ -521,6 +521,16 @@ GRANT EXECUTE ON FUNCTION record_store_trial(uuid, payment_provider_t, uuid, tim
 GRANT EXECUTE ON FUNCTION meetup_visible(uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION meetup_share_view(sha256_hash) TO app_api;
 GRANT EXECUTE ON FUNCTION meetup_share_viewed(sha256_hash) TO app_api;
+-- Meet-up writes (migration 0154, P-0555, TRX-340): the member's only write paths for meet-ups,
+-- answers, proposals and cancels, and rule 29's cancel for a pair (MOD-09's block, in the blocker's
+-- request). meetup_actor_guard() and meetup_visible_to() have no grant: only these definers call them.
+GRANT EXECUTE ON FUNCTION create_meetup(uuid, meetup_kind_t, text, text, uuid, timestamptz,
+                                        timestamptz, uuid, uuid, int, meetup_join_rule_t, boolean,
+                                        int) TO app_api;
+GRANT EXECUTE ON FUNCTION respond_meetup(uuid, uuid, rsvp_status_t, boolean) TO app_api;
+GRANT EXECUTE ON FUNCTION propose_meetup_time(uuid, uuid, timestamptz) TO app_api;
+GRANT EXECUTE ON FUNCTION cancel_meetup(uuid, uuid, text) TO app_api;
+GRANT EXECUTE ON FUNCTION cancel_meetups_for_pair(uuid, uuid) TO app_api;
 
 -- Analytics: aggregates only.
 GRANT SELECT ON mv_admin_daily_kpis, mv_revenue_daily, mv_moderation_sla, v_research_summary TO app_readonly;
