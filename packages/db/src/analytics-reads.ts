@@ -1,0 +1,258 @@
+import { sql } from 'drizzle-orm';
+import type { Tx } from './transactions';
+
+// MOD-18-DB-02 (P-0596; plan §3.1, §3.5 metric registry): the view- and table-backed metric reads,
+// one function per registry metric id, for the admin API (`app_admin_api`) only. They read the
+// materialized views as `stats.refresh` last left them (never refreshing at request time) and
+// the aggregate tables. The domain-table metrics (funnel, retention, matching, safety, badge,
+// paid) are MOD-18-API-04's (coordinator, 16 Dec 2026). Dates are ISO `YYYY-MM-DD`, both ends
+// inclusive; a `country` narrows to one ISO 3166-1 alpha-2 code (`ZZ`: no profile country).
+
+export interface DayRange {
+  from: string;
+  to: string;
+}
+
+const n = (value: unknown): number => Number(value ?? 0);
+
+/** The A33 overview totals over a range (`mv_admin_daily_kpis`): one figure per tile. */
+export interface OverviewTotals {
+  signups: number;
+  onboardingCompleted: number;
+  verified: number;
+  matches: number;
+  maybeMatches: number;
+  introsStarted: number;
+  chatsOpened: number;
+  reports: number;
+  grossUsdCents: number;
+  messagesSent: number;
+  introsCompleted: number;
+}
+
+/** Metric ids `signup`, `onboarded`, `verified`, `matches`, `maybe_matches`, …: the overview tiles. */
+export const overviewTotals = async (tx: Tx, range: DayRange): Promise<OverviewTotals> => {
+  const [row] = (await tx.execute(sql`
+    SELECT sum(signups) AS signups, sum(onboarding_completed) AS onboarding_completed,
+           sum(verified) AS verified, sum(matches) AS matches, sum(maybe_matches) AS maybe_matches,
+           sum(intros_started) AS intros_started, sum(chats_opened) AS chats_opened,
+           sum(reports) AS reports, sum(gross_usd_cents) AS gross_usd_cents,
+           sum(messages_sent) AS messages_sent, sum(intros_completed) AS intros_completed
+      FROM mv_admin_daily_kpis
+     WHERE day BETWEEN ${range.from}::date AND ${range.to}::date`)) as unknown as Record<
+    string,
+    unknown
+  >[];
+  return {
+    signups: n(row?.signups),
+    onboardingCompleted: n(row?.onboarding_completed),
+    verified: n(row?.verified),
+    matches: n(row?.matches),
+    maybeMatches: n(row?.maybe_matches),
+    introsStarted: n(row?.intros_started),
+    chatsOpened: n(row?.chats_opened),
+    reports: n(row?.reports),
+    grossUsdCents: n(row?.gross_usd_cents),
+    messagesSent: n(row?.messages_sent),
+    introsCompleted: n(row?.intros_completed),
+  };
+};
+
+/** The overview for one member country (`mv_admin_daily_kpis_by_country`; the admin's scope). */
+export interface CountryTotals {
+  signups: number;
+  verified: number;
+  matches: number;
+  messagesSent: number;
+  introsCompleted: number;
+  reports: number;
+  grossUsdCents: number;
+}
+
+export const overviewForCountry = async (
+  tx: Tx,
+  range: DayRange,
+  country: string,
+): Promise<CountryTotals> => {
+  const [row] = (await tx.execute(sql`
+    SELECT sum(signups) AS signups, sum(verified) AS verified, sum(matches) AS matches,
+           sum(messages_sent) AS messages_sent, sum(intros_completed) AS intros_completed,
+           sum(reports) AS reports, sum(gross_usd_cents) AS gross_usd_cents
+      FROM mv_admin_daily_kpis_by_country
+     WHERE day BETWEEN ${range.from}::date AND ${range.to}::date AND country = ${country}`)) as unknown as Record<
+    string,
+    unknown
+  >[];
+  return {
+    signups: n(row?.signups),
+    verified: n(row?.verified),
+    matches: n(row?.matches),
+    messagesSent: n(row?.messages_sent),
+    introsCompleted: n(row?.intros_completed),
+    reports: n(row?.reports),
+    grossUsdCents: n(row?.gross_usd_cents),
+  };
+};
+
+/**
+ * Metric `dau` (the chart series): members with an event per day (`mv_active_users_daily`), for
+ * one country. A member counted on two platforms in a day counts once per platform there.
+ */
+export const dailyActiveMembers = async (
+  tx: Tx,
+  range: DayRange,
+  country: string,
+): Promise<{ day: string; activeMembers: number }[]> => {
+  const rows = (await tx.execute(sql`
+    SELECT day::text AS day, sum(active_members) AS active_members
+      FROM mv_active_users_daily
+     WHERE day BETWEEN ${range.from}::date AND ${range.to}::date AND country = ${country}
+     GROUP BY day ORDER BY day`)) as unknown as { day: string; active_members: unknown }[];
+  return rows.map((r) => ({ day: r.day, activeMembers: n(r.active_members) }));
+};
+
+/**
+ * Metric `mau`: distinct members with an event in the 30 days ending `day` (`analytics_events`;
+ * only members who allow analytics have events). Distinct over the window, so not a sum of days.
+ */
+export const monthlyActiveMembers = async (
+  tx: Tx,
+  day: string,
+  country?: string,
+): Promise<number> => {
+  const [row] = (await tx.execute(sql`
+    SELECT count(DISTINCT user_id) AS members FROM analytics_events
+     WHERE user_id IS NOT NULL
+       AND occurred_at >= ${day}::date - interval '29 days'
+       AND occurred_at < ${day}::date + interval '1 day'
+       ${country ? sql`AND country = ${country}` : sql``}`)) as unknown as { members: unknown }[];
+  return n(row?.members);
+};
+
+/** Metric `moderation_sla`: open and overdue cases per case kind (`mv_moderation_sla`). */
+export const moderationQueues = async (
+  tx: Tx,
+): Promise<{ kind: string; openCases: number; overdue: number }[]> => {
+  const rows = (await tx.execute(sql`
+    SELECT kind::text AS kind, open_cases, overdue FROM mv_moderation_sla ORDER BY kind`)) as unknown as {
+    kind: string;
+    open_cases: unknown;
+    overdue: unknown;
+  }[];
+  return rows.map((r) => ({ kind: r.kind, openCases: n(r.open_cases), overdue: n(r.overdue) }));
+};
+
+/** Metric `revenue`: production revenue over a range for one member country (`mv_revenue_daily`). */
+export const revenueForCountry = async (
+  tx: Tx,
+  range: DayRange,
+  country: string,
+): Promise<{
+  paidCount: number;
+  grossUsdCents: number;
+  refundsUsdCents: number;
+  netUsdCents: number;
+}> => {
+  const [row] = (await tx.execute(sql`
+    SELECT sum(paid_count) AS paid, sum(gross_usd_cents) AS gross, sum(refunds_usd_cents) AS refunds
+      FROM mv_revenue_daily
+     WHERE day BETWEEN ${range.from}::date AND ${range.to}::date AND country = ${country}`)) as unknown as Record<
+    string,
+    unknown
+  >[];
+  const gross = n(row?.gross);
+  const refunds = n(row?.refunds);
+  return {
+    paidCount: n(row?.paid),
+    grossUsdCents: gross,
+    refundsUsdCents: refunds,
+    netUsdCents: gross - refunds,
+  };
+};
+
+/** Metric `install`: store-reported installs (`store_installs_daily`), never joined to a member. */
+export const installs = async (
+  tx: Tx,
+  range: DayRange,
+  filter: { country?: string; platform?: 'ios' | 'android' } = {},
+): Promise<number> => {
+  const [row] = (await tx.execute(sql`
+    SELECT sum(installs) AS installs FROM store_installs_daily
+     WHERE day BETWEEN ${range.from}::date AND ${range.to}::date
+       ${filter.country ? sql`AND country = ${filter.country}` : sql``}
+       ${filter.platform ? sql`AND platform = ${filter.platform}::platform_t` : sql``}`)) as unknown as {
+    installs: unknown;
+  }[];
+  return n(row?.installs);
+};
+
+/** Metrics `store_click_through` and `qr_scan` (`web_redirects_daily`, [WEB §1.4]). */
+export const webRedirects = async (
+  tx: Tx,
+  range: DayRange,
+  country?: string,
+): Promise<{ storeRedirects: Record<string, number>; qrScans: number }> => {
+  const rows = (await tx.execute(sql`
+    SELECT event, store, sum(hits) AS hits FROM web_redirects_daily
+     WHERE day BETWEEN ${range.from}::date AND ${range.to}::date
+       ${country ? sql`AND country = ${country}` : sql``}
+     GROUP BY event, store`)) as unknown as { event: string; store: string; hits: unknown }[];
+  const storeRedirects: Record<string, number> = {};
+  let qrScans = 0;
+  for (const r of rows) {
+    if (r.event === 'qr_scan') qrScans += n(r.hits);
+    else storeRedirects[r.store] = (storeRedirects[r.store] ?? 0) + n(r.hits);
+  }
+  return { storeRedirects, qrScans };
+};
+
+/** Metrics `usability.sus`, `.trust`, `.task_success`, `.per_task` (A35; `v_research_summary`). */
+export interface UsabilityScorecard {
+  sessions: number;
+  meanSus: number | null;
+  targetSus: number;
+  meanTrust: number | null;
+  targetTrust: number;
+  taskSuccessRate: number | null;
+  targetTaskSuccess: number;
+  perTask: { taskNo: number; title: string; attempts: number; successes: number }[];
+}
+
+export const usabilityScorecard = async (
+  tx: Tx,
+  studyCode: string,
+): Promise<UsabilityScorecard | null> => {
+  const [s] = (await tx.execute(sql`
+    SELECT study_id, sessions, mean_sus, target_sus, mean_trust, target_trust, task_success_rate,
+           target_task_success
+      FROM v_research_summary WHERE code = ${studyCode}`)) as unknown as Record<string, unknown>[];
+  if (!s) return null;
+  const tasks = (await tx.execute(sql`
+    SELECT t.task_no, t.title, count(r.session_id) AS attempts,
+           count(r.session_id) FILTER (WHERE r.outcome = 'success' AND NOT r.critical_error)
+             AS successes
+      FROM research_tasks t LEFT JOIN research_task_results r ON r.task_id = t.id
+     WHERE t.study_id = ${s.study_id as string}::uuid
+     GROUP BY t.task_no, t.title ORDER BY t.task_no`)) as unknown as {
+    task_no: number;
+    title: string;
+    attempts: unknown;
+    successes: unknown;
+  }[];
+  const orNull = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+  return {
+    sessions: n(s.sessions),
+    meanSus: orNull(s.mean_sus),
+    targetSus: n(s.target_sus),
+    meanTrust: orNull(s.mean_trust),
+    targetTrust: n(s.target_trust),
+    taskSuccessRate: orNull(s.task_success_rate),
+    targetTaskSuccess: n(s.target_task_success),
+    perTask: tasks.map((t) => ({
+      taskNo: Number(t.task_no),
+      title: t.title,
+      attempts: n(t.attempts),
+      successes: n(t.successes),
+    })),
+  };
+};
