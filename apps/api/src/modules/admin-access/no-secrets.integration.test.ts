@@ -91,6 +91,7 @@ import {
   TOTP_SECRET_COLUMN,
 } from './index';
 import { adminScopes } from './infrastructure/admin-reader';
+import { createGroupsAdmin, postgresGroupsAdminStore } from '../groups';
 import { softwareAuthenticator } from './software-authenticator.test-support';
 
 // MOD-01 exit gate, item 8 (plan §10; MOD-01-QA-followup-no-secrets-in-responses, P-0219): no
@@ -170,6 +171,9 @@ const CONFIG_WRITE =
 
 const A13_WRITE =
   'a MOD-04 A13 decision: it needs a member’s media or prompt answer waiting in a review queue, which the scan does not create; its answer carries media, case and answer fields only, never admin, session or factor data (MOD-04’s own tests drive each to success); it answers here with 404';
+
+const A18_WRITE =
+  'a MOD-12 A18 group action: it needs a group within the admin’s scope, which the scan does not create; its answer carries group fields and counts only, never admin, session or factor data, nor a message body (MOD-12’s own tests drive each to success: groups-admin.integration.test.ts); it answers here with 404';
 
 const A14_WRITE =
   'a MOD-09 A14 case write: it needs a report, escalation or rule-hit case in a queue, which the scan does not create; its answer carries case, member-reference and admin display-name fields only, never session, factor or credential data (MOD-09’s own tests drive each to success); it answers here with 404';
@@ -292,6 +296,13 @@ export const NO_SUCCESS: Record<string, string> = {
   'POST /media/{id}/decide': A13_WRITE,
   'POST /media/bulk-decide': A13_WRITE,
   'POST /prompts/{id}/decide': A13_WRITE,
+  'POST /groups/{id}/approve': A18_WRITE,
+  'POST /groups/{id}/pause': A18_WRITE,
+  'POST /groups/{id}/resume': A18_WRITE,
+  'POST /groups/{id}/remove': A18_WRITE,
+  'POST /groups/{id}/transfer': A18_WRITE,
+  'POST /groups/{id}/request-rename': A18_WRITE,
+  'POST /groups/{id}/members/{userId}/remove': A18_WRITE,
   'POST /cases/claim-next': A14_WRITE,
   'POST /cases/{id}/claim': A14_WRITE,
   'POST /cases/{id}/release': A14_WRITE,
@@ -848,6 +859,16 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
         scopesOf: (adminId: string) => adminScopes(database, adminId, SPOTLIGHT_PERMISSION),
       },
       console: { repository: createConsoleRepository(database) },
+      // MOD-12-API-09: A18 Groups on the real store (no frames: nobody is connected).
+      adminGroups: {
+        groups: createGroupsAdmin({
+          store: postgresGroupsAdminStore(database),
+          publish: () => Promise.resolve(),
+          logger: base.logger,
+        }),
+        scopesOf: (adminId: string, permission: string) =>
+          adminScopes(database, adminId, permission),
+      },
       // MOD-04-API-05: A13 on the real store; config at its fallbacks, no stream, no storage.
       mediaModeration: {
         moderation: createModerationModule({

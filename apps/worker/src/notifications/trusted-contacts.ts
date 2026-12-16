@@ -1,5 +1,5 @@
 import { mintShareToken, type Tx } from '@1minitman/db';
-import type { SmsSender } from '@1minitman/messaging';
+import { SenderError, type SmsSender } from '@1minitman/messaging';
 import { sql } from 'drizzle-orm';
 
 // MOD-13-WRK-03 (P-0582; MOD-13 plan §8.2 row, rules 14–16, 28; TRX-367; TRX-058): the trusted-
@@ -34,6 +34,11 @@ export const TRUSTED_BACKOFF_BASE_MS = 60_000;
 export const TRUSTED_BACKOFF_MAX_MS = 60 * 60_000;
 /** A claim holds the row this long; past it, the row is taken again. */
 export const TRUSTED_LEASE_MS = 5 * 60_000;
+/**
+ * Twilio's "the number has opted out" (Advanced Opt-Out, GAP-MOD13-21): final for the message, and
+ * the number's contacts are opted out to stay in step (coordinator, 15 Dec 2026).
+ */
+export const TWILIO_OPTED_OUT_CODE = 21610;
 export const CONTACT_UNREACHED_NOTICE = 'safety.contact_unreached';
 export const ESCALATION_PERMISSION = 'safety.escalations';
 
@@ -228,6 +233,7 @@ export const deliverTrustedOne = async (
   const { send, step } = claimed;
   let outcome: TrustedOutcome;
   let providerId: string | null = null;
+  let optedOut = false;
   try {
     const result = await send.sender.send(
       { to: send.to, body: send.body },
@@ -236,9 +242,10 @@ export const deliverTrustedOne = async (
     providerId = result.providerMessageId;
     outcome = { kind: 'sent' };
   } catch (error) {
-    const reason = errorClass(error);
+    optedOut = error instanceof SenderError && error.details.vendorCode === TWILIO_OPTED_OUT_CODE;
+    const reason = optedOut ? 'vendor_opted_out' : errorClass(error);
     outcome =
-      send.attempts >= TRUSTED_SEND_ATTEMPTS
+      optedOut || send.attempts >= TRUSTED_SEND_ATTEMPTS
         ? { kind: 'failed', error: reason }
         : { kind: 'retry', error: reason };
   }
@@ -263,6 +270,10 @@ export const deliverTrustedOne = async (
       UPDATE trusted_contact_messages
          SET status = 'failed', lease_until = NULL, last_error = ${error}
        WHERE id = ${step.id}::uuid AND status = 'queued'`);
+    if (optedOut) {
+      // After the row is failed: the number's other queued messages are suppressed with it.
+      await tx.execute(sql`SELECT opt_out_trusted_number(${send.to}::e164)`);
+    }
     if (step.messageKind === 'missed_checkin') {
       // The desk must know the contact was not reached (coordinator, 15 Dec 2026).
       await tx.execute(sql`
