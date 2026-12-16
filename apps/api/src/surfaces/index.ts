@@ -12,10 +12,12 @@ import {
   mountGroupsCreateRoutes,
   mountGroupsInvitesRoutes,
   mountGroupsMembershipRoutes,
+  mountGroupsMessagesRoutes,
   mountGroupsReadRoutes,
   type GroupsCreate,
   type GroupsInvites,
   type GroupsMembership,
+  type GroupsMessages,
   type GroupsReads,
 } from '../modules/groups';
 import {
@@ -458,6 +460,8 @@ export interface SurfaceDeps {
   memberGroupsMembership?: GroupsMembership;
   /** MOD-12-API-05: invites, invite candidates and members. */
   memberGroupsInvites?: GroupsInvites;
+  /** MOD-12-API-06: group messages, read position and reactions. */
+  memberGroupsMessages?: GroupsMessages;
   /** MOD-08-API-06: the chat send. */
   memberSend?: MessageSender;
   /** MOD-13-API-02: EV2's venue search. Absent, it answers 503 after its guard. */
@@ -653,6 +657,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountGroupsReadRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberGroups ? { groups: deps.memberGroups } : {}),
+    });
+    // MOD-12-API-06: group messages, read position and reactions.
+    mountGroupsMessagesRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberGroupsMessages ? { messages: deps.memberGroupsMessages } : {}),
     });
     // MOD-12-API-04: membership.
     mountGroupsMembershipRoutes(router, {

@@ -229,11 +229,11 @@ export const groupMessagesRoute = createRoute({
   path: '/groups/{id}/messages',
   summary: "A group's messages (D13)",
   description:
-    "Active members only (403 `group_role_required`). Newest first, pinned first on the first page; a blocked pair's messages are never returned (rule 19).",
+    "Active members only (403 `group_role_required`). Newest first by (`created_at`, `id`), each with `is_pinned` (the pinned strip is GAP-MOD12-38); a blocked pair's messages are never returned (rule 19).",
   request: { params: GroupIdParamsSchema, query: GroupCursorQuerySchema },
   responses: {
     ...problemResponses(
-      ...SESSION,
+      ...memberGuardProblems(),
       'feature_disabled',
       'validation',
       'rate_limited',
@@ -250,11 +250,11 @@ export const groupMessageSendRoute = createRoute({
   path: '/groups/{id}/messages',
   summary: 'Post in a group (D13)',
   description:
-    'Needs `groups.post` (403 `entitlement`, upsell D15 Premium), or the owner / admin role in an admins-only group (403 `group_role_required`); 403 `restricted` under a `group_posts` restriction; 422 `safety_filter`; 409 `group_paused` (rules 10–12). A repeated `client_msg_id` returns the original (rule 13).',
+    'Needs `groups.post` (403 `entitlement`, upsell D15 Premium), or the owner / admin role in an admins-only group (403 `group_role_required`); 403 `restricted` under a `group_posts` restriction; 422 `safety_filter`; 409 `group_paused` (rules 10–12). A repeated `client_msg_id` returns the original (rule 13); one used for another group is 422.',
   request: { params: GroupIdParamsSchema, body: json(SendGroupMessageRequestSchema) },
   responses: {
     ...problemResponses(
-      ...SESSION,
+      ...memberGuardProblems(),
       'feature_disabled',
       'validation',
       'rate_limited',
@@ -278,7 +278,7 @@ export const groupMessageDeleteRoute = createRoute({
   request: { params: GroupMessageParamsSchema },
   responses: {
     ...problemResponses(
-      ...SESSION,
+      ...memberGuardProblems(),
       'feature_disabled',
       'validation',
       'rate_limited',
@@ -295,16 +295,18 @@ export const groupReactionSetRoute = createRoute({
   path: '/groups/{id}/messages/{messageId}/reaction',
   summary: 'React to a group message',
   description:
-    'One emoji per member per message from `groups.reaction_set` (rule 20; TRX-037, TRX-101). Every active member may react.',
+    'One emoji per member per message from `groups.reaction_set` (rule 20; TRX-037, TRX-101); another emoji is 422. Every active member may react; 409 `group_paused`. While the set is not configured (GAP-MOD12-36) the answer is 409 `illegal_state`.',
   request: { params: GroupMessageParamsSchema, body: json(GroupReactionRequestSchema) },
   responses: {
     ...problemResponses(
-      ...SESSION,
+      ...memberGuardProblems(),
       'feature_disabled',
       'validation',
       'rate_limited',
       'not_found',
       'group_role_required',
+      'group_paused',
+      'illegal_state',
     ),
     200: { description: "The message's reactions.", content: body(GroupReactionsSchema) },
   },
@@ -318,7 +320,13 @@ export const groupReactionDeleteRoute = createRoute({
   description: 'TRX-037; safe to repeat.',
   request: { params: GroupMessageParamsSchema },
   responses: {
-    ...problemResponses(...SESSION, 'feature_disabled', 'validation', 'rate_limited', 'not_found'),
+    ...problemResponses(
+      ...memberGuardProblems(),
+      'feature_disabled',
+      'validation',
+      'rate_limited',
+      'not_found',
+    ),
     204: { description: 'Removed.' },
   },
 });
@@ -333,7 +341,7 @@ export const groupReadRoute = createRoute({
   request: { params: GroupIdParamsSchema, body: json(GroupReadRequestSchema) },
   responses: {
     ...problemResponses(
-      ...SESSION,
+      ...memberGuardProblems(),
       'feature_disabled',
       'validation',
       'rate_limited',

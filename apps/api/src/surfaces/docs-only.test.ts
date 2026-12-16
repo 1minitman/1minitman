@@ -30,15 +30,9 @@ const EXPECTED = [
   // MOD-08-API-07
   // MOD-08-API-08
   // MOD-08-API-09
-  // MOD-12-API-03 to -08 (MOD-12-API-01, P-0533)
+  // MOD-12-API-07 and -08 (MOD-12-API-01, P-0533)
   'PATCH /v1/groups/{id}',
   'DELETE /v1/groups/{id}',
-  'GET /v1/groups/{id}/messages',
-  'POST /v1/groups/{id}/messages',
-  'DELETE /v1/groups/{id}/messages/{messageId}',
-  'PUT /v1/groups/{id}/messages/{messageId}/reaction',
-  'DELETE /v1/groups/{id}/messages/{messageId}/reaction',
-  'POST /v1/groups/{id}/read',
   'PUT /v1/groups/{id}/members/{userId}/role',
   'POST /v1/groups/{id}/transfer',
   // MOD-13-API-04 to -07 (MOD-13-API-01, P-0548); MOD-13-API-02 mounted GET /v1/venues and

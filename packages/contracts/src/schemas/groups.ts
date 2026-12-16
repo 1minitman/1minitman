@@ -332,7 +332,10 @@ export const GroupMessageSchema = z
   })
   .openapi('GroupMessage');
 
-/** `GET /v1/groups/{id}/messages`: newest first, pinned messages first on the first page. */
+/**
+ * `GET /v1/groups/{id}/messages`: newest first by (`created_at`, `id`); each message carries
+ * `is_pinned` (the pinned strip is MOD-12-API-08's, GAP-MOD12-38).
+ */
 export const GroupMessagesPageSchema = page(GroupMessageSchema).openapi('GroupMessagesPage');
 
 /**
