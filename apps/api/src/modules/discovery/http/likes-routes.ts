@@ -2,7 +2,6 @@ import {
   likesFilterRoute,
   likesListRoute,
   likesSummaryRoute,
-  matchesListRoute,
   matchViewRoute,
 } from '@1minitman/contracts/routes';
 import { currentMember, type MemberGuards } from '../../../platform/auth/member';
@@ -68,21 +67,8 @@ export const mountLikesListRoute = (router: Router, deps: LikesListRoutesDeps): 
   return router;
 };
 
-/**
- * `GET /v1/matches/{id}` and `GET /v1/matches` (MOD-08-API-02, P-0447): mounted together by the
- * follow-up that wires the signer and the consent; both stay docs-only until then.
- */
+/** `GET /v1/matches/{id}`: mounted by the follow-up that wires the signer and the consent. */
 export const mountMatchViewRoute = (router: Router, deps: MatchViewRoutesDeps): Router => {
-  router.on('GET', '/matches', deps.guards.requireMember());
-  router.openapi(matchesListRoute, async (c) =>
-    c.json(
-      (await need(deps.matches).fresh(
-        currentMember(c).memberId,
-        c.req.valid('query').cursor,
-      )) as never,
-      200,
-    ),
-  );
   router.on('GET', '/matches/:id', deps.guards.requireMember());
   router.openapi(matchViewRoute, async (c) =>
     c.json(

@@ -12,6 +12,7 @@ import {
   LikesQuerySchema,
   LikesSummarySchema,
   MatchIdParamsSchema,
+  MatchViewSchema,
   MemberStatusSavedSchema,
   MemberStatusSchema,
   ReactionRequestSchema,
@@ -24,7 +25,6 @@ import {
   UserIdParamsSchema,
 } from '../schemas/discovery';
 import { IdempotencyHeadersSchema } from '../schemas/headers';
-import { MatchSummarySchema } from '../schemas/messaging';
 import {
   ADMIN_PERMISSION_EXTENSION,
   ADMIN_SESSION_PROBLEMS,
@@ -83,12 +83,13 @@ export const reactionCreateRoute = createRoute({
   path: '/reactions',
   summary: 'React to a card: Like, Somewhat or Pass (D1, D4)',
   description:
-    'Written only through `record_reaction()` (rules 1–8). `client_id` is the outbox key: a replay returns the first outcome with `replayed: true` and writes nothing. Pass is open to everyone and returns `undo_until`; Like and Somewhat need the Black Badge (403 `entitlement`, upsell `B0`; the pending action is stored). `match` is set when this reaction completed or upgraded the pair’s match. The target must be a card served to the member that local day or the day before (`feed:served:*`), else 404 `not_found`; 503 `dependency_unavailable` when that cannot be checked. 404 `not_found` too for a target that is not active or is hidden. 403 `restricted` for a member restricted from `discovery` or `new_conversations` (MOD-07-API-04).',
+    'Written only through `record_reaction()` (rules 1–8). `client_id` is the outbox key: a replay returns the first outcome with `replayed: true` and writes nothing. Pass is open to everyone and returns `undo_until`; Like and Somewhat need the Black Badge (403 `entitlement`, upsell `B0`; the pending action is stored). `match` is set when this reaction completed or upgraded the pair’s match. The target must be a card served to the member that local day or the day before (`feed:served:*`), else 404 `not_found`; 503 `dependency_unavailable` when that cannot be checked. 404 `not_found` too for a target that is not active or is hidden. 403 `restricted` for a member restricted from `discovery` or `new_conversations` (MOD-07-API-04). The member’s first reaction to a target in a local day spends one daily spec view (rule 10; MOD-07-API-03); at the cap: 402 `quota_exhausted` with `limit`, `used` and `upsell` (`B0` for unverified, `D15` Premium for verified Free; rule 11), nothing written. A replay, a second reaction to the same target that day, and Undo or Rewind spend and refund nothing.',
   request: { body: { content: json(ReactionRequestSchema), required: true } },
   responses: {
     ...problemResponses(
       ...SESSION,
       'validation',
+      'quota_exhausted',
       'entitlement',
       'blocked',
       'restricted',
@@ -239,11 +240,11 @@ export const matchViewRoute = createRoute({
   path: '/matches/{id}',
   summary: 'A match or maybe match (D5, MF1)',
   description:
-    'The match, the other member’s card, `intro_expires_at`, the intro session id, and (MOD-08-API-02, GAP-MOD07-16) the session’s `intro_status` and `decide_by`, null before a session exists. Reading it sets the reader’s `seen_by_*_at` (rule 21). 404 when the reader is not a participant.',
+    'The match, the other member’s card, `intro_expires_at` and the intro session id. Reading it sets the reader’s `seen_by_*_at` (rule 21). 404 when the reader is not a participant.',
   request: { params: MatchIdParamsSchema },
   responses: {
     ...problemResponses(...SESSION, 'entitlement', 'not_found'),
-    200: { description: 'The match.', content: json(MatchSummarySchema) },
+    200: { description: 'The match.', content: json(MatchViewSchema) },
   },
 });
 

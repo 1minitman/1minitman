@@ -1,4 +1,7 @@
 import {
+  ageCheckSubmitRoute,
+  badgeLivenessResultRoute,
+  badgeLivenessSessionRoute,
   BUILD_STATUS_EXTENSION,
   callAnswerRoute,
   callDeclineRoute,
@@ -6,32 +9,16 @@ import {
   callFeedbackRoute,
   callStartRoute,
   conversationMediaRoute,
-  conversationPatchRoute,
-  conversationReadRoute,
-  conversationsListRoute,
-  conversationsSearchRoute,
   conversationThreadRoute,
-  directSpecCreateRoute,
   discoveryDeckRoute,
-  introDecisionRoute,
-  introMessageRoute,
-  introOpenRoute,
-  introSkipRoute,
   matchesListRoute,
-  matchUnmatchRoute,
-  messageDeleteRoute,
-  messageReactionDeleteRoute,
-  messageReactionSetRoute,
-  messageSendRoute,
-  requestAcceptRoute,
-  requestDeclineRoute,
-  requestsListRoute,
   likesListRoute,
   matchViewRoute,
   memberStatusRoute,
   specProfileRoute,
   spotlightOptOutRoute,
   spotlightViewRoute,
+  GROUP_MEMBER_ROUTES,
 } from '@1minitman/contracts/routes';
 import type { Router } from '../platform/http/router';
 
@@ -46,6 +33,11 @@ import type { Router } from '../platform/http/router';
 
 /** The routes registered docs-only, by the task that builds each handler. */
 export const DOCS_ONLY_MEMBER_ROUTES = [
+  // MOD-06-API-04
+  badgeLivenessSessionRoute,
+  badgeLivenessResultRoute,
+  // MOD-09-API-05 (the age-check upload, GAP-MOD09-02)
+  ageCheckSubmitRoute,
   // MOD-07-API-02
   discoveryDeckRoute,
   // MOD-07-API-05
@@ -60,38 +52,21 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   spotlightOptOutRoute,
   // MOD-08-API-02
   matchesListRoute,
-  // MOD-08-API-03
-  introOpenRoute,
-  introMessageRoute,
   // MOD-08-API-04
-  introDecisionRoute,
-  introSkipRoute,
   // MOD-08-API-05
-  conversationsListRoute,
-  conversationsSearchRoute,
   conversationThreadRoute,
   conversationMediaRoute,
   // MOD-08-API-06
-  messageSendRoute,
   // MOD-08-API-07
-  conversationReadRoute,
-  messageReactionSetRoute,
-  messageReactionDeleteRoute,
-  messageDeleteRoute,
-  conversationPatchRoute,
-  // MOD-08-API-08
-  directSpecCreateRoute,
-  requestsListRoute,
-  requestAcceptRoute,
-  requestDeclineRoute,
   // MOD-08-API-09
-  matchUnmatchRoute,
   // MOD-08-API-11
   callStartRoute,
   callAnswerRoute,
   callDeclineRoute,
   callEndRoute,
   callFeedbackRoute,
+  // MOD-12-API-02 to -08 (MOD-12-API-01, P-0533)
+  ...GROUP_MEMBER_ROUTES,
 ] as const;
 
 /** Registers the docs-only routes in `router`'s OpenAPI registry; mounts no handler. */
