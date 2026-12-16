@@ -20,6 +20,7 @@
     "paths-broadcasts.json",
     "paths-cases.json",
     "paths-catalogues.json",
+    "paths-cms.json",
     "paths-config.json",
     "paths-email-suppressions.json",
     "paths-exports.json",

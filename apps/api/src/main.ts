@@ -91,6 +91,7 @@ import {
   createMemberOptionsSource,
   registerCatalogueExecutors,
 } from './modules/catalogues';
+import { postgresCmsStore } from './modules/cms';
 import {
   createWebCheckoutModule,
   postgresDisputeStore,
@@ -1332,6 +1333,8 @@ const app = createApp({
       admin: postgresSpotlightAdmin(adminDatabase),
       scopesOf: (adminId) => adminScopes(adminDatabase, adminId, SPOTLIGHT_PERMISSION),
     },
+    // MOD-15-API-02: A28 pages, sections and blocks, as the admin API (never the member API, TRX-341).
+    cms: { store: postgresCmsStore(adminDatabase) },
   },
 });
 

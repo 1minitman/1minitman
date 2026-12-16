@@ -33,6 +33,7 @@ interface Row {
     | 'MOD-10'
     | 'MOD-11'
     | 'MOD-14'
+    | 'MOD-15'
     | 'MOD-16';
   writes: string[][];
   executes?: string;
@@ -64,6 +65,25 @@ const P0490_PROOF = [
   "MOD-09's own tests (safety-cases/case-extras.integration.test.ts)",
   "MOD-09's own tests (safety-cases/age-check.integration.test.ts)",
 ];
+/** MOD-15 A28 (MOD-15-API-02): one audit action per write; a refusal writes none. */
+const mod15 = (action: string): Row => ({
+  module: 'MOD-15',
+  writes: [[action], []],
+  proof: "MOD-15's own tests (cms/cms.integration.test.ts)",
+});
+/** The writes of a content resource: create, edit, the workflow steps, restore. */
+const cmsResource = (path: string, noun: 'page' | 'block') => ({
+  [`POST /admin/v1${path}`]: mod15(`cms.${noun}.create`),
+  [`PATCH /admin/v1${path}/{id}`]: mod15(`cms.${noun}.update`),
+  ...Object.fromEntries(
+    ['submit', 'approve', 'return', 'publish', 'schedule', 'unpublish', 'archive'].map((step) => [
+      `POST /admin/v1${path}/{id}/${step}`,
+      mod15(`cms.${noun}.${step}`),
+    ]),
+  ),
+  [`POST /admin/v1${path}/{id}/native-review`]: mod15(`cms.${noun}.native_review`),
+  [`POST /admin/v1${path}/{id}/revisions/{rev}/restore`]: mod15(`cms.${noun}.restore`),
+});
 const catalogue = (resource: string, ...more: string[][]) => ({
   create: mod02([`catalogue.${resource}.create`]),
   patch: mod02([`catalogue.${resource}.update`], [`catalogue.${resource}.deactivate`], ...more),
@@ -786,6 +806,11 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     proof: LEGAL_PROOF,
   },
   'POST /admin/v1/legal/{id}/publish': gated('legal.publish', LEGAL_PROOF, 'MOD-16'),
+  // MOD-15 A28 pages, sections and blocks (MOD-15-API-02, P-0571, TRX-356).
+  ...cmsResource('/cms/pages', 'page'),
+  'PUT /admin/v1/cms/pages/{id}/sections': mod15('cms.page.update'),
+  ...cmsResource('/cms/blocks', 'block'),
+  'DELETE /admin/v1/cms/blocks/{id}': mod15('cms.block.delete'),
 
   // MOD-11 templates (MOD-11-API-04a, TRX-152): a create, and a PATCH that is either a direct
   // edit or, for `required_channels` alone, an approval request (GAP-MOD11-17).
@@ -997,7 +1022,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus MOD-14-API-03's five support-inbox writes (P-0546).
     // Plus MOD-14-API-04's twelve help-centre and support-macro writes (P-0572).
     // Plus MOD-16-API-01's three legal writes (P-0575).
-    expect(writes.length).toBe(170);
+    // Plus MOD-15-API-02's 24 page, section and block writes (P-0571).
+    expect(writes.length).toBe(194);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

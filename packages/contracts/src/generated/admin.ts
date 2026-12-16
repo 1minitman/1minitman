@@ -23,6 +23,7 @@ import type { paths as paths_break_glass } from './admin/paths-break-glass';
 import type { paths as paths_broadcasts } from './admin/paths-broadcasts';
 import type { paths as paths_cases } from './admin/paths-cases';
 import type { paths as paths_catalogues } from './admin/paths-catalogues';
+import type { paths as paths_cms } from './admin/paths-cms';
 import type { paths as paths_config } from './admin/paths-config';
 import type { paths as paths_email_suppressions } from './admin/paths-email-suppressions';
 import type { paths as paths_exports } from './admin/paths-exports';
@@ -74,6 +75,7 @@ export interface paths
     paths_broadcasts,
     paths_cases,
     paths_catalogues,
+    paths_cms,
     paths_config,
     paths_email_suppressions,
     paths_exports,

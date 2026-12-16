@@ -41,6 +41,7 @@ import {
   type CatalogueRepository,
   type MemberOptionsSource,
 } from '../modules/catalogues';
+import { mountCmsAdminRoutes, type CmsStore } from '../modules/cms';
 import { mountEventRoutes, type EventIngest } from '../modules/analytics';
 import { mountCallRoutes, type CallRoutesDeps } from '../modules/calls';
 import {
@@ -437,6 +438,8 @@ export interface SurfaceDeps {
     admin?: SpotlightAdminStore;
     scopesOf?: (adminId: string) => Promise<Scope[]>;
   };
+  /** MOD-15-API-02: the A28 pages, sections and blocks store. */
+  cms?: { store?: CmsStore };
   /**
    * MOD-03: the member token service (`POST /v1/auth/refresh`), member sign-in (API-04, with
    * the bound `signInMember` that API-06a and API-07 call) and password reset (API-05); each
@@ -923,6 +926,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       idempotency: deps.idempotency,
       ...(deps.spotlight?.admin ? { store: deps.spotlight.admin } : {}),
       ...(deps.spotlight?.scopesOf ? { scopesOf: deps.spotlight.scopesOf } : {}),
+    });
+    // MOD-15-API-02: A28 pages, sections and blocks.
+    mountCmsAdminRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.cms?.store ? { store: deps.cms.store } : {}),
     });
     mountCatalogueAdminRoutes(router, {
       guards: deps.auth.admin,
