@@ -123,6 +123,7 @@ import { mountAppealRoutes, type SafetyAppeals } from '../modules/safety-appeals
 import type { Database } from '@1minitman/db';
 import { mountReportRoutes, type SafetyReports } from '../modules/safety-reports';
 import { mountRulePackRoutes, type RulePackSource } from '../modules/safety';
+import { mountTrialRoutes, type Trials } from '../modules/billing-trials';
 import type { IdempotencyStore } from '../platform/idempotency';
 import { mountBlockRoutes, type BlockService } from '../modules/safety-blocks';
 import { mountReportRoutes as mountMemberReportRoutes, type Reports } from '../modules/safety';
@@ -371,6 +372,8 @@ export interface SurfaceDeps {
   memberMedia?: MediaService;
   /** MOD-10-API-04a: web checkout through Flutterwave (`/v1/billing/flutterwave/*`); absent, 503. */
   webCheckout?: WebCheckout;
+  /** MOD-10-API-06: the Premium trial (BL7, B11). Absent, its routes answer 503. */
+  trials?: Trials;
   /**
    * MOD-03-API-03a: email sign-up (`POST /v1/auth/email/start`, `/verify`). Absent, both answer
    * 503.
@@ -485,6 +488,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.member,
       rateLimits: deps.rateLimits,
       ...(deps.memberMedia ? { media: deps.memberMedia } : {}),
+    });
+    mountTrialRoutes(router, {
+      guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
+      ...(deps.trials ? { trials: deps.trials } : {}),
     });
     mountWebBillingRoutes(router, {
       guards: deps.auth.member,

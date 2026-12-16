@@ -51,6 +51,16 @@ export interface components {
         };
         /** @enum {string} */
         Intention: "long_term" | "long_open_short" | "short_term" | "friends" | "figuring_out";
+        MemberTrial: {
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            ends_at: string;
+            /** Format: date-time */
+            converted_at: string | null;
+            /** Format: date-time */
+            cancelled_at: string | null;
+        } | null;
         /** @enum {string} */
         MatchKind: "match" | "maybe";
         MessageReaction: {
@@ -492,6 +502,21 @@ export interface components {
             /** @description True when the refund must be asked of Apple (store purchase). */
             apple_guidance: boolean;
         } | null;
+        TrialEligibility: {
+            eligible: boolean;
+            trial_days: number;
+            /** @enum {string|null} */
+            reason: "verification_required" | "subscription_exists" | "identity_unavailable" | "trial_already_used" | "no_trial_price" | null;
+            trial: components["schemas"]["MemberTrial"];
+        };
+        TrialStarted: {
+            /** @enum {string} */
+            trial: "starting" | "active";
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            ends_at: string;
+        };
         CheckoutStarted: {
             /** Format: uri */
             checkout_url: string;
@@ -1494,16 +1519,6 @@ export interface components {
             last4: string | null;
             exp_month: number | null;
             exp_year: number | null;
-        } | null;
-        MemberTrial: {
-            /** Format: date-time */
-            started_at: string;
-            /** Format: date-time */
-            ends_at: string;
-            /** Format: date-time */
-            converted_at: string | null;
-            /** Format: date-time */
-            cancelled_at: string | null;
         } | null;
         BillingHistoryPage: {
             items: components["schemas"]["BillingHistoryItem"][];

@@ -453,6 +453,14 @@ GRANT EXECUTE ON FUNCTION claim_badge_payment(uuid, uuid, text[]) TO app_api;
 GRANT EXECUTE ON FUNCTION request_web_billing_handoff(uuid, text, text) TO app_admin_api, app_worker;
 GRANT EXECUTE ON FUNCTION record_billing_credit(uuid, uuid, int, text) TO app_admin_api, app_worker;
 GRANT EXECUTE ON FUNCTION apply_billing_credit(uuid) TO app_admin_api, app_worker;
+-- Migration 0129 (TRX-300): the Premium trial. The member API reads eligibility, starts and cancels;
+-- billing.sync records store trials. Both read the fingerprint (own, or the store event's member)
+-- to compute the keyed identity outside the database.
+GRANT EXECUTE ON FUNCTION trial_identity_fingerprint(uuid, uuid) TO app_api, app_worker;
+GRANT EXECUTE ON FUNCTION trial_eligibility(uuid, bytea) TO app_api;
+GRANT EXECUTE ON FUNCTION start_trial(uuid, bytea) TO app_api;
+GRANT EXECUTE ON FUNCTION cancel_trial(uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION record_store_trial(uuid, payment_provider_t, uuid, timestamptz, bytea) TO app_worker;
 
 -- Analytics: aggregates only.
 GRANT SELECT ON mv_admin_daily_kpis, mv_revenue_daily, mv_moderation_sla, v_research_summary TO app_readonly;
