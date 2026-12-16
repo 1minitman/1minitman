@@ -1,5 +1,8 @@
 import { z } from '@hono/zod-openapi';
 import { AdminReasonSchema } from './admin';
+// `content_status_t` [SQL], shared with the help centre (MOD-14-API-04). A legal row goes
+// draft → published in one approved step.
+import { CONTENT_STATUSES } from './admin-help';
 import { LegalKindSchema } from './member-setup';
 import { cursorPage, listQuerySchema } from './pagination';
 import { AppLocaleSchema } from './primitives';
@@ -39,16 +42,6 @@ export const LEGAL_TITLE_MAX = 200;
 export const LEGAL_BODY_MAX = 100_000;
 export const LEGAL_COUNSEL_REF_MAX = 200;
 
-/** `content_status_t` [SQL]. A legal row goes draft → published in one approved step. */
-export const CONTENT_STATUSES = [
-  'draft',
-  'in_review',
-  'approved',
-  'scheduled',
-  'published',
-  'archived',
-] as const;
-
 export const LegalVersionSchema = z
   .string()
   .max(20)
@@ -75,7 +68,6 @@ export const AdminLegalDocumentSchema = z
     change_summary: z.string().nullable(),
     counsel_review_ref: z.string().nullable(),
     fallback_to_en: z.boolean(),
-    native_reviewed_by: z.uuid().nullable(),
     native_reviewed_at: z.iso.datetime({ offset: true }).nullable(),
     updated_by: z.uuid().nullable(),
     created_at: z.iso.datetime({ offset: true }),
@@ -157,12 +149,6 @@ export const AdminLegalPatchSchema = z
   })
   .strict()
   .openapi('AdminLegalPatch');
-
-/** `POST /legal/{id}/native-review`: the reason only (MOD-16-API-01b; GAP-MOD16-18). */
-export const AdminLegalNativeReviewSchema = z
-  .object({ reason: AdminReasonSchema })
-  .strict()
-  .openapi('AdminLegalNativeReview');
 
 /** `POST /legal/{id}/publish`: the reason, and optionally the admin asked to approve. */
 export const AdminLegalPublishSchema = z

@@ -157,6 +157,517 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/public/v1/newsletter": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Join the newsletter; a confirmation e-mail follows (double opt-in)
+         * @description Runs the public form pipeline (`form_token`, honeypot, minimum time). The answer is the same for every address, subscribed or not (rule 21). 503 in production while the consent text is a placeholder (GAP-MOD11-78).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["NewsletterSignupRequest"];
+                };
+            };
+            responses: {
+                /** @description Accepted. `Cache-Control: no-store`. */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["NewsletterSubmitted"];
+                    };
+                };
+                /** @description `idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `csrf_failed`: Cross-site request refused */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `cooldown`: Cooldown */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `expired`: Expired */
+                410: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unsupported_media_type`: Unsupported media type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `maintenance`: Maintenance; `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/public/v1/newsletter/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm a newsletter sign-up with the token from the e-mail
+         * @description A token used once, or never issued, answers 404; one older than `newsletter.unconfirmed_purge_days` answers 410 (STD-13, [WEB §5.10]).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["NewsletterConfirmRequest"];
+                };
+            };
+            responses: {
+                /** @description Confirmed. `Cache-Control: no-store`. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["NewsletterConfirmed"];
+                    };
+                };
+                /** @description `idempotency_key_required`: Idempotency-Key required */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `csrf_failed`: Cross-site request refused */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `expired`: Expired */
+                410: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unsupported_media_type`: Unsupported media type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `maintenance`: Maintenance; `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/public/v1/newsletter/preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read or change newsletter topics and language with the manage token
+         * @description With no change, answers the state as it stands. Changing topics of an unsubscribed address subscribes it again, with `consent_text_version` (422 without it); in production 503 while the consent text is a placeholder.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["NewsletterPreferencesRequest"];
+                };
+            };
+            responses: {
+                /** @description The state. `Cache-Control: no-store`. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["NewsletterState"];
+                    };
+                };
+                /** @description `idempotency_key_required`: Idempotency-Key required */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `csrf_failed`: Cross-site request refused */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unsupported_media_type`: Unsupported media type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `maintenance`: Maintenance; `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/public/v1/newsletter/unsubscribe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Leave the newsletter with the manage token, with no account */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["NewsletterUnsubscribeRequest"];
+                };
+            };
+            responses: {
+                /** @description Unsubscribed (again, if it was). `Cache-Control: no-store`. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["NewsletterState"];
+                    };
+                };
+                /** @description `idempotency_key_required`: Idempotency-Key required */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `csrf_failed`: Cross-site request refused */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unsupported_media_type`: Unsupported media type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `maintenance`: Maintenance; `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/public/v1/legal/{kind}/versions": {
         parameters: {
             query?: never;
@@ -220,6 +731,606 @@ export interface paths {
                 };
                 /** @description `dependency_unavailable`: Dependency unavailable */
                 503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/public/v1/uploads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A presigned upload into quarantine for a website form attachment
+         * @description The file is scanned before any form may attach it (rule 20). In production a PDF of safety evidence is refused (422) until the PDF sanitiser exists (GAP-MOD04-43).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["WebUploadRequest"];
+                };
+            };
+            responses: {
+                /** @description The upload URL. `Cache-Control: no-store`. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WebUpload"];
+                    };
+                };
+                /** @description `idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `csrf_failed`: Cross-site request refused */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `cooldown`: Cooldown */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `expired`: Expired */
+                410: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `payload_too_large`: Payload too large */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unsupported_media_type`: Unsupported media type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `maintenance`: Maintenance; `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/public/v1/contact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send the website contact form
+         * @description Stored first, then routed: `support` opens a ticket when the support desk is wired; other kinds wait in the contact inbox. An acknowledgement (W04) goes to the address given. Uploads must be clean (409 `media_not_ready` otherwise).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ContactSubmissionRequest"];
+                };
+            };
+            responses: {
+                /** @description Received. `Cache-Control: no-store`. */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ContactReceipt"];
+                    };
+                };
+                /** @description `idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `csrf_failed`: Cross-site request refused */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `cooldown`: Cooldown; `media_not_ready`: Media not ready */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `expired`: Expired */
+                410: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unsupported_media_type`: Unsupported media type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/public/v1/safety-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a safety report from the website
+         * @description Open during maintenance, and never refused for volume: a report over `public.forms` is stored and held for review. Answers the reference only (`SR-n`). Uploads still being scanned are kept with the report and opened only once clean.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SafetyReportRequest"];
+                };
+            };
+            responses: {
+                /** @description Received. `Cache-Control: no-store`. */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ContactReceipt"];
+                    };
+                };
+                /** @description `idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `csrf_failed`: Cross-site request refused */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `cooldown`: Cooldown */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `expired`: Expired */
+                410: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unsupported_media_type`: Unsupported media type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/public/v1/forms/{form_key}/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A token to send with a website form */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description A website form that runs the public form pipeline. */
+                    form_key: components["schemas"]["PublicFormKey"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The token. `Cache-Control: no-store`. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PublicFormToken"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `maintenance`: Maintenance; `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/public/v1/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The plans, their prices and the compare table (W12, W22)
+         * @description No sign-in. Prices come from `v_public_plan_prices`; a price whose store product is still a `TBD:` placeholder is never shown, so a plan with no chargeable price has `prices: null` (GAP-MOD10-30). No product id or store product id is returned. `Cache-Control: public, max-age=` `plans.cache_max_age_seconds`; send the `ETag` back as `If-None-Match` for a 304. Adds the active compare rows; each cell carries the copy key the row holds and the value resolved from the entitlement matrix (Free from role ACTIVE, owner decision 14 Dec 2026) or the row’s remote config key.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: {
+                    "if-none-match"?: string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The active plans and compare rows. */
+                200: {
+                    headers: {
+                        ETag: string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PublicPlanList"];
+                    };
+                };
+                /** @description Unchanged since the `If-None-Match` version. */
+                304: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/public/v1/share/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The trusted contact’s page (LG5)
+         * @description No login: the token is the key, and only its SHA-256 hash is looked up (rule 16), through `meetup_share_view()` (0142). Exactly what that function returns: the time, the place and the match’s verified card; after a missed check-in also the member’s number and the coarse area (two decimals, about 1 km). One 404 for an unknown, expired or revoked token (rule 19); `Cache-Control: no-store`. A view is counted by `meetup_share_viewed()`. The emergency number waits for GAP-MOD13-14.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    token: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The page. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PublicShare"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -442,6 +1553,66 @@ export interface components {
             /** @description Offered on the website (DEC-011). */
             enabled: boolean;
         };
+        NewsletterSubmitted: {
+            /** @enum {string} */
+            status: "submitted";
+        };
+        NewsletterSignupRequest: {
+            /** @description From `GET /public/v1/forms/{form_key}/token`. */
+            form_token: string;
+            /** @description A field people never see and leave empty. Filled, the form is not processed. */
+            honeypot?: string;
+            email: string;
+            topics: components["schemas"]["NewsletterTopic"][];
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+            /**
+             * @description The 18+ tick; required.
+             * @enum {boolean}
+             */
+            age_confirmed: true;
+            /** @description The version of the consent text the form showed. The API hashes the text itself; it never takes the text from the request. */
+            consent_text_version: string;
+            source_page?: string;
+            campaign_code?: string;
+            /** @enum {string} */
+            src?: "web" | "qr" | "sms" | "email" | "social";
+        };
+        /** @enum {string} */
+        NewsletterTopic: "product_news" | "city_launches" | "safety_tips" | "circle" | "investor_updates";
+        NewsletterConfirmed: {
+            /** @enum {string} */
+            status: "pending" | "confirmed" | "unsubscribed" | "bounced" | "complained";
+            topics: components["schemas"]["NewsletterTopic"][];
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+            /** @description For preferences and unsubscribe; good until the subscriber is deleted. Never shown again. */
+            manage_token: string;
+        };
+        NewsletterConfirmRequest: {
+            /** @description From the confirmation e-mail (W03). */
+            token: string;
+        };
+        NewsletterState: {
+            /** @enum {string} */
+            status: "pending" | "confirmed" | "unsubscribed" | "bounced" | "complained";
+            topics: components["schemas"]["NewsletterTopic"][];
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+        };
+        NewsletterPreferencesRequest: {
+            /** @description The manage token the confirmation answered. */
+            token: string;
+            topics?: components["schemas"]["NewsletterTopic"][];
+            /** @enum {string} */
+            locale?: "en" | "pcm" | "fr";
+            /** @description Required when the topics subscribe an unsubscribed address again: the version of the consent text the page showed. */
+            consent_text_version?: string;
+        };
+        NewsletterUnsubscribeRequest: {
+            /** @description The manage token. */
+            token: string;
+        };
         LegalVersions: {
             kind: components["schemas"]["LegalKind"];
             /**
@@ -466,6 +1637,183 @@ export interface components {
             is_material_change: boolean;
             change_summary: string | null;
         };
+        WebUpload: {
+            /**
+             * Format: uuid
+             * @description Sent with the form as one of its `upload_ids`.
+             */
+            upload_id: string;
+            /** @description Accepts one PUT of exactly the declared type and size. */
+            url: string;
+            /** @description Headers the PUT must send unchanged (the declared `Content-Type`); an addition to the plan (P-0562). */
+            headers: {
+                [key: string]: string;
+            };
+            /**
+             * Format: date-time
+             * @description After this the URL no longer accepts the PUT.
+             */
+            expires_at: string;
+        };
+        WebUploadRequest: {
+            /** @description From `GET /public/v1/forms/{form_key}/token`. */
+            form_token: string;
+            /** @description A field people never see and leave empty. Filled, the form is not processed. */
+            honeypot?: string;
+            purpose: components["schemas"]["WebUploadPurpose"];
+            /** @description The file type; must be one `web_uploads.mime_types.<purpose>` lists (415 otherwise). */
+            mime_type: string;
+            /** @description The exact size; at most `web_uploads.max_bytes` (413 otherwise). */
+            bytes: number;
+        };
+        /** @enum {string} */
+        WebUploadPurpose: "contact_attachment" | "safety_evidence";
+        ContactReceipt: {
+            /** @description `W-n` for a contact submission, `SR-n` for a safety report. */
+            reference: string;
+        };
+        ContactSubmissionRequest: {
+            /** @description From `GET /public/v1/forms/{form_key}/token`. */
+            form_token: string;
+            /** @description A field people never see and leave empty. Filled, the form is not processed. */
+            honeypot?: string;
+            kind: components["schemas"]["ContactKind"];
+            topic?: string;
+            name: string;
+            email: string;
+            message: string;
+            /** @description The form's own further fields; stored encrypted, never answered back. */
+            extra?: {
+                [key: string]: unknown;
+            };
+            /** @description From `POST /public/v1/uploads` for this form, unused, each at most once; at most `contact.max_attachments` (contact) or `contact.safety_max_attachments` (safety) (422). */
+            upload_ids?: string[];
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+            /** @description The page the form was sent from. */
+            source_page?: string;
+        };
+        /** @enum {string} */
+        ContactKind: "general" | "press" | "investor" | "partnership" | "careers" | "data_request" | "support" | "story" | "accessibility" | "other";
+        SafetyReportRequest: {
+            /** @description From `GET /public/v1/forms/{form_key}/token`. */
+            form_token: string;
+            /** @description A field people never see and leave empty. Filled, the form is not processed. */
+            honeypot?: string;
+            category: components["schemas"]["WebSafetyCategory"];
+            details: string;
+            /** @description Stored encrypted. */
+            who?: string;
+            /** @description Stored encrypted. */
+            when?: string;
+            /** @description Optional: the report may be anonymous. Given, it gets an acknowledgement. */
+            email?: string;
+            /** @description From `POST /public/v1/uploads` for this form, unused, each at most once; at most `contact.max_attachments` (contact) or `contact.safety_max_attachments` (safety) (422). */
+            upload_ids?: string[];
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+            /** @description The page the form was sent from. */
+            source_page?: string;
+        };
+        /** @enum {string} */
+        WebSafetyCategory: "under_18" | "threats_violence" | "scam_money" | "fake_impersonation" | "harassment" | "sexual_no_consent" | "hate" | "other";
+        PublicFormToken: {
+            /** @description Sent back as `form_token` with the form; good for one form only. */
+            token: string;
+            /**
+             * Format: date-time
+             * @description After this the form answers 410 `expired`; ask for a new token.
+             */
+            expires_at: string;
+            /**
+             * Format: date-time
+             * @description Sent sooner, the form answers 409 `cooldown` (`forms.min_submit_seconds` after issue).
+             */
+            not_before: string;
+        };
+        /**
+         * @description A website form that runs the public form pipeline.
+         * @enum {string}
+         */
+        PublicFormKey: "contact" | "safety_report" | "newsletter";
+        /** @description The plans, plus the active compare rows by `sort`; a row whose feature flag is off is left out. */
+        PublicPlanList: {
+            plans: components["schemas"]["Plan"][];
+            compare_rows: components["schemas"]["PlanCompareRow"][];
+        };
+        Plan: {
+            /** @enum {string} */
+            code: "free" | "premium" | "gold";
+            rank: number;
+            name_key: string;
+            tagline_key: string | null;
+            key_perk_keys: string[];
+            tier_colour: {
+                light: string;
+                dark: string;
+            };
+            /** @description `[]`: the plan is sold by no product (Free). `null`: the plan is sold, but no price can be charged yet ("price not set": every price is still a store placeholder or none is active; GAP-MOD10-30). */
+            prices: components["schemas"]["PlanPrice"][] | null;
+        };
+        /** @description A current list price a store can charge: active, not ended, and with a real store product (a `TBD:` placeholder id is never shown; GAP-MOD10-30). */
+        PlanPrice: {
+            /** @enum {string} */
+            provider: "app_store" | "google_play" | "stripe" | "flutterwave";
+            amount_usd_cents: number;
+            currency: string;
+            /** @enum {string} */
+            interval: "none" | "month";
+            trial_days: number;
+        };
+        PlanCompareRow: {
+            key: string;
+            label_key: string;
+            note_key: string | null;
+            values: {
+                free: components["schemas"]["PlanCompareCell"];
+                premium: components["schemas"]["PlanCompareCell"];
+                gold: components["schemas"]["PlanCompareCell"];
+            };
+        };
+        /** @description The client shows the copy key’s text when copy_key is set, otherwise the value (unlimited when unlimited is true). */
+        PlanCompareCell: {
+            /** @description The cell’s copy key as `plan_compare_rows` holds it; `null` where none is set. */
+            copy_key: string | null;
+            /** @description From the entitlement matrix when the row has an entitlement key, else from its public config key. The matrix is read for the plan’s role (Free is role ACTIVE, verified free; Premium and Gold `plans.grants_role`); a config value is the same for every plan. `null` when the row has no source, the value is not set or not public, or it is unlimited (see `unlimited`). */
+            value: boolean | number | string | null;
+            /** @description True when the matrix holds `null` for the role: no limit. */
+            unlimited: boolean;
+        };
+        PublicShare: {
+            /** @enum {string} */
+            kind: "date_shared" | "missed_checkin";
+            meetup: {
+                title: string;
+                /** Format: date-time */
+                starts_at: string;
+                /** Format: date-time */
+                ends_at: string;
+            };
+            venue: {
+                name: string;
+                area: string | null;
+                location: components["schemas"]["VenuePoint"];
+            };
+            match: {
+                first_name: string | null;
+                verified: boolean | null;
+            };
+            member_phone: string | null;
+            coarse_area: components["schemas"]["CoarseArea"];
+        };
+        VenuePoint: {
+            latitude: number;
+            longitude: number;
+        };
+        CoarseArea: {
+            latitude: number;
+            longitude: number;
+        } | null;
         I18nCatalogue: {
             /** @enum {string} */
             locale: "en" | "pcm" | "fr";

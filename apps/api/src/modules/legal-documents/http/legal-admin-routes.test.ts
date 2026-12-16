@@ -45,7 +45,6 @@ const row = (over: Partial<LegalRow> = {}): LegalRow => ({
   change_summary: null,
   counsel_review_ref: null,
   fallback_to_en: false,
-  native_reviewed_by: null,
   native_reviewed_at: null,
   updated_by: ADMIN.adminId,
   created_at: '2026-12-15T10:00:00.000Z',
@@ -59,7 +58,6 @@ interface Calls {
   create: { context: AuditContext; values: unknown }[];
   update: { id: string; expected: string; changes: LegalPatch; context: AuditContext }[];
   diff: [string, string | undefined][];
-  nativeReview: { context: AuditContext; id: string }[];
   acceptance: string[];
   approvals: { actor: unknown; input: Record<string, unknown> }[];
 }
@@ -73,9 +71,7 @@ const harness = (
     wired?: boolean;
   } = {},
 ) => {
-  const held = new Set(
-    options.held ?? ['content.manage', 'content.review', 'legal.publish', 'privacy.requests'],
-  );
+  const held = new Set(options.held ?? ['content.manage', 'legal.publish', 'privacy.requests']);
   const allow: AdminCheck = () => Promise.resolve({ allow: true });
   const ports: AdminAuthPorts = {
     session: (request) =>
@@ -108,7 +104,6 @@ const harness = (
     create: [],
     update: [],
     diff: [],
-    nativeReview: [],
     acceptance: [],
     approvals: [],
   };
@@ -131,18 +126,6 @@ const harness = (
       return Promise.resolve({
         ok: true,
         value: row({ title: 'New', etag: '2' }),
-      } as Result<LegalRow>);
-    },
-    nativeReview: (context, id) => {
-      calls.nativeReview.push({ context, id });
-      return Promise.resolve({
-        ok: true,
-        value: row({
-          locale: 'pcm',
-          native_reviewed_by: ADMIN.adminId,
-          native_reviewed_at: '2026-12-15T11:00:00.000Z',
-          etag: '3',
-        }),
       } as Result<LegalRow>);
     },
     diff: (id, against) => {
@@ -351,72 +334,6 @@ describe('PATCH /legal/{id}', () => {
   });
 });
 
-describe('POST /legal/{id}/native-review (MOD-16-API-01b; GAP-MOD16-18)', () => {
-  test('rule 6: records the review under content.review: 200, the new ETag, the reason audited', async () => {
-    const h = harness({ held: ['content.review'] });
-    const res = await h.call('POST', `/legal/${ID.toUpperCase()}/native-review`, {
-      reason: REASON,
-    });
-    expect(res.status).toBe(200);
-    expect(res.headers.get('etag')).toBe('"3"');
-    expect(await res.json()).toMatchObject({
-      native_reviewed_by: ADMIN.adminId,
-      native_reviewed_at: '2026-12-15T11:00:00.000Z',
-    });
-    expect(h.calls.nativeReview[0]).toMatchObject({
-      id: ID,
-      context: {
-        actorKind: 'admin',
-        adminId: ADMIN.adminId,
-        permissionKey: 'content.review',
-        reason: REASON,
-      },
-    });
-  });
-
-  test('without content.review 403; no reason or an extra field 422; no Idempotency-Key 400', async () => {
-    const h = harness({ held: ['content.manage', 'legal.publish'] });
-    const res = await h.call('POST', `/legal/${ID}/native-review`, { reason: REASON });
-    expect(res.status).toBe(403);
-    expect(await problem(res)).toMatchObject({
-      reason: 'permission',
-      permission: 'content.review',
-    });
-    const ok = harness();
-    expect((await ok.call('POST', `/legal/${ID}/native-review`, {})).status).toBe(422);
-    expect(
-      (await ok.call('POST', `/legal/${ID}/native-review`, { reason: REASON, locale: 'fr' }))
-        .status,
-    ).toBe(422);
-    expect(
-      (
-        await ok.call(
-          'POST',
-          `/legal/${ID}/native-review`,
-          { reason: REASON },
-          { 'idempotency-key': '' },
-        )
-      ).status,
-    ).toBe(400);
-    expect(ok.calls.nativeReview).toHaveLength(0);
-  });
-
-  test('a refusal of the store is answered as its problem (en, not a draft, published, missing)', async () => {
-    for (const [code, status] of [
-      ['illegal_state', 409],
-      ['already_published', 409],
-      ['not_found', 404],
-    ] as const) {
-      const h = harness({
-        repo: { nativeReview: () => Promise.resolve({ ok: false, code } as Result<LegalRow>) },
-      });
-      const res = await h.call('POST', `/legal/${ID}/native-review`, { reason: REASON });
-      expect(res.status).toBe(status);
-      expect(await problem(res)).toMatchObject({ reason: code });
-    }
-  });
-});
-
 describe('GET /legal/{id}/diff', () => {
   test('passes the id and the other version', async () => {
     const h = harness();
@@ -556,9 +473,6 @@ describe('unwired', () => {
         .status,
     ).toBe(503);
     expect((await h.call('GET', `/legal/${ID}/diff`)).status).toBe(503);
-    expect((await h.call('POST', `/legal/${ID}/native-review`, { reason: REASON })).status).toBe(
-      503,
-    );
     expect((await h.call('POST', `/legal/${ID}/publish`, { reason: REASON })).status).toBe(503);
     expect((await h.call('GET', `/legal/${ID}/acceptance`)).status).toBe(503);
   });

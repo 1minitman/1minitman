@@ -32,11 +32,6 @@ export interface LegalRepository {
     expected: string,
     changes: LegalPatch,
   ): Promise<Result<LegalRow>>;
-  /**
-   * Rule 6 (MOD-16-API-01b; GAP-MOD16-18): records the native review of a pcm or fr draft as the
-   * context's admin.
-   */
-  nativeReview(context: AuditContext, id: string): Promise<Result<LegalRow>>;
   diff(id: string, against: string | undefined): Promise<Result<LegalDiff>>;
   acceptance(id: string): Promise<Result<LegalAcceptance>>;
 }

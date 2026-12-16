@@ -15,17 +15,7 @@ import {
   type SetupAccount,
   type SetupStore,
 } from './application/member-setup';
-import {
-  actionAllowed,
-  blockedNameCode,
-  compareLegalVersions,
-  consentStep,
-  inReacceptWindow,
-  marketVerdict,
-  reacceptBlocking,
-  reacceptDue,
-  type CurrentConsent,
-} from './domain/member-setup';
+import { actionAllowed, blockedNameCode, consentStep, marketVerdict } from './domain/member-setup';
 import { mountMemberSetupRoutes } from './http/member-setup-routes';
 import { mountPublicLegalRoutes } from './http/public-legal-routes';
 
@@ -99,8 +89,6 @@ interface Options {
   docs?: LegalDocument[];
   current?: Record<string, string>;
   realClock?: boolean;
-  /** Consent rows recorded before the test, oldest first (MOD-16-API-01b). */
-  priorConsents?: { kind: string; action: 'granted' | 'withdrawn'; version: string }[];
 }
 
 const harness = (options: Options = {}) => {
@@ -183,19 +171,6 @@ const harness = (options: Options = {}) => {
           state.account!.step = step;
           return Promise.resolve();
         },
-        legalConsents: () => {
-          if (!state.account) return Promise.resolve(null);
-          const latest = new Map<string, CurrentConsent>();
-          for (const c of [...(options.priorConsents ?? []), ...state.consents]) {
-            latest.set(c.kind, { kind: c.kind, action: c.action, version: c.version });
-          }
-          return Promise.resolve({
-            locale: state.account.locale,
-            consents: [...latest.values()].filter((c) =>
-              ['terms', 'privacy', 'guidelines'].includes(c.kind),
-            ),
-          });
-        },
       });
     },
   };
@@ -235,19 +210,6 @@ const harness = (options: Options = {}) => {
       published: (kind, locale) =>
         Promise.resolve(
           docs.filter((d) => d.kind === kind && d.locale === locale && d.status === 'published'),
-        ),
-      asking: (kind, locale) =>
-        Promise.resolve(
-          docs
-            .filter(
-              (d) =>
-                d.kind === kind &&
-                d.locale === locale &&
-                d.status === 'published' &&
-                d.reacceptFrom !== null &&
-                d.reacceptFrom <= NOW,
-            )
-            .sort((a, b) => b.publishedAt!.getTime() - a.publishedAt!.getTime())[0] ?? null,
         ),
     },
     config: {
@@ -624,224 +586,14 @@ describe('legal read', () => {
   });
 });
 
-describe('re-acceptance (MOD-16-API-01b; rule 8; GAP-MOD16-02, GAP-MOD16-14)', () => {
-  const at = (days: number) => new Date(NOW.getTime() + days * DAY);
-  // Terms 2.0: published 20 days ago, asked from 3 days ago, in effect in 5 days.
-  const windowed = doc({
-    id: 'd-terms-2',
-    version: '2.0',
-    publishedAt: at(-20),
-    reacceptFrom: at(-3),
-    effectiveAt: at(5),
-    isMaterialChange: true,
-    changeSummary: 'New safety section',
-  });
-  const consent = (over: Record<string, unknown> = {}) => ({
-    kind: 'terms',
-    action: 'granted' as const,
-    documentId: 'd-terms-2' as string | null,
-    version: null as string | null,
-    screenCode: 'LG1',
-    textHash: null,
-    ip: null,
-    userAgent: null,
-    ...over,
-  });
-
-  test('the window: from reaccept_from (inclusive) until effective_at (exclusive), published only', () => {
-    const dates = { status: 'published', reacceptFrom: at(-1), effectiveAt: at(1) };
-    expect(inReacceptWindow(dates, NOW)).toBe(true);
-    expect(inReacceptWindow({ ...dates, reacceptFrom: NOW }, NOW)).toBe(true);
-    expect(inReacceptWindow({ ...dates, effectiveAt: NOW }, NOW)).toBe(false);
-    expect(inReacceptWindow({ ...dates, reacceptFrom: at(1), effectiveAt: at(2) }, NOW)).toBe(
-      false,
-    );
-    expect(inReacceptWindow({ ...dates, reacceptFrom: null }, NOW)).toBe(false);
-    expect(inReacceptWindow({ ...dates, effectiveAt: null }, NOW)).toBe(false);
-    expect(inReacceptWindow({ ...dates, status: 'draft' }, NOW)).toBe(false);
-  });
-
-  test('versions compare by number; due unless this version or a later one is granted; blocking once in effect', () => {
-    expect(compareLegalVersions('1.10', '1.9')).toBeGreaterThan(0);
-    expect(compareLegalVersions('1.9', '2.0')).toBeLessThan(0);
-    expect(compareLegalVersions('2.0', '2.0')).toBe(0);
-    const granted = (version: string) => ({ kind: 'terms', action: 'granted' as const, version });
-    expect(reacceptDue('2.0', undefined)).toBe(true);
-    expect(reacceptDue('2.0', granted('1.0'))).toBe(true);
-    expect(reacceptDue('2.0', granted('2.0'))).toBe(false);
-    expect(reacceptDue('2.0', granted('2.1'))).toBe(false);
-    expect(reacceptDue('2.0', { ...granted('2.0'), action: 'withdrawn' })).toBe(true);
-    expect(reacceptBlocking(null, NOW)).toBe(true);
-    expect(reacceptBlocking(NOW, NOW)).toBe(true);
-    expect(reacceptBlocking(at(1), NOW)).toBe(false);
-  });
-
-  test('POST /consents in the window: the pending version and the one in effect are both accepted, append-only', async () => {
-    const h = harness({ account: { status: 'active' }, docs: [...DOCS, windowed] });
-    expect(await h.setup.recordConsent(CALLER, consent())).toEqual({
-      id: 'c1',
-      kind: 'terms',
-      version: '2.0',
-    });
-    expect(await h.setup.recordConsent(CALLER, consent({ version: '2.0' }))).toMatchObject({
-      version: '2.0',
-    });
-    expect(
-      await h.setup.recordConsent(CALLER, consent({ documentId: 'd-terms-en' })),
-    ).toMatchObject({ version: '1.0' });
-    // Each acceptance is a new row; nothing is changed.
-    expect(h.state.consents.map((c) => [c.documentId, c.version])).toEqual([
-      ['d-terms-2', '2.0'],
-      ['d-terms-2', '2.0'],
-      ['d-terms-en', '1.0'],
-    ]);
-  });
-
-  test('POST /consents outside the window, or any other version: version_not_current', async () => {
-    const early = doc({ ...windowed, id: 'd-early', reacceptFrom: at(1), effectiveAt: at(5) });
-    const over = doc({ ...windowed, id: 'd-over', reacceptFrom: at(-10), effectiveAt: at(-1) });
-    const noEffective = doc({ ...windowed, id: 'd-noeff', effectiveAt: null });
-    const draft = doc({ ...windowed, id: 'd-draft', status: 'draft' });
-    const h = harness({
-      account: { status: 'active' },
-      docs: [...DOCS, windowed, early, over, noEffective, draft],
-    });
-    for (const id of ['d-early', 'd-over', 'd-noeff', 'd-draft', 'd-terms-old']) {
-      expect(
-        (await problemOf(h.setup.recordConsent(CALLER, consent({ documentId: id })))).code,
-      ).toBe('version_not_current');
-    }
-    // A stale `version` with the pending document is refused too.
-    expect((await problemOf(h.setup.recordConsent(CALLER, consent({ version: '1.0' })))).code).toBe(
-      'version_not_current',
-    );
-    expect(h.state.consents).toEqual([]);
-  });
-
-  test('legal block: nothing asked, nothing pending', async () => {
-    const h = harness({ account: { status: 'active' } });
-    expect(await h.setup.legalPending(CALLER)).toEqual({ pending: [] });
-  });
-
-  test('legal block: asked and not accepted is pending, not blocking before effective_at; accepting clears it', async () => {
-    const h = harness({
-      account: { status: 'active' },
-      docs: [...DOCS, windowed],
-      priorConsents: [{ kind: 'terms', action: 'granted', version: '1.0' }],
-    });
-    expect(await h.setup.legalPending(CALLER)).toEqual({
-      pending: [
-        {
-          kind: 'terms',
-          version: '2.0',
-          reaccept_from: at(-3).toISOString(),
-          effective_at: at(5).toISOString(),
-          blocking: false,
-        },
-      ],
-    });
-    await h.setup.recordConsent(CALLER, consent());
-    expect(await h.setup.legalPending(CALLER)).toEqual({ pending: [] });
-  });
-
-  test('legal block: accepting the version in effect during the window leaves the new one pending (GAP-MOD16-23)', async () => {
-    const h = harness({ account: { status: 'active' }, docs: [...DOCS, windowed] });
-    // A grant of 1.0 (the version in effect) is accepted, but it does not accept 2.0.
-    expect(
-      await h.setup.recordConsent(CALLER, consent({ documentId: 'd-terms-en' })),
-    ).toMatchObject({ version: '1.0' });
-    expect((await h.setup.legalPending(CALLER)).pending).toEqual([
-      expect.objectContaining({ kind: 'terms', version: '2.0', blocking: false }),
-    ]);
-    // Accepting 2.0 clears it; a later grant of 1.0 makes 2.0 pending again (newest row wins).
-    await h.setup.recordConsent(CALLER, consent());
-    expect(await h.setup.legalPending(CALLER)).toEqual({ pending: [] });
-    await h.setup.recordConsent(CALLER, consent({ documentId: 'd-terms-en' }));
-    expect((await h.setup.legalPending(CALLER)).pending.map((p) => p.version)).toEqual(['2.0']);
-  });
-
-  test('legal block: blocking after effective_at or with none; a later grant clears it; read-only for any status', async () => {
-    const inEffect = doc({
-      ...windowed,
-      id: 'd-priv-3',
-      kind: 'privacy',
-      version: '3.0',
-      reacceptFrom: at(-10),
-      effectiveAt: at(-1),
-    });
-    const noDate = doc({
-      ...windowed,
-      id: 'd-guide-2',
-      kind: 'guidelines',
-      version: '2.0',
-      effectiveAt: null,
-    });
-    const h = harness({
-      account: { status: 'suspended' },
-      docs: [...DOCS, inEffect, noDate],
-      priorConsents: [
-        { kind: 'privacy', action: 'granted', version: '2.1' },
-        { kind: 'guidelines', action: 'granted', version: '1.3' },
-      ],
-    });
-    const { pending } = await h.setup.legalPending(CALLER);
-    expect(pending.map((p) => [p.kind, p.version, p.blocking, p.effective_at])).toEqual([
-      ['privacy', '3.0', true, at(-1).toISOString()],
-      ['guidelines', '2.0', true, null],
-    ]);
-    expect(h.state.consents).toEqual([]);
-    expect(h.state.steps).toEqual([]);
-    const later = harness({
-      account: { status: 'active' },
-      docs: [...DOCS, inEffect],
-      priorConsents: [{ kind: 'privacy', action: 'granted', version: '3.1' }],
-    });
-    expect(await later.setup.legalPending(CALLER)).toEqual({ pending: [] });
-  });
-
-  test('legal block: own language, else English; the later publication wins, own language on a tie', async () => {
-    const enNew = doc({ ...windowed, id: 'd-en-new', publishedAt: at(-15) });
-    const frOld = doc({
-      ...windowed,
-      id: 'd-fr-old',
-      locale: 'fr',
-      version: '1.5',
-      publishedAt: at(-30),
-    });
-    const fr = harness({
-      account: { locale: 'fr', status: 'active' },
-      docs: [...DOCS, enNew, frOld],
-    });
-    expect((await fr.setup.legalPending(CALLER)).pending.map((p) => p.version)).toEqual(['2.0']);
-    const frSame = doc({ ...windowed, id: 'd-fr-same', locale: 'fr', reacceptFrom: at(-2) });
-    const tie = harness({
-      account: { locale: 'fr', status: 'active' },
-      docs: [...DOCS, windowed, frSame],
-    });
-    expect((await tie.setup.legalPending(CALLER)).pending[0]!.reaccept_from).toBe(
-      at(-2).toISOString(),
-    );
-    const onlyOwn = harness({
-      account: { locale: 'fr', status: 'active' },
-      docs: [...DOCS, frOld],
-    });
-    expect((await onlyOwn.setup.legalPending(CALLER)).pending.map((p) => p.version)).toEqual([
-      '1.5',
-    ]);
-  });
-
-  test('legal block: a gone account is unauthenticated', async () => {
-    const h = harness({ account: null });
-    expect((await problemOf(h.setup.legalPending(CALLER))).code).toBe('unauthenticated');
-  });
-});
-
 describe('routes', () => {
   const ports = (signedIn: boolean): MemberAuthPorts => ({
     tokens: {
       verify: (token) =>
         Promise.resolve(
-          signedIn && token === 'good' ? { memberId: MEMBER, sessionId: SESSION } : null,
+          signedIn && token === 'good'
+            ? { memberId: MEMBER, sessionId: SESSION, clientKind: 'app' }
+            : null,
         ),
     },
     denyList: { isDenied: () => Promise.resolve(false) },

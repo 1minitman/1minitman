@@ -6,17 +6,13 @@ import {
   blockedNameCode,
   consentStep,
   DOCUMENT_CONSENTS,
-  inReacceptWindow,
   LEGAL_FALLBACK_LOCALE,
   marketVerdict,
   MEMBER_SETUP_CONSENT_KINDS,
   NICKNAME_MAX,
   NICKNAME_MIN,
-  reacceptBlocking,
-  reacceptDue,
   SIGNUP_CONSENT_KINDS,
   VERSION_FROM,
-  type CurrentConsent,
   type MarketStatus,
   type MemberSetupConsentKind,
 } from '../domain/member-setup';
@@ -89,11 +85,6 @@ export interface SetupTx {
   insertConsent(record: ConsentRecord): Promise<string>;
   signupConsentsGranted(): Promise<boolean>;
   setStep(step: number): Promise<void>;
-  /**
-   * MOD-16-API-01b: the member's locale and current consent (newest row) of each document kind,
-   * read without locking the account; null when the account is gone.
-   */
-  legalConsents(): Promise<{ locale: string; consents: CurrentConsent[] } | null>;
 }
 
 export interface SetupStore {
@@ -128,20 +119,6 @@ export interface LegalDocuments {
   version(kind: string, locale: string, version: string): Promise<LegalDocument | null>;
   /** Every published version, newest publication first (GAP-MOD16-03); no fallback here. */
   published(kind: string, locale: string): Promise<LegalDocument[]>;
-  /**
-   * MOD-16-API-01b (rule 8): the newest published version whose `reaccept_from` has passed, the
-   * version members are asked to accept; no fallback here.
-   */
-  asking(kind: string, locale: string): Promise<LegalDocument | null>;
-}
-
-/** One entry of the account status `legal.pending[]` (`LegalPendingSchema`). */
-export interface LegalPendingItem {
-  kind: keyof typeof DOCUMENT_CONSENTS;
-  version: string;
-  reaccept_from: string;
-  effective_at: string | null;
-  blocking: boolean;
 }
 
 export interface SetupConfig {
@@ -347,11 +324,7 @@ export const createMemberSetup = (deps: MemberSetupDeps) => {
         throw fieldProblem('document_id', 'not_allowed', 'Not a document of this kind');
       }
       const current = await deps.legal.current(kind, document.locale);
-      // MOD-16-API-01b (coordinator, 15 Dec 2026): in its re-accept window the published version
-      // members are asked to accept is taken as well as the one in effect; nothing else.
-      if (current?.id !== document.id && !inReacceptWindow(document, now())) {
-        throw new ProblemError('version_not_current');
-      }
+      if (current?.id !== document.id) throw new ProblemError('version_not_current');
       version = document.version;
     } else {
       if (input.documentId) {
@@ -382,59 +355,7 @@ export const createMemberSetup = (deps: MemberSetupDeps) => {
     });
   };
 
-  /** Of two versions asked for, the later publication; the member's own language on a tie. */
-  const later = (own: LegalDocument | null, english: LegalDocument | null) => {
-    if (!own || !english) return own ?? english;
-    return (english.publishedAt?.getTime() ?? 0) > (own.publishedAt?.getTime() ?? 0)
-      ? english
-      : own;
-  };
-
-  /**
-   * The read-only `legal` block of the account status (MOD-16-API-01b; GAP-MOD16-02, TRX-037;
-   * plan rule 8): per document kind, the version the member is asked to accept (own language,
-   * else English, GAP-MOD03-60) while they have not accepted it or a later one. It never locks
-   * or changes the account (coordinator, 15 Dec 2026); any account status may read it.
-   */
-  const legalPending = async (caller: Caller): Promise<{ pending: LegalPendingItem[] }> => {
-    const read = await deps.store.inTransaction(caller.memberId, (tx) => tx.legalConsents());
-    if (!read) throw new ProblemError('unauthenticated');
-    const at = now();
-    const pending: LegalPendingItem[] = [];
-    for (const kind of Object.keys(DOCUMENT_CONSENTS) as LegalPendingItem['kind'][]) {
-      const own = await deps.legal.asking(kind, read.locale);
-      const english =
-        read.locale === LEGAL_FALLBACK_LOCALE
-          ? null
-          : await deps.legal.asking(kind, LEGAL_FALLBACK_LOCALE);
-      const document = later(own, english);
-      if (!document?.reacceptFrom) continue;
-      if (
-        !reacceptDue(
-          document.version,
-          read.consents.find((c) => c.kind === kind),
-        )
-      )
-        continue;
-      pending.push({
-        kind,
-        version: document.version,
-        reaccept_from: document.reacceptFrom.toISOString(),
-        effective_at: document.effectiveAt?.toISOString() ?? null,
-        blocking: reacceptBlocking(document.effectiveAt, at),
-      });
-    }
-    return { pending };
-  };
-
-  return {
-    setNickname,
-    setLocation,
-    recordConsent,
-    readLegal,
-    listLegalVersions,
-    legalPending,
-  };
+  return { setNickname, setLocation, recordConsent, readLegal, listLegalVersions };
 };
 
 export type MemberSetup = ReturnType<typeof createMemberSetup>;
