@@ -172,8 +172,8 @@ describe.skipIf(!url)('ban, unban and duplicates on PostgreSQL (MOD-05-API-06)',
       INSERT INTO face_templates (user_id, vendor, vendor_template_ref_enc)
       VALUES (${id}::uuid, 'test', '\\x01'::bytea)`);
     await database.db.execute(sql`
-      INSERT INTO sessions (user_id, auth_method, absolute_expires_at)
-      VALUES (${id}::uuid, 'password', now() + interval '30 days')`);
+      INSERT INTO sessions (user_id, auth_method, absolute_expires_at, client_kind)
+      VALUES (${id}::uuid, 'password', now() + interval '30 days', 'app')`);
     return id;
   };
   const ask = async (action: string, targetId: string, change: Record<string, unknown>) => {

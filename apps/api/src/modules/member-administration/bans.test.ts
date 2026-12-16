@@ -195,12 +195,33 @@ describe('routes', () => {
       idempotency: createMemoryIdempotencyStore(),
     });
     app.route('/', admin);
-    const res = await app.request(`/admin/v1/members/${M1}/bans`, {
+    const headers = {
+      'content-type': 'application/json',
+      'idempotency-key': crypto.randomUUID(),
+    };
+    const ban = await app.request(`/admin/v1/members/${M1}/bans`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'idempotency-key': crypto.randomUUID() },
+      headers,
       body: JSON.stringify({ reason, reason_code: 'harassment' }),
     });
-    expect(res.status).toBe(503);
+    const lift = await app.request(`/admin/v1/members/${M1}/bans/${R1}/lift`, {
+      method: 'POST',
+      headers: { ...headers, 'idempotency-key': crypto.randomUUID() },
+      body: JSON.stringify({ reason }),
+    });
+    const resolve = await app.request('/admin/v1/members/duplicates/resolve', {
+      method: 'POST',
+      headers: { ...headers, 'idempotency-key': crypto.randomUUID() },
+      body: JSON.stringify({
+        reason,
+        keep_id: M1,
+        close_id: M2,
+        outcome: 'ban_evasion',
+        reason_code: 'harassment',
+      }),
+    });
+    // Without the engine, every ban route answers 503 to a valid request.
+    expect([ban.status, lift.status, resolve.status]).toEqual([503, 503, 503]);
   });
 });
 
