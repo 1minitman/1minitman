@@ -420,13 +420,6 @@
             ],
             "format": "uuid"
           },
-          "target_ref": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -440,7 +433,6 @@
           "kind",
           "gate",
           "target_user_id",
-          "target_ref",
           "created_at",
           "expires_at"
         ]
@@ -487,16 +479,6 @@
           },
           "refund": {
             "$ref": "#/components/schemas/BadgeRefund"
-          },
-          "pending_action": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/PendingActionSummary"
-              },
-              {
-                "description": "After approval, the action the app was stopped at (open_profile, open_chat and the other client kinds), delivered once: this read completes it, and the app performs it (TRX-229). A Like or Somewhat is replayed by the server instead."
-              }
-            ]
           }
         },
         "required": [
@@ -504,8 +486,7 @@
           "fix_step",
           "member_message_key",
           "sla_hours",
-          "refund",
-          "pending_action"
+          "refund"
         ]
       },
       "BadgeRefund": {
