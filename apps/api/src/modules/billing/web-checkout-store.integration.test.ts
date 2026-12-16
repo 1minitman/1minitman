@@ -246,8 +246,8 @@ describe.skipIf(!ready)('the web checkout store on PostgreSQL', () => {
             RETURNING id::text AS id`
         : [];
       const [row] = await owner<{ id: string }[]>`
-        INSERT INTO sessions (user_id, device_id, auth_method, absolute_expires_at)
-        VALUES (${user}::uuid, ${device?.id ?? null}::uuid, 'password', now() + interval '1 day')
+        INSERT INTO sessions (user_id, device_id, auth_method, client_kind, absolute_expires_at)
+        VALUES (${user}::uuid, ${device?.id ?? null}::uuid, 'password', 'web', now() + interval '1 day')
         RETURNING id::text AS id`;
       return { session: row!.id, device: device?.id ?? null };
     };
