@@ -50,7 +50,16 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `number_in_use`: Number in use */
+                /** @description `suspended`: Account suspended */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `number_in_use`: Number in use */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -88,6 +97,15 @@ export interface paths {
                 };
                 /** @description `internal`: Internal error */
                 500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -147,6 +165,24 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
+                /** @description `suspended`: Account suspended */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `number_in_use`: Number in use */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `code_expired`: Code expired */
                 410: {
                     headers: {
@@ -176,6 +212,15 @@ export interface paths {
                 };
                 /** @description `internal`: Internal error */
                 500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
                     headers: {
                         [name: string]: unknown;
                     };

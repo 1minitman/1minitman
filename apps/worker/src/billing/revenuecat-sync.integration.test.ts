@@ -31,6 +31,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
   let worker: Database;
   let owner: postgres.Sql;
   const members: string[] = [];
+  const documents: string[] = [];
   const events: string[] = [];
   const notified: string[] = [];
   /** What the mocked RevenueCat answers, by app user. */
@@ -50,6 +51,13 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
       await owner`DELETE FROM refunds WHERE transaction_id IN
                     (SELECT id FROM transactions WHERE user_id = ANY(${ids}::uuid[]))`;
       await owner`DELETE FROM transactions WHERE user_id = ANY(${ids}::uuid[])`;
+      // P-0535's evidence: consent_records is append-only, cleared as preferences' test does.
+      await owner.begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = replica`;
+        await tx`DELETE FROM consent_records WHERE user_id = ANY(${ids}::uuid[])`;
+      });
+      if (documents.length > 0)
+        await owner`DELETE FROM legal_documents WHERE id = ANY(${documents}::uuid[])`;
       await owner`DELETE FROM subscription_events WHERE subscription_id IN
                     (SELECT id FROM subscriptions WHERE user_id = ANY(${ids}::uuid[]))`;
       await owner`DELETE FROM entitlement_grants WHERE user_id = ANY(${ids}::uuid[])`;
@@ -337,6 +345,34 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
     });
   });
 
+  test('P-0519: a guided App Store request is settled by the store refund, never doubled', async () => {
+    const user = await member();
+    const base = { app_user_id: user, product_id: PREMIUM, original_transaction_id: `otg-${user}` };
+    provider.set(user, { subscriptions: { [PREMIUM]: sub() }, purchases: {} });
+    await run([await stored({ type: 'INITIAL_PURCHASE', ...base, transaction_id: `g-${user}` })]);
+    const [paid] = await worker.sql<{ id: string }[]>`
+      SELECT id::text AS id FROM transactions WHERE user_id = ${user}::uuid`;
+    // The system asked for it (a badge not approved, P-0522); Apple is to refund it.
+    await worker.sql`
+      INSERT INTO refunds (transaction_id, amount_usd_cents, reason, status, initiated_by,
+                           idempotency_key, access_action, store_guided)
+      VALUES (${paid!.id}::uuid, 250, 'service_issue', 'pending', 'system', ${`guided-${user}`},
+              'revoke_now', true)`;
+    provider.set(user, {
+      subscriptions: { [PREMIUM]: sub({ refundedAt: '2026-12-13T00:00:00Z' }) },
+      purchases: {},
+    });
+    const refund = await stored({ type: 'REFUND', ...base, transaction_id: `g-${user}` });
+    expect(await run([refund])).toMatchObject({ processed: 1 });
+    const rows = await worker.sql`
+      SELECT status, store_guided AS guided, provider_refund_id AS ref, completed_at IS NOT NULL AS done
+        FROM refunds WHERE transaction_id = ${paid!.id}::uuid`;
+    expect(rows.map((r) => ({ ...r }))).toEqual([
+      { status: 'succeeded', guided: true, ref: `revenuecat:${refund}`, done: true },
+    ]);
+    expect((await state(user)).money[0]?.status).toBe('refunded');
+  });
+
   test('GAP-MOD10-29: a store Black Badge is recorded and marked to fulfil; nothing is granted', async () => {
     const user = await member();
     provider.set(user, {
@@ -370,6 +406,70 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
       subscription_id: null,
     });
     expect((await state(user)).grants).toEqual([]);
+  });
+
+  test('P-0535: a store purchase records the terms accepted; no device, country or 3-DS comes with it', async () => {
+    const terms = async (user: string, at: string) => {
+      const [doc] = await owner<{ id: string }[]>`
+        INSERT INTO legal_documents (kind, version, locale, title, short_version_md, body_md)
+        VALUES ('terms', ${`7.${Math.floor(Math.random() * 1e6)}`}, 'en', 'Terms', 'Short', 'Body')
+        RETURNING id::text AS id`;
+      documents.push(doc!.id);
+      await owner`
+        INSERT INTO consent_records (user_id, kind, action, document_id, version, screen_code, created_at)
+        VALUES (${user}::uuid, 'terms', 'granted', ${doc!.id}::uuid, '1.0', 'B1', ${at})`;
+      return doc!.id;
+    };
+    const evidence = async (user: string) =>
+      (
+        await worker.sql<{ kind: string; terms: string | null; rest: boolean }[]>`
+          SELECT kind::text AS kind, terms_document_id::text AS terms,
+                 (device_id IS NULL AND ip_country IS NULL AND three_ds_result IS NULL
+                  AND refund_policy_document_id IS NULL) AS rest
+            FROM transactions WHERE user_id = ${user}::uuid ORDER BY created_at, id`
+      ).map((r) => ({ ...r }));
+
+    // A subscription bought now: the terms accepted before it.
+    const subscriber = await member();
+    const accepted = await terms(subscriber, '2026-12-01T00:00:00Z');
+    provider.set(subscriber, { subscriptions: { [PREMIUM]: sub() }, purchases: {} });
+    await run([
+      await stored({
+        type: 'INITIAL_PURCHASE',
+        app_user_id: subscriber,
+        product_id: PREMIUM,
+        transaction_id: `ev-${subscriber}`,
+        original_transaction_id: `oev-${subscriber}`,
+      }),
+    ]);
+    expect(await evidence(subscriber)).toEqual([{ kind: 'purchase', terms: accepted, rest: true }]);
+
+    // A Black Badge bought on 14 Dec: the terms of 1 Dec, not those of 20 Dec.
+    const buyer = await member();
+    const before = await terms(buyer, '2026-12-01T00:00:00Z');
+    await terms(buyer, '2026-12-20T00:00:00Z');
+    provider.set(buyer, {
+      subscriptions: {},
+      purchases: {
+        [BADGE]: [
+          {
+            storeTransactionId: `evb-${buyer}`,
+            purchasedAt: '2026-12-14T10:00:00Z',
+            store: 'app_store',
+            sandbox: true,
+          },
+        ],
+      },
+    });
+    await run([
+      await stored({
+        type: 'NON_RENEWING_PURCHASE',
+        app_user_id: buyer,
+        product_id: BADGE,
+        transaction_id: `evb-${buyer}`,
+      }),
+    ]);
+    expect(await evidence(buyer)).toEqual([{ kind: 'purchase', terms: before, rest: true }]);
   });
 
   test('only events whose signature was valid are claimed', async () => {

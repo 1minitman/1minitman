@@ -61,6 +61,7 @@ const verifyInput = {
   platform: 'android' as const,
   appVersion: null,
   ip: null,
+  clientKind: 'app' as const,
 };
 
 describe('phone sign-in, unit (MOD-03-API-07)', () => {

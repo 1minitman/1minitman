@@ -88,8 +88,10 @@ describe('the generated registry', () => {
     // appeals.restricted_text_max (GAP-MOD05-05); 0057's admin.member360_overview_items is not
     // public (GAP-MOD05-11); 0066 adds the public
     // discovery.distance_bands_km (TRX-233); 0084 adds chat.voice_max_seconds and
-    // chat.images_per_message_max (P-0450); 0111 (P-0503) adds appeals.evidence_max, public. 0113 adds the three public store links (GAP-MOD10-08, TRX-293).
-    expect(PUBLIC_REMOTE_CONFIG_KEYS).toHaveLength(58);
+    // chat.images_per_message_max (P-0450); 0111 (P-0503) adds appeals.evidence_max, public. 0113 adds the three public store links (GAP-MOD10-08, TRX-293). 0158 adds groups.reaction_set (GAP-MOD12-36); 0175 adds groups.pinned_max (GAP-MOD12-45).
+    expect(PUBLIC_REMOTE_CONFIG_KEYS).toHaveLength(60);
+    expect(PUBLIC_REMOTE_CONFIG_KEYS).toContain('groups.pinned_max');
+    expect(PUBLIC_REMOTE_CONFIG_KEYS).toContain('groups.reaction_set');
     expect(PUBLIC_REMOTE_CONFIG_KEYS).toContain('prompts.remove_undo_seconds');
     expect(PUBLIC_REMOTE_CONFIG_KEYS).not.toContain('admin.member360_overview_items');
     expect(PUBLIC_REMOTE_CONFIG_KEYS).toContain('appeals.restricted_text_max');
