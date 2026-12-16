@@ -11,7 +11,7 @@ import { SETTINGS_INTEGER_COLUMNS, safeInteger } from './infrastructure/settings
 // and rule 14 on emergency numbers.
 
 const codes = (from_path: string, to_target: string | null, code = 301) =>
-  redirectIssues({ from_path, to_target, code }).map((i) => i.code);
+  redirectIssues({ from_path, to_target, code }).map((i) => [i.reason, i.code].join(':'));
 
 describe('redirect targets (TRX-364)', () => {
   test('our hosts, our subdomains and the two store hosts', () => {
@@ -48,12 +48,13 @@ describe('redirect targets (TRX-364)', () => {
     expect(codes('/old', '/new')).toEqual([]);
     expect(codes('/status', 'https://status.1minitman.com')).toEqual([]);
     expect(codes('/gone', null, 410)).toEqual([]);
-    expect(codes('/gone', '/new', 410)).toEqual(['not_allowed']);
-    expect(codes('/old', null)).toEqual(['required']);
-    expect(codes('/old', '/old')).toEqual(['loop']);
-    expect(codes('/old', 'https://evil.example')).toEqual(['host_not_allowed']);
-    expect(codes('/old?x=1', '/new')).toEqual(['invalid_format']);
-    expect(codes('//old', '/new')).toEqual(['invalid_format']);
+    // Each check's reason, and the registry field code it is sent as (P-0631).
+    expect(codes('/gone', '/new', 410)).toEqual(['no_target:not_allowed']);
+    expect(codes('/old', null)).toEqual(['required:required']);
+    expect(codes('/old', '/old')).toEqual(['loop:not_allowed']);
+    expect(codes('/old', 'https://evil.example')).toEqual(['host_not_allowed:not_allowed']);
+    expect(codes('/old?x=1', '/new')).toEqual(['invalid:invalid_format']);
+    expect(codes('//old', '/new')).toEqual(['invalid:invalid_format']);
   });
 });
 
@@ -66,7 +67,7 @@ describe('site settings (rule 14)', () => {
   test('an emergency number needs who verified it and when', () => {
     expect(checkSetting('emergency_numbers', [{ country: 'NG', number: '112' }])).toMatchObject({
       ok: false,
-      errors: [{ path: 'value.0', code: 'unverified_number' }],
+      errors: [{ path: 'value.0', code: 'required', reason: 'unverified_number' }],
     });
     expect(
       checkSetting('emergency_numbers', [
@@ -81,11 +82,11 @@ describe('site settings (rule 14)', () => {
     expect(checkSetting('support_reply_times', { fr: 'Une heure' })).toMatchObject({ ok: false });
     expect(checkSetting('family', [])).toMatchObject({
       ok: false,
-      errors: [{ code: 'key_not_defined' }],
+      errors: [{ code: 'not_allowed', reason: 'key_not_defined' }],
     });
     expect(checkSetting('theme', {})).toMatchObject({
       ok: false,
-      errors: [{ code: 'unknown_key' }],
+      errors: [{ code: 'not_allowed', reason: 'unknown_key' }],
     });
   });
 });

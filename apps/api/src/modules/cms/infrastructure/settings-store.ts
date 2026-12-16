@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Database, Tx } from '@1minitman/db';
 import { sql, type SQL } from 'drizzle-orm';
 import { withAuditedAdminTx, type AuditContext, type AuditFn } from '../../admin-access';
-import type { ContentIssue } from '../domain/content';
+import { contentIssue, fieldErrorsOf, type ContentIssue } from '../domain/content';
 import { checkSetting, needsApproval, redirectIssues } from '../domain/settings';
 import { cursorInstant, isoInstant, type Row, type StoreResult } from './cms-store';
 
@@ -140,7 +140,12 @@ export interface CmsSettingsStore {
   deleteRedirect(context: AuditContext, id: string, token: string): Promise<StoreResult<null>>;
 }
 
-const validation = (errors: ContentIssue[]): Refusal => ({ ok: false, code: 'validation', errors });
+/** A validation refusal: the issues as the API sends them (registry field codes, P-0631). */
+const validation = (issues: ContentIssue[]): Refusal => ({
+  ok: false,
+  code: 'validation',
+  errors: fieldErrorsOf(issues),
+});
 
 export const postgresCmsSettingsStore = (database: Database): CmsSettingsStore => {
   const db = database.db;
@@ -289,7 +294,7 @@ export const postgresCmsSettingsStore = (database: Database): CmsSettingsStore =
               : sql`${sql.identifier(f)} = ${fields[f] as string | number | null}`,
         );
         if (set.length === 0)
-          refuse(validation([{ path: 'body', code: 'empty', message: 'Nothing to change' }]));
+          refuse(validation([contentIssue('body', 'empty', 'Nothing to change')]));
         const [after] = (await tx.execute(sql`
           UPDATE redirects SET ${sql.join(set, sql`, `)} WHERE id = ${id}::uuid RETURNING *`)) as unknown as Row[];
         await audit({

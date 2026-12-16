@@ -4,7 +4,7 @@ import {
   isHttpsUrl,
   isInternalPath,
 } from '@1minitman/contracts';
-import type { ContentIssue } from './content';
+import { contentIssue, type ContentIssue } from './content';
 
 /*
  * A28 site settings and redirects (MOD-15-API-04, P-0579; TRX-364; plan §4.3 rules 13–14). Pure.
@@ -26,20 +26,17 @@ export const checkSetting = (
   if (!checked.ok) {
     const errors: ContentIssue[] =
       checked.reason === 'invalid'
-        ? (checked.issues ?? []).map((i) => ({
-            path: ['value', ...i.path.map(String)].join('.'),
-            code: 'invalid',
-            message: i.message,
-          }))
+        ? (checked.issues ?? []).map((i) =>
+            contentIssue(['value', ...i.path.map(String)].join('.'), 'invalid', i.message),
+          )
         : [
-            {
-              path: 'key',
-              code: checked.reason,
-              message:
-                checked.reason === 'key_not_defined'
-                  ? 'This key has no defined shape yet (GAP-MOD15-20)'
-                  : 'Not a settings key',
-            },
+            contentIssue(
+              'key',
+              checked.reason,
+              checked.reason === 'key_not_defined'
+                ? 'This key has no defined shape yet (GAP-MOD15-20)'
+                : 'Not a settings key',
+            ),
           ];
     return { ok: false, code: 'validation', errors };
   }
@@ -49,11 +46,13 @@ export const checkSetting = (
     )
       .map((entry, i) => ({ entry, i }))
       .filter(({ entry }) => entry.number && (!entry.verified_by || !entry.verified_at))
-      .map(({ i }) => ({
-        path: `value.${i}`,
-        code: 'unverified_number',
-        message: 'A number needs verified_by and verified_at',
-      }));
+      .map(({ i }) =>
+        contentIssue(
+          `value.${i}`,
+          'unverified_number',
+          'A number needs verified_by and verified_at',
+        ),
+      );
     if (errors.length > 0) return { ok: false, code: 'validation', errors };
   }
   return { ok: true, value: checked.value };
@@ -93,28 +92,28 @@ export interface RedirectInput {
 export const redirectIssues = (redirect: Required<RedirectInput>): ContentIssue[] => {
   const issues: ContentIssue[] = [];
   if (!isInternalPath(redirect.from_path) || !isRedirectSource(redirect.from_path)) {
-    issues.push({
-      path: 'from_path',
-      code: 'invalid_format',
-      message: 'A path on the site: letters, digits and / _ . ~ -',
-    });
+    issues.push(
+      contentIssue('from_path', 'invalid', 'A path on the site: letters, digits and / _ . ~ -'),
+    );
   }
   if (redirect.code === 410) {
     if (redirect.to_target !== null) {
-      issues.push({ path: 'to_target', code: 'not_allowed', message: 'A 410 has no target' });
+      issues.push(contentIssue('to_target', 'no_target', 'A 410 has no target'));
     }
     return issues;
   }
   if (redirect.to_target === null) {
-    issues.push({ path: 'to_target', code: 'required', message: 'A 301 or 302 needs a target' });
+    issues.push(contentIssue('to_target', 'required', 'A 301 or 302 needs a target'));
   } else if (redirect.to_target === redirect.from_path) {
-    issues.push({ path: 'to_target', code: 'loop', message: 'A redirect cannot point to itself' });
+    issues.push(contentIssue('to_target', 'loop', 'A redirect cannot point to itself'));
   } else if (!isInternalPath(redirect.to_target) && !isAllowedRedirectHost(redirect.to_target)) {
-    issues.push({
-      path: 'to_target',
-      code: 'host_not_allowed',
-      message: `A path on the site, or https to ${REDIRECT_HOSTS.join(', ')} or a subdomain of ${OWN_DOMAIN}`,
-    });
+    issues.push(
+      contentIssue(
+        'to_target',
+        'host_not_allowed',
+        `A path on the site, or https to ${REDIRECT_HOSTS.join(', ')} or a subdomain of ${OWN_DOMAIN}`,
+      ),
+    );
   }
   return issues;
 };

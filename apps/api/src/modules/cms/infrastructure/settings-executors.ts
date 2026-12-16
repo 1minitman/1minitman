@@ -1,6 +1,7 @@
 import type { Tx } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import type { ApprovalExecutor, ApprovalRegistry } from '../../admin-access';
+import { contentIssue, fieldErrorsOf } from '../domain/content';
 import { checkSetting, needsApproval } from '../domain/settings';
 
 /*
@@ -40,12 +41,13 @@ export const settingsUpdateExecutor: ApprovalExecutor<SettingChange> = {
       return {
         code: 'validation',
         details: {
-          errors: [{ path: 'key', code: 'no_approval', message: 'This key changes directly' }],
+          errors: fieldErrorsOf([contentIssue('key', 'no_approval', 'This key changes directly')]),
         },
       };
     }
     const checked = checkSetting(key, change.value);
-    if (!checked.ok) return { code: 'validation', details: { errors: checked.errors } };
+    if (!checked.ok)
+      return { code: 'validation', details: { errors: fieldErrorsOf(checked.errors) } };
     return null;
   },
   async execute(tx, { approvalId, targetId, change, requestedBy }) {
