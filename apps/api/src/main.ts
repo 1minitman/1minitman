@@ -68,6 +68,11 @@ import {
   privacyVersionFrom,
 } from './modules/privacy';
 import {
+  createAdminExportStore,
+  createMemberExports,
+  postgresMemberExportStore,
+} from './modules/privacy';
+import {
   createConfigAdminRepository,
   createConfigBootstrapModule,
   createPlatformConfigModule,
@@ -152,7 +157,7 @@ import {
 } from './platform/auth';
 import { createRedisIdempotencyStore } from './platform/idempotency';
 import { createLogger } from './platform/logger';
-import { createR2Storage, r2ConfigFromEnv } from './platform/storage';
+import { createR2Storage, DEFAULT_DOWNLOAD_URL_SECONDS, r2ConfigFromEnv } from './platform/storage';
 import { createTranslationsModule, snapshotStoreFromEnv, icuProblem } from './modules/translations';
 import {
   createRequestMetrics,
@@ -832,6 +837,19 @@ const app = createApp({
       store: postgresMemberConsentStore(database),
       privacyVersion: privacyVersionFrom((kind, locale) => memberSetup.readLegal(kind, locale)),
     }),
+    // MOD-16-API-03 (P-0627): the data export; its links are signed in the `exports` bucket for
+    // at most DEFAULT_DOWNLOAD_URL_SECONDS (ruling Q1); without storage the link answers 503.
+    memberExports: createMemberExports({
+      store: postgresMemberExportStore(database),
+      sign: exportsStorage
+        ? (key, seconds) =>
+            exportsStorage.presignDownload(
+              { bucket: 'exports', key },
+              { expiresInSeconds: seconds },
+            )
+        : null,
+      linkSeconds: DEFAULT_DOWNLOAD_URL_SECONDS,
+    }),
     // MOD-06-API-02: B0 and B7.
     memberBadge: postgresBadgeStore(database),
     // MOD-06-API-06: PM4; after a withdrawal, the entitlement cache goes and the sockets hear it.
@@ -946,6 +964,8 @@ const app = createApp({
     legalDocuments: createLegalRepository(adminDatabase),
     // MOD-16-API-02 (P-0592): A36 Consents, consent state only.
     privacyConsents: createAdminConsentReads(adminDatabase),
+    // MOD-16-API-03 (P-0627): A36 Exports; never the storage key.
+    privacyExports: createAdminExportStore(adminDatabase),
     notificationTemplates: {
       repository: createTemplateRepository(adminDatabase),
       // MOD-11-API-04b: preview and the e-mail test send, through the API's e-mail sender. Both

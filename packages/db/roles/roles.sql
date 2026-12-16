@@ -391,6 +391,9 @@ GRANT EXECUTE ON FUNCTION finalize_block(uuid) TO app_worker;
 -- message's sender, for the member API only, for the caller's own report.
 GRANT EXECUTE ON FUNCTION freeze_report_messages(uuid, uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION report_message_sender(uuid, uuid) TO app_api;
+-- MOD-16-API-03 (P-0627, TRX-411, migration 0197): the member's own export download stamp, for
+-- the member API only (it holds no UPDATE on data_export_requests).
+GRANT EXECUTE ON FUNCTION record_export_download(uuid, uuid) TO app_api;
 
 -- Analytics: aggregates only.
 GRANT SELECT ON mv_admin_daily_kpis, mv_revenue_daily, mv_moderation_sla, v_research_summary TO app_readonly;

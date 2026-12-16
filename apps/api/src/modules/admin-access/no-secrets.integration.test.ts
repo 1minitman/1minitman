@@ -69,7 +69,7 @@ import { postgresSafetyReports } from '../safety-reports';
 import { createBadgeReviewModule } from '../verification';
 import { createSafetyAppealsModule } from '../safety-appeals';
 import { createLegalRepository } from '../legal-documents';
-import { createAdminConsentReads } from '../privacy';
+import { createAdminConsentReads, createAdminExportStore } from '../privacy';
 import { newRecoveryCodes } from './domain/recovery-codes';
 import { base32Decode, base32Encode, generateTotpSecret, totpCode, totpStep } from './domain/totp';
 import {
@@ -173,6 +173,9 @@ const A16_WRITE =
 const LEGAL_WRITE =
   'a MOD-16 legal write: a draft needs a valid body (kind, a two-part version, locale, title, Markdown body), a change needs If-Match on the row and a draft, a native review needs a pcm or fr draft, and publishing files an approval request for a draft that passes the publish checks; the scan sends none of these; their answers carry legal-document and approval fields only, never session, factor or credential data (MOD-16-API-01’s and MOD-16-API-01b’s own tests drive each to success)';
 
+const A36_EXPORT_WRITE =
+  'a MOD-16 A36 export write: creating one needs a privacy request of kind access or export naming a member, and a retry needs a failed export, neither of which the scan creates; their answers carry export and request-reference fields only, never the storage key or session, factor or credential data (MOD-16-API-03’s own tests drive each to success); it answers here with 404';
+
 /**
  * The write operations the scan does not drive to a 2xx, each with the reason. The gate checks
  * that exactly these, and no other write, never answered 2xx: a new operation, or a write that
@@ -253,6 +256,9 @@ export const NO_SUCCESS: Record<string, string> = {
   'POST /legal/{id}/publish': LEGAL_WRITE,
   // MOD-16-API-01b (P-0583): the native review of a pcm or fr draft.
   'POST /legal/{id}/native-review': LEGAL_WRITE,
+  // MOD-16-API-03 (P-0627): A36 Exports.
+  'POST /privacy/requests/{id}/export': A36_EXPORT_WRITE,
+  'POST /privacy/exports/{id}/retry': A36_EXPORT_WRITE,
 };
 
 /** One argon2 hash of the test password for every fixture in this file: each hash costs
@@ -580,6 +586,9 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
     // MOD-16-API-02 (P-0592): A36 Consents of the scan member, whose consent record carries an
     // address and a user agent that are needles (masked in the answer).
     if (path === '/privacy/consents') return memberId ? `?user_id=${memberId}` : '';
+    // MOD-16-API-03 (P-0627): A36 Exports, ready rows first among them the scan member's, whose
+    // storage key is a needle.
+    if (path === '/privacy/exports') return '?status=ready&limit=100';
     if (path === '/config/app-versions/preview') {
       return '?platform=ios&min_supported=1.0.0&latest=1.0.0';
     }
@@ -805,6 +814,9 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       legalDocuments: createLegalRepository(database),
       // MOD-16-API-02 (P-0592): A36 Consents on the real store.
       privacyConsents: createAdminConsentReads(database),
+      // MOD-16-API-03 (P-0627): A36 Exports on the real store; the scan member's export below
+      // carries a storage key that no answer may show.
+      privacyExports: createAdminExportStore(database),
       // MOD-06-API-07: A12 on the real store.
       badgeReview: {
         review: createBadgeReviewModule({
@@ -1499,6 +1511,9 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
             livenessRef: `liveness-scan-${run}-${letters}`,
             templateRef: new Uint8Array(randomBytes(48)),
             fingerprint: new Uint8Array(randomBytes(32)),
+            // MOD-16-API-03 (P-0627): the object key of a ready data export; A36 Exports lists the
+            // row and must never show it.
+            exportKey: `exports/scan-${run}-${letters}-archive.zip`,
           };
           const scanDevice = await withAdminTx(database, async (tx) => {
             const id = sql`${memberId}::uuid`;
@@ -1529,6 +1544,10 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
                 INSERT INTO consent_records (user_id, kind, action, version, screen_code, ip, user_agent)
                 VALUES (${id}, 'terms', 'granted', '0.9', 'C5', ${scan.consentIp}::inet, ${scan.userAgent})`);
             }
+            await tx.execute(sql`
+              INSERT INTO data_export_requests (user_id, status, ready_at, storage_key, bytes,
+                                                link_expires_at)
+              VALUES (${id}, 'ready', now(), ${scan.exportKey}, 4096, now() + interval '1 day')`);
             return device!.id;
           });
           add('MOD-05 member secrets: password hash, push token, liveness reference', [
@@ -1540,6 +1559,7 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
             ...byteForms(scan.templateRef),
             ...byteForms(scan.fingerprint),
           ]);
+          add('MOD-16 member data export storage key', [scan.exportKey]);
           add('MOD-05 member location and consent address', [
             '3.412345',
             '6.454321',

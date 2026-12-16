@@ -83,6 +83,12 @@ import {
   type MemberConsents,
 } from '../modules/privacy';
 import {
+  mountAdminExportRoutes,
+  mountMemberExportRoutes,
+  type AdminExportStore,
+  type MemberExports,
+} from '../modules/privacy';
+import {
   mountConfigAdminRoutes,
   mountConfigRoute,
   mountPlatformAdminRoutes,
@@ -317,6 +323,8 @@ export interface SurfaceDeps {
   legalDocuments?: LegalRepository;
   /** MOD-16-API-02: A36 Consents (`GET /admin/v1/privacy/consents`); absent, it answers 503. */
   privacyConsents?: AdminConsentReads;
+  /** MOD-16-API-03: A36 Exports (`/admin/v1/privacy/exports`, …); absent, they answer 503. */
+  privacyExports?: AdminExportStore;
   /** MOD-11 admin templates; absent, the routes answer 503. */
   notificationTemplates?: { repository?: TemplateRepository; preview?: TemplatePreview };
   /** MOD-11-API-06: the A26 logs and e-mail suppressions; absent, the routes answer 503. */
@@ -363,6 +371,8 @@ export interface SurfaceDeps {
    * 503 after their guard.
    */
   memberConsents?: MemberConsents;
+  /** MOD-16-API-03: `/v1/me/export` and its download link. Absent, they answer 503. */
+  memberExports?: MemberExports;
   /** MOD-08-API-05: the chat reads (list and search mounted). */
   memberChat?: ChatReads;
   /** MOD-08-API-06: the chat send. */
@@ -482,6 +492,13 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountMemberConsentRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberConsents ? { consents: deps.memberConsents } : {}),
+    });
+    // MOD-16-API-03 (P-0627): the member data export and its download link.
+    mountMemberExportRoutes(router, {
+      guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
+      idempotency: deps.idempotency,
+      ...(deps.memberExports ? { exports: deps.memberExports } : {}),
     });
     mountReactionRoutes(router, {
       guards: deps.auth.member,
@@ -666,6 +683,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountAdminConsentRoutes(router, {
       guards: deps.auth.admin,
       ...(deps.privacyConsents ? { reads: deps.privacyConsents } : {}),
+    });
+    // MOD-16-API-03 (P-0627): A36 Exports, the export of a privacy request and the retry.
+    mountAdminExportRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.privacyExports ? { store: deps.privacyExports } : {}),
     });
     mountLogAdminRoutes(router, {
       guards: deps.auth.admin,

@@ -83,6 +83,7 @@ const testTitles = async (file: string): Promise<Set<string>> => {
 
 const BADGE = '../verification/admin-review.integration.test.ts › ';
 const LEGAL_PROOF = "MOD-16's own tests (legal-documents/legal-admin.integration.test.ts)";
+const PRIVACY_EXPORTS_PROOF = "MOD-16's own tests (privacy/privacy-exports.integration.test.ts)";
 const mod06 = (proof: string[], ...writes: string[][]): Row => ({
   module: 'MOD-06',
   writes,
@@ -616,6 +617,18 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     writes: [['legal.version.native_review']],
     proof: LEGAL_PROOF,
   },
+  // MOD-16-API-03 (P-0627, TRX-411): A36 Exports, the export of a privacy request (a new row or
+  // today's row linked, ruling Q4) and the retry of a failed build; refusals write nothing.
+  'POST /admin/v1/privacy/requests/{id}/export': {
+    module: 'MOD-16',
+    writes: [['privacy.export.create']],
+    proof: PRIVACY_EXPORTS_PROOF,
+  },
+  'POST /admin/v1/privacy/exports/{id}/retry': {
+    module: 'MOD-16',
+    writes: [['privacy.export.retry']],
+    proof: PRIVACY_EXPORTS_PROOF,
+  },
 
   // MOD-11 templates (MOD-11-API-04a, TRX-152): a create, and a PATCH that is either a direct
   // edit or, for `required_channels` alone, an approval request (GAP-MOD11-17).
@@ -785,8 +798,9 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // 123 on develop, plus MOD-09-API-09b's three risk writes (P-0499), P-0490's six
     // (MOD-09-API-06b): watch, unwatch, QA, the age check's two writes and the ID open, and
     // MOD-09-API-08's four ladder and appeal writes (P-0494), and MOD-16-API-01's three legal
-    // writes (P-0575), and MOD-16-API-01b's legal native review (P-0583).
-    expect(writes.length).toBe(140);
+    // writes (P-0575), and MOD-16-API-01b's legal native review (P-0583), and MOD-16-API-03's
+    // export create and retry (P-0627): 140 + 2.
+    expect(writes.length).toBe(142);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
