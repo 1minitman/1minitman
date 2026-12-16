@@ -1,3 +1,5 @@
+import { AUTH_LINKS, type AuthLinks } from './links';
+import { welcomeLeadsIn, welcomeRoute } from './welcome-routes';
 import type { SessionMember } from '@/stores/session';
 
 /**
@@ -53,14 +55,20 @@ const ONBOARDING_ROUTES: Partial<Record<number, string>> = {
 };
 
 /**
- * The route a destination opens, or null while its screens are not built yet: welcome and
- * sign-in (MOD-03-MOB-02, -06), the set-up steps C1–C6 (MOD-03-MOB-05), H6 and AS5 (MOD-05). The
- * entry route keeps today's first screen for those until they exist (GAP-MOD03-91).
+ * The route a destination opens, or null while its screens are not built yet: sign-in
+ * (MOD-03-MOB-06), the set-up steps C1–C6 (MOD-03-MOB-05), H6 and AS5 (MOD-05). The entry route
+ * keeps today's first screen for those until they exist (GAP-MOD03-91).
  */
-export const routeFor = (destination: Destination): string | null =>
-  destination.area === 'onboarding'
+export const routeFor = (
+  destination: Destination,
+  links: AuthLinks = AUTH_LINKS,
+): string | null => {
+  // The welcome flow (A1–A5) is routed only once A5 offers a way in (`welcomeLeadsIn`).
+  if (destination.area === 'welcome') return welcomeLeadsIn(links) ? welcomeRoute(1) : null;
+  return destination.area === 'onboarding'
     ? (ONBOARDING_ROUTES[destination.step] ?? null)
     : (ROUTES[destination.area] ?? null);
+};
 
 /** Where the app goes when a destination has no screen yet: the entry route's fallback. */
 export const FALLBACK_ROUTE = '/specs';
