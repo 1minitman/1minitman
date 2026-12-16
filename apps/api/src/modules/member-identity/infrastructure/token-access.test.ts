@@ -78,6 +78,7 @@ describe('access tokens', () => {
     const issued = createAccessTokens(keys, ISSUER, at(0)).issue({
       memberId: MEMBER,
       sessionId: SESSION,
+      clientKind: 'app',
     });
     expect(issued.expiresAt.getTime() - T0.getTime()).toBe(ACCESS_TOKEN_SECONDS * 1000);
     const [head, body] = issued.token.split('.');
@@ -90,6 +91,7 @@ describe('access tokens', () => {
       iss: ISSUER,
       sub: MEMBER,
       sid: SESSION,
+      ck: 'app',
       iat: T0.getTime() / 1000,
       exp: T0.getTime() / 1000 + ACCESS_TOKEN_SECONDS,
     });
@@ -98,6 +100,7 @@ describe('access tokens', () => {
       memberId: MEMBER,
       sessionId: SESSION,
       expiresAt: issued.expiresAt,
+      clientKind: 'app',
     });
     const expired = createAccessTokens(keys, ISSUER, at(ACCESS_TOKEN_SECONDS));
     expect(await expired.verify(issued.token)).toBeNull();
@@ -107,6 +110,7 @@ describe('access tokens', () => {
     const { token } = createAccessTokens(keys, ISSUER, at(0)).issue({
       memberId: MEMBER,
       sessionId: SESSION,
+      clientKind: 'app',
     });
     expect(await createAccessTokens(keysOf(), ISSUER, at(0)).verify(token)).toBeNull();
     expect(
@@ -148,11 +152,39 @@ describe('access tokens', () => {
       [header, { ...claims, iat: iat + 120, exp: iat + 180 }],
       // Longer than 15 minutes.
       [header, { ...claims, exp: iat + ACCESS_TOKEN_SECONDS + 1 }],
+      // A client kind other than web or app (P-0517).
+      [header, { ...claims, ck: 'admin' }],
+      [header, { ...claims, ck: 7 }],
+      [header, { ...claims, ck: null }],
     ];
     for (const [h, c] of refused) {
       expect(await verifier.verify(forge(keys.privateKey, h, c))).toBeNull();
     }
     const notJson = `${Buffer.from('{').toString('base64url')}.${b64(claims)}.AAAA`;
     expect(await verifier.verify(notJson)).toBeNull();
+  });
+
+  test("P-0517: ck carries the session's client kind; a token without it reads as app", async () => {
+    const tokens = createAccessTokens(keys, ISSUER, at(0));
+    const web = tokens.issue({ memberId: MEMBER, sessionId: SESSION, clientKind: 'web' });
+    const [, body] = web.token.split('.');
+    expect(JSON.parse(Buffer.from(body!, 'base64url').toString())).toMatchObject({ ck: 'web' });
+    expect(await tokens.verify(web.token)).toMatchObject({ clientKind: 'web' });
+    expect(
+      await tokens.verify(
+        tokens.issue({ memberId: MEMBER, sessionId: SESSION, clientKind: 'app' }).token,
+      ),
+    ).toMatchObject({ clientKind: 'app' });
+    // Issued before the claim existed (at most one access-token lifetime after the deploy).
+    const iat = T0.getTime() / 1000;
+    const header = { alg: 'EdDSA', typ: 'JWT', kid: keys.kid };
+    const old = forge(keys.privateKey, header, {
+      iss: ISSUER,
+      sub: MEMBER,
+      sid: SESSION,
+      iat,
+      exp: iat + 60,
+    });
+    expect(await tokens.verify(old)).toMatchObject({ clientKind: 'app' });
   });
 });
