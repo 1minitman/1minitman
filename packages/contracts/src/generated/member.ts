@@ -18,6 +18,7 @@ import type { paths as paths_conversations } from './member/paths-conversations'
 import type { paths as paths_direct_specs } from './member/paths-direct-specs';
 import type { paths as paths_discovery } from './member/paths-discovery';
 import type { paths as paths_events } from './member/paths-events';
+import type { paths as paths_feedback } from './member/paths-feedback';
 import type { paths as paths_group_invites } from './member/paths-group-invites';
 import type { paths as paths_groups } from './member/paths-groups';
 import type { paths as paths_help } from './member/paths-help';
@@ -28,7 +29,6 @@ import type { paths as paths_likes } from './member/paths-likes';
 import type { paths as paths_matches } from './member/paths-matches';
 import type { paths as paths_me } from './member/paths-me';
 import type { paths as paths_media } from './member/paths-media';
-import type { paths as paths_meetups } from './member/paths-meetups';
 import type { paths as paths_messages } from './member/paths-messages';
 import type { paths as paths_options } from './member/paths-options';
 import type { paths as paths_plans } from './member/paths-plans';
@@ -36,10 +36,9 @@ import type { paths as paths_prompts } from './member/paths-prompts';
 import type { paths as paths_reactions } from './member/paths-reactions';
 import type { paths as paths_reports } from './member/paths-reports';
 import type { paths as paths_requests } from './member/paths-requests';
-import type { paths as paths_safety } from './member/paths-safety';
 import type { paths as paths_specs } from './member/paths-specs';
 import type { paths as paths_spotlight } from './member/paths-spotlight';
-import type { paths as paths_venues } from './member/paths-venues';
+import type { paths as paths_support } from './member/paths-support';
 import type { paths as paths_verification } from './member/paths-verification';
 
 export interface paths
@@ -57,6 +56,7 @@ export interface paths
     paths_direct_specs,
     paths_discovery,
     paths_events,
+    paths_feedback,
     paths_group_invites,
     paths_groups,
     paths_help,
@@ -67,7 +67,6 @@ export interface paths
     paths_matches,
     paths_me,
     paths_media,
-    paths_meetups,
     paths_messages,
     paths_options,
     paths_plans,
@@ -75,10 +74,9 @@ export interface paths
     paths_reactions,
     paths_reports,
     paths_requests,
-    paths_safety,
     paths_specs,
     paths_spotlight,
-    paths_venues,
+    paths_support,
     paths_verification {}
 export type { components };
 export type webhooks = Record<string, never>;

@@ -7,8 +7,15 @@ import {
   mountVerificationRoutes,
   type PhoneStep,
 } from '../modules/verification';
-import { mountGroupsReadRoutes, type GroupsReads } from '../modules/groups';
-import { registerDocsOnlyMemberRoutes, registerDocsOnlyPublicRoutes } from './docs-only';
+import {
+  mountGroupsCreateRoutes,
+  mountGroupsMembershipRoutes,
+  mountGroupsReadRoutes,
+  type GroupsCreate,
+  type GroupsMembership,
+  type GroupsReads,
+} from '../modules/groups';
+import { registerDocsOnlyMemberRoutes } from './docs-only';
 import { mountMemberBillingRoutes, type MemberBillingStore } from '../modules/billing';
 import type { Bucket, ObjectStorage } from '../platform/storage';
 import { SURFACES, WEBHOOKS_BASE_PATH, type SurfaceName } from '@1minitman/contracts';
@@ -154,6 +161,7 @@ import type { AdminStreamHub, WebSocketGateway } from '../platform/realtime';
 import { emptyAdminSearch, mountAdminSearchRoute, type AdminSearch } from '../platform/search';
 import { mountConsoleRoutes, type ConsoleRepository } from '../modules/console';
 import { mountHelpRoutes, type HelpStore } from '../modules/help';
+import { mountSupportRoutes, type SupportStore } from '../modules/support';
 import {
   mountStandingRoutes,
   type AppealService,
@@ -409,6 +417,10 @@ export interface SurfaceDeps {
   memberChat?: ChatReads;
   /** MOD-12-API-02: the Groups list and read. */
   memberGroups?: GroupsReads;
+  /** MOD-12-API-03: create a group. */
+  memberGroupsCreate?: GroupsCreate;
+  /** MOD-12-API-04: join, leave, mute, approve, decline, remove. */
+  memberGroupsMembership?: GroupsMembership;
   /** MOD-08-API-06: the chat send. */
   memberSend?: MessageSender;
   /** MOD-06-API-02: the badge overview and the member's vibes. Absent, the routes answer 503. */
@@ -444,6 +456,8 @@ export interface SurfaceDeps {
   memberPrompts?: Prompts;
   /** MOD-14-API-01 (P-0540): the help centre. */
   memberHelp?: HelpStore;
+  /** MOD-14-API-02 (P-0544): member tickets, messages and feedback. */
+  memberSupport?: SupportStore;
   /** MOD-09-API-02b: the client abuse-rule pack. Absent, the route answers 503. */
   memberRulePack?: RulePackSource;
   /** MOD-05-API-07: standing (H6, AS1) and appeals. Absent, the routes answer 503. */
@@ -566,6 +580,17 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.member,
       ...(deps.memberGroups ? { groups: deps.memberGroups } : {}),
     });
+    // MOD-12-API-04: membership.
+    mountGroupsMembershipRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberGroupsMembership ? { groups: deps.memberGroupsMembership } : {}),
+    });
+    // MOD-12-API-03: create (Idempotency-Key).
+    mountGroupsCreateRoutes(router, {
+      guards: deps.auth.member,
+      idempotency: deps.idempotency,
+      ...(deps.memberGroupsCreate ? { groups: deps.memberGroupsCreate } : {}),
+    });
     mountChatListRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberChat ? { chat: deps.memberChat } : {}),
@@ -669,6 +694,10 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.member,
       ...(deps.memberHelp ? { store: deps.memberHelp } : {}),
     });
+    mountSupportRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberSupport ? { store: deps.memberSupport } : {}),
+    });
     mountStandingRoutes(router, { ...deps.memberStanding, guards: deps.auth.member });
     mountAnnouncementMemberRoutes(router, {
       guards: deps.auth.member,
@@ -696,8 +725,6 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
   public: (router, deps) => {
     mountSiteConfigRoutes(router, { siteConfig: deps.siteConfig ?? unavailableSiteConfig });
     mountPlanRoutes(router, 'public', deps.plans ?? unwiredPlans);
-    // Not built yet: in the document only, 404 at runtime (docs-only.ts).
-    registerDocsOnlyPublicRoutes(router);
     return mountCatalogueRoute(router, 'public', deps.translations ?? unwiredTranslations);
   },
   admin: (router, deps) => {
