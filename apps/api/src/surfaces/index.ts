@@ -66,7 +66,12 @@ import {
   type Reactions,
   type SpecProfiles,
 } from '../modules/discovery';
-import { mountMemberAdminRoutes, type MemberReveals } from '../modules/member-administration';
+import {
+  mountMemberAdminRoutes,
+  mountMemberDirectoryRoutes,
+  type MemberDirectory,
+  type MemberReveals,
+} from '../modules/member-administration';
 import {
   mountMember360Routes,
   type Member360Reads,
@@ -593,7 +598,7 @@ export interface SurfaceDeps {
    * MOD-05 member administration on the admin login. API-01: the PII reveal
    * (`POST /admin/v1/members/{id}/pii/reveal`). Absent, it answers 503 after its guard.
    */
-  memberAdmin?: { reveals?: MemberReveals };
+  memberAdmin?: { reveals?: MemberReveals; directory?: MemberDirectory };
   /**
    * MOD-05-API-03a: Member 360 (`GET /admin/v1/members/{id}` and its 03a tabs) and the row-level
    * reveal on the reveal route. Absent, the reads answer 503 after their guard, and so does a
@@ -1140,6 +1145,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountMember360Routes(router, {
       guards: deps.auth.admin,
       ...(deps.member360?.reads ? { reads: deps.member360.reads } : {}),
+    });
+    mountMemberDirectoryRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.memberAdmin?.directory ? { directory: deps.memberAdmin.directory } : {}),
+      ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
     });
     mountPlatformAdminRoutes(router, {
       guards: deps.auth.admin,
