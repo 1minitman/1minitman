@@ -71,7 +71,12 @@ export {
   type AppealServiceDeps,
 } from './application/appeals';
 export type { AccountSignal } from './application/account-signal';
-export type { StandingStore, StandingTx } from './application/standing-ports';
+export type {
+  LegalPendingItem,
+  LegalPendingPort,
+  StandingStore,
+  StandingTx,
+} from './application/standing-ports';
 export { postgresStandingStore, standingTx } from './infrastructure/standing-store';
 export { createAccountSignal, type AccountSignalDeps } from './infrastructure/account-signal';
 export {

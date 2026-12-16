@@ -10,9 +10,9 @@ import type { Logger } from '../platform/logger';
 // notification and the desk rows carry dedupe keys besides. No phone number, token or location
 // is read or logged here (rule 28): the logs carry counts only.
 //
-// The trusted-contact alert of rule 11 (a `missed_checkin` message to each active contact,
-// through the outbox) waits for MOD-13-API-05 (trusted contacts) and MOD-13-WRK-03 (the sender):
-// GAP-MOD13-17. The desk's live `escalation.created` event goes with MOD-13-API-09 (coordinator);
+// The trusted-contact alert of rule 11 is a `missed_checkin` row in `trusted_contact_messages`
+// per active contact (MOD-13-API-05, P-0568), which the sender job (MOD-13-WRK-03) sends; the
+// share link of rule 16 joins it with MOD-13-API-06. The desk's live `escalation.created` event goes with MOD-13-API-09 (coordinator);
 // until then A15 sees the escalation on its next read, and each holder of `safety.escalations`
 // gets an `admin_notifications` row now.
 
@@ -87,15 +87,16 @@ export const markCheckinsDue = async (
  * one transaction: `alerted` with `alert_sent_at`, a `missed_checkin` escalation through
  * `raise_escalation()` (0161: merged into the member's open one for that meet-up), and one
  * `admin_notifications` row per active holder of `safety.escalations` (deduplicated per
- * escalation). The trusted-contact message waits (GAP-MOD13-17).
+ * escalation), and one `missed_checkin` message per active trusted contact (P-0568).
  */
 export const escalateMissedCheckins = async (
   database: Database,
   options: CheckinJobOptions,
-): Promise<{ escalated: number; noticed: number; failed: number }> => {
+): Promise<{ escalated: number; noticed: number; contacted: number; failed: number }> => {
   const at = (options.now ?? new Date()).toISOString();
   let escalated = 0;
   let noticed = 0;
+  let contacted = 0;
   // A row that cannot be escalated is left live for the next run and skipped for the rest of this
   // one; it never fails the batch (review of #555: one bad row must not hold every other alert).
   const failedIds: string[] = [];
@@ -143,6 +144,27 @@ export const escalateMissedCheckins = async (
                WHERE u.status = 'active'
               ON CONFLICT (admin_id, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING
               RETURNING admin_id::text AS admin_id`);
+            // Rule 11 (P-0568, closes GAP-MOD13-17): one missed_checkin message per active
+            // contact of the member (opted in, not removed), queued for the sender job, once per
+            // contact and meet-up. A contact who has not replied YES gets nothing (rule 14).
+            const queued = await one.execute<{ id: string }>(sql`
+              INSERT INTO trusted_contact_messages (trusted_contact_id, meetup_id, direction, kind, channel)
+              SELECT t.id, ${row.meetup_id}::uuid, 'outbound', 'missed_checkin',
+                     t.channel::text::notif_channel_t
+                FROM trusted_contacts t
+               WHERE t.user_id = ${row.user_id}::uuid AND t.status = 'active'
+                 AND t.removed_at IS NULL
+                 AND NOT EXISTS (SELECT 1 FROM trusted_contact_messages x
+                                  WHERE x.trusted_contact_id = t.id
+                                    AND x.meetup_id = ${row.meetup_id}::uuid
+                                    AND x.kind = 'missed_checkin')
+              RETURNING id::text AS id`);
+            if (queued.length > 0) {
+              await one.execute(sql`
+                UPDATE safety_escalations SET contacts_notified_at = ${at}::timestamptz
+                 WHERE id = ${raised.value.id}::uuid AND contacts_notified_at IS NULL`);
+            }
+            contacted += queued.length;
             return notices.length;
           });
           escalated += 1;
@@ -159,7 +181,7 @@ export const escalateMissedCheckins = async (
     });
     if (batch < (options.batchSize ?? CHECKIN_BATCH_SIZE)) break;
   }
-  return { escalated, noticed, failed: failedIds.length };
+  return { escalated, noticed, contacted, failed: failedIds.length };
 };
 
 /** `checkin.due`: every minute (`worker_jobs.cron`, migration 0141). */

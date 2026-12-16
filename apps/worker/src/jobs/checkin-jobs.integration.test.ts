@@ -204,7 +204,7 @@ describe.skipIf(!databaseTestsReady)('the check-in jobs', () => {
     expect(lines).toContainEqual(['check-ins due', ['due']]);
     expect(lines).toContainEqual([
       'missed check-ins escalated',
-      ['escalated', 'failed', 'noticed'],
+      ['contacted', 'escalated', 'failed', 'noticed'],
     ]);
     expect(JSON.stringify(logger.lines)).not.toMatch(/\+\d{6,}|latitude|longitude/);
   });
@@ -392,5 +392,82 @@ describe.skipIf(!databaseTestsReady)('the check-in jobs', () => {
         );
       });
     }
+  });
+
+  test('rule 11 (P-0568): each active trusted contact gets one missed_checkin message, a contact still waiting for YES none; a second run adds nothing', async () => {
+    const date = await acceptedDate(-30);
+    const contact = async (phone: string, active: boolean) => {
+      const [row] = await db.db.execute<{ id: string }>(sql`
+        INSERT INTO trusted_contacts (user_id, name, phone, channel, status, opt_in_sent_at, opted_in_at)
+        VALUES (${date.a}::uuid, 'Contact', ${phone}, 'sms',
+                ${active ? 'active' : 'waiting_opt_in'}::trusted_status_t, now(),
+                ${active ? sql`now()` : sql`NULL`})
+        RETURNING id::text AS id`);
+      return row!.id;
+    };
+    const active = await contact('+2348030000201', true);
+    const waiting = await contact('+2348030000202', false);
+    const options = { logger: recordingLogger(), now: NOW, onlyIds: date.checkins };
+    const first = await escalateMissedCheckins(db, options);
+    const second = await escalateMissedCheckins(db, options);
+    expect([first.contacted, second.contacted]).toEqual([1, 0]);
+    const messages = await db.db.execute<{
+      contact: string;
+      kind: string;
+      meetup_id: string;
+      channel: string;
+    }>(sql`
+      SELECT trusted_contact_id::text AS contact, kind, meetup_id::text AS meetup_id, channel::text AS channel
+        FROM trusted_contact_messages
+       WHERE trusted_contact_id = ANY(${`{${active},${waiting}}`}::uuid[])`);
+    expect(messages.map((m) => ({ ...m }))).toEqual([
+      { contact: active, kind: 'missed_checkin', meetup_id: date.meetup, channel: 'sms' },
+    ]);
+    const [e] = await db.db.execute<{ notified: boolean }>(sql`
+      SELECT contacts_notified_at IS NOT NULL AS notified FROM safety_escalations
+       WHERE user_id = ${date.a}::uuid AND kind = 'missed_checkin'`);
+    expect(e!.notified).toBe(true);
+  });
+
+  test('two meet-ups missed: each active contact gets one message for each; with no active contact the escalation is not marked contacted', async () => {
+    const first = await acceptedDate(-30);
+    const a = first.a;
+    const [sister] = await db.db.execute<{ id: string }>(sql`
+      INSERT INTO trusted_contacts (user_id, name, phone, channel, status, opt_in_sent_at, opted_in_at)
+      VALUES (${a}::uuid, 'Sister', '+2348030000211', 'sms', 'active', now(), now())
+      RETURNING id::text AS id`);
+    // A second date of the same member, in a chat with someone else.
+    const other = await user();
+    const [low, high] = [a, other].sort();
+    const [chat] = await db.db.execute<{ id: string }>(sql`
+      INSERT INTO conversations (kind, user_a, user_b, state)
+      VALUES ('direct_spec', ${low}::uuid, ${high}::uuid, 'open') RETURNING id::text AS id`);
+    await db.db.execute(sql`
+      INSERT INTO conversation_participants (conversation_id, user_id)
+      VALUES (${chat!.id}::uuid, ${a}::uuid), (${chat!.id}::uuid, ${other}::uuid)`);
+    const [second] = await db.db.execute<{ id: string }>(sql`
+      INSERT INTO meetups (kind, title, created_by, conversation_id, venue_id, starts_at, ends_at, status)
+      VALUES ('date', 'Tea', ${a}::uuid, ${chat!.id}::uuid, ${venue}::uuid,
+              ${at(-150)}::timestamptz, ${at(-30)}::timestamptz, 'accepted')
+      RETURNING id::text AS id`);
+    const secondCheckins = (
+      await db.db.execute<{ id: string }>(sql`
+        SELECT id::text AS id FROM safety_checkins WHERE meetup_id = ${second!.id}::uuid`)
+    ).map((r) => r.id);
+    const outcome = await escalateMissedCheckins(db, {
+      logger: recordingLogger(),
+      now: NOW,
+      onlyIds: [...first.checkins, ...secondCheckins],
+    });
+    expect(outcome.contacted).toBe(2);
+    const messages = await db.db.execute<{ meetup_id: string }>(sql`
+      SELECT meetup_id::text AS meetup_id FROM trusted_contact_messages
+       WHERE trusted_contact_id = ${sister!.id}::uuid AND kind = 'missed_checkin' ORDER BY meetup_id`);
+    expect(messages.map((m) => m.meetup_id)).toEqual([first.meetup, second!.id].sort());
+    // B, the other person of the first date, has no contacts: B's escalation is not marked.
+    const [b] = await db.db.execute<{ notified: boolean }>(sql`
+      SELECT contacts_notified_at IS NOT NULL AS notified FROM safety_escalations
+       WHERE user_id = ${first.b}::uuid AND kind = 'missed_checkin'`);
+    expect(b!.notified).toBe(false);
   });
 });

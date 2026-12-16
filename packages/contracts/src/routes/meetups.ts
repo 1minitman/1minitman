@@ -227,7 +227,7 @@ export const trustedContactsListRoute = createRoute({
   summary: 'Trusted contacts (LG4)',
   description: 'The caller’s live contacts with their status (Active, or Waiting for yes).',
   responses: {
-    ...problemResponses(...SESSION, 'rate_limited'),
+    ...problemResponses(...memberGuardProblems(), 'rate_limited'),
     200: { description: 'The contacts.', content: body(TrustedContactsSchema) },
   },
 });
@@ -241,7 +241,7 @@ export const trustedContactAddRoute = createRoute({
     'Starts `waiting_opt_in` and queues exactly one opt-in message (rule 14). At most `trusted_contacts.max` live contacts and no duplicate number (rule 13): 409 `illegal_state`; 422 `validation` for an invalid number or the member’s own.',
   request: { body: json(AddTrustedContactRequestSchema) },
   responses: {
-    ...problemResponses(...SESSION, 'validation', 'rate_limited', 'illegal_state'),
+    ...problemResponses(...memberGuardProblems(), 'validation', 'rate_limited', 'illegal_state'),
     201: { description: 'The new contact.', content: body(TrustedContactSchema) },
   },
 });
@@ -255,7 +255,7 @@ export const trustedContactRemoveRoute = createRoute({
     'TRX-037 replaces the id-less route. The contact’s live share links are revoked. Safe to repeat; 404 for another member’s contact.',
   request: { params: TrustedContactIdParamsSchema },
   responses: {
-    ...problemResponses(...SESSION, 'not_found', 'rate_limited'),
+    ...problemResponses(...memberGuardProblems(), 'not_found', 'rate_limited'),
     204: { description: 'Removed.' },
   },
 });

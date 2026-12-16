@@ -10,18 +10,24 @@ import {
 } from '../modules/verification';
 import {
   mountGroupsCreateRoutes,
+  mountGroupsManageRoutes,
   mountGroupsInvitesRoutes,
   mountGroupsMembershipRoutes,
   mountGroupsMessagesRoutes,
   mountGroupsReadRoutes,
   type GroupsCreate,
   type GroupsInvites,
+  type GroupsManage,
   type GroupsMembership,
   type GroupsMessages,
   type GroupsReads,
 } from '../modules/groups';
 import {
   mountMeetupsRoutes,
+  mountShareRoutes,
+  type SharePage,
+  mountTrustedContactsRoutes,
+  type TrustedContacts,
   mountVenuesRoutes,
   type Meetups,
   type VenuesSearch,
@@ -492,6 +498,8 @@ export interface SurfaceDeps {
   memberGroupsMembership?: GroupsMembership;
   /** MOD-12-API-05: invites, invite candidates and members. */
   memberGroupsInvites?: GroupsInvites;
+  /** MOD-12-API-08: edit, delete, roles, transfer, pins and the pinned strip. */
+  memberGroupsManage?: GroupsManage;
   /** MOD-12-API-06: group messages, read position and reactions. */
   memberGroupsMessages?: GroupsMessages;
   /** MOD-08-API-06: the chat send. */
@@ -500,6 +508,10 @@ export interface SurfaceDeps {
   memberVenues?: VenuesSearch;
   /** MOD-13-API-03: meet-ups (create, read, answer, propose, cancel). Absent, 503 after the guard. */
   memberMeetups?: Meetups;
+  /** MOD-13-API-05: LG4's trusted contacts. Absent, 503 after the guard. */
+  memberTrustedContacts?: TrustedContacts;
+  /** MOD-13-API-06: LG5, the trusted contact's page (public). Absent, 503. */
+  publicSharePage?: SharePage;
   /** MOD-06-API-02: the badge overview and the member's vibes. Absent, the routes answer 503. */
   memberBadge?: BadgeStore;
   /** MOD-06-API-05: submit, status and fix. Absent, the three routes answer 503. */
@@ -687,6 +699,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       idempotency: deps.idempotency,
       ...(deps.memberMeetups ? { meetups: deps.memberMeetups } : {}),
     });
+    // MOD-13-API-05: LG4's trusted contacts.
+    mountTrustedContactsRoutes(router, {
+      guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
+      ...(deps.memberTrustedContacts ? { contacts: deps.memberTrustedContacts } : {}),
+    });
     // MOD-08-API-05: the chat list and search.
     // MOD-12-API-05: invites and members; before the reads, for the fixed invite-candidates path.
     mountGroupsInvitesRoutes(router, {
@@ -697,6 +715,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountGroupsReadRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberGroups ? { groups: deps.memberGroups } : {}),
+    });
+    // MOD-12-API-08: the owner and admin controls.
+    mountGroupsManageRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberGroupsManage ? { manage: deps.memberGroupsManage } : {}),
     });
     // MOD-12-API-06: group messages, read position and reactions.
     mountGroupsMessagesRoutes(router, {
@@ -892,6 +915,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       timings: deps.publicForms?.timings ?? unwiredFormTimings,
     });
     mountPlanRoutes(router, 'public', deps.plans ?? unwiredPlans);
+    // MOD-13-API-06: LG5, the trusted contact's page.
+    mountShareRoutes(router, {
+      rateLimits: deps.rateLimits,
+      ...(deps.publicSharePage ? { page: deps.publicSharePage } : {}),
+    });
     // Not built yet: in the document only, 404 at runtime (docs-only.ts).
     registerDocsOnlyPublicRoutes(router);
     return mountCatalogueRoute(router, 'public', deps.translations ?? unwiredTranslations);

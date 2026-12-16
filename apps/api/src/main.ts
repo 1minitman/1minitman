@@ -8,6 +8,7 @@ import {
 import {
   createGroupsCreate,
   createGroupsInvites,
+  createGroupsManage,
   createGroupsMembership,
   createGroupsMessages,
   createGroupsReads,
@@ -15,6 +16,7 @@ import {
   groupsCodecs,
   groupsInvitesCodecs,
   postgresGroupsInvitesStore,
+  postgresGroupsManageStore,
   postgresGroupsMessagesStore,
   postgresGroupsReader,
   postgresGroupsMembershipWriter,
@@ -214,6 +216,10 @@ import {
 import { blockedListCodec, createBlockService, postgresBlockStore } from './modules/safety-blocks';
 import {
   createMeetups,
+  createTrustedContacts,
+  createSharePage,
+  postgresShareStore,
+  postgresTrustedContactsStore,
   createVenuesSearch,
   postgresMeetupsStore,
   postgresVenuesReader,
@@ -1123,6 +1129,16 @@ const app = createApp({
       flags: platformConfig.flags,
       codecs: groupsInvitesCodecs(),
     }),
+    // MOD-12-API-08 (TRX-365): the owner and admin controls through 0175's definers.
+    memberGroupsManage: createGroupsManage({
+      store: postgresGroupsManageStore(database),
+      writer: postgresGroupsWriter(database),
+      reads: groupsReads,
+      flags: platformConfig.flags,
+      abuse: postgresAbuseRuleEvaluator({ database, logger, limiter: rateLimits.limiter }),
+      publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
+      logger,
+    }),
     // MOD-12-API-06 (TRX-345): group messages through 0158's definers.
     memberGroupsMessages: createGroupsMessages({
       store: postgresGroupsMessagesStore(database),
@@ -1157,6 +1173,10 @@ const app = createApp({
       reader: postgresVenuesReader(database),
       codecs: venuesCodecs(),
     }),
+    // MOD-13-API-06 (TRX-362): LG5, by token hash through 0142's definers.
+    publicSharePage: createSharePage({ store: postgresShareStore(database) }),
+    // MOD-13-API-05 (TRX-353): trusted contacts through migration 0165's definers.
+    memberTrustedContacts: createTrustedContacts({ store: postgresTrustedContactsStore(database) }),
     // MOD-13-API-03 (TRX-340): meet-ups through migration 0154's definers.
     memberMeetups: createMeetups({
       store: postgresMeetupsStore(database),
@@ -1257,7 +1277,12 @@ const app = createApp({
     // MOD-09-API-02b (TRX-281): the client abuse-rule pack.
     memberRulePack: postgresRulePackSource(database),
     memberStanding: {
-      standing: createStandingService({ store: postgresStandingStore(database) }),
+      standing: createStandingService({
+        store: postgresStandingStore(database),
+        // MOD-16-API-01b (GAP-MOD16-22): the re-accept block, from the member set-up module.
+        legal: { pendingFor: (memberId) => memberSetup.legalPending({ memberId }) },
+        logger,
+      }),
       appeals: createAppealService({ store: postgresStandingStore(database) }),
     },
     memberAnnouncements: createMemberAnnouncements(database),

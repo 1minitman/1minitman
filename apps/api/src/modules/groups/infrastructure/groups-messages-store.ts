@@ -213,6 +213,23 @@ export const postgresGroupsMessagesStore = (database: Database): GroupsMessagesS
           return reactionsOf(row!.r);
         }),
       ),
+    postSystem: (actorId, groupId, meetupId, pinned) =>
+      as(actorId, (tx) =>
+        attempt(tx, async (sp) => {
+          const [row] = await rows<{ message_id: string; created_at: string; replayed: boolean }>(
+            sp,
+            sql`SELECT p.message_id::text AS message_id, ${iso(sql`p.created_at`)} AS created_at,
+                       p.replayed
+                  FROM post_group_system_message(${actorId}::uuid, ${groupId}::uuid,
+                                                 ${meetupId}::uuid, ${pinned}) p`,
+          );
+          return {
+            messageId: row!.message_id,
+            createdAt: row!.created_at,
+            replayed: row!.replayed,
+          };
+        }),
+      ),
     audience: (memberId, groupId, messageId) =>
       as(memberId, async (tx) =>
         (
