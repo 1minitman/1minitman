@@ -214,6 +214,8 @@ import {
 import { blockedListCodec, createBlockService, postgresBlockStore } from './modules/safety-blocks';
 import {
   createMeetups,
+  createTrustedContacts,
+  postgresTrustedContactsStore,
   createVenuesSearch,
   postgresMeetupsStore,
   postgresVenuesReader,
@@ -1155,6 +1157,8 @@ const app = createApp({
       reader: postgresVenuesReader(database),
       codecs: venuesCodecs(),
     }),
+    // MOD-13-API-05 (TRX-353): trusted contacts through migration 0165's definers.
+    memberTrustedContacts: createTrustedContacts({ store: postgresTrustedContactsStore(database) }),
     // MOD-13-API-03 (TRX-340): meet-ups through migration 0154's definers.
     memberMeetups: createMeetups({
       store: postgresMeetupsStore(database),

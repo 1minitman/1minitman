@@ -48,6 +48,9 @@ export type MeetupRefusal =
   | 'full'
   | 'not_blocked'
   | 'snooze_limit'
+  | 'contact_limit'
+  | 'duplicate_contact'
+  | 'own_number'
   | 'not_due'
   | 'conversation_limit';
 
@@ -57,6 +60,7 @@ const REFUSALS: Record<string, Record<string, MeetupRefusal>> = {
     'venue not usable': 'venue_not_usable',
     'time in the past': 'time_in_past',
     'ends before it starts': 'ends_before_start',
+    'own number': 'own_number',
   },
   P0002: { 'not found': 'not_found' },
   '42501': {
@@ -73,6 +77,8 @@ const REFUSALS: Record<string, Record<string, MeetupRefusal>> = {
     full: 'full',
     'not blocked': 'not_blocked',
     'snooze limit': 'snooze_limit',
+    'contact limit': 'contact_limit',
+    'duplicate contact': 'duplicate_contact',
     'not due': 'not_due',
   },
   '53400': { 'conversation limit': 'conversation_limit' },
@@ -258,4 +264,35 @@ export const raiseEscalation = (
       status: row!.o_status,
       created: row!.o_created,
     };
+  });
+
+export interface AddTrustedContactInput {
+  actorId: string;
+  name: string;
+  /** E.164. Never logged (rule 28). */
+  phone: string;
+  channel: 'sms' | 'whatsapp';
+  relationship: string | null;
+}
+
+/** `add_trusted_contact(...)` (0165, rules 13 and 14): the new contact's id. */
+export const addTrustedContact = (
+  tx: Tx,
+  input: AddTrustedContactInput,
+): Promise<MeetupWrite<string>> =>
+  attempt(tx, async (savepoint) => {
+    const [row] = await savepoint.execute<{ id: string }>(sql`
+      SELECT add_trusted_contact(${input.actorId}::uuid, ${input.name}::text, ${input.phone}::e164,
+                                 ${input.channel}::otp_channel_t, ${input.relationship}::text)::text AS id`);
+    return row!.id;
+  });
+
+/** `remove_trusted_contact(...)` (0165, TRX-037): safe to repeat. */
+export const removeTrustedContact = (
+  tx: Tx,
+  input: { actorId: string; contactId: string },
+): Promise<MeetupWrite<void>> =>
+  attempt(tx, async (savepoint) => {
+    await savepoint.execute(sql`
+      SELECT remove_trusted_contact(${input.actorId}::uuid, ${input.contactId}::uuid)`);
   });

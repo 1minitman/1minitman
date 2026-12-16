@@ -1708,6 +1708,32 @@ export interface components {
             /** @description Sign-up in a beta city while `markets.beta_requires_invite` is on (GAP-MOD03-57). Redeemed once; an unknown, used or expired code is 422 on `invite_code`. */
             invite_code?: string | null;
         };
+        TrustedContacts: {
+            items: components["schemas"]["TrustedContact"][];
+        };
+        TrustedContact: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            phone: string;
+            channel: components["schemas"]["TrustedChannel"];
+            relationship: string | null;
+            status: components["schemas"]["TrustedStatus"];
+            /** Format: date-time */
+            opted_in_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        /** @enum {string} */
+        TrustedChannel: "sms" | "whatsapp";
+        /** @enum {string} */
+        TrustedStatus: "waiting_opt_in" | "active" | "opted_out" | "removed";
+        AddTrustedContactRequest: {
+            name: string;
+            phone: string;
+            channel?: components["schemas"]["TrustedChannel"];
+            relationship?: string;
+        };
         GroupInvitesPage: {
             items: components["schemas"]["GroupInvite"][];
             next_cursor: string | null;
@@ -1887,32 +1913,6 @@ export interface components {
         AgeCheckSubmit: {
             /** Format: uuid */
             media_id: string;
-        };
-        TrustedContacts: {
-            items: components["schemas"]["TrustedContact"][];
-        };
-        TrustedContact: {
-            /** Format: uuid */
-            id: string;
-            name: string;
-            phone: string;
-            channel: components["schemas"]["TrustedChannel"];
-            relationship: string | null;
-            status: components["schemas"]["TrustedStatus"];
-            /** Format: date-time */
-            opted_in_at: string | null;
-            /** Format: date-time */
-            created_at: string;
-        };
-        /** @enum {string} */
-        TrustedChannel: "sms" | "whatsapp";
-        /** @enum {string} */
-        TrustedStatus: "waiting_opt_in" | "active" | "opted_out" | "removed";
-        AddTrustedContactRequest: {
-            name: string;
-            phone: string;
-            channel?: components["schemas"]["TrustedChannel"];
-            relationship?: string;
         };
         SignInMethods: {
             methods: components["schemas"]["SignInMethod"][];

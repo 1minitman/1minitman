@@ -334,6 +334,8 @@ export {
   type UsabilityScorecard,
 } from './analytics-reads';
 export {
+  addTrustedContact,
+  removeTrustedContact,
   answerCheckin,
   raiseEscalation,
   snoozeCheckin,
@@ -346,6 +348,7 @@ export {
   respondMeetup,
 } from './meetup-writes';
 export type {
+  AddTrustedContactInput,
   EscalationKind,
   RaisedEscalation,
   RaiseEscalationInput,
