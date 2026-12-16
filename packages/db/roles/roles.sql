@@ -62,6 +62,13 @@ REVOKE ALL ON site_pages, site_page_sections, site_blocks, media_library, redire
   web_redirects_daily, v_content_queue
 FROM app_api;
 GRANT SELECT ON content_revisions TO app_api;
+-- Its row-level policy names app_api, so a fresh cluster (migrations before roles) gets it here;
+-- migration 0155 makes the same policy where the role already exists.
+DROP POLICY IF EXISTS content_revisions_public_read ON content_revisions;
+CREATE POLICY content_revisions_public_read ON content_revisions FOR SELECT TO app_api
+  USING (kind = 'publish' AND status = 'published' AND entity_type IN ('help_articles'));
+COMMENT ON POLICY content_revisions_public_read ON content_revisions IS
+  'The member and public API reads publish snapshots of published items whose publication is public, by entity type: help_articles (MOD-14 member help, #530). Each later public route adds its type in its own migration. TRX-341, migration 0155.';
 -- An admin's own test destinations (migration 0033, GAP-MOD11-02).
 REVOKE ALL ON admin_test_destinations FROM app_api;
 -- Trust signals are never shown to members (MOD-09 rule 33, migration 0098, TRX-275): the member
