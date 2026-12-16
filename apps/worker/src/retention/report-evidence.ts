@@ -1,0 +1,180 @@
+import { withWorkerTx, type Database } from '@1minitman/db';
+import { sql, type SQL } from 'drizzle-orm';
+import type { JobContext } from '../platform/job';
+import type { RetentionPart } from './parts';
+
+// The report-evidence part of `retention.purge` (MOD-16-WRK-03, P-0652; TRX-433; coordinator,
+// 16 Dec 2026). 1MM-DB-06's retention table: `report_evidence` is kept "12 months after
+// resolution", then "deleted unless on legal hold" by `retention.purge`; the `reports` table
+// comment (migration 0001): "Retention: 12 months after resolution (evidence) unless legal hold".
+// The months are `retention.report_evidence_months` (migration 0204: default 12, bounded 1..12; an
+// admin may shorten the retention, never extend it). MOD-16 plan §8 row 10 (every registry row
+// tested with an expired and a live row) and §11 (counts per rule in the job output).
+//
+// Due: evidence whose report has `resolved_at` set and older than the months. Kept, and counted
+// in `held`, while any of these holds (has_legal_hold() counts a hold waiting for approval, 0001):
+//   * a legal hold on the report, on its reported member or its reporter, or on the evidence's
+//     conversation;
+//   * a moderation case of the report that is not over: the case sourced on it
+//     (`source_table = 'reports'`, the API's report-store.ts) or the one it joined
+//     (`reports.case_id`, GAP-MOD09-37), in any status but `decided` or `closed` (case_status_t;
+//     the API's open set is queued, claimed, awaiting_member);
+//   * an appeal of an action taken on such a case that is not decided or withdrawn: the appeal's
+//     `moderation_action_id`, or its restriction's `action_id`, names a `moderation_actions` row
+//     whose `case_id` is the report's case, and its status is not `upheld`, `overturned` or
+//     `withdrawn` (appeal_status_t; the API's open set is submitted, in_review).
+// Each batch is one transaction: the rows are deleted (the DELETE takes their row locks; app_worker
+// may delete report evidence but not update it, so a FOR UPDATE claim is refused: roles.sql l.50;
+// retention.purge runs one at a time),
+// and, in the same transaction, each screenshot's asset (media kind `evidence`) that nothing else
+// refers to any more is soft-deleted (status `deleted`, as the media part's abandoned uploads;
+// `deleted_at` and `purge_after` now), so the media part deletes its objects and then the row on a
+// later run. A failure names the key or the step, never a value or personal data. No other asset is touched: a `media` snapshot points at a
+// member's own live photo. Idempotent: a second run finds nothing due. Counts only, never ids.
+
+export const REPORT_EVIDENCE_MONTHS_KEY = 'retention.report_evidence_months';
+export const REPORT_EVIDENCE_MONTHS_MIN = 1;
+/** Extending past 12 months is a legal decision (GAP-MOD16-47). */
+export const REPORT_EVIDENCE_MONTHS_MAX = 12;
+/** Evidence rows deleted per transaction. */
+export const REPORT_EVIDENCE_BATCH = 500;
+
+/**
+ * The months from `remote_config`. A missing key, a key not set (JSON null) or a value outside
+ * 1..12 fails the part: retention is never guessed, and a bad edit never deletes fresher evidence.
+ */
+export const parseReportEvidenceMonths = (value: unknown): number => {
+  if (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= REPORT_EVIDENCE_MONTHS_MIN &&
+    value <= REPORT_EVIDENCE_MONTHS_MAX
+  ) {
+    return value;
+  }
+  throw new Error(`${REPORT_EVIDENCE_MONTHS_KEY} must be a whole number of months from 1 to 12`);
+};
+
+export const readReportEvidenceMonths = async (database: Database): Promise<number> => {
+  const [row] = await database.sql<{ value: unknown }[]>`
+    SELECT value FROM remote_config WHERE key = ${REPORT_EVIDENCE_MONTHS_KEY}`;
+  if (!row) throw new Error(`${REPORT_EVIDENCE_MONTHS_KEY} is missing`);
+  return parseReportEvidenceMonths(row.value);
+};
+
+export interface ReportEvidenceCounts {
+  /** Evidence rows deleted. */
+  evidence: number;
+  /** Screenshot assets soft-deleted for the media part. */
+  assetsReleased: number;
+  /** Evidence rows due but kept by a hold, an open case or an open appeal. */
+  held: number;
+}
+
+export interface ReportEvidenceOptions {
+  signal?: AbortSignal;
+  /** Tests only: rows per transaction. */
+  batchSize?: number;
+  /** Tests only: consider the evidence of these reports and no others (the suites share a database). */
+  onlyReportIds?: readonly string[];
+}
+
+/** The cases of report `r`: the one sourced on it and the one it joined. */
+const ofReport = (c: SQL) =>
+  sql`((${c}.source_table = 'reports' AND ${c}.source_id = r.id) OR ${c}.id = r.case_id)`;
+
+/** Evidence `e` of report `r` that is past retention, within the test scope. */
+const due = (months: number, scope: string | null) =>
+  sql`r.resolved_at IS NOT NULL
+      AND r.resolved_at < now() - make_interval(months => ${months}::int)
+      AND (${scope}::uuid[] IS NULL OR r.id = ANY (${scope}::uuid[]))`;
+
+/** What keeps due evidence `e` of report `r`. */
+const kept = sql`(
+  has_legal_hold('report', r.id)
+  OR (r.reported_user_id IS NOT NULL AND has_legal_hold('user', r.reported_user_id))
+  OR (r.reporter_id IS NOT NULL AND has_legal_hold('user', r.reporter_id))
+  OR (e.conversation_id IS NOT NULL AND has_legal_hold('conversation', e.conversation_id))
+  OR EXISTS (SELECT 1 FROM moderation_cases c
+              WHERE ${ofReport(sql`c`)} AND c.status NOT IN ('decided', 'closed'))
+  OR EXISTS (SELECT 1 FROM appeals a
+               LEFT JOIN account_restrictions ar ON ar.id = a.restriction_id
+               JOIN moderation_actions ma ON ma.id = COALESCE(a.moderation_action_id, ar.action_id)
+               JOIN moderation_cases c ON c.id = ma.case_id
+              WHERE ${ofReport(sql`c`)}
+                AND a.status NOT IN ('upheld', 'overturned', 'withdrawn')))`;
+
+const uuidLiteral = (ids: readonly string[] | undefined): string | null =>
+  ids ? `{${ids.join(',')}}` : null;
+
+/** One batch in one transaction; answers the rows deleted and the assets released. */
+const purgeBatch = (database: Database, months: number, scope: string | null, size: number) =>
+  withWorkerTx(database, async (tx) => {
+    const gone = (await tx.execute(sql`
+      DELETE FROM report_evidence WHERE id IN (
+        SELECT e.id FROM report_evidence e JOIN reports r ON r.id = e.report_id
+         WHERE ${due(months, scope)} AND NOT ${kept}
+         ORDER BY e.id
+         LIMIT ${size})
+      RETURNING kind, media_id::text AS media_id`)) as unknown as {
+      kind: string;
+      media_id: string | null;
+    }[];
+    const screenshots = [
+      ...new Set(
+        gone.flatMap((row) => (row.kind === 'screenshot' && row.media_id ? [row.media_id] : [])),
+      ),
+    ];
+    if (screenshots.length === 0) return { evidence: gone.length, assetsReleased: 0 };
+    // After the delete, so this batch's own rows no longer count as references. The references
+    // other than report and appeal evidence are those 0114 lists for evidence uploads: an age
+    // check, and a report about the asset itself.
+    const released = (await tx.execute(sql`
+      UPDATE media_assets m SET status = 'deleted', deleted_at = now(), purge_after = now()
+       WHERE m.id = ANY (${uuidLiteral(screenshots)}::uuid[])
+         AND m.kind = 'evidence'
+         AND NOT EXISTS (SELECT 1 FROM report_evidence re WHERE re.media_id = m.id)
+         AND NOT EXISTS (SELECT 1 FROM appeal_evidence ae WHERE ae.media_id = m.id)
+         AND NOT EXISTS (SELECT 1 FROM age_verification_requests av WHERE av.media_id = m.id)
+         AND NOT EXISTS (SELECT 1 FROM reports rs
+                          WHERE rs.subject_type = 'media' AND rs.subject_id = m.id)
+      RETURNING m.id`)) as unknown as unknown[];
+    return { evidence: gone.length, assetsReleased: released.length };
+  });
+
+/** Deletes every due evidence row, batch by batch, until a short batch or the signal aborts. */
+export const purgeReportEvidence = async (
+  database: Database,
+  { signal, batchSize = REPORT_EVIDENCE_BATCH, onlyReportIds }: ReportEvidenceOptions = {},
+): Promise<ReportEvidenceCounts> => {
+  const months = await readReportEvidenceMonths(database);
+  const scope = uuidLiteral(onlyReportIds);
+  const counts: ReportEvidenceCounts = { evidence: 0, assetsReleased: 0, held: 0 };
+  for (;;) {
+    if (signal?.aborted) break;
+    const batch = await purgeBatch(database, months, scope, batchSize);
+    counts.evidence += batch.evidence;
+    counts.assetsReleased += batch.assetsReleased;
+    if (batch.evidence < batchSize) break;
+  }
+  const [row] = (await database.db.execute(sql`
+    SELECT count(*)::int AS n FROM report_evidence e JOIN reports r ON r.id = e.report_id
+     WHERE ${due(months, scope)} AND ${kept}`)) as unknown as { n: number }[];
+  counts.held = Number(row?.n ?? 0);
+  return counts;
+};
+
+/** The part `retention.purge` runs after the media part (MOD-09's data, MOD-16-WRK-03's rule). */
+export const reportEvidenceRetentionPart = (
+  options: Pick<ReportEvidenceOptions, 'batchSize' | 'onlyReportIds'> = {},
+): RetentionPart => ({
+  name: 'report-evidence',
+  owner: 'MOD-09',
+  async run(context: JobContext) {
+    const counts = await purgeReportEvidence(context.database, {
+      ...options,
+      ...(context.signal ? { signal: context.signal } : {}),
+    });
+    return { ...counts };
+  },
+});

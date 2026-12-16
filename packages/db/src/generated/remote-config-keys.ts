@@ -1309,6 +1309,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: 'safety',
   },
+  'retention.report_evidence_months': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'months',
+    min: 1,
+    max: 12,
+    group: 'privacy',
+  },
   'safety.ack_target_minutes': {
     valueType: 'int',
     isPublic: false,

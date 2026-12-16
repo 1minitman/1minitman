@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { compareCatalogue } from '../platform/catalogue';
-import { jobs, pendingJobs } from './index';
+import { jobs, pendingJobs, retentionParts } from './index';
 
 const NAME = /^[a-z0-9_]+(\.[a-z0-9_]+)+$/; // the worker_jobs.name CHECK, digits allowed by 0015
 
@@ -37,4 +37,12 @@ test('no job is both handled and pending, and none is listed twice', () => {
   // cms.media.process and site.rebuild from 0152 (TRX-058);
   // the database test checks the rows.
   expect(names).toHaveLength(84);
+});
+
+test('retention.purge runs the media part, then report evidence (P-0652, TRX-433)', () => {
+  expect(retentionParts.map((part) => [part.name, part.owner])).toEqual([
+    ['media', 'MOD-04'],
+    ['report-evidence', 'MOD-09'],
+  ]);
+  expect(jobs.filter((job) => job.name === 'retention.purge')).toHaveLength(1);
 });
