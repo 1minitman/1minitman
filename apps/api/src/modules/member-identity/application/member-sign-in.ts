@@ -1,6 +1,6 @@
 import { forgetEndedSessionsPushTokens, withMemberTx, type Database, type Tx } from '@1minitman/db';
 import { createHash } from 'node:crypto';
-import type { MemberPrincipal } from '../../../platform/auth';
+import type { MemberPrincipal, ReauthMethod } from '../../../platform/auth';
 import { ProblemError } from '../../../platform/errors';
 import type { Logger } from '../../../platform/logger';
 import { dummyPasswordHash, verifyPassword } from '../../../platform/passwords';
@@ -67,7 +67,7 @@ export interface SignInRepository extends SignInStore {
 export interface SignInSessions extends SessionStarter {
   revoke(tx: Tx, input: { memberId: string; reason: SessionRevokeReason }): Promise<string[]>;
   deny(sessionIds: string[]): Promise<void>;
-  openReauthWindow(sessionId: string): Promise<void>;
+  openReauthWindow(sessionId: string, method?: ReauthMethod): Promise<void>;
 }
 
 /** Sends a code to a phone by SMS, WhatsApp or voice. Unwired until MOD-11's template: 503. */
@@ -410,7 +410,11 @@ export const createMemberSignIn = (deps: MemberSignInDeps) => {
       if (challenge.userId !== account.id) throw new ProblemError('code_expired');
     }
     try {
-      await deps.sessions.openReauthWindow(principal.sessionId);
+      // The method is the window's value: deletion records it (MOD-16-API-04, plan rule 13).
+      await deps.sessions.openReauthWindow(
+        principal.sessionId,
+        'password' in proof ? 'password' : 'email_code',
+      );
     } catch (error) {
       deps.logger.error('re-auth window not written', {
         error: error instanceof Error ? error.message : String(error),

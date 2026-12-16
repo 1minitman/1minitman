@@ -3,8 +3,8 @@ import type { SessionAuthMethod, SessionRevokeReason } from '@1minitman/db/schem
 import type { RedisClient } from 'bun';
 import { sql } from 'drizzle-orm';
 import { createHash, randomBytes } from 'node:crypto';
-import type { RecentAuthCheck } from '../../../platform/auth';
-import { sessionDenyKey } from '../../../platform/auth';
+import type { RecentAuthCheck, ReauthMethod, ReauthWindowMethod } from '../../../platform/auth';
+import { reauthMethodOf, sessionDenyKey } from '../../../platform/auth';
 import { ProblemError } from '../../../platform/errors';
 import type { Logger } from '../../../platform/logger';
 import { ACCESS_TOKEN_SECONDS, type AccessTokens } from './token-access';
@@ -91,8 +91,16 @@ export interface SessionTokens {
    * when Redis fails or does not answer within the timeout; the caller decides what that means.
    */
   deny(sessionIds: string[]): Promise<void>;
-  /** Opens the 5-minute re-auth window of a session (after a successful re-authentication). */
-  openReauthWindow(sessionId: string): Promise<void>;
+  /**
+   * Opens the 5-minute re-auth window of a session (after a successful re-authentication), with
+   * the method used as its value. Without a method the value is `1`, which reads as `unknown`.
+   */
+  openReauthWindow(sessionId: string, method?: ReauthMethod): Promise<void>;
+  /**
+   * The method of the session's open window, `unknown` when it names none, null when no window is
+   * open. Rejects when Redis fails or does not answer within the timeout (fail closed).
+   */
+  reauthMethod(sessionId: string): Promise<ReauthWindowMethod | null>;
   /** The `M+` check for `requireRecentAuth()`. */
   recentAuth: RecentAuthCheck;
 }
@@ -281,9 +289,14 @@ export const createSessionTokens = (deps: {
 
     deny,
 
-    async openReauthWindow(sessionId) {
-      await redis.set(reauthKey(sessionId), '1', 'EX', REAUTH_SECONDS);
+    async openReauthWindow(sessionId, method) {
+      await redis.set(reauthKey(sessionId), method ?? '1', 'EX', REAUTH_SECONDS);
     },
+
+    reauthMethod: async (sessionId) =>
+      reauthMethodOf(
+        await withTimeout(redis.get(reauthKey(sessionId)), reauthTimeoutMs, 're-auth window'),
+      ),
 
     recentAuth: {
       isRecent: (principal) =>

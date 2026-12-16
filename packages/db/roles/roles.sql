@@ -246,6 +246,10 @@ GRANT INSERT (user_id, requested_on, privacy_request_id) ON data_export_requests
 -- and never changes or removes one; the admin API and the worker keep their table grants.
 REVOKE INSERT, UPDATE, DELETE ON privacy_requests FROM app_api;
 GRANT INSERT (user_id, kind, field, due_at, source) ON privacy_requests TO app_api;
+-- Migration 0196 (P-0624, TRX-407): account deletions. A member reads their own rows (the row
+-- policy of 0196) and writes them only through request_account_deletion() and
+-- cancel_account_deletion(), which run as definer; the admin API and the worker keep their grants.
+REVOKE INSERT, UPDATE, DELETE ON account_deletions FROM app_api;
 -- M5 · Trusted contacts: added waiting for the contact's opt-in; the descriptive fields edited;
 -- removal sets removed_at.
 REVOKE INSERT, UPDATE, DELETE ON trusted_contacts FROM app_api;
@@ -391,6 +395,10 @@ GRANT EXECUTE ON FUNCTION finalize_block(uuid) TO app_worker;
 -- message's sender, for the member API only, for the caller's own report.
 GRANT EXECUTE ON FUNCTION freeze_report_messages(uuid, uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION report_message_sender(uuid, uuid) TO app_api;
+-- MOD-16-API-04 (P-0624, TRX-407, migration 0196): AS3 deletion and AS5 Keep, for the member API
+-- only, for the caller's own account (0007 actor guard). MOD-16-API-05 grants its own caller.
+GRANT EXECUTE ON FUNCTION request_account_deletion(uuid, text[], text, boolean, text, boolean, text) TO app_api;
+GRANT EXECUTE ON FUNCTION cancel_account_deletion(uuid) TO app_api;
 
 -- Analytics: aggregates only.
 GRANT SELECT ON mv_admin_daily_kpis, mv_revenue_daily, mv_moderation_sla, v_research_summary TO app_readonly;

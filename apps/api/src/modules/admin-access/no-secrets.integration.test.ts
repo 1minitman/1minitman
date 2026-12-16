@@ -69,7 +69,7 @@ import { postgresSafetyReports } from '../safety-reports';
 import { createBadgeReviewModule } from '../verification';
 import { createSafetyAppealsModule } from '../safety-appeals';
 import { createLegalRepository } from '../legal-documents';
-import { createAdminConsentReads } from '../privacy';
+import { createAdminConsentReads, createAdminDeletionReads } from '../privacy';
 import { newRecoveryCodes } from './domain/recovery-codes';
 import { base32Decode, base32Encode, generateTotpSecret, totpCode, totpStep } from './domain/totp';
 import {
@@ -173,6 +173,9 @@ const A16_WRITE =
 const LEGAL_WRITE =
   'a MOD-16 legal write: a draft needs a valid body (kind, a two-part version, locale, title, Markdown body), a change needs If-Match on the row and a draft, a native review needs a pcm or fr draft, and publishing files an approval request for a draft that passes the publish checks; the scan sends none of these; their answers carry legal-document and approval fields only, never session, factor or credential data (MOD-16-API-01’s and MOD-16-API-01b’s own tests drive each to success)';
 
+const ERASE_NOW_WRITE =
+  'a MOD-16 erase-now request: it needs a reason and a member with no legal hold, and files an approval request under users.erase; the scan sends neither; its answer carries approval fields only, never session, factor or credential data (MOD-16-API-04’s own tests drive it to success)';
+
 /**
  * The write operations the scan does not drive to a 2xx, each with the reason. The gate checks
  * that exactly these, and no other write, never answered 2xx: a new operation, or a write that
@@ -253,6 +256,8 @@ export const NO_SUCCESS: Record<string, string> = {
   'POST /legal/{id}/publish': LEGAL_WRITE,
   // MOD-16-API-01b (P-0583): the native review of a pcm or fr draft.
   'POST /legal/{id}/native-review': LEGAL_WRITE,
+  // MOD-16-API-04 (P-0624): "Erase now" files an approval request.
+  'POST /privacy/deletions/{user_id}/erase-now': ERASE_NOW_WRITE,
 };
 
 /** One argon2 hash of the test password for every fixture in this file: each hash costs
@@ -805,6 +810,8 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       legalDocuments: createLegalRepository(database),
       // MOD-16-API-02 (P-0592): A36 Consents on the real store.
       privacyConsents: createAdminConsentReads(database),
+      // MOD-16-API-04 (P-0624): A36 Deletions on the real store.
+      privacyDeletions: createAdminDeletionReads(database),
       // MOD-06-API-07: A12 on the real store.
       badgeReview: {
         review: createBadgeReviewModule({

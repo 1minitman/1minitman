@@ -83,6 +83,8 @@ const testTitles = async (file: string): Promise<Set<string>> => {
 
 const BADGE = '../verification/admin-review.integration.test.ts › ';
 const LEGAL_PROOF = "MOD-16's own tests (legal-documents/legal-admin.integration.test.ts)";
+const ERASE_NOW_PROOF =
+  "MOD-16's own tests (privacy/privacy-deletions.integration.test.ts › erase now: requested, refused to the requester, approved by a second admin; the member is due now and both audit rows are written)";
 const mod06 = (proof: string[], ...writes: string[][]): Row => ({
   module: 'MOD-06',
   writes,
@@ -610,6 +612,12 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     proof: LEGAL_PROOF,
   },
   'POST /admin/v1/legal/{id}/publish': gated('legal.publish', LEGAL_PROOF, 'MOD-16'),
+  // MOD-16-API-04 (P-0624, TRX-407): "Erase now" under `users.erase` (four eyes, step-up).
+  'POST /admin/v1/privacy/deletions/{user_id}/erase-now': gated(
+    'privacy.erase_now',
+    ERASE_NOW_PROOF,
+    'MOD-16',
+  ),
   // MOD-16-API-01b (P-0583, TRX-368; GAP-MOD16-18): the native review of a pcm or fr draft.
   'POST /admin/v1/legal/{id}/native-review': {
     module: 'MOD-16',
@@ -785,8 +793,9 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // 123 on develop, plus MOD-09-API-09b's three risk writes (P-0499), P-0490's six
     // (MOD-09-API-06b): watch, unwatch, QA, the age check's two writes and the ID open, and
     // MOD-09-API-08's four ladder and appeal writes (P-0494), and MOD-16-API-01's three legal
-    // writes (P-0575), and MOD-16-API-01b's legal native review (P-0583).
-    expect(writes.length).toBe(140);
+    // writes (P-0575), and MOD-16-API-01b's legal native review (P-0583), and MOD-16-API-04's
+    // erase-now request (P-0624): 140 + 1 = 141.
+    expect(writes.length).toBe(141);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

@@ -1023,6 +1023,8 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     expect(await redis.exists(reauthKey(sessionId))).toBe(false);
     expect((await post('/auth/reauth', { password: PASSWORD }, auth)).status).toBe(204);
     expect(await redis.exists(reauthKey(sessionId))).toBe(true);
+    // The window's value is the method (MOD-16-API-04, ruling Q2): deletion records it.
+    expect(await redis.get(reauthKey(sessionId))).toBe('password');
     await redis.del(reauthKey(sessionId));
 
     // The new-device code's cool-down must pass before another code goes to the address.
@@ -1032,6 +1034,7 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     expect((await post('/auth/reauth', { code: otherCode(lastCode()) }, auth)).status).toBe(422);
     expect((await post('/auth/reauth', { code: lastCode() }, auth)).status).toBe(204);
     expect(await redis.exists(reauthKey(sessionId))).toBe(true);
+    expect(await redis.get(reauthKey(sessionId))).toBe('email_code');
     expect((await post('/auth/reauth', { password: PASSWORD })).status).toBe(401);
   });
 
