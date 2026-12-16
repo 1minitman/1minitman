@@ -1,4 +1,10 @@
-import { createMemberStatus, postgresStatusStore } from './modules/discovery';
+import {
+  createMemberStatus,
+  createPresenceWriter,
+  postgresPreferenceSource,
+  postgresStatusStore,
+  redisLivePresence,
+} from './modules/discovery';
 import {
   createGroupsCreate,
   createGroupsInvites,
@@ -384,7 +390,14 @@ const memberAuthPorts = {
     ? { tokens: accessTokens, recentAuth: sessionTokens.recentAuth }
     : {}),
 };
+// Live presence (P-0437, TRX-238): each heartbeat refreshes or removes `presence:{user_id}`.
+const presence = createPresenceWriter({
+  live: redisLivePresence(redis),
+  preferences: postgresPreferenceSource(database),
+  entitlements: memberEntitlements,
+});
 const gateway = createWebSocketGateway({
+  onHeartbeat: (principal) => presence.heartbeat(principal.memberId),
   tokens: memberAuthPorts.tokens,
   denyList: memberAuthPorts.denyList,
   relay,
@@ -1009,6 +1022,15 @@ const app = createApp({
       logger,
     }),
     // MOD-07-API-07: D2 status; the note passes the abuse rules for status_note.
+    statusSaved: async (memberId, chosen) => {
+      try {
+        await presence.saved(memberId, chosen);
+      } catch (error) {
+        logger.warn('live presence not updated after a status change', {
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    },
     memberStatus: createMemberStatus({
       store: postgresStatusStore(database),
       entitlements: memberEntitlements,
