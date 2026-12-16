@@ -70,7 +70,7 @@ const appWith = (rateLimits: RateLimits, key: string, options: AppOptions = {}) 
     app.use(
       '*',
       createMiddleware<AppEnv>(async (c, next) => {
-        c.set('member', { memberId, sessionId: 's' });
+        c.set('member', { memberId, sessionId: 's', clientKind: 'app' });
         await next();
       }),
     );
@@ -127,11 +127,7 @@ describe('rateLimit middleware', () => {
     expect(until).toBeGreaterThanOrEqual(before + 899_000);
     expect(until).toBeLessThanOrEqual(Date.now() + 900_000);
     expect((await app.request('/', from('1.1.1.1'))).status).toBe(423);
-    expect(
-      await rateLimits.limiter.lockRemaining(
-        `lock:test.ip:${createHash('sha256').update('1.1.1.1').digest('hex')}`,
-      ),
-    ).toBe(900);
+    expect(await rateLimits.limiter.lockRemaining('lock:test.ip:1.1.1.1')).toBe(900);
   });
 
   test('an inactive policy is not enforced and counts nothing', async () => {
@@ -274,7 +270,8 @@ describe('resolveSubject', () => {
     const app = createRouter();
     app.use('*', requestContext(createLogger('error')));
     app.get('/', (c) => {
-      if (principal?.member) c.set('member', { memberId: principal.member, sessionId: 's' });
+      if (principal?.member)
+        c.set('member', { memberId: principal.member, sessionId: 's', clientKind: 'app' });
       if (principal?.admin) c.set('admin', { adminId: principal.admin, sessionId: 's' });
       subject = resolveSubject({ scope }, c, identity);
       return c.text('ok');
@@ -285,8 +282,7 @@ describe('resolveSubject', () => {
   const sha = (value: string) => createHash('sha256').update(value).digest('hex');
 
   test('ip, account, account_ip, device, phone and email', async () => {
-    // The address is hashed, so no IP sits in a Redis key (P-0554, TRX-339).
-    expect(await contextFor('ip')).toBe(sha('9.9.9.9'));
+    expect(await contextFor('ip')).toBe('9.9.9.9');
     expect(await contextFor('account', undefined, { member: 'm1' })).toBe('m1');
     expect(await contextFor('account', 'staff@example.test')).toBe(sha('staff@example.test'));
     expect(await contextFor('account', undefined, { admin: 'a1' })).toBe('a1');
@@ -312,7 +308,7 @@ describe('resolveSubject', () => {
       return c.text('ok');
     });
     await app.request('/', from('9.9.9.9'));
-    expect(seen).toBe(createHash('sha256').update('1.1.1.1').digest('hex'));
+    expect(seen).toBe('1.1.1.1');
   });
 
   test('case and white-space variants of a supplied identity map to one subject', async () => {
@@ -351,9 +347,9 @@ describe('resolveSubject', () => {
     };
     const local = appIn('local');
     await local.request('/', { headers: { 'x-forwarded-for': '5.5.5.5, 6.6.6.6' } });
-    expect(subject).toBe(sha('5.5.5.5'));
+    expect(subject).toBe('5.5.5.5');
     await local.request('/');
-    expect(subject).toBe(sha('unknown'));
+    expect(subject).toBe('unknown');
 
     const staging = appIn('staging');
     await staging.request('/', {
@@ -363,7 +359,7 @@ describe('resolveSubject', () => {
         'x-forwarded-for': '5.5.5.5',
       },
     });
-    expect(subject).toBe(sha('7.7.7.7'));
+    expect(subject).toBe('7.7.7.7');
   });
 });
 
