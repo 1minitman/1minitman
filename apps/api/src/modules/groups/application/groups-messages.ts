@@ -104,18 +104,9 @@ export interface GroupsMessagesStore {
   ): Promise<MessagesOutcome<GroupReaction[]>>;
   /**
    * Who a frame about the message goes to: the active members not in a blocked pair with its sender
-   * (rule 19), whoever the acting member is (`group_message_audience()`, 0158). Server-internal:
-   * the membership less this list names who is blocked with the sender, so no route may return it
-   * (reviewer-agent, 15 Dec 2026); it is only the fan-out's recipient list.
+   * (rule 19), whoever the acting member is (`group_message_audience()`, 0158).
    */
   audience(memberId: string, groupId: string, messageId: string): Promise<string[]>;
-  /** `post_group_system_message()` (0171): the meet-up card, as the acting member. */
-  postSystem(
-    actorId: string,
-    groupId: string,
-    meetupId: string,
-    pinned: boolean,
-  ): Promise<MessagesOutcome<{ messageId: string; createdAt: string; replayed: boolean }>>;
 }
 
 /** One counted hit of a rate-limit policy for the member (`checkRateLimit`). */
@@ -200,49 +191,38 @@ export const groupMessageView = (row: GroupMessageRow) => ({
 
 export type GroupMessageView = ReturnType<typeof groupMessageView>;
 
-/**
- * The `group.message.*` fan-out (MOD-12-API-07): one frame to each member of the message's audience,
- * through the gateway's per-member channel (every API instance relays it to its sockets). Best
- * effort: a read of the list is the fallback (TR §4.2); a failure is logged, never thrown.
- */
-export const announceGroupFrame = async (
-  deps: Pick<GroupsMessagesDeps, 'store' | 'publish' | 'logger'>,
-  memberId: string,
-  groupId: string,
-  messageId: string,
-  frame: { type: string; data: Record<string, unknown> },
-) => {
-  let audience: string[] = [];
-  try {
-    audience = await deps.store.audience(memberId, groupId, messageId);
-  } catch (error) {
-    deps.logger.warn('group frame audience not read', {
-      error: error instanceof Error ? error.name : 'unknown',
-    });
-  }
-  for (const userId of audience) {
-    try {
-      await deps.publish(userId, frame);
-    } catch (error) {
-      deps.logger.warn('group frame not published', {
-        error: error instanceof Error ? error.name : 'unknown',
-      });
-    }
-  }
-};
-
 export const createGroupsMessages = (deps: GroupsMessagesDeps) => {
   const enabled = async (memberId: string) => {
     if (!(await deps.flags.isOn(GROUPS_ENABLED_FLAG, { userId: memberId }))) {
       throw new ProblemError('feature_disabled');
     }
   };
-  const announce = (
+
+  /** Best effort to each member who may see the message: a read of the list is the fallback (TR §4.2). */
+  const announce = async (
     memberId: string,
     groupId: string,
     messageId: string,
     frame: { type: string; data: Record<string, unknown> },
-  ) => announceGroupFrame(deps, memberId, groupId, messageId, frame);
+  ) => {
+    let audience: string[] = [];
+    try {
+      audience = await deps.store.audience(memberId, groupId, messageId);
+    } catch (error) {
+      deps.logger.warn('group frame audience not read', {
+        error: error instanceof Error ? error.name : 'unknown',
+      });
+    }
+    for (const userId of audience) {
+      try {
+        await deps.publish(userId, frame);
+      } catch (error) {
+        deps.logger.warn('group frame not published', {
+          error: error instanceof Error ? error.name : 'unknown',
+        });
+      }
+    }
+  };
 
   return {
     send: async (

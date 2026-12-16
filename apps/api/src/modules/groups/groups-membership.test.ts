@@ -30,7 +30,7 @@ const logger = {
 const guards: MemberGuards = {
   requireMember: () =>
     createMiddleware<AppEnv>(async (c, next) => {
-      c.set('member', { memberId: ME, sessionId: 's' });
+      c.set('member', { memberId: ME, sessionId: 's', clientKind: 'app' });
       await next();
     }),
   requireRecentAuth: () => createMiddleware<AppEnv>(async (_c, next) => next()),
@@ -84,7 +84,7 @@ const call = async (
   path: string,
   body?: unknown,
 ) => {
-  const res = await app.request(`/v1/groups/${G}${path}`, {
+  const res = await app.request(path, {
     method,
     headers: { 'content-type': 'application/json' },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -130,22 +130,24 @@ describe('the membership routes', () => {
   test('answers: join 200, leave 204, mute 200 and 404 without a membership, decisions 200; refusals through', async () => {
     const ok = appWith({});
     expect([
-      await call(ok, 'POST', '/join'),
-      await call(ok, 'POST', '/leave'),
-      await call(ok, 'PUT', '/mute', { muted: true }),
-      await call(appWith({ mute: () => Promise.resolve(null) }), 'PUT', '/mute', { muted: true }),
-      await call(ok, 'POST', `/members/${U}/approve`),
-      await call(ok, 'POST', `/members/${U}/decline`),
-      await call(ok, 'POST', `/members/${U}/remove`),
+      await call(ok, 'POST', `/v1/groups/${G}/join`),
+      await call(ok, 'POST', `/v1/groups/${G}/leave`),
+      await call(ok, 'PUT', `/v1/groups/${G}/mute`, { muted: true }),
+      await call(appWith({ mute: () => Promise.resolve(null) }), 'PUT', `/v1/groups/${G}/mute`, {
+        muted: true,
+      }),
+      await call(ok, 'POST', `/v1/groups/${G}/members/${U}/approve`),
+      await call(ok, 'POST', `/v1/groups/${G}/members/${U}/decline`),
+      await call(ok, 'POST', `/v1/groups/${G}/members/${U}/remove`),
       await call(
         appWith({ join: () => Promise.resolve({ ok: false, refusal: 'badge required' }) }),
         'POST',
-        '/join',
+        `/v1/groups/${G}/join`,
       ),
       await call(
         appWith({ leave: () => Promise.resolve({ ok: false, refusal: 'owner cannot leave' }) }),
         'POST',
-        '/leave',
+        `/v1/groups/${G}/leave`,
       ),
     ]).toEqual([
       [200, 'active', null],
@@ -162,8 +164,8 @@ describe('the membership routes', () => {
 
   test('the flag off is 404 feature_disabled; no service is 503; a malformed id is 422', async () => {
     expect([
-      await call(appWith({}, false), 'POST', '/join'),
-      await call(appWith(null), 'POST', '/join'),
+      await call(appWith({}, false), 'POST', `/v1/groups/${G}/join`),
+      await call(appWith(null), 'POST', `/v1/groups/${G}/join`),
       (await appWith({}).request('/v1/groups/not-a-uuid/join', { method: 'POST' })).status,
     ]).toEqual([[404, 'feature_disabled', null], [503, 'dependency_unavailable', null], 422]);
   });
