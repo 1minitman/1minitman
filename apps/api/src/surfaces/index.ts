@@ -1,4 +1,4 @@
-import { mountStatusRoutes, type MemberStatusService } from '../modules/discovery';
+import { mountStatusRoutes, type MemberStatusService, type Presence } from '../modules/discovery';
 import {
   type BadgeStore,
   type SubmissionStore,
@@ -459,6 +459,8 @@ export interface SurfaceDeps {
   invoiceStorage?: { storage: ObjectStorage; bucket: Bucket };
   /** MOD-07-API-07: D2 status. */
   memberStatus?: MemberStatusService;
+  /** P-0437: the live presence follows a saved status at once. */
+  statusSaved?: (memberId: string, presence: Presence) => Promise<void>;
   /** MOD-06-API-03: the badge phone step (B1, B2). Absent, both routes answer 503. */
   badgePhone?: PhoneStep;
   /** MOD-03-API-07: phone sign-in (P1). Absent, both routes answer 503. */
@@ -700,6 +702,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountStatusRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberStatus ? { status: deps.memberStatus } : {}),
+      ...(deps.statusSaved ? { afterSave: deps.statusSaved } : {}),
     });
     // Not built yet: in the document only, 404 at runtime (docs-only.ts).
     registerDocsOnlyMemberRoutes(router);
