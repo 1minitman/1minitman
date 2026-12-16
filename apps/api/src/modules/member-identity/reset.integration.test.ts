@@ -230,19 +230,24 @@ describe.skipIf(!ready)('password reset on PostgreSQL and Redis (MOD-03-API-05)'
   });
 
   test('rule 4: the same answer and comparable timing for an account and for nobody', async () => {
-    const rounds = 8;
+    // P-0625: one warm-up pair is not counted, and each round alternates which case goes first,
+    // so a runner that slows down or speeds up during the test moves both medians alike. The
+    // bound below is unchanged.
+    const rounds = 15;
     const knownMs: number[] = [];
     const unknownMs: number[] = [];
     const knownEmails: string[] = [];
-    for (let i = 0; i < rounds; i += 1) knownEmails.push((await member()).email);
-    for (let i = 0; i < rounds; i += 1) {
-      for (const [email, into] of [
+    for (let i = 0; i <= rounds; i += 1) knownEmails.push((await member()).email);
+    for (let i = 0; i <= rounds; i += 1) {
+      const pair = [
         [knownEmails[i]!, knownMs],
         [address(), unknownMs],
-      ] as const) {
+      ] as const;
+      for (const [email, into] of i % 2 === 0 ? pair : [pair[1], pair[0]]) {
         const t0 = performance.now();
         const res = await post('start', { email });
-        into.push(performance.now() - t0);
+        const took = performance.now() - t0;
+        if (i > 0) into.push(took);
         expect(res.status).toBe(202);
         const body = await json(res);
         expect(new Date(body.expires_at as string).getTime()).toBeGreaterThan(Date.now());
