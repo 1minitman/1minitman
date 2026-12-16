@@ -3,6 +3,7 @@ import {
   exportBadge,
   exportBody,
   exportErrors,
+  exportReasonError,
   exportRefusal,
   isBuilding,
   rowsText,
@@ -51,6 +52,16 @@ describe('exportErrors', () => {
     expect(exportErrors(draft({ reason: 'x'.repeat(2001) })).reason).toBe(
       'admin.audit_export.reason_too_long',
     );
+  });
+});
+
+describe('exportReasonError', () => {
+  it('lets 5 to 2,000 characters through, counted after trimming', () => {
+    expect(exportReasonError('  Audit  ')).toBe(undefined);
+    expect(exportReasonError('x'.repeat(2000))).toBe(undefined);
+    expect(exportReasonError('')).toBe('admin.audit_export.reason_required');
+    expect(exportReasonError('  Why ')).toBe('admin.audit_export.reason_too_short');
+    expect(exportReasonError('x'.repeat(2001))).toBe('admin.audit_export.reason_too_long');
   });
 });
 

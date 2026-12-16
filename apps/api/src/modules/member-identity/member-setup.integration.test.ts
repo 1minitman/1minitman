@@ -122,6 +122,7 @@ const accountAtC5 = async (firstName = 'Ada', stopBeforeC4 = false) => {
   emails.add(email);
   const sessions = createSessionTokens({ database: database!, redis: redis!, access });
   await postgresSignupAccounts(database!, sessions).open({
+    clientKind: 'app',
     email,
     locale: 'en',
     deviceHash: sha(`setup-${run}-${n}`),
@@ -134,7 +135,7 @@ const accountAtC5 = async (firstName = 'Ada', stopBeforeC4 = false) => {
       FROM users u JOIN sessions s ON s.user_id = u.id WHERE u.email = ${email}`);
   redisKeys.add(sessionDenyKey(row!.session));
   redisKeys.add(entitlementCacheKey(row!.member));
-  const caller = { memberId: row!.member, sessionId: row!.session };
+  const caller = { memberId: row!.member, sessionId: row!.session, clientKind: 'app' };
   const onboarding = createOnboardingModule({
     database: database!,
     redis: redis!,

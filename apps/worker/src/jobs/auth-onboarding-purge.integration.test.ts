@@ -5,6 +5,7 @@ import {
   LOCK_WAIT_MS,
   locked,
   locking,
+  migrationUrl,
   workerUrl,
 } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
@@ -34,9 +35,11 @@ describe('parsePurgeDays', () => {
 
 // auth.onboarding.purge as app_worker (MOD-03-WRK-01; TRX-131 (2), GAP-MOD03-21). Every run is
 // limited to this file's own accounts (`onlyUsers`): the suites share one database in CI. The
-// remote_config value is changed only inside a test and always put back.
-describe.skipIf(!databaseTestsReady)('auth.onboarding.purge', () => {
+// remote_config value is changed only inside a test and always put back, as the owner: the worker
+// only reads config (migration 0095).
+describe.skipIf(!databaseTestsReady || !migrationUrl)('auth.onboarding.purge', () => {
   let worker: Database;
+  let owner: Database;
   const made: string[] = [];
 
   const digest = () => Buffer.from(crypto.getRandomValues(new Uint8Array(32)));
@@ -56,8 +59,8 @@ describe.skipIf(!databaseTestsReady)('auth.onboarding.purge', () => {
       INSERT INTO devices (user_id, fingerprint_hash, platform)
       VALUES (${id}, ${digest()}, 'android') RETURNING id`;
     await worker.sql`
-      INSERT INTO sessions (user_id, device_id, auth_method, absolute_expires_at)
-      VALUES (${id}, ${device!.id}, 'password', now() + interval '90 days')`;
+      INSERT INTO sessions (user_id, device_id, auth_method, absolute_expires_at, client_kind)
+      VALUES (${id}, ${device!.id}, 'password', now() + interval '90 days', 'app')`;
     await worker.sql`
       INSERT INTO otp_challenges (purpose, channel, user_id, destination_hash, code_hash,
                                   expires_at, max_attempts)
@@ -114,11 +117,11 @@ describe.skipIf(!databaseTestsReady)('auth.onboarding.purge', () => {
   const withPurgeDays = async (value: string, run: () => Promise<void>) => {
     const [row] = await worker.sql<{ value: unknown }[]>`
       SELECT value FROM remote_config WHERE key = ${PURGE_DAYS_KEY}`;
-    await worker.sql`UPDATE remote_config SET value = ${value}::jsonb WHERE key = ${PURGE_DAYS_KEY}`;
+    await owner.sql`UPDATE remote_config SET value = ${value}::jsonb WHERE key = ${PURGE_DAYS_KEY}`;
     try {
       await run();
     } finally {
-      await worker.sql`
+      await owner.sql`
         UPDATE remote_config SET value = ${JSON.stringify(row!.value)}::jsonb
          WHERE key = ${PURGE_DAYS_KEY}`;
     }
@@ -130,6 +133,7 @@ describe.skipIf(!databaseTestsReady)('auth.onboarding.purge', () => {
   // waits for one test, not for this file.
   beforeAll(async () => {
     worker = createDatabase({ url: workerUrl ?? '', surface: 'worker', appEnv: 'local', max: 3 });
+    owner = createDatabase({ url: migrationUrl ?? '', surface: 'worker', appEnv: 'local', max: 1 });
   });
 
   afterAll(async () => {
@@ -142,7 +146,7 @@ describe.skipIf(!databaseTestsReady)('auth.onboarding.purge', () => {
         await worker.sql`SELECT purge_onboarding_user(${id})`;
       }
     });
-    await worker.close();
+    await Promise.all([worker.close(), owner.close()]);
   }, LOCK_WAIT_MS);
 
   test(

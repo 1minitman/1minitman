@@ -1,0 +1,669 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "1minitman Member API",
+    "version": "0.1.0"
+  },
+  "components": {
+    "schemas": {
+      "Problem": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer",
+            "minimum": 400,
+            "maximum": 599
+          },
+          "detail": {
+            "type": "string"
+          },
+          "instance": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{2,48}$"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "required",
+                    "invalid_format",
+                    "too_short",
+                    "too_long",
+                    "out_of_range",
+                    "contact_details",
+                    "reserved",
+                    "breached",
+                    "disposable_email",
+                    "provider_email_unverified",
+                    "voip_blocked",
+                    "not_allowed",
+                    "self"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path",
+                "code",
+                "message"
+              ]
+            }
+          },
+          "entitlement": {
+            "type": "string"
+          },
+          "upsell": {
+            "type": "string"
+          },
+          "permission": {
+            "type": "string"
+          },
+          "retry_after_seconds": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "tries_left": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "used": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "cause": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{1,48}$"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "instance",
+          "request_id",
+          "reason"
+        ]
+      },
+      "MediaSlot": {
+        "type": "object",
+        "properties": {
+          "media_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "photo",
+              "clip"
+            ]
+          },
+          "position": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          },
+          "is_main": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "quarantine",
+              "processing",
+              "active",
+              "hidden",
+              "rejected",
+              "deleted"
+            ]
+          },
+          "face_match": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "match",
+              "no_match",
+              "manual_review",
+              "not_required"
+            ]
+          },
+          "moderation_status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "flagged",
+              "rejected"
+            ]
+          },
+          "hidden_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "plan_lapsed",
+              "moderation",
+              "member",
+              "pending_upgrade",
+              null
+            ]
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url_expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "media_id",
+          "kind",
+          "position",
+          "is_main",
+          "status",
+          "face_match",
+          "moderation_status",
+          "hidden_reason",
+          "url",
+          "url_expires_at"
+        ]
+      },
+      "Intention": {
+        "type": "string",
+        "enum": [
+          "long_term",
+          "long_open_short",
+          "short_term",
+          "friends",
+          "figuring_out"
+        ]
+      },
+      "MemberTrial": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ends_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "converted_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "cancelled_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "started_at",
+          "ends_at",
+          "converted_at",
+          "cancelled_at"
+        ]
+      },
+      "MatchKind": {
+        "type": "string",
+        "enum": [
+          "match",
+          "maybe"
+        ]
+      },
+      "MessageReaction": {
+        "type": "object",
+        "properties": {
+          "message_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "emoji": {
+            "type": "string",
+            "minLength": 1
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "message_id",
+          "user_id",
+          "emoji",
+          "created_at"
+        ]
+      },
+      "BadgeContext": {
+        "type": "object",
+        "properties": {
+          "trigger_surface": {
+            "$ref": "#/components/schemas/BadgeTriggerSurface"
+          },
+          "pending_action": {
+            "$ref": "#/components/schemas/PendingActionInput"
+          }
+        },
+        "required": [
+          "trigger_surface"
+        ],
+        "additionalProperties": false,
+        "description": "TRX-220: read only when no application is open; that call then creates the draft and its pending action."
+      },
+      "BadgeTriggerSurface": {
+        "type": "string",
+        "enum": [
+          "like",
+          "somewhat",
+          "open_profile",
+          "chat",
+          "likes_tab",
+          "banner",
+          "daily_limit",
+          "help_article",
+          "maybe_match",
+          "spotlight",
+          "verification_status"
+        ]
+      },
+      "PendingActionInput": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "like",
+              "somewhat",
+              "open_profile",
+              "open_chat",
+              "keep_talking",
+              "direct_spec",
+              "go_international"
+            ]
+          },
+          "gate": {
+            "type": "string",
+            "enum": [
+              "black_badge",
+              "premium",
+              "gold"
+            ]
+          },
+          "target_user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "target_ref": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "kind",
+          "gate"
+        ],
+        "additionalProperties": false
+      },
+      "BadgeApplication": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "$ref": "#/components/schemas/BadgeStatus"
+          },
+          "steps_done": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BadgeStep"
+            }
+          },
+          "current_step": {
+            "$ref": "#/components/schemas/BadgeStep"
+          },
+          "trigger_surface": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BadgeTriggerSurface"
+              },
+              {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            ]
+          },
+          "fix_step": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BadgeStep"
+              },
+              {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            ]
+          },
+          "submitted_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "sla_due_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "steps_done",
+          "current_step",
+          "trigger_surface",
+          "fix_step",
+          "submitted_at",
+          "sla_due_at"
+        ]
+      },
+      "BadgeStatus": {
+        "type": "string",
+        "enum": [
+          "draft",
+          "submitted",
+          "in_review",
+          "needs_fix",
+          "approved",
+          "not_approved",
+          "withdrawn"
+        ]
+      },
+      "BadgeStep": {
+        "type": "string",
+        "enum": [
+          "phone",
+          "consent",
+          "photo",
+          "face_check",
+          "about",
+          "vibe",
+          "media",
+          "pay"
+        ]
+      },
+      "LikesSort": {
+        "type": "string",
+        "enum": [
+          "new",
+          "near",
+          "specs"
+        ]
+      },
+      "LikesKind": {
+        "type": "string",
+        "enum": [
+          "like",
+          "somewhat",
+          "direct"
+        ]
+      },
+      "IntroStatus": {
+        "type": "string",
+        "enum": [
+          "waiting",
+          "live",
+          "ended",
+          "decided",
+          "expired"
+        ]
+      },
+      "FairUseNotice": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "enum": [
+              "chat.fair_use"
+            ]
+          }
+        },
+        "required": [
+          "key"
+        ]
+      },
+      "DmKind": {
+        "type": "string",
+        "enum": [
+          "direct_spec",
+          "group_member"
+        ]
+      },
+      "DmStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "accepted",
+          "declined",
+          "blocked",
+          "expired",
+          "filtered"
+        ]
+      },
+      "SpecCard": {
+        "type": "object",
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nickname": {
+            "type": "string"
+          },
+          "age": {
+            "type": "integer",
+            "minimum": 18,
+            "maximum": 99
+          },
+          "is_verified": {
+            "type": "boolean"
+          },
+          "photo_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uri"
+          },
+          "distance_band": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "shared_specs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "active_now": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "user_id",
+          "nickname",
+          "age",
+          "is_verified",
+          "photo_url",
+          "distance_band",
+          "shared_specs",
+          "active_now"
+        ]
+      },
+      "CallJoin": {
+        "type": "object",
+        "properties": {
+          "call": {
+            "$ref": "#/components/schemas/Call"
+          },
+          "room_token": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "call",
+          "room_token"
+        ]
+      },
+      "Call": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "conversation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "caller_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "callee_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CallKind"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CallStatus"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "answered_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "ended_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "duration_s": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          }
+        },
+        "required": [
+          "id",
+          "conversation_id",
+          "caller_id",
+          "callee_id",
+          "kind",
+          "status",
+          "started_at",
+          "answered_at",
+          "ended_at",
+          "duration_s"
+        ]
+      },
+      "CallKind": {
+        "type": "string",
+        "enum": [
+          "audio",
+          "video"
+        ]
+      },
+      "CallStatus": {
+        "type": "string",
+        "enum": [
+          "ringing",
+          "active",
+          "missed",
+          "declined",
+          "ended",
+          "failed"
+        ]
+      }
+    },
+    "parameters": {}
+  },
+  "webhooks": {}
+}
