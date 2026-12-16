@@ -75,8 +75,8 @@ import { createSafetyCatalogueModule } from '../safety-catalogue';
 import { createCaseExtras, createSafetyCasesModule } from '../safety-cases';
 import { createSafetyRulesModule } from '../safety-rules';
 import { postgresSafetyRisk, registerRiskExecutors } from '../safety-risk';
+import { postgresAdminAnalytics } from '../analytics-admin';
 import { postgresSafetyReports } from '../safety-reports';
-import { postgresCmsStore } from '../cms';
 import { createBadgeReviewModule } from '../verification';
 import { createSafetyAppealsModule } from '../safety-appeals';
 import { createLegalRepository } from '../legal-documents';
@@ -188,25 +188,6 @@ const LEGAL_WRITE =
   'a MOD-16 legal write: a draft needs a valid body (kind, a two-part version, locale, title, Markdown body), a change needs If-Match on the row and a draft, and publishing files an approval request for a draft that passes the publish checks; the scan sends none of these; their answers carry legal-document and approval fields only, never session, factor or credential data (MOD-16-API-01’s own tests drive each to success)';
 const HELP_ADMIN_WRITE =
   'a help, macro or workflow write needs a reason and its fields in the body, which the scan’s empty body does not carry (422), and an existing category, article or macro; the help-admin integration test proves the 2xx (MOD-14-API-04)';
-const A28_WRITE =
-  'a MOD-15 A28 page, section or block write: a create needs a full body and every other write an existing page or block with its ETag, which the scan does not build; its answer carries content and workflow fields only, never session, factor or credential data (MOD-15-API-02’s own tests drive each to success); it answers here with 422 or 428';
-const A28_WRITES = Object.fromEntries(
-  (['pages', 'blocks'] as const).flatMap((kind) => [
-    [`POST /cms/${kind}`, A28_WRITE],
-    [`PATCH /cms/${kind}/{id}`, A28_WRITE],
-    ...[
-      'submit',
-      'approve',
-      'return',
-      'publish',
-      'schedule',
-      'unpublish',
-      'archive',
-      'native-review',
-    ].map((step) => [`POST /cms/${kind}/{id}/${step}`, A28_WRITE]),
-    [`POST /cms/${kind}/{id}/revisions/{rev}/restore`, A28_WRITE],
-  ]),
-);
 
 /**
  * The write operations the scan does not drive to a 2xx, each with the reason. The gate checks
@@ -324,9 +305,6 @@ export const NO_SUCCESS: Record<string, string> = {
   'POST /legal': LEGAL_WRITE,
   'PATCH /legal/{id}': LEGAL_WRITE,
   'POST /legal/{id}/publish': LEGAL_WRITE,
-  ...A28_WRITES,
-  'PUT /cms/pages/{id}/sections': A28_WRITE,
-  'DELETE /cms/blocks/{id}': A28_WRITE,
 };
 
 /** One argon2 hash of the test password for every fixture in this file: each hash costs
@@ -655,6 +633,10 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
     if (path === '/risk/identity-links') return `?user_id=${crypto.randomUUID()}`;
     // A rotation week's Monday and a city id; with no turns there the list is empty or a 404.
     if (path === '/spotlight') return '?week=2026-12-14&city_id=1';
+    // The A34 analytics tabs (MOD-18-API-04b, P-0607) read a range of UTC days (rule 15: at most 90).
+    if (path.startsWith('/analytics/')) {
+      return `?from=${day.toISOString().slice(0, 10)}&to=${now.toISOString().slice(0, 10)}`;
+    }
     if (path === '/config/app-versions/preview') {
       return '?platform=ios&min_supported=1.0.0&latest=1.0.0';
     }
@@ -893,8 +875,12 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
         scopesOf: (adminId: string, permission: string) =>
           adminScopes(database, adminId, permission),
       },
-      // MOD-15-API-02: A28 pages, sections and blocks on the real store.
-      cms: { store: postgresCmsStore(database) },
+      // MOD-18-API-04b (P-0607): the A34 analytics tabs on the real reads.
+      adminAnalytics: {
+        analytics: postgresAdminAnalytics(database),
+        scopesOf: (adminId: string, permission: string) =>
+          adminScopes(database, adminId, permission),
+      },
       // MOD-09-API-07: A14 reports on the real store; config at its fallbacks, no signer.
       safetyReports: {
         reports: postgresSafetyReports({
