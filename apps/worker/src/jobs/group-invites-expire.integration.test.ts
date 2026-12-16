@@ -17,6 +17,12 @@ describe.skipIf(!ready)('group_invites.expire', () => {
   let worker: Database;
   let owner: postgres.Sql;
   const run = randomUUID().slice(0, 8);
+  /**
+   * Digits as letters, for group names: `ck_groups_name_contact` refuses a name with five digits
+   * once its spaces are stripped, which random hex can produce (reviewer-agent, #605).
+   */
+  const letters = run.replace(/[0-9]/g, (digit) => 'abcdefghij'[Number(digit)] ?? 'a');
+  const nth = (n: number) => 'abcdefghijklmnopqrstuvwxyz'[n % 26] ?? 'z';
   const users: string[] = [];
   const groups: string[] = [];
 
@@ -46,7 +52,7 @@ describe.skipIf(!ready)('group_invites.expire', () => {
     const ownerId = await member();
     const [row] = await owner<{ id: string }[]>`
       INSERT INTO groups (owner_id, name, status, guidelines_accepted_at)
-      VALUES (${ownerId}, ${`Expiry ${run} ${groups.length}`}, 'active', now())
+      VALUES (${ownerId}, ${`Expiry ${letters} ${nth(groups.length)}`}, 'active', now())
       RETURNING id::text AS id`;
     groups.push(row!.id);
     return { id: row!.id, ownerId };
