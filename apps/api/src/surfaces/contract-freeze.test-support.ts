@@ -61,7 +61,8 @@ const methodFromOptions = (node: ts.Node): Method | null => {
   for (const property of node.properties) {
     if (
       ts.isPropertyAssignment(property) &&
-      property.name.getText() === 'method' &&
+      (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) &&
+      property.name.text === 'method' &&
       ts.isStringLiteral(property.initializer) &&
       isMethod(property.initializer.text)
     ) {
@@ -73,12 +74,19 @@ const methodFromOptions = (node: ts.Node): Method | null => {
 
 /** The request calls of one source file. */
 export const requestedPathsIn = (file: string, source: string): RequestedPath[] => {
-  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+  // No parent pointers: the scan reads each call's own children only, and parsing without them is
+  // about twice as fast over every test file (P-0599 follow-up, the merge-group timeout).
+  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, false, ts.ScriptKind.TS);
   const found: RequestedPath[] = [];
   const visit = (node: ts.Node) => {
     if (ts.isCallExpression(node)) {
-      const callee = node.expression.getText(sf);
-      const name = callee.split('.').pop() ?? '';
+      const expression = node.expression;
+      const isMethodCall = ts.isPropertyAccessExpression(expression);
+      const name = isMethodCall
+        ? expression.name.text
+        : ts.isIdentifier(expression)
+          ? expression.text
+          : '';
       const texts = node.arguments.map(literalText);
       const methodArg = texts.find((text): text is Method => text !== null && isMethod(text));
       const isRequestCall = name in METHOD_OF_HELPER || methodArg !== undefined;
@@ -86,7 +94,7 @@ export const requestedPathsIn = (file: string, source: string): RequestedPath[] 
         const method =
           methodArg ??
           node.arguments.map(methodFromOptions).find((m) => m !== null) ??
-          (callee.endsWith('.request') ? 'GET' : (METHOD_OF_HELPER[name] ?? null));
+          (isMethodCall && name === 'request' ? 'GET' : (METHOD_OF_HELPER[name] ?? null));
         for (const text of texts) {
           if (text === null || isMethod(text)) continue;
           const path = pathOf(text);
@@ -113,14 +121,25 @@ export const testFilesUnder = (dir: string): string[] =>
 export const requestedPathsUnder = (dir: string): RequestedPath[] =>
   testFilesUnder(dir).flatMap((file) => requestedPathsIn(file, readFileSync(file, 'utf8')));
 
+/** A requested segment with holes, compiled once (the scan compares each against every template). */
+const holePatterns = new Map<string, RegExp>();
+const holePattern = (requested: string): RegExp => {
+  let pattern = holePatterns.get(requested);
+  if (!pattern) {
+    const body = requested
+      .split(HOLE)
+      .map((piece) => piece.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+      .join('.*');
+    pattern = new RegExp(`^${body}$`);
+    holePatterns.set(requested, pattern);
+  }
+  return pattern;
+};
+
 const segmentMatches = (requested: string, template: string): boolean => {
   if (template.startsWith('{') && template.endsWith('}')) return requested.length > 0;
   if (!requested.includes(HOLE)) return requested === template;
-  const pattern = requested
-    .split(HOLE)
-    .map((piece) => piece.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-    .join('.*');
-  return new RegExp(`^${pattern}$`).test(template);
+  return holePattern(requested).test(template);
 };
 
 /** True when the requested segments name the template's segments (same length). */

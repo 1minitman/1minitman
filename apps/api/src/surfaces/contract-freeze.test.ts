@@ -157,7 +157,8 @@ describe('the contract freeze (MOD-19 §4.1, MOD-19-QA-01b)', () => {
       newlyUncovered: uncovered.filter((key) => !listed.includes(key)),
       nowCovered: listed.filter((key) => !uncovered.includes(key)),
     }).toEqual({ newlyUncovered: [], nowCovered: [] });
-  });
+    // It parses every API test file: well under a second here, a few on a slow runner (P-0599).
+  }, 30_000);
 
   test('(c) a path counts only inside a request call, never in a comment or a plain string', () => {
     const source = `
