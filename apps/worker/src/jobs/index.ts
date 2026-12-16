@@ -13,6 +13,7 @@ import { introExpire } from './intro-expire';
 import { auditVerifyChain } from './audit-verify-chain';
 import { blocksFinalize } from './blocks-finalize';
 import { badgeReminders } from './badge-reminders';
+import { meetupReminders } from './meetup-reminders';
 import { badgeRefundsFromProcess, createBadgeRefund } from './badge-refund';
 import { casesReleaseStale } from './cases-release-stale';
 import { createLivenessPurge, livenessVendorFromProcess } from './liveness-purge';
@@ -121,6 +122,9 @@ export const jobs: JobDefinition[] = [
   badgeReminders,
   createBadgeRefund({ refunds: badgeRefundsFromProcess }),
   createLivenessPurge({ vendor: livenessVendorFromProcess }),
+  // MOD-13-WRK-01 (P-0623, TRX-406): group event reminders (N08), date invite expiry and meet-up
+  // completion.
+  meetupReminders,
   // MOD-08-WRK-04 (TRX-268): the message purge; held messages kept (migration 0093).
   messagesPurge,
   // MOD-08-WRK-02 (TRX-269): the intro purge; the media buckets are read when each run starts, so
