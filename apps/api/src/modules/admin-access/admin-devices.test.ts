@@ -294,7 +294,9 @@ describe.skipIf(!url)('trusted devices on PostgreSQL (MOD-01-API-09 (b))', () =>
       expect(await register(other, factor)).toMatchObject({
         ok: false,
         code: 'validation',
-        details: { errors: [{ path: 'mfa_factor_id', code: 'not_passkey' }] },
+        details: {
+          errors: [expect.objectContaining({ path: 'mfa_factor_id', code: 'not_allowed' })],
+        },
       });
     }
 

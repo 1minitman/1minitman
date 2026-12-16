@@ -16,11 +16,26 @@ import { createAdminAccess } from './index';
  * - `proof`: the tests that assert the row's sets with `toEqual` on the whole set (MOD-01's rows),
  *   as `file › title`; the title must be a plain `test(` in that file, not skipped. MOD-02's
  *   rows are mapped here only; their exact assertions are MOD-02's own gate (coordinator,
- *   9 Dec 2026), and MOD-05's and MOD-11's are theirs. MOD-00's console rows name their proofs as MOD-01's
- *   do, as paths from this folder.
+ *   9 Dec 2026), and MOD-11's and MOD-04's are their own. MOD-00's console rows name their proofs as MOD-01's
+ *   do, as paths from this folder, and so do MOD-05's and MOD-06's (MOD-06-API-07) and MOD-10's
+ *   (MOD-10-API-08a, -08b, -08c) and MOD-14's (MOD-14-API-03, MOD-14-API-04).
  */
 interface Row {
-  module: 'MOD-00' | 'MOD-01' | 'MOD-02' | 'MOD-05' | 'MOD-11';
+  module:
+    | 'MOD-00'
+    | 'MOD-01'
+    | 'MOD-02'
+    | 'MOD-04'
+    | 'MOD-05'
+    | 'MOD-06'
+    | 'MOD-07'
+    | 'MOD-09'
+    | 'MOD-10'
+    | 'MOD-11'
+    | 'MOD-12'
+    | 'MOD-14'
+    | 'MOD-15'
+    | 'MOD-16';
   writes: string[][];
   executes?: string;
   proof: string | string[];
@@ -37,11 +52,50 @@ const mod02 = (...writes: string[][]): Row => ({
   writes,
   proof: "MOD-02's gate",
 });
-const mod05 = (...writes: string[][]): Row => ({
-  module: 'MOD-05',
+const mod04 = (...writes: string[][]): Row => ({
+  module: 'MOD-04',
   writes,
-  proof: "MOD-05's gate",
+  proof: "MOD-04's own tests (media-moderation/moderation.integration.test.ts)",
 });
+// MOD-12-API-09 (P-0584): A18 Groups; GAP-MOD12-22 names group.resume and group.member_remove.
+const mod12 = (...writes: string[][]): Row => ({
+  module: 'MOD-12',
+  writes,
+  proof: "MOD-12's own tests (groups/groups-admin.integration.test.ts)",
+});
+const mod09 = (...writes: string[][]): Row => ({
+  module: 'MOD-09',
+  writes,
+  proof: "MOD-09's own tests (safety-cases/safety-cases.integration.test.ts)",
+});
+const P0490_PROOF = [
+  "MOD-09's own tests (safety-cases/case-extras.integration.test.ts)",
+  "MOD-09's own tests (safety-cases/age-check.integration.test.ts)",
+];
+/** MOD-15 A28 (MOD-15-API-02): one audit action per write; a refusal writes none. */
+const mod15 = (action: string): Row => ({
+  module: 'MOD-15',
+  writes: [[action], []],
+  proof: "MOD-15's own tests (cms/cms.integration.test.ts)",
+});
+/** The writes of a content resource: create, edit, the workflow steps, restore. */
+const cmsResource = (path: string, noun: 'page' | 'block') => ({
+  [`POST /admin/v1${path}`]: mod15(`cms.${noun}.create`),
+  [`PATCH /admin/v1${path}/{id}`]: mod15(`cms.${noun}.update`),
+  ...Object.fromEntries(
+    ['submit', 'approve', 'return', 'publish', 'schedule', 'unpublish', 'archive'].map((step) => [
+      `POST /admin/v1${path}/{id}/${step}`,
+      mod15(`cms.${noun}.${step}`),
+    ]),
+  ),
+  [`POST /admin/v1${path}/{id}/native-review`]: mod15(`cms.${noun}.native_review`),
+  [`POST /admin/v1${path}/{id}/revisions/{rev}/restore`]: mod15(`cms.${noun}.restore`),
+});
+// MOD-05-API-04's proofs: its member-action tests, which read each action's audit rows.
+const MEMBER_ACTIONS = '../member-administration/member-actions.integration.test.ts';
+const mod05 = (proof: string, ...writes: string[][]): Row => ({ module: 'MOD-05', writes, proof });
+// MOD-05-API-05's proofs: its sanction tests, which read each write's audit rows.
+const SANCTIONS = '../member-administration/sanctions.integration.test.ts';
 const catalogue = (resource: string, ...more: string[][]) => ({
   create: mod02([`catalogue.${resource}.create`]),
   patch: mod02([`catalogue.${resource}.update`], [`catalogue.${resource}.deactivate`], ...more),
@@ -63,12 +117,165 @@ const testTitles = async (file: string): Promise<Set<string>> => {
   return titles;
 };
 
+const BADGE = '../verification/admin-review.integration.test.ts › ';
+const LEGAL_PROOF = "MOD-16's own tests (legal-documents/legal-admin.integration.test.ts)";
+const mod06 = (proof: string[], ...writes: string[][]): Row => ({
+  module: 'MOD-06',
+  writes,
+  proof: proof.map((title) => `${BADGE}${title}`),
+});
+
 const CONSOLE_READ =
   "../console/console.test.ts › notifications: read one, read all, and another admin's id is an unknown id";
+const MEMBER_REVEAL =
+  '../member-administration/member-admin.integration.test.ts › the audit row names the fields only, never a value (rule 3)';
+const M360 = '../member-administration/member-360.integration.test.ts';
+const M360B = '../member-administration/member-360-03b.integration.test.ts';
 const CONSOLE_VIEWS =
   '../console/console.test.ts › saved views: create, list, change with If-Match, delete; each write audited';
 
 const AUDIT_CONTRACT: Record<string, Row> = {
+  // MOD-14-API-03 (P-0546): the support inbox (ADM A27's events; no reason, no approval).
+  'POST /admin/v1/support/tickets/{id}/messages': {
+    module: 'MOD-14',
+    writes: [['support.reply']],
+    proof:
+      '../support/admin-support.integration.test.ts › a reply: the agent’s display name, first response and pending member, audited, the member told',
+  },
+  'POST /admin/v1/support/tickets/{id}/notes': {
+    module: 'MOD-14',
+    writes: [['support.note']],
+    proof:
+      '../support/admin-support.integration.test.ts › a note: audited, and never on the member’s side',
+  },
+  'PATCH /admin/v1/support/tickets/{id}': {
+    module: 'MOD-14',
+    writes: [
+      [],
+      ['support.assign'],
+      ['support.assign', 'support.status.update'],
+      ['support.status.update'],
+    ],
+    proof:
+      '../support/admin-support.integration.test.ts › patch: status, priority, topic and assignee with If-Match, each audited; no change writes nothing',
+  },
+  'POST /admin/v1/support/tickets/{id}/merge': {
+    module: 'MOD-14',
+    writes: [['support.merge']],
+    proof:
+      '../support/admin-support.integration.test.ts › merge: the same member only, never into itself; the source closes',
+  },
+  'POST /admin/v1/support/tickets/{id}/escalate': {
+    module: 'MOD-14',
+    writes: [[], ['support.escalate']],
+    proof:
+      '../support/admin-support.integration.test.ts › escalate: the default port answers 503 and writes nothing; a wired port’s case is audited',
+  },
+  // MOD-10-API-08a (P-0519): an admin refund waits for a second admin (rule 14).
+  'POST /admin/v1/billing/refunds': gated(
+    'billing.refund.create',
+    '../billing/refunds.integration.test.ts › an admin refund: asked, approved by another admin, requested once; the worker does the rest',
+    'MOD-10',
+  ),
+  // MOD-10-API-08b (P-0520): a dispute decision, with a reason (`billing.disputes`), once.
+  'POST /admin/v1/billing/disputes/{id}/accept': {
+    module: 'MOD-10',
+    writes: [['billing.dispute.accept']],
+    proof:
+      '../billing/disputes.integration.test.ts › an accept: recorded once with its audit row and hand-off; a second decision answers 409',
+  },
+  'POST /admin/v1/billing/disputes/{id}/submit': {
+    module: 'MOD-10',
+    writes: [['billing.dispute.submit']],
+    proof:
+      '../billing/disputes.integration.test.ts › a decline: recorded with the comment for Flutterwave, its audit row and hand-off',
+  },
+  // MOD-10-API-08c (P-0525): the evidence pack, built with a reason; its facts stay out of the row.
+  'POST /admin/v1/billing/disputes/{id}/evidence-pack': {
+    module: 'MOD-10',
+    writes: [['billing.dispute.evidence_build']],
+    proof:
+      '../billing/disputes.integration.test.ts › the evidence pack: seven sections from what we hold, facts and counts only; rebuilt until decided',
+  },
+  // MOD-14-API-04 (P-0572): help centre, support macros (`support.macro.*`, apart from MOD-09's
+  // `macro.*`); every write with a reason; a refusal or a change to nothing writes nothing.
+  'POST /admin/v1/help/categories': {
+    module: 'MOD-14',
+    writes: [['help.category.create']],
+    proof:
+      '../help-admin/help-admin.integration.test.ts › categories: create, change with the row ETag, a key in use is 409; each write audited',
+  },
+  'PATCH /admin/v1/help/categories/{id}': {
+    module: 'MOD-14',
+    writes: [[], ['help.category.update']],
+    proof:
+      '../help-admin/help-admin.integration.test.ts › categories: create, change with the row ETag, a key in use is 409; each write audited',
+  },
+  'POST /admin/v1/help/articles': {
+    module: 'MOD-14',
+    writes: [['help.article.create']],
+    proof:
+      '../help-admin/help-admin.integration.test.ts › an article from draft to published: submit, approve (last_reviewed_at), publish writes the live revision members read; each step audited',
+  },
+  'PATCH /admin/v1/help/articles/{id}': {
+    module: 'MOD-14',
+    writes: [[], ['help.article.update']],
+    proof:
+      '../help-admin/help-admin.integration.test.ts › an edit of a published article: back to draft with a new version, the live revision still served; archive takes it offline',
+  },
+  'POST /admin/v1/help/articles/{id}/submit': {
+    module: 'MOD-14',
+    writes: [['help.article.submit']],
+    proof:
+      '../help-admin/help-admin.integration.test.ts › an article from draft to published: submit, approve (last_reviewed_at), publish writes the live revision members read; each step audited',
+  },
+  'POST /admin/v1/help/articles/{id}/native-review': {
+    module: 'MOD-14',
+    writes: [['help.article.native_review']],
+    proof:
+      '../help-admin/help-admin.integration.test.ts › pcm needs a native review: approve without it is 409, after it OK; en has none',
+  },
+  'POST /admin/v1/help/articles/{id}/approve': {
+    module: 'MOD-14',
+    writes: [['help.article.approve']],
+    proof: [
+      '../help-admin/help-admin.integration.test.ts › an article from draft to published: submit, approve (last_reviewed_at), publish writes the live revision members read; each step audited',
+      '../help-admin/help-admin.integration.test.ts › the two-person rule: the last editor cannot approve or publish (403)',
+      '../help-admin/help-admin.integration.test.ts › a safety article: approve without content.review_safety is 403, with it OK',
+    ],
+  },
+  'POST /admin/v1/help/articles/{id}/publish': {
+    module: 'MOD-14',
+    writes: [['help.article.publish']],
+    proof: [
+      '../help-admin/help-admin.integration.test.ts › an article from draft to published: submit, approve (last_reviewed_at), publish writes the live revision members read; each step audited',
+      '../help-admin/help-admin.integration.test.ts › the two-person rule: the last editor cannot approve or publish (403)',
+    ],
+  },
+  'POST /admin/v1/help/articles/{id}/archive': {
+    module: 'MOD-14',
+    writes: [['help.article.archive']],
+    proof:
+      '../help-admin/help-admin.integration.test.ts › an edit of a published article: back to draft with a new version, the live revision still served; archive takes it offline',
+  },
+  'POST /admin/v1/support/macros': {
+    module: 'MOD-14',
+    writes: [['support.macro.create']],
+    proof:
+      '../help-admin/help-admin.integration.test.ts › support macros: create, change and delete with {nickname}; a name in use is 409; safety macros never seen',
+  },
+  'PATCH /admin/v1/support/macros/{id}': {
+    module: 'MOD-14',
+    writes: [[], ['support.macro.update']],
+    proof:
+      '../help-admin/help-admin.integration.test.ts › support macros: create, change and delete with {nickname}; a name in use is 409; safety macros never seen',
+  },
+  'DELETE /admin/v1/support/macros/{id}': {
+    module: 'MOD-14',
+    writes: [['support.macro.delete']],
+    proof:
+      '../help-admin/help-admin.integration.test.ts › support macros: create, change and delete with {nickname}; a name in use is 409; safety macros never seen',
+  },
   // A02 · authentication and own account.
   'POST /admin/v1/auth/password': {
     module: 'MOD-01',
@@ -309,9 +516,12 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   },
   'POST /admin/v1/exports/{id}/download-link': {
     module: 'MOD-01',
-    writes: [['audit.export.download']],
-    proof:
+    // One action per page of the export: A07's audit log, A05's permission matrix (P-0538).
+    writes: [['audit.export.download'], ['role.matrix.export.download']],
+    proof: [
       'exports.test.ts › the link: a GET of the file, ending with the file, counted and audited, replayed by key',
+      'exports.test.ts › the link to a permission matrix export (A05): counted and audited role.matrix.export.download',
+    ],
   },
 
   // A08 · admins (approval, except a plain unlock).
@@ -443,6 +653,190 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   'POST /admin/v1/i18n/{key}/{locale}/review': mod02(['i18n.review']),
   'POST /admin/v1/i18n/publish': mod02(['i18n.publish']),
 
+  // MOD-04 A13 (MOD-04-API-05, TRX-206): each write one audit action; a bulk decision one row for
+  // the request (each item has its `moderation_actions` row instead).
+  'POST /admin/v1/media/{id}/claim': mod04(['media.claim']),
+  'POST /admin/v1/media/{id}/release': mod04(['media.release']),
+  'POST /admin/v1/media/{id}/decide': mod04(
+    ['media.approve'],
+    ['media.escalate'],
+    ['media.hide'],
+    ['media.reject'],
+  ),
+  'POST /admin/v1/media/bulk-decide': mod04(['media.bulk_decide']),
+  'POST /admin/v1/groups/{id}/approve': mod12(['group.approve']),
+  'POST /admin/v1/groups/{id}/pause': mod12(['group.pause']),
+  'POST /admin/v1/groups/{id}/resume': mod12(['group.resume']),
+  'POST /admin/v1/groups/{id}/remove': mod12(['group.remove']),
+  'POST /admin/v1/groups/{id}/transfer': mod12(['group.transfer']),
+  'POST /admin/v1/groups/{id}/request-rename': mod12(['group.reject_name']),
+  'POST /admin/v1/groups/{id}/members/{userId}/remove': mod12(['group.member_remove']),
+
+  // MOD-06 A12 (MOD-06-API-07, TRX-222): each write one audit action. "Also ban" (rule 16) asks
+  // A11's approval after the decision commits, in its own transaction: `member.ban.request` with
+  // the approval's id, written only for a decider who holds `users.ban` and once the `member.ban`
+  // executor is registered (MOD-05-API-06, GAP-MOD06-13).
+  'POST /admin/v1/badges/{id}/claim': mod06(
+    ['claim: in review and audited badge.claim; another reviewer gets 409 naming the holder'],
+    ['badge.claim'],
+  ),
+  'POST /admin/v1/badges/claim-next': mod06(
+    ['claim next takes the oldest unclaimed application in scope'],
+    ['badge.claim'],
+  ),
+  'POST /admin/v1/badges/{id}/release': mod06(
+    ['release: back to the queue and audited badge.release; only the holder releases'],
+    ['badge.release'],
+  ),
+  'POST /admin/v1/badges/{id}/decide': mod06(
+    [
+      'approve: approved, verified, ACTIVE, badge grant, case decided, ledger, N12, audited',
+      'needs fix: one step to redo, no charge, N13, audited badge.needs_fix; bad input refused',
+      'not approved: BASIC, N29, case decided, audited badge.not_approve; refund_id left null',
+      'also ban with users.ban: the member.ban approval is asked, or unavailable while no executor is registered',
+    ],
+    ['badge.approve'],
+    ['badge.needs_fix'],
+    ['badge.not_approve'],
+    ['badge.ban.link', 'badge.not_approve', 'member.ban.request'],
+  ),
+  'POST /admin/v1/badges/qa/{case_id}/verdict': mod06(
+    ['QA list and verdict: sampled auto-decisions; disagree needs a reason; audited badge.qa.*'],
+    ['badge.qa.agree'],
+    ['badge.qa.disagree'],
+  ),
+  'POST /admin/v1/prompts/{id}/decide': mod04(['prompt.approve'], ['prompt.remove']),
+
+  // MOD-09 A14 cases (MOD-09-API-06, TRX-279): each write one audit action; a decision also writes
+  // `moderation_actions` (dismiss, escalate) or runs MOD-05's command, which audits itself.
+  'POST /admin/v1/cases/claim-next': mod09(['case.claim']),
+  'POST /admin/v1/cases/{id}/claim': mod09(['case.claim']),
+  'POST /admin/v1/cases/{id}/release': mod09(['case.release']),
+  'POST /admin/v1/cases/{id}/assign': mod09(['case.assign']),
+  'POST /admin/v1/cases/{id}/decide': mod09(['case.decide']),
+
+  // MOD-09 A17 rules (MOD-09-API-09, TRX-287): every change is an approval request (rule 28); the
+  // test panel's run is one audit row of counts (rule 31).
+  'POST /admin/v1/abuse-rules': {
+    module: 'MOD-09',
+    writes: [['abuse_rule.create.request']],
+    executes: 'abuse_rule.create',
+    proof: "MOD-09's own tests (safety-rules/safety-rules.integration.test.ts)",
+  },
+  'PATCH /admin/v1/abuse-rules/{id}': mod09(
+    ['abuse_rule.disable.request'],
+    ['abuse_rule.update.request'],
+  ),
+  'POST /admin/v1/abuse-rules/{id}/test': mod09(['abuse_rule.test']),
+  // MOD-09 A17 reason codes (MOD-09-API-09c, TRX-290): every change is an approval request
+  // (GAP-MOD09-72); A14 safety macros are audited edits.
+  'POST /admin/v1/sanctions/reasons': {
+    module: 'MOD-09',
+    writes: [['sanction_reason.create.request']],
+    executes: 'sanction_reason.create',
+    proof: "MOD-09's own tests (safety-catalogue/safety-catalogue.integration.test.ts)",
+  },
+  'PATCH /admin/v1/sanctions/reasons/{code}': {
+    module: 'MOD-09',
+    writes: [['sanction_reason.update.request']],
+    executes: 'sanction_reason.update',
+    proof: "MOD-09's own tests (safety-catalogue/safety-catalogue.integration.test.ts)",
+  },
+  'POST /admin/v1/macros': mod09(['macro.create']),
+  'PATCH /admin/v1/macros/{id}': mod09(['macro.update']),
+  'DELETE /admin/v1/macros/{id}': mod09(['macro.delete']),
+  // MOD-09-API-06b (P-0490, TRX-282): each write one audit action (MOD-01 rule 37, watching too).
+  // A failed check's ban runs MOD-05's command, which audits itself.
+  'PUT /admin/v1/cases/{id}/watch': { ...mod09(['case.watch']), proof: P0490_PROOF },
+  'DELETE /admin/v1/cases/{id}/watch': { ...mod09(['case.unwatch']), proof: P0490_PROOF },
+  'POST /admin/v1/cases/{id}/qa': { ...mod09(['case.qa']), proof: P0490_PROOF },
+  'POST /admin/v1/cases/{id}/age-check': { ...mod09(['case.decide']), proof: P0490_PROOF },
+  'POST /admin/v1/age-checks/{id}/decide': { ...mod09(['age_check.decide']), proof: P0490_PROOF },
+  // An ID open writes one evidence-view row, the field names only.
+  'POST /admin/v1/age-checks/{id}/document': {
+    ...mod09(['age_check.document.view']),
+    proof: P0490_PROOF,
+  },
+  // MOD-09-API-09b (P-0499, TRX-289): the related-account review, and device ban and unban, each
+  // an approval request under users.ban (GAP-MOD09-06); MOD-09's own tests drive them.
+  'PATCH /admin/v1/risk/identity-links/{id}': {
+    module: 'MOD-09',
+    writes: [['risk.identity_link.review']],
+    proof: "MOD-09's own tests (safety-risk/safety-risk.integration.test.ts)",
+  },
+  'POST /admin/v1/risk/devices/{hash}/ban': gated(
+    'risk.device.ban',
+    "MOD-09's own tests (safety-risk/safety-risk.integration.test.ts)",
+    'MOD-09',
+  ),
+  'POST /admin/v1/risk/devices/{hash}/unban': gated(
+    'risk.device.unban',
+    "MOD-09's own tests (safety-risk/safety-risk.integration.test.ts)",
+    'MOD-09',
+  ),
+  // MOD-09 A16 (MOD-09-API-08, TRX-284): the ladder changes only by approval; an appeal decision
+  // is one action, and an overturn that credits paid days also writes `member.credit.create`.
+  'PUT /admin/v1/sanctions/ladder': {
+    module: 'MOD-09',
+    writes: [['sanctions.ladder.update.request']],
+    executes: 'sanctions.ladder.update',
+    proof: "MOD-09's own tests (safety-ladder/safety-ladder.integration.test.ts)",
+  },
+  'POST /admin/v1/appeals/{id}/claim': mod09(['appeal.claim']),
+  'POST /admin/v1/appeals/{id}/decide': mod09(
+    ['appeal.overturn'],
+    ['appeal.overturn', 'member.credit.create'],
+    ['appeal.uphold'],
+  ),
+  'POST /admin/v1/appeals/{id}/evidence': mod09(['appeal.evidence.view']),
+  // MOD-09 A14 reports (MOD-09-API-07, P-0491, TRX-283): each write one audit action; each evidence
+  // open one `report.evidence.view` row with its reason (rule 16); a refusal writes none.
+  'PATCH /admin/v1/reports/{id}': {
+    module: 'MOD-09',
+    writes: [['report.triage'], []],
+    proof: `../safety-reports/safety-reports.integration.test.ts › triage: If-Match is the report’s updated_at; a stale tag is 412, none is 428; the case priority moves`,
+  },
+  'POST /admin/v1/reports/{id}/resolve': {
+    module: 'MOD-09',
+    writes: [['report.resolve'], []],
+    proof: `../safety-reports/safety-reports.integration.test.ts › resolve dismissed: the case closes, no N22; a second resolve is 409`,
+  },
+  'POST /admin/v1/reports/{id}/duplicate': {
+    module: 'MOD-09',
+    writes: [['report.duplicate'], []],
+    proof: `../safety-reports/safety-reports.integration.test.ts › duplicate: links to an open primary; resolving the primary closes it and N22 reaches its reporter`,
+  },
+  'POST /admin/v1/reports/{id}/evidence': {
+    module: 'MOD-09',
+    writes: [['report.evidence.view'], []],
+    proof: `../safety-reports/safety-reports.integration.test.ts › rules 16–17: frozen evidence only, roles not names, signed media, no-store, one audit row per open with its reason`,
+  },
+
+  // MOD-16 legal documents (MOD-16-API-01, P-0575, TRX-360): a draft create and edit, and the
+  // publish request under `legal.publish` (four eyes, step-up).
+  'POST /admin/v1/legal': {
+    module: 'MOD-16',
+    writes: [['legal.version.create']],
+    proof: LEGAL_PROOF,
+  },
+  'PATCH /admin/v1/legal/{id}': {
+    module: 'MOD-16',
+    writes: [['legal.version.update']],
+    proof: LEGAL_PROOF,
+  },
+  'POST /admin/v1/legal/{id}/publish': gated('legal.publish', LEGAL_PROOF, 'MOD-16'),
+  // MOD-15 A28 pages, sections and blocks (MOD-15-API-02, P-0571, TRX-356).
+  ...cmsResource('/cms/pages', 'page'),
+  'PUT /admin/v1/cms/pages/{id}/sections': mod15('cms.page.update'),
+  ...cmsResource('/cms/blocks', 'block'),
+  'DELETE /admin/v1/cms/blocks/{id}': mod15('cms.block.delete'),
+  // MOD-16-API-01b (P-0583, TRX-368; GAP-MOD16-18): the native review of a pcm or fr draft.
+  'POST /admin/v1/legal/{id}/native-review': {
+    module: 'MOD-16',
+    writes: [['legal.version.native_review']],
+    proof: LEGAL_PROOF,
+  },
+
   // MOD-11 templates (MOD-11-API-04a, TRX-152): a create, and a PATCH that is either a direct
   // edit or, for `required_channels` alone, an approval request (GAP-MOD11-17).
   'POST /admin/v1/templates': {
@@ -509,6 +903,23 @@ const AUDIT_CONTRACT: Record<string, Row> = {
       'logs-admin.integration.test.ts › a removal deletes the row and is audited with only the masked address',
   },
 
+  // MOD-05 member administration (MOD-05-API-01): a reveal writes one row naming the fields. A
+  // refusal for scope, an unknown or erased member, or another member's row writes one
+  // `member.pii.reveal.denied` in its own transaction (MOD-05-API-03b, TRX-218); a refusal
+  // before the store (permission, step-up, validation) writes none.
+  'POST /admin/v1/members/{id}/pii/reveal': {
+    module: 'MOD-05',
+    writes: [[], ['member.pii.reveal'], ['member.pii.reveal.denied']],
+    proof: [
+      MEMBER_REVEAL,
+      '../member-administration/member-admin.integration.test.ts › 404 out of scope (country and city grants), unknown or erased; no reveal row',
+      `${M360B} › a denied reveal writes one member.pii.reveal.denied row, no reveal row, no value, and the same 404`,
+      // MOD-05-API-03a: the row-level reveal writes the same action, naming the row.
+      `${M360} › row-level reveal: a device last_ip and a consent ip and user_agent; the audit row holds no value`,
+      `${M360} › row-level reveal: another member's row, or a field of the wrong row kind, is refused`,
+    ],
+  },
+
   // MOD-11 broadcasts (MOD-11-API-05a): drafts and estimates are direct writes; scheduling is an
   // approval request (rule 15); a cancel also withdraws the requester's own open request.
   'POST /admin/v1/broadcasts': {
@@ -548,21 +959,118 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     proof: "MOD-11's gate",
   },
 
+  // MOD-07 Spotlight (MOD-07-API-08, TRX-244): a scheduled turn skipped or cancelled at once, one
+  // audited transaction each.
+  'POST /admin/v1/spotlight/{id}/skip': {
+    module: 'MOD-07',
+    writes: [['spotlight.turn.skip']],
+    proof: "MOD-07's gate",
+  },
+  'POST /admin/v1/spotlight/{id}/cancel': {
+    module: 'MOD-07',
+    writes: [['spotlight.turn.cancel']],
+    proof: "MOD-07's gate",
+  },
   // MOD-05 member actions (MOD-05-API-04, P-0399): one row per change, in its transaction (rule 7);
   // the bulk revoke writes one per member it reaches, none when it reaches none.
-  'PATCH /admin/v1/members/{id}': mod05(['member.update']),
-  'POST /admin/v1/members/{id}/nickname/reset': mod05(['member.nickname.reset']),
-  'POST /admin/v1/members/{id}/content/clear': mod05(['member.content.clear']),
-  'POST /admin/v1/members/{id}/profile/hide': mod05(['member.profile.hide']),
-  'POST /admin/v1/members/{id}/sessions/revoke': mod05(['member.sessions.revoke']),
-  'POST /admin/v1/members/sessions/revoke': mod05([], ['member.sessions.revoke']),
-  'POST /admin/v1/members/{id}/grants': mod05(['member.entitlement.grant']),
-  'POST /admin/v1/members/{id}/credits': mod05(['member.credit.create']),
+  'PATCH /admin/v1/members/{id}': mod05(
+    `${MEMBER_ACTIONS} › rectify changes only account fields, audited with names masked`,
+    ['member.update'],
+  ),
+  'POST /admin/v1/members/{id}/nickname/reset': mod05(
+    `${MEMBER_ACTIONS} › nickname reset: first name as nickname, old one held for nickname.hold_days`,
+    ['member.nickname.reset'],
+  ),
+  'POST /admin/v1/members/{id}/content/clear': mod05(
+    `${MEMBER_ACTIONS} › rule 8: content clear only empties fields, with a remove_content action`,
+    ['member.content.clear'],
+  ),
+  'POST /admin/v1/members/{id}/profile/hide': mod05(
+    `${MEMBER_ACTIONS} › hide sets restricted once; an already hidden profile keeps its reason`,
+    ['member.profile.hide'],
+  ),
+  'POST /admin/v1/members/{id}/sessions/revoke': mod05(
+    `${MEMBER_ACTIONS} › sessions revoke ends every live session with reason admin and denies them after commit`,
+    ['member.sessions.revoke'],
+  ),
+  'POST /admin/v1/members/sessions/revoke': mod05(
+    '../member-administration/member-actions.test.ts › bulk revoke: at most admin.bulk_action_max, duplicates once, out of scope and unknown are not_found',
+    [],
+    ['member.sessions.revoke'],
+  ),
+  'POST /admin/v1/members/{id}/grants': mod05(
+    `${MEMBER_ACTIONS} › rule 17: a comp grant ends, recomputes the role and leaves no drift`,
+    ['member.entitlement.grant'],
+  ),
+  'POST /admin/v1/members/{id}/credits': mod05(
+    `${MEMBER_ACTIONS} › a credit is recorded unapplied`,
+    ['member.credit.create'],
+  ),
   // MOD-05 sanctions (MOD-05-API-05, P-0401, TRX-214): one row per write, in its transaction.
-  'POST /admin/v1/members/{id}/restrictions': mod05(['member.restriction.create']),
-  'POST /admin/v1/members/{id}/restrictions/{rid}/lift': mod05(['member.restriction.lift']),
-  'POST /admin/v1/members/{id}/suspensions': mod05(['member.suspension.create']),
-  'POST /admin/v1/members/{id}/suspensions/{rid}/lift': mod05(['member.suspension.lift']),
+  'POST /admin/v1/members/{id}/restrictions': mod05(
+    `${SANCTIONS} › restrict: the row, its ledger action, the status, N21 and one audit row; the guard reads the scope (rule 9)`,
+    ['member.restriction.create'],
+  ),
+  'POST /admin/v1/members/{id}/restrictions/{rid}/lift': mod05(
+    `${SANCTIONS} › lift a restriction with credit days: back to active (rule 10)`,
+    ['member.restriction.lift'],
+  ),
+  'POST /admin/v1/members/{id}/suspensions': mod05(
+    `${SANCTIONS} › suspend: sessions ended, profile hidden, web billing paused, N36 (rule 11)`,
+    ['member.suspension.create'],
+  ),
+  'POST /admin/v1/members/{id}/suspensions/{rid}/lift': mod05(
+    `${SANCTIONS} › lift a suspension: status from what is still live, profile shown, billing resumed, lost days credited, N35 (rule 12)`,
+    ['member.suspension.lift'],
+  ),
+};
+
+/**
+ * MOD-05-API-03a: the reads that write an audit row (plan §4.1, rule 7), in the same form. They are
+ * not writes, so they are not in `AUDIT_CONTRACT`; every Member 360 read of the document
+ * (`GET /admin/v1/members/{id}…`) has a row here, the tabs that audit nothing with `[[]]`. A
+ * refusal (out of scope, unknown, erased) writes nothing.
+ */
+const M360_TAB_PROOF = `${M360} › the devices tab writes exactly one member.tab.view; the other tabs write none`;
+const quietTab: Row = { module: 'MOD-05', writes: [[]], proof: M360_TAB_PROOF };
+const M360B_TAB_PROOF = `${M360B} › billing and safety each write exactly one member.tab.view; the other 03b tabs write none`;
+const quietTabB: Row = { module: 'MOD-05', writes: [[]], proof: M360B_TAB_PROOF };
+const READ_AUDITS: Record<string, Row> = {
+  'GET /admin/v1/members/{id}': {
+    module: 'MOD-05',
+    writes: [[], ['member.view']],
+    proof: [
+      `${M360} › GET /members/{id}: the header and overview, masked, and exactly one member.view`,
+      `${M360} › GET /members/{id}: out of scope, unknown or erased is 404, and nothing is audited`,
+    ],
+  },
+  'GET /admin/v1/members/{id}/devices': {
+    module: 'MOD-05',
+    writes: [[], ['member.tab.view']],
+    proof: M360_TAB_PROOF,
+  },
+  'GET /admin/v1/members/{id}/profile': quietTab,
+  'GET /admin/v1/members/{id}/media': quietTab,
+  'GET /admin/v1/members/{id}/prompts': quietTab,
+  'GET /admin/v1/members/{id}/verification': quietTab,
+  'GET /admin/v1/members/{id}/consents': quietTab,
+  'GET /admin/v1/members/{id}/audit': quietTab,
+  // MOD-05-API-03b (TRX-218): billing and safety write `member.tab.view` (§4.1); the others none.
+  'GET /admin/v1/members/{id}/billing': {
+    module: 'MOD-05',
+    writes: [[], ['member.tab.view']],
+    proof: M360B_TAB_PROOF,
+  },
+  'GET /admin/v1/members/{id}/safety': {
+    module: 'MOD-05',
+    writes: [[], ['member.tab.view']],
+    proof: M360B_TAB_PROOF,
+  },
+  'GET /admin/v1/members/{id}/connections': quietTabB,
+  'GET /admin/v1/members/{id}/notifications': quietTabB,
+  'GET /admin/v1/members/{id}/support': quietTabB,
+  'GET /admin/v1/members/{id}/data-requests': quietTabB,
+  'GET /admin/v1/members/{id}/timeline': quietTabB,
 };
 
 /** Every write under `/admin/v1` in the built admin document, as `METHOD /path{template}`. */
@@ -580,7 +1088,22 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
   test('every admin write in the OpenAPI document has a row, and every row a write', () => {
     const doc = buildOpenApiDocument(testAppDeps(), 'admin');
     const writes = adminWrites(doc);
-    expect(writes.length).toBe(115);
+    // 141 on develop (123, MOD-09-API-09b's three risk writes (P-0499), P-0490's six
+    // (MOD-09-API-06b), MOD-09-API-08's four ladder and appeal writes (P-0494) and MOD-09-API-09c's
+    // five reason-code and macro writes (P-0501)), plus MOD-09-API-09's three abuse-rule writes
+    // (P-0498).
+    // Plus MOD-10-API-08a's refund write (P-0519).
+    // Plus MOD-10-API-08b's two dispute writes (P-0520).
+    // Plus MOD-10-API-08c's one write (P-0525).
+    // Plus MOD-07-API-08's skip and cancel (P-0434).
+    // Plus MOD-14-API-03's five support-inbox writes (P-0546).
+    // Plus MOD-14-API-04's twelve help-centre and support-macro writes (P-0572).
+    // Plus MOD-16-API-01's three legal writes (P-0575).
+    // Plus MOD-15-API-02's 24 page, section and block writes (P-0571).
+    // Plus MOD-16-API-01b's legal native review (P-0583).
+    // Plus MOD-05-API-04's eight member actions (P-0399).
+    // Plus MOD-05-API-05's four sanction writes: restrict, suspend and their lifts (P-0401).
+    expect(writes.length).toBe(214);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
@@ -599,10 +1122,34 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     expect([...new Set(verbs)].sort()).toEqual(approvalRegistry.actions());
   });
 
+  test('every Member 360 read in the OpenAPI document has a read-audit row, and every row a read', () => {
+    const doc = buildOpenApiDocument(testAppDeps(), 'admin');
+    const reads = Object.entries(doc.paths ?? {})
+      .filter(([path]) => path.startsWith('/admin/v1/members/{id}'))
+      .flatMap(([path, item]) =>
+        Object.keys(item as Record<string, unknown>)
+          .filter((method) => method === 'get')
+          .map(() => `GET ${path}`),
+      )
+      .sort();
+    expect(Object.keys(READ_AUDITS).sort()).toEqual(reads);
+  });
+
   test("each of MOD-01's rows names its proofs as plain, non-skipped tests", async () => {
     const problems: string[] = [];
-    for (const [write, row] of Object.entries(AUDIT_CONTRACT)) {
-      if (row.module !== 'MOD-01' && row.module !== 'MOD-00') continue;
+    for (const [write, row] of [
+      ...Object.entries(AUDIT_CONTRACT),
+      ...Object.entries(READ_AUDITS),
+    ]) {
+      if (
+        row.module !== 'MOD-01' &&
+        row.module !== 'MOD-00' &&
+        row.module !== 'MOD-05' &&
+        row.module !== 'MOD-06' &&
+        row.module !== 'MOD-10' &&
+        row.module !== 'MOD-14'
+      )
+        continue;
       for (const proof of [row.proof].flat()) {
         const [file, name] = proof.split(' › ');
         if (!file?.endsWith('.test.ts') || !name) {
@@ -618,7 +1165,10 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
   });
 
   test('the sets of a row are sorted and distinct, so a reviewer reads one form', () => {
-    for (const [write, row] of Object.entries(AUDIT_CONTRACT)) {
+    for (const [write, row] of [
+      ...Object.entries(AUDIT_CONTRACT),
+      ...Object.entries(READ_AUDITS),
+    ]) {
       for (const set of row.writes) expect({ write, set }).toEqual({ write, set: [...set].sort() });
       const keys = row.writes.map((set) => set.join(','));
       expect({ write, distinct: new Set(keys).size }).toEqual({ write, distinct: keys.length });

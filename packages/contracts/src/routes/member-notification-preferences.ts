@@ -5,12 +5,11 @@ import {
   NotificationPreferencesUpdateSchema,
 } from '../schemas/notification-preferences';
 import { MEMBER_TOKEN_SECURITY, problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operation';
+import { memberGuardProblems } from './member-guard';
 
 // NT1 preferences and the D16 activity inbox (MOD-11-API-03, slice C; MOD-11 rules 3–9;
 // TRX-037, TRX-190; GAP-MOD11-03, GAP-MOD11-71).
 
-/** Refusals of the member guard that these routes can give. */
-const MEMBER_GUARD = ['unauthenticated', 'session_expired', 'suspended'] as const;
 const preferences = {
   tags: ['Member notification preferences'],
   security: MEMBER_TOKEN_SECURITY,
@@ -38,7 +37,7 @@ export const getNotificationPreferencesRoute = createRoute({
   summary: 'My notification preferences (NT1)',
   description: PREFERENCES_DESCRIPTION,
   responses: {
-    ...problemResponses(...MEMBER_GUARD, 'dependency_unavailable'),
+    ...problemResponses(...memberGuardProblems(), 'dependency_unavailable'),
     200: {
       description: 'The preferences.',
       content: { 'application/json': { schema: NotificationPreferencesSchema } },
@@ -68,7 +67,7 @@ export const updateNotificationPreferencesRoute = createRoute({
   responses: {
     ...problemResponses(
       'validation',
-      ...MEMBER_GUARD,
+      ...memberGuardProblems(),
       'consent_missing',
       'category_locked',
       'dependency_unavailable',
@@ -91,7 +90,7 @@ export const listActivityRoute = createRoute({
     'Rows are kept 180 days.',
   request: { query: ActivityQuerySchema },
   responses: {
-    ...problemResponses('validation', ...MEMBER_GUARD, 'dependency_unavailable'),
+    ...problemResponses('validation', ...memberGuardProblems(), 'dependency_unavailable'),
     200: {
       description: 'One page of the inbox.',
       content: { 'application/json': { schema: ActivityPageSchema } },
@@ -108,7 +107,7 @@ export const readAllActivityRoute = createRoute({
     'Marks every unread row of the member read; 204 also when none is unread. The member’s ' +
     'other devices are told to refresh (`inbox.changed`).',
   responses: {
-    ...problemResponses(...MEMBER_GUARD, 'dependency_unavailable'),
+    ...problemResponses(...memberGuardProblems(), 'dependency_unavailable'),
     204: { description: 'All read.' },
   },
 });

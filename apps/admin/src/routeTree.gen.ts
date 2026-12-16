@@ -19,9 +19,9 @@ import { Route as AccessGrantsRouteImport } from './routes/access.grants'
 import { Route as AccessMatrixRouteImport } from './routes/access.matrix'
 import { Route as AccessPermissionsRouteImport } from './routes/access.permissions'
 import { Route as AccessSessionsRouteImport } from './routes/access.sessions'
+import { Route as AccessSignInLogRouteImport } from './routes/access.sign-in-log'
 import { Route as AccountPreferencesRouteImport } from './routes/account.preferences'
 import { Route as AccountSecurityRouteImport } from './routes/account.security'
-import { Route as CommsTranslationsRouteImport } from './routes/comms.translations'
 import { Route as EnrolMfaRouteImport } from './routes/enrol.mfa'
 import { Route as EnrolPasswordRouteImport } from './routes/enrol.password'
 import { Route as EnrolRecoveryCodesRouteImport } from './routes/enrol.recovery-codes'
@@ -46,6 +46,8 @@ import { Route as AccessAuditChainRouteImport } from './routes/access.audit.chai
 import { Route as AccessRolesIndexRouteImport } from './routes/access.roles.index'
 import { Route as AccessRolesRoleIdRouteImport } from './routes/access.roles.$roleId'
 import { Route as AccessRolesNewRouteImport } from './routes/access.roles.new'
+import { Route as CommsTranslationsIndexRouteImport } from './routes/comms.translations.index'
+import { Route as CommsTranslationsKeyRouteImport } from './routes/comms.translations.$key'
 import { Route as EngagementCataloguesIndexRouteImport } from './routes/engagement.catalogues.index'
 import { Route as PlatformFlagsIndexRouteImport } from './routes/platform.flags.index'
 import { Route as PlatformFlagsKeyRouteImport } from './routes/platform.flags.$key'
@@ -106,6 +108,11 @@ const AccessSessionsRoute = AccessSessionsRouteImport.update({
   path: '/access/sessions',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AccessSignInLogRoute = AccessSignInLogRouteImport.update({
+  id: '/access/sign-in-log',
+  path: '/access/sign-in-log',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AccountPreferencesRoute = AccountPreferencesRouteImport.update({
   id: '/account/preferences',
   path: '/account/preferences',
@@ -114,11 +121,6 @@ const AccountPreferencesRoute = AccountPreferencesRouteImport.update({
 const AccountSecurityRoute = AccountSecurityRouteImport.update({
   id: '/account/security',
   path: '/account/security',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const CommsTranslationsRoute = CommsTranslationsRouteImport.update({
-  id: '/comms/translations',
-  path: '/comms/translations',
   getParentRoute: () => rootRouteImport,
 } as any)
 const EnrolMfaRoute = EnrolMfaRouteImport.update({
@@ -242,6 +244,16 @@ const AccessRolesNewRoute = AccessRolesNewRouteImport.update({
   path: '/access/roles/new',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CommsTranslationsIndexRoute = CommsTranslationsIndexRouteImport.update({
+  id: '/comms/translations/',
+  path: '/comms/translations/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CommsTranslationsKeyRoute = CommsTranslationsKeyRouteImport.update({
+  id: '/comms/translations/$key',
+  path: '/comms/translations/$key',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const EngagementCataloguesIndexRoute =
   EngagementCataloguesIndexRouteImport.update({
     id: '/engagement/catalogues/',
@@ -303,9 +315,9 @@ export interface FileRoutesByFullPath {
   '/access/matrix': typeof AccessMatrixRoute
   '/access/permissions': typeof AccessPermissionsRoute
   '/access/sessions': typeof AccessSessionsRoute
+  '/access/sign-in-log': typeof AccessSignInLogRoute
   '/account/preferences': typeof AccountPreferencesRoute
   '/account/security': typeof AccountSecurityRoute
-  '/comms/translations': typeof CommsTranslationsRoute
   '/enrol/mfa': typeof EnrolMfaRoute
   '/enrol/password': typeof EnrolPasswordRoute
   '/enrol/recovery-codes': typeof EnrolRecoveryCodesRoute
@@ -326,12 +338,14 @@ export interface FileRoutesByFullPath {
   '/access/audit/chain': typeof AccessAuditChainRoute
   '/access/roles/$roleId': typeof AccessRolesRoleIdRoute
   '/access/roles/new': typeof AccessRolesNewRoute
+  '/comms/translations/$key': typeof CommsTranslationsKeyRoute
   '/platform/flags/$key': typeof PlatformFlagsKeyRoute
   '/platform/flags/new': typeof PlatformFlagsNewRoute
   '/access/admins/': typeof AccessAdminsIndexRoute
   '/access/approvals/': typeof AccessApprovalsIndexRoute
   '/access/audit/': typeof AccessAuditIndexRoute
   '/access/roles/': typeof AccessRolesIndexRoute
+  '/comms/translations/': typeof CommsTranslationsIndexRoute
   '/engagement/catalogues/': typeof EngagementCataloguesIndexRoute
   '/platform/flags/': typeof PlatformFlagsIndexRoute
   '/access/audit/$createdAt/$id': typeof AccessAuditCreatedAtIdRoute
@@ -351,9 +365,9 @@ export interface FileRoutesByTo {
   '/access/matrix': typeof AccessMatrixRoute
   '/access/permissions': typeof AccessPermissionsRoute
   '/access/sessions': typeof AccessSessionsRoute
+  '/access/sign-in-log': typeof AccessSignInLogRoute
   '/account/preferences': typeof AccountPreferencesRoute
   '/account/security': typeof AccountSecurityRoute
-  '/comms/translations': typeof CommsTranslationsRoute
   '/enrol/mfa': typeof EnrolMfaRoute
   '/enrol/password': typeof EnrolPasswordRoute
   '/enrol/recovery-codes': typeof EnrolRecoveryCodesRoute
@@ -374,12 +388,14 @@ export interface FileRoutesByTo {
   '/access/audit/chain': typeof AccessAuditChainRoute
   '/access/roles/$roleId': typeof AccessRolesRoleIdRoute
   '/access/roles/new': typeof AccessRolesNewRoute
+  '/comms/translations/$key': typeof CommsTranslationsKeyRoute
   '/platform/flags/$key': typeof PlatformFlagsKeyRoute
   '/platform/flags/new': typeof PlatformFlagsNewRoute
   '/access/admins': typeof AccessAdminsIndexRoute
   '/access/approvals': typeof AccessApprovalsIndexRoute
   '/access/audit': typeof AccessAuditIndexRoute
   '/access/roles': typeof AccessRolesIndexRoute
+  '/comms/translations': typeof CommsTranslationsIndexRoute
   '/engagement/catalogues': typeof EngagementCataloguesIndexRoute
   '/platform/flags': typeof PlatformFlagsIndexRoute
   '/access/audit/$createdAt/$id': typeof AccessAuditCreatedAtIdRoute
@@ -400,9 +416,9 @@ export interface FileRoutesById {
   '/access/matrix': typeof AccessMatrixRoute
   '/access/permissions': typeof AccessPermissionsRoute
   '/access/sessions': typeof AccessSessionsRoute
+  '/access/sign-in-log': typeof AccessSignInLogRoute
   '/account/preferences': typeof AccountPreferencesRoute
   '/account/security': typeof AccountSecurityRoute
-  '/comms/translations': typeof CommsTranslationsRoute
   '/enrol/mfa': typeof EnrolMfaRoute
   '/enrol/password': typeof EnrolPasswordRoute
   '/enrol/recovery-codes': typeof EnrolRecoveryCodesRoute
@@ -423,12 +439,14 @@ export interface FileRoutesById {
   '/access/audit/chain': typeof AccessAuditChainRoute
   '/access/roles/$roleId': typeof AccessRolesRoleIdRoute
   '/access/roles/new': typeof AccessRolesNewRoute
+  '/comms/translations/$key': typeof CommsTranslationsKeyRoute
   '/platform/flags/$key': typeof PlatformFlagsKeyRoute
   '/platform/flags/new': typeof PlatformFlagsNewRoute
   '/access/admins/': typeof AccessAdminsIndexRoute
   '/access/approvals/': typeof AccessApprovalsIndexRoute
   '/access/audit/': typeof AccessAuditIndexRoute
   '/access/roles/': typeof AccessRolesIndexRoute
+  '/comms/translations/': typeof CommsTranslationsIndexRoute
   '/engagement/catalogues/': typeof EngagementCataloguesIndexRoute
   '/platform/flags/': typeof PlatformFlagsIndexRoute
   '/access/audit/$createdAt/$id': typeof AccessAuditCreatedAtIdRoute
@@ -450,9 +468,9 @@ export interface FileRouteTypes {
     | '/access/matrix'
     | '/access/permissions'
     | '/access/sessions'
+    | '/access/sign-in-log'
     | '/account/preferences'
     | '/account/security'
-    | '/comms/translations'
     | '/enrol/mfa'
     | '/enrol/password'
     | '/enrol/recovery-codes'
@@ -473,12 +491,14 @@ export interface FileRouteTypes {
     | '/access/audit/chain'
     | '/access/roles/$roleId'
     | '/access/roles/new'
+    | '/comms/translations/$key'
     | '/platform/flags/$key'
     | '/platform/flags/new'
     | '/access/admins/'
     | '/access/approvals/'
     | '/access/audit/'
     | '/access/roles/'
+    | '/comms/translations/'
     | '/engagement/catalogues/'
     | '/platform/flags/'
     | '/access/audit/$createdAt/$id'
@@ -498,9 +518,9 @@ export interface FileRouteTypes {
     | '/access/matrix'
     | '/access/permissions'
     | '/access/sessions'
+    | '/access/sign-in-log'
     | '/account/preferences'
     | '/account/security'
-    | '/comms/translations'
     | '/enrol/mfa'
     | '/enrol/password'
     | '/enrol/recovery-codes'
@@ -521,12 +541,14 @@ export interface FileRouteTypes {
     | '/access/audit/chain'
     | '/access/roles/$roleId'
     | '/access/roles/new'
+    | '/comms/translations/$key'
     | '/platform/flags/$key'
     | '/platform/flags/new'
     | '/access/admins'
     | '/access/approvals'
     | '/access/audit'
     | '/access/roles'
+    | '/comms/translations'
     | '/engagement/catalogues'
     | '/platform/flags'
     | '/access/audit/$createdAt/$id'
@@ -546,9 +568,9 @@ export interface FileRouteTypes {
     | '/access/matrix'
     | '/access/permissions'
     | '/access/sessions'
+    | '/access/sign-in-log'
     | '/account/preferences'
     | '/account/security'
-    | '/comms/translations'
     | '/enrol/mfa'
     | '/enrol/password'
     | '/enrol/recovery-codes'
@@ -569,12 +591,14 @@ export interface FileRouteTypes {
     | '/access/audit/chain'
     | '/access/roles/$roleId'
     | '/access/roles/new'
+    | '/comms/translations/$key'
     | '/platform/flags/$key'
     | '/platform/flags/new'
     | '/access/admins/'
     | '/access/approvals/'
     | '/access/audit/'
     | '/access/roles/'
+    | '/comms/translations/'
     | '/engagement/catalogues/'
     | '/platform/flags/'
     | '/access/audit/$createdAt/$id'
@@ -595,9 +619,9 @@ export interface RootRouteChildren {
   AccessMatrixRoute: typeof AccessMatrixRoute
   AccessPermissionsRoute: typeof AccessPermissionsRoute
   AccessSessionsRoute: typeof AccessSessionsRoute
+  AccessSignInLogRoute: typeof AccessSignInLogRoute
   AccountPreferencesRoute: typeof AccountPreferencesRoute
   AccountSecurityRoute: typeof AccountSecurityRoute
-  CommsTranslationsRoute: typeof CommsTranslationsRoute
   EnrolMfaRoute: typeof EnrolMfaRoute
   EnrolPasswordRoute: typeof EnrolPasswordRoute
   EnrolRecoveryCodesRoute: typeof EnrolRecoveryCodesRoute
@@ -618,12 +642,14 @@ export interface RootRouteChildren {
   AccessAuditChainRoute: typeof AccessAuditChainRoute
   AccessRolesRoleIdRoute: typeof AccessRolesRoleIdRoute
   AccessRolesNewRoute: typeof AccessRolesNewRoute
+  CommsTranslationsKeyRoute: typeof CommsTranslationsKeyRoute
   PlatformFlagsKeyRoute: typeof PlatformFlagsKeyRoute
   PlatformFlagsNewRoute: typeof PlatformFlagsNewRoute
   AccessAdminsIndexRoute: typeof AccessAdminsIndexRoute
   AccessApprovalsIndexRoute: typeof AccessApprovalsIndexRoute
   AccessAuditIndexRoute: typeof AccessAuditIndexRoute
   AccessRolesIndexRoute: typeof AccessRolesIndexRoute
+  CommsTranslationsIndexRoute: typeof CommsTranslationsIndexRoute
   EngagementCataloguesIndexRoute: typeof EngagementCataloguesIndexRoute
   PlatformFlagsIndexRoute: typeof PlatformFlagsIndexRoute
   AccessAuditCreatedAtIdRoute: typeof AccessAuditCreatedAtIdRoute
@@ -705,6 +731,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AccessSessionsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/access/sign-in-log': {
+      id: '/access/sign-in-log'
+      path: '/access/sign-in-log'
+      fullPath: '/access/sign-in-log'
+      preLoaderRoute: typeof AccessSignInLogRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/account/preferences': {
       id: '/account/preferences'
       path: '/account/preferences'
@@ -717,13 +750,6 @@ declare module '@tanstack/react-router' {
       path: '/account/security'
       fullPath: '/account/security'
       preLoaderRoute: typeof AccountSecurityRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/comms/translations': {
-      id: '/comms/translations'
-      path: '/comms/translations'
-      fullPath: '/comms/translations'
-      preLoaderRoute: typeof CommsTranslationsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/enrol/mfa': {
@@ -894,6 +920,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AccessRolesNewRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/comms/translations/': {
+      id: '/comms/translations/'
+      path: '/comms/translations'
+      fullPath: '/comms/translations/'
+      preLoaderRoute: typeof CommsTranslationsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/comms/translations/$key': {
+      id: '/comms/translations/$key'
+      path: '/comms/translations/$key'
+      fullPath: '/comms/translations/$key'
+      preLoaderRoute: typeof CommsTranslationsKeyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/engagement/catalogues/': {
       id: '/engagement/catalogues/'
       path: '/engagement/catalogues'
@@ -971,9 +1011,9 @@ const rootRouteChildren: RootRouteChildren = {
   AccessMatrixRoute: AccessMatrixRoute,
   AccessPermissionsRoute: AccessPermissionsRoute,
   AccessSessionsRoute: AccessSessionsRoute,
+  AccessSignInLogRoute: AccessSignInLogRoute,
   AccountPreferencesRoute: AccountPreferencesRoute,
   AccountSecurityRoute: AccountSecurityRoute,
-  CommsTranslationsRoute: CommsTranslationsRoute,
   EnrolMfaRoute: EnrolMfaRoute,
   EnrolPasswordRoute: EnrolPasswordRoute,
   EnrolRecoveryCodesRoute: EnrolRecoveryCodesRoute,
@@ -994,12 +1034,14 @@ const rootRouteChildren: RootRouteChildren = {
   AccessAuditChainRoute: AccessAuditChainRoute,
   AccessRolesRoleIdRoute: AccessRolesRoleIdRoute,
   AccessRolesNewRoute: AccessRolesNewRoute,
+  CommsTranslationsKeyRoute: CommsTranslationsKeyRoute,
   PlatformFlagsKeyRoute: PlatformFlagsKeyRoute,
   PlatformFlagsNewRoute: PlatformFlagsNewRoute,
   AccessAdminsIndexRoute: AccessAdminsIndexRoute,
   AccessApprovalsIndexRoute: AccessApprovalsIndexRoute,
   AccessAuditIndexRoute: AccessAuditIndexRoute,
   AccessRolesIndexRoute: AccessRolesIndexRoute,
+  CommsTranslationsIndexRoute: CommsTranslationsIndexRoute,
   EngagementCataloguesIndexRoute: EngagementCataloguesIndexRoute,
   PlatformFlagsIndexRoute: PlatformFlagsIndexRoute,
   AccessAuditCreatedAtIdRoute: AccessAuditCreatedAtIdRoute,
