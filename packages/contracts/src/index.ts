@@ -18,6 +18,7 @@ export * from './schemas/i18n';
 export * from './schemas/public-config';
 export * from './schemas/public-forms';
 export * from './schemas/web-uploads';
+export * from './schemas/contact';
 export * from './schemas/newsletter';
 export * from './schemas/member-account-status';
 export * from './schemas/plans';

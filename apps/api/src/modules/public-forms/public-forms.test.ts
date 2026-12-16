@@ -14,6 +14,7 @@ import type { SiteConfig } from '../platform-config';
 import {
   createFormTokens,
   mountFormTokenRoute,
+  overFormLimit,
   publicFormPipeline,
   type FormTokens,
   type PublicFormDeps,
@@ -38,7 +39,10 @@ const siteConfig = (maintenance: boolean): SiteConfig => ({
     ),
 });
 
-const rateLimits = async (max = 10): Promise<RateLimits> => {
+const rateLimits = async (
+  max = 10,
+  options: { lockoutSeconds?: number | null; isActive?: boolean; down?: boolean } = {},
+): Promise<RateLimits> => {
   const policies = createPolicyStore(
     staticPolicySource([
       {
@@ -46,24 +50,35 @@ const rateLimits = async (max = 10): Promise<RateLimits> => {
         scope: 'ip',
         maxRequests: max,
         windowSeconds: 3600,
-        lockoutSeconds: null,
+        lockoutSeconds: options.lockoutSeconds ?? null,
         algorithm: 'sliding_window',
-        isActive: true,
+        isActive: options.isActive ?? true,
       },
     ]),
   );
   await policies.reload();
-  return { policies, limiter: createMemoryRateLimiter() };
+  const limiter = createMemoryRateLimiter();
+  return {
+    policies,
+    limiter: options.down
+      ? { ...limiter, consume: () => Promise.reject(new Error('redis down')) }
+      : limiter,
+  };
 };
 
 const setup = async (
-  options: { maintenance?: boolean; tokens?: FormTokens | null; max?: number } = {},
+  options: {
+    maintenance?: boolean;
+    tokens?: FormTokens | null;
+    max?: number;
+    limits?: Parameters<typeof rateLimits>[1];
+  } = {},
 ) => {
   let now = T0;
   const seen: unknown[] = [];
   const deps: PublicFormDeps = {
     siteConfig: siteConfig(options.maintenance ?? false),
-    rateLimits: await rateLimits(options.max),
+    rateLimits: await rateLimits(options.max, options.limits),
     idempotency: createMemoryIdempotencyStore(),
     allowedOrigins: [SITE],
     tokens: options.tokens === undefined ? createFormTokens(KEY) : options.tokens,
@@ -85,6 +100,15 @@ const setup = async (
       return c.json({ reference: 'W-42' }, 202);
     });
   }
+  // A form that is never refused for volume (the safety report's `overLimit: 'flag'`).
+  site.use(
+    '/test/flagged',
+    ...publicFormPipeline(deps, 'safety_report', {
+      decoy: () => ({ reference: 'SR-1000' }),
+      overLimit: 'flag',
+    }),
+  );
+  site.post('/test/flagged', (c) => c.json({ flagged: overFormLimit(c) }, 202));
   app.route('/', site);
   const token = async (form = 'contact') => {
     const res = await app.request(`/public/v1/forms/${form}/token`);
@@ -264,5 +288,47 @@ describe('the public form pipeline', () => {
       not_before: new Date(T0 + 3_000).toISOString(),
     });
     expect((await app.request('/public/v1/forms/newsletter-x/token')).status).toBe(422);
+  });
+
+  test("overLimit 'flag': over public.forms the form is let through flagged, never refused", async () => {
+    const { token, post, later } = await setup({ max: 1 });
+    const flags: unknown[] = [];
+    for (let i = 0; i < 3; i += 1) {
+      const form_token = await token('safety_report');
+      later(5_000);
+      const res = await post('flagged', { form_token });
+      expect(res.status).toBe(202);
+      if (i === 0) expect(res.headers.get('ratelimit-remaining')).toBe('0');
+      else expect(res.headers.get('ratelimit-remaining')).toBeNull();
+      flags.push(((await res.json()) as { flagged: boolean }).flagged);
+    }
+    expect(flags).toEqual([false, true, true]);
+    // The same caller is refused on a form that keeps the default.
+    expect((await post('safety_report', {})).status).toBe(429);
+    // Everything else still refuses: the honeypot's decoy, the minimum time.
+    const decoy = await post('flagged', { honeypot: 'x' });
+    expect(await decoy.json()).toEqual({ reference: 'SR-1000' });
+    const early = await token('safety_report');
+    expect((await post('flagged', { form_token: early })).status).toBe(409);
+  });
+
+  test("overLimit 'flag': a limiter that is down lets the form through, or refuses when it fails closed", async () => {
+    const open = await setup({ limits: { down: true } });
+    let form_token = await open.token('safety_report');
+    open.later(5_000);
+    const res = await open.post('flagged', { form_token });
+    expect(res.status).toBe(202);
+    expect(await res.json()).toEqual({ flagged: false });
+    const closed = await setup({ limits: { down: true, lockoutSeconds: 60 } });
+    expect(await problem(await closed.post('flagged', {}))).toMatchObject({
+      status: 503,
+      reason: 'dependency_unavailable',
+    });
+    const off = await setup({ max: 1, limits: { isActive: false } });
+    for (let i = 0; i < 2; i += 1) {
+      form_token = await off.token('safety_report');
+      off.later(5_000);
+      expect(await (await off.post('flagged', { form_token })).json()).toEqual({ flagged: false });
+    }
   });
 });
