@@ -231,6 +231,8 @@ export interface SurfaceDeps {
    * `/status`. Absent (tests of other surfaces, the document emitter): both answer 503.
    */
   emailUnsubscribe?: EmailUnsubscribe;
+  /** P-0612: `PUBLIC_SITE_URL`, where the unsubscribe link's GET sends a person. */
+  publicSiteUrl?: string;
   // Absent in tests of other surfaces and in the document emitter: the route answers 503.
   /** MOD-01: what the admin-access routes read (`GET /admin/v1/me`). */
   adminAccess: {
@@ -553,6 +555,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountEmailUnsubscribeRoutes(router, {
       rateLimits: deps.rateLimits,
       ...(deps.emailUnsubscribe ? { unsubscribe: deps.emailUnsubscribe } : {}),
+      ...(deps.publicSiteUrl ? { siteUrl: deps.publicSiteUrl } : {}),
     });
     return mountCatalogueRoute(router, 'public', deps.translations ?? unwiredTranslations);
   },

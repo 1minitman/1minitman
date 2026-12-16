@@ -864,6 +864,7 @@ const app = createApp({
     memberPushTokens: createMemberPushTokens(database),
     memberPreferences: createMemberPreferences(database),
     emailUnsubscribe: createEmailUnsubscribe(database),
+    publicSiteUrl: env.PUBLIC_SITE_URL,
     memberActivity: createMemberActivity(database),
     // D16 read-all: as the worker after an inbox row (TRX-151 (3)), the cached count first.
     inboxChanged: async (memberId) => {

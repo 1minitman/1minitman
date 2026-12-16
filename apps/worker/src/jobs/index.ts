@@ -35,6 +35,7 @@ import { livenessTemplateSettingsFromProcess } from '../verification/liveness-te
 import { createMediaTranscribe } from './media-transcribe';
 import { createRetentionPurge } from './retention-purge';
 import { mediaRetentionPart } from '../media/purge';
+import { unsubscribeTokensRetentionPart } from '../notifications/unsubscribe-tokens-retention';
 import { placeholderTranscriber } from '../media/transcriber';
 import { deliverySettingsFromProcess } from '../notifications/settings';
 import { createNotificationsDeliver } from './notifications-deliver';
@@ -131,5 +132,6 @@ export const jobs: JobDefinition[] = [
       storage: mediaStorageFromProcess,
       appEnv: process.env.APP_ENV ?? 'local',
     }),
+    unsubscribeTokensRetentionPart(),
   ]),
 ];
