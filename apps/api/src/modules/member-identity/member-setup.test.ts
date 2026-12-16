@@ -548,7 +548,9 @@ describe('routes', () => {
     tokens: {
       verify: (token) =>
         Promise.resolve(
-          signedIn && token === 'good' ? { memberId: MEMBER, sessionId: SESSION } : null,
+          signedIn && token === 'good'
+            ? { memberId: MEMBER, sessionId: SESSION, clientKind: 'app' }
+            : null,
         ),
     },
     denyList: { isDenied: () => Promise.resolve(false) },

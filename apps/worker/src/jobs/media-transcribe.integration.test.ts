@@ -1,0 +1,251 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { createDatabase, type Database } from '@1minitman/db';
+import postgres from 'postgres';
+import type { MediaStorage } from '../media/settings';
+import type { Transcriber, TranscriptionRequest } from '../media/transcriber';
+import { placeholderTranscriber } from '../media/transcriber';
+import { pollTranscriptions } from '../media/transcribe-poller';
+import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-database';
+import { recordingLogger } from '../platform/test-support';
+import { createMediaTranscribe, MEDIA_TRANSCRIBE_JOB } from './media-transcribe';
+
+// media.transcribe and its poller on PostgreSQL as app_worker (MOD-04-WRK-02, rule 15; TRX-207).
+// The abuse rule is this run's own (a run-unique keyword); every assertion is about this file's
+// rows, since the suites share one database.
+
+describe.skipIf(!databaseTestsReady || !migrationUrl)('media.transcribe', () => {
+  let worker: Database;
+  const owner = postgres(migrationUrl ?? '', { max: 1, onnotice: () => {} });
+  const run = crypto.randomUUID().slice(0, 8);
+  const WORD = `zq${run.replace(/[0-9]/g, '')}word`;
+  let member: string;
+  let ruleId: string;
+  const storage = (): MediaStorage => ({
+    ok: true,
+    targets: {
+      quarantine: {
+        endpoint: 'https://r2.example.test',
+        credentials: { accessKeyId: 'x', secretAccessKey: 'y', region: 'auto' },
+        bucket: 'media-quarantine',
+      },
+      originals: {
+        endpoint: 'https://r2.example.test',
+        credentials: { accessKeyId: 'x', secretAccessKey: 'y', region: 'auto' },
+        bucket: 'media-originals',
+      },
+      variants: {
+        endpoint: 'https://r2.example.test',
+        credentials: { accessKeyId: 'x', secretAccessKey: 'y', region: 'auto' },
+        bucket: 'media-variants',
+      },
+    },
+  });
+  /** A transcriber that says what it was given and answers a fixed text (or nothing). */
+  const fixed = (text: string | null) => {
+    const calls: TranscriptionRequest[] = [];
+    const transcriber: Transcriber = {
+      name: 'fixed',
+      transcribe: (request) => {
+        calls.push(request);
+        return Promise.resolve(text === null ? null : { text, language: 'en' });
+      },
+    };
+    return { transcriber, calls };
+  };
+  const job = (transcriber: Transcriber, appEnv = 'test', store = storage) =>
+    createMediaTranscribe({ storage: store, transcriber, appEnv });
+  const context = () => ({ database: worker, logger: recordingLogger() });
+
+  beforeAll(async () => {
+    worker = createDatabase({ url: workerUrl!, surface: 'worker', appEnv: 'local' });
+    const [row] = await owner<{ id: string }[]>`
+      INSERT INTO users (email, first_name, status, onboarding_step, locale)
+      VALUES (${`transcribe.${run}@example.test`}, 'Synthetic', 'active', 10, 'en')
+      RETURNING id::text AS id`;
+    member = row!.id;
+    const [rule] = await owner<{ id: string }[]>`
+      INSERT INTO abuse_rules (key, kind, pattern, applies_to, action)
+      VALUES (${`test_transcribe_${run}`}, 'keyword', ${WORD}, ARRAY['prompt_text'], 'flag')
+      RETURNING id::text AS id`;
+    ruleId = rule!.id;
+  });
+  afterAll(async () => {
+    await owner`DELETE FROM abuse_rule_hits WHERE rule_id = ${ruleId}::uuid`;
+    await owner`DELETE FROM abuse_rules WHERE id = ${ruleId}::uuid`;
+    await owner`DELETE FROM users WHERE id = ${member}::uuid`;
+    await owner.end();
+    await worker.close();
+  });
+
+  let n = 0;
+  /** A voice prompt with its live answer. */
+  const voice = async (values: { status?: string; kind?: string; deleted?: boolean } = {}) => {
+    n += 1;
+    const kind = values.kind ?? 'voice_prompt';
+    const [media] = await owner<{ id: string }[]>`
+      INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, duration_ms, status,
+                                moderation_status, deleted_at)
+      VALUES (${member}::uuid, ${kind}::media_kind_t, ${`u/${member}/${run}-${n}/voice`},
+              'audio/ogg', 9, 4000, ${values.status ?? 'active'}::media_status_t, 'approved',
+              ${values.deleted ? new Date() : null})
+      RETURNING id::text AS id`;
+    const [prompt] = await owner<
+      { id: number }[]
+    >`SELECT id FROM prompts ORDER BY id LIMIT 1 OFFSET ${(n - 1) % 3}`;
+    let answer: string | null = null;
+    if (kind === 'voice_prompt') {
+      await owner`UPDATE prompt_answers SET removed_at = now() WHERE user_id = ${member}::uuid AND removed_at IS NULL`;
+      const [row] = await owner<{ id: string }[]>`
+        INSERT INTO prompt_answers (user_id, prompt_id, position, kind, media_id, voice_duration_ms)
+        VALUES (${member}::uuid, ${prompt!.id}, 1, 'voice', ${media!.id}::uuid, 4000)
+        RETURNING id::text AS id`;
+      answer = row!.id;
+    }
+    return { media: media!.id, answer };
+  };
+  const answerOf = async (id: string) => {
+    const [row] = await owner<
+      { status: string; transcript: string | null; labels: Record<string, unknown> }[]
+    >`
+      SELECT moderation_status::text AS status, transcript, moderation_labels AS labels
+        FROM prompt_answers WHERE id = ${id}::uuid`;
+    return row!;
+  };
+  const mediaOf = async (id: string) => {
+    const [row] = await owner<{ transcript: string | null; labels: Record<string, unknown> }[]>`
+      SELECT transcript, moderation_labels AS labels FROM media_assets WHERE id = ${id}::uuid`;
+    return row!;
+  };
+  const hits = async (answer: string) => {
+    const [row] = await owner<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM abuse_rule_hits WHERE rule_id = ${ruleId}::uuid
+         AND subject_ref = ${answer}::uuid AND surface = 'prompt_text'`;
+    return row!.n;
+  };
+
+  test('a clean transcript is stored on the asset and the answer, approves it, and a retry writes nothing more', async () => {
+    const { media, answer } = await voice();
+    const { transcriber, calls } = fixed('I love jollof and long walks');
+    await job(transcriber).handle({ media_id: media }, context());
+    expect(calls[0]).toMatchObject({
+      source: { key: `u/${member}/${run}-${n}/voice` },
+      mimeType: 'audio/ogg',
+      durationMs: 4000,
+      languageHint: 'en',
+    });
+    expect(calls[0]!.source.target.bucket).toBe('media-quarantine');
+    expect((await mediaOf(media)).transcript).toBe('I love jollof and long walks');
+    expect(await answerOf(answer!)).toMatchObject({
+      status: 'approved',
+      transcript: 'I love jollof and long walks',
+    });
+    await owner`UPDATE prompt_answers SET moderation_status = 'pending' WHERE id = ${answer}::uuid`;
+    await job(transcriber).handle({ media_id: media }, context());
+    expect((await answerOf(answer!)).status).toBe('pending');
+  });
+
+  test('a transcript matching a prompt_text rule flags the answer with the rule key and one hit; a retry adds none', async () => {
+    const { media, answer } = await voice();
+    const { transcriber } = fixed(`call me, ${WORD} anytime`);
+    await job(transcriber).handle({ media_id: media }, context());
+    const row = await answerOf(answer!);
+    expect(row.status).toBe('flagged');
+    expect(row.labels).toMatchObject({
+      transcript_rules: expect.arrayContaining([`test_transcribe_${run}`]),
+    });
+    expect(await hits(answer!)).toBe(1);
+    await job(transcriber).handle({ media_id: media }, context());
+    expect(await hits(answer!)).toBe(1);
+  });
+
+  test('no transcript leaves the answer pending, marks the asset unavailable, and the poller stops sending it (GAP-MOD04-14)', async () => {
+    const { media, answer } = await voice();
+    await owner`UPDATE prompt_answers SET moderation_status = 'pending' WHERE id = ${answer}::uuid`;
+    const sent: { name: string; data: unknown; key: unknown }[] = [];
+    const queue = {
+      send: (name: string, data: object, options?: { singletonKey?: string }) => {
+        sent.push({ name, data, key: options?.singletonKey });
+        return Promise.resolve('job-id');
+      },
+    } as never;
+    await pollTranscriptions({ database: worker, queue, batchSize: 1000 });
+    expect(sent).toContainEqual({
+      name: MEDIA_TRANSCRIBE_JOB,
+      data: { media_id: media },
+      key: media,
+    });
+    await job(placeholderTranscriber('production')).handle({ media_id: media }, context());
+    expect((await answerOf(answer!)).status).toBe('pending');
+    expect((await mediaOf(media)).labels).toMatchObject({ transcription: 'unavailable' });
+    sent.length = 0;
+    await pollTranscriptions({ database: worker, queue, batchSize: 1000 });
+    expect(sent.some((s) => (s.data as { media_id: string }).media_id === media)).toBe(false);
+  });
+
+  test('a rule whose pattern does not compile is logged by key and skipped; the answer is still decided', async () => {
+    const { media, answer } = await voice();
+    await owner`UPDATE prompt_answers SET moderation_status = 'pending' WHERE id = ${answer}::uuid`;
+    const key = `test_transcribe_bad_${run}`;
+    await owner`INSERT INTO abuse_rules (key, kind, pattern, applies_to, action)
+                VALUES (${key}, 'regex', '(', ARRAY['prompt_text'], 'flag')`;
+    try {
+      const logger = recordingLogger();
+      await job(fixed('a clean voice answer').transcriber).handle(
+        { media_id: media },
+        { database: worker, logger },
+      );
+      expect(logger.lines).toContainEqual({
+        level: 'warn',
+        message: 'abuse rule pattern does not compile',
+        fields: { rule: key },
+      });
+      expect((await answerOf(answer!)).status).toBe('approved');
+    } finally {
+      await owner`DELETE FROM abuse_rules WHERE key = ${key}`;
+    }
+  });
+
+  test('the poller sends active voice prompts without a transcript only', async () => {
+    const waiting = await voice();
+    const done = await voice();
+    await owner`UPDATE media_assets SET transcript = 'done' WHERE id = ${done.media}::uuid`;
+    const processing = await voice({ status: 'processing' });
+    const deleted = await voice({ deleted: true });
+    const intro = await voice({ kind: 'voice_intro' });
+    const ids: string[] = [];
+    const queue = {
+      send: (_name: string, data: { media_id: string }) => {
+        ids.push(data.media_id);
+        return Promise.resolve('job-id');
+      },
+    } as never;
+    await pollTranscriptions({ database: worker, queue, batchSize: 1000 });
+    expect(ids).toContain(waiting.media);
+    for (const skipped of [done, processing, deleted, intro])
+      expect(ids).not.toContain(skipped.media);
+  });
+
+  test('an asset gone, deleted, not a voice prompt or not active is skipped without a call', async () => {
+    const { transcriber, calls } = fixed('anything');
+    const deleted = await voice({ deleted: true });
+    const processing = await voice({ status: 'processing' });
+    const intro = await voice({ kind: 'voice_intro' });
+    for (const id of [crypto.randomUUID(), deleted.media, processing.media, intro.media]) {
+      await job(transcriber).handle({ media_id: id }, context());
+    }
+    expect(calls).toHaveLength(0);
+  });
+
+  test('without storage settings: skipped in local, an error elsewhere; a bad payload is refused', async () => {
+    const { media } = await voice();
+    const missing = (): MediaStorage => ({ ok: false, missing: ['R2_ACCESS_KEY_ID'] });
+    const { transcriber, calls } = fixed('anything');
+    await job(transcriber, 'local', missing).handle({ media_id: media }, context());
+    expect(calls).toHaveLength(0);
+    expect(
+      job(transcriber, 'staging', missing).handle({ media_id: media }, context()),
+    ).rejects.toThrow('R2_ACCESS_KEY_ID');
+    expect(job(transcriber).payload!.safeParse({ mediaId: media }).success).toBe(false);
+    expect(job(transcriber).payload!.safeParse({ media_id: media }).success).toBe(true);
+  });
+});
