@@ -20,8 +20,6 @@ const EXPECTED = [
   // MOD-07-API-06
   'GET /v1/likes',
   'GET /v1/matches/{id}',
-  // MOD-07-API-07
-  'PUT /v1/me/status',
   // MOD-08-API-02
   'GET /v1/matches',
   // MOD-08-API-04

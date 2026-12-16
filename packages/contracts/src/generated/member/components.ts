@@ -1859,6 +1859,16 @@ export interface components {
             /** Format: date-time */
             expires_at: string;
         };
+        MemberStatusSaved: {
+            presence: components["schemas"]["Presence"];
+            note: string | null;
+        };
+        /** @enum {string} */
+        Presence: "online" | "away" | "dnd" | "invisible";
+        MemberStatus: {
+            presence: components["schemas"]["Presence"];
+            note?: string | null;
+        };
         AgeCheck: {
             /** @enum {string} */
             status: "open" | "passed" | "failed" | "expired";
@@ -1870,16 +1880,6 @@ export interface components {
         AgeCheckSubmit: {
             /** Format: uuid */
             media_id: string;
-        };
-        MemberStatusSaved: {
-            presence: components["schemas"]["Presence"];
-            note: string | null;
-        };
-        /** @enum {string} */
-        Presence: "online" | "away" | "dnd" | "invisible";
-        MemberStatus: {
-            presence: components["schemas"]["Presence"];
-            note?: string | null;
         };
         TrustedContacts: {
             items: components["schemas"]["TrustedContact"][];
