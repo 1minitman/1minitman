@@ -841,8 +841,12 @@ const resetMfaExecutor = (announce: (adminId: string) => Promise<void>): Approva
 
 // Unlock.
 
-/** Rule 44: an incident is open until it is resolved (`resolved`, `post_mortem`; TRX-120). */
-export const OPEN_INCIDENT_STATUSES = ['open', 'contained'] as const;
+/**
+ * Rule 44: an incident is open until it is resolved (`resolved`, `post_mortem`; TRX-120). One
+ * definition with the incidents register (MOD-17 rule 15, P-0656): the contracts' set.
+ */
+export { OPEN_INCIDENT_STATUSES } from '@1minitman/contracts';
+import { OPEN_INCIDENT_STATUSES } from '@1minitman/contracts';
 
 export const isLocked = (admin: { locked_until: Date | string | null }, at: Date) =>
   admin.locked_until !== null && new Date(admin.locked_until) > at;
