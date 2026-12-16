@@ -263,7 +263,6 @@ import {
 } from './platform/rate-limit';
 import { createAdminSearch, createAdminSearchRegistry } from './platform/search';
 import { createConsoleRepository } from './modules/console';
-import { postgresAgeCheckSubmitter } from './modules/safety-age-check';
 import {
   createAppealService,
   createStandingService,
@@ -1276,11 +1275,14 @@ const app = createApp({
     // MOD-09-API-02b (TRX-281): the client abuse-rule pack.
     memberRulePack: postgresRulePackSource(database),
     memberStanding: {
-      standing: createStandingService({ store: postgresStandingStore(database) }),
+      standing: createStandingService({
+        store: postgresStandingStore(database),
+        // MOD-16-API-01b (GAP-MOD16-22): the re-accept block, from the member set-up module.
+        legal: { pendingFor: (memberId) => memberSetup.legalPending({ memberId }) },
+        logger,
+      }),
       appeals: createAppealService({ store: postgresStandingStore(database) }),
     },
-    // MOD-09-API-05 (P-0502): the member's ID for an age check, through submit_age_check().
-    memberAgeCheck: postgresAgeCheckSubmitter(database),
     memberAnnouncements: createMemberAnnouncements(database),
     memberPushTokens: createMemberPushTokens(database),
     memberPreferences: createMemberPreferences(database),

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { ACCOUNT_STATUSES } from './member-me';
-import { AgeCheckSchema, APPEAL_STATUSES, RESTRICTION_KINDS, RESTRICTION_SCOPES } from './safety';
+import { AccountStatusLegalSchema } from './member-setup';
+import { APPEAL_STATUSES, RESTRICTION_KINDS, RESTRICTION_SCOPES } from './safety';
 import { boundedText } from './text';
 
 // MOD-05-API-07 (P-0394, TRX-209): the member's own standing (H6, AS1) and their appeal (MOD-05
@@ -41,45 +42,22 @@ export const AccountStandingSchema = z
     /** Paid days credited back when the latest sanction was lifted (AS1 "Cleared"); 0 when none. */
     credited_days: z.number().int().min(0),
     actions: z.array(z.enum(ACCOUNT_STATUS_ACTIONS)),
-    // MOD-09-API-05 (P-0502, TRX-291; GAP-MOD09-02, GAP-MOD09-03): added, nothing changed above.
-    /** The member's newest age check (rule 19), or null when none was ever asked for. */
-    age_check: AgeCheckSchema.nullable(),
-    /** Warnings not reversed, inside `appeals.window_days`, newest first: each may be appealed once. */
-    warnings: z.array(
-      z.object({
-        id: z.uuid(),
-        created_at: z.iso.datetime(),
-        /** The member-facing text's i18n key (the reason's `member_message_key`). */
-        message_key: z.string().nullable(),
-        appeal: z.object({ public_ref: z.string(), status: z.enum(APPEAL_STATUSES) }).nullable(),
-        can_appeal: z.boolean(),
-        appeal_until: z.iso.datetime(),
-      }),
+    /**
+     * The legal versions the member is asked to accept (MOD-16-API-01b; GAP-MOD16-02, TRX-037,
+     * GAP-MOD16-22): read-only, it never locks or changes the account; `pending` is empty when
+     * none is due. Accepting is `POST /v1/consents`.
+     */
+    // Null when the re-accept block could not be read just now; never an empty list in its place
+    // (coordinator, 16 Dec 2026).
+    legal: AccountStatusLegalSchema.nullable().describe(
+      'The legal versions to accept; null when they could not be checked just now.',
     ),
   })
   .openapi('AccountStanding');
 
-/**
- * An appeal names exactly one target (`ck_appeal_target`): a restriction, as before, or a warning
- * action (MOD-09-API-05, P-0502, GAP-MOD09-03). Evidence is optional: the member's own processed
- * `evidence` uploads, at most `appeals.evidence_max` (GAP-MOD04-27).
- */
 export const AppealCreateSchema = z
-  .object({
-    restriction_id: z.uuid().optional(),
-    moderation_action_id: z.uuid().optional(),
-    text: AppealTextSchema,
-    evidence_media_ids: z.array(z.uuid()).max(50).optional(),
-  })
+  .object({ restriction_id: z.uuid(), text: AppealTextSchema })
   .strict()
-  .refine(
-    (value) => (value.restriction_id === undefined) !== (value.moderation_action_id === undefined),
-    {
-      path: ['restriction_id'],
-      message: 'Name exactly one of restriction_id and moderation_action_id',
-      params: { field_code: 'required' },
-    },
-  )
   .openapi('AppealCreate');
 
 export const AppealSchema = z
