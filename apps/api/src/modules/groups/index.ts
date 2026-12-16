@@ -12,14 +12,3 @@ export {
 } from './application/groups-create';
 export { mountGroupsCreateRoutes, type GroupsCreateRoutesDeps } from './http/groups-create-routes';
 export { postgresGroupsWriter } from './infrastructure/groups-store';
-export {
-  createGroupsMembership,
-  problemOf,
-  type GroupsMembership,
-  type GroupsMembershipWriter,
-} from './application/groups-membership';
-export {
-  mountGroupsMembershipRoutes,
-  type GroupsMembershipRoutesDeps,
-} from './http/groups-membership-routes';
-export { postgresGroupsMembershipWriter } from './infrastructure/groups-store';
