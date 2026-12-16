@@ -16369,6 +16369,125 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/escalations/{id}/reveal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reveal a number or the coarse area (A15)
+         * @description With a reason: the member’s number, one contact’s number, or the coarse area (two decimals), never a precise point. Audited per kind (`escalation.member_phone.reveal`, `escalation.contact.reveal`, `escalation.location.reveal`) and appends a reveal row (rule 24). 409 `illegal_state` once resolved or a false alarm.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "idempotency-key": string;
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AdminEscalationRevealRequest"];
+                };
+            };
+            responses: {
+                /** @description What was revealed. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminEscalationReveal"];
+                    };
+                };
+                /** @description `idempotency_key_required`: Idempotency-Key required */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `illegal_state`: Illegal state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/badges/queue": {
         parameters: {
             query?: never;
@@ -24023,6 +24142,23 @@ export interface components {
         AdminEscalationAssign: {
             /** Format: uuid */
             admin_id: string;
+            reason: string;
+        };
+        AdminEscalationReveal: {
+            kind: components["schemas"]["EscalationRevealKind"];
+            phone: string | null;
+            coarse_area: components["schemas"]["CoarseArea"];
+        };
+        /** @enum {string} */
+        EscalationRevealKind: "member_phone" | "contact_phone" | "coarse_area";
+        CoarseArea: {
+            latitude: number;
+            longitude: number;
+        } | null;
+        AdminEscalationRevealRequest: {
+            kind: components["schemas"]["EscalationRevealKind"];
+            /** Format: uuid */
+            trusted_contact_id?: string;
             reason: string;
         };
         BadgeQueuePage: {
