@@ -850,6 +850,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: 2000,
     group: 'groups',
   },
+  'groups.reaction_set': {
+    valueType: 'json',
+    isPublic: true,
+    permissionKey: 'config.remote',
+    unit: null,
+    min: null,
+    max: null,
+    group: 'groups',
+  },
   'help.stale_review_days': {
     valueType: 'int',
     isPublic: false,

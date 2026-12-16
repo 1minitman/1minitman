@@ -1077,32 +1077,6 @@ export interface components {
             position: number;
             text: string;
         };
-        GroupMuteRequest: {
-            muted: boolean;
-        };
-        CreateGroupRequest: {
-            name: string;
-            description?: string;
-            topic?: components["schemas"]["GroupTopic"];
-            icon_key?: string;
-            join_rule?: components["schemas"]["GroupJoinRule"];
-            post_rule?: components["schemas"]["GroupPostRule"];
-            /** @default [] */
-            rules: string[];
-            /** @enum {boolean} */
-            guidelines_accepted: true;
-        };
-        PatchGroupRequest: {
-            name?: string;
-            description?: string | null;
-            topic?: components["schemas"]["GroupTopic"];
-            icon_key?: string | null;
-            join_rule?: components["schemas"]["GroupJoinRule"];
-            post_rule?: components["schemas"]["GroupPostRule"];
-            rules?: string[];
-            /** @enum {string} */
-            status?: "active" | "paused";
-        };
         GroupMessagesPage: {
             items: components["schemas"]["GroupMessage"][];
             next_cursor: string | null;
@@ -1160,6 +1134,32 @@ export interface components {
         GroupReadRequest: {
             /** Format: uuid */
             last_read_message_id: string;
+        };
+        GroupMuteRequest: {
+            muted: boolean;
+        };
+        CreateGroupRequest: {
+            name: string;
+            description?: string;
+            topic?: components["schemas"]["GroupTopic"];
+            icon_key?: string;
+            join_rule?: components["schemas"]["GroupJoinRule"];
+            post_rule?: components["schemas"]["GroupPostRule"];
+            /** @default [] */
+            rules: string[];
+            /** @enum {boolean} */
+            guidelines_accepted: true;
+        };
+        PatchGroupRequest: {
+            name?: string;
+            description?: string | null;
+            topic?: components["schemas"]["GroupTopic"];
+            icon_key?: string | null;
+            join_rule?: components["schemas"]["GroupJoinRule"];
+            post_rule?: components["schemas"]["GroupPostRule"];
+            rules?: string[];
+            /** @enum {string} */
+            status?: "active" | "paused";
         };
         GroupRoleRequest: {
             /** @enum {string} */

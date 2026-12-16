@@ -22,7 +22,7 @@ const callOf = (main: string, name: string): string => {
 };
 
 describe('the abuse evaluator as main.ts wires it', () => {
-  test('profile, intro, chat send, Direct Specs, reports, the D2 status note and group create each get the full evaluator', async () => {
+  test('profile, intro, chat send, Direct Specs, reports, the D2 status note, group create and group messages each get the full evaluator', async () => {
     const main = await Bun.file(new URL('../../main.ts', import.meta.url).pathname).text();
     for (const service of [
       'createProfileService',
@@ -33,13 +33,15 @@ describe('the abuse evaluator as main.ts wires it', () => {
       'createMemberStatus',
       // MOD-12-API-03 (P-0536): group create, its name, description and rules.
       'createGroupsCreate',
+      // MOD-12-API-06 (P-0561): group messages.
+      'createGroupsMessages',
     ]) {
       expect({ service, full: callOf(main, service).includes(FULL) }).toEqual({
         service,
         full: true,
       });
     }
-    expect(main.split(FULL).length - 1).toBe(7);
+    expect(main.split(FULL).length - 1).toBe(8);
     expect(main.includes('createAbuseRuleEvaluator(')).toBe(false);
   });
 });
