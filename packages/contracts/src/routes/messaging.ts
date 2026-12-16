@@ -442,7 +442,7 @@ export const callStartRoute = createRoute({
   },
   responses: {
     ...problemResponses(
-      ...SESSION,
+      ...memberGuardProblems(),
       'validation',
       'feature_disabled',
       'entitlement',
@@ -464,7 +464,7 @@ const callAction = (action: 'answer' | 'decline' | 'end', summary: string) =>
   }) as const;
 
 const CALL_ACTION_PROBLEMS = problemResponses(
-  ...SESSION,
+  ...memberGuardProblems(),
   'feature_disabled',
   'illegal_state',
   'not_found',
@@ -505,7 +505,13 @@ export const callFeedbackRoute = createRoute({
     body: { content: json(CallFeedbackRequestSchema), required: true },
   },
   responses: {
-    ...problemResponses(...SESSION, 'validation', 'feature_disabled', 'illegal_state', 'not_found'),
+    ...problemResponses(
+      ...memberGuardProblems(),
+      'validation',
+      'feature_disabled',
+      'illegal_state',
+      'not_found',
+    ),
     204: { description: 'Recorded.' },
   },
 });

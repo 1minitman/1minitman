@@ -163,6 +163,33 @@ export const createAdminGuards = (ports: AdminAuthPorts): AdminGuards => ({
   },
   requireAdminSession: () => guard(ports, '', false, ADMIN_SESSION_PIPELINE),
 });
+/**
+ * A route open to the holders of any one of `permissions` (e.g. A30 acceptance: `privacy.requests`
+ * or `analytics.read`, MOD-16 plan §4.1). Each permission's full pipeline runs in turn, step-up
+ * included for a permission that needs it; the first that passes lets the request through. When
+ * none does, the answer is the last one's refusal: list the permission the route documents in
+ * `x-admin-permission` last, so a caller with none of them is told that one.
+ */
+export const requireAnyAdmin = (guards: AdminGuards, permissions: readonly string[]) => {
+  if (permissions.length === 0) throw new Error('requireAnyAdmin needs a permission key');
+  const each = permissions.map((permission) => guards.requireAdmin(permission));
+  return createMiddleware<AppEnv>(async (c, next) => {
+    let refusal: Response | void = undefined;
+    for (const guard of each) {
+      let passed = false;
+      refusal = await guard(c, () => {
+        passed = true;
+        return Promise.resolve();
+      });
+      if (passed) return next();
+      // An outage (503 `dependency_unavailable`) is not a refusal another permission can get past:
+      // answer it at once rather than letting a later guard's 403 hide it (P-0575 after P-0615).
+      if (refusal instanceof Response && refusal.status === 503) return refusal;
+    }
+    return refusal;
+  });
+};
+
 /** The admin `requireAdmin()` put in context. Throws 401 on a route without the guard. */
 export const currentAdmin = (c: Context<AppEnv>): AdminPrincipal => {
   const principal = c.get('admin');

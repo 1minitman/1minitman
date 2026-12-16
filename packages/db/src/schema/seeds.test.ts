@@ -254,7 +254,8 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
   test('catalogues: option sets, options, prompts, message effects, report reasons', async () => {
     const counted = async (table: PgTable) =>
       (await admin.db.select({ n: count() }).from(table))[0]?.n;
-    const seededCount = async (table: typeof options | typeof prompts) =>
+    // Test rows carry the db test marker in their key (P-0185; message effects since P-0613).
+    const seededCount = async (table: typeof options | typeof prompts | typeof messageEffects) =>
       (
         await admin.db
           .select({ n: count() })
@@ -264,7 +265,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     expect(await counted(optionSets)).toBe(18);
     expect(await seededCount(options)).toBe(101);
     expect(await seededCount(prompts)).toBe(8);
-    expect(await counted(messageEffects)).toBe(4);
+    expect(await seededCount(messageEffects)).toBe(4);
     expect(
       await keysOf(
         admin.db

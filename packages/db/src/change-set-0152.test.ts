@@ -150,15 +150,17 @@ describe.skipIf(!ready)('migration 0152: CMS schema gaps', () => {
     const found = await rolledBack(async (tx) => {
       const people = await admins(tx);
       const out: Record<string, unknown> = {};
-      for (const [table, kind, prefix] of [
-        ['press_items', 'release', '/press/'],
-        ['investor_documents', 'update', '/investors/updates/'],
+      // The bare row is of a kind that may publish without a slug (0156, TRX-342): a kit item,
+      // a gated update.
+      for (const [table, kind, bareKind, prefix] of [
+        ['press_items', 'release', 'kit', '/press/'],
+        ['investor_documents', 'update', 'update', '/investors/updates/'],
       ] as const) {
         const [named] = await tx<{ id: string }[]>`
           INSERT INTO ${tx(table)} (kind, title, slug) VALUES (${kind}, 'Named', ${`old-${run}`})
           RETURNING id`;
         const [bare] = await tx<{ id: string }[]>`
-          INSERT INTO ${tx(table)} (kind, title) VALUES (${kind}, 'Bare') RETURNING id`;
+          INSERT INTO ${tx(table)} (kind, title) VALUES (${bareKind}, 'Bare') RETURNING id`;
         await publish(tx, table, named!.id, people);
         await publish(tx, table, bare!.id, people);
         await tx`UPDATE ${tx(table)} SET slug = ${`new-${run}`} WHERE id = ${named!.id}`;

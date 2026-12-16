@@ -32,7 +32,8 @@ interface Row {
     | 'MOD-09'
     | 'MOD-10'
     | 'MOD-11'
-    | 'MOD-14';
+    | 'MOD-14'
+    | 'MOD-16';
   writes: string[][];
   executes?: string;
   proof: string | string[];
@@ -85,6 +86,7 @@ const testTitles = async (file: string): Promise<Set<string>> => {
 };
 
 const BADGE = '../verification/admin-review.integration.test.ts › ';
+const LEGAL_PROOF = "MOD-16's own tests (legal-documents/legal-admin.integration.test.ts)";
 const mod06 = (proof: string[], ...writes: string[][]): Row => ({
   module: 'MOD-06',
   writes,
@@ -135,7 +137,7 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     module: 'MOD-14',
     writes: [[], ['support.escalate']],
     proof:
-      '../support/admin-support.integration.test.ts › escalate: 503 and nothing written until the case path is wired; with a port, audited',
+      '../support/admin-support.integration.test.ts › escalate: the default port answers 503 and writes nothing; a wired port’s case is audited',
   },
   // MOD-10-API-08a (P-0519): an admin refund waits for a second admin (rule 14).
   'POST /admin/v1/billing/refunds': gated(
@@ -771,6 +773,20 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     proof: `../safety-reports/safety-reports.integration.test.ts › rules 16–17: frozen evidence only, roles not names, signed media, no-store, one audit row per open with its reason`,
   },
 
+  // MOD-16 legal documents (MOD-16-API-01, P-0575, TRX-360): a draft create and edit, and the
+  // publish request under `legal.publish` (four eyes, step-up).
+  'POST /admin/v1/legal': {
+    module: 'MOD-16',
+    writes: [['legal.version.create']],
+    proof: LEGAL_PROOF,
+  },
+  'PATCH /admin/v1/legal/{id}': {
+    module: 'MOD-16',
+    writes: [['legal.version.update']],
+    proof: LEGAL_PROOF,
+  },
+  'POST /admin/v1/legal/{id}/publish': gated('legal.publish', LEGAL_PROOF, 'MOD-16'),
+
   // MOD-11 templates (MOD-11-API-04a, TRX-152): a create, and a PATCH that is either a direct
   // edit or, for `required_channels` alone, an approval request (GAP-MOD11-17).
   'POST /admin/v1/templates': {
@@ -980,7 +996,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus MOD-07-API-08's skip and cancel (P-0434).
     // Plus MOD-14-API-03's five support-inbox writes (P-0546).
     // Plus MOD-14-API-04's twelve help-centre and support-macro writes (P-0572).
-    expect(writes.length).toBe(167);
+    // Plus MOD-16-API-01's three legal writes (P-0575).
+    expect(writes.length).toBe(170);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

@@ -18,7 +18,12 @@ import { testAppDeps } from '../../platform/observability/test-support';
 import { adminScopes, createAdminAccess, type AdminAccess } from '../admin-access';
 import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
 import { createQueueRegistry } from '../review-queue';
-import { caseScopeSql, createSafetyCasesModule, type RestrictionPort } from './index';
+import {
+  caseScopeSql,
+  createSafetyCasesModule,
+  supportTicketCases,
+  type RestrictionPort,
+} from './index';
 
 // MOD-09-API-06 (P-0487) on PostgreSQL: A14 cases, rules 13–15 and 18–21 (TRX-279). Every row is
 // synthetic and this run's own (its members, reports and cases), removed after. Ordering tests run
@@ -492,6 +497,29 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
       RETURNING id::text AS id`);
     expect(await listIds(global)).not.toContain(media!.id);
     expect((await call(global, 'GET', `/cases/${media!.id}`)).status).toBe(404);
+  });
+
+  test("a support ticket's escalation case (P-0552) lists and shows on A14, with no report", async () => {
+    const userId = await member('GH');
+    const ticketId = crypto.randomUUID();
+    const { caseRef } = await withAdminTx(database, (tx) =>
+      supportTicketCases.open(tx, { ticketId, memberId: userId }),
+    );
+    expect(await listIds(global, '&country=GH')).toContain(caseRef);
+    const res = await call(global, 'GET', `/cases/${caseRef}`);
+    expect(res.status).toBe(200);
+    expect(await json(res)).toMatchObject({
+      id: caseRef,
+      kind: 'safety_escalation',
+      status: 'queued',
+      priority: CASE_PRIORITY.highest,
+      country: 'GH',
+      subject: { user_id: userId, erased: false },
+      source_table: 'support_tickets',
+      source_id: ticketId,
+      report: null,
+      claimed_by: null,
+    });
   });
 
   test('the list filters and the detail: member.view is written for the subject', async () => {

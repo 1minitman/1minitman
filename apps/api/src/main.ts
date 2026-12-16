@@ -61,6 +61,7 @@ import { createSafetyCatalogueModule, registerReasonExecutors } from './modules/
 import {
   createCaseExtras,
   createSafetyCasesModule,
+  supportTicketCases,
   watchersOnDecide,
 } from './modules/safety-cases';
 import { postgresSafetyRisk, registerRiskExecutors } from './modules/safety-risk';
@@ -106,6 +107,7 @@ import {
   registerBroadcastExecutors,
   registerTemplateExecutors,
 } from './modules/notifications';
+import { createLegalRepository, registerLegalExecutors } from './modules/legal-documents';
 import {
   createConfigAdminRepository,
   createConfigBootstrapModule,
@@ -117,6 +119,7 @@ import {
   registerPlatformExecutors,
 } from './modules/platform-config';
 import { FORM_TIMING_KEYS, formTokensFor } from './modules/public-forms';
+import { NEWSLETTER_SETTING_KEYS, postgresNewsletterStore } from './modules/newsletter';
 import {
   accessTokenIssuer,
   accessTokenKeysFromEnv,
@@ -507,6 +510,8 @@ registerCatalogueExecutors(adminAccess.approvalRegistry);
 // MOD-10-API-08a: refunds wait for a second admin (rule 14).
 registerBillingExecutors(adminAccess.approvalRegistry);
 registerTemplateExecutors(adminAccess.approvalRegistry);
+// MOD-16-API-01 (P-0575): publishing a legal version, four eyes under legal.publish.
+registerLegalExecutors(adminAccess.approvalRegistry);
 registerBroadcastExecutors(adminAccess.approvalRegistry);
 registerAnnouncementExecutors(adminAccess.approvalRegistry);
 // MOD-09-API-09: abuse rules change only by approval (rule 28).
@@ -875,6 +880,26 @@ const app = createApp({
     webhooks,
     notifications,
     siteConfig: platformConfig.siteConfig,
+    // MOD-11-API-07 (P-0559, TRX-344): the website newsletter (double opt-in, W03 by the outbox).
+    newsletter: postgresNewsletterStore({
+      database,
+      cipher: fieldKeys ? createFieldCipher(fieldKeys) : null,
+      appEnv: env.APP_ENV,
+      settings: async () => ({
+        resendHours: Number(
+          await platformConfig.remoteConfig.getOr(
+            NEWSLETTER_SETTING_KEYS.resendHours[0],
+            NEWSLETTER_SETTING_KEYS.resendHours[1],
+          ),
+        ),
+        confirmDays: Number(
+          await platformConfig.remoteConfig.getOr(
+            NEWSLETTER_SETTING_KEYS.confirmDays[0],
+            NEWSLETTER_SETTING_KEYS.confirmDays[1],
+          ),
+        ),
+      }),
+    }),
     // MOD-14-API-05 (P-0554, TRX-339): the public form pipeline's token, timings and origins.
     publicForms: {
       tokens: formTokensFor(env.APP_ENV, env.PUBLIC_FORM_TOKEN_KEY),
@@ -1102,6 +1127,8 @@ const app = createApp({
             ),
           logger,
         }),
+        // P-0552 (GAP-MOD14-24 closed): an escalation opens or reuses the ticket's A14 case.
+        escalation: supportTicketCases,
       }),
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
     },
@@ -1144,6 +1171,8 @@ const app = createApp({
       }
     },
     analyticsEvents: analytics.ingest,
+    // MOD-08-API-11: calls stay off behind `calls.enabled`; no call service until MOD-08-API-D1.
+    memberCalls: { flags: platformConfig.flags },
     discoveryReactions: discovery.reactions,
     // MOD-07-API-05: the hide list (H5).
     discoveryHideList: createHideList(postgresHiddenProfiles(database)),
@@ -1164,6 +1193,7 @@ const app = createApp({
       adminDevices: adminAccess.adminDevices,
       breakGlass: adminAccess.breakGlass,
     },
+    legalDocuments: createLegalRepository(adminDatabase),
     notificationTemplates: {
       repository: createTemplateRepository(adminDatabase),
       // MOD-11-API-04b: preview and the e-mail test send, through the API's e-mail sender. Both
