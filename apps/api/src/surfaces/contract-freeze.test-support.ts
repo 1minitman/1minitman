@@ -13,7 +13,8 @@ type Method = (typeof HTTP_METHODS)[number];
 
 /** A path some test requests: its segments (null for a `${…}` piece) and the method, if known. */
 export interface RequestedPath {
-  method: Method | null;
+  /** The methods the call may use; null when the call does not say. */
+  methods: Method[] | null;
   /** Each segment as text, with `\u0000` where a `${…}` expression stands. */
   segments: string[];
   file: string;
@@ -34,11 +35,160 @@ const METHOD_OF_HELPER: Record<string, Method | null> = {
 const isMethod = (text: string): text is Method =>
   (HTTP_METHODS as readonly string[]).includes(text);
 
-/** A string or template literal as text, `${…}` replaced by HOLE; null for anything else. */
-const literalText = (node: ts.Node): string | null => {
+/**
+ * What a name stands for where it is used (P-0603), by lexical scope: the walk keeps a stack of
+ * scopes (a function's parameters, a block's or a loop's declarations), and the innermost one that
+ * declares the name decides. A `const` initialised with a string or template literal stands for
+ * that literal; a parameter typed as a union of method literals (`method: 'POST' | 'DELETE'`) for
+ * those methods. Any other declaration still shadows outer ones and stands for nothing, so the
+ * name stays a `${…}` hole. Parsing needs no parent pointers for this (the merge-group timeout).
+ */
+type Binding =
+  | { kind: 'string'; init: ts.Node; depth: number }
+  | { kind: 'methods'; methods: Method[] }
+  | { kind: 'other' };
+type Scopes = Map<string, Binding>[];
+
+const lookup = (name: string, scopes: Scopes): { binding: Binding; depth: number } | null => {
+  for (let depth = scopes.length - 1; depth >= 0; depth -= 1) {
+    const binding = scopes[depth]!.get(name);
+    if (binding) return { binding, depth };
+  }
+  return null;
+};
+
+const methodUnion = (type: ts.TypeNode | undefined): Method[] | null => {
+  if (!type) return null;
+  const literals = ts.isUnionTypeNode(type) ? type.types : [type];
+  const found = literals.flatMap((t) =>
+    ts.isLiteralTypeNode(t) && ts.isStringLiteral(t.literal) && isMethod(t.literal.text)
+      ? [t.literal.text]
+      : [],
+  );
+  return found.length === literals.length && found.length > 0 ? found : null;
+};
+
+const isLiteralInit = (init: ts.Node | undefined): init is ts.Node =>
+  init !== undefined &&
+  (ts.isStringLiteral(init) ||
+    ts.isNoSubstitutionTemplateLiteral(init) ||
+    ts.isTemplateExpression(init));
+
+/** The names a declaration list binds, at stack depth `depth`. */
+const bindList = (list: ts.VariableDeclarationList, depth: number, scope: Map<string, Binding>) => {
+  const isConst = (list.flags & ts.NodeFlags.Const) !== 0;
+  for (const declaration of list.declarations) {
+    if (!ts.isIdentifier(declaration.name)) continue;
+    scope.set(
+      declaration.name.text,
+      isConst && isLiteralInit(declaration.initializer)
+        ? { kind: 'string', init: declaration.initializer, depth }
+        : { kind: 'other' },
+    );
+  }
+};
+
+/** The scope a node opens, if any: its parameters, or its statements' and loop's declarations. */
+const scopeOf = (node: ts.Node, depth: number): Map<string, Binding> | null => {
+  if (ts.isFunctionLike(node)) {
+    const scope = new Map<string, Binding>();
+    for (const param of node.parameters) {
+      if (!ts.isIdentifier(param.name)) continue;
+      const methods = methodUnion(param.type);
+      scope.set(param.name.text, methods ? { kind: 'methods', methods } : { kind: 'other' });
+    }
+    return scope;
+  }
+  if (ts.isBlock(node) || ts.isSourceFile(node) || ts.isModuleBlock(node) || ts.isCaseBlock(node)) {
+    const scope = new Map<string, Binding>();
+    const statements = ts.isCaseBlock(node)
+      ? node.clauses.flatMap((clause) => [...clause.statements])
+      : node.statements;
+    for (const statement of statements) {
+      if (ts.isVariableStatement(statement)) bindList(statement.declarationList, depth, scope);
+    }
+    return scope;
+  }
+  if (
+    (ts.isForOfStatement(node) || ts.isForInStatement(node) || ts.isForStatement(node)) &&
+    node.initializer &&
+    ts.isVariableDeclarationList(node.initializer)
+  ) {
+    const scope = new Map<string, Binding>();
+    // A loop variable takes each value in turn: never one literal, so it only shadows.
+    for (const declaration of node.initializer.declarations) {
+      if (ts.isIdentifier(declaration.name)) scope.set(declaration.name.text, { kind: 'other' });
+    }
+    return scope;
+  }
+  if (
+    ts.isCatchClause(node) &&
+    node.variableDeclaration &&
+    ts.isIdentifier(node.variableDeclaration.name)
+  ) {
+    return new Map([[node.variableDeclaration.name.text, { kind: 'other' } as Binding]]);
+  }
+  return null;
+};
+
+/** `someRoute.path` of a contracts route constant: its path, else null. */
+export type RoutePaths = (constant: string) => string | null;
+
+/**
+ * A string or template literal as text, `${…}` replaced by HOLE, a name resolved to the literal it
+ * holds and `someRoute.path` to the route's path; null for anything else.
+ */
+const literalText = (
+  node: ts.Node,
+  scopes: Scopes,
+  routePath: RoutePaths,
+  depth = 0,
+): string | null => {
+  if (depth > 3) return null;
   if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text;
+  const held = (name: string): string | null => {
+    const found = lookup(name, scopes);
+    if (!found || found.binding.kind !== 'string') return null;
+    // The initializer's own names resolve where it was declared.
+    return literalText(
+      found.binding.init,
+      scopes.slice(0, found.binding.depth + 1),
+      routePath,
+      depth + 1,
+    );
+  };
+  if (ts.isIdentifier(node)) return held(node.text);
   if (ts.isTemplateExpression(node)) {
-    return node.head.text + node.templateSpans.map((span) => HOLE + span.literal.text).join('');
+    const span = (expression: ts.Expression): string => {
+      if (
+        ts.isPropertyAccessExpression(expression) &&
+        expression.name.text === 'path' &&
+        ts.isIdentifier(expression.expression)
+      ) {
+        const path = routePath(expression.expression.text);
+        if (path !== null) return path;
+      }
+      if (ts.isIdentifier(expression)) {
+        const text = held(expression.text);
+        if (text !== null) return text;
+      }
+      return HOLE;
+    };
+    return (
+      node.head.text +
+      node.templateSpans.map((part) => span(part.expression) + part.literal.text).join('')
+    );
+  }
+  return null;
+};
+
+const methodsHeldBy = (use: ts.Identifier, scopes: Scopes): Method[] | null => {
+  const found = lookup(use.text, scopes);
+  if (!found) return null;
+  if (found.binding.kind === 'methods') return found.binding.methods;
+  if (found.binding.kind === 'string' && ts.isStringLiteral(found.binding.init)) {
+    const text = found.binding.init.text;
+    return isMethod(text) ? [text] : null;
   }
   return null;
 };
@@ -56,29 +206,42 @@ const pathOf = (text: string): string | null => {
   return path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path;
 };
 
-const methodFromOptions = (node: ts.Node): Method | null => {
+/** The methods an options object names: a literal, or a name holding one or a union of them. */
+const methodsFromOptions = (node: ts.Node, scopes: Scopes): Method[] | null => {
   if (!ts.isObjectLiteralExpression(node)) return null;
   for (const property of node.properties) {
-    if (
-      ts.isPropertyAssignment(property) &&
-      (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) &&
-      property.name.text === 'method' &&
-      ts.isStringLiteral(property.initializer) &&
-      isMethod(property.initializer.text)
-    ) {
-      return property.initializer.text;
+    const value = ts.isPropertyAssignment(property)
+      ? (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) &&
+        property.name.text === 'method'
+        ? property.initializer
+        : null
+      : ts.isShorthandPropertyAssignment(property) && property.name.text === 'method'
+        ? property.name
+        : null;
+    if (!value) continue;
+    if (ts.isStringLiteral(value) && isMethod(value.text)) return [value.text];
+    if (ts.isIdentifier(value)) {
+      const held = methodsHeldBy(value, scopes);
+      if (held) return held;
     }
   }
   return null;
 };
 
 /** The request calls of one source file. */
-export const requestedPathsIn = (file: string, source: string): RequestedPath[] => {
-  // No parent pointers: the scan reads each call's own children only, and parsing without them is
-  // about twice as fast over every test file (P-0599 follow-up, the merge-group timeout).
+export const requestedPathsIn = (
+  file: string,
+  source: string,
+  routePath: RoutePaths = () => null,
+): RequestedPath[] => {
+  // No parent pointers: the scope stack replaces them, and parsing every test file without them is
+  // about twice as fast (P-0599's merge-group timeout).
   const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, false, ts.ScriptKind.TS);
   const found: RequestedPath[] = [];
+  const scopes: Scopes = [];
   const visit = (node: ts.Node) => {
+    const opened = scopeOf(node, scopes.length);
+    if (opened) scopes.push(opened);
     if (ts.isCallExpression(node)) {
       const expression = node.expression;
       const isMethodCall = ts.isPropertyAccessExpression(expression);
@@ -87,23 +250,33 @@ export const requestedPathsIn = (file: string, source: string): RequestedPath[] 
         : ts.isIdentifier(expression)
           ? expression.text
           : '';
-      const texts = node.arguments.map(literalText);
-      const methodArg = texts.find((text): text is Method => text !== null && isMethod(text));
-      const isRequestCall = name in METHOD_OF_HELPER || methodArg !== undefined;
+      const texts = node.arguments.map((arg) => literalText(arg, scopes, routePath));
+      const methodArgs = node.arguments.flatMap((arg, i) => {
+        const text = texts[i];
+        if (text !== null && text !== undefined && isMethod(text)) return [text];
+        return ts.isIdentifier(arg) ? (methodsHeldBy(arg, scopes) ?? []) : [];
+      });
+      const isRequestCall = name in METHOD_OF_HELPER || methodArgs.length > 0;
       if (isRequestCall) {
-        const method =
-          methodArg ??
-          node.arguments.map(methodFromOptions).find((m) => m !== null) ??
-          (isMethodCall && name === 'request' ? 'GET' : (METHOD_OF_HELPER[name] ?? null));
+        const fromOptions = node.arguments
+          .map((arg) => methodsFromOptions(arg, scopes))
+          .find((m) => m !== null);
+        const helper = METHOD_OF_HELPER[name];
+        const methods: Method[] | null =
+          methodArgs.length > 0
+            ? methodArgs
+            : (fromOptions ??
+              (isMethodCall && name === 'request' ? ['GET'] : helper ? [helper] : null));
         for (const text of texts) {
-          if (text === null || isMethod(text)) continue;
+          if (text === null || text === undefined || isMethod(text)) continue;
           const path = pathOf(text);
           if (path === null || !(path.startsWith('/') || path.startsWith(HOLE))) continue;
-          found.push({ method, segments: path.split('/').slice(1), file });
+          found.push({ methods, segments: path.split('/').slice(1), file });
         }
       }
     }
     ts.forEachChild(node, visit);
+    if (opened) scopes.pop();
   };
   visit(sf);
   return found;
@@ -114,12 +287,19 @@ export const testFilesUnder = (dir: string): string[] =>
   readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
     if (entry.isDirectory()) return entry.name === 'node_modules' ? [] : testFilesUnder(path);
+    // The freeze test's own fixtures (unit cases of this scan) are not requests of the API.
+    if (entry.name.startsWith('contract-freeze.')) return [];
     return entry.name.endsWith('.test.ts') ? [path] : [];
   });
 
 /** The request calls of every test file under `dir`. */
-export const requestedPathsUnder = (dir: string): RequestedPath[] =>
-  testFilesUnder(dir).flatMap((file) => requestedPathsIn(file, readFileSync(file, 'utf8')));
+export const requestedPathsUnder = (
+  dir: string,
+  routePath: RoutePaths = () => null,
+): RequestedPath[] =>
+  testFilesUnder(dir).flatMap((file) =>
+    requestedPathsIn(file, readFileSync(file, 'utf8'), routePath),
+  );
 
 /** A requested segment with holes, compiled once (the scan compares each against every template). */
 const holePatterns = new Map<string, RegExp>();
@@ -158,7 +338,9 @@ export const calls = (
   template: string,
   basePath: string,
 ): boolean => {
-  if (requested.method !== null && requested.method !== method.toUpperCase()) return false;
+  if (requested.methods !== null && !requested.methods.includes(method.toUpperCase() as Method)) {
+    return false;
+  }
   const full = template.split('/').slice(1);
   const relative =
     basePath && template.startsWith(`${basePath}/`)
@@ -167,13 +349,27 @@ export const calls = (
   const shapes = relative ? [full, relative] : [full];
   const segments = requested.segments;
   if (shapes.some((shape) => sameShape(segments, shape))) return true;
-  // A leading `${base}`: the rest names the tail of the template.
-  if (segments[0] === HOLE && segments.length > 1) {
-    const rest = segments.slice(1);
-    return shapes.some(
-      (shape) =>
-        shape.length > rest.length && sameShape(rest, shape.slice(shape.length - rest.length)),
-    );
+  // A trailing `${suffix}` after a literal prefix (`/v1/me/onboarding${path}`): the prefix, then
+  // nothing or more segments.
+  const last = segments[segments.length - 1] ?? '';
+  if (last.endsWith(HOLE) && !last.slice(0, -1).includes(HOLE) && last.length > 1) {
+    const prefix = [...segments.slice(0, -1), last.slice(0, -1)];
+    // The prefix must name at least two segments past the surface's base, so `/catalogues${path}`
+    // or `/admin/v1${path}` never stands for a whole family of operations.
+    const baseSegments = basePath.split('/').filter(Boolean);
+    const pastBase =
+      prefix.length >= baseSegments.length && baseSegments.every((seg, i) => prefix[i] === seg)
+        ? prefix.length - baseSegments.length
+        : prefix.length;
+    if (pastBase < 2) return false;
+    if (
+      shapes.some(
+        (shape) =>
+          shape.length >= prefix.length && sameShape(prefix, shape.slice(0, prefix.length)),
+      )
+    ) {
+      return true;
+    }
   }
   return false;
 };

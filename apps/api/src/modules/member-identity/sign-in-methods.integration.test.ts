@@ -2,6 +2,8 @@ import { createDatabase, withMemberTx, type Database } from '@1minitman/db';
 import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { RedisClient } from 'bun';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { addSignInMethodRoute, removeSignInMethodRoute } from '@1minitman/contracts/routes';
+import { expectContract } from '../../surfaces/contract-response.test-support';
 import { sql } from 'drizzle-orm';
 import { createHash, generateKeyPairSync, randomBytes, randomInt, sign } from 'node:crypto';
 import { createMemberGuards, createRedisSessionDenyList } from '../../platform/auth';
@@ -512,5 +514,122 @@ describe.skipIf(!ready)('sign-in methods through the routes (MOD-03-API-06b)', (
     } finally {
       app = appWith(true);
     }
+  });
+
+  // MOD-19-QA-followup-route-coverage-1 (P-0603, TRX-388): both routes against their contracts,
+  // every declared status but 500 (the error handler's one test) and 429 (the rate-limit suite):
+  // each body as declared, each problem code one the route declares for its status. An account
+  // still in onboarding gets the guard's 409 onboarding_incomplete, which the routes do not
+  // declare (GAP-MOD19-12, P-0604).
+  const send = (
+    target: ReturnType<typeof appWith>,
+    method: 'POST' | 'DELETE',
+    path: string,
+    bearer: string | null,
+    body?: unknown,
+  ) =>
+    target.request(path, {
+      method,
+      headers: {
+        'content-type': 'application/json',
+        'cf-connecting-ip': IP,
+        ...(bearer ? { authorization: `Bearer ${bearer}` } : {}),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+
+  test('POST /v1/me/sign-in-methods: 200, 401, 403, 409, 422, 502, 503 (contract)', async () => {
+    const route = addSignInMethodRoute;
+    const one = await member({ password: true });
+    const google = (sub = fresh('sub')) => ({
+      method: 'google',
+      ...token('google', sub, one.email),
+    });
+    await expectContract(
+      route,
+      await send(app, 'POST', '/v1/me/sign-in-methods', one.token, google()),
+      200,
+    );
+    await expectContract(
+      route,
+      await send(app, 'POST', '/v1/me/sign-in-methods', null, google()),
+      401,
+    );
+    const stale = await member({ password: true }, { recent: false });
+    await expectContract(
+      route,
+      await send(app, 'POST', '/v1/me/sign-in-methods', stale.token, {
+        method: 'password',
+        password: 'x'.repeat(12),
+      }),
+      403,
+    );
+    await expectContract(
+      route,
+      await send(app, 'POST', '/v1/me/sign-in-methods', one.token, google()),
+      409,
+    );
+    await expectContract(
+      route,
+      await send(app, 'POST', '/v1/me/sign-in-methods', one.token, { method: 'carrier-pigeon' }),
+      422,
+    );
+    const two = await member({ password: true });
+    await expectContract(
+      route,
+      await send(appWith(true, keysDown), 'POST', '/v1/me/sign-in-methods', two.token, {
+        method: 'apple',
+        ...token('apple', fresh('sub')),
+      }),
+      502,
+    );
+    await expectContract(
+      route,
+      await send(appWith(false), 'POST', '/v1/me/sign-in-methods', two.token, google()),
+      503,
+    );
+  });
+
+  test('DELETE /v1/me/sign-in-methods/{method}: 204, 401, 403, 404, 409, 422, 503 (contract)', async () => {
+    const route = removeSignInMethodRoute;
+    const one = await member({ password: true, google: fresh('sub') });
+    await expectContract(
+      route,
+      await send(app, 'DELETE', '/v1/me/sign-in-methods/password', one.token),
+      204,
+    );
+    await expectContract(
+      route,
+      await send(app, 'DELETE', '/v1/me/sign-in-methods/google', null),
+      401,
+    );
+    const stale = await member({ password: true, google: fresh('sub') }, { recent: false });
+    await expectContract(
+      route,
+      await send(app, 'DELETE', '/v1/me/sign-in-methods/google', stale.token),
+      403,
+    );
+    await expectContract(
+      route,
+      await send(app, 'DELETE', '/v1/me/sign-in-methods/apple', one.token),
+      404,
+    );
+    await expectContract(
+      route,
+      await send(app, 'DELETE', '/v1/me/sign-in-methods/google', one.token),
+      409,
+    );
+    await expectContract(
+      route,
+      await send(app, 'DELETE', '/v1/me/sign-in-methods/email', one.token),
+      422,
+    );
+    // A recent sign-in, so the recent-auth check (403) passes and the unwired port answers.
+    const recent = await member({ password: true, google: fresh('sub') });
+    await expectContract(
+      route,
+      await send(appWith(false), 'DELETE', '/v1/me/sign-in-methods/password', recent.token),
+      503,
+    );
   });
 });
