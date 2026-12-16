@@ -660,7 +660,11 @@ describe.skipIf(!url)('MOD-15-API-02: A28 pages, sections and blocks', () => {
     const refused = await step(reviewer, page, 'publish');
     expect(refused.status).toBe(422);
     expect((await json(refused)).errors).toEqual([
-      expect.objectContaining({ rule: 9, code: 'legal_review' }),
+      // P-0631: a registry field code; the rule's own reason stays in the message.
+      expect.objectContaining({
+        code: 'not_allowed',
+        message: expect.stringContaining('[legal_review]'),
+      }),
     ]);
     expect(await auditOf(String(page.id))).not.toContain('cms.page.publish');
 
@@ -694,7 +698,7 @@ describe.skipIf(!url)('MOD-15-API-02: A28 pages, sections and blocks', () => {
           enabled: facts.offersEnabled,
           rule10: validatePublish(facts)
             .filter((i) => i.rule === 10)
-            .map((i) => i.code),
+            .map((i) => i.reason),
         });
       };
       await tx.execute(sql`UPDATE feature_flags SET enabled = false WHERE key = 'offers.enabled'`);

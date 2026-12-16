@@ -197,6 +197,11 @@ describe.skipIf(!databaseTestsReady)('the trusted-contact sender', () => {
     return { sender, sent };
   };
   const deps = (sender: SmsSender, over: Partial<TrustedDeps> = {}): TrustedDeps => ({
+    // A message's `created_at` is the database's clock to the microsecond; the sender's `at` is
+    // `new Date()`, to the millisecond. Read in the same millisecond as the insert, `at` sorts
+    // before `created_at` and the message is not yet due (the CI flake of 16 Dec 2026). One
+    // millisecond ahead, every message these tests insert is due.
+    now: () => new Date(Date.now() + 1),
     smsVendor: () => Promise.resolve('console'),
     smsSenders: { console: sender },
     templates: CODES,

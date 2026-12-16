@@ -161,14 +161,25 @@
             "type": "string",
             "format": "uuid"
           },
+          "moderation_action_id": {
+            "type": "string",
+            "format": "uuid"
+          },
           "text": {
             "type": "string",
             "minLength": 1,
             "maxLength": 1500
+          },
+          "evidence_media_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 50
           }
         },
         "required": [
-          "restriction_id",
           "text"
         ],
         "additionalProperties": false

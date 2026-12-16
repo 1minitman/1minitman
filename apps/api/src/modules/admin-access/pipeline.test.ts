@@ -548,7 +548,9 @@ describe.skipIf(!url)('the admin pipeline on PostgreSQL (rules 1-3, 6, 49)', () 
         expect(await res.json()).toMatchObject({ reason: 'permission', permission: op.permission });
       }
     }
-  });
+    // Two requests through the real guard for every admin operation, one after another: past bun's
+    // 5 s default under a loaded runner (P-0629), so the same explicit ceiling as the next test.
+  }, 60_000);
 
   /** An admin whose one role holds only `permission`, in global scope. */
   const adminHolding = async (permission: string) => {
