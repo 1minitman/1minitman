@@ -1,0 +1,178 @@
+import { describe, expect, test } from 'bun:test';
+import { createMiddleware } from 'hono/factory';
+import type { AdminGuards } from '../../platform/auth/admin';
+import type { AppEnv } from '../../platform/http/context';
+import { requestContext } from '../../platform/http/middleware';
+import { errorHandler, notFoundHandler } from '../../platform/http/problem';
+import { createRouter, type Router } from '../../platform/http/router';
+import { createMemoryIdempotencyStore } from '../../platform/idempotency';
+import { createLogger } from '../../platform/logger';
+import { defaultAccessAction, mountAdminBillingRoutes, type RefundReads } from './index';
+
+// MOD-10-API-08a (P-0519): the admin refund routes over stub guards and a stub approval engine
+// (the engine, the executor and the database are the integration test's).
+
+const ADMIN = '00000000-0000-7000-8000-0000000000a1';
+const SESSION = '00000000-0000-7000-8000-0000000000c3';
+const TX = '00000000-0000-7000-8000-0000000000d4';
+
+const guards: AdminGuards = {
+  requireAdmin: (permission) =>
+    createMiddleware<AppEnv>(async (c, next) => {
+      if (c.req.header('x-test-deny') === permission) {
+        return c.json({ reason: 'permission' }, 403);
+      }
+      c.set('admin', { adminId: ADMIN, sessionId: SESSION });
+      await next();
+    }),
+  requireAdminSession: () => createMiddleware<AppEnv>((_c, next) => next()),
+};
+
+const refund = {
+  id: '00000000-0000-7000-8000-0000000000e5',
+  public_ref: 'RF-1',
+  transaction_id: TX,
+  amount_usd_cents: 100,
+  reason: 'duplicate',
+  status: 'pending',
+  initiated_by: 'admin',
+  admin_id: ADMIN,
+  approval_id: null,
+  provider_refund_id: null,
+  access_action: 'revoke_now',
+  failure_message: null,
+  attempts: 0,
+  store_guided: false,
+  attention: null,
+  created_at: '2026-12-14T10:00:00.000Z',
+  completed_at: null,
+};
+
+const appWith = (deps: { approvals?: unknown; reads?: RefundReads }) => {
+  const app = createRouter();
+  app.use('*', requestContext(createLogger('error')));
+  app.onError(errorHandler);
+  app.notFound(notFoundHandler);
+  const admin = createRouter().basePath('/admin/v1') as Router;
+  mountAdminBillingRoutes(admin, {
+    guards,
+    idempotency: createMemoryIdempotencyStore(),
+    ...(deps as object),
+  });
+  app.route('/', admin);
+  return app;
+};
+
+const post = (app: Router, body: unknown, headers: Record<string, string> = {}) =>
+  app.request('/admin/v1/billing/refunds', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Idempotency-Key': crypto.randomUUID(),
+      ...headers,
+    },
+    body: JSON.stringify(body),
+  });
+
+const body = {
+  transaction_id: TX,
+  amount_usd_cents: 100,
+  refund_reason: 'duplicate',
+  reason: 'the member paid twice for one plan',
+};
+
+describe('admin refunds', () => {
+  test('a request goes to the approval engine as billing.refund.create on the transaction (202)', async () => {
+    const asked: unknown[] = [];
+    const approvals = {
+      request: (actor: unknown, request: unknown) => {
+        asked.push({ actor, request });
+        return Promise.resolve({
+          ok: true,
+          approvalId: '00000000-0000-7000-8000-0000000000f6',
+          expiresAt: new Date('2026-12-15T10:00:00Z'),
+        });
+      },
+    };
+    const app = appWith({ approvals }) as unknown as Router;
+    const res = await post(app, { ...body, access_action: 'keep_until_period_end' });
+    expect(res.status).toBe(202);
+    expect(await res.json()).toEqual({
+      approval_id: '00000000-0000-7000-8000-0000000000f6',
+      status: 'pending',
+      expires_at: '2026-12-15T10:00:00.000Z',
+    });
+    expect(asked).toMatchObject([
+      {
+        actor: { adminId: ADMIN, sessionId: SESSION },
+        request: {
+          action: 'billing.refund.create',
+          targetId: TX,
+          change: {
+            amount_usd_cents: 100,
+            refund_reason: 'duplicate',
+            access_action: 'keep_until_period_end',
+          },
+          reason: body.reason,
+        },
+      },
+    ]);
+  });
+
+  test('refusals: the engine answers store_billed; no approvals or reads wired is 503; a bad body is 422', async () => {
+    const refusing = {
+      request: () =>
+        Promise.resolve({
+          ok: false,
+          code: 'store_billed',
+          details: { detail: 'Apple refunds it.' },
+        }),
+    };
+    const res = await post(appWith({ approvals: refusing }) as unknown as Router, body);
+    expect([res.status, ((await res.json()) as { reason: string }).reason]).toEqual([
+      409,
+      'store_billed',
+    ]);
+    const none = appWith({}) as unknown as Router;
+    expect((await post(none, body)).status).toBe(503);
+    expect((await none.request('/admin/v1/billing/refunds')).status).toBe(503);
+    expect(
+      (
+        await post(appWith({ approvals: refusing }) as unknown as Router, {
+          ...body,
+          refund_reason: 'store_refund',
+        })
+      ).status,
+    ).toBe(422);
+    expect(
+      (await post(appWith({}) as unknown as Router, body, { 'x-test-deny': 'billing.refund' }))
+        .status,
+    ).toBe(403);
+  });
+
+  test('reads: the list by transaction or status, one refund, and 404', async () => {
+    const filters: unknown[] = [];
+    const reads: RefundReads = {
+      list: (filter) => {
+        filters.push(filter);
+        return Promise.resolve([refund]);
+      },
+      get: (id) => Promise.resolve(id === refund.id ? refund : null),
+    };
+    const app = appWith({ reads }) as unknown as Router;
+    const list = await app.request(`/admin/v1/billing/refunds?transaction_id=${TX}&status=pending`);
+    expect([list.status, await list.json()]).toEqual([200, { items: [refund] }]);
+    await app.request('/admin/v1/billing/refunds');
+    expect(filters).toEqual([{ transactionId: TX, status: 'pending' }, {}]);
+    const one = await app.request(`/admin/v1/billing/refunds/${refund.id}`);
+    expect([one.status, await one.json()]).toEqual([200, refund]);
+    expect((await app.request(`/admin/v1/billing/refunds/${TX}`)).status).toBe(404);
+  });
+
+  test('GAP-MOD10-65: by default a plan is revoked now, the badge left to MOD-06', () => {
+    expect([defaultAccessAction('subscription'), defaultAccessAction('one_off')]).toEqual([
+      'revoke_now',
+      'not_applicable',
+    ]);
+  });
+});

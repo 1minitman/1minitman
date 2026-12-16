@@ -138,6 +138,21 @@ export const LegalQuerySchema = z.object({
     description:
       'Defaults to `en`; a locale without the document falls back to `en` (GAP-MOD03-60).',
   }),
+  version: z
+    .string()
+    .max(20)
+    .regex(/^[0-9]+\.[0-9]+$/, 'Expected two numbers such as 1.0')
+    .optional()
+    .openapi({
+      param: { name: 'version', in: 'query' },
+      description:
+        'One named published version instead of the one in effect (GAP-MOD16-03, TRX-021; MOD-16-API-01). The same locale fallback applies.',
+    }),
+});
+
+/** `GET /public/v1/legal/{kind}/versions`: only the locale (GAP-MOD16-03, GAP-MOD16-19). */
+export const LegalVersionsQuerySchema = z.object({
+  locale: LegalQuerySchema.shape.locale,
 });
 
 export const LegalDocumentSchema = z
@@ -154,5 +169,34 @@ export const LegalDocumentSchema = z
     }),
     published_at: z.iso.datetime({ offset: true }).nullable(),
     effective_at: z.iso.datetime({ offset: true }).nullable(),
+    // MOD-16-API-01 (plan §4.1 member table): what LG1–LG3, W35 and the re-accept sheet show.
+    is_material_change: z.boolean(),
+    reaccept_from: z.iso.datetime({ offset: true }).nullable().openapi({
+      description: 'From this time a member is asked to accept this version (rule 8).',
+    }),
+    change_summary: z.string().nullable(),
   })
   .openapi('LegalDocument');
+
+/** One published version in `GET /public/v1/legal/{kind}/versions` (GAP-MOD16-03, -19). */
+export const LegalVersionItemSchema = z
+  .object({
+    id: z.uuid(),
+    version: z.string(),
+    title: z.string(),
+    published_at: z.iso.datetime({ offset: true }),
+    effective_at: z.iso.datetime({ offset: true }).nullable(),
+    is_material_change: z.boolean(),
+    change_summary: z.string().nullable(),
+  })
+  .openapi('LegalVersionItem');
+
+export const LegalVersionsSchema = z
+  .object({
+    kind: LegalKindSchema,
+    locale: Locale.openapi({ description: 'The locale actually served.' }),
+    versions: z.array(LegalVersionItemSchema).openapi({
+      description: 'Every published version, the newest publication first.',
+    }),
+  })
+  .openapi('LegalVersions');
