@@ -63,6 +63,12 @@ export interface components {
         } | null;
         /** @enum {string} */
         MatchKind: "match" | "maybe";
+        /** @enum {string} */
+        VenueCategory: "cafe" | "restaurant" | "gallery" | "park" | "mall" | "culture" | "other_public";
+        VenuePoint: {
+            latitude: number;
+            longitude: number;
+        };
         GroupInvite: {
             /** Format: uuid */
             id: string;
@@ -167,12 +173,6 @@ export interface components {
             distance_band: string | null;
             shared_specs: string[];
             active_now: boolean;
-        };
-        /** @enum {string} */
-        VenueCategory: "cafe" | "restaurant" | "gallery" | "park" | "mall" | "culture" | "other_public";
-        VenuePoint: {
-            latitude: number;
-            longitude: number;
         };
         CallJoin: {
             call: components["schemas"]["Call"];

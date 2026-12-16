@@ -18,6 +18,12 @@ import {
   type GroupsMembership,
   type GroupsReads,
 } from '../modules/groups';
+import {
+  mountMeetupsRoutes,
+  mountVenuesRoutes,
+  type Meetups,
+  type VenuesSearch,
+} from '../modules/meetups';
 import { registerDocsOnlyMemberRoutes, registerDocsOnlyPublicRoutes } from './docs-only';
 import { mountMemberBillingRoutes, type MemberBillingStore } from '../modules/billing';
 import type { Bucket, ObjectStorage } from '../platform/storage';
@@ -34,7 +40,6 @@ import {
   type MemberOptionsSource,
 } from '../modules/catalogues';
 import { mountEventRoutes, type EventIngest } from '../modules/analytics';
-import { mountCallRoutes, type CallRoutesDeps } from '../modules/calls';
 import {
   mountHideRoutes,
   mountLikesRoutes,
@@ -447,6 +452,10 @@ export interface SurfaceDeps {
   memberGroupsInvites?: GroupsInvites;
   /** MOD-08-API-06: the chat send. */
   memberSend?: MessageSender;
+  /** MOD-13-API-02: EV2's venue search. Absent, it answers 503 after its guard. */
+  memberVenues?: VenuesSearch;
+  /** MOD-13-API-03: meet-ups (create, read, answer, propose, cancel). Absent, 503 after the guard. */
+  memberMeetups?: Meetups;
   /** MOD-06-API-02: the badge overview and the member's vibes. Absent, the routes answer 503. */
   memberBadge?: BadgeStore;
   /** MOD-06-API-05: submit, status and fix. Absent, the three routes answer 503. */
@@ -508,12 +517,6 @@ export interface SurfaceDeps {
   inboxChanged?: (memberId: string) => Promise<void>;
   /** MOD-18-API-02: `POST /v1/events`. Absent, it answers 503 after its guards. */
   analyticsEvents?: EventIngest;
-  /**
-   * MOD-08-API-11: the calls stub. The flag reader for `calls.enabled` and, from MOD-08-API-D1, the
-   * call service. Absent, the flag reads as off and every calls route answers 404
-   * `feature_disabled` after the member guard.
-   */
-  memberCalls?: Omit<CallRoutesDeps, 'guards'>;
   /** MOD-07-API-04: `POST /v1/reactions`, `/undo`, `/rewind`. Absent, each answers 503. */
   discoveryReactions?: Reactions;
   /**
@@ -532,9 +535,6 @@ export interface SurfaceDeps {
   /** MOD-07-API-06: the likes summary and filter. */
   discoveryLikesSettings?: LikesSettings;
 }
-
-/** Without a flag reader, calls read as off (MOD-08-API-11). */
-const CALLS_OFF: CallRoutesDeps['flags'] = { isOn: () => Promise.resolve(false) };
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
   member: (router, deps) => {
@@ -614,6 +614,17 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.member,
       rateLimits: deps.rateLimits,
       ...(deps.discoveryReactions ? { reactions: deps.discoveryReactions } : {}),
+    });
+    // MOD-13-API-02: EV2's venue search.
+    mountVenuesRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberVenues ? { venues: deps.memberVenues } : {}),
+    });
+    // MOD-13-API-03: EV3, EV4 and GC5's meet-ups.
+    mountMeetupsRoutes(router, {
+      guards: deps.auth.member,
+      idempotency: deps.idempotency,
+      ...(deps.memberMeetups ? { meetups: deps.memberMeetups } : {}),
     });
     // MOD-08-API-05: the chat list and search.
     // MOD-12-API-05: invites and members; before the reads, for the fixed invite-candidates path.
@@ -769,10 +780,6 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.member,
       rateLimits: deps.rateLimits,
       ...(deps.analyticsEvents ? { ingest: deps.analyticsEvents } : {}),
-    });
-    mountCallRoutes(router, {
-      guards: deps.auth.member,
-      ...(deps.memberCalls ?? { flags: CALLS_OFF }),
     });
     // MOD-10-API-01: the plans read (no sign-in).
     mountPlanRoutes(router, 'member', deps.plans ?? unwiredPlans);
