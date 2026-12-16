@@ -38,10 +38,13 @@ export const EXPORT_COLUMNS = exportColumns;
 
 /**
  * The audit action prefix per console page: `<prefix>.export.download`, the form of [ADM]
- * `revenue.export.download`. A page that adds exports adds its prefix here: the audit log (A07),
- * and the member directory (A09, `member.export.download`, MOD-05-API-02).
+ * `revenue.export.download`. A page that adds exports adds its prefix here.
  */
-const DOWNLOAD_PREFIX: Record<string, string> = { A07: 'audit', A09: 'member' };
+const DOWNLOAD_PREFIX: Record<string, string> = {
+  A07: 'audit',
+  // P-0538 (TRX-323): the A05 permission matrix export, after its `role.matrix.export`.
+  A05: 'role.matrix',
+};
 
 /** The export went between the permission read and the lock. */
 class ExportGone extends Error {}

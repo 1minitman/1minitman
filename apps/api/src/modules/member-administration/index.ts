@@ -28,18 +28,59 @@ export { memberInScope } from './infrastructure/member-scope';
 export { MEMBER_VIEW_ACTION, recordMemberView } from './infrastructure/member-view';
 export { mountMemberAdminRoutes, type MemberAdminRoutesDeps } from './http/member-admin-routes';
 export { assertNoUnmaskedPii, findUnmaskedPii, type PiiSubject } from './testing/no-unmasked-pii';
-
-// MOD-05-API-02: the member directory and "export selected" (P-0396; TRX-211, GAP-MOD05-08).
-export { directoryScope, searchOf, type DirectoryFilters } from './domain/directory';
+// MOD-05-API-03a: Member 360 (header, overview, the first tabs) and the row-level reveal.
 export {
-  createMemberDirectory,
-  DIRECTORY_PERMISSION,
-  IDENTIFIER_SEARCH_ACTION,
-  type MemberDirectory,
-} from './infrastructure/directory-store';
+  AUDITED_TABS,
+  headerBanners,
+  MEMBER_TAB_VIEW_ACTION,
+  OVERVIEW_ITEMS_KEY,
+  overviewItems,
+  PLAN_ROWS,
+  SEEDED_OVERVIEW_ITEMS,
+  TAB_SOURCES,
+  type Member360Part,
+} from './domain/member-360';
+export type { Member360Reads, RowRevealStore, RowReveals } from './application/member-360-ports';
+export { createRowReveals } from './application/row-reveal';
+export { createMember360Store, SECTION_SPECS } from './infrastructure/member-360-store';
+export { createRowRevealStore } from './infrastructure/row-reveal-store';
+export { mountMember360Routes, type Member360RoutesDeps } from './http/member-360-routes';
+// MOD-05-API-03b (TRX-218): the remaining tabs' view rules, the reference catalogues and the
+// denied-reveal audit.
+export { MEMBER_PII_REVEAL_DENIED_ACTION, type RevealDeniedCause } from './application/reveal';
 export {
-  MEMBER_EXPORT_ACTION,
-  memberExportExecutor,
-  registerMemberExportExecutors,
-} from './infrastructure/member-export-executor';
-export { mountMemberDirectoryRoutes, type DirectoryRoutesDeps } from './http/directory-routes';
+  NARROW_VIEW,
+  REFERENCE_CATALOGUES,
+  TIMELINE_SKIPPED_ACTIONS,
+  VIEW_FLAGS,
+  VIEW_PERMISSIONS,
+  type TabView,
+} from './domain/member-360';
+export { memberScope } from './infrastructure/member-scope';
+export { recordRevealDenied } from './infrastructure/reveal-store';
+// MOD-05-API-07: the member's standing and appeals, and the account signal.
+export {
+  createStandingService,
+  type AccountStanding,
+  type StandingService,
+  type StandingServiceDeps,
+} from './application/standing';
+export {
+  createAppealService,
+  type AppealService,
+  type AppealServiceDeps,
+} from './application/appeals';
+export type { AccountSignal } from './application/account-signal';
+export type {
+  LegalPendingItem,
+  LegalPendingPort,
+  StandingStore,
+  StandingTx,
+} from './application/standing-ports';
+export { postgresStandingStore, standingTx } from './infrastructure/standing-store';
+export { createAccountSignal, type AccountSignalDeps } from './infrastructure/account-signal';
+export {
+  mountStandingRoutes,
+  STANDING_STATUSES,
+  type StandingRoutesDeps,
+} from './http/member-standing-routes';
