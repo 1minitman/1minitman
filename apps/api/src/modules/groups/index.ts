@@ -4,3 +4,11 @@ export type { GroupsFlags, GroupsReader } from './application/groups-ports';
 export { GROUPS_ENABLED_FLAG, GROUPS_PAGE_SIZE } from './domain/groups';
 export { mountGroupsReadRoutes, type GroupsRoutesDeps } from './http/groups-routes';
 export { groupsCodecs, postgresGroupsReader } from './infrastructure/groups-store';
+export {
+  createGroupsCreate,
+  OWN_MAX_ENTITLEMENT,
+  type GroupsCreate,
+  type GroupsWriter,
+} from './application/groups-create';
+export { mountGroupsCreateRoutes, type GroupsCreateRoutesDeps } from './http/groups-create-routes';
+export { postgresGroupsWriter } from './infrastructure/groups-store';

@@ -157,7 +157,6 @@
         "x-rate-limit-policy": null,
         "summary": "Create a group (GC1–GC5)",
         "description": "Needs Premium or Gold and fewer owned groups than `groups.own_max` (rule 2: 403 `entitlement`, upsell D15, while a higher plan lifts the limit; 409 `own_limit_reached` at the Gold limit). The name and rules pass the contact filter (422 `validation`, rule 3). The group starts `pending_review` with a `group_review` case and the owner's membership (rules 6, 7).",
-        "x-1mm-status": "not-built",
         "parameters": [
           {
             "schema": {
