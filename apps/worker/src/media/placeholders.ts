@@ -1,4 +1,3 @@
-import { BLURRED_FILE, PLACEHOLDER_BLURRED_JPEG } from './blur';
 import type { FaceMatcher, MediaProviders, Moderator, Transcoder } from './ports';
 
 /*
@@ -51,6 +50,8 @@ const EXTENSIONS: Record<string, string> = {
   'image/png': 'png',
   'image/webp': 'webp',
   'image/heic': 'heic',
+  // Evidence only (0111); the real transcoder must sanitise a PDF first (GAP-MOD04-43).
+  'application/pdf': 'pdf',
   'video/mp4': 'mp4',
   'video/quicktime': 'mov',
   'audio/mp4': 'm4a',
@@ -64,16 +65,11 @@ export const placeholderProviders = (appEnv: string): MediaProviders => {
     if (appEnv === 'production') throw new PlaceholderProviderError();
   };
   const transcoder: Transcoder = {
-    process: ({ kind, mime, bytes }) => {
+    process: ({ mime, bytes }) => {
       guard();
       const clean = mime === 'image/jpeg' ? stripJpegMetadata(bytes) : bytes;
       return Promise.resolve({
         renditions: [{ name: `original.${EXTENSIONS[mime] ?? 'bin'}`, mime, bytes: clean }],
-        // A fixed grey square, never derived from the upload.
-        blurred:
-          kind === 'photo'
-            ? { name: BLURRED_FILE, mime: 'image/jpeg', bytes: PLACEHOLDER_BLURRED_JPEG }
-            : null,
         // Not measured: a real transcoder measures clips and recordings (rule 13).
         durationMs: null,
         colourFilterDetected: false,
@@ -101,3 +97,8 @@ export const placeholderProviders = (appEnv: string): MediaProviders => {
 export const placeholderProvidersFromProcess = (
   source: Record<string, string | undefined> = process.env,
 ): MediaProviders => placeholderProviders(source.APP_ENV ?? 'local');
+
+/** The placeholder face matcher alone (P-0423's re-match), for the process's `APP_ENV`. */
+export const placeholderFaceMatcherFromProcess = (
+  source: Record<string, string | undefined> = process.env,
+) => placeholderProvidersFromProcess(source).faceMatcher;

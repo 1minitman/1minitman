@@ -4,8 +4,6 @@ import { startLocalS3 } from '@1minitman/storage/testing';
 import { sql } from 'drizzle-orm';
 import type { MediaProviders, TranscodeResult } from '../media/ports';
 import { placeholderProviders } from '../media/placeholders';
-import { BLURRED_FILE, PLACEHOLDER_BLURRED_JPEG } from '../media/blur';
-import { JPEG_64X48 } from '../media/blur-fixtures.test-support';
 import { pollMediaPipeline } from '../media/poller';
 import type { MediaStorage } from '../media/settings';
 import { databaseTestsReady, workerUrl } from '../platform/test-database';
@@ -42,7 +40,8 @@ describe.skipIf(!databaseTestsReady)('media.process on PostgreSQL and S3 (MOD-04
   });
 
   let n = 0;
-  const newMember = async () => {
+  /** With a face template by default: face matching runs only against one (TRX-226). */
+  const newMember = async (withTemplate = true) => {
     n += 1;
     const [row] = await worker.db.execute<{ id: string }>(sql`
       INSERT INTO users (email, first_name, last_name, status, onboarding_step, country)
@@ -51,6 +50,11 @@ describe.skipIf(!databaseTestsReady)('media.process on PostgreSQL and S3 (MOD-04
     await worker.db.execute(sql`
       INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention)
       VALUES (${row!.id}::uuid, ${`Med${n}`}, DATE '1995-01-01', 'woman', 'men', 'long_term')`);
+    if (withTemplate) {
+      await worker.db.execute(sql`
+        INSERT INTO face_templates (user_id, vendor, vendor_template_ref_enc)
+        VALUES (${row!.id}::uuid, 'test', '\\x01'::bytea)`);
+    }
     return row!.id;
   };
   /** An upload the API has completed: in quarantine, `processing`, with a slot for photos and clips. */
@@ -95,23 +99,14 @@ describe.skipIf(!databaseTestsReady)('media.process on PostgreSQL and S3 (MOD-04
     return Number(row!.s);
   };
   const providers = (
-    overrides: Partial<{
-      face: string;
-      moderation: string;
-      durationMs: number | null;
-      blurred: TranscodeResult['blurred'];
-    }> = {},
+    overrides: Partial<{ face: string; moderation: string; durationMs: number | null }> = {},
   ): MediaProviders => {
     const base = placeholderProviders('local');
     return {
       transcoder: {
         process: async (input) => {
           const out: TranscodeResult = await base.transcoder.process(input);
-          return {
-            ...out,
-            durationMs: overrides.durationMs ?? out.durationMs,
-            ...('blurred' in overrides ? { blurred: overrides.blurred } : {}),
-          };
+          return { ...out, durationMs: overrides.durationMs ?? out.durationMs };
         },
       },
       faceMatcher: {
@@ -136,6 +131,28 @@ describe.skipIf(!databaseTestsReady)('media.process on PostgreSQL and S3 (MOD-04
       { database: worker, logger: recordingLogger() },
     );
 
+  test('with no face template yet, no match is required: the photo can be accepted before the face check', async () => {
+    const member = await newMember(false);
+    const id = await upload(member, 'photo');
+    // The matcher would refuse it; it is not asked.
+    await runJob(id, providers({ face: 'no_match' }));
+    expect(await asset(id)).toMatchObject({
+      status: 'active',
+      face_match: 'not_required',
+      slotted: true,
+    });
+  });
+
+  test('a deleted template is not a live one: no match is required', async () => {
+    const member = await newMember();
+    await worker.db.execute(
+      sql`UPDATE face_templates SET deleted_at = now() WHERE user_id = ${member}::uuid`,
+    );
+    const id = await upload(member, 'photo');
+    await runJob(id, providers({ face: 'no_match' }));
+    expect(await asset(id)).toMatchObject({ status: 'active', face_match: 'not_required' });
+  });
+
   test('a matched, approved photo becomes active: metadata stripped, rendition stored, strength recomputed', async () => {
     const member = await newMember();
     const id = await upload(member, 'photo');
@@ -150,13 +167,10 @@ describe.skipIf(!databaseTestsReady)('media.process on PostgreSQL and S3 (MOD-04
       cases: null,
     });
     const key = renditionKey(member, id, 'original.jpg');
-    const blurredKey = renditionKey(member, id, BLURRED_FILE);
     expect(row.variants).toEqual({
       review: { key, mime: 'image/jpeg', bytes: STRIPPED.length },
-      blurred: { key: blurredKey, mime: 'image/jpeg', bytes: PLACEHOLDER_BLURRED_JPEG.length },
     });
     expect(s3.objects.get(`media-variants/${key}`)?.body).toEqual(STRIPPED);
-    expect(s3.objects.get(`media-variants/${blurredKey}`)?.body).toEqual(PLACEHOLDER_BLURRED_JPEG);
     // photos: 1 of min(3, BASIC's 1) = 40
     expect(await strength(member)).toBe(40);
   });
@@ -311,29 +325,6 @@ describe.skipIf(!databaseTestsReady)('media.process on PostgreSQL and S3 (MOD-04
     });
   });
 
-  test('a photo whose blurred rendition is missing or 64 px fails the attempt and stays waiting, nothing stored', async () => {
-    const member = await newMember();
-    const id = await upload(member, 'photo');
-    await expect(runJob(id, providers({ blurred: null }))).rejects.toThrow('no blurred rendition');
-    await expect(
-      runJob(
-        id,
-        providers({ blurred: { name: BLURRED_FILE, mime: 'image/jpeg', bytes: JPEG_64X48 } }),
-      ),
-    ).rejects.toThrow('64x48, over 32 px');
-    const row = await asset(id);
-    expect(row.status).toBe('processing');
-    expect(row.variants).toEqual({});
-    expect(s3.objects.has(`media-variants/${renditionKey(member, id, BLURRED_FILE)}`)).toBe(false);
-  });
-
-  test('a voice prompt stores no blurred rendition', async () => {
-    const member = await newMember();
-    const id = await upload(member, 'voice_prompt');
-    await runJob(id, providers());
-    expect(Object.keys((await asset(id)).variants as object)).toEqual(['review']);
-  });
-
   test('without storage settings or the upload, the job fails and leaves the asset waiting', async () => {
     const member = await newMember();
     const id = await upload(member, 'photo');
@@ -347,5 +338,76 @@ describe.skipIf(!databaseTestsReady)('media.process on PostgreSQL and S3 (MOD-04
     s3.objects.delete(`media-quarantine/u/${member}/${id}`);
     await expect(runJob(id, providers())).rejects.toThrow('not in quarantine');
     expect((await asset(id)).status).toBe('processing');
+  });
+
+  describe('evidence (P-0503, TRX-292, GAP-MOD09-61)', () => {
+    /** An evidence upload the API has completed: in quarantine, `processing`, no slot. */
+    const evidence = async (memberId: string, seed = true) => {
+      const [row] = await worker.db.execute<{ id: string }>(sql`
+        INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status)
+        VALUES (${memberId}::uuid, 'evidence', ${`tmp/${run}/${crypto.randomUUID()}`},
+                'image/jpeg', ${JPEG.length}, 'processing')
+        RETURNING id::text AS id`);
+      const id = row!.id;
+      const key = `u/${memberId}/${id}`;
+      await worker.db.execute(
+        sql`UPDATE media_assets SET storage_key = ${key} WHERE id = ${id}::uuid`,
+      );
+      if (seed) s3.seed('media-quarantine', key, JPEG, 'image/jpeg');
+      return { id, key };
+    };
+
+    test('the clean copy goes to originals at its key, the raw upload is deleted, the asset is active', async () => {
+      const member = await newMember(false);
+      const { id, key } = await evidence(member);
+      await runJob(id, providers({ moderation: 'rejected' }));
+      expect({
+        original: s3.objects.get(`media-originals/${key}`)?.body,
+        quarantine: s3.objects.has(`media-quarantine/${key}`),
+        renditions: [...s3.objects.keys()].filter((k) =>
+          k.startsWith(`media-variants/u/${member}/`),
+        ),
+        asset: await asset(id),
+      }).toEqual({
+        original: STRIPPED,
+        quarantine: false,
+        renditions: [],
+        asset: {
+          status: 'active',
+          face_match: 'not_required',
+          moderation_status: 'pending',
+          duration_ms: null,
+          variants: {},
+          hidden_reason: null,
+          slotted: false,
+          cases: null,
+        },
+      });
+    });
+
+    test('a retry after the raw upload went only finishes the status change; a repeat changes nothing', async () => {
+      const member = await newMember(false);
+      const { id, key } = await evidence(member, false);
+      s3.seed('media-originals', key, STRIPPED, 'image/jpeg');
+      await runJob(id, providers());
+      await runJob(id, providers());
+      expect({
+        status: (await asset(id)).status,
+        original: s3.objects.get(`media-originals/${key}`)?.body,
+      }).toEqual({ status: 'active', original: STRIPPED });
+    });
+
+    test('in neither quarantine nor originals: the job fails and the asset keeps waiting', async () => {
+      const member = await newMember(false);
+      const { id } = await evidence(member, false);
+      const failed = await runJob(id, providers()).then(
+        () => 'ok',
+        (error: unknown) => (error instanceof Error ? error.message : String(error)),
+      );
+      expect({ failed, status: (await asset(id)).status }).toEqual({
+        failed: 'the upload is in neither quarantine nor originals',
+        status: 'processing',
+      });
+    });
   });
 });
