@@ -175,6 +175,14 @@ GRANT EXECUTE ON FUNCTION group_member_status(uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION is_group_manager(uuid) TO app_api;
 -- Migration 0137 (TRX-321): one page of GET /v1/groups, for the calling member only.
 GRANT EXECUTE ON FUNCTION list_groups(uuid, text, text, text, text, uuid, int) TO app_api;
+-- Migration 0144 (TRX-330): the one write path of a new group, for the calling member only.
+GRANT EXECUTE ON FUNCTION create_group(uuid, text, text, text, text, group_join_rule_t,
+                                       group_post_rule_t, text[]) TO app_api;
+-- Migration 0146 (TRX-332): the membership write paths, for the calling member or manager only.
+GRANT EXECUTE ON FUNCTION join_group(uuid, uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION leave_group(uuid, uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION decide_join_request(uuid, uuid, uuid, boolean) TO app_api;
+GRANT EXECUTE ON FUNCTION remove_member(uuid, uuid, uuid) TO app_api;
 -- What a member may change on their own membership row (row policy group_members_own_update picks
 -- the row): mute and the read position. Everything else on the row goes through the MOD-12 definers.
 REVOKE UPDATE ON group_members FROM app_api;
@@ -374,6 +382,14 @@ GRANT UPDATE (helpful, opened_chat) ON help_article_votes TO app_api;
 -- Migration 0140 (TRX-325, P-0540): every help vote goes through cast_help_vote(), which keeps one
 -- vote per member or visit and moves the article's counters (rule 3); only the member API casts.
 GRANT EXECUTE ON FUNCTION cast_help_vote(uuid, boolean, boolean, bytea) TO app_api;
+-- Migration 0143 (TRX-329, P-0544): a member's tickets, replies, read marks, message reads and
+-- feedback go through these definers only; their client ids are no API's to read.
+GRANT EXECUTE ON FUNCTION open_support_ticket(uuid, text, text, uuid, text) TO app_api;
+GRANT EXECUTE ON FUNCTION post_support_message(uuid, uuid, text, text) TO app_api;
+GRANT EXECUTE ON FUNCTION mark_support_read(uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION support_ticket_messages(uuid, timestamptz, uuid, integer) TO app_api;
+GRANT EXECUTE ON FUNCTION send_feedback(uuid, smallint, text, text, platform_t, text) TO app_api;
+REVOKE ALL ON support_client_ids FROM app_api;
 GRANT EXECUTE ON FUNCTION spend_spec_view(uuid, date) TO app_api, app_worker;
 -- feed_impressions partitions are reached through the parent only (0075): the table-wide grant at
 -- the top of this file gave them back, so take them off again on every run.

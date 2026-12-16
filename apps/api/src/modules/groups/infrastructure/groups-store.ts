@@ -2,6 +2,13 @@ import { withMemberTx, type Database, type Tx } from '@1minitman/db';
 import { sql, type SQL } from 'drizzle-orm';
 import { createCursorCodec } from '../../../platform/pagination';
 import type { GroupsCodecs } from '../application/groups';
+import type { GroupsWriter } from '../application/groups-create';
+import type {
+  GroupMemberRow,
+  GroupsMembershipWriter,
+  MembershipRefusal,
+  Outcome,
+} from '../application/groups-membership';
 import type {
   GroupDetailRow,
   GroupListFilter,
@@ -191,4 +198,210 @@ export const postgresGroupsReader = (database: Database): GroupsReader => {
     });
 
   return { list, detail };
+};
+
+/** The create path (MOD-12-API-03, P-0545): `create_group()` (0144) as the member. */
+export const postgresGroupsWriter = (database: Database): GroupsWriter => {
+  const as = <T>(memberId: string, run: (tx: Tx) => Promise<T>) =>
+    withMemberTx(database, memberId, run);
+  return {
+    locale: (memberId) =>
+      as(memberId, async (tx) => {
+        const [row] = await rows<{ locale: string | null }>(
+          tx,
+          sql`SELECT locale::text AS locale FROM users WHERE id = ${memberId}::uuid`,
+        );
+        return row?.locale ?? 'en';
+      }),
+    iconKeys: async () => {
+      const [row] = (await database.db.execute(
+        sql`SELECT value FROM remote_config WHERE key = 'groups.icon_keys'`,
+      )) as unknown as { value: unknown }[];
+      const value = row?.value;
+      return Array.isArray(value) && value.every((key) => typeof key === 'string')
+        ? (value as string[])
+        : null;
+    },
+    create: (memberId, input) =>
+      as(memberId, async (tx) => {
+        try {
+          const [row] = await tx.transaction((sp) =>
+            rows<{ id: string }>(
+              sp,
+              sql`SELECT create_group(${memberId}::uuid, ${input.name}, ${input.description ?? null},
+                                      ${input.topic}, ${input.icon_key ?? null},
+                                      ${input.join_rule}::group_join_rule_t,
+                                      ${input.post_rule}::group_post_rule_t,
+                                      ${`{${input.rules.map((r) => `"${r.replace(/["\\]/g, (c) => `\\${c}`)}"`).join(',')}}`}::text[])::text AS id`,
+            ),
+          );
+          return { ok: true as const, groupId: row!.id };
+        } catch (error) {
+          const pg = pgError(error);
+          if (pg?.code === '53400' && pg.message === 'own limit') {
+            return { ok: false as const, refusal: 'own_limit' as const };
+          }
+          if (pg?.code === '23514' && pg.constraint === 'ck_groups_name_contact') {
+            return { ok: false as const, refusal: 'name_contact' as const };
+          }
+          throw error;
+        }
+      }),
+  };
+};
+
+/** The PostgreSQL error behind a driver error (the cause chain). */
+const pgError = (
+  error: unknown,
+): { code?: string; message?: string; constraint?: string } | null => {
+  let current: unknown = error;
+  for (let depth = 0; current && depth < 5; depth += 1) {
+    const candidate = current as {
+      code?: unknown;
+      message?: string;
+      constraint_name?: string;
+      constraint?: string;
+      cause?: unknown;
+    };
+    if (typeof candidate.code === 'string' && /^[0-9A-Z]{5}$/.test(candidate.code)) {
+      return {
+        code: candidate.code,
+        ...(candidate.message !== undefined ? { message: candidate.message } : {}),
+        ...((candidate.constraint_name ?? candidate.constraint) !== undefined
+          ? { constraint: candidate.constraint_name ?? candidate.constraint }
+          : {}),
+      };
+    }
+    current = candidate.cause;
+  }
+  return null;
+};
+
+const REFUSALS: readonly MembershipRefusal[] = [
+  'not found',
+  'group paused',
+  'badge required',
+  'invite only',
+  'banned',
+  'group full',
+  'owner cannot leave',
+  'group role required',
+  'not pending',
+];
+/** A refusal raised by 0146, by its message; null for anything else (thrown on). */
+const refusalOf = (error: unknown): MembershipRefusal | null => {
+  const pg = pgError(error);
+  return pg?.message && (REFUSALS as readonly string[]).includes(pg.message)
+    ? (pg.message as MembershipRefusal)
+    : null;
+};
+
+/** The membership write paths (MOD-12-API-04, P-0547): 0146's definers as the member. */
+export const postgresGroupsMembershipWriter = (database: Database): GroupsMembershipWriter => {
+  const as = <T>(memberId: string, run: (tx: Tx) => Promise<T>) =>
+    withMemberTx(database, memberId, run);
+  const own = async (tx: Tx, memberId: string, groupId: string): Promise<MembershipRow> => {
+    const [row] = await rows<Raw>(
+      tx,
+      sql`SELECT gm.status::text AS my_status, gm.role::text AS my_role, gm.muted AS my_muted,
+                 gm.unread_count AS my_unread, ${iso(sql`gm.last_read_at`)} AS my_last_read_at,
+                 ${iso(sql`gm.joined_at`)} AS my_joined_at, ${iso(sql`gm.requested_at`)} AS my_requested_at
+            FROM group_members gm WHERE gm.group_id = ${groupId}::uuid AND gm.user_id = ${memberId}::uuid`,
+    );
+    return membership(row!)!;
+  };
+  // The decided or removed member as the manager sees them. Across a blocked pair the member row is
+  // hidden (rule 19), so only the id and the outcome are answered, never a name (a block shields no
+  // one from moderation: 0146 decides and removes across it).
+  const member = async (
+    tx: Tx,
+    groupId: string,
+    userId: string,
+    outcome: string,
+  ): Promise<GroupMemberRow> => {
+    const [row] = await rows<{
+      user_id: string;
+      nickname: string | null;
+      role: string;
+      status: string;
+      joined_at: string | null;
+      requested_at: string | null;
+    }>(
+      tx,
+      sql`SELECT gm.user_id::text AS user_id, p.nickname, gm.role::text AS role, gm.status::text AS status,
+                 ${iso(sql`gm.joined_at`)} AS joined_at, ${iso(sql`gm.requested_at`)} AS requested_at
+            FROM group_members gm LEFT JOIN profiles p ON p.user_id = gm.user_id
+           WHERE gm.group_id = ${groupId}::uuid AND gm.user_id = ${userId}::uuid`,
+    );
+    if (!row) {
+      return {
+        userId,
+        nickname: null,
+        role: 'member',
+        status: outcome,
+        joinedAt: null,
+        requestedAt: null,
+      };
+    }
+    return {
+      userId: row.user_id,
+      nickname: row.nickname,
+      role: row.role,
+      status: row.status,
+      joinedAt: row.joined_at,
+      requestedAt: row.requested_at,
+    };
+  };
+  /** Runs one definer call in a savepoint: a refusal is an outcome, anything else is thrown. */
+  const attempt = async <T>(tx: Tx, call: SQL, then: () => Promise<T>): Promise<Outcome<T>> => {
+    try {
+      await tx.transaction((sp) => sp.execute(call));
+    } catch (error) {
+      const refusal = refusalOf(error);
+      if (refusal) return { ok: false, refusal };
+      throw error;
+    }
+    return { ok: true, value: await then() };
+  };
+  return {
+    join: (memberId, groupId) =>
+      as(memberId, (tx) =>
+        attempt(tx, sql`SELECT join_group(${memberId}::uuid, ${groupId}::uuid)`, () =>
+          own(tx, memberId, groupId),
+        ),
+      ),
+    leave: (memberId, groupId) =>
+      as(memberId, (tx) =>
+        attempt(tx, sql`SELECT leave_group(${memberId}::uuid, ${groupId}::uuid)`, () =>
+          Promise.resolve(null),
+        ),
+      ),
+    mute: (memberId, groupId, muted) =>
+      as(memberId, async (tx) => {
+        // 0135: a member updates their own mute only (column grant, own-row policy).
+        const changed = await rows<{ ok: number }>(
+          tx,
+          sql`UPDATE group_members SET muted = ${muted}
+               WHERE group_id = ${groupId}::uuid AND user_id = ${memberId}::uuid AND status = 'active'
+               RETURNING 1 AS ok`,
+        );
+        return changed.length === 0 ? null : own(tx, memberId, groupId);
+      }),
+    decide: (managerId, groupId, userId, approve) =>
+      as(managerId, (tx) =>
+        attempt(
+          tx,
+          sql`SELECT decide_join_request(${managerId}::uuid, ${groupId}::uuid, ${userId}::uuid, ${approve})`,
+          () => member(tx, groupId, userId, approve ? 'active' : 'removed'),
+        ),
+      ),
+    remove: (managerId, groupId, userId) =>
+      as(managerId, (tx) =>
+        attempt(
+          tx,
+          sql`SELECT remove_member(${managerId}::uuid, ${groupId}::uuid, ${userId}::uuid)`,
+          () => member(tx, groupId, userId, 'removed'),
+        ),
+      ),
+  };
 };

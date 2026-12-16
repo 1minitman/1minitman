@@ -1,4 +1,12 @@
-import { createGroupsReads, groupsCodecs, postgresGroupsReader } from './modules/groups';
+import {
+  createGroupsCreate,
+  createGroupsMembership,
+  createGroupsReads,
+  groupsCodecs,
+  postgresGroupsReader,
+  postgresGroupsMembershipWriter,
+  postgresGroupsWriter,
+} from './modules/groups';
 import { createAnalyticsModule } from './modules/analytics';
 import {
   createDiscoveryModule,
@@ -15,6 +23,7 @@ import { RedisClient } from 'bun';
 import { createApp } from './app';
 import { loadEnv } from './config/env';
 import { postgresHelpStore } from './modules/help';
+import { postgresSupportStore } from './modules/support';
 import { createPromptsModule } from './modules/profile-prompts';
 import {
   createAdminAccess,
@@ -590,6 +599,12 @@ const variantSigner = exportsStorage
       ttlSeconds: () => platformConfig.remoteConfig.getOr('media.variant_url_ttl_seconds', 300),
     })
   : undefined;
+// MOD-12-API-02/03: the Groups reads, shared by the create path's answer.
+const groupsReads = createGroupsReads({
+  reader: postgresGroupsReader(database),
+  flags: platformConfig.flags,
+  codecs: groupsCodecs(),
+});
 // MOD-04-API-01: the member's own profile; bio, job title and employer through the abuse rules.
 const memberProfile = createProfileService({
   store: postgresProfileStore(database, variantSigner ? { signer: variantSigner } : {}),
@@ -913,10 +928,17 @@ const app = createApp({
     // MOD-08-API-03 (TRX-247): intro open and message (one service, shared with the chat socket).
     memberIntros,
     // MOD-08-API-05 (TRX-255): the chat list and search, mounted; photos wait for #400's signer.
-    memberGroups: createGroupsReads({
-      reader: postgresGroupsReader(database),
+    memberGroups: groupsReads,
+    memberGroupsMembership: createGroupsMembership({
+      writer: postgresGroupsMembershipWriter(database),
       flags: platformConfig.flags,
-      codecs: groupsCodecs(),
+    }),
+    memberGroupsCreate: createGroupsCreate({
+      writer: postgresGroupsWriter(database),
+      reads: groupsReads,
+      flags: platformConfig.flags,
+      entitlements: memberEntitlements,
+      abuse: postgresAbuseRuleEvaluator({ database, logger, limiter: rateLimits.limiter }),
     }),
     memberChat: createChatReads({
       reader: postgresChatReader(database),
@@ -978,6 +1000,7 @@ const app = createApp({
     ...(memberSignInMethods ? { memberSignInMethods } : {}),
     memberPrompts,
     memberHelp: postgresHelpStore(database),
+    memberSupport: postgresSupportStore(database),
     // MOD-09-API-02b (TRX-281): the client abuse-rule pack.
     memberRulePack: postgresRulePackSource(database),
     memberStanding: {
