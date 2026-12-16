@@ -25,6 +25,7 @@ export {
   type AdminActor,
   type AdminSupportStore,
   type SupportEscalation,
+  type SupportEscalationCase,
 } from './infrastructure/admin-support-store';
 export {
   createSupportReplyAnnouncer,

@@ -61,6 +61,7 @@ import { createSafetyCatalogueModule, registerReasonExecutors } from './modules/
 import {
   createCaseExtras,
   createSafetyCasesModule,
+  supportTicketCases,
   watchersOnDecide,
 } from './modules/safety-cases';
 import { postgresSafetyRisk, registerRiskExecutors } from './modules/safety-risk';
@@ -1102,6 +1103,8 @@ const app = createApp({
             ),
           logger,
         }),
+        // P-0552 (GAP-MOD14-24 closed): an escalation opens or reuses the ticket's A14 case.
+        escalation: supportTicketCases,
       }),
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
     },

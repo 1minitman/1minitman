@@ -70,14 +70,32 @@ export interface TicketChange {
   topic_key?: string | null;
 }
 
-/** Opens a trust-and-safety case for a ticket (rule 10), in the escalation's transaction. */
-export interface SupportEscalation {
-  open(tx: Tx, input: { ticketId: string; memberId: string | null }): Promise<{ caseRef: string }>;
+/** What escalating did to the ticket's case. */
+export interface SupportEscalationCase {
+  caseRef: string;
+  /** The case had ended and went back to the queue. */
+  reopened: boolean;
+  /**
+   * The case before this escalation; absent when the case is new. `decidedAt` is ISO 8601 UTC with
+   * microseconds, as the audit log's other times.
+   */
+  previous?: { status: string; decision: string | null; decidedAt: string | null };
 }
 
 /**
- * GAP-MOD14-24 (coordinator, 15 Dec 2026): until MOD-09's case path is wired (by whichever of this
- * and #476 lands second), escalation answers 503 everywhere and writes nothing.
+ * Opens or reuses the ticket's trust-and-safety case (rule 10), in the escalation's transaction.
+ * Production passes MOD-09's `supportTicketCases` (P-0552, GAP-MOD14-24 closed).
+ */
+export interface SupportEscalation {
+  open(
+    tx: Tx,
+    input: { ticketId: string; memberId: string | null },
+  ): Promise<SupportEscalationCase>;
+}
+
+/**
+ * The default when no case path is passed: escalation answers 503 and writes nothing (GAP-MOD14-24,
+ * coordinator 15 Dec 2026). Kept for stores built without MOD-09 (coordinator, 16 Dec 2026).
  */
 export const unwiredSupportEscalation: SupportEscalation = {
   open: () => Promise.reject(new ProblemError('dependency_unavailable')),
@@ -442,13 +460,24 @@ export const postgresAdminSupportStore = (
     escalate: (actor, id) =>
       write(actor, async (tx, audit) => {
         const ticket = await open(tx, actor, id);
-        const { caseRef } = await escalation.open(tx, { ticketId: id, memberId: ticket.member_id });
+        const opened = await escalation.open(tx, { ticketId: id, memberId: ticket.member_id });
+        const caseRef = opened.caseRef;
+        // One row per escalation (coordinator, 16 Dec 2026): the case's status, decision and
+        // decision time before, when it had one (a reopen clears the last two on the case, so this
+        // row keeps them), and whether it went back to the queue.
         await audit({
           action: 'support.escalate',
           targetType: 'support_tickets',
           targetId: id,
-          after: { case_ref: caseRef },
-          plain: ['case_ref'],
+          before: opened.previous
+            ? {
+                case_status: opened.previous.status,
+                decision: opened.previous.decision,
+                decided_at: opened.previous.decidedAt,
+              }
+            : null,
+          after: { case_ref: caseRef, case_reopened: opened.reopened },
+          plain: ['case_ref', 'case_status', 'case_reopened', 'decision', 'decided_at'],
         });
         return { case_ref: caseRef };
       }),

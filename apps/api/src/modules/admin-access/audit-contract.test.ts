@@ -135,7 +135,7 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     module: 'MOD-14',
     writes: [[], ['support.escalate']],
     proof:
-      '../support/admin-support.integration.test.ts › escalate: 503 and nothing written until the case path is wired; with a port, audited',
+      '../support/admin-support.integration.test.ts › escalate: the default port answers 503 and writes nothing; a wired port’s case is audited',
   },
   // MOD-10-API-08a (P-0519): an admin refund waits for a second admin (rule 14).
   'POST /admin/v1/billing/refunds': gated(

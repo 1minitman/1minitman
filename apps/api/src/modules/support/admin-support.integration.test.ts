@@ -1,7 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
+import { CASE_PRIORITY } from '@1minitman/db/schema';
+import { withRemoteConfigForTest } from '@1minitman/db/test-support';
 import postgres from 'postgres';
 import type { AuditContext, Scope } from '../admin-access';
+import { createCaseExtras, supportTicketCases } from '../safety-cases';
 import {
   postgresAdminSupportStore,
   postgresSupportStore,
@@ -14,7 +17,8 @@ import {
 // the queue in rule 12's order within scope (a ticket follows its member's country; a contact's
 // is global-only); replies as the display name, setting the first response and the status, the
 // member told; notes never on the member's side; patch with If-Match; merge; escalate through its
-// port (503 unwired); the reassigner. Each write's audit row is checked.
+// port (503 unwired) and through MOD-09's case path (P-0552, GAP-MOD14-24); the reassigner. Each
+// write's audit row is checked.
 
 const adminUrl = process.env.ADMIN_DATABASE_URL;
 const memberUrl = process.env.DATABASE_URL;
@@ -47,6 +51,11 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('support inbox on PostgreS
   });
 
   afterAll(async () => {
+    // Escalation cases point at their tickets by source only (no key), so they go first.
+    await owner`
+      DELETE FROM moderation_cases c USING support_tickets t
+       WHERE c.source_table = 'support_tickets' AND c.source_id = t.id
+         AND (t.user_id = ANY(${users}::uuid[]) OR t.contact_email LIKE ${`sup.${run}.%`})`;
     if (users.length > 0) {
       await owner`DELETE FROM support_client_ids WHERE user_id = ANY(${users}::uuid[])`;
       await owner`DELETE FROM support_tickets WHERE user_id = ANY(${users}::uuid[])`;
@@ -283,7 +292,7 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('support inbox on PostgreS
     expect(await codeOf(store().merge(actor(agent), stranger.id, second.id))).toBe('validation');
   });
 
-  test('escalate: 503 and nothing written until the case path is wired; with a port, audited', async () => {
+  test('escalate: the default port answers 503 and writes nothing; a wired port’s case is audited', async () => {
     const agent = await newAdmin();
     const memberId = await newMember();
     const ticket = await memberTicket(memberId);
@@ -293,14 +302,230 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('support inbox on PostgreS
     const wired: SupportEscalation = {
       open: (_tx, input) => {
         opened.push(input);
-        return Promise.resolve({ caseRef: 'SE-301' });
+        return Promise.resolve({ caseRef: 'SE-301', reopened: false });
       },
     };
     expect(await store(wired).escalate(actor(agent), ticket.id)).toEqual({ case_ref: 'SE-301' });
     expect(opened).toEqual([{ ticketId: ticket.id, memberId: memberId }]);
     expect(await audits(ticket.id)).toEqual([
-      { action: 'support.escalate', after: { case_ref: 'SE-301' } },
+      { action: 'support.escalate', after: { case_ref: 'SE-301', case_reopened: false } },
     ]);
+  });
+
+  // P-0552 (GAP-MOD14-24, TRX-337; coordinator 16 Dec 2026): production's port, MOD-09's
+  // `supportTicketCases`, on the ticket's one `safety_escalation` case.
+  const ACK_MINUTES = 20;
+  const ACK_KEY = 'safety.ack_target_minutes';
+  const withAck = <T>(run: () => Promise<T>, minutes: number | null = ACK_MINUTES) =>
+    withRemoteConfigForTest({ [ACK_KEY]: minutes }, run, ownerUrl);
+  const casesOf = async (ticketId: string) =>
+    (
+      await owner<
+        {
+          id: string;
+          kind: string;
+          subject: string | null;
+          country: string | null;
+          priority: number;
+          status: string;
+          claimed_by: string | null;
+          claimed: boolean;
+          decision: string | null;
+          decided_at: string | null;
+          due_in_minutes: number;
+        }[]
+      >`
+        SELECT id::text AS id, kind::text AS kind, subject_user_id::text AS subject,
+               country::text AS country, priority, status::text AS status,
+               claimed_by::text AS claimed_by, claimed_at IS NOT NULL AS claimed,
+               decision::text AS decision,
+               to_char(decided_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS decided_at,
+               (extract(epoch FROM sla_due_at - now()) / 60)::float8 AS due_in_minutes
+          FROM moderation_cases
+         WHERE source_table = 'support_tickets' AND source_id = ${ticketId}::uuid`
+    ).map((r) => ({ ...r }));
+  const escalations = async (id: string) =>
+    (
+      await owner<{ before: unknown; after: unknown }[]>`
+        SELECT before, after FROM admin_audit_log
+         WHERE target_type = 'support_tickets' AND target_id = ${id}
+           AND action = 'support.escalate'
+         ORDER BY created_at, id`
+    ).map((r) => ({ ...r }));
+  const ticketJson = async (id: string) =>
+    (
+      await owner<{ row: unknown }[]>`
+      SELECT to_jsonb(t) AS row FROM support_tickets t WHERE id = ${id}::uuid`
+    )[0]!.row;
+
+  test('escalate on A14: one safety_escalation case per ticket, highest priority, due at the ack target; again, the same case and another audit row; the ticket unchanged', async () => {
+    const agent = await newAdmin();
+    // A country no queue assertion here uses: the ticket stays in the queue afterwards.
+    const memberId = await newMember('UG');
+    const ticket = await memberTicket(memberId);
+    const before = await ticketJson(ticket.id);
+    const first = await withAck(() => store(supportTicketCases).escalate(actor(agent), ticket.id));
+    const [kase, ...more] = await casesOf(ticket.id);
+    expect(more).toEqual([]);
+    expect(first).toEqual({ case_ref: kase!.id });
+    expect(kase).toMatchObject({
+      kind: 'safety_escalation',
+      subject: memberId,
+      country: 'UG',
+      priority: CASE_PRIORITY.highest,
+      status: 'queued',
+      claimed_by: null,
+    });
+    expect(kase!.due_in_minutes).toBeGreaterThan(ACK_MINUTES - 1);
+    expect(kase!.due_in_minutes).toBeLessThanOrEqual(ACK_MINUTES);
+    const again = await withAck(() => store(supportTicketCases).escalate(actor(agent), ticket.id));
+    expect(again).toEqual(first);
+    expect((await casesOf(ticket.id)).map((c) => c.id)).toEqual([kase!.id]);
+    expect(await escalations(ticket.id)).toEqual([
+      { before: null, after: { case_ref: kase!.id, case_reopened: false } },
+      {
+        before: { case_status: 'queued', decision: null, decided_at: null },
+        after: { case_ref: kase!.id, case_reopened: false },
+      },
+    ]);
+    expect((await audits(ticket.id)).map((a) => a.action)).toEqual([
+      'support.escalate',
+      'support.escalate',
+    ]);
+    // Rule 6 of the ruling: the ticket's status, channel and every other column stay as they were.
+    expect(await ticketJson(ticket.id)).toEqual(before);
+    // A closed ticket can still be escalated, to the same case.
+    await owner`UPDATE support_tickets SET status = 'closed' WHERE id = ${ticket.id}::uuid`;
+    expect(
+      await withAck(() => store(supportTicketCases).escalate(actor(agent), ticket.id)),
+    ).toEqual(first);
+  });
+
+  test('escalate on A14: a contact’s ticket opens a case with no subject and no country', async () => {
+    const agent = await newAdmin();
+    const contact = await contactTicket('esc');
+    const { case_ref } = await withAck(() =>
+      store(supportTicketCases).escalate(actor(agent), contact),
+    );
+    expect(await casesOf(contact)).toEqual([
+      expect.objectContaining({ id: case_ref, subject: null, country: null, status: 'queued' }),
+    ]);
+  });
+
+  test('escalate on A14: a decided or closed case goes back to the queue, due afresh, its claim and decision cleared, so QA no longer takes it; an open one is left as it is', async () => {
+    const [agent, reviewer] = [await newAdmin(), await newAdmin('Ada')];
+    const ticket = await memberTicket(await newMember());
+    const { case_ref } = await withAck(() =>
+      store(supportTicketCases).escalate(actor(agent), ticket.id),
+    );
+    // A14's QA through its real store, as another admin than the one who decided.
+    const qa = () =>
+      createCaseExtras(admin).qa(
+        {
+          ...actor(reviewer),
+          context: {
+            actorKind: 'admin',
+            adminId: reviewer,
+            permissionKey: 'cases.assign',
+          } as AuditContext,
+        },
+        case_ref,
+        { verdict: 'agree' },
+      );
+    // postgres.js sends a time with milliseconds only; the store writes it with microseconds.
+    const decidedAtSet = '2026-12-01T10:00:00.123Z';
+    const decidedAt = '2026-12-01T10:00:00.123000Z';
+    for (const ended of ['decided', 'closed']) {
+      // Decided, sampled for QA and not yet reviewed: what QA takes (case-extras-store.ts).
+      await owner`
+        UPDATE moderation_cases
+           SET status = ${ended}::case_status_t, decided_at = ${decidedAtSet}::timestamptz,
+               decision = 'dismiss', claimed_by = ${agent}::uuid, claimed_at = now(),
+               sla_due_at = now() - interval '1 day', sampled_for_qa = true, qa_verdict = NULL
+         WHERE id = ${case_ref}::uuid`;
+      expect(
+        await withAck(() => store(supportTicketCases).escalate(actor(agent), ticket.id)),
+      ).toEqual({ case_ref });
+      const [kase] = await casesOf(ticket.id);
+      expect(kase).toMatchObject({
+        id: case_ref,
+        status: 'queued',
+        claimed_by: null,
+        claimed: false,
+        decision: null,
+        decided_at: null,
+      });
+      expect(kase!.due_in_minutes).toBeGreaterThan(ACK_MINUTES - 1);
+      // The history the reopen cleared is in the escalation's audit row.
+      expect((await escalations(ticket.id)).at(-1)).toEqual({
+        before: { case_status: ended, decision: 'dismiss', decided_at: decidedAt },
+        after: { case_ref, case_reopened: true },
+      });
+      const refused = await qa().then(
+        () => null,
+        (error: { code?: string; message?: string }) => error,
+      );
+      expect(refused).toMatchObject({
+        code: 'illegal_state',
+        message: 'Only a decided case sampled for QA takes a verdict.',
+      });
+    }
+    // Claimed, overdue and carrying a decision: still open, so its claim, due time and decision
+    // stay, and QA still takes it (the control for the refusals above).
+    await owner`
+      UPDATE moderation_cases
+         SET status = 'claimed', claimed_by = ${agent}::uuid, claimed_at = now(),
+             sla_due_at = now() - interval '1 day', decision = 'dismiss',
+             decided_at = ${decidedAtSet}::timestamptz
+       WHERE id = ${case_ref}::uuid`;
+    await withAck(() => store(supportTicketCases).escalate(actor(agent), ticket.id));
+    const [kase] = await casesOf(ticket.id);
+    expect(kase).toMatchObject({
+      status: 'claimed',
+      claimed_by: agent,
+      decision: 'dismiss',
+      decided_at: decidedAt,
+    });
+    expect(kase!.due_in_minutes).toBeLessThan(0);
+    expect((await escalations(ticket.id)).at(-1)).toEqual({
+      before: { case_status: 'claimed', decision: 'dismiss', decided_at: decidedAt },
+      after: { case_ref, case_reopened: false },
+    });
+    expect(await qa()).toEqual({ followupCaseId: null });
+  });
+
+  test('escalate on A14: a failure after the case is written leaves no case and no audit row; no ack target is 503', async () => {
+    const agent = await newAdmin();
+    const ticket = await memberTicket(await newMember());
+    const failing: SupportEscalation = {
+      open: async (tx, input) => {
+        await supportTicketCases.open(tx, input);
+        throw new Error('after the case');
+      },
+    };
+    expect(await codeOf(withAck(() => store(failing).escalate(actor(agent), ticket.id)))).toBe(
+      'error',
+    );
+    expect(await casesOf(ticket.id)).toEqual([]);
+    expect(await audits(ticket.id)).toEqual([]);
+    expect(
+      await codeOf(
+        withAck(() => store(supportTicketCases).escalate(actor(agent), ticket.id), null),
+      ),
+    ).toBe('dependency_unavailable');
+    expect(await casesOf(ticket.id)).toEqual([]);
+    expect(await audits(ticket.id)).toEqual([]);
+  });
+
+  test('escalate on A14: a ticket out of scope is 404 and opens no case', async () => {
+    const agent = await newAdmin();
+    const ticket = await memberTicket(await newMember('NG'));
+    const GH: Scope[] = [{ kind: 'country', value: 'GH' }];
+    expect(
+      await codeOf(withAck(() => store(supportTicketCases).escalate(actor(agent, GH), ticket.id))),
+    ).toBe('not_found');
+    expect(await casesOf(ticket.id)).toEqual([]);
+    expect(await audits(ticket.id)).toEqual([]);
   });
 
   test('scope: a country admin sees their country’s tickets; a ticket follows its member; a contact is global-only', async () => {
