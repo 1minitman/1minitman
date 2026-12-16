@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
-import { withSharedTablesLock } from '@1minitman/db/test-support';
+import { insertFaceTemplateFixture, withSharedTablesLock } from '@1minitman/db/test-support';
 import {
   adminMfaFactors,
   adminRolePermissions,
@@ -168,9 +168,13 @@ describe.skipIf(!url)('ban, unban and duplicates on PostgreSQL (MOD-05-API-06)',
     await database.db.execute(sql`
       INSERT INTO devices (user_id, fingerprint_hash, platform)
       VALUES (${id}::uuid, sha256(${`device-${run}-${n}`}::bytea), 'ios')`);
-    await database.db.execute(sql`
-      INSERT INTO face_templates (user_id, vendor, vendor_template_ref_enc)
-      VALUES (${id}::uuid, 'test', '\\x01'::bytea)`);
+    // The sealed template column is never named in API code (TRX-199): the shared fixture writes it.
+    await insertFaceTemplateFixture(database.db, {
+      userId: id,
+      vendor: 'test',
+      sealedRef: new Uint8Array([1]),
+      fingerprint: new Uint8Array(crypto.getRandomValues(new Uint8Array(32))),
+    });
     await database.db.execute(sql`
       INSERT INTO sessions (user_id, auth_method, absolute_expires_at, client_kind)
       VALUES (${id}::uuid, 'password', now() + interval '30 days', 'app')`);
