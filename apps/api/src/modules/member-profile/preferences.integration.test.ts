@@ -58,6 +58,7 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
              (${SMOKING}, 'sometimes', 'test.sometimes', 2, false),
              (${SMOKING}, 'prefer_not_to_say', 'test.pnts', 9, true),
              (${FAITH}, 'christian', 'test.christian', 1, false),
+             (${FAITH}, 'muslim', 'test.muslim', 2, false),
              (${DRINKING}, 'never', 'test.never', 1, false),
              (${GENOTYPE}, 'aa', 'test.aa', 1, false)`);
     });
@@ -165,6 +166,34 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       expect((await service.saveAnswers(id, { [SMOKING]: [] })).answers).toEqual({
         [FAITH]: ['christian'],
       });
+    });
+
+    test('re-saving an unchanged set leaves its rows alone; a changed one is rewritten (TRX-306)', async () => {
+      held = {};
+      const id = await person();
+      await grantConsent(id, 'faith');
+      /** Each answered set's option keys and the time its rows were written. */
+      const stored = async () =>
+        Object.fromEntries(
+          (
+            await admin.db.execute<{ set_key: string; keys: string[]; at: string }>(sql`
+            SELECT a.set_key, array_agg(o.key ORDER BY o.key) AS keys, max(a.created_at)::text AS at
+              FROM profile_answers a JOIN options o ON o.id = a.option_id
+             WHERE a.user_id = ${id}::uuid GROUP BY a.set_key`)
+          ).map((row) => [row.set_key, { keys: row.keys, at: row.at }]),
+        );
+      await service.saveAnswers(id, { [FAITH]: ['christian'], [SMOKING]: ['never'] });
+      const first = await stored();
+      await service.saveAnswers(id, { [FAITH]: ['christian'], [SMOKING]: ['never'] });
+      const same = await stored();
+      await service.saveAnswers(id, { [FAITH]: ['muslim'], [SMOKING]: ['never'] });
+      const changed = await stored();
+      // The same answer again: nothing rewritten, so the shared faith spec of a match survives.
+      expect(same).toEqual(first);
+      // A different faith answer is rewritten; the unchanged smoking set is not.
+      expect(changed[FAITH]!.keys).toEqual(['muslim']);
+      expect(changed[FAITH]!.at).not.toBe(first[FAITH]!.at);
+      expect(changed[SMOKING]).toEqual(first[SMOKING]);
     });
 
     test('a sensitive answer needs a current consent: a later withdrawal refuses it (rule 4)', async () => {

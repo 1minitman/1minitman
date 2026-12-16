@@ -3,6 +3,9 @@
 
 export type ProcessedKind = 'photo' | 'clip' | 'voice_prompt';
 
+/** What the transcoder cleans: the processed kinds and `evidence` (metadata stripped only; P-0503). */
+export type CleanedKind = ProcessedKind | 'evidence';
+
 export interface Rendition {
   /** File name within the asset's folder in the variants bucket, e.g. `original.jpg`. */
   name: string;
@@ -23,11 +26,7 @@ export interface TranscodeResult {
 
 /** Re-encodes an upload: strips EXIF and GPS, makes the renditions, measures durations. */
 export interface Transcoder {
-  process(input: {
-    kind: ProcessedKind;
-    mime: string;
-    bytes: Uint8Array;
-  }): Promise<TranscodeResult>;
+  process(input: { kind: CleanedKind; mime: string; bytes: Uint8Array }): Promise<TranscodeResult>;
 }
 
 export type FaceMatchResult = 'match' | 'no_match' | 'manual_review' | 'not_required';

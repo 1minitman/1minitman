@@ -599,8 +599,8 @@ describe.skipIf(!ready)('0088 · the review deadline', () => {
 
   test('the key’s value is read at submit; a value that is not a whole number ≥ 1 counts as 24', async () => {
     const paid = await purchase(a);
-    // The worker's login with the member context set: the trigger's member path, the key changed in
-    // the same rolled-back transaction.
+    // The owner with the member context set: the trigger's member path, the key changed in the same
+    // rolled-back transaction (only the owner changes config, migration 0095).
     const withKey = (value: string) =>
       asMember(
         a,
@@ -609,7 +609,7 @@ describe.skipIf(!ready)('0088 · the review deadline', () => {
           const [row] = await submit(tx, appA, paid);
           return Number(row!.hours);
         },
-        worker,
+        owner,
       );
     const seen = {
       seven: await withKey('7'),
