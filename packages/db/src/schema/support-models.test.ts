@@ -7,8 +7,8 @@ import { databaseReady, withSharedTablesLock } from '../test-env';
 import { type Tx, withWorkerTx } from '../transactions';
 import { adminUsers } from './admin';
 import { users } from './identity';
+import { adminMacros } from './safety';
 import {
-  adminMacros,
   authorKind,
   contactKind,
   contactSubmissions,

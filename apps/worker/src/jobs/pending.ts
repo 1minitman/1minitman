@@ -8,18 +8,15 @@ import type { PendingJob } from '../platform/catalogue';
  * test fails while a job is in both, or in neither.
  */
 export const pendingJobs: readonly PendingJob[] = [
-  { name: 'media.transcribe', owner: 'MOD-04' },
   { name: 'restrictions.expire', owner: 'MOD-05' },
   { name: 'carrier.recheck', owner: 'MOD-06', task: 'MOD-06-API-09 (deferred)' },
   { name: 'feed.refill', owner: 'MOD-07' },
-  { name: 'intro.audio.purge', owner: 'MOD-08' },
-  { name: 'messages.purge', owner: 'MOD-08', task: 'GAP-MOD00-33' },
   { name: 'billing.grace', owner: 'MOD-10' },
   { name: 'billing.reconcile', owner: 'MOD-10' },
-  { name: 'billing.sync', owner: 'MOD-10', task: 'MOD-10-API-03' },
   { name: 'billing.trial_reminder', owner: 'MOD-10' },
   { name: 'briefing.refresh', owner: 'MOD-10' },
   { name: 'entitlements.reconcile', owner: 'MOD-10' },
+  { name: 'invoices.render', owner: 'MOD-10', task: 'MOD-10-WRK-02' },
   { name: 'lapse.purge', owner: 'MOD-10' },
   { name: 'offers.end', owner: 'MOD-10', task: 'GAP-EXE00-04' },
   { name: 'offers.pool_watch', owner: 'MOD-10', task: 'GAP-EXE00-04' },
@@ -50,7 +47,6 @@ export const pendingJobs: readonly PendingJob[] = [
   { name: 'export.build', owner: 'MOD-16' },
   { name: 'exports.purge', owner: 'MOD-16' },
   { name: 'holds.review', owner: 'MOD-16' },
-  { name: 'retention.purge', owner: 'MOD-16', task: 'MOD-16-WRK-03' },
   { name: 'sensitive.erase', owner: 'MOD-16' },
   { name: 'edge.import', owner: 'MOD-17' },
   { name: 'ip_rollups.purge', owner: 'MOD-17' },
