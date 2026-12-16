@@ -47,8 +47,11 @@ export interface PublicFormDeps {
 }
 
 export interface PublicFormOptions {
-  /** A reference shaped like a real one (`W-…`, `SR-…`), for the honeypot's silent 202. */
-  decoyReference: () => string;
+  /**
+   * The honeypot's silent 202 body: shaped like the form's real answer (a `W-…` or `SR-…`
+   * reference; the newsletter's `{status: 'submitted'}`), so a bot cannot tell them apart.
+   */
+  decoy: () => Record<string, unknown>;
 }
 
 const isJson = (contentType: string | undefined) =>
@@ -72,7 +75,7 @@ const formChecks = (deps: PublicFormDeps, form: string, options: PublicFormOptio
     const honeypot = fields[HONEYPOT_FIELD];
     if (typeof honeypot === 'string' && honeypot !== '') {
       c.header('Cache-Control', 'no-store');
-      return c.json({ reference: options.decoyReference() }, 202);
+      return c.json(options.decoy(), 202);
     }
     const token = fields[FORM_TOKEN_FIELD];
     if (typeof token !== 'string' || token === '') {
@@ -101,13 +104,12 @@ const formChecks = (deps: PublicFormDeps, form: string, options: PublicFormOptio
   });
 
 /**
- * The middleware a website form route attaches before its handler:
- *   router.use('/contact', ...publicFormPipeline(deps, 'contact', { decoyReference }))
+ * Steps 1 to 5 alone, for the routes a website page calls with a token it already holds (the
+ * newsletter's confirm, preferences and unsubscribe, MOD-11-API-07): no form token or honeypot.
  */
-export const publicFormPipeline = (
-  deps: PublicFormDeps,
+export const publicTokenPipeline = (
+  deps: Pick<PublicFormDeps, 'siteConfig' | 'rateLimits' | 'idempotency' | 'allowedOrigins'>,
   form: string,
-  options: PublicFormOptions,
 ): MiddlewareHandler<AppEnv>[] => [
   websiteFormGuard(deps.siteConfig, form),
   createMiddleware<AppEnv>(async (c, next) => {
@@ -121,5 +123,17 @@ export const publicFormPipeline = (
   }),
   rateLimit(deps.rateLimits, 'public.forms'),
   idempotent(deps.idempotency),
+];
+
+/**
+ * The middleware a website form route attaches before its handler:
+ *   router.use('/contact', ...publicFormPipeline(deps, 'contact', { decoy }))
+ */
+export const publicFormPipeline = (
+  deps: PublicFormDeps,
+  form: string,
+  options: PublicFormOptions,
+): MiddlewareHandler<AppEnv>[] => [
+  ...publicTokenPipeline(deps, form),
   formChecks(deps, form, options),
 ];
