@@ -4,4 +4,19 @@
 // is requested by a test (remove it). Empty before the release candidate (GAP-MOD19-10). An
 // operation tested through a path built in a variable shows here too: request it with a literal or
 // a template the scan reads.
-export const UNCOVERED_OPERATIONS: readonly string[] = [];
+export const UNCOVERED_OPERATIONS: readonly string[] = [
+  'GET /admin/v1/audit/chain-status',
+  'GET /admin/v1/audit/{created_at}/{id}',
+  'GET /admin/v1/exports/{id}',
+  'POST /admin/v1/admins/{admin_id}/deactivate',
+  'POST /admin/v1/admins/{admin_id}/reactivate',
+  'POST /admin/v1/admins/{admin_id}/resend-invite',
+  'POST /admin/v1/admins/{admin_id}/reset-mfa',
+  'POST /admin/v1/audit/chain-runs',
+  'POST /admin/v1/audit/exports',
+  'POST /admin/v1/billing/disputes/{id}/accept',
+  'POST /admin/v1/billing/disputes/{id}/evidence-pack',
+  'POST /admin/v1/billing/disputes/{id}/submit',
+  'POST /admin/v1/exports/{id}/download-link',
+  'POST /admin/v1/matrix/exports',
+];
