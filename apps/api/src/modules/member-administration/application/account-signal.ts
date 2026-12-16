@@ -7,4 +7,9 @@ import type { AccountStatus } from '../domain/standing';
  */
 export interface AccountSignal {
   changed(memberId: string, status: AccountStatus): Promise<void>;
+  /**
+   * Only the member's entitlements changed (a comp grant, MOD-05-API-04): clears `ent:{user_id}`,
+   * then sends `entitlements.changed`. Never rejects.
+   */
+  entitlementsChanged(memberId: string): Promise<void>;
 }

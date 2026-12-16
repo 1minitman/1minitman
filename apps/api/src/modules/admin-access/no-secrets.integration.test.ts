@@ -61,8 +61,13 @@ import {
   createMemberReveals,
   createRevealStore,
   createRowReveals,
+  createMemberActions,
+  noopBillingPort,
+  postgresMemberActionStore,
+  postgresMemberScope,
   createRowRevealStore,
 } from '../member-administration';
+import { createSessionTokens } from '../member-identity';
 import postgres from 'postgres';
 import {
   createDirectorySnapshotStore,
@@ -863,6 +868,19 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
         scopesOf: (adminId: string, permission: string) =>
           adminScopes(database, adminId, permission),
       },
+      // MOD-05-API-04: the member actions, against the scan's synthetic member (revocation only
+      // touches rows, so the token side needs no keys or Redis).
+      memberActions: createMemberActions({
+        store: postgresMemberActionStore({
+          database,
+          sessions: createSessionTokens({ database, redis: {} as never, access: {} as never }),
+        }),
+        scope: postgresMemberScope(database),
+        sessions: { deny: () => Promise.resolve() },
+        signal: { changed: () => Promise.resolve(), entitlementsChanged: () => Promise.resolve() },
+        billing: noopBillingPort,
+        logger: { warn: () => undefined },
+      }),
       // MOD-04-API-05: A13 on the real store; config at its fallbacks, no stream, no storage.
       mediaModeration: {
         moderation: createModerationModule({
@@ -1054,6 +1072,8 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
           .set({ revokedAt: new Date(), revokeReason: 'test_cleanup' })
           .where(and(inArray(adminSessions.adminId, ids), isNull(adminSessions.revokedAt)));
       }
+      // MOD-05-API-04's synthetic member stays: its content clear wrote a `moderation_actions`
+      // row, which is append-only (a deleted member would null its target). Tagged with the run.
       const roles = [roleId, ...roleIds].filter(Boolean);
       if (roles.length > 0) {
         await tx.delete(adminUserRoles).where(inArray(adminUserRoles.roleId, roles));
@@ -1307,6 +1327,15 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
             failedLogins: 5,
             lockReason: 'failed_logins',
           });
+          // MOD-05-API-04: one synthetic member with a profile for the member actions.
+          const [scanMember] = await database.db.execute<{ id: string }>(sql`
+            INSERT INTO users (email, first_name, last_name, status, onboarding_step, country)
+            VALUES (${`scan.actions.${run}@example.test`}, 'Scanmember', 'Synthetic', 'active', 10, 'NG')
+            RETURNING id::text AS id`);
+          const member = scanMember!.id;
+          await database.db.execute(sql`
+            INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention, bio)
+            VALUES (${member}::uuid, 'ScanNick', DATE '1995-01-01', 'woman', 'men', 'long_term', 'Scan bio')`);
           const custom = await throwawayRole('custom');
           const retired = await throwawayRole('retired', true);
           const held = await throwawayRole('held');
@@ -1452,6 +1481,56 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
               '/config/vendors/termii/rotate-secret',
               session,
               {},
+            ],
+            ['PATCH /members/{id}', 'PATCH', `/members/${member}`, session, { locale: 'fr' }],
+            [
+              'POST /members/{id}/nickname/reset',
+              'POST',
+              `/members/${member}/nickname/reset`,
+              session,
+              {},
+            ],
+            [
+              'POST /members/{id}/content/clear',
+              'POST',
+              `/members/${member}/content/clear`,
+              session,
+              { fields: ['bio'], reason_code: 'harassment' },
+            ],
+            [
+              'POST /members/{id}/profile/hide',
+              'POST',
+              `/members/${member}/profile/hide`,
+              session,
+              {},
+            ],
+            [
+              'POST /members/{id}/sessions/revoke',
+              'POST',
+              `/members/${member}/sessions/revoke`,
+              session,
+              {},
+            ],
+            [
+              'POST /members/sessions/revoke',
+              'POST',
+              '/members/sessions/revoke',
+              session,
+              { member_ids: [member] },
+            ],
+            [
+              'POST /members/{id}/grants',
+              'POST',
+              `/members/${member}/grants`,
+              session,
+              { plan: 'premium', ends_at: new Date(Date.now() + 86_400_000).toISOString() },
+            ],
+            [
+              'POST /members/{id}/credits',
+              'POST',
+              `/members/${member}/credits`,
+              session,
+              { days: 1, credit_reason: 'goodwill' },
             ],
           ];
           const asked = new Map<string, string>();
