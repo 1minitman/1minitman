@@ -9,6 +9,7 @@ import {
   MeSchema,
 } from '../schemas/member-me';
 import { MEMBER_TOKEN_SECURITY, problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operation';
+import { memberGuardProblems, LIVE_MEMBER_STATUSES } from './member-guard';
 
 // The member's own account (MOD-03-API-08; plan §4.1; GAP-MOD03-22, TRX-144). Every route takes
 // the member access token. Signing out ends sessions at once: each ended session is put on the
@@ -20,7 +21,6 @@ const common = (tag: string) => ({
   [RATE_LIMIT_POLICY_EXTENSION]: null,
 });
 const json = <T>(schema: T) => ({ 'application/json': { schema } });
-const AUTH_PROBLEMS = ['unauthenticated', 'session_expired', 'dependency_unavailable'] as const;
 const ME = 'Member account';
 const SESSIONS = 'Member sessions';
 
@@ -33,7 +33,7 @@ export const meRoute = createRoute({
     'Identity, status, role, plan, onboarding step and language. `deletion_scheduled_for` is ' +
     'present only while the account is `deletion_pending` (rule 26).',
   responses: {
-    ...problemResponses(...AUTH_PROBLEMS),
+    ...problemResponses(...memberGuardProblems(LIVE_MEMBER_STATUSES)),
     200: { description: 'The member.', content: json(MeSchema) },
   },
 });
@@ -47,7 +47,7 @@ export const meEntitlementsRoute = createRoute({
     "Every entitlement key with its value for the member's role, read-only (ruling R2): a flag, " +
     'a limit, or `null` for unlimited. Cached for up to 10 minutes.',
   responses: {
-    ...problemResponses(...AUTH_PROBLEMS),
+    ...problemResponses(...memberGuardProblems()),
     200: { description: 'The resolved entitlements.', content: json(MeEntitlementsSchema) },
   },
 });
@@ -59,7 +59,7 @@ export const meSettingsGetRoute = createRoute({
   summary: 'Settings',
   description: 'D17 settings and the app language; defaults until the member changes one.',
   responses: {
-    ...problemResponses(...AUTH_PROBLEMS),
+    ...problemResponses(...memberGuardProblems()),
     200: { description: 'The settings.', content: json(MemberSettingsSchema) },
   },
 });
@@ -74,7 +74,7 @@ export const meSettingsPutRoute = createRoute({
     'object.',
   request: { body: { content: json(MemberSettingsUpdateSchema), required: true } },
   responses: {
-    ...problemResponses(...AUTH_PROBLEMS, 'validation', 'maintenance'),
+    ...problemResponses(...memberGuardProblems(), 'validation', 'maintenance'),
     200: { description: 'The settings.', content: json(MemberSettingsSchema) },
   },
 });
@@ -86,7 +86,7 @@ export const meSessionsListRoute = createRoute({
   summary: 'Signed-in devices',
   description: 'Live sessions, most recently used first; `current` marks this one (PM5).',
   responses: {
-    ...problemResponses(...AUTH_PROBLEMS),
+    ...problemResponses(...memberGuardProblems(LIVE_MEMBER_STATUSES)),
     200: { description: 'The sessions.', content: json(MemberSessionListSchema) },
   },
 });
@@ -99,7 +99,7 @@ export const meSessionDeleteRoute = createRoute({
   description: 'Ends that session at once. 404 when it is not a live session of this member.',
   request: { params: MemberSessionParamSchema },
   responses: {
-    ...problemResponses(...AUTH_PROBLEMS, 'validation', 'not_found'),
+    ...problemResponses(...memberGuardProblems(LIVE_MEMBER_STATUSES), 'validation', 'not_found'),
     204: { description: 'Signed out.' },
   },
 });
@@ -114,7 +114,7 @@ export const meSessionsDeleteOthersRoute = createRoute({
   summary: 'Sign out every other device',
   description: `${othersDescription} The same as \`POST /v1/auth/logout-others\`.`,
   responses: {
-    ...problemResponses(...AUTH_PROBLEMS),
+    ...problemResponses(...memberGuardProblems(LIVE_MEMBER_STATUSES)),
     204: { description: 'Every other session ended.' },
   },
 });
@@ -128,7 +128,7 @@ export const logoutRoute = createRoute({
     "Ends this session at once, with its refresh token. Idempotent. In the web app's cookie " +
     'mode it also clears the refresh cookie.',
   responses: {
-    ...problemResponses(...AUTH_PROBLEMS, 'csrf_failed'),
+    ...problemResponses(...memberGuardProblems(LIVE_MEMBER_STATUSES), 'csrf_failed'),
     204: { description: 'Signed out.' },
   },
 });
@@ -140,7 +140,7 @@ export const logoutOthersRoute = createRoute({
   summary: 'Sign out every other device',
   description: `${othersDescription} The same as \`DELETE /v1/me/sessions\`.`,
   responses: {
-    ...problemResponses(...AUTH_PROBLEMS),
+    ...problemResponses(...memberGuardProblems(LIVE_MEMBER_STATUSES)),
     204: { description: 'Every other session ended.' },
   },
 });
@@ -159,7 +159,7 @@ export const mePasswordRoute = createRoute({
   responses: {
     ...problemResponses(
       'validation',
-      ...AUTH_PROBLEMS,
+      ...memberGuardProblems(),
       'reauth_required',
       'invalid_credentials',
       'locked',

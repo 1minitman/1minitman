@@ -7,6 +7,9 @@ import { createRouter } from '../../platform/http/router';
 import { createMemoryIdempotencyStore } from '../../platform/idempotency';
 import { createLogger } from '../../platform/logger';
 import type { AppEnv } from '../../platform/http/context';
+import { badgeFixRoute } from '@1minitman/contracts/routes';
+import { ProblemError } from '../../platform/errors';
+import { expectContract } from '../../surfaces/contract-response.test-support';
 import { mountBadgeRoutes } from './http/badge-routes';
 import type { BadgeApplicationView } from './infrastructure/application-store';
 import type { BadgeStore } from './infrastructure/badge-store';
@@ -26,12 +29,12 @@ const guards: MemberGuards = {
   requireRecentAuth: () => createMiddleware<AppEnv>(async (_c, next) => next()),
 };
 
-const appWith = (badge?: BadgeStore, submission?: SubmissionStore) => {
+const appWith = (badge?: BadgeStore, submission?: SubmissionStore, memberGuards = guards) => {
   const app = createRouter().basePath('/v1');
   app.use('*', requestContext(createLogger('error')));
   app.onError(errorHandler);
   mountBadgeRoutes(app, {
-    guards,
+    guards: memberGuards,
     idempotency: createMemoryIdempotencyStore(),
     ...(badge ? { badge } : {}),
     ...(submission ? { submission } : {}),
@@ -143,5 +146,68 @@ describe('the badge routes', () => {
     const status = await app.request('/v1/badge/status');
     expect(await status.json()).toMatchObject({ status: 'submitted', sla_hours: 24 });
     expect(calls).toEqual([`submit ${MEMBER}`, `fix ${MEMBER}`, `status ${MEMBER}`]);
+  });
+});
+
+// MOD-19-QA-followup-route-coverage-1 (P-0603, TRX-388): POST /v1/badge/fix against its contract,
+// each declared status: 200 (the body parses as the declared application), 400 without an
+// Idempotency-Key, 401 without a member, 409 for a fix the application does not need and for a
+// step left undone. 500 is the error handler's one test. Without a submission store the route
+// answers 503, which the contract does not declare (logged in P-0603's gap rows).
+describe('POST /v1/badge/fix against its contract (P-0603)', () => {
+  const application: BadgeApplicationView = {
+    id: '0190a8a4-0000-7000-8000-0000000000a1',
+    status: 'submitted',
+    steps_done: ['pay', 'phone'],
+    current_step: 'face_check',
+    trigger_surface: null,
+    fix_step: null,
+    submitted_at: '2026-12-16T10:00:00.000Z',
+    sla_due_at: '2026-12-17T10:00:00.000Z',
+  };
+  const store = (fix: SubmissionStore['fix']): SubmissionStore => ({
+    submit: () => Promise.resolve({ application }),
+    status: () => Promise.reject(new Error('not used')),
+    fix,
+  });
+  const key = () => ({ 'idempotency-key': crypto.randomUUID() });
+  const signedOut: MemberGuards = {
+    requireMember: () =>
+      createMiddleware<AppEnv>(() => Promise.reject(new ProblemError('unauthenticated'))),
+    requireRecentAuth: () => createMiddleware<AppEnv>(async (_c, next) => next()),
+  };
+
+  test('200, 400, 401 and 409, each body as declared', async () => {
+    const ok = appWith(
+      undefined,
+      store(() => Promise.resolve({ application })),
+    );
+    await expectContract(
+      badgeFixRoute,
+      await ok.request('/v1/badge/fix', { method: 'POST', headers: key() }),
+      200,
+    );
+    await expectContract(badgeFixRoute, await ok.request('/v1/badge/fix', { method: 'POST' }), 400);
+    const out = appWith(
+      undefined,
+      store(() => Promise.resolve({ application })),
+      signedOut,
+    );
+    await expectContract(
+      badgeFixRoute,
+      await out.request('/v1/badge/fix', { method: 'POST', headers: key() }),
+      401,
+    );
+    for (const code of ['illegal_state', 'badge_steps_incomplete'] as const) {
+      const refused = appWith(
+        undefined,
+        store(() => Promise.reject(new ProblemError(code))),
+      );
+      await expectContract(
+        badgeFixRoute,
+        await refused.request('/v1/badge/fix', { method: 'POST', headers: key() }),
+        409,
+      );
+    }
   });
 });

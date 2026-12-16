@@ -73,8 +73,9 @@
             }
           },
           "403": {
-            "description": "`permission`: Permission required; `restricted`: Account restricted; `blocked`: Blocked",
+            "description": "`suspended`: Account suspended; `permission`: Permission required; `restricted`: Account restricted; `blocked`: Blocked",
             "x-problem-codes": [
+              "suspended",
               "permission",
               "restricted",
               "blocked"
@@ -101,8 +102,10 @@
             }
           },
           "409": {
-            "description": "`illegal_state`: Illegal state; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `illegal_state`: Illegal state; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
             "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state",
               "illegal_state",
               "idempotency_key_reused",
               "idempotency_in_progress"
@@ -145,6 +148,19 @@
             "description": "`internal`: Internal error",
             "x-problem-codes": [
               "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
             ],
             "content": {
               "application/problem+json": {
@@ -206,10 +222,37 @@
               }
             }
           },
+          "403": {
+            "description": "`suspended`: Account suspended",
+            "x-problem-codes": [
+              "suspended"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "404": {
             "description": "`not_found`: Not found",
             "x-problem-codes": [
               "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state",
+            "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state"
             ],
             "content": {
               "application/problem+json": {
@@ -236,6 +279,19 @@
             "description": "`internal`: Internal error",
             "x-problem-codes": [
               "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
             ],
             "content": {
               "application/problem+json": {
@@ -308,8 +364,9 @@
             }
           },
           "403": {
-            "description": "`permission`: Permission required; `verification_required`: Verification required",
+            "description": "`suspended`: Account suspended; `permission`: Permission required; `verification_required`: Verification required",
             "x-problem-codes": [
+              "suspended",
               "permission",
               "verification_required"
             ],
@@ -335,8 +392,10 @@
             }
           },
           "409": {
-            "description": "`illegal_state`: Illegal state",
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `illegal_state`: Illegal state",
             "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state",
               "illegal_state"
             ],
             "content": {
@@ -390,6 +449,19 @@
             "description": "`internal`: Internal error",
             "x-problem-codes": [
               "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
             ],
             "content": {
               "application/problem+json": {
@@ -461,6 +533,19 @@
               }
             }
           },
+          "403": {
+            "description": "`suspended`: Account suspended",
+            "x-problem-codes": [
+              "suspended"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "404": {
             "description": "`not_found`: Not found",
             "x-problem-codes": [
@@ -475,8 +560,10 @@
             }
           },
           "409": {
-            "description": "`illegal_state`: Illegal state",
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `illegal_state`: Illegal state",
             "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state",
               "illegal_state"
             ],
             "content": {
@@ -517,6 +604,19 @@
             "description": "`internal`: Internal error",
             "x-problem-codes": [
               "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
             ],
             "content": {
               "application/problem+json": {
@@ -589,8 +689,9 @@
             }
           },
           "403": {
-            "description": "`permission`: Permission required",
+            "description": "`suspended`: Account suspended; `permission`: Permission required",
             "x-problem-codes": [
+              "suspended",
               "permission"
             ],
             "content": {
@@ -615,8 +716,10 @@
             }
           },
           "409": {
-            "description": "`illegal_state`: Illegal state",
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `illegal_state`: Illegal state",
             "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state",
               "illegal_state"
             ],
             "content": {
@@ -657,6 +760,19 @@
             "description": "`internal`: Internal error",
             "x-problem-codes": [
               "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
             ],
             "content": {
               "application/problem+json": {

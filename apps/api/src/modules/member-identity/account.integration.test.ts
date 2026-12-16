@@ -27,6 +27,8 @@ import {
 } from './infrastructure/account-repository';
 import { postgresAccountStatus } from './infrastructure/account-status';
 import { createSignOut } from './infrastructure/sign-out';
+import { meSessionsDeleteOthersRoute } from '@1minitman/contracts/routes';
+import { expectContract } from '../../surfaces/contract-response.test-support';
 import {
   accessTokenIssuer,
   accessTokenKeysFromEnv,
@@ -689,6 +691,41 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       ] as const) {
         expect((await call(me, method, path, undefined, bare)).status).toBe(503);
       }
+    });
+
+    // MOD-19-QA-followup-route-coverage-1 (P-0603, TRX-388): DELETE /v1/me/sessions against its
+    // contract: 204 ends every other session and keeps this one, 401 without a token, 503 when the
+    // sign-out dependency is unwired. 500 is the error handler's one test; the route has no 429.
+    test('DELETE /v1/me/sessions: 204 ends the others, 401 without a token, 503 unwired (contract)', async () => {
+      const id = await newMember();
+      const me = await signIn(id);
+      const second = await signIn(id);
+      const third = await signIn(id);
+      await expectContract(
+        meSessionsDeleteOthersRoute,
+        await call(me, 'DELETE', '/me/sessions'),
+        204,
+      );
+      expect(await sessionRow(second.sessionId)).toEqual({
+        revoked: true,
+        reason: 'sign_out_others',
+      });
+      expect(await sessionRow(third.sessionId)).toEqual({
+        revoked: true,
+        reason: 'sign_out_others',
+      });
+      expect(await sessionRow(me.sessionId)).toEqual({ revoked: false, reason: null });
+      await expectContract(
+        meSessionsDeleteOthersRoute,
+        await app.request('/v1/me/sessions', { method: 'DELETE' }),
+        401,
+      );
+      const { signOut: _unwired, ...rest } = fullDeps();
+      await expectContract(
+        meSessionsDeleteOthersRoute,
+        await call(me, 'DELETE', '/me/sessions', undefined, appWith(rest)),
+        503,
+      );
     });
   },
 );

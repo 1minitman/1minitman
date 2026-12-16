@@ -14,6 +14,8 @@ import { ADMIN_SUPPORT_PAGE, mountAdminSupportRoutes, type AdminSupportStore } f
 
 const ADMIN = '00000000-0000-7000-8000-0000000000a1';
 const ID = '00000000-0000-7000-8000-0000000000e5';
+/** The ticket's full path, so the contract freeze's scan reads each request (P-0603). */
+const TICKET = `/admin/v1/support/tickets/${ID}`;
 const guards: AdminGuards = {
   requireAdmin: (permission, options) =>
     createMiddleware<AppEnv>(async (c, next) => {
@@ -125,7 +127,7 @@ const send = (
   body?: unknown,
   headers: Record<string, string> = {},
 ) =>
-  app.request(`/admin/v1/support/tickets${path}`, {
+  app.request(path, {
     method,
     headers: {
       'Content-Type': 'application/json',
@@ -171,12 +173,12 @@ describe('admin support routes', () => {
   test('writes: reply, note, patch with If-Match, merge, escalate', async () => {
     const { store, calls } = recording();
     const app = appWith(store);
-    expect((await send(app, 'POST', `/${ID}/messages`, { body: ' Hello ' })).status).toBe(201);
+    expect((await send(app, 'POST', `${TICKET}/messages`, { body: ' Hello ' })).status).toBe(201);
     expect(calls.at(-1)?.slice(2)).toEqual([ID, 'Hello']);
     expect(
       (calls.at(-1)?.[1] as { context: { permissionKey: string } }).context.permissionKey,
     ).toBe('support.tickets');
-    expect((await send(app, 'POST', `/${ID}/notes`, { body: 'Note' })).status).toBe(201);
+    expect((await send(app, 'POST', `${TICKET}/notes`, { body: 'Note' })).status).toBe(201);
     // The full path, so the contract freeze (MOD-19-QA-01b) sees the PATCH requested.
     const unconditional = await app.request(`/admin/v1/support/tickets/${ID}`, {
       method: 'PATCH',
@@ -187,20 +189,20 @@ describe('admin support routes', () => {
     const patched = await send(
       app,
       'PATCH',
-      `/${ID}`,
+      `${TICKET}`,
       { priority: 5, assigned_admin_id: null },
       { 'If-Match': '"17"' },
     );
     expect(patched.status).toBe(200);
     expect(patched.headers.get('etag')).toBe('"18"');
     expect(calls.at(-1)?.slice(2)).toEqual([ID, '17', { priority: 5, assigned_admin_id: null }]);
-    expect((await send(app, 'PATCH', `/${ID}`, {}, { 'If-Match': '"17"' })).status).toBe(422);
-    expect((await send(app, 'POST', `/${ID}/merge`, { target_id: ID })).status).toBe(200);
-    expect((await send(app, 'POST', `/${ID}/escalate`)).status).toBe(201);
+    expect((await send(app, 'PATCH', `${TICKET}`, {}, { 'If-Match': '"17"' })).status).toBe(422);
+    expect((await send(app, 'POST', `${TICKET}/merge`, { target_id: ID })).status).toBe(200);
+    expect((await send(app, 'POST', `${TICKET}/escalate`)).status).toBe(201);
     for (const [path, body] of [
-      [`/${ID}/messages`, { body: '' }],
-      [`/${ID}/messages`, { body: 'x'.repeat(4001) }],
-      [`/${ID}/merge`, { target_id: 'nope' }],
+      [`${TICKET}/messages`, { body: '' }],
+      [`${TICKET}/messages`, { body: 'x'.repeat(4001) }],
+      [`${TICKET}/merge`, { target_id: 'nope' }],
     ] as const) {
       expect((await send(app, 'POST', path, body)).status).toBe(422);
     }
@@ -209,7 +211,7 @@ describe('admin support routes', () => {
         await send(
           app,
           'POST',
-          `/${ID}/messages`,
+          `${TICKET}/messages`,
           { body: 'x' },
           { 'x-test-deny': 'support.tickets' },
         )
@@ -220,7 +222,7 @@ describe('admin support routes', () => {
   test('without a store every route answers 503', async () => {
     const app = appWith();
     expect((await app.request('/admin/v1/support/tickets')).status).toBe(503);
-    expect((await send(app, 'POST', `/${ID}/escalate`)).status).toBe(503);
+    expect((await send(app, 'POST', `${TICKET}/escalate`)).status).toBe(503);
   });
 
   test('a store without its scope reader answers 503 too', async () => {
@@ -234,8 +236,8 @@ describe('admin support routes', () => {
     const { store, calls } = recording();
     const app = appWith(store);
     const key = { 'Idempotency-Key': crypto.randomUUID() };
-    const first = await send(app, 'POST', `/${ID}/messages`, { body: 'Hello' }, key);
-    const again = await send(app, 'POST', `/${ID}/messages`, { body: 'Hello' }, key);
+    const first = await send(app, 'POST', `${TICKET}/messages`, { body: 'Hello' }, key);
+    const again = await send(app, 'POST', `${TICKET}/messages`, { body: 'Hello' }, key);
     expect([first.status, again.status]).toEqual([201, 201]);
     expect(await again.json()).toEqual(await first.json());
     expect(calls.filter((call) => call[0] === 'reply')).toHaveLength(1);
@@ -263,14 +265,20 @@ describe('admin support routes', () => {
     expect(
       (await app.request(`/admin/v1/support/tickets/${ID}`, { headers: country })).status,
     ).toBe(200);
-    expect((await send(app, 'POST', `/${ID}/messages`, { body: 'Hi' }, country)).status).toBe(201);
-    expect((await send(app, 'POST', `/${ID}/notes`, { body: 'Note' }, country)).status).toBe(201);
+    expect((await send(app, 'POST', `${TICKET}/messages`, { body: 'Hi' }, country)).status).toBe(
+      201,
+    );
+    expect((await send(app, 'POST', `${TICKET}/notes`, { body: 'Note' }, country)).status).toBe(
+      201,
+    );
     expect(
-      (await send(app, 'PATCH', `/${ID}`, { priority: 4 }, { ...country, 'If-Match': '"17"' }))
+      (await send(app, 'PATCH', `${TICKET}`, { priority: 4 }, { ...country, 'If-Match': '"17"' }))
         .status,
     ).toBe(200);
-    expect((await send(app, 'POST', `/${ID}/merge`, { target_id: ID }, country)).status).toBe(200);
-    expect((await send(app, 'POST', `/${ID}/escalate`, undefined, country)).status).toBe(201);
+    expect((await send(app, 'POST', `${TICKET}/merge`, { target_id: ID }, country)).status).toBe(
+      200,
+    );
+    expect((await send(app, 'POST', `${TICKET}/escalate`, undefined, country)).status).toBe(201);
     // The store got the country scope to filter by.
     expect(calls[0]).toEqual([
       'queue',

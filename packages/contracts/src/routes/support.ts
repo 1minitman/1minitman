@@ -10,12 +10,12 @@ import {
   SupportTicketPageSchema,
 } from '../schemas/support';
 import { MEMBER_TOKEN_SECURITY, problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operation';
+import { memberGuardProblems } from './member-guard';
 
 // `/v1/support` and `/v1/feedback` (MOD-14-API-02, P-0544; MOD-14 plan §4.1, rules 4–8; TRX-329).
 
 const TAG = 'Support';
 const json = <T>(schema: T) => ({ 'application/json': { schema } });
-const AUTH_PROBLEMS = ['unauthenticated', 'session_expired', 'dependency_unavailable'] as const;
 const TICKET = z.object({ id: z.uuid() });
 const common = {
   tags: [TAG],
@@ -35,7 +35,7 @@ export const supportTicketCreateRoute = createRoute({
     'of `client_id` answers the original; the same id for another kind of write answers 409.',
   request: { body: { content: json(SupportTicketCreateSchema), required: true } },
   responses: {
-    ...problemResponses(...AUTH_PROBLEMS, 'validation', 'idempotency_key_reused'),
+    ...problemResponses(...memberGuardProblems(), 'validation', 'idempotency_key_reused'),
     201: { description: 'The ticket and the message.', content: json(SupportTicketCreatedSchema) },
   },
 });
@@ -47,7 +47,7 @@ export const supportTicketListRoute = createRoute({
   summary: 'My support tickets',
   request: { query: SupportCursorQuerySchema },
   responses: {
-    ...problemResponses(...AUTH_PROBLEMS, 'validation'),
+    ...problemResponses(...memberGuardProblems(), 'validation'),
     200: {
       description: "The member's tickets, newest first.",
       content: json(SupportTicketPageSchema),
@@ -65,7 +65,7 @@ export const supportMessageListRoute = createRoute({
     'an agent shows by their support-facing name only (rule 7).',
   request: { params: TICKET, query: SupportCursorQuerySchema },
   responses: {
-    ...problemResponses(...AUTH_PROBLEMS, 'validation', 'not_found'),
+    ...problemResponses(...memberGuardProblems(), 'validation', 'not_found'),
     200: { description: 'Newest first.', content: json(SupportMessagePageSchema) },
   },
 });
@@ -81,7 +81,7 @@ export const supportMessageCreateRoute = createRoute({
   request: { params: TICKET, body: { content: json(SupportMessageCreateSchema), required: true } },
   responses: {
     ...problemResponses(
-      ...AUTH_PROBLEMS,
+      ...memberGuardProblems(),
       'validation',
       'not_found',
       'ticket_closed',
@@ -99,7 +99,7 @@ export const supportTicketReadRoute = createRoute({
   description: 'Marks the ticket\'s agent replies read ("Seen" in A27; GAP-MOD14-02, TRX-037).',
   request: { params: TICKET },
   responses: {
-    ...problemResponses(...AUTH_PROBLEMS, 'validation', 'not_found'),
+    ...problemResponses(...memberGuardProblems(), 'validation', 'not_found'),
     204: { description: 'Marked.' },
   },
 });
@@ -114,7 +114,7 @@ export const feedbackCreateRoute = createRoute({
     'A 1–5 rating and up to 500 characters (H1). A repeat of `client_id` changes nothing.',
   request: { body: { content: json(FeedbackCreateSchema), required: true } },
   responses: {
-    ...problemResponses(...AUTH_PROBLEMS, 'validation', 'idempotency_key_reused'),
+    ...problemResponses(...memberGuardProblems(), 'validation', 'idempotency_key_reused'),
     204: { description: 'Recorded.' },
   },
 });

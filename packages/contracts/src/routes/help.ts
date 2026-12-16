@@ -13,6 +13,7 @@ import {
   problemResponses,
   RATE_LIMIT_POLICY_EXTENSION,
 } from './operation';
+import { memberGuardProblems } from './member-guard';
 
 // `/v1/help` (MOD-14-API-01, P-0540; MOD-14 plan §4.1; rules 1, 3; TRX-325).
 
@@ -91,8 +92,7 @@ export const helpVoteRoute = createRoute({
   },
   responses: {
     ...problemResponses(
-      'unauthenticated',
-      'session_expired',
+      ...memberGuardProblems(),
       'validation',
       'not_found',
       'dependency_unavailable',
