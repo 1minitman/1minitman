@@ -49,6 +49,8 @@ describe.skipIf(!url)('A15 safety desk on PostgreSQL', () => {
   const letters = run.replace(/[0-9]/g, (digit) => 'abcdefghij'[Number(digit)] ?? 'a');
   const admins: string[] = [];
   const roleIds: string[] = [];
+  /** Active admins holding safety.escalations: each gets the desk's notice. */
+  const deskHolders: string[] = [];
   const members: string[] = [];
   const venues: string[] = [];
   const published: { type: string; data: Json; scope: unknown }[] = [];
@@ -108,6 +110,7 @@ describe.skipIf(!url)('A15 safety desk on PostgreSQL', () => {
       return user!.id;
     });
     admins.push(adminId);
+    if (permission === 'safety.escalations' && status === 'active') deskHolders.push(adminId);
     if (status !== 'active') return { adminId, cookie: '' };
     const [factor] = await database.db
       .select({ id: adminMfaFactors.id })
@@ -530,8 +533,16 @@ describe.skipIf(!url)('A15 safety desk on PostgreSQL', () => {
     };
     expect(await refusal(noDesk.adminId)).toEqual([422, ['admin_id/not_allowed']]);
     expect(await refusal(suspended)).toEqual([422, ['admin_id/not_allowed']]);
-    // Out of scope (coordinator, 16 Dec 2026): a Ghana-only desk admin cannot take a Lagos case.
+    // Out of scope (coordinator, 16 Dec 2026): a Ghana-only desk admin cannot take a Lagos case,
+    // even holding another permission globally (the cover is safety.escalations' own scope).
     expect(await refusal(ghana.adminId)).toEqual([422, ['admin_id/not_allowed']]);
+    const mixed = await makeAdmin('mixed', { kind: 'country', value: 'GH' });
+    const other = await makeAdmin('mixedjobs', { kind: 'global' }, 'jobs.read');
+    await database.db.execute(sql`
+      INSERT INTO admin_user_roles (admin_id, role_id, scope_kind)
+      SELECT ${mixed.adminId}::uuid, role_id, 'global' FROM admin_user_roles
+       WHERE admin_id = ${other.adminId}::uuid`);
+    expect(await refusal(mixed.adminId)).toEqual([422, ['admin_id/not_allowed']]);
     // A city, a country and the safety_desk queue that cover it can.
     for (const who of [lagosOnly, queueDesk]) expect((await assign(who.adminId)).status).toBe(200);
     const res = await assign(nigeria.adminId);
@@ -558,9 +569,7 @@ describe.skipIf(!url)('A15 safety desk on PostgreSQL', () => {
       SELECT admin_id::text AS admin_id, priority, title FROM admin_notifications
        WHERE dedupe_key = ${`safety.escalation_created:${id}`}`);
     const toMine = notices.filter((r) => admins.includes(r.admin_id));
-    expect(toMine.map((r) => r.admin_id).sort()).toEqual(
-      [global, nigeria, ghana, lagosOnly, queueDesk, otherQueue].map((w) => w.adminId).sort(),
-    );
+    expect(toMine.map((r) => r.admin_id).sort()).toEqual([...deskHolders].sort());
     expect(new Set(toMine.map((r) => `${r.priority} ${r.title.split(' SE-')[0]}`))).toEqual(
       new Set(['1 Needs help']),
     );
