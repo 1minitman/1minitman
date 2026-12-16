@@ -78,7 +78,7 @@ const setup = async (
   for (const form of ['contact', 'safety_report']) {
     site.use(
       `/test/${form}`,
-      ...publicFormPipeline(deps, form, { decoy: () => ({ reference: 'W-1000' }) }),
+      ...publicFormPipeline(deps, form, { decoyReference: () => 'W-1000' }),
     );
     site.post(`/test/${form}`, async (c) => {
       seen.push(await c.req.json());
