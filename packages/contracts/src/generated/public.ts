@@ -890,6 +890,263 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/public/v1/contact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send the website contact form
+         * @description Stored first, then routed: `support` opens a ticket when the support desk is wired; other kinds wait in the contact inbox. An acknowledgement (W04) goes to the address given. Uploads must be clean (409 `media_not_ready` otherwise).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ContactSubmissionRequest"];
+                };
+            };
+            responses: {
+                /** @description Received. `Cache-Control: no-store`. */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ContactReceipt"];
+                    };
+                };
+                /** @description `idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `csrf_failed`: Cross-site request refused */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `cooldown`: Cooldown; `media_not_ready`: Media not ready */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `expired`: Expired */
+                410: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unsupported_media_type`: Unsupported media type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/public/v1/safety-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a safety report from the website
+         * @description Open during maintenance, and never refused for volume: a report over `public.forms` is stored and held for review. Answers the reference only (`SR-n`). Uploads still being scanned are kept with the report and opened only once clean.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SafetyReportRequest"];
+                };
+            };
+            responses: {
+                /** @description Received. `Cache-Control: no-store`. */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ContactReceipt"];
+                    };
+                };
+                /** @description `idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `csrf_failed`: Cross-site request refused */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `cooldown`: Cooldown */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `expired`: Expired */
+                410: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unsupported_media_type`: Unsupported media type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/public/v1/forms/{form_key}/token": {
         parameters: {
             query?: never;
@@ -1411,6 +1668,55 @@ export interface components {
         };
         /** @enum {string} */
         WebUploadPurpose: "contact_attachment" | "safety_evidence";
+        ContactReceipt: {
+            /** @description `W-n` for a contact submission, `SR-n` for a safety report. */
+            reference: string;
+        };
+        ContactSubmissionRequest: {
+            /** @description From `GET /public/v1/forms/{form_key}/token`. */
+            form_token: string;
+            /** @description A field people never see and leave empty. Filled, the form is not processed. */
+            honeypot?: string;
+            kind: components["schemas"]["ContactKind"];
+            topic?: string;
+            name: string;
+            email: string;
+            message: string;
+            /** @description The form's own further fields; stored encrypted, never answered back. */
+            extra?: {
+                [key: string]: unknown;
+            };
+            /** @description From `POST /public/v1/uploads` for this form, unused, each at most once; at most `contact.max_attachments` (contact) or `contact.safety_max_attachments` (safety) (422). */
+            upload_ids?: string[];
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+            /** @description The page the form was sent from. */
+            source_page?: string;
+        };
+        /** @enum {string} */
+        ContactKind: "general" | "press" | "investor" | "partnership" | "careers" | "data_request" | "support" | "story" | "accessibility" | "other";
+        SafetyReportRequest: {
+            /** @description From `GET /public/v1/forms/{form_key}/token`. */
+            form_token: string;
+            /** @description A field people never see and leave empty. Filled, the form is not processed. */
+            honeypot?: string;
+            category: components["schemas"]["WebSafetyCategory"];
+            details: string;
+            /** @description Stored encrypted. */
+            who?: string;
+            /** @description Stored encrypted. */
+            when?: string;
+            /** @description Optional: the report may be anonymous. Given, it gets an acknowledgement. */
+            email?: string;
+            /** @description From `POST /public/v1/uploads` for this form, unused, each at most once; at most `contact.max_attachments` (contact) or `contact.safety_max_attachments` (safety) (422). */
+            upload_ids?: string[];
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+            /** @description The page the form was sent from. */
+            source_page?: string;
+        };
+        /** @enum {string} */
+        WebSafetyCategory: "under_18" | "threats_violence" | "scam_money" | "fake_impersonation" | "harassment" | "sexual_no_consent" | "hate" | "other";
         PublicFormToken: {
             /** @description Sent back as `form_token` with the form; good for one form only. */
             token: string;

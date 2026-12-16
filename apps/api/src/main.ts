@@ -136,6 +136,13 @@ import { FORM_TIMING_KEYS, formTokensFor } from './modules/public-forms';
 import { parseLimits, postgresWebUploadStore, WEB_UPLOAD_KEYS } from './modules/web-uploads';
 import { NEWSLETTER_SETTING_KEYS, postgresNewsletterStore } from './modules/newsletter';
 import {
+  CONTACT_KEYS,
+  parseContactLimits,
+  placeholderCaseOpener,
+  placeholderTicketOpener,
+  postgresContactStore,
+} from './modules/contact';
+import {
   accessTokenIssuer,
   accessTokenKeysFromEnv,
   createAccessTokens,
@@ -945,6 +952,30 @@ const app = createApp({
         }),
       store: postgresWebUploadStore(database),
       ...(exportsStorage ? { storage: exportsStorage } : {}),
+    },
+    // MOD-14-API-07 (P-0565, TRX-350): website contact submissions and safety reports. Routing
+    // runs through placeholder ports until the ticket desk and MOD-09's case port land
+    // (GAP-MOD14-31).
+    contact: {
+      store: postgresContactStore(database),
+      cipher: fieldKeys ? createFieldCipher(fieldKeys) : null,
+      tickets: placeholderTicketOpener(env.APP_ENV),
+      cases: placeholderCaseOpener(env.APP_ENV),
+      limits: async () =>
+        parseContactLimits({
+          retentionMonths: await platformConfig.remoteConfig.getOr(
+            CONTACT_KEYS.retentionMonths[0],
+            CONTACT_KEYS.retentionMonths[1],
+          ),
+          maxAttachments: await platformConfig.remoteConfig.getOr(
+            CONTACT_KEYS.maxAttachments[0],
+            CONTACT_KEYS.maxAttachments[1],
+          ),
+          safetyMaxAttachments: await platformConfig.remoteConfig.getOr(
+            CONTACT_KEYS.safetyMaxAttachments[0],
+            CONTACT_KEYS.safetyMaxAttachments[1],
+          ),
+        }),
     },
     // MOD-11-API-07 (P-0559, TRX-344): the website newsletter (double opt-in, W03 by the outbox).
     newsletter: postgresNewsletterStore({

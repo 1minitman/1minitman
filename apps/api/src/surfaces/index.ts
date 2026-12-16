@@ -165,6 +165,7 @@ import {
   type PublicFormDeps,
 } from '../modules/public-forms';
 import { mountUploadRoute, type UploadRouteDeps } from '../modules/web-uploads';
+import { mountContactRoutes, type ContactDeps } from '../modules/contact';
 import { mountNewsletterRoutes, type NewsletterStore } from '../modules/newsletter';
 import {
   mountActionsRoutes,
@@ -304,6 +305,11 @@ export interface SurfaceDeps {
   publicForms?: Pick<PublicFormDeps, 'tokens' | 'timings' | 'allowedOrigins'>;
   /** MOD-14-API-06 (P-0562, TRX-347): website uploads. Absent: the route answers 503. */
   webUploads?: Omit<UploadRouteDeps, 'forms'>;
+  /**
+   * MOD-14-API-07 (P-0565, TRX-350): website contact submissions and safety reports. Absent: both
+   * routes answer 503 after the pipeline.
+   */
+  contact?: ContactDeps;
   /** MOD-11-API-07 (P-0559, TRX-344): the website newsletter. Absent: its routes answer 503. */
   newsletter?: NewsletterStore;
   // Absent in tests of other surfaces and in the document emitter: the route answers 503.
@@ -859,30 +865,22 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
   },
   public: (router, deps) => {
     mountSiteConfigRoutes(router, { siteConfig: deps.siteConfig ?? unavailableSiteConfig });
+    const forms: PublicFormDeps = {
+      siteConfig: deps.siteConfig ?? unavailableSiteConfig,
+      rateLimits: deps.rateLimits,
+      idempotency: deps.idempotency,
+      allowedOrigins: deps.publicForms?.allowedOrigins ?? [],
+      tokens: deps.publicForms?.tokens ?? null,
+      timings: deps.publicForms?.timings ?? unwiredFormTimings,
+    };
     mountNewsletterRoutes(router, {
-      forms: {
-        siteConfig: deps.siteConfig ?? unavailableSiteConfig,
-        rateLimits: deps.rateLimits,
-        idempotency: deps.idempotency,
-        allowedOrigins: deps.publicForms?.allowedOrigins ?? [],
-        tokens: deps.publicForms?.tokens ?? null,
-        timings: deps.publicForms?.timings ?? unwiredFormTimings,
-      },
+      forms,
       ...(deps.newsletter ? { store: deps.newsletter } : {}),
     });
     // MOD-16-API-01 (P-0575; GAP-MOD16-19, TRX-021): W35's version list.
     mountPublicLegalRoutes(router, { ...(deps.memberSetup ? { setup: deps.memberSetup } : {}) });
-    mountUploadRoute(router, {
-      forms: {
-        siteConfig: deps.siteConfig ?? unavailableSiteConfig,
-        rateLimits: deps.rateLimits,
-        idempotency: deps.idempotency,
-        allowedOrigins: deps.publicForms?.allowedOrigins ?? [],
-        tokens: deps.publicForms?.tokens ?? null,
-        timings: deps.publicForms?.timings ?? unwiredFormTimings,
-      },
-      ...(deps.webUploads ?? { appEnv: 'local' }),
-    });
+    mountUploadRoute(router, { forms, ...(deps.webUploads ?? { appEnv: 'local' }) });
+    mountContactRoutes(router, { forms, ...(deps.contact ? { contact: deps.contact } : {}) });
     mountFormTokenRoute(router, {
       siteConfig: deps.siteConfig ?? unavailableSiteConfig,
       tokens: deps.publicForms?.tokens ?? null,

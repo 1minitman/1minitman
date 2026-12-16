@@ -927,6 +927,183 @@
           "safety_evidence"
         ]
       },
+      "ContactReceipt": {
+        "type": "object",
+        "properties": {
+          "reference": {
+            "type": "string",
+            "description": "`W-n` for a contact submission, `SR-n` for a safety report."
+          }
+        },
+        "required": [
+          "reference"
+        ]
+      },
+      "ContactSubmissionRequest": {
+        "type": "object",
+        "properties": {
+          "form_token": {
+            "type": "string",
+            "minLength": 1,
+            "description": "From `GET /public/v1/forms/{form_key}/token`."
+          },
+          "honeypot": {
+            "type": "string",
+            "description": "A field people never see and leave empty. Filled, the form is not processed."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ContactKind"
+          },
+          "topic": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "email": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 254
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 5000
+          },
+          "extra": {
+            "type": "object",
+            "additionalProperties": {},
+            "description": "The form's own further fields; stored encrypted, never answered back."
+          },
+          "upload_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 5,
+            "description": "From `POST /public/v1/uploads` for this form, unused, each at most once; at most `contact.max_attachments` (contact) or `contact.safety_max_attachments` (safety) (422)."
+          },
+          "locale": {
+            "type": "string",
+            "enum": [
+              "en",
+              "pcm",
+              "fr"
+            ]
+          },
+          "source_page": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "The page the form was sent from."
+          }
+        },
+        "required": [
+          "form_token",
+          "kind",
+          "name",
+          "email",
+          "message",
+          "locale"
+        ]
+      },
+      "ContactKind": {
+        "type": "string",
+        "enum": [
+          "general",
+          "press",
+          "investor",
+          "partnership",
+          "careers",
+          "data_request",
+          "support",
+          "story",
+          "accessibility",
+          "other"
+        ]
+      },
+      "SafetyReportRequest": {
+        "type": "object",
+        "properties": {
+          "form_token": {
+            "type": "string",
+            "minLength": 1,
+            "description": "From `GET /public/v1/forms/{form_key}/token`."
+          },
+          "honeypot": {
+            "type": "string",
+            "description": "A field people never see and leave empty. Filled, the form is not processed."
+          },
+          "category": {
+            "$ref": "#/components/schemas/WebSafetyCategory"
+          },
+          "details": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 5000
+          },
+          "who": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Stored encrypted."
+          },
+          "when": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Stored encrypted."
+          },
+          "email": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 254,
+            "description": "Optional: the report may be anonymous. Given, it gets an acknowledgement."
+          },
+          "upload_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 5,
+            "description": "From `POST /public/v1/uploads` for this form, unused, each at most once; at most `contact.max_attachments` (contact) or `contact.safety_max_attachments` (safety) (422)."
+          },
+          "locale": {
+            "type": "string",
+            "enum": [
+              "en",
+              "pcm",
+              "fr"
+            ]
+          },
+          "source_page": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "The page the form was sent from."
+          }
+        },
+        "required": [
+          "form_token",
+          "category",
+          "details",
+          "locale"
+        ]
+      },
+      "WebSafetyCategory": {
+        "type": "string",
+        "enum": [
+          "under_18",
+          "threats_violence",
+          "scam_money",
+          "fake_impersonation",
+          "harassment",
+          "sexual_no_consent",
+          "hate",
+          "other"
+        ]
+      },
       "PublicFormToken": {
         "type": "object",
         "properties": {
@@ -2375,6 +2552,327 @@
             "description": "`maintenance`: Maintenance; `dependency_unavailable`: Dependency unavailable",
             "x-problem-codes": [
               "maintenance",
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/public/v1/contact": {
+      "post": {
+        "tags": [
+          "Website"
+        ],
+        "summary": "Send the website contact form",
+        "description": "Stored first, then routed: `support` opens a ticket when the support desk is wired; other kinds wait in the contact inbox. An acknowledgement (W04) goes to the address given. Uploads must be clean (409 `media_not_ready` otherwise).",
+        "security": [],
+        "x-rate-limit-policy": "public.forms",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContactSubmissionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Received. `Cache-Control: no-store`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request",
+            "x-problem-codes": [
+              "idempotency_key_required",
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`csrf_failed`: Cross-site request refused",
+            "x-problem-codes": [
+              "csrf_failed"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `cooldown`: Cooldown; `media_not_ready`: Media not ready",
+            "x-problem-codes": [
+              "idempotency_key_reused",
+              "idempotency_in_progress",
+              "cooldown",
+              "media_not_ready"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "`expired`: Expired",
+            "x-problem-codes": [
+              "expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`unsupported_media_type`: Unsupported media type",
+            "x-problem-codes": [
+              "unsupported_media_type"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
+            "x-problem-codes": [
+              "dependency_unavailable",
+              "maintenance"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/public/v1/safety-reports": {
+      "post": {
+        "tags": [
+          "Website"
+        ],
+        "summary": "Send a safety report from the website",
+        "description": "Open during maintenance, and never refused for volume: a report over `public.forms` is stored and held for review. Answers the reference only (`SR-n`). Uploads still being scanned are kept with the report and opened only once clean.",
+        "security": [],
+        "x-rate-limit-policy": "public.forms",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SafetyReportRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Received. `Cache-Control: no-store`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request",
+            "x-problem-codes": [
+              "idempotency_key_required",
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`csrf_failed`: Cross-site request refused",
+            "x-problem-codes": [
+              "csrf_failed"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `cooldown`: Cooldown",
+            "x-problem-codes": [
+              "idempotency_key_reused",
+              "idempotency_in_progress",
+              "cooldown"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "`expired`: Expired",
+            "x-problem-codes": [
+              "expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`unsupported_media_type`: Unsupported media type",
+            "x-problem-codes": [
+              "unsupported_media_type"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
               "dependency_unavailable"
             ],
             "content": {
