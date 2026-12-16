@@ -49,10 +49,12 @@ describe.skipIf(!databaseReady || !workerUrl)(
   'Spotlight config and eligibility on PostgreSQL',
   () => {
     let db: Database;
+    /** Config is changed as the owner: the worker only reads it (migration 0095). */
+    let configOwner: Database;
     let n = 0;
 
     const setConfig = (key: string, value: unknown) =>
-      db.db.execute(sql`
+      configOwner.db.execute(sql`
       UPDATE remote_config SET value = ${JSON.stringify(value)}::jsonb WHERE key = ${key}`);
     const setFlag = (enabled: boolean) =>
       db.db.execute(
@@ -61,12 +63,19 @@ describe.skipIf(!databaseReady || !workerUrl)(
 
     beforeAll(() => {
       db = createDatabase({ url: workerUrl!, surface: 'worker', appEnv: 'local', max: 2 });
+      configOwner = createDatabase({
+        url: process.env.DATABASE_MIGRATION_URL ?? '',
+        surface: 'worker',
+        appEnv: 'local',
+        max: 1,
+      });
     });
     afterAll(async () => {
       await withSharedTablesLock(async () => {
         await db.db.execute(sql`DELETE FROM users WHERE email LIKE ${`spl.${run}.%`}`);
       }, workerUrl);
       await db.close();
+      await configOwner.close();
     });
 
     const member = async (role = 'CLASSIC', status = 'active') => {

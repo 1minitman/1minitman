@@ -70,9 +70,15 @@ export interface ObjectRef {
   key: string;
 }
 
-/** What `digest` read: the SHA-256 (hex) and the size of the whole object. */
+/** How many leading bytes `digest` keeps, for a file-signature check (`head`). */
+export const DIGEST_HEAD_BYTES = 16;
+
+/**
+ * What `digest` read: the SHA-256 (hex), the size of the whole object, and its first
+ * `DIGEST_HEAD_BYTES` bytes (fewer when the object is shorter).
+ */
 export type ObjectDigest =
-  | { outcome: 'hashed'; sha256: string; bytes: number }
+  | { outcome: 'hashed'; sha256: string; bytes: number; head: Uint8Array }
   | { outcome: 'missing' }
   /** The object is larger than the caller's ceiling; reading stopped there. */
   | { outcome: 'too_large' };
