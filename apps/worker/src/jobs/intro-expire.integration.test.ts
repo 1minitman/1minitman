@@ -6,6 +6,7 @@ import {
   locked,
   locking,
   LOCK_WAIT_MS,
+  migrationUrl,
   workerUrl,
 } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
@@ -38,16 +39,25 @@ const recordingEvents = (fail = false) => {
 
 describe.skipIf(!databaseTestsReady)('intro expiry job', () => {
   let db: Database;
+  /** Config is changed as the owner: the worker only reads it (migration 0095). */
+  let configOwner: Database;
   let n = 0;
 
   beforeAll(() => {
     db = createDatabase({ url: workerUrl ?? '', surface: 'worker', appEnv: 'local', max: 3 });
+    configOwner = createDatabase({
+      url: migrationUrl ?? '',
+      surface: 'worker',
+      appEnv: 'local',
+      max: 1,
+    });
   });
   afterAll(async () => {
     await locked(async () => {
       await db.db.execute(sql`DELETE FROM users WHERE email LIKE ${`mxw.${run}.%`}`);
     });
     await db.close();
+    await configOwner.close();
   });
 
   const user = async () => {
@@ -114,7 +124,7 @@ describe.skipIf(!databaseTestsReady)('intro expiry job', () => {
       events,
       onlyIds: [live.sessionId, running.sessionId, untimed.sessionId],
     });
-    expect(outcome).toEqual({ ended: 1, expired: 0, lapsed: 0 });
+    expect(outcome).toEqual({ ended: 1, expired: 0, lapsed: 0, announced: 0 });
     // decide_by = ends_at + intro.decision_window_hours (24).
     expect(await sessionState(live.sessionId)).toEqual({
       status: 'ended',
@@ -149,7 +159,7 @@ describe.skipIf(!databaseTestsReady)('intro expiry job', () => {
         events,
         onlyIds: [late.sessionId, early.sessionId],
       }),
-    ).toEqual({ ended: 0, expired: 1, lapsed: 0 });
+    ).toEqual({ ended: 0, expired: 1, lapsed: 0, announced: 0 });
     expect(await sessionState(late.sessionId)).toMatchObject({
       status: 'expired',
       outcome: 'expired',
@@ -175,7 +185,7 @@ describe.skipIf(!databaseTestsReady)('intro expiry job', () => {
         now: NOW,
         onlyIds: [lapsed.sessionId, deciding.sessionId, noDeadline.sessionId],
       }),
-    ).toEqual({ ended: 0, expired: 0, lapsed: 1 });
+    ).toEqual({ ended: 0, expired: 0, lapsed: 1, announced: 0 });
     expect(await sessionState(lapsed.sessionId)).toMatchObject({
       status: 'expired',
       outcome: 'expired',
@@ -189,7 +199,7 @@ describe.skipIf(!databaseTestsReady)('intro expiry job', () => {
     'decide_by follows intro.decision_window_hours; an unusable value falls back to 24',
     locking(async () => {
       const setHours = (value: unknown) =>
-        db.db.execute(sql`
+        configOwner.db.execute(sql`
           UPDATE remote_config SET value = ${JSON.stringify(value)}::jsonb
            WHERE key = 'intro.decision_window_hours'`);
       try {
@@ -247,7 +257,73 @@ describe.skipIf(!databaseTestsReady)('intro expiry job', () => {
     expect((await sessionState(late.sessionId)).status).toBe('expired');
     expect(
       await expireIntros(db, { logger: recordingLogger(), now: NOW, onlyIds: [late.sessionId] }),
-    ).toEqual({ ended: 0, expired: 0, lapsed: 0 });
+    ).toEqual({ ended: 0, expired: 0, lapsed: 0, announced: 0 });
+  });
+
+  test('TRX-256: an intro expired elsewhere (unmatch, a block) is announced to both, once', async () => {
+    const byUnmatch = await intro('waiting');
+    const announced = await intro('waiting');
+    // What 0081's unmatch() and block trigger write: expired, with no announcement yet.
+    await db.db.execute(sql`
+      UPDATE intro_sessions SET status = 'expired', outcome = 'expired'
+       WHERE id = ${byUnmatch.sessionId}::uuid`);
+    await db.db.execute(sql`
+      UPDATE intro_sessions SET status = 'expired', outcome = 'expired', decided_announced_at = now()
+       WHERE id = ${announced.sessionId}::uuid`);
+    const ids = [byUnmatch.sessionId, announced.sessionId];
+    const { events, frames } = recordingEvents();
+    expect(
+      await expireIntros(db, { logger: recordingLogger(), now: NOW, events, onlyIds: ids }),
+    ).toEqual({
+      ended: 0,
+      expired: 0,
+      lapsed: 0,
+      announced: 1,
+    });
+    // The same frame as a timeout, to both members.
+    expect(frames.map((f) => [f.userId, f.type, f.data])).toEqual(
+      [byUnmatch.a, byUnmatch.b].map((userId) => [
+        userId,
+        'intro.decided',
+        { intro_session_id: byUnmatch.sessionId, match_id: byUnmatch.matchId, outcome: 'expired' },
+      ]),
+    );
+    const [row] = await db.db.execute<{ announced: boolean }>(sql`
+      SELECT decided_announced_at IS NOT NULL AS announced FROM intro_sessions
+       WHERE id = ${byUnmatch.sessionId}::uuid`);
+    expect(row!.announced).toBe(true);
+    expect(
+      (await expireIntros(db, { logger: recordingLogger(), now: NOW, onlyIds: ids })).announced,
+    ).toBe(0);
+  });
+
+  test('TRX-256: an intro this job expires is announced in the same write, never twice', async () => {
+    const late = await intro('waiting', { expiresIn: -1 });
+    const { events, frames } = recordingEvents();
+    expect(
+      await expireIntros(db, {
+        logger: recordingLogger(),
+        now: NOW,
+        events,
+        onlyIds: [late.sessionId],
+      }),
+    ).toEqual({ ended: 0, expired: 1, lapsed: 0, announced: 0 });
+    expect(frames).toHaveLength(2);
+    const [row] = await db.db.execute<{ announced: boolean }>(sql`
+      SELECT decided_announced_at IS NOT NULL AS announced FROM intro_sessions
+       WHERE id = ${late.sessionId}::uuid`);
+    expect(row!.announced).toBe(true);
+  });
+
+  test('more announcements than one batch: every batch runs', async () => {
+    const sessions = [await intro('waiting'), await intro('waiting'), await intro('waiting')];
+    const ids = sessions.map((s) => s.sessionId);
+    await db.db.execute(sql`
+      UPDATE intro_sessions SET status = 'expired', outcome = 'expired'
+       WHERE id = ANY(${`{${ids.join(',')}}`}::uuid[])`);
+    expect(
+      await expireIntros(db, { logger: recordingLogger(), now: NOW, batchSize: 2, onlyIds: ids }),
+    ).toMatchObject({ announced: 3 });
   });
 
   test('the job: one run with its own connection, closed after', async () => {

@@ -3,7 +3,7 @@ import type { SessionAuthMethod, SessionRevokeReason } from '@1minitman/db/schem
 import type { RedisClient } from 'bun';
 import { sql } from 'drizzle-orm';
 import { createHash, randomBytes } from 'node:crypto';
-import type { RecentAuthCheck } from '../../../platform/auth';
+import type { ClientKind, RecentAuthCheck } from '../../../platform/auth';
 import { sessionDenyKey } from '../../../platform/auth';
 import { ProblemError } from '../../../platform/errors';
 import type { Logger } from '../../../platform/logger';
@@ -60,6 +60,8 @@ export interface StartSessionInput {
   deviceId?: string | null;
   ip?: string | null;
   city?: string | null;
+  /** `web` when the request that signed in was in web mode (`X-Client-Mode: web`); else `app`. */
+  clientKind: ClientKind;
 }
 
 export type RefreshRefusal = 'unauthenticated' | 'session_expired' | 'token_reuse';
@@ -138,9 +140,10 @@ export const createSessionTokens = (deps: {
   const pairOf = (
     memberId: string,
     sessionId: string,
+    clientKind: ClientKind,
     refresh: { token: string; expiresAt: Date },
   ): TokenPair => {
-    const issued = access.issue({ memberId, sessionId });
+    const issued = access.issue({ memberId, sessionId, clientKind });
     return {
       sessionId,
       accessToken: issued.token,
@@ -168,13 +171,14 @@ export const createSessionTokens = (deps: {
       const days = Number(config?.days);
       if (!Number.isInteger(days) || days < 1) throw new ProblemError('dependency_unavailable');
       const [session] = await tx.execute<{ id: string; absolute: string }>(sql`
-        INSERT INTO sessions (user_id, device_id, auth_method, absolute_expires_at, ip, city)
+        INSERT INTO sessions (user_id, device_id, auth_method, absolute_expires_at, ip, city,
+                              client_kind)
         VALUES (${input.memberId}::uuid, ${input.deviceId ?? null}::uuid, ${input.authMethod},
                 now() + make_interval(days => ${days}), ${input.ip ?? null}::inet,
-                ${input.city ?? null})
+                ${input.city ?? null}, ${input.clientKind})
         RETURNING id::text AS id, absolute_expires_at::text AS absolute`);
       const refresh = await insertRefreshToken(tx, session!.id, new Date(session!.absolute));
-      return pairOf(input.memberId, session!.id, refresh);
+      return pairOf(input.memberId, session!.id, input.clientKind, refresh);
     },
 
     async refresh(refreshToken) {
@@ -198,8 +202,9 @@ export const createSessionTokens = (deps: {
           revoked: boolean;
           ended: boolean;
           absolute: string;
+          client_kind: ClientKind;
         }>(sql`
-          SELECT t.id::text AS id, t.session_id::text AS session_id,
+          SELECT t.id::text AS id, t.session_id::text AS session_id, s.client_kind,
                  t.used_at IS NOT NULL AS used, t.expires_at <= now() AS expired,
                  s.revoked_at IS NOT NULL AS revoked, s.absolute_expires_at <= now() AS ended,
                  s.absolute_expires_at::text AS absolute
@@ -234,7 +239,8 @@ export const createSessionTokens = (deps: {
         await tx.execute(
           sql`UPDATE sessions SET last_used_at = now() WHERE id = ${row.session_id}::uuid`,
         );
-        return { pair: pairOf(memberId, row.session_id, next) };
+        // The session's own kind, fixed at sign-in: a refresh never reads the request's mode.
+        return { pair: pairOf(memberId, row.session_id, row.client_kind, next) };
       });
 
       if ('pair' in outcome) return outcome.pair;

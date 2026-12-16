@@ -1,7 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { sql } from 'drizzle-orm';
 import { createDatabase, type Database } from './client';
-import { endLiveIntro, expireDmRequest, expireIntroSession } from './messaging-expiry';
+import {
+  claimExpiredIntroAnnouncement,
+  endLiveIntro,
+  expireDmRequest,
+  expireIntroSession,
+} from './messaging-expiry';
 import { databaseReady, withSharedTablesLock } from './test-env';
 import { withWorkerTx } from './transactions';
 
@@ -97,6 +102,42 @@ describe.skipIf(!databaseReady || !workerUrl)('intro and request expiry writes',
       SELECT count(*)::int AS n FROM pair_cooldowns WHERE user_id IN (${i.a}::uuid, ${i.b}::uuid)`);
     expect(cool!.n).toBe(0);
     expect(await withWorkerTx(db, (tx) => expireIntroSession(tx, i.sessionId))).toBeNull();
+  });
+
+  test('TRX-256: an expiry records its announcement; an expiry from elsewhere is claimed once', async () => {
+    const announced = async (id: string) => {
+      const [row] = await db.db.execute<{ at: boolean }>(sql`
+        SELECT decided_announced_at IS NOT NULL AS at FROM intro_sessions WHERE id = ${id}::uuid`);
+      return row!.at;
+    };
+    const expired = await intro('waiting');
+    await withWorkerTx(db, (tx) => expireIntroSession(tx, expired.sessionId));
+    expect(await announced(expired.sessionId)).toBe(true);
+    expect(
+      await withWorkerTx(db, (tx) => claimExpiredIntroAnnouncement(tx, expired.sessionId)),
+    ).toBeNull();
+    // Expired elsewhere (0081): claimed once; a session not expired is never claimed.
+    const elsewhere = await intro('waiting');
+    await db.db.execute(sql`
+      UPDATE intro_sessions SET status = 'expired', outcome = 'expired'
+       WHERE id = ${elsewhere.sessionId}::uuid`);
+    expect(
+      await withWorkerTx(db, (tx) => claimExpiredIntroAnnouncement(tx, elsewhere.sessionId)),
+    ).toEqual({
+      sessionId: elsewhere.sessionId,
+      matchId: elsewhere.matchId,
+      userA: elsewhere.a,
+      userB: elsewhere.b,
+    });
+    expect(await announced(elsewhere.sessionId)).toBe(true);
+    expect(
+      await withWorkerTx(db, (tx) => claimExpiredIntroAnnouncement(tx, elsewhere.sessionId)),
+    ).toBeNull();
+    const waiting = await intro('waiting');
+    expect(
+      await withWorkerTx(db, (tx) => claimExpiredIntroAnnouncement(tx, waiting.sessionId)),
+    ).toBeNull();
+    expect(await announced(waiting.sessionId)).toBe(false);
   });
 
   test('a match already ended, and a conversation already closed, keep their own end', async () => {
