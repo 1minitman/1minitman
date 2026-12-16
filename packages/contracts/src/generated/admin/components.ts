@@ -1183,6 +1183,8 @@ export interface components {
             gate: "black_badge" | "premium" | "gold";
             /** Format: uuid */
             target_user_id: string | null;
+            /** Format: uuid */
+            target_ref: string | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
