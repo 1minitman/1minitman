@@ -632,7 +632,9 @@ const deliverEmail = async (
  * mail goes without the header.
  */
 const unsubscribeHeaders = async (tx: Tx, deps: DeliveryDeps, row: Row) => {
-  if (row.recipient_kind !== 'member' || row.user_id === null || !row.unsubscribable) {
+  // A member row is exactly one with a `user_id` (`ck_notifications_recipient`): staff and other
+  // non-member mail has none, so it never gets the header.
+  if (row.user_id === null || !row.unsubscribable) {
     return undefined;
   }
   if (!deps.apiUrl) {

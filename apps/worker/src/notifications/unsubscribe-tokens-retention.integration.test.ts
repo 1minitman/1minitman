@@ -42,6 +42,10 @@ describe.skipIf(!ready)('retention.purge · notifications.unsubscribe_tokens', (
     }
     await owner`INSERT INTO email_unsubscribe_tokens (token_hash, user_id, category_key, expires_at)
                 VALUES (${live}, ${memberId}, 'news', now() + interval '60 days')`;
+    // About to expire, but not yet: it stays.
+    const soon = hash();
+    await owner`INSERT INTO email_unsubscribe_tokens (token_hash, user_id, category_key, expires_at)
+                VALUES (${soon}, ${memberId}, 'news', now() + interval '1 minute')`;
     const part = unsubscribeTokensRetentionPart();
     expect(part).toMatchObject({ name: 'notifications.unsubscribe_tokens', owner: 'MOD-11' });
     const context = { database: worker, logger: recordingLogger() };
@@ -49,7 +53,7 @@ describe.skipIf(!ready)('retention.purge · notifications.unsubscribe_tokens', (
     expect(first.expired_links).toBeGreaterThanOrEqual(3);
     const left = await owner<{ live: boolean }[]>`
       SELECT expires_at > now() AS live FROM email_unsubscribe_tokens WHERE user_id = ${memberId}`;
-    expect([...left]).toEqual([{ live: true }]);
+    expect([...left]).toEqual([{ live: true }, { live: true }]);
     expect(await part.run(context)).toEqual({ expired_links: 0 });
   });
 

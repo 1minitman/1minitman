@@ -542,6 +542,19 @@ describe.skipIf(!ready)('notifications.deliver', () => {
       });
     });
 
+    test('a transactional category with no template requiring e-mail: no header, no token', async () => {
+      await withOptional(async () => {
+        // Only `is_transactional` can refuse it: N93 does not require e-mail and nothing else in
+        // the category does.
+        await owner`UPDATE notification_categories SET is_transactional = true WHERE key = ${OPTIONAL}`;
+        const { emails, deps: d } = deps({ apiUrl: API });
+        await forMember('N93');
+        expect((await deliver(d))?.outcome).toEqual({ kind: 'sent' });
+        expect((emails[0] as { headers?: unknown }).headers).toBeUndefined();
+        expect(await tokensOf()).toBe(0);
+      });
+    });
+
     test('mail to a non-member gets no header', async () => {
       await withOptional(async () => {
         const { emails, deps: d } = deps({ apiUrl: API });
