@@ -52,3 +52,21 @@ export const configInt = (value: unknown, fallback: number): number =>
 /** Text length as the member sees it: user-perceived characters, not UTF-16 units. */
 export const textLength = (text: string): number =>
   [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(text)].length;
+
+/**
+ * MF3 (MOD-08-API-04, P-0448, TRX-258): a decision may be made once the intro has ended: `ended`,
+ * or still `live` with its time run out (before `intro.expire` closes it), or, untimed, once both
+ * intro messages are sent (coordinator). A decided intro takes a repeat (its stored outcome comes
+ * back, rule 5).
+ */
+export const decisionOpen = (session: IntroState, now: Date, bothSent: boolean): boolean =>
+  session.status === 'ended' ||
+  session.status === 'decided' ||
+  (session.status === 'live' &&
+    (session.untimed
+      ? bothSent
+      : session.ends_at !== null && session.ends_at.getTime() <= now.getTime()));
+
+/** A whole-number config value of zero or more (a soft cap of 0 is a real setting), else `fallback`. */
+export const configCount = (value: unknown, fallback: number): number =>
+  Number.isInteger(value) && (value as number) >= 0 ? (value as number) : fallback;
