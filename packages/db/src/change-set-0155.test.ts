@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterAll, describe, expect, test } from 'bun:test';
 import postgres from 'postgres';
 import { databaseReady } from './test-env';
@@ -188,5 +189,42 @@ describe.skipIf(!ready)('migration 0155: the member API has no CMS access', () =
       }
     }
     expect(held).toEqual(['content_revisions:SELECT']);
+  });
+
+  // #550 review: roles.sql runs on every deploy, so it makes the policy only where it is missing;
+  // a migration that widened its clause keeps it. Owner transactions, rolled back.
+  const rolesBlock = (() => {
+    const file = readFileSync(new URL('../roles/roles.sql', import.meta.url), 'utf8');
+    const start = file.indexOf('DO $$', file.indexOf('-- Its row-level policy names app_api'));
+    return file.slice(start, file.indexOf('END $$;', start) + 'END $$;'.length);
+  })();
+  const clause = async (tx: postgres.TransactionSql) => {
+    const [row] = await tx<{ qual: string }[]>`
+      SELECT qual FROM pg_policies WHERE tablename = 'content_revisions'
+         AND policyname = 'content_revisions_public_read'`;
+    return row?.qual ?? null;
+  };
+
+  test('a roles run keeps a policy a later migration widened, and makes a missing one', async () => {
+    expect(rolesBlock).toContain('IF NOT EXISTS');
+    const seen: (string | null)[] = [];
+    await owner
+      .begin(async (tx) => {
+        await tx.unsafe(`ALTER POLICY content_revisions_public_read ON content_revisions
+          USING (kind = 'publish' AND status = 'published'
+                 AND entity_type IN ('help_articles', 'faqs'))`);
+        await tx.unsafe(rolesBlock);
+        seen.push(await clause(tx));
+        await tx.unsafe('DROP POLICY content_revisions_public_read ON content_revisions');
+        await tx.unsafe(rolesBlock);
+        seen.push(await clause(tx));
+        throw new Rollback();
+      })
+      .catch((error: unknown) => {
+        if (!(error instanceof Rollback)) throw error;
+      });
+    expect(seen[0]).toContain('faqs');
+    expect(seen[1]).toContain('help_articles');
+    expect(seen[1]).not.toContain('faqs');
   });
 });
