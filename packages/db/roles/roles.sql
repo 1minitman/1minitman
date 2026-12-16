@@ -491,6 +491,12 @@ GRANT EXECUTE ON FUNCTION trial_eligibility(uuid, bytea) TO app_api;
 GRANT EXECUTE ON FUNCTION start_trial(uuid, bytea) TO app_api;
 GRANT EXECUTE ON FUNCTION cancel_trial(uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION record_store_trial(uuid, payment_provider_t, uuid, timestamptz, bytea) TO app_worker;
+-- Meet-up access (migration 0142, P-0543, TRX-328): meetup_visible() is called by the meet-up policies
+-- (with the caller's rights), so the member API needs it; LG5's token read and view count are the
+-- member API's only (the public share page, no member set). Staff and jobs bypass row security.
+GRANT EXECUTE ON FUNCTION meetup_visible(uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION meetup_share_view(sha256_hash) TO app_api;
+GRANT EXECUTE ON FUNCTION meetup_share_viewed(sha256_hash) TO app_api;
 
 -- Analytics: aggregates only.
 GRANT SELECT ON mv_admin_daily_kpis, mv_revenue_daily, mv_moderation_sla, v_research_summary TO app_readonly;
