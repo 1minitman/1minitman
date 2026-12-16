@@ -2,6 +2,7 @@ import { createRoute } from '@hono/zod-openapi';
 import { IfMatchHeadersSchema } from '../schemas/headers';
 import { ProfilePatchSchema, ProfileSchema } from '../schemas/member-profile';
 import { MEMBER_TOKEN_SECURITY, problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operation';
+import { memberGuardProblems } from './member-guard';
 
 // MOD-04-API-01 (P-0384; MOD-04 plan §4.1, §4.3 rules 1–5). The nickname is changed with MOD-03's
 // `PUT /v1/me/nickname` (ruling R12), not here.
@@ -28,8 +29,7 @@ export const profilePatchRoute = createRoute({
   },
   responses: {
     ...problemResponses(
-      'unauthenticated',
-      'session_expired',
+      ...memberGuardProblems(),
       'dependency_unavailable',
       'validation',
       'precondition_required',

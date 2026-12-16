@@ -1,4 +1,10 @@
-import { recomputeProfileStrength, withMemberTx, type Database, type Tx } from '@1minitman/db';
+import {
+  dealbreakerMatchCountSql,
+  recomputeProfileStrength,
+  withMemberTx,
+  type Database,
+  type Tx,
+} from '@1minitman/db';
 import { sql, type SQL } from 'drizzle-orm';
 import type { StrengthPlan } from '../application/ports';
 import type { CountQuery, PreferencesStore } from '../application/preferences-ports';
@@ -86,9 +92,27 @@ export const knownLanguages = async (tx: Tx, codes: readonly string[]) => {
   return new Set(found.map((row) => row.code));
 };
 
-/** Replaces the named sets' answers (an empty list clears the set). */
+/** The same option ids, ignoring order and repeats. */
+const sameIds = (stored: readonly number[], wanted: readonly number[]) => {
+  const held = new Set(stored);
+  const next = new Set(wanted);
+  return held.size === next.size && [...next].every((id) => held.has(id));
+};
+
+/**
+ * Replaces the named sets' answers (an empty list clears the set). A set whose options are
+ * unchanged is left alone, so its rows keep their `created_at`: the match view's shared
+ * consent-gated specs (migration 0123, TRX-306) hold only while the member's answer in the set is
+ * older than the match, and a client that re-sends every answer on each save must not hide them.
+ */
 export const replaceAnswers = async (tx: Tx, memberId: string, writes: readonly SetWrite[]) => {
   for (const write of writes) {
+    const [held] = await rows<{ ids: number[] | null }>(
+      tx,
+      sql`SELECT array_agg(option_id) AS ids FROM profile_answers
+           WHERE user_id = ${memberId}::uuid AND set_key = ${write.setKey}`,
+    );
+    if (sameIds((held?.ids ?? []).map(Number), write.optionIds)) continue;
     await tx.execute(sql`
       DELETE FROM profile_answers WHERE user_id = ${memberId}::uuid AND set_key = ${write.setKey}`);
     for (const optionId of write.optionIds) {
@@ -223,18 +247,15 @@ export const countMatches = async (tx: Tx, memberId: string, query: CountQuery) 
   const p = query.preferences;
   const genders = arrayLiteral(GENDER_OF_SHOW_ME[p.show_me]);
   const intentions = arrayLiteral(p.intentions);
-  // A sensitive answer (faith, genotype) counts only while the candidate's latest consent for its
-  // kind is a grant: after a withdrawal the row may remain up to 30 days (LG6), unused. The member
-  // cannot read others' consents, so has_current_consent() (migration 0054, TRX-208) answers it;
-  // this is its one caller.
-  const dealbreakers = query.dealbreakers.map(
-    (d) => sql`AND EXISTS (
-                 SELECT 1 FROM profile_answers a JOIN option_sets os ON os.key = a.set_key
-                  WHERE a.user_id = c.user_id
-                    AND a.option_id = ANY(${arrayLiteral(d.ids.map(String))}::smallint[])
-                    AND (os.needs_consent IS NULL
-                         OR has_current_consent(c.user_id, os.needs_consent)))`,
-  );
+  // Deal-breakers apply only when the member may use them (the caller passes the saved sets, or
+  // none). Other members' answers in a consent-gated set (faith, genotype) are not readable here
+  // (migration 0077, TRX-252), so each candidate is checked by dealbreaker_match_count(), a guarded
+  // definer that applies every saved deal-breaker, a sensitive one only under the candidate's
+  // current consent (TRX-208), and returns a count, never an answer.
+  const dealbreakers =
+    query.dealbreakers.length > 0
+      ? sql`AND ${dealbreakerMatchCountSql(sql`me.user_id`, sql`ARRAY[c.user_id]`)} = 1`
+      : sql``;
   const place = query.international
     ? sql``
     : sql`AND c.country IS NOT DISTINCT FROM me.country
@@ -262,7 +283,7 @@ export const countMatches = async (tx: Tx, memberId: string, query: CountQuery) 
              AND (${!p.verified_only} OR cu.is_verified)
              AND (${!p.active_this_week} OR cu.last_active_at >= now() - interval '7 days')
              ${place}
-             ${sql.join(dealbreakers, sql` `)}
+             ${dealbreakers}
            LIMIT ${query.limit}
         ) matched`,
   );

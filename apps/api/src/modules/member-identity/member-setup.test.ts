@@ -17,6 +17,7 @@ import {
 } from './application/member-setup';
 import { actionAllowed, blockedNameCode, consentStep, marketVerdict } from './domain/member-setup';
 import { mountMemberSetupRoutes } from './http/member-setup-routes';
+import { mountPublicLegalRoutes } from './http/public-legal-routes';
 
 // MOD-03-API-03c, unit level: the rules, the use cases over an in-memory store, and the routes
 // behind the real member guard. The database side is in member-setup.integration.test.ts.
@@ -58,6 +59,9 @@ const doc = (over: Partial<LegalDocument>): LegalDocument => ({
   status: 'published',
   publishedAt: new Date('2026-11-01T00:00:00Z'),
   effectiveAt: null,
+  isMaterialChange: false,
+  reacceptFrom: null,
+  changeSummary: null,
   ...over,
 });
 
@@ -193,6 +197,20 @@ const harness = (options: Options = {}) => {
         return Promise.resolve(docs.find((d) => d.id === id) ?? null);
       },
       byId: (id) => Promise.resolve(docs.find((d) => d.id === id) ?? null),
+      version: (kind, locale, version) =>
+        Promise.resolve(
+          docs.find(
+            (d) =>
+              d.kind === kind &&
+              d.locale === locale &&
+              d.version === version &&
+              d.status === 'published',
+          ) ?? null,
+        ),
+      published: (kind, locale) =>
+        Promise.resolve(
+          docs.filter((d) => d.kind === kind && d.locale === locale && d.status === 'published'),
+        ),
     },
     config: {
       nicknameCooldownDays: () => Promise.resolve(21),
@@ -541,6 +559,31 @@ describe('legal read', () => {
     expect((await problemOf(h.setup.readLegal('cookies', 'fr'))).code).toBe('not_found');
     expect((await problemOf(h.setup.readLegal('cookies', 'en'))).code).toBe('not_found');
   });
+
+  test('a named published version, with the same fallback (GAP-MOD16-03, MOD-16-API-01)', async () => {
+    const h = harness({
+      docs: [...DOCS, doc({ id: 'd-terms-draft', version: '2.0', status: 'draft' })],
+    });
+    expect((await h.setup.readLegal('terms', 'en', '0.9')).id).toBe('d-terms-old');
+    expect((await h.setup.readLegal('terms', 'fr', '0.9')).id).toBe('d-terms-old');
+    expect((await h.setup.readLegal('privacy', 'fr', '2.0')).id).toBe('d-privacy-fr');
+    // A draft is never served by version; an unknown version is 404 in every locale.
+    expect((await problemOf(h.setup.readLegal('terms', 'en', '2.0'))).code).toBe('not_found');
+    expect((await problemOf(h.setup.readLegal('terms', 'pcm', '7.0'))).code).toBe('not_found');
+  });
+
+  test('the version list: own language, else English, else 404 (GAP-MOD16-03)', async () => {
+    const h = harness();
+    const fr = await h.setup.listLegalVersions('privacy', 'fr');
+    expect(fr.locale).toBe('fr');
+    expect(fr.versions.map((d) => d.id)).toEqual(['d-privacy-fr']);
+    const pcm = await h.setup.listLegalVersions('terms', 'pcm');
+    expect(pcm.locale).toBe('en');
+    expect(pcm.versions.map((d) => d.id)).toEqual(['d-terms-en', 'd-terms-old']);
+    expect((await h.setup.listLegalVersions('terms', 'en')).locale).toBe('en');
+    expect((await problemOf(h.setup.listLegalVersions('cookies', 'fr'))).code).toBe('not_found');
+    expect((await problemOf(h.setup.listLegalVersions('cookies', 'en'))).code).toBe('not_found');
+  });
 });
 
 describe('routes', () => {
@@ -548,7 +591,9 @@ describe('routes', () => {
     tokens: {
       verify: (token) =>
         Promise.resolve(
-          signedIn && token === 'good' ? { memberId: MEMBER, sessionId: SESSION } : null,
+          signedIn && token === 'good'
+            ? { memberId: MEMBER, sessionId: SESSION, clientKind: 'app' }
+            : null,
         ),
     },
     denyList: { isDenied: () => Promise.resolve(false) },
@@ -567,6 +612,10 @@ describe('routes', () => {
       ...(setup ? { setup } : {}),
     });
     app.route('/', v1);
+    // MOD-16-API-01 (GAP-MOD16-19, TRX-021): the version list is on the public surface.
+    const pub = createRouter().basePath('/public/v1') as Router;
+    mountPublicLegalRoutes(pub, { ...(setup ? { setup } : {}) });
+    app.route('/', pub);
     return app;
   };
 
@@ -680,6 +729,9 @@ describe('routes', () => {
       status: 'published',
       published_at: '2026-11-01T00:00:00.000Z',
       effective_at: null,
+      is_material_change: false,
+      reaccept_from: null,
+      change_summary: null,
     });
     expect((await app.request('/v1/legal/privacy')).status).toBe(200);
     expect((await app.request('/v1/legal/cookies')).status).toBe(404);
@@ -689,6 +741,80 @@ describe('routes', () => {
       effective_at: string;
     };
     expect(body.effective_at).toBe('2026-11-15T00:00:00.000Z');
+  });
+
+  test('GET /legal/{kind} carries the re-accept fields and reads a named version (MOD-16-API-01)', async () => {
+    const material = doc({
+      id: 'd-terms-2',
+      version: '2.0',
+      isMaterialChange: true,
+      reacceptFrom: new Date('2026-12-01T00:00:00Z'),
+      effectiveAt: new Date('2026-12-15T00:00:00Z'),
+      changeSummary: 'New section on safety',
+    });
+    const app = appWith(harness({ docs: [...DOCS, material] }).setup, false);
+    const res = await app.request('/v1/legal/terms?version=2.0');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      id: 'd-terms-2',
+      version: '2.0',
+      is_material_change: true,
+      reaccept_from: '2026-12-01T00:00:00.000Z',
+      effective_at: '2026-12-15T00:00:00.000Z',
+      change_summary: 'New section on safety',
+    });
+    expect((await app.request('/v1/legal/terms?version=9.9')).status).toBe(404);
+    const bad = await app.request('/v1/legal/terms?version=v2');
+    expect(bad.status).toBe(422);
+    expect(await bad.json()).toMatchObject({ errors: [{ path: 'version' }] });
+  });
+
+  test('GET /public/v1/legal/{kind}/versions: no credential, newest first, the locale served, cached 60 s (GAP-MOD16-19)', async () => {
+    const app = appWith(harness().setup, false);
+    const res = await app.request('/public/v1/legal/terms/versions?locale=fr');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('public, max-age=60');
+    expect(await res.json()).toEqual({
+      kind: 'terms',
+      locale: 'en',
+      versions: [
+        {
+          id: 'd-terms-en',
+          version: '1.0',
+          title: 'Terms',
+          published_at: '2026-11-01T00:00:00.000Z',
+          effective_at: null,
+          is_material_change: false,
+          change_summary: null,
+        },
+        {
+          id: 'd-terms-old',
+          version: '0.9',
+          title: 'Terms',
+          published_at: '2026-11-01T00:00:00.000Z',
+          effective_at: null,
+          is_material_change: false,
+          change_summary: null,
+        },
+      ],
+    });
+    const effective = appWith(
+      harness({
+        docs: [doc({ effectiveAt: new Date('2026-11-15T00:00:00Z'), changeSummary: 'Typo' })],
+      }).setup,
+      false,
+    );
+    expect(
+      (
+        (await (await effective.request('/public/v1/legal/terms/versions')).json()) as {
+          versions: { effective_at: string; change_summary: string }[];
+        }
+      ).versions[0],
+    ).toMatchObject({ effective_at: '2026-11-15T00:00:00.000Z', change_summary: 'Typo' });
+    expect((await app.request('/public/v1/legal/cookies/versions')).status).toBe(404);
+    expect((await app.request('/public/v1/legal/nonsense/versions')).status).toBe(422);
+    // Not on the member surface any more (TRX-021 outranks the plan's /v1 path).
+    expect((await app.request('/v1/legal/terms/versions')).status).toBe(404);
   });
 
   test('member calls need a session; every call is 503 when unwired', async () => {
@@ -709,5 +835,6 @@ describe('routes', () => {
       ).status,
     ).toBe(503);
     expect((await unwired.request('/v1/legal/terms')).status).toBe(503);
+    expect((await unwired.request('/public/v1/legal/terms/versions')).status).toBe(503);
   });
 });

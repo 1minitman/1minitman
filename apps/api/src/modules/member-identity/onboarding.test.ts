@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'bun:test';
+import { onboardingCompleteRoute, onboardingStepRoute } from '@1minitman/contracts/routes';
+import { expectContract } from '../../surfaces/contract-response.test-support';
 import { createMemberGuards, type MemberAuthPorts } from '../../platform/auth';
 import { ProblemError } from '../../platform/errors';
 import { requestContext } from '../../platform/http/middleware';
@@ -38,7 +40,7 @@ import { entitlementCacheKey } from './infrastructure/onboarding-store';
 const NOW = new Date('2026-12-09T12:00:00.000Z');
 const MEMBER = '01936f8e-0000-7000-8000-0000000000c1';
 const SESSION = '01936f8e-0000-7000-8000-0000000000c2';
-const CALLER = { memberId: MEMBER, sessionId: SESSION };
+const CALLER = { memberId: MEMBER, sessionId: SESSION, clientKind: 'app' };
 
 const problemOf = async (promise: Promise<unknown>): Promise<ProblemError> => {
   try {
@@ -595,7 +597,9 @@ describe('routes', () => {
     tokens: {
       verify: (token) =>
         Promise.resolve(
-          signedIn && token === 'good' ? { memberId: MEMBER, sessionId: SESSION } : null,
+          signedIn && token === 'good'
+            ? { memberId: MEMBER, sessionId: SESSION, clientKind: 'app' }
+            : null,
         ),
     },
     denyList: { isDenied: () => Promise.resolve(false) },
@@ -624,7 +628,8 @@ describe('routes', () => {
     body?: unknown,
     token = 'good',
   ) =>
-    app.request(`/v1/me/onboarding${path}`, {
+    // Full paths at each call site, so the freeze scan reads each operation (P-0603).
+    app.request(path, {
       method,
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -635,7 +640,11 @@ describe('routes', () => {
   test('PATCH saves a step and answers the next one', async () => {
     const h = harness();
     const app = appWith(h.onboarding);
-    const res = await call(app, 'PATCH', '', { step: 'name', first_name: 'Ada', last_name: 'L' });
+    const res = await call(app, 'PATCH', '/v1/me/onboarding', {
+      step: 'name',
+      first_name: 'Ada',
+      last_name: 'L',
+    });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ onboarding_step: 4 });
     for (const body of [
@@ -645,10 +654,12 @@ describe('routes', () => {
       { step: 'interested_in', interested_in: 'men' },
       { step: 'intention', intention: 'long_term' },
     ]) {
-      expect((await call(app, 'PATCH', '', body)).status).toBe(200);
+      expect((await call(app, 'PATCH', '/v1/me/onboarding', body)).status).toBe(200);
     }
     expect(h.account.step).toBe(9);
-    expect((await call(app, 'PATCH', '', { step: 'name', first_name: 'Ada' })).status).toBe(200);
+    expect(
+      (await call(app, 'PATCH', '/v1/me/onboarding', { step: 'name', first_name: 'Ada' })).status,
+    ).toBe(200);
     expect(h.account.lastName).toBeNull();
   });
 
@@ -661,7 +672,7 @@ describe('routes', () => {
       { step: 'name', first_name: '' },
       { step: 'name', first_name: 'x'.repeat(41) },
     ]) {
-      expect((await call(app, 'PATCH', '', body)).status).toBe(422);
+      expect((await call(app, 'PATCH', '/v1/me/onboarding', body)).status).toBe(422);
     }
   });
 
@@ -669,7 +680,7 @@ describe('routes', () => {
     const res = await call(
       appWith(harness({ step: 5, firstName: 'Ada' }).onboarding),
       'PATCH',
-      '',
+      '/v1/me/onboarding',
       {
         step: 'birth_date',
         birth_date: '2015-06-01',
@@ -682,7 +693,7 @@ describe('routes', () => {
   test('complete answers 409 until done, then 200', async () => {
     const h = harness({ step: 10, firstName: 'Ada' });
     const app = appWith(h.onboarding);
-    const early = await call(app, 'POST', '/complete');
+    const early = await call(app, 'POST', '/v1/me/onboarding/complete');
     expect(early.status).toBe(409);
     expect(await reason(early)).toBe('onboarding_incomplete');
     h.account.profile = {
@@ -695,22 +706,122 @@ describe('routes', () => {
       intention: 'friends',
     };
     h.account.setupDone = true;
-    const done = await call(app, 'POST', '/complete');
+    const done = await call(app, 'POST', '/v1/me/onboarding/complete');
     expect(done.status).toBe(200);
     expect(await done.json()).toEqual({ status: 'active' });
   });
 
   test('both need a member token', async () => {
     const app = appWith(harness().onboarding, false);
-    expect((await call(app, 'PATCH', '', { step: 'gender', gender: 'man' })).status).toBe(401);
-    expect((await call(app, 'POST', '/complete', undefined, 'bad')).status).toBe(401);
+    expect(
+      (await call(app, 'PATCH', '/v1/me/onboarding', { step: 'gender', gender: 'man' })).status,
+    ).toBe(401);
+    expect((await call(app, 'POST', '/v1/me/onboarding/complete', undefined, 'bad')).status).toBe(
+      401,
+    );
   });
 
   test('both answer 503 when onboarding is not wired', async () => {
     const app = appWith();
-    const patch = await call(app, 'PATCH', '', { step: 'gender', gender: 'man' });
+    const patch = await call(app, 'PATCH', '/v1/me/onboarding', { step: 'gender', gender: 'man' });
     expect(patch.status).toBe(503);
     expect(await reason(patch)).toBe('dependency_unavailable');
-    expect((await call(app, 'POST', '/complete')).status).toBe(503);
+    expect((await call(app, 'POST', '/v1/me/onboarding/complete')).status).toBe(503);
+  });
+
+  // MOD-19-QA-followup-route-coverage-1 (P-0603, TRX-388): both routes against their contracts,
+  // every declared status but 500 (the error handler's one test): each body as declared, each
+  // problem code one the route declares for its status.
+  test('PATCH /v1/me/onboarding: 200, 401, 403, 409, 422, 503 (contract)', async () => {
+    const route = onboardingStepRoute;
+    await expectContract(
+      route,
+      await call(appWith(harness().onboarding), 'PATCH', '/v1/me/onboarding', {
+        step: 'name',
+        first_name: 'Ada',
+      }),
+      200,
+    );
+    await expectContract(
+      route,
+      await call(appWith(harness().onboarding, false), 'PATCH', '/v1/me/onboarding', {
+        step: 'gender',
+        gender: 'man',
+      }),
+      401,
+    );
+    await expectContract(
+      route,
+      await call(
+        appWith(harness({ step: 5, firstName: 'Ada' }).onboarding),
+        'PATCH',
+        '/v1/me/onboarding',
+        {
+          step: 'birth_date',
+          birth_date: '2015-06-01',
+        },
+      ),
+      403,
+    );
+    await expectContract(
+      route,
+      await call(
+        appWith(harness({ step: 8, firstName: 'Ada', draft: { birth_date: ADULT } }).onboarding),
+        'PATCH',
+        '/v1/me/onboarding',
+        { step: 'intention', intention: 'friends' },
+      ),
+      409,
+    );
+    await expectContract(
+      route,
+      await call(appWith(harness().onboarding), 'PATCH', '/v1/me/onboarding', {
+        step: 'gender',
+        gender: 'other',
+      }),
+      422,
+    );
+    await expectContract(
+      route,
+      await call(appWith(), 'PATCH', '/v1/me/onboarding', { step: 'gender', gender: 'man' }),
+      503,
+    );
+  });
+
+  test('POST /v1/me/onboarding/complete: 200, 401, 409, 503 (contract)', async () => {
+    const route = onboardingCompleteRoute;
+    const h = harness({ step: 10, firstName: 'Ada' });
+    await expectContract(
+      route,
+      await call(appWith(h.onboarding), 'POST', '/v1/me/onboarding/complete'),
+      409,
+    );
+    h.account.profile = {
+      nickname: 'Ada',
+      nicknameIsDefault: true,
+      birthDate: ADULT,
+      birthDateLockedAt: NOW.toISOString(),
+      gender: 'woman',
+      interestedIn: 'men',
+      intention: 'friends',
+    };
+    h.account.setupDone = true;
+    await expectContract(
+      route,
+      await call(appWith(h.onboarding), 'POST', '/v1/me/onboarding/complete'),
+      200,
+    );
+    await expectContract(
+      route,
+      await call(
+        appWith(harness().onboarding),
+        'POST',
+        '/v1/me/onboarding/complete',
+        undefined,
+        'bad',
+      ),
+      401,
+    );
+    await expectContract(route, await call(appWith(), 'POST', '/v1/me/onboarding/complete'), 503);
   });
 });
