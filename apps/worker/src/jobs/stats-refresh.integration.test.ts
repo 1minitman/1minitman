@@ -107,6 +107,8 @@ describe.skipIf(!ready)('stats.refresh on PostgreSQL (P-0654)', () => {
     });
     const failure = logger.lines.find((l) => l.message === 'stats.refresh view failed');
     expect(failure?.fields?.view).toBe('mv_not_a_view');
+    // The driver's code, never its message (which can quote values).
+    expect(failure?.fields?.error).toBe('22023');
     const job = createStatsRefresh({ views: () => ['mv_not_a_view', 'mv_moderation_sla'] });
     await expect(job.handle({}, { database: worker, logger: recordingLogger() })).rejects.toThrow(
       'mv_not_a_view',

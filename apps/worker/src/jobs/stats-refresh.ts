@@ -1,7 +1,7 @@
 import { withWorkerTx, type Database } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import { defineJob } from '../platform/job';
-import type { Logger } from '../platform/logger';
+import { errorLabel, type Logger } from '../platform/logger';
 
 // MOD-18-WRK-01 (P-0654, TRX-435): `stats.refresh`, every five minutes (`worker_jobs.cron`,
 // migration 0203). Each analytics view is refreshed at its own cadence (MOD-18 plan §4.2): a view
@@ -63,10 +63,8 @@ export const refreshStats = async (
       }
     } catch (error) {
       outcome.failed.push(view);
-      options.logger.error('stats.refresh view failed', {
-        view,
-        error: error instanceof Error ? error.message : String(error),
-      });
+      // The label only (a driver code or the error's name): a refresh error can quote row values.
+      options.logger.error('stats.refresh view failed', { view, error: errorLabel(error) });
     }
   }
   return outcome;
