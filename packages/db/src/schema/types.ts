@@ -15,6 +15,9 @@ export const isoCountry = customType<{ data: string }>({ dataType: () => 'iso_co
 /** Domain `sha256_hash`: a 32-byte SHA-256 digest. Use this, not `bytea`, for columns of that domain. */
 export const sha256Hash = customType<{ data: Uint8Array }>({ dataType: () => 'sha256_hash' });
 
+/** Domain `app_locale` (`en`, `pcm`, `fr`). Scalar columns use `text().$type<AppLocale>()`; arrays of
+ * the domain need this type, as the catalogue reports them as `app_locale[]`. */
+export const appLocale = customType<{ data: string }>({ dataType: () => 'app_locale' });
 /** Domain `e164` (a phone number in E.164 form) over text. */
 export const e164 = customType<{ data: string }>({ dataType: () => 'e164' });
 
