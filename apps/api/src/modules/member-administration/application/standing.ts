@@ -10,7 +10,13 @@ import {
   type AccountStatus,
   type StandingAction,
 } from '../domain/standing';
-import type { AppealRow, RestrictionRow, StandingStore, StandingTx } from './standing-ports';
+import type {
+  AgeCheckRow,
+  AppealRow,
+  RestrictionRow,
+  StandingStore,
+  StandingTx,
+} from './standing-ports';
 
 // `GET /v1/me/account-status` (MOD-05-API-07; MOD-05 plan §4.1): H6 and AS1.
 
@@ -30,6 +36,16 @@ export interface AccountStanding {
   appeal_reply_hours: number;
   credited_days: number;
   actions: StandingAction[];
+  // MOD-09-API-05 (P-0502, TRX-291): added.
+  age_check: AgeCheckRow | null;
+  warnings: {
+    id: string;
+    created_at: string;
+    message_key: string | null;
+    appeal: AppealRow | null;
+    can_appeal: boolean;
+    appeal_until: string;
+  }[];
 }
 
 export interface StandingServiceDeps {
@@ -75,6 +91,21 @@ export const createStandingService = ({ store, now = () => new Date() }: Standin
         appeal_reply_hours: await appealSlaHours(tx),
         credited_days: credited,
         actions: actionsFor(status, canAppeal),
+        // MOD-09-API-05 (P-0502): the age check and the warnings still inside the window.
+        age_check: await tx.ageCheck(),
+        warnings: await Promise.all(
+          (await tx.warnings(new Date(at.getTime() - windowDays * 86_400_000))).map(
+            async (warning) => {
+              const appealed = await tx.appealOfAction(warning.id);
+              return {
+                ...warning,
+                appeal: appealed,
+                can_appeal: !appealed && appealWindowOpen(warning.created_at, windowDays, at),
+                appeal_until: appealUntil(warning.created_at, windowDays).toISOString(),
+              };
+            },
+          ),
+        ),
       };
     }),
 });

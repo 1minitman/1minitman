@@ -247,8 +247,11 @@ export interface components {
         };
         AppealCreate: {
             /** Format: uuid */
-            restriction_id: string;
+            restriction_id?: string;
+            /** Format: uuid */
+            moderation_action_id?: string;
             text: string;
+            evidence_media_ids?: string[];
         };
         TokenPair: {
             /** @enum {string} */
@@ -1905,18 +1908,6 @@ export interface components {
             presence: components["schemas"]["Presence"];
             note?: string | null;
         };
-        AgeCheck: {
-            /** @enum {string} */
-            status: "open" | "passed" | "failed" | "expired";
-            /** Format: date-time */
-            due_at: string | null;
-            /** Format: date-time */
-            submitted_at: string | null;
-        };
-        AgeCheckSubmit: {
-            /** Format: uuid */
-            media_id: string;
-        };
         SignInMethods: {
             methods: components["schemas"]["SignInMethod"][];
         };
@@ -2001,6 +1992,34 @@ export interface components {
             appeal_reply_hours: number;
             credited_days: number;
             actions: ("appeal" | "export" | "help" | "sign_out")[];
+            age_check: components["schemas"]["AgeCheck"];
+            warnings: {
+                /** Format: uuid */
+                id: string;
+                /** Format: date-time */
+                created_at: string;
+                message_key: string | null;
+                appeal: {
+                    public_ref: string;
+                    /** @enum {string} */
+                    status: "submitted" | "in_review" | "upheld" | "overturned" | "withdrawn";
+                } | null;
+                can_appeal: boolean;
+                /** Format: date-time */
+                appeal_until: string;
+            }[];
+        };
+        AgeCheck: {
+            /** @enum {string} */
+            status: "open" | "passed" | "failed" | "expired";
+            /** Format: date-time */
+            due_at: string | null;
+            /** Format: date-time */
+            submitted_at: string | null;
+        } | null;
+        AgeCheckSubmit: {
+            /** Format: uuid */
+            media_id: string;
         };
         MemberAnnouncementList: {
             items: components["schemas"]["MemberAnnouncement"][];
