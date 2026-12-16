@@ -16,8 +16,14 @@ import type { AdminAnalytics } from '../application/ports';
 /** Runs one read in a transaction it owns. */
 export type AnalyticsReader = <T>(fn: (tx: Tx) => Promise<T>) => Promise<T>;
 
+/** One read-only transaction on `database` per read: a write inside fails (25006). */
+export const readOnlyReader =
+  (database: Database): AnalyticsReader =>
+  (fn) =>
+    database.db.transaction(fn, { accessMode: 'read only' });
+
 export const postgresAdminAnalytics = (database: Database): AdminAnalytics =>
-  adminAnalyticsOver((fn) => database.db.transaction(fn, { accessMode: 'read only' }));
+  adminAnalyticsOver(readOnlyReader(database));
 
 /** The A34 reads over any reader (the route tests pass one bound to their fixture's transaction). */
 export const adminAnalyticsOver = (reader: AnalyticsReader): AdminAnalytics => ({

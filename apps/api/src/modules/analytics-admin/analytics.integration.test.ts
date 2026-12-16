@@ -15,7 +15,7 @@ import { errorHandler } from '../../platform/http/problem';
 import { createRouter, type Router } from '../../platform/http/router';
 import { createLogger } from '../../platform/logger';
 import type { Scope } from '../admin-access';
-import { adminAnalyticsOver, mountAdminAnalyticsRoutes } from './index';
+import { adminAnalyticsOver, mountAdminAnalyticsRoutes, readOnlyReader } from './index';
 
 // MOD-18-API-04b (P-0607): the A34 routes end to end on PostgreSQL: the real routes, adapter and
 // reads (P-0606) over the domain fixture, read as `app_admin_api` inside the owner's transaction,
@@ -101,6 +101,11 @@ describe.skipIf(!ownerUrl)('A34 analytics routes on PostgreSQL, as app_admin_api
         await request('funnel', 'big', `/admin/v1/analytics/funnel?${cohort}`);
         await request('funnelCity', 'city', `/admin/v1/analytics/funnel?${cohort}&within_days=30`);
         await request('funnelQueue', 'queue', `/admin/v1/analytics/funnel?${cohort}`);
+        await request(
+          'funnelAndroid',
+          'big',
+          `/admin/v1/analytics/funnel?${cohort}&platform=android`,
+        );
         await request('retention', 'big', `/admin/v1/analytics/retention?${cohort}&periods=4`);
         await request('matching', 'big', `/admin/v1/analytics/matching?${week}`);
         await request(
@@ -109,6 +114,11 @@ describe.skipIf(!ownerUrl)('A34 analytics routes on PostgreSQL, as app_admin_api
           `/admin/v1/analytics/matching?${week}&country=${SMALL_COUNTRY}`,
         );
         await request('safety', 'big', `/admin/v1/analytics/safety?${week}`);
+        await request(
+          'safetySmall',
+          'both',
+          `/admin/v1/analytics/safety?${week}&country=${SMALL_COUNTRY}`,
+        );
         await request('markets', 'both', `/admin/v1/analytics/markets?${week}`);
         await request('marketsQueue', 'queue', `/admin/v1/analytics/markets?${week}`);
         throw new Rollback();
@@ -126,10 +136,12 @@ describe.skipIf(!ownerUrl)('A34 analytics routes on PostgreSQL, as app_admin_api
       funnel: 200,
       funnelCity: 200,
       funnelQueue: 200,
+      funnelAndroid: 200,
       retention: 200,
       matching: 200,
       matchingSmall: 200,
       safety: 200,
+      safetySmall: 200,
       markets: 200,
       marketsQueue: 200,
     });
@@ -152,6 +164,17 @@ describe.skipIf(!ownerUrl)('A34 analytics routes on PostgreSQL, as app_admin_api
       shown(10),
       SUP,
     ]);
+  });
+
+  test('filters narrow within the grants: platform, and country on safety', () => {
+    // XC's first devices: Android for 12–17, six members, so suppressed.
+    const android = seen.funnelAndroid!.json as { total: { members: unknown }[] };
+    expect(android.total[0]!.members).toEqual(SUP);
+    // XD alone: three active members, so its per-1,000 rates are suppressed too.
+    expect(seen.safetySmall!.json).toMatchObject({
+      active_members: SUP,
+      reports_per_1000_active: { suppressed: true },
+    });
   });
 
   test('scope: a city grant reads its city; a queue grant reads nothing', () => {
@@ -193,5 +216,12 @@ describe.skipIf(!ownerUrl)('A34 analytics routes on PostgreSQL, as app_admin_api
       [SMALL_COUNTRY, SUP],
     ]);
     expect(json.total).toMatchObject({ signups: null, active: null, matches: 8 });
+  });
+
+  test('the production reader is read-only: a write inside it fails (25006)', async () => {
+    const write = readOnlyReader(owner)((tx) =>
+      tx.execute(sql`UPDATE countries SET name_key = name_key WHERE false`),
+    );
+    await expect(write).rejects.toMatchObject({ cause: { code: '25006' } });
   });
 });

@@ -146,6 +146,9 @@ describe('the A34 analytics routes', () => {
       'from=2026-01-01&to=2026-04-01', // 91 days
       'from=2026-02-02&to=2026-02-01',
       'from=2026-02-28&to=2026-02-30',
+      // 2026 is not a leap year: Date.parse rolls the 29th to 1 March; the route refuses it.
+      'from=2026-02-29&to=2026-03-02',
+      'from=2026-02-27&to=2026-02-29',
       'from=2026-02-01',
     ]) {
       const res = await app.request(`/admin/v1/analytics/safety?${query}`);

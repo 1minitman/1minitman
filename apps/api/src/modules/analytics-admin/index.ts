@@ -11,5 +11,6 @@ export {
 export {
   adminAnalyticsOver,
   postgresAdminAnalytics,
+  readOnlyReader,
   type AnalyticsReader,
 } from './infrastructure/postgres-analytics';
