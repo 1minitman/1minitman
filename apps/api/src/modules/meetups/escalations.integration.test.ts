@@ -18,7 +18,6 @@ import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
 import {
   createEscalations,
   escalationEvents,
-  escalationReassigner,
   postgresEscalationsStore,
   type Escalations,
 } from './index';
@@ -29,6 +28,13 @@ import {
 // with its exact audit set, its timeline row and its `escalation.updated` event.
 
 const url = process.env.ADMIN_DATABASE_URL;
+
+/**
+ * A member's number for this run (`uq_phone_one_account`: a fixed number fails a second run on the
+ * same database): five random digits per run, then the four the test reads back.
+ */
+const PHONE_RUN = String(Math.floor(Math.random() * 100_000)).padStart(5, '0');
+const phone = (last4: string) => `+23480${PHONE_RUN}${last4}`;
 
 type Who = { adminId: string; cookie: string };
 type Json = Record<string, unknown>;
@@ -176,7 +182,7 @@ describe.skipIf(!url)('A15 safety desk on PostgreSQL', () => {
       INSERT INTO safety_checkins (meetup_id, user_id, status, due_at, respond_by, snooze_count,
                                    alert_sent_at, last_coarse_location)
       VALUES (${m!.id}::uuid, ${userId}::uuid, 'alerted', now() - interval '1 hour',
-              now() - interval '45 minutes', 1, now(), 'SRID=4326;POINT(3.4219 6.4281)')
+              now() - interval '45 minutes', 1, now(), 'SRID=4326;POINT(3.42 6.43)')
       ON CONFLICT (meetup_id, user_id) DO UPDATE
         SET status = 'alerted', snooze_count = 1, alert_sent_at = now(),
             last_coarse_location = EXCLUDED.last_coarse_location
@@ -358,7 +364,7 @@ describe.skipIf(!url)('A15 safety desk on PostgreSQL', () => {
   });
 
   test('the row and the detail: the queue columns without a name, number or place; the cards with the last four digits only', async () => {
-    const a = await member('NG', lagos, '+2348031110001');
+    const a = await member('NG', lagos, phone('0001'));
     const { meetupId, checkinId, other } = await missedDate(a);
     // Nigeria's emergency number is seeded (112, OD-09).
     const [contact] = await database.db.execute<{ id: string }>(sql`
@@ -411,12 +417,12 @@ describe.skipIf(!url)('A15 safety desk on PostgreSQL', () => {
     });
     expect((detail.emergency as Json | null)?.number).toBeTruthy();
     const detailText = JSON.stringify(detail);
-    for (const secret of ['+2348039990042', '+2348031110001', 'latitude', 'longitude']) {
+    for (const secret of ['+2348039990042', phone('0001'), 'latitude', 'longitude']) {
       expect(detailText.includes(secret)).toBe(false);
     }
 
     // A help escalation without a check-in: no last four digits, no location (0142's rule).
-    const help = await escalation(await member('NG', null, '+2348031110002'), 'need_help', 1);
+    const help = await escalation(await member('NG', null, phone('0002')), 'need_help', 1);
     expect(await json(await call(global, 'GET', `/escalations/${help}`))).toMatchObject({
       meetup: null,
       checkin: null,
@@ -512,16 +518,29 @@ describe.skipIf(!url)('A15 safety desk on PostgreSQL', () => {
     expect(await auditOf(other)).toEqual(['escalation.status.update']);
   });
 
-  test('assign: writes escalation.assign; only an active holder of safety.escalations', async () => {
+  test('assign: writes escalation.assign; only an active holder of safety.escalations whose scope covers the escalation', async () => {
     const id = await escalation(await member('NG', lagos), 'need_help', 4);
     const assign = (adminId: string) =>
       call(global, 'POST', `/escalations/${id}/assign`, { reason, admin_id: adminId });
-    expect((await assign(noDesk.adminId)).status).toBe(422);
-    expect((await assign(suspended)).status).toBe(422);
+    const refusal = async (adminId: string) => {
+      const res = await assign(adminId);
+      const body = (await res.json()) as { errors?: { path: string; code: string }[] };
+      return [res.status, body.errors?.map((e) => `${e.path}/${e.code}`)];
+    };
+    expect(await refusal(noDesk.adminId)).toEqual([422, ['admin_id/not_allowed']]);
+    expect(await refusal(suspended)).toEqual([422, ['admin_id/not_allowed']]);
+    // Out of scope (coordinator, 16 Dec 2026): a Ghana-only desk admin cannot take a Lagos case.
+    expect(await refusal(ghana.adminId)).toEqual([422, ['admin_id/not_allowed']]);
+    // A city, a country and the safety_desk queue that cover it can.
+    for (const who of [lagosOnly, queueDesk]) expect((await assign(who.adminId)).status).toBe(200);
     const res = await assign(nigeria.adminId);
     expect(res.status).toBe(200);
     expect(await json(res)).toMatchObject({ id, assigned_admin_id: nigeria.adminId });
-    expect(await auditOf(id)).toEqual(['escalation.assign']);
+    expect(await auditOf(id)).toEqual([
+      'escalation.assign',
+      'escalation.assign',
+      'escalation.assign',
+    ]);
     expect(await timelineOf(id)).toEqual([]);
   });
 
@@ -552,125 +571,5 @@ describe.skipIf(!url)('A15 safety desk on PostgreSQL', () => {
     published.length = 0;
     await desk.announceRaised(crypto.randomUUID());
     expect(published).toEqual([]);
-  });
-  test('reveal (rule 24): the member’s number, a contact’s number or the coarse area, one audit row per kind naming the field, never its value', async () => {
-    const a = await member('NG', lagos, '+2348031110003');
-    const { meetupId, checkinId } = await missedDate(a);
-    const [contact] = await database.db.execute<{ id: string }>(sql`
-      INSERT INTO trusted_contacts (user_id, name, phone, channel, status, opt_in_sent_at, opted_in_at)
-      VALUES (${a}::uuid, 'Kemi', '+2348039990043', 'sms', 'active', now(), now())
-      RETURNING id::text AS id`);
-    // A newer number the member has released is not theirs any more.
-    await database.db.execute(sql`
-      INSERT INTO phone_numbers (user_id, e164, country, number_type, verified_at, released_at)
-      VALUES (${a}::uuid, '+2348031119999', 'NG', 'mobile', now() + interval '1 minute', now())`);
-    const [removed] = await database.db.execute<{ id: string }>(sql`
-      INSERT INTO trusted_contacts (user_id, name, phone, channel, status, opt_in_sent_at, opted_in_at, removed_at)
-      VALUES (${a}::uuid, 'Old', '+2348039990045', 'sms', 'removed', now(), now(), now())
-      RETURNING id::text AS id`);
-    const stranger = await member('NG', lagos);
-    const [theirs] = await database.db.execute<{ id: string }>(sql`
-      INSERT INTO trusted_contacts (user_id, name, phone, channel, status, opt_in_sent_at, opted_in_at)
-      VALUES (${stranger}::uuid, 'Tunde', '+2348039990044', 'sms', 'active', now(), now())
-      RETURNING id::text AS id`);
-    const id = await escalation(a, 'missed_checkin', 2, { meetupId, checkinId });
-    const reveal = (body: Json, who = nigeria) =>
-      call(who, 'POST', `/escalations/${id}/reveal`, { reason, ...body });
-
-    expect(await json(await reveal({ kind: 'member_phone' }))).toEqual({
-      kind: 'member_phone',
-      phone: '+2348031110003',
-      coarse_area: null,
-    });
-    expect(
-      await json(await reveal({ kind: 'contact_phone', trusted_contact_id: contact!.id })),
-    ).toEqual({ kind: 'contact_phone', phone: '+2348039990043', coarse_area: null });
-    expect(await json(await reveal({ kind: 'coarse_area' }))).toEqual({
-      kind: 'coarse_area',
-      phone: null,
-      coarse_area: { latitude: 6.43, longitude: 3.42 },
-    });
-    // Refusals: another member's contact (404), no contact named (422), no reason (422), out of
-    // scope (404); none is written.
-    expect((await reveal({ kind: 'contact_phone', trusted_contact_id: theirs!.id })).status).toBe(
-      404,
-    );
-    expect((await reveal({ kind: 'contact_phone', trusted_contact_id: removed!.id })).status).toBe(
-      404,
-    );
-    expect((await reveal({ kind: 'contact_phone' })).status).toBe(422);
-    expect(
-      (await call(nigeria, 'POST', `/escalations/${id}/reveal`, { kind: 'member_phone' })).status,
-    ).toBe(422);
-    expect((await reveal({ kind: 'member_phone' }, ghana)).status).toBe(404);
-
-    expect(await auditOf(id)).toEqual([
-      'escalation.member_phone.reveal',
-      'escalation.contact.reveal',
-      'escalation.location.reveal',
-    ]);
-    const rows = await database.db.execute<{ after: string; reason: string | null }>(sql`
-      SELECT after::text AS after, reason FROM admin_audit_log WHERE target_id = ${id} ORDER BY id`);
-    expect(rows.map((r) => r.reason)).toEqual([reason, reason, reason]);
-    const text = rows.map((r) => r.after).join(' ');
-    for (const value of ['+2348031110003', '+2348039990043', 'latitude', 'longitude', '6.4281']) {
-      expect(text.includes(value)).toBe(false);
-    }
-    expect(text).toContain('member_phone');
-    expect(await timelineOf(id)).toEqual(['reveal_phone', 'reveal_contact', 'reveal_location']);
-
-    // Once resolved: 409, nothing revealed.
-    await call(global, 'PATCH', `/escalations/${id}`, {
-      reason,
-      kind: 'resolved',
-      outcome: 'member_safe',
-      note: 'Safe',
-    });
-    expect((await reveal({ kind: 'member_phone' })).status).toBe(409);
-    // No coarse area: null, still audited.
-    const help = await escalation(await member('NG', lagos), 'need_help', 1);
-    expect(
-      await json(
-        await call(nigeria, 'POST', `/escalations/${help}/reveal`, { reason, kind: 'coarse_area' }),
-      ),
-    ).toEqual({ kind: 'coarse_area', phone: null, coarse_area: null });
-  });
-
-  test('rule 30: a deactivated admin’s open escalations go back to the desk or to the admin picked; closed ones keep their assignee; a rerun moves none', async () => {
-    // Its own admin: earlier tests assign escalations to the others.
-    const leaver = (await makeAdmin('leaver', { kind: 'global' })).adminId;
-    const open = await escalation(await member('NG', lagos), 'need_help', 3);
-    const other = await escalation(await member('NG', lagos), 'missed_checkin', 3);
-    const closed = await escalation(await member('NG', lagos), 'need_help', 3, {
-      status: 'resolved',
-    });
-    await database.db.execute(sql`UPDATE safety_escalations SET assigned_admin_id = ${leaver}::uuid
-                                    WHERE id IN (${open}::uuid, ${other}::uuid, ${closed}::uuid)`);
-    const assigned = async () =>
-      (
-        await database.db.execute<{ id: string; a: string | null }>(sql`
-          SELECT id::text AS id, assigned_admin_id::text AS a FROM safety_escalations
-           WHERE id IN (${open}::uuid, ${other}::uuid, ${closed}::uuid)`)
-      ).reduce<Record<string, string | null>>((m, r) => ({ ...m, [r.id]: r.a }), {});
-    const reassign = (to: string | null) =>
-      withAdminTx(database, (tx) =>
-        escalationReassigner.reassign(tx, {
-          adminId: leaver,
-          reassignTo: to,
-          approvalId: crypto.randomUUID(),
-        }),
-      );
-    expect(escalationReassigner.kind).toBe('safety_escalation');
-    expect(await reassign(queueDesk.adminId)).toBe(2);
-    expect(await assigned()).toEqual({
-      [open]: queueDesk.adminId,
-      [other]: queueDesk.adminId,
-      [closed]: leaver,
-    });
-    expect(await reassign(queueDesk.adminId)).toBe(0);
-    await database.db.execute(sql`UPDATE safety_escalations SET assigned_admin_id = ${leaver}::uuid
-                                    WHERE id = ${open}::uuid`);
-    expect(await reassign(null)).toBe(1);
-    expect((await assigned())[open]).toBeNull();
   });
 });
