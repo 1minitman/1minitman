@@ -188,6 +188,16 @@ export interface components {
             applies_to: ("nickname" | "first_name" | "bio" | "job_title" | "message_early" | "message" | "group_name" | "group_rule" | "dm_note" | "prompt_text" | "status_note" | "report" | "email")[];
             locales: ("en" | "pcm" | "fr")[];
         };
+        Appeal: {
+            public_ref: string;
+            /** @enum {string} */
+            status: "submitted" | "in_review" | "upheld" | "overturned" | "withdrawn";
+        };
+        AppealCreate: {
+            /** Format: uuid */
+            restriction_id: string;
+            text: string;
+        };
         TokenPair: {
             /** @enum {string} */
             token_type: "Bearer";
@@ -1613,6 +1623,32 @@ export interface components {
         PromptRemoved: {
             /** Format: date-time */
             undo_until: string;
+        };
+        AccountStanding: {
+            /** @enum {string} */
+            status: "onboarding" | "active" | "restricted" | "suspended" | "banned" | "deletion_pending" | "deleted";
+            restriction: {
+                /** Format: uuid */
+                id: string;
+                /** @enum {string} */
+                kind: "restricted" | "suspended" | "banned";
+                scope: ("new_conversations" | "direct_specs" | "group_posts" | "discovery" | "spotlight")[];
+                /** Format: date-time */
+                ends_at: string | null;
+                message_key: string | null;
+                reason_category: string | null;
+            } | null;
+            appeal: {
+                public_ref: string;
+                /** @enum {string} */
+                status: "submitted" | "in_review" | "upheld" | "overturned" | "withdrawn";
+            } | null;
+            can_appeal: boolean;
+            /** Format: date-time */
+            appeal_until: string | null;
+            appeal_reply_hours: number;
+            credited_days: number;
+            actions: ("appeal" | "export" | "help" | "sign_out")[];
         };
         MemberAnnouncementList: {
             items: components["schemas"]["MemberAnnouncement"][];

@@ -3,6 +3,7 @@
     "document.json",
     "paths-_root.json",
     "paths-abuse-rules.json",
+    "paths-appeals.json",
     "paths-auth.json",
     "paths-badge.json",
     "paths-billing.json",

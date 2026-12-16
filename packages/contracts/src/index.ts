@@ -16,6 +16,7 @@ export * from './schemas/admin-billing';
 export * from './schemas/config';
 export * from './schemas/i18n';
 export * from './schemas/public-config';
+export * from './schemas/member-account-status';
 export * from './schemas/plans';
 export * from './schemas/member-auth';
 export * from './schemas/member-recovery';
