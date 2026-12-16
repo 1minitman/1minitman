@@ -31,7 +31,7 @@ const logger = {
 const guards: MemberGuards = {
   requireMember: () =>
     createMiddleware<AppEnv>(async (c, next) => {
-      c.set('member', { memberId: ME, sessionId: 's' });
+      c.set('member', { memberId: ME, sessionId: 's', clientKind: 'app' });
       await next();
     }),
   requireRecentAuth: () => createMiddleware<AppEnv>(async (_c, next) => next()),
@@ -172,7 +172,6 @@ describe('the owner and admin routes', () => {
   });
 
   test('PATCH refused: the abuse rules, an icon not on the list, and each definer refusal', async () => {
-    const staffPaused = { status: 'active' };
     const patch = async (store: Partial<GroupsManageStore>, options: Options = {}, body = {}) => {
       const res = await call(
         appWith(store, options).app,
@@ -183,7 +182,6 @@ describe('the owner and admin routes', () => {
       );
       return [
         res.status,
-        ...(body === staffPaused ? [res.body.detail] : []),
         res.body.reason,
         (res.body.errors as { code: string }[] | undefined)?.[0]?.code ?? null,
       ];
@@ -200,18 +198,11 @@ describe('the owner and admin routes', () => {
         ] as const
       ).map((refusal) => patch({ update: () => Promise.resolve({ ok: false, refusal }) })),
     );
-    // 0179: a staff pause is staff's to lift.
-    const byStaff = await patch(
-      { update: () => Promise.resolve({ ok: false, refusal: 'paused by staff' }) },
-      {},
-      staffPaused,
-    );
     expect({
       abuse: await patch({}, { blocked: true }, { name: 'Call 0801' }),
       ruleAbuse: await patch({}, { blocked: true }, { rules: ['call me'] }),
       icon: await patch({}, { icons: null }, { icon_key: 'book' }),
       refused,
-      byStaff,
     }).toEqual({
       abuse: [422, 'validation', 'contact_details'],
       ruleAbuse: [422, 'validation', 'contact_details'],
@@ -224,7 +215,6 @@ describe('the owner and admin routes', () => {
         [422, 'validation', 'out_of_range'],
         [422, 'validation', 'contact_details'],
       ],
-      byStaff: [409, 'Paused by staff.', 'illegal_state', null],
     });
   });
 

@@ -20,7 +20,6 @@ const REFUSALS: readonly string[] = [
   'group role required',
   'stale',
   'illegal state',
-  'paused by staff',
   'too many rules',
   'pin limit',
 ];

@@ -22,7 +22,6 @@ export type ManageRefusal =
   | 'group role required'
   | 'stale'
   | 'illegal state'
-  | 'paused by staff'
   | 'too many rules'
   | 'name contact'
   | 'pin limit';
@@ -112,9 +111,6 @@ export const manageProblemOf = (refusal: ManageRefusal): ProblemError => {
       return invalid('rules', 'out_of_range', 'Too many rules.');
     case 'name contact':
       return invalid('name', 'contact_details', 'No contact details here');
-    case 'paused by staff':
-      // 0179: a pause staff set is staff's to lift (api-coordinator ruling, 16 Dec 2026).
-      return new ProblemError('illegal_state', { detail: 'Paused by staff.' });
     case 'pin limit':
       return new ProblemError('illegal_state', { detail: 'Pin limit reached.' });
   }

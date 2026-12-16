@@ -62,11 +62,3 @@ export {
 } from './application/groups-manage';
 export { mountGroupsManageRoutes, type GroupsManageRoutesDeps } from './http/groups-manage-routes';
 export { postgresGroupsManageStore } from './infrastructure/groups-manage-store';
-export {
-  createGroupsAdmin,
-  type GroupsAdmin,
-  type GroupsAdminActor,
-  type GroupsAdminStore,
-} from './application/groups-admin';
-export { mountGroupsAdminRoutes, type GroupsAdminRoutesDeps } from './http/groups-admin-routes';
-export { adminGroupsCodec, postgresGroupsAdminStore } from './infrastructure/groups-admin-store';
