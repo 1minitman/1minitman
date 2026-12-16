@@ -161,7 +161,12 @@ import type { AdminStreamHub, WebSocketGateway } from '../platform/realtime';
 import { emptyAdminSearch, mountAdminSearchRoute, type AdminSearch } from '../platform/search';
 import { mountConsoleRoutes, type ConsoleRepository } from '../modules/console';
 import { mountHelpRoutes, type HelpStore } from '../modules/help';
-import { mountSupportRoutes, type SupportStore } from '../modules/support';
+import {
+  mountAdminSupportRoutes,
+  mountSupportRoutes,
+  type AdminSupportRoutesDeps,
+  type SupportStore,
+} from '../modules/support';
 import {
   mountStandingRoutes,
   type AppealService,
@@ -458,6 +463,8 @@ export interface SurfaceDeps {
   memberHelp?: HelpStore;
   /** MOD-14-API-02 (P-0544): member tickets, messages and feedback. */
   memberSupport?: SupportStore;
+  /** MOD-14-API-03 (P-0546): the support inbox; its scopes come from `adminScopes`. */
+  adminSupport?: Required<Pick<AdminSupportRoutesDeps, 'store' | 'scopesOf'>>;
   /** MOD-09-API-02b: the client abuse-rule pack. Absent, the route answers 503. */
   memberRulePack?: RulePackSource;
   /** MOD-05-API-07: standing (H6, AS1) and appeals. Absent, the routes answer 503. */
@@ -766,6 +773,14 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       idempotency: deps.idempotency,
       ...(deps.catalogues?.repository ? { repository: deps.catalogues.repository } : {}),
       ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+    });
+    // MOD-14-API-03 (P-0546): the support inbox.
+    mountAdminSupportRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.adminSupport
+        ? { store: deps.adminSupport.store, scopesOf: deps.adminSupport.scopesOf }
+        : {}),
     });
     // MOD-10-API-08a: refunds, approved by a second admin (rule 14); 08b: disputes.
     mountAdminBillingRoutes(router, {

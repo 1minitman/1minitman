@@ -47,6 +47,7 @@ import type { paths as paths_security } from './admin/paths-security';
 import type { paths as paths_security_alerts } from './admin/paths-security-alerts';
 import type { paths as paths_spotlight } from './admin/paths-spotlight';
 import type { paths as paths_stream } from './admin/paths-stream';
+import type { paths as paths_support } from './admin/paths-support';
 import type { paths as paths_templates } from './admin/paths-templates';
 
 export interface paths
@@ -93,6 +94,7 @@ export interface paths
     paths_security_alerts,
     paths_spotlight,
     paths_stream,
+    paths_support,
     paths_templates {}
 export type { components };
 export type webhooks = Record<string, never>;

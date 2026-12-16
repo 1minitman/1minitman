@@ -44,6 +44,7 @@
     "paths-security-alerts.json",
     "paths-spotlight.json",
     "paths-stream.json",
+    "paths-support.json",
     "paths-templates.json"
   ]
 }
