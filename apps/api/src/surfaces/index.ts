@@ -18,6 +18,7 @@ import {
   type GroupsMembership,
   type GroupsReads,
 } from '../modules/groups';
+import { mountVenuesRoutes, type VenuesSearch } from '../modules/meetups';
 import { registerDocsOnlyMemberRoutes, registerDocsOnlyPublicRoutes } from './docs-only';
 import { mountMemberBillingRoutes, type MemberBillingStore } from '../modules/billing';
 import type { Bucket, ObjectStorage } from '../platform/storage';
@@ -446,6 +447,8 @@ export interface SurfaceDeps {
   memberGroupsInvites?: GroupsInvites;
   /** MOD-08-API-06: the chat send. */
   memberSend?: MessageSender;
+  /** MOD-13-API-02: EV2's venue search. Absent, it answers 503 after its guard. */
+  memberVenues?: VenuesSearch;
   /** MOD-06-API-02: the badge overview and the member's vibes. Absent, the routes answer 503. */
   memberBadge?: BadgeStore;
   /** MOD-06-API-05: submit, status and fix. Absent, the three routes answer 503. */
@@ -604,6 +607,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.member,
       rateLimits: deps.rateLimits,
       ...(deps.discoveryReactions ? { reactions: deps.discoveryReactions } : {}),
+    });
+    // MOD-13-API-02: EV2's venue search.
+    mountVenuesRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberVenues ? { venues: deps.memberVenues } : {}),
     });
     // MOD-08-API-05: the chat list and search.
     // MOD-12-API-05: invites and members; before the reads, for the fixed invite-candidates path.
