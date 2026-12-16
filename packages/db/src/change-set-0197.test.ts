@@ -81,6 +81,8 @@ describe.skipIf(!ready)('migration 0197: the export download, its link bounds an
     await seed('requested', me, 2, 'requested', false, '');
     await seed('expired', me, 3, 'expired', false, '');
     await seed('past', me, 4, 'ready', true, '-1 hour');
+    // Still building, yet already carrying a key and a live link: only the status says not ready.
+    await seed('building', me, 5, 'building', true, '2 days');
     await seed('theirs', other, 0, 'ready', true, '2 days');
   });
   afterAll(async () => {
@@ -135,7 +137,8 @@ describe.skipIf(!ready)('migration 0197: the export download, its link bounds an
     expect(await download(me, me, ids.requested!)).toEqual({ code: '55000', hint: 'not_ready' });
     expect(await download(me, me, ids.expired!)).toEqual({ code: '55000', hint: 'expired' });
     expect(await download(me, me, ids.past!)).toEqual({ code: '55000', hint: 'expired' });
-    for (const name of ['requested', 'expired', 'past']) {
+    expect(await download(me, me, ids.building!)).toEqual({ code: '55000', hint: 'not_ready' });
+    for (const name of ['requested', 'expired', 'past', 'building']) {
       expect(await downloadedAt(ids[name]!)).toBeNull();
     }
   });
