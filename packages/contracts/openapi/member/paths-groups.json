@@ -13,7 +13,6 @@
         "x-rate-limit-policy": null,
         "summary": "Groups to browse (D12, D8)",
         "description": "A keyset page of group cards with the caller's membership. Every member may browse (TRX-002); `pending_review`, removed and invite-only groups are never listed (rules 6, 8). `near` orders by distance from the caller's stored location (GAP-MOD12-21), `q` searches, `topic` filters, `mine` lists the caller's own groups (TRX-037).",
-        "x-1mm-status": "not-built",
         "parameters": [
           {
             "schema": {
@@ -314,7 +313,6 @@
         "x-rate-limit-policy": null,
         "summary": "A group (D13A)",
         "description": "The group, its owner rules and the caller's membership; the owner also sees the rename note. 404 for an invite-only group the caller is not in or invited to, a removed group, or one whose owner is in a blocked pair with the caller.",
-        "x-1mm-status": "not-built",
         "parameters": [
           {
             "schema": {
@@ -2968,7 +2966,7 @@
           },
           "distance_km": {
             "type": [
-              "integer",
+              "number",
               "null"
             ],
             "minimum": 0
@@ -3090,7 +3088,7 @@
           },
           "distance_km": {
             "type": [
-              "integer",
+              "number",
               "null"
             ],
             "minimum": 0

@@ -173,6 +173,8 @@ END $$;
 -- calling member only; only the member API needs them (the other roles bypass row security).
 GRANT EXECUTE ON FUNCTION group_member_status(uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION is_group_manager(uuid) TO app_api;
+-- Migration 0137 (TRX-321): one page of GET /v1/groups, for the calling member only.
+GRANT EXECUTE ON FUNCTION list_groups(uuid, text, text, text, text, uuid, int) TO app_api;
 -- What a member may change on their own membership row (row policy group_members_own_update picks
 -- the row): mute and the read position. Everything else on the row goes through the MOD-12 definers.
 REVOKE UPDATE ON group_members FROM app_api;
