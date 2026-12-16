@@ -32,7 +32,9 @@ export const mountIntroRoutes = (router: Router, deps: IntroRoutesDeps): Router 
     return deps.intros;
   };
   const member = deps.guards.requireMember();
-  router.on('POST', ['/intros/:id/open', '/intros/:id/decision', '/intros/:id/skip'], member);
+  router.on('POST', ['/intros/:id/decision', '/intros/:id/skip'], member);
+  // TRX-267 (P-0472): opening was unlimited.
+  router.on('POST', '/intros/:id/open', member, rateLimit(deps.rateLimits, 'chat.actions'));
   router.on('POST', '/intros/:id/message', member, rateLimit(deps.rateLimits, 'messages.user'));
 
   router.openapi(introOpenRoute, async (c) =>
