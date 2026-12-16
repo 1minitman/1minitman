@@ -220,6 +220,9 @@ export {
   unreadBadgeKey,
 } from './infrastructure/likes-store';
 export { postgresMatchReader } from './infrastructure/match-store';
+// P-0618 (TRX-403): the cards' photo signer and consent check, shared by the spec profile, the
+// likes list and the match views (and the deck, P-0621).
+export { databaseAppliedSpecConsent, variantCardPhotoSigner } from './infrastructure/card-ports';
 
 // MOD-07-API-07 (P-0433, TRX-236): D2 status.
 export {

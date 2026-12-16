@@ -15,13 +15,6 @@ const EXPECTED = [
   'POST /v1/me/age-check',
   // MOD-07-API-02
   'GET /v1/discovery/deck',
-  // MOD-07-API-05
-  'GET /v1/specs/{userId}',
-  // MOD-07-API-06
-  'GET /v1/likes',
-  'GET /v1/matches/{id}',
-  // MOD-08-API-02
-  'GET /v1/matches',
   // MOD-08-API-04
   // MOD-08-API-05
   'GET /v1/conversations/{id}/messages',

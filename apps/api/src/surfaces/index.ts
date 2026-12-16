@@ -45,11 +45,17 @@ import { mountEventRoutes, type EventIngest } from '../modules/analytics';
 import { mountCallRoutes, type CallRoutesDeps } from '../modules/calls';
 import {
   mountHideRoutes,
+  mountLikesListRoute,
   mountLikesRoutes,
+  mountMatchViewRoute,
   mountReactionRoutes,
+  mountSpecProfileRoute,
   type HideList,
+  type Likes,
   type LikesSettings,
+  type MatchViews,
   type Reactions,
+  type SpecProfiles,
 } from '../modules/discovery';
 import { mountMemberAdminRoutes, type MemberReveals } from '../modules/member-administration';
 import {
@@ -548,10 +554,18 @@ export interface SurfaceDeps {
    * reveal naming a row.
    */
   member360?: { reads?: Member360Reads; rowReveals?: RowReveals };
-  /** MOD-07-API-05: the hide list (H5); the spec profile read is mounted by the follow-up. */
+  /** MOD-07-API-05: the hide list (H5). */
   discoveryHideList?: HideList;
   /** MOD-07-API-06: the likes summary and filter. */
   discoveryLikesSettings?: LikesSettings;
+  /**
+   * P-0618 (TRX-403), the deck's wiring follow-up: the spec profile (`GET /v1/specs/{userId}`,
+   * MOD-07-API-05), the likes list (`GET /v1/likes`, MOD-07-API-06) and the match views
+   * (`GET /v1/matches`, `/v1/matches/{id}`, MOD-08-API-02). Absent, each answers 503.
+   */
+  discoverySpecProfiles?: SpecProfiles;
+  discoveryLikes?: Likes;
+  discoveryMatchViews?: MatchViews;
 }
 
 /** Without a flag reader, calls read as off (MOD-08-API-11). */
@@ -709,6 +723,19 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountLikesRoutes(router, {
       guards: deps.auth.member,
       ...(deps.discoveryLikesSettings ? { settings: deps.discoveryLikesSettings } : {}),
+    });
+    // P-0618: the spec profile, the likes list and the match views (the deck's wiring follow-up).
+    mountSpecProfileRoute(router, {
+      guards: deps.auth.member,
+      ...(deps.discoverySpecProfiles ? { specs: deps.discoverySpecProfiles } : {}),
+    });
+    mountLikesListRoute(router, {
+      guards: deps.auth.member,
+      ...(deps.discoveryLikes ? { likes: deps.discoveryLikes } : {}),
+    });
+    mountMatchViewRoute(router, {
+      guards: deps.auth.member,
+      ...(deps.discoveryMatchViews ? { matches: deps.discoveryMatchViews } : {}),
     });
     // MOD-08-API-03: intro open and message.
     mountIntroRoutes(router, {
