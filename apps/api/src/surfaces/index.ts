@@ -1,10 +1,11 @@
 import {
+  type BadgeStore,
+  type SubmissionStore,
+  type VerificationStore,
   mountBadgeRoutes,
   mountPhoneStepRoutes,
   mountVerificationRoutes,
-  type BadgeStore,
   type PhoneStep,
-  type VerificationStore,
 } from '../modules/verification';
 import { registerDocsOnlyMemberRoutes } from './docs-only';
 import { mountMemberBillingRoutes, type MemberBillingStore } from '../modules/billing';
@@ -390,6 +391,8 @@ export interface SurfaceDeps {
   memberSend?: MessageSender;
   /** MOD-06-API-02: the badge overview and the member's vibes. Absent, the routes answer 503. */
   memberBadge?: BadgeStore;
+  /** MOD-06-API-05: submit, status and fix. Absent, the three routes answer 503. */
+  memberBadgeSubmission?: SubmissionStore;
   /** MOD-06-API-06: PM4; `verificationWithdrawn` runs after a withdrawal commits. */
   memberVerification?: VerificationStore;
   verificationWithdrawn?: (memberId: string) => Promise<void>;
@@ -547,6 +550,8 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountBadgeRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberBadge ? { badge: deps.memberBadge } : {}),
+      ...(deps.memberBadgeSubmission ? { submission: deps.memberBadgeSubmission } : {}),
+      idempotency: deps.idempotency,
     });
     // MOD-06-API-06: PM4 and biometric consent withdrawal.
     mountVerificationRoutes(router, {
