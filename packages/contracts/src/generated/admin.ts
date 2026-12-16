@@ -17,6 +17,7 @@ import type { paths as paths_approvals } from './admin/paths-approvals';
 import type { paths as paths_audit } from './admin/paths-audit';
 import type { paths as paths_auth } from './admin/paths-auth';
 import type { paths as paths_badges } from './admin/paths-badges';
+import type { paths as paths_billing } from './admin/paths-billing';
 import type { paths as paths_break_glass } from './admin/paths-break-glass';
 import type { paths as paths_broadcasts } from './admin/paths-broadcasts';
 import type { paths as paths_cases } from './admin/paths-cases';
@@ -24,7 +25,9 @@ import type { paths as paths_catalogues } from './admin/paths-catalogues';
 import type { paths as paths_config } from './admin/paths-config';
 import type { paths as paths_email_suppressions } from './admin/paths-email-suppressions';
 import type { paths as paths_exports } from './admin/paths-exports';
+import type { paths as paths_feedback } from './admin/paths-feedback';
 import type { paths as paths_grants } from './admin/paths-grants';
+import type { paths as paths_help } from './admin/paths-help';
 import type { paths as paths_i18n } from './admin/paths-i18n';
 import type { paths as paths_invites } from './admin/paths-invites';
 import type { paths as paths_jobs } from './admin/paths-jobs';
@@ -44,7 +47,9 @@ import type { paths as paths_saved_views } from './admin/paths-saved-views';
 import type { paths as paths_search } from './admin/paths-search';
 import type { paths as paths_security } from './admin/paths-security';
 import type { paths as paths_security_alerts } from './admin/paths-security-alerts';
+import type { paths as paths_spotlight } from './admin/paths-spotlight';
 import type { paths as paths_stream } from './admin/paths-stream';
+import type { paths as paths_support } from './admin/paths-support';
 import type { paths as paths_templates } from './admin/paths-templates';
 
 export interface paths
@@ -61,6 +66,7 @@ export interface paths
     paths_audit,
     paths_auth,
     paths_badges,
+    paths_billing,
     paths_break_glass,
     paths_broadcasts,
     paths_cases,
@@ -68,7 +74,9 @@ export interface paths
     paths_config,
     paths_email_suppressions,
     paths_exports,
+    paths_feedback,
     paths_grants,
+    paths_help,
     paths_i18n,
     paths_invites,
     paths_jobs,
@@ -88,7 +96,9 @@ export interface paths
     paths_search,
     paths_security,
     paths_security_alerts,
+    paths_spotlight,
     paths_stream,
+    paths_support,
     paths_templates {}
 export type { components };
 export type webhooks = Record<string, never>;

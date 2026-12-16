@@ -17,10 +17,22 @@ import { createAdminAccess } from './index';
  *   as `file › title`; the title must be a plain `test(` in that file, not skipped. MOD-02's
  *   rows are mapped here only; their exact assertions are MOD-02's own gate (coordinator,
  *   9 Dec 2026), and MOD-11's and MOD-04's are their own. MOD-00's console rows name their proofs as MOD-01's
- *   do, as paths from this folder, and so do MOD-05's and MOD-06's (MOD-06-API-07).
+ *   do, as paths from this folder, and so do MOD-05's and MOD-06's (MOD-06-API-07) and MOD-10's
+ *   (MOD-10-API-08a, -08b, -08c) and MOD-14's (MOD-14-API-03, MOD-14-API-04).
  */
 interface Row {
-  module: 'MOD-00' | 'MOD-01' | 'MOD-02' | 'MOD-04' | 'MOD-05' | 'MOD-06' | 'MOD-09' | 'MOD-11';
+  module:
+    | 'MOD-00'
+    | 'MOD-01'
+    | 'MOD-02'
+    | 'MOD-04'
+    | 'MOD-05'
+    | 'MOD-06'
+    | 'MOD-07'
+    | 'MOD-09'
+    | 'MOD-10'
+    | 'MOD-11'
+    | 'MOD-14';
   writes: string[][];
   executes?: string;
   proof: string | string[];
@@ -89,6 +101,147 @@ const CONSOLE_VIEWS =
   '../console/console.test.ts › saved views: create, list, change with If-Match, delete; each write audited';
 
 const AUDIT_CONTRACT: Record<string, Row> = {
+  // MOD-14-API-03 (P-0546): the support inbox (ADM A27's events; no reason, no approval).
+  'POST /admin/v1/support/tickets/{id}/messages': {
+    module: 'MOD-14',
+    writes: [['support.reply']],
+    proof:
+      '../support/admin-support.integration.test.ts › a reply: the agent’s display name, first response and pending member, audited, the member told',
+  },
+  'POST /admin/v1/support/tickets/{id}/notes': {
+    module: 'MOD-14',
+    writes: [['support.note']],
+    proof:
+      '../support/admin-support.integration.test.ts › a note: audited, and never on the member’s side',
+  },
+  'PATCH /admin/v1/support/tickets/{id}': {
+    module: 'MOD-14',
+    writes: [
+      [],
+      ['support.assign'],
+      ['support.assign', 'support.status.update'],
+      ['support.status.update'],
+    ],
+    proof:
+      '../support/admin-support.integration.test.ts › patch: status, priority, topic and assignee with If-Match, each audited; no change writes nothing',
+  },
+  'POST /admin/v1/support/tickets/{id}/merge': {
+    module: 'MOD-14',
+    writes: [['support.merge']],
+    proof:
+      '../support/admin-support.integration.test.ts › merge: the same member only, never into itself; the source closes',
+  },
+  'POST /admin/v1/support/tickets/{id}/escalate': {
+    module: 'MOD-14',
+    writes: [[], ['support.escalate']],
+    proof:
+      '../support/admin-support.integration.test.ts › escalate: 503 and nothing written until the case path is wired; with a port, audited',
+  },
+  // MOD-10-API-08a (P-0519): an admin refund waits for a second admin (rule 14).
+  'POST /admin/v1/billing/refunds': gated(
+    'billing.refund.create',
+    '../billing/refunds.integration.test.ts › an admin refund: asked, approved by another admin, requested once; the worker does the rest',
+    'MOD-10',
+  ),
+  // MOD-10-API-08b (P-0520): a dispute decision, with a reason (`billing.disputes`), once.
+  'POST /admin/v1/billing/disputes/{id}/accept': {
+    module: 'MOD-10',
+    writes: [['billing.dispute.accept']],
+    proof:
+      '../billing/disputes.integration.test.ts › an accept: recorded once with its audit row and hand-off; a second decision answers 409',
+  },
+  'POST /admin/v1/billing/disputes/{id}/submit': {
+    module: 'MOD-10',
+    writes: [['billing.dispute.submit']],
+    proof:
+      '../billing/disputes.integration.test.ts › a decline: recorded with the comment for Flutterwave, its audit row and hand-off',
+  },
+  // MOD-10-API-08c (P-0525): the evidence pack, built with a reason; its facts stay out of the row.
+  'POST /admin/v1/billing/disputes/{id}/evidence-pack': {
+    module: 'MOD-10',
+    writes: [['billing.dispute.evidence_build']],
+    proof:
+      '../billing/disputes.integration.test.ts › the evidence pack: seven sections from what we hold, facts and counts only; rebuilt until decided',
+  },
+  // MOD-14-API-04 (P-0572): help centre, support macros (`support.macro.*`, apart from MOD-09's
+  // `macro.*`); every write with a reason; a refusal or a change to nothing writes nothing.
+  'POST /admin/v1/help/categories': {
+    module: 'MOD-14',
+    writes: [['help.category.create']],
+    proof:
+      '../help-admin/help-admin.integration.test.ts › categories: create, change with the row ETag, a key in use is 409; each write audited',
+  },
+  'PATCH /admin/v1/help/categories/{id}': {
+    module: 'MOD-14',
+    writes: [[], ['help.category.update']],
+    proof:
+      '../help-admin/help-admin.integration.test.ts › categories: create, change with the row ETag, a key in use is 409; each write audited',
+  },
+  'POST /admin/v1/help/articles': {
+    module: 'MOD-14',
+    writes: [['help.article.create']],
+    proof:
+      '../help-admin/help-admin.integration.test.ts › an article from draft to published: submit, approve (last_reviewed_at), publish writes the live revision members read; each step audited',
+  },
+  'PATCH /admin/v1/help/articles/{id}': {
+    module: 'MOD-14',
+    writes: [[], ['help.article.update']],
+    proof:
+      '../help-admin/help-admin.integration.test.ts › an edit of a published article: back to draft with a new version, the live revision still served; archive takes it offline',
+  },
+  'POST /admin/v1/help/articles/{id}/submit': {
+    module: 'MOD-14',
+    writes: [['help.article.submit']],
+    proof:
+      '../help-admin/help-admin.integration.test.ts › an article from draft to published: submit, approve (last_reviewed_at), publish writes the live revision members read; each step audited',
+  },
+  'POST /admin/v1/help/articles/{id}/native-review': {
+    module: 'MOD-14',
+    writes: [['help.article.native_review']],
+    proof:
+      '../help-admin/help-admin.integration.test.ts › pcm needs a native review: approve without it is 409, after it OK; en has none',
+  },
+  'POST /admin/v1/help/articles/{id}/approve': {
+    module: 'MOD-14',
+    writes: [['help.article.approve']],
+    proof: [
+      '../help-admin/help-admin.integration.test.ts › an article from draft to published: submit, approve (last_reviewed_at), publish writes the live revision members read; each step audited',
+      '../help-admin/help-admin.integration.test.ts › the two-person rule: the last editor cannot approve or publish (403)',
+      '../help-admin/help-admin.integration.test.ts › a safety article: approve without content.review_safety is 403, with it OK',
+    ],
+  },
+  'POST /admin/v1/help/articles/{id}/publish': {
+    module: 'MOD-14',
+    writes: [['help.article.publish']],
+    proof: [
+      '../help-admin/help-admin.integration.test.ts › an article from draft to published: submit, approve (last_reviewed_at), publish writes the live revision members read; each step audited',
+      '../help-admin/help-admin.integration.test.ts › the two-person rule: the last editor cannot approve or publish (403)',
+    ],
+  },
+  'POST /admin/v1/help/articles/{id}/archive': {
+    module: 'MOD-14',
+    writes: [['help.article.archive']],
+    proof:
+      '../help-admin/help-admin.integration.test.ts › an edit of a published article: back to draft with a new version, the live revision still served; archive takes it offline',
+  },
+  'POST /admin/v1/support/macros': {
+    module: 'MOD-14',
+    writes: [['support.macro.create']],
+    proof:
+      '../help-admin/help-admin.integration.test.ts › support macros: create, change and delete with {nickname}; a name in use is 409; safety macros never seen',
+  },
+  'PATCH /admin/v1/support/macros/{id}': {
+    module: 'MOD-14',
+    writes: [[], ['support.macro.update']],
+    proof:
+      '../help-admin/help-admin.integration.test.ts › support macros: create, change and delete with {nickname}; a name in use is 409; safety macros never seen',
+  },
+  'DELETE /admin/v1/support/macros/{id}': {
+    module: 'MOD-14',
+    writes: [['support.macro.delete']],
+    proof:
+      '../help-admin/help-admin.integration.test.ts › support macros: create, change and delete with {nickname}; a name in use is 409; safety macros never seen',
+  },
   // A02 · authentication and own account.
   'POST /admin/v1/auth/password': {
     module: 'MOD-01',
@@ -739,6 +892,19 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     executes: 'announcement.publish',
     proof: "MOD-11's gate",
   },
+
+  // MOD-07 Spotlight (MOD-07-API-08, TRX-244): a scheduled turn skipped or cancelled at once, one
+  // audited transaction each.
+  'POST /admin/v1/spotlight/{id}/skip': {
+    module: 'MOD-07',
+    writes: [['spotlight.turn.skip']],
+    proof: "MOD-07's gate",
+  },
+  'POST /admin/v1/spotlight/{id}/cancel': {
+    module: 'MOD-07',
+    writes: [['spotlight.turn.cancel']],
+    proof: "MOD-07's gate",
+  },
 };
 
 /**
@@ -808,7 +974,13 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // (MOD-09-API-06b), MOD-09-API-08's four ladder and appeal writes (P-0494) and MOD-09-API-09c's
     // five reason-code and macro writes (P-0501)), plus MOD-09-API-09's three abuse-rule writes
     // (P-0498).
-    expect(writes.length).toBe(144);
+    // Plus MOD-10-API-08a's refund write (P-0519).
+    // Plus MOD-10-API-08b's two dispute writes (P-0520).
+    // Plus MOD-10-API-08c's one write (P-0525).
+    // Plus MOD-07-API-08's skip and cancel (P-0434).
+    // Plus MOD-14-API-03's five support-inbox writes (P-0546).
+    // Plus MOD-14-API-04's twelve help-centre and support-macro writes (P-0572).
+    expect(writes.length).toBe(167);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
@@ -850,7 +1022,9 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
         row.module !== 'MOD-01' &&
         row.module !== 'MOD-00' &&
         row.module !== 'MOD-05' &&
-        row.module !== 'MOD-06'
+        row.module !== 'MOD-06' &&
+        row.module !== 'MOD-10' &&
+        row.module !== 'MOD-14'
       )
         continue;
       for (const proof of [row.proof].flat()) {

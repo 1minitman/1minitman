@@ -46,7 +46,12 @@ const tokens: AccessTokenVerifier = {
  */
 const REDIS_CEILING_MS = 2_000;
 
-const startInstance = async () => {
+/**
+ * `now` is the gateway's clock (P-0602). The expiry tests freeze it, so the handshake's wall time
+ * never counts against a token: the gateway arms its expiry timer from `now()` and checks again
+ * each time the timer fires, so a frozen clock keeps a socket open until the test moves it.
+ */
+const startInstance = async (options: { now?: () => number } = {}) => {
   const publisher = new RedisClient(redisUrl!);
   const subscriber = new RedisClient(redisUrl!);
   const relay = createRedisRelay({ subscriber, publisher, logger, timeoutMs: REDIS_CEILING_MS });
@@ -56,6 +61,7 @@ const startInstance = async () => {
     relay,
     registry: createRedisConnectionRegistry(publisher, REDIS_CEILING_MS),
     logger,
+    ...(options.now ? { now: options.now } : {}),
   });
   gateway.register(echoEvent);
   const adminStream = createAdminStreamHub({
@@ -279,12 +285,36 @@ describe.skipIf(!redisUrl)('realtime across two API instances', () => {
   });
 
   test('an access token that expires mid-connection closes with token_expired', async () => {
-    const a = await startInstance();
-    const client = await connect(a.ws, `tok:${member()}:s1:${Date.now() + 150}`);
+    let clock = Date.now();
+    const a = await startInstance({ now: () => clock });
+    const client = await connect(a.ws, `tok:${member()}:s1:${clock + 50}`);
+    expect(client.frames.map((frame) => frame.type)).toEqual(['ready']);
+    clock += 51;
     expect(await client.closed).toEqual({
       code: WS_CLOSE_CODES.token_expired,
       reason: 'token_expired',
     });
+  });
+
+  test('the token_expired close never comes before ready, however long the handshake takes', async () => {
+    // One millisecond of life on the gateway's clock: far less than any handshake in wall time.
+    let clock = Date.now();
+    const a = await startInstance({ now: () => clock });
+    const client = await connect(a.ws, `tok:${member()}:s1:${clock + 1}`);
+    let closedAt = null as number | null;
+    void client.closed.then(() => {
+      closedAt = clock;
+    });
+    // Wall time passes, the gateway's clock does not: the expiry timer fires and re-arms, open.
+    await Bun.sleep(100);
+    expect(closedAt).toBeNull();
+    clock += 2;
+    expect(await client.closed).toEqual({
+      code: WS_CLOSE_CODES.token_expired,
+      reason: 'token_expired',
+    });
+    expect(client.frames.map((frame) => frame.type)).toEqual(['ready']);
+    expect(closedAt).toBe(clock);
   });
 
   test('a token already expired on connect never reaches ready', async () => {

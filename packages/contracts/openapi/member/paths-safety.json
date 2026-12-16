@@ -1,0 +1,167 @@
+{
+  "paths": {
+    "/v1/safety/help": {
+      "post": {
+        "tags": [
+          "Meet-ups"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": "safety.help",
+        "summary": "\"I need help\" (EV5, H2)",
+        "description": "Raises a `need_help` or `emergency_call` escalation at once (rule 12; GAP-MOD13-04 as ruled). The same `client_id` raises one escalation. Over `safety.help` the request is still accepted and merged into the open escalation (0141). No location is taken (GAP-MOD13-03 open).",
+        "x-1mm-status": "not-built",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SafetyHelpRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The escalation’s reference.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafetyHelpResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "SafetyHelpResult": {
+        "type": "object",
+        "properties": {
+          "public_ref": {
+            "type": "string",
+            "pattern": "^SE-\\d+$"
+          },
+          "status": {
+            "$ref": "#/components/schemas/EscalationStatus"
+          }
+        },
+        "required": [
+          "public_ref",
+          "status"
+        ]
+      },
+      "EscalationStatus": {
+        "type": "string",
+        "enum": [
+          "open",
+          "acknowledged",
+          "contacted_member",
+          "contacted_authorities",
+          "resolved",
+          "false_alarm"
+        ]
+      },
+      "SafetyHelpRequest": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/HelpKind"
+          },
+          "meetup_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "client_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "kind",
+          "client_id"
+        ],
+        "additionalProperties": false
+      },
+      "HelpKind": {
+        "type": "string",
+        "enum": [
+          "need_help",
+          "emergency_call"
+        ]
+      }
+    }
+  }
+}

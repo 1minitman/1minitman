@@ -60,7 +60,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
   const keysOf = async (rows: Promise<{ key: string }[]>) =>
     (await rows).map((row) => row.key).sort();
 
-  test('remote_config: 160 keys, 58 public, 14 not set', async () => {
+  test('remote_config: 161 keys, 58 public, 14 not set', async () => {
     // 86 in the baseline, 11 added by 0007 (TRX change set), 13 by 0009 (admin access), 4 by
     // 0014 (admin sign-in alerts, none public); 0018 (MOD-03) removes 3 (one public,
     // login.lockout_minutes) and adds 2, neither public; 0025 (MOD-02-WRK-01) adds 3, none public;
@@ -92,7 +92,8 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // Public: 41 in the baseline, 4 of the added keys, and 2 SLA keys made public by 0007 (SC-11),
     // less the one 0018 removes, plus 0030's, 0051's, 0052's two, 0055's, 0066's, 0084's two and 0111's.
     // 0113 (TRX-293) adds the three store links of GAP-MOD10-08, all public and set. 0117 (TRX-297)
-    // adds plans.cache_max_age_seconds, set and not public.
+    // adds plans.cache_max_age_seconds, set and not public; 0149 (GAP-MOD12-35) adds
+    // groups.invite_decline_cooldown_days, not public.
     const [row] = await admin.db
       .select({
         all: count(),
@@ -101,7 +102,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       })
       .from(remoteConfig)
       .where(sql`NOT starts_with(${remoteConfig.key}, ${TEST_KEY_PREFIX})`);
-    expect(row).toEqual({ all: 160, public: 58, notSet: 14 });
+    expect(row).toEqual({ all: 161, public: 58, notSet: 14 });
     const [snooze] = await admin.db
       .select()
       .from(remoteConfig)
@@ -140,8 +141,9 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
   // 15 in the baseline [TR §13.3], otp.send.email from 0021 (GAP-MOD03-15) and
   // otp.phone_start.ip from 0027 (GAP-MOD03-37), admin.search from 0028 (GAP-MOD00-81),
   // admin.abuse_rule_test from 0107 (GAP-MOD09-62) and the four billing policies from 0113
-  // (GAP-MOD10-09, owner 14 Dec 2026).
-  test('rate_limit_policies: the 25 policies', async () => {
+  // (GAP-MOD10-09, owner 14 Dec 2026), and group_messages.user from 0134 (GAP-MOD12-04, TRX-315).
+  // share.read, trusted_contacts.add and safety.help from 0141 (GAP-MOD13-07).
+  test('rate_limit_policies: the 29 policies', async () => {
     // Seeded policies only: the API's rate-limit tests add `test.` policies while this suite runs.
     const seeded = admin.db
       .select({ key: rateLimitPolicies.key })
@@ -158,6 +160,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       'chat.actions',
       'chat.typing',
       'export.user',
+      'group_messages.user',
       'login.account',
       'login.ip',
       'media.upload',
@@ -171,8 +174,11 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       'public.forms',
       'reactions.user',
       'reports.user',
+      'safety.help',
+      'share.read',
       'signup.device',
       'signup.ip',
+      'trusted_contacts.add',
     ]);
   });
 
@@ -211,13 +217,15 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // `admin.break_glass.expire` by 0016 (TRX-123), 2 by 0018 (TRX-131),
     // `admin.grants.expire_audit` by 0047 (TRX-198), `face_template.delete` by 0060 (TRX-225),
     // `liveness.template` by 0061 (TRX-226), `blocks.finalize` by 0106 (TRX-286),
-    // `invoices.render` by 0113 (TRX-293) and `media.evidence_purge` by 0114 (TRX-294).
+    // `invoices.render` by 0113 (TRX-293), `media.evidence_purge` by 0114 (TRX-294) and
+    // `billing.disputes_sync` by 0125 (TRX-308),
+    // and `web_uploads.scan` by 0138 (P-0537, TRX-322).
     // Seeded jobs only: the API and worker tests add `test_wrk_` rows while this suite runs.
     const jobs = await admin.db
       .select()
       .from(workerJobs)
       .where(sql`NOT starts_with(${workerJobs.name}, ${TEST_JOB_PREFIX})`);
-    expect(jobs).toHaveLength(80);
+    expect(jobs).toHaveLength(82);
     expect(jobs.filter((job) => job.isDestructive && job.runNowAllowed)).toEqual([]);
   });
 
