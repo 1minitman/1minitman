@@ -86,7 +86,7 @@ export const routeSubmission = (
 export const routeSubmissions = async (
   database: Database,
   { openers = sqlOpeners, batchSize = ROUTE_BATCH, signal, onlyIds }: RouteOptions = {},
-  onError: (error: unknown) => void = () => undefined,
+  onError: (submissionId: string, error: unknown) => void = () => undefined,
 ): Promise<RouteOutcome> => {
   const outcome: RouteOutcome = { tickets: 0, cases: 0, failed: 0 };
   const scope = uuidList(onlyIds);
@@ -113,11 +113,20 @@ export const routeSubmissions = async (
         if (opened?.safetyCase) outcome.cases += 1;
       } catch (error) {
         outcome.failed += 1;
-        onError(error);
+        onError(item.id, error);
       }
     }
   }
   return outcome;
+};
+
+/** An error's class: its name, and the SQLSTATE when PostgreSQL raised it. */
+export const errorClass = (error: unknown): string => {
+  if (!(error instanceof Error)) return 'unknown';
+  const code = (error as { code?: unknown }).code;
+  return typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code)
+    ? `${error.name} ${code}`
+    : error.name;
 };
 
 export interface ContactRouteDeps {
@@ -138,8 +147,14 @@ export const createContactRoute = (deps: ContactRouteDeps = {}) =>
           ...(signal ? { signal } : {}),
           ...(deps.onlyIds ? { onlyIds: deps.onlyIds } : {}),
         },
-        (error) => {
+        (submissionId, error) => {
           firstError ??= error;
+          // The submission id and the error's class only (coordinator, 16 Dec 2026): never the
+          // message, which can carry a row's values (an address, the report's text).
+          logger.error('website submission not routed', {
+            submission_id: submissionId,
+            error: errorClass(error),
+          });
         },
       );
       logger.info('website submissions routed', {

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterAll, describe, expect, test } from 'bun:test';
 import postgres from 'postgres';
 import { databaseReady } from './test-env';
@@ -43,6 +44,39 @@ describe.skipIf(!ready)('migration 0198: the contact routing job', () => {
         is_active: true,
         source_ref: 'TRX-424; TRX-064; P-0640',
       },
+    ]);
+  });
+
+  test('run a second time, 0198 keeps a cron and a row staff edited, and sets a missing cron', async () => {
+    const file = readFileSync(
+      new URL('../migrations/0198_contact_route_job.sql', import.meta.url),
+      'utf8',
+    );
+    const read = async (tx: postgres.TransactionSql) =>
+      (
+        await tx<{ cron: string | null; is_active: boolean }[]>`
+          SELECT cron, is_active FROM worker_jobs WHERE name = 'contact.route_submissions'`
+      ).map((row) => ({ ...row }));
+    const rolledBack = new Error('rolled back');
+    const seen: unknown[] = [];
+    await owner
+      .begin(async (tx) => {
+        await tx`
+          UPDATE worker_jobs SET cron = '*/5 * * * *', is_active = false
+           WHERE name = 'contact.route_submissions'`;
+        await tx.unsafe(file);
+        seen.push(await read(tx));
+        await tx`UPDATE worker_jobs SET cron = NULL WHERE name = 'contact.route_submissions'`;
+        await tx.unsafe(file);
+        seen.push(await read(tx));
+        throw rolledBack;
+      })
+      .catch((error: unknown) => {
+        if (error !== rolledBack) throw error;
+      });
+    expect(seen).toEqual([
+      [{ cron: '*/5 * * * *', is_active: false }],
+      [{ cron: '* * * * *', is_active: false }],
     ]);
   });
 });

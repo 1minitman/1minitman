@@ -307,10 +307,150 @@ describe.skipIf(!databaseTestsReady)('contact.route_submissions', () => {
     const job = createContactRoute({ openers: failing, onlyIds: [id] });
     await expect(job.handle({}, { database: worker, logger })).rejects.toThrow('not routed');
     expect(logger.lines.at(-1)?.fields).toEqual({ tickets: 0, cases: 0, failed: 1 });
+    expect(logger.lines.find((line) => line.level === 'error')).toEqual({
+      level: 'error',
+      message: 'website submission not routed',
+      fields: { submission_id: id, error: 'Error' },
+    });
     expect(await run([id])).toEqual({ tickets: 1, cases: 1, failed: 0 });
     expect(await ticketsFor(email)).toBe(1);
     expect(await casesOf(id)).toHaveLength(1);
     expect(await run([id])).toEqual({ tickets: 0, cases: 0, failed: 0 });
+  });
+
+  test('a poisoned row (always refused) does not stop the others; the run fails, naming only its id and error class', async () => {
+    const email = `p0640-poison-${crypto.randomUUID()}@example.invalid`;
+    const poisoned = await submission({ kind: 'safety', email, category: 'threats_violence' });
+    const before = await submission();
+    const after = await submission();
+    // A permanent refusal from the database itself (check_violation), every run.
+    const poisoning: Openers = {
+      ticket: sqlOpeners.ticket,
+      safetyCase: (tx, row) =>
+        row.id === poisoned
+          ? Promise.reject(Object.assign(new Error(`refused ${email}`), { code: '23514' }))
+          : sqlOpeners.safetyCase(tx, row),
+    };
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const logger = recordingLogger();
+      const job = createContactRoute({ openers: poisoning, onlyIds: [before, poisoned, after] });
+      await expect(job.handle({}, { database: worker, logger })).rejects.toThrow('not routed');
+      const errors = logger.lines.filter((line) => line.level === 'error');
+      expect(errors).toEqual([
+        {
+          level: 'error',
+          message: 'website submission not routed',
+          fields: { submission_id: poisoned, error: 'Error 23514' },
+        },
+      ]);
+      expect(JSON.stringify(logger.lines)).not.toContain(email);
+      expect(await state(poisoned)).toMatchObject({ status: 'new', ticket_id: null });
+    }
+    expect(await state(before)).toMatchObject({ status: 'routed' });
+    expect(await state(after)).toMatchObject({ status: 'routed' });
+    expect(await ticketsFor(email)).toBe(0);
+  });
+
+  test('spam-marked support and safety rows are left alone', async () => {
+    const support = await submission();
+    const safety = await submission({ kind: 'safety', category: 'threats_violence' });
+    await worker.sql`
+      UPDATE contact_submissions SET spam_marked_at = now()
+       WHERE id = ANY (${uuidList([support, safety])}::uuid[])`;
+    expect(await run([support, safety])).toEqual({ tickets: 0, cases: 0, failed: 0 });
+    for (const id of [support, safety]) {
+      expect(await state(id)).toMatchObject({ status: 'new', routed_to: null, ticket_id: null });
+      expect(await casesOf(id)).toEqual([]);
+    }
+  });
+
+  test('a row that is no longer new (routed_to empty) is left alone', async () => {
+    const id = await submission({ kind: 'safety', category: 'threats_violence' });
+    await worker.sql`UPDATE contact_submissions SET status = 'triaged' WHERE id = ${id}::uuid`;
+    expect(await run([id])).toEqual({ tickets: 0, cases: 0, failed: 0 });
+    expect(await state(id)).toMatchObject({ status: 'triaged', routed_to: null, ticket_id: null });
+    expect(await casesOf(id)).toEqual([]);
+  });
+
+  test('a row staff already linked to a ticket is routed with that ticket: no second ticket', async () => {
+    const email = `p0640-linked-${crypto.randomUUID()}@example.invalid`;
+    const id = await submission({ email });
+    const [ticket] = await worker.sql<{ id: string }[]>`
+      INSERT INTO support_tickets (contact_email, channel, subject, status)
+      VALUES (${email}::citext, 'web_form', 'Linked by staff', 'pending_agent')
+      RETURNING id::text AS id`;
+    await worker.sql`
+      UPDATE contact_submissions SET ticket_id = ${ticket!.id}::uuid WHERE id = ${id}::uuid`;
+    expect(await run([id])).toEqual({ tickets: 0, cases: 0, failed: 0 });
+    expect(await state(id)).toMatchObject({
+      status: 'routed',
+      routed_to: 'support',
+      ticket_id: ticket!.id,
+    });
+    expect(await ticketsFor(email)).toBe(1);
+    expect((await ticketOf(ticket!.id)).messages).toEqual([]);
+  });
+
+  test('a safety report whose case already exists is routed with that one case', async () => {
+    const id = await submission({ kind: 'safety', email: null, category: 'harassment' });
+    const [existing] = await worker.sql<{ id: string }[]>`
+      INSERT INTO moderation_cases (kind, source_table, source_id, status, sla_due_at)
+      SELECT 'safety_escalation', 'contact_submissions', c.id, 'queued', c.sla_due_at
+        FROM contact_submissions c WHERE c.id = ${id}::uuid
+      RETURNING id::text AS id`;
+    expect(await run([id])).toEqual({ tickets: 0, cases: 1, failed: 0 });
+    expect(await state(id)).toMatchObject({ status: 'routed', routed_to: 'safety_case' });
+    const cases = await worker.sql<{ id: string }[]>`
+      SELECT id::text AS id FROM moderation_cases
+       WHERE source_table = 'contact_submissions' AND source_id = ${id}::uuid`;
+    expect(cases.map((row) => row.id)).toEqual([existing!.id]);
+  });
+
+  test('split parts are stored in reading order: created_at alone orders them, each its own time', async () => {
+    // A submission's message is at most 5,000 characters, so at most two parts.
+    const text = 'a'.repeat(MESSAGE_BODY_MAX) + 'b'.repeat(900);
+    const id = await submission({ message: text });
+    await run([id]);
+    const rows = await worker.sql<{ body: string; at: string }[]>`
+      SELECT body, created_at::text AS at FROM support_messages
+       WHERE ticket_id = ${(await state(id)).ticket_id!}::uuid ORDER BY created_at`;
+    expect(rows).toHaveLength(2);
+    rows.forEach((row, index) =>
+      expect(row.body.startsWith(partMarker(index + 1, rows.length))).toBe(true),
+    );
+    expect(new Set(rows.map((row) => row.at)).size).toBe(rows.length);
+  });
+
+  // The stand-in for a concurrent routing run (or staff's A29 action) holding the row, as #622
+  // does for submit_age_check: a locked row is skipped, never waited on, and the next run routes it.
+  test('a row locked by another transaction is skipped, then routed by the next run', async () => {
+    const other = createDatabase({
+      url: workerUrl ?? '',
+      surface: 'worker',
+      appEnv: 'local',
+      max: 1,
+    });
+    try {
+      const id = await submission();
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      let locked!: () => void;
+      const isLocked = new Promise<void>((resolve) => (locked = resolve));
+      const holder = other.sql.begin(async (tx) => {
+        await tx`SELECT id FROM contact_submissions WHERE id = ${id}::uuid FOR UPDATE`;
+        locked();
+        await held;
+      });
+      await isLocked;
+      expect(await run([id])).toEqual({ tickets: 0, cases: 0, failed: 0 });
+      expect(await state(id)).toMatchObject({ status: 'new', ticket_id: null });
+      release();
+      await holder;
+      expect(await run([id])).toEqual({ tickets: 1, cases: 0, failed: 0 });
+      expect(await state(id)).toMatchObject({ status: 'routed', routed_to: 'support' });
+    } finally {
+      await other.close();
+    }
   });
 
   test('a row the API placeholders marked before P-0640 is routed', async () => {
