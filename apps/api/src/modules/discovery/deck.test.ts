@@ -391,11 +391,14 @@ describe('deck', () => {
 });
 
 describe('redis adapters', () => {
-  const memory = (opts: { failExists?: boolean } = {}) => {
+  const memory = (opts: { failExists?: boolean; failGet?: boolean } = {}) => {
     const map = new Map<string, { value: string; seconds: number }>();
     return {
       map,
-      get: (key: string) => Promise.resolve(map.get(key)?.value ?? null),
+      get: (key: string) =>
+        opts.failGet
+          ? Promise.reject(new Error('down'))
+          : Promise.resolve(map.get(key)?.value ?? null),
       set: (key: string, value: string, _mode: 'EX', seconds: number) => (
         map.set(key, { value, seconds }),
         Promise.resolve('OK')
@@ -422,11 +425,16 @@ describe('redis adapters', () => {
     expect(await cache.get(VIEWER, 'new')).toBeNull();
   });
 
-  test('presence reads presence:{user}; a Redis failure shows nobody present; a slow cache times out', async () => {
+  test('presence reads presence:{user}: online only, never away or dnd (P-0618); a Redis failure shows nobody present; a slow cache times out', async () => {
     const redis = memory();
-    redis.map.set(presenceKey(id(1)), { value: '1', seconds: 120 });
-    expect([...(await redisPresence(redis).present([id(1), id(2)]))]).toEqual([id(1)]);
-    expect([...(await redisPresence(memory({ failExists: true })).present([id(1)]))]).toEqual([]);
+    redis.map.set(presenceKey(id(1)), { value: 'online', seconds: 120 });
+    redis.map.set(presenceKey(id(3)), { value: 'away', seconds: 120 });
+    redis.map.set(presenceKey(id(4)), { value: 'dnd', seconds: 120 });
+    redis.map.set(presenceKey(id(5)), { value: 'junk', seconds: 120 });
+    expect([...(await redisPresence(redis).present([id(1), id(2), id(3), id(4), id(5)]))]).toEqual([
+      id(1),
+    ]);
+    expect([...(await redisPresence(memory({ failGet: true })).present([id(1)]))]).toEqual([]);
     const slow = redisDeckCache(
       {
         get: () => new Promise(() => undefined),

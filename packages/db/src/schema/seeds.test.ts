@@ -60,7 +60,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
   const keysOf = async (rows: Promise<{ key: string }[]>) =>
     (await rows).map((row) => row.key).sort();
 
-  test('remote_config: 154 keys, 54 public, 14 not set', async () => {
+  test('remote_config: 175 keys, 60 public, 15 not set', async () => {
     // 86 in the baseline, 11 added by 0007 (TRX change set), 13 by 0009 (admin access), 4 by
     // 0014 (admin sign-in alerts, none public); 0018 (MOD-03) removes 3 (one public,
     // login.lockout_minutes) and adds 2, neither public; 0025 (MOD-02-WRK-01) adds 3, none public;
@@ -86,9 +86,20 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // MOD-09-DB-01) adds evidence.viewer_idle_minutes and reports.evidence_message_count, neither
     // public; 0098 (TRX-275, P-0482) adds trust.signal_weights and
     // abuse_rules.max_active_regex_per_surface, neither public; 0102 (GAP-MOD09-46, P-0490) adds
-    // cases.age_check_due_days, not public, set to 7 (owner, 14 Dec 2026).
+    // cases.age_check_due_days, not public, set to 7 (owner, 14 Dec 2026); 0111 (TRX-292, P-0503) adds
+    // appeals.evidence_max, public, set to 5 (owner, 14 Dec 2026); 0114 (TRX-294, P-0505) adds
+    // media.evidence_unattached_days, not public, set to 7 (owner decision, 14 Dec 2026); 0152
+    // (TRX-052, P-0553) adds cms.preview_link_days and cms.stat_max_age_days, neither public, both
+    // set; 0153 (P-0554, TRX-339) adds forms.min_submit_seconds and forms.token_ttl_seconds, neither
+    // public; 0160 (P-0562, TRX-347) adds the four web_uploads.* limits, none public; 0163 (P-0565,
+    // TRX-350) adds contact.retention_months and the two attachment caps, none public; 0164
+    // (P-0567, TRX-352) adds web_uploads.orphan_hours, not public.
     // Public: 41 in the baseline, 4 of the added keys, and 2 SLA keys made public by 0007 (SC-11),
-    // less the one 0018 removes, plus 0030's, 0051's, 0052's two, 0055's, 0066's and 0084's two.
+    // less the one 0018 removes, plus 0030's, 0051's, 0052's two, 0055's, 0066's, 0084's two and 0111's.
+    // 0113 (TRX-293) adds the three store links of GAP-MOD10-08, all public and set. 0117 (TRX-297)
+    // adds plans.cache_max_age_seconds, set and not public; 0149 (GAP-MOD12-35) adds
+    // groups.invite_decline_cooldown_days, not public; 0158 (GAP-MOD12-36) adds groups.reaction_set,
+    // public and not set until the owner's list (TRX-101).
     const [row] = await admin.db
       .select({
         all: count(),
@@ -97,7 +108,8 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       })
       .from(remoteConfig)
       .where(sql`NOT starts_with(${remoteConfig.key}, ${TEST_KEY_PREFIX})`);
-    expect(row).toEqual({ all: 154, public: 54, notSet: 14 });
+    // 0175 (GAP-MOD12-45) adds groups.pinned_max, public, set to 3 (coordinator-decided).
+    expect(row).toEqual({ all: 175, public: 60, notSet: 15 });
     const [snooze] = await admin.db
       .select()
       .from(remoteConfig)
@@ -134,19 +146,28 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
   });
 
   // 15 in the baseline [TR §13.3], otp.send.email from 0021 (GAP-MOD03-15) and
-  // otp.phone_start.ip from 0027 (GAP-MOD03-37) and admin.search from 0028 (GAP-MOD00-81).
-  test('rate_limit_policies: the 20 policies', async () => {
+  // otp.phone_start.ip from 0027 (GAP-MOD03-37), admin.search from 0028 (GAP-MOD00-81),
+  // admin.abuse_rule_test from 0107 (GAP-MOD09-62) and the four billing policies from 0113
+  // (GAP-MOD10-09, owner 14 Dec 2026), and group_messages.user from 0134 (GAP-MOD12-04, TRX-315).
+  // share.read, trusted_contacts.add and safety.help from 0141 (GAP-MOD13-07).
+  test('rate_limit_policies: the 29 policies', async () => {
     // Seeded policies only: the API's rate-limit tests add `test.` policies while this suite runs.
     const seeded = admin.db
       .select({ key: rateLimitPolicies.key })
       .from(rateLimitPolicies)
       .where(sql`NOT starts_with(${rateLimitPolicies.key}, ${TEST_KEY_PREFIX})`);
     expect(await keysOf(seeded)).toEqual([
+      'admin.abuse_rule_test',
       'admin.login',
       'admin.search',
+      'billing.checkout',
+      'billing.reads',
+      'billing.restore',
+      'billing.trial',
       'chat.actions',
       'chat.typing',
       'export.user',
+      'group_messages.user',
       'login.account',
       'login.ip',
       'media.upload',
@@ -160,8 +181,11 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       'public.forms',
       'reactions.user',
       'reports.user',
+      'safety.help',
+      'share.read',
       'signup.device',
       'signup.ip',
+      'trusted_contacts.add',
     ]);
   });
 
@@ -198,14 +222,18 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
   test('worker_jobs: none both destructive and runnable now', async () => {
     // 66 in the baseline (54 + 12 in v3.4), 4 added by 0007, `i18n.publish` by 0015 (TRX-127),
     // `admin.break_glass.expire` by 0016 (TRX-123), 2 by 0018 (TRX-131),
-    // `admin.grants.expire_audit` by 0047 (TRX-198), `face_template.delete` by 0060 (TRX-225) and
-    // `liveness.template` by 0061 (TRX-226).
+    // `admin.grants.expire_audit` by 0047 (TRX-198), `face_template.delete` by 0060 (TRX-225),
+    // `liveness.template` by 0061 (TRX-226), `blocks.finalize` by 0106 (TRX-286),
+    // `invoices.render` by 0113 (TRX-293), `media.evidence_purge` by 0114 (TRX-294) and
+    // `billing.disputes_sync` by 0125 (TRX-308),
+    // `web_uploads.scan` by 0138 (P-0537, TRX-322; 0164, TRX-352, finds it there), and
+    // `cms.media.process` and `site.rebuild` by 0152 (TRX-058).
     // Seeded jobs only: the API and worker tests add `test_wrk_` rows while this suite runs.
     const jobs = await admin.db
       .select()
       .from(workerJobs)
       .where(sql`NOT starts_with(${workerJobs.name}, ${TEST_JOB_PREFIX})`);
-    expect(jobs).toHaveLength(77);
+    expect(jobs).toHaveLength(84);
     expect(jobs.filter((job) => job.isDestructive && job.runNowAllowed)).toEqual([]);
   });
 
@@ -230,7 +258,8 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
   test('catalogues: option sets, options, prompts, message effects, report reasons', async () => {
     const counted = async (table: PgTable) =>
       (await admin.db.select({ n: count() }).from(table))[0]?.n;
-    const seededCount = async (table: typeof options | typeof prompts) =>
+    // Test rows carry the db test marker in their key (P-0185; message effects since P-0613).
+    const seededCount = async (table: typeof options | typeof prompts | typeof messageEffects) =>
       (
         await admin.db
           .select({ n: count() })
@@ -240,7 +269,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     expect(await counted(optionSets)).toBe(18);
     expect(await seededCount(options)).toBe(101);
     expect(await seededCount(prompts)).toBe(8);
-    expect(await counted(messageEffects)).toBe(4);
+    expect(await seededCount(messageEffects)).toBe(4);
     expect(
       await keysOf(
         admin.db
