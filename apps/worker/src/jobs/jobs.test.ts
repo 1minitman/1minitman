@@ -31,7 +31,10 @@ test('no job is both handled and pending, and none is listed twice', () => {
   // 66 baseline rows + 4 from migration 0007 (TRX-049) + 1 from 0015 (TRX-127) +
   // admin.break_glass.expire from 0016 (TRX-123) + 2 from 0018 (TRX-131) +
   // admin.grants.expire_audit from 0047 (TRX-198) + face_template.delete from 0060 (TRX-225) +
-  // liveness.template from 0061 (TRX-226) + cms.media.process and site.rebuild from 0152
-  // (TRX-058); the database test checks the rows.
-  expect(names).toHaveLength(79);
+  // liveness.template from 0061 (TRX-226) + blocks.finalize from 0106 (TRX-286) + invoices.render
+  // from 0113 (TRX-293) + media.evidence_purge from 0114 (TRX-294) + billing.disputes_sync from
+  // 0125 (TRX-308) + web_uploads.scan from 0138 (TRX-322; 0164, TRX-352, finds it there) +
+  // cms.media.process and site.rebuild from 0152 (TRX-058);
+  // the database test checks the rows.
+  expect(names).toHaveLength(84);
 });

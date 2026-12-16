@@ -91,15 +91,85 @@ const CASTS: Record<string, (value: unknown) => SQL> = {
   legal_kind: (value) => sql`${value}::legal_doc_kind_t`,
 };
 
-/** A row as the API returns it: ISO times, and its `ETag` token. */
-export const serialise = (row: Row): Row => {
-  const out: Row = {};
-  for (const [key, value] of Object.entries(row)) {
-    out[key] = value instanceof Date ? value.toISOString() : value;
+/**
+ * The CMS columns that hold an instant, listed on purpose (#562): a field that only ends in `_at`
+ * is never touched, and a new time column is added here knowingly. Raw `SELECT *` reads give
+ * these back as Postgres text, not `Date`, so each is turned into ISO 8601 for the contract.
+ */
+export const CMS_TIME_COLUMNS: ReadonlySet<string> = new Set([
+  'created_at',
+  'updated_at',
+  'submitted_at',
+  'approved_at',
+  'published_at',
+  'publish_at',
+  'unpublish_at',
+  'archived_at',
+  'native_reviewed_at',
+  'expires_at',
+  'visible_from',
+  'visible_until',
+]);
+
+/** Postgres `timestamptz` text (`2026-12-16 12:00:00.1+00`): date, time, fraction, offset. */
+const PG_INSTANT =
+  /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?)([+-]\d{2})(?::?(\d{2}))?$/;
+
+/** An instant as ISO 8601: a `Date`, or Postgres `timestamptz` text; anything else throws. */
+export const isoInstant = (value: unknown): string => {
+  if (value instanceof Date && !Number.isNaN(value.getTime())) return value.toISOString();
+  if (typeof value === 'string') {
+    const match = PG_INSTANT.exec(value);
+    if (match) {
+      const [, day, time, hours, minutes] = match;
+      const parsed = new Date(`${day}T${time}${hours}:${minutes ?? '00'}`);
+      if (!Number.isNaN(parsed.getTime())) return parsed.toISOString();
+    }
   }
-  out.etag = contentToken(row as { version: number; status: string });
-  return out;
+  throw new Error(`not an instant: ${typeof value === 'string' ? value : typeof value}`);
 };
+
+/**
+ * A list cursor's instant at the column's full precision (#562 review): Postgres text as read
+ * (microseconds), or a `Date` as ISO (it holds no more). `(updated_at, id) < cursor` then skips no
+ * row that shares the boundary row's time.
+ */
+export const cursorInstant = (value: unknown): string => {
+  if (typeof value === 'string' && PG_INSTANT.test(value)) return value;
+  return isoInstant(value);
+};
+
+/** `Date#toISOString()` output. */
+const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+
+/** An instant a cursor may carry: Postgres timestamptz text or ISO 8601 with an offset. */
+export const isCursorInstant = (text: string): boolean => {
+  if (ISO_UTC.test(text)) return !Number.isNaN(new Date(text).getTime());
+  if (!PG_INSTANT.test(text)) return false;
+  try {
+    isoInstant(text);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** The listed time columns as ISO (null kept); every other field as read. */
+const withIsoTimes = (row: Row): Row =>
+  Object.fromEntries(
+    Object.entries(row).map(([key, value]) => [
+      key,
+      CMS_TIME_COLUMNS.has(key) && value !== null && value !== undefined
+        ? isoInstant(value)
+        : value,
+    ]),
+  );
+
+/** A row as the API returns it: ISO times, and its `ETag` token. */
+export const serialise = (row: Row): Row => ({
+  ...withIsoTimes(row),
+  etag: contentToken(row as { version: number; status: string }),
+});
 
 const tableSql = (table: ContentTable) => sql.identifier(table);
 const valueSql = (column: string, value: unknown): SQL => {
@@ -513,7 +583,7 @@ export const postgresCmsStore = (database: Database): CmsStore => {
           ? Buffer.from(
               JSON.stringify({
                 l: table,
-                v: [(last.updated_at as Date).toISOString(), String(last.id)],
+                v: [cursorInstant(last.updated_at), String(last.id)],
               }),
             ).toString('base64url')
           : null;
@@ -736,10 +806,4 @@ export const postgresCmsStore = (database: Database): CmsStore => {
 };
 
 /** A section or revision row as the API returns it (no `ETag`). */
-const serialise2 = (row: Row): Row =>
-  Object.fromEntries(
-    Object.entries(row).map(([key, value]) => [
-      key,
-      value instanceof Date ? value.toISOString() : value,
-    ]),
-  );
+const serialise2 = withIsoTimes;
