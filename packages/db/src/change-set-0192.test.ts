@@ -25,6 +25,8 @@ const users: string[] = [];
 const addresses: string[] = [];
 const templates: string[] = [];
 const CATEGORY = `t0192_${run}`;
+/** Transactional with no template at all: only `is_transactional` can refuse it. */
+const TRANSACTIONAL = `t0192tx_${run}`;
 
 afterAll(async () => {
   if (ready) {
@@ -33,7 +35,7 @@ afterAll(async () => {
     if (templates.length > 0) {
       await owner`DELETE FROM notification_templates WHERE code = ANY(${templates})`;
     }
-    await owner`DELETE FROM notification_categories WHERE key = ${CATEGORY}`;
+    await owner`DELETE FROM notification_categories WHERE key = ANY(${[CATEGORY, TRANSACTIONAL]})`;
   }
   await Promise.all([api.end(), worker.end(), owner.end()]);
 });
@@ -195,6 +197,11 @@ describe.skipIf(!ready)('0192 · issue and look up', () => {
       expect(await refusal(issue(id, category))).toBe('22023 category e-mail is required');
     }
     expect(await refusal(issue(id, `nope_${run}`))).toBe('22023 unknown category');
+    // A transactional category with no template: no required channel anywhere, so the refusal
+    // can only come from `is_transactional` (MOD-11 rule 5).
+    await owner`INSERT INTO notification_categories (key, label_key, is_transactional, default_email, sort)
+                VALUES (${TRANSACTIONAL}, 'ncat.likes', true, true, 99)`;
+    expect(await refusal(issue(id, TRANSACTIONAL))).toBe('22023 category e-mail is required');
     await owner`INSERT INTO notification_categories (key, label_key, default_email, sort)
                 VALUES (${CATEGORY}, 'ncat.likes', true, 99)`;
     const code = await freeCode();
