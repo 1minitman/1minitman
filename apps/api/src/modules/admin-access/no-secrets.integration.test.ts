@@ -185,6 +185,8 @@ export const NO_SUCCESS: Record<string, string> = {
     'needs a paid transaction of a member the scan made, which it does not make; the refunds integration test proves the 202 (MOD-10-API-08a)',
   'POST /billing/disputes/{id}/accept':
     'needs an open dispute, which only billing.disputes_sync writes from Flutterwave; the disputes integration test proves the 202 (MOD-10-API-08b)',
+  'POST /billing/disputes/{id}/evidence-pack':
+    'needs an open dispute, which only billing.disputes_sync writes from Flutterwave; the disputes integration test proves the 200 (MOD-10-API-08c)',
   'POST /billing/disputes/{id}/submit':
     'needs an open dispute, which only billing.disputes_sync writes from Flutterwave; the disputes integration test proves the 202 (MOD-10-API-08b)',
   'POST /break-glass/close':
