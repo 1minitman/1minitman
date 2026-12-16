@@ -10,6 +10,7 @@ export {
   FORM_TOKEN_FIELD,
   HONEYPOT_FIELD,
   publicFormPipeline,
+  publicTokenPipeline,
   type FormTimings,
   type PublicFormDeps,
   type PublicFormOptions,
