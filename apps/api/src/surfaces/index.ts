@@ -1,11 +1,24 @@
-import { mountStatusRoutes, type MemberStatusService, type Presence } from '../modules/discovery';
+import { mountStatusRoutes, type MemberStatusService } from '../modules/discovery';
 import {
-  mountBadgeRoutes,
-  mountVerificationRoutes,
   type BadgeStore,
+  type SubmissionStore,
   type VerificationStore,
+  mountBadgeRoutes,
+  mountPhoneStepRoutes,
+  mountVerificationRoutes,
+  type PhoneStep,
 } from '../modules/verification';
-import { registerDocsOnlyMemberRoutes } from './docs-only';
+import {
+  mountGroupsCreateRoutes,
+  mountGroupsInvitesRoutes,
+  mountGroupsMembershipRoutes,
+  mountGroupsReadRoutes,
+  type GroupsCreate,
+  type GroupsInvites,
+  type GroupsMembership,
+  type GroupsReads,
+} from '../modules/groups';
+import { registerDocsOnlyMemberRoutes, registerDocsOnlyPublicRoutes } from './docs-only';
 import { mountMemberBillingRoutes, type MemberBillingStore } from '../modules/billing';
 import type { Bucket, ObjectStorage } from '../platform/storage';
 import { SURFACES, WEBHOOKS_BASE_PATH, type SurfaceName } from '@1minitman/contracts';
@@ -107,6 +120,13 @@ import {
   type Moderation,
   type ModerationRoutesDeps,
 } from '../modules/media-moderation';
+import {
+  mountAdminBillingRoutes,
+  mountWebBillingRoutes,
+  type DisputeStore,
+  type RefundReads,
+  type WebCheckout,
+} from '../modules/billing';
 import { mountCatalogueRoutes, type SafetyCatalogue } from '../modules/safety-catalogue';
 import { mountSafetyCaseRoutes, type CaseExtras, type SafetyCases } from '../modules/safety-cases';
 import { mountRuleRoutes, type SafetyRules } from '../modules/safety-rules';
@@ -116,6 +136,7 @@ import { mountAppealRoutes, type SafetyAppeals } from '../modules/safety-appeals
 import type { Database } from '@1minitman/db';
 import { mountReportRoutes, type SafetyReports } from '../modules/safety-reports';
 import { mountRulePackRoutes, type RulePackSource } from '../modules/safety';
+import { mountTrialRoutes, type Trials } from '../modules/billing-trials';
 import type { IdempotencyStore } from '../platform/idempotency';
 import { mountBlockRoutes, type BlockService } from '../modules/safety-blocks';
 import { mountReportRoutes as mountMemberReportRoutes, type Reports } from '../modules/safety';
@@ -142,6 +163,19 @@ import type { RateLimits } from '../platform/rate-limit';
 import type { AdminStreamHub, WebSocketGateway } from '../platform/realtime';
 import { emptyAdminSearch, mountAdminSearchRoute, type AdminSearch } from '../platform/search';
 import { mountConsoleRoutes, type ConsoleRepository } from '../modules/console';
+import { mountHelpRoutes, type HelpStore } from '../modules/help';
+import { mountHelpAdminRoutes, type HelpAdminRoutesDeps } from '../modules/help-admin';
+import {
+  mountAdminSupportRoutes,
+  mountSupportRoutes,
+  type AdminSupportRoutesDeps,
+  type SupportStore,
+} from '../modules/support';
+import {
+  mountStandingRoutes,
+  type AppealService,
+  type StandingService,
+} from '../modules/member-administration';
 import { mountPromptRoutes, type Prompts } from '../modules/profile-prompts';
 import {
   mountMediaRoutes,
@@ -155,6 +189,12 @@ import {
   mountMemberPlanChoicesRoutes,
   type MemberPlanChoices,
 } from '../modules/member-plan-choices';
+import {
+  mountSpotlightAdminRoutes,
+  mountSpotlightMemberRoutes,
+  type SpotlightAdminStore,
+  type SpotlightMemberService,
+} from '../modules/spotlight';
 import { mountWebhookRoutes, type WebhookIntake } from '../platform/webhooks';
 
 /**
@@ -338,6 +378,19 @@ export interface SurfaceDeps {
    * Absent, the routes are listed and refuse with 503.
    */
   catalogues?: { repository?: CatalogueRepository; memberOptions?: MemberOptionsSource };
+  /** MOD-10-API-08a: admin refunds. Absent, the reads answer 503 (the request needs approvals). */
+  adminRefunds?: RefundReads;
+  /** MOD-10-API-08b (P-0520): disputes. */
+  adminDisputes?: DisputeStore;
+  /**
+   * MOD-07-API-08: Spotlight. `member` on the member login serves `GET /v1/spotlight` and
+   * `PUT /v1/me/spotlight`; `admin` and `scopesOf` on the admin login serve `/admin/v1/spotlight*`.
+   */
+  spotlight?: {
+    member?: SpotlightMemberService;
+    admin?: SpotlightAdminStore;
+    scopesOf?: (adminId: string) => Promise<Scope[]>;
+  };
   /**
    * MOD-03: the member token service (`POST /v1/auth/refresh`), member sign-in (API-04, with
    * the bound `signInMember` that API-06a and API-07 call) and password reset (API-05); each
@@ -355,6 +408,10 @@ export interface SurfaceDeps {
    * no database), the routes answer 503 after their guards.
    */
   memberMedia?: MediaService;
+  /** MOD-10-API-04a: web checkout through Flutterwave (`/v1/billing/flutterwave/*`); absent, 503. */
+  webCheckout?: WebCheckout;
+  /** MOD-10-API-06: the Premium trial (BL7, B11). Absent, its routes answer 503. */
+  trials?: Trials;
   /**
    * MOD-03-API-03a: email sign-up (`POST /v1/auth/email/start`, `/verify`). Absent, both answer
    * 503.
@@ -367,10 +424,20 @@ export interface SurfaceDeps {
   memberSetup?: MemberSetup;
   /** MOD-08-API-05: the chat reads (list and search mounted). */
   memberChat?: ChatReads;
+  /** MOD-12-API-02: the Groups list and read. */
+  memberGroups?: GroupsReads;
+  /** MOD-12-API-03: create a group. */
+  memberGroupsCreate?: GroupsCreate;
+  /** MOD-12-API-04: join, leave, mute, approve, decline, remove. */
+  memberGroupsMembership?: GroupsMembership;
+  /** MOD-12-API-05: invites, invite candidates and members. */
+  memberGroupsInvites?: GroupsInvites;
   /** MOD-08-API-06: the chat send. */
   memberSend?: MessageSender;
   /** MOD-06-API-02: the badge overview and the member's vibes. Absent, the routes answer 503. */
   memberBadge?: BadgeStore;
+  /** MOD-06-API-05: submit, status and fix. Absent, the three routes answer 503. */
+  memberBadgeSubmission?: SubmissionStore;
   /** MOD-06-API-06: PM4; `verificationWithdrawn` runs after a withdrawal commits. */
   memberVerification?: VerificationStore;
   verificationWithdrawn?: (memberId: string) => Promise<void>;
@@ -392,16 +459,26 @@ export interface SurfaceDeps {
   invoiceStorage?: { storage: ObjectStorage; bucket: Bucket };
   /** MOD-07-API-07: D2 status. */
   memberStatus?: MemberStatusService;
-  /** P-0437: the live presence follows a saved status at once. */
-  statusSaved?: (memberId: string, presence: Presence) => Promise<void>;
+  /** MOD-06-API-03: the badge phone step (B1, B2). Absent, both routes answer 503. */
+  badgePhone?: PhoneStep;
   /** MOD-03-API-07: phone sign-in (P1). Absent, both routes answer 503. */
   memberPhone?: PhoneSignIn;
   /** MOD-03-API-06b: D17's sign-in methods. Absent, the three routes answer 503. */
   memberSignInMethods?: SignInMethods;
   /** PM8 prompts (MOD-04-API-03). */
   memberPrompts?: Prompts;
+  /** MOD-14-API-01 (P-0540): the help centre. */
+  memberHelp?: HelpStore;
+  /** MOD-14-API-02 (P-0544): member tickets, messages and feedback. */
+  memberSupport?: SupportStore;
+  /** MOD-14-API-03 (P-0546): the support inbox; its scopes come from `adminScopes`. */
+  adminSupport?: Required<Pick<AdminSupportRoutesDeps, 'store' | 'scopesOf'>>;
+  /** MOD-14-API-04 (P-0572): help centre, support macros and feedback for staff. */
+  adminHelp?: Required<Pick<HelpAdminRoutesDeps, 'help' | 'macros' | 'feedback' | 'scopesOf'>>;
   /** MOD-09-API-02b: the client abuse-rule pack. Absent, the route answers 503. */
   memberRulePack?: RulePackSource;
+  /** MOD-05-API-07: standing (H6, AS1) and appeals. Absent, the routes answer 503. */
+  memberStanding?: { standing?: StandingService; appeals?: AppealService };
   /** MOD-11-API-05c-b: the member's announcements. Absent, both routes answer 503. */
   memberAnnouncements?: MemberAnnouncements;
   memberPushTokens?: MemberPushTokens;
@@ -442,6 +519,10 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     if (web) router.use('*', webSessionGuard(web));
     router.use('*', readOnlyGuard(deps.readOnlyGate ?? NEVER_READ_ONLY, READ_ONLY_EXEMPT_ROUTES));
     mountConfigRoute(router, deps.configBootstrap ?? unwiredConfigBootstrap);
+    mountSpotlightMemberRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.spotlight?.member ? { service: deps.spotlight.member } : {}),
+    });
     mountMemberOptionRoutes(router, {
       guards: deps.auth.member,
       ...(deps.catalogues?.memberOptions ? { source: deps.catalogues.memberOptions } : {}),
@@ -469,6 +550,17 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.member,
       rateLimits: deps.rateLimits,
       ...(deps.memberMedia ? { media: deps.memberMedia } : {}),
+    });
+    mountTrialRoutes(router, {
+      guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
+      ...(deps.trials ? { trials: deps.trials } : {}),
+    });
+    mountWebBillingRoutes(router, {
+      guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
+      idempotency: deps.idempotency,
+      ...(deps.webCheckout ? { checkout: deps.webCheckout } : {}),
     });
     mountSignInRoutes(router, {
       guards: deps.auth.member,
@@ -500,6 +592,27 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       ...(deps.discoveryReactions ? { reactions: deps.discoveryReactions } : {}),
     });
     // MOD-08-API-05: the chat list and search.
+    // MOD-12-API-05: invites and members; before the reads, for the fixed invite-candidates path.
+    mountGroupsInvitesRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberGroupsInvites ? { invites: deps.memberGroupsInvites } : {}),
+    });
+    // MOD-12-API-02: the Groups list and read.
+    mountGroupsReadRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberGroups ? { groups: deps.memberGroups } : {}),
+    });
+    // MOD-12-API-04: membership.
+    mountGroupsMembershipRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberGroupsMembership ? { groups: deps.memberGroupsMembership } : {}),
+    });
+    // MOD-12-API-03: create (Idempotency-Key).
+    mountGroupsCreateRoutes(router, {
+      guards: deps.auth.member,
+      idempotency: deps.idempotency,
+      ...(deps.memberGroupsCreate ? { groups: deps.memberGroupsCreate } : {}),
+    });
     mountChatListRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberChat ? { chat: deps.memberChat } : {}),
@@ -510,9 +623,15 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       ...(deps.memberSend ? { sender: deps.memberSend } : {}),
     });
     // MOD-06-API-02: B0 and B7.
+    mountPhoneStepRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.badgePhone ? { phone: deps.badgePhone } : {}),
+    });
     mountBadgeRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberBadge ? { badge: deps.memberBadge } : {}),
+      ...(deps.memberBadgeSubmission ? { submission: deps.memberBadgeSubmission } : {}),
+      idempotency: deps.idempotency,
     });
     // MOD-06-API-06: PM4 and biometric consent withdrawal.
     mountVerificationRoutes(router, {
@@ -581,7 +700,6 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountStatusRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberStatus ? { status: deps.memberStatus } : {}),
-      ...(deps.statusSaved ? { afterSave: deps.statusSaved } : {}),
     });
     // Not built yet: in the document only, 404 at runtime (docs-only.ts).
     registerDocsOnlyMemberRoutes(router);
@@ -599,6 +717,15 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.member,
       ...(deps.memberPrompts ? { prompts: deps.memberPrompts } : {}),
     });
+    mountHelpRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberHelp ? { store: deps.memberHelp } : {}),
+    });
+    mountSupportRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberSupport ? { store: deps.memberSupport } : {}),
+    });
+    mountStandingRoutes(router, { ...deps.memberStanding, guards: deps.auth.member });
     mountAnnouncementMemberRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberAnnouncements ? { announcements: deps.memberAnnouncements } : {}),
@@ -625,6 +752,8 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
   public: (router, deps) => {
     mountSiteConfigRoutes(router, { siteConfig: deps.siteConfig ?? unavailableSiteConfig });
     mountPlanRoutes(router, 'public', deps.plans ?? unwiredPlans);
+    // Not built yet: in the document only, 404 at runtime (docs-only.ts).
+    registerDocsOnlyPublicRoutes(router);
     return mountCatalogueRoute(router, 'public', deps.translations ?? unwiredTranslations);
   },
   admin: (router, deps) => {
@@ -655,11 +784,39 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       idempotency: deps.idempotency,
       ...(deps.console?.repository ? { repository: deps.console.repository } : {}),
     });
+    mountSpotlightAdminRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.spotlight?.admin ? { store: deps.spotlight.admin } : {}),
+      ...(deps.spotlight?.scopesOf ? { scopesOf: deps.spotlight.scopesOf } : {}),
+    });
     mountCatalogueAdminRoutes(router, {
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
       ...(deps.catalogues?.repository ? { repository: deps.catalogues.repository } : {}),
       ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+    });
+    // MOD-14-API-03 (P-0546): the support inbox.
+    mountAdminSupportRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.adminSupport
+        ? { store: deps.adminSupport.store, scopesOf: deps.adminSupport.scopesOf }
+        : {}),
+    });
+    // MOD-14-API-04 (P-0572): help centre, support macros and feedback.
+    mountHelpAdminRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.adminHelp ?? {}),
+    });
+    // MOD-10-API-08a: refunds, approved by a second admin (rule 14); 08b: disputes.
+    mountAdminBillingRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+      ...(deps.adminRefunds ? { reads: deps.adminRefunds } : {}),
+      ...(deps.adminDisputes ? { disputes: deps.adminDisputes } : {}),
     });
     mountConfigAdminRoutes(router, {
       guards: deps.auth.admin,
