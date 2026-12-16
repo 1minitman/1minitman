@@ -169,6 +169,26 @@ BEGIN
     PERFORM restrict_partition_privileges('messages', p.relname);
   END LOOP;
 END $$;
+-- Migration 0135 (TRX-316, P-0531): the Groups row policies call two helpers that answer for the
+-- calling member only; only the member API needs them (the other roles bypass row security).
+GRANT EXECUTE ON FUNCTION group_member_status(uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION is_group_manager(uuid) TO app_api;
+-- What a member may change on their own membership row (row policy group_members_own_update picks
+-- the row): mute and the read position. Everything else on the row goes through the MOD-12 definers.
+REVOKE UPDATE ON group_members FROM app_api;
+GRANT UPDATE (muted, last_read_at) ON group_members TO app_api;
+-- A member changes only the emoji of their own reaction (group_message_reactions_own_change).
+REVOKE UPDATE ON group_message_reactions FROM app_api;
+GRANT UPDATE (emoji) ON group_message_reactions TO app_api;
+-- Rule 22 (MOD-12 plan §4.3; ADM A18, AD-11): no admin route returns a group message body. The
+-- admin API reads every other column of group_messages; member words reach staff through MOD-09's
+-- evidence snapshot (GAP-MOD12-16). A column grant cannot narrow a table grant, so the table's
+-- SELECT is taken back and the other columns are granted by name (as messages.body, TRX-243). The
+-- worker (purge) and backup (dump) roles keep their table grants.
+REVOKE SELECT ON group_messages FROM app_admin_api;
+REVOKE SELECT (body) ON group_messages FROM app_admin_api;
+GRANT SELECT (group_id, id, created_at, sender_id, kind, reply_to_id, meetup_id, is_pinned,
+              safety_flags, deleted_at, deleted_by) ON group_messages TO app_admin_api;
 -- What a member may change on their own rows (migration 0071, TRX-243; the row policies
 -- cp_member_update and messages_sender_update pick the row): on a participant row, their read
 -- position, unread count, mute, archive and read-receipt choice; on a message they sent, its
