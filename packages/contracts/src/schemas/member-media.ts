@@ -10,8 +10,16 @@ import {
 // limits are remote config (`media.upload.*`, GAP-MOD04-10), never written here; the schema
 // ceilings below are the database's.
 
-/** What a member may upload here: `media_kind_t` values of the profile and prompts. */
-export const MEDIA_UPLOAD_KINDS = ['photo', 'clip', 'voice_prompt'] as const;
+/** The profile and prompt kinds: their limits are always set, as one entry each in the keys. */
+export const PROFILE_UPLOAD_KINDS = ['photo', 'clip', 'voice_prompt'] as const;
+export type ProfileUploadKind = (typeof PROFILE_UPLOAD_KINDS)[number];
+
+/**
+ * What a member may upload here: the profile and prompt kinds, and `evidence` (an ID for an age
+ * check, an appeal's screenshot; P-0503, TRX-292). Evidence takes no slot and needs no biometric
+ * consent; its limits are the optional `evidence` entries of the same keys (503 while not set).
+ */
+export const MEDIA_UPLOAD_KINDS = [...PROFILE_UPLOAD_KINDS, 'evidence'] as const;
 export type MediaUploadKind = (typeof MEDIA_UPLOAD_KINDS)[number];
 
 /** `media_assets.bytes <= 104857600` [SQL]. */
@@ -54,7 +62,7 @@ export const MediaAssetStateSchema = z
     status: z.enum(MEDIA_STATUSES),
     face_match: z.enum(FACE_MATCHES),
     moderation_status: z.enum(MODERATION_STATUSES),
-    /** A photo or clip takes the next free slot of its kind; a voice prompt takes none. */
+    /** A photo or clip takes the next free slot of its kind; a voice prompt or evidence, none. */
     slot: MediaSlotSchema.nullable(),
   })
   .openapi('MediaAssetState');
