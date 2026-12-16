@@ -10,12 +10,14 @@ import {
 } from '../modules/verification';
 import {
   mountGroupsCreateRoutes,
+  mountGroupsManageRoutes,
   mountGroupsInvitesRoutes,
   mountGroupsMembershipRoutes,
   mountGroupsMessagesRoutes,
   mountGroupsReadRoutes,
   type GroupsCreate,
   type GroupsInvites,
+  type GroupsManage,
   type GroupsMembership,
   type GroupsMessages,
   type GroupsReads,
@@ -491,6 +493,8 @@ export interface SurfaceDeps {
   memberGroupsMembership?: GroupsMembership;
   /** MOD-12-API-05: invites, invite candidates and members. */
   memberGroupsInvites?: GroupsInvites;
+  /** MOD-12-API-08: edit, delete, roles, transfer, pins and the pinned strip. */
+  memberGroupsManage?: GroupsManage;
   /** MOD-12-API-06: group messages, read position and reactions. */
   memberGroupsMessages?: GroupsMessages;
   /** MOD-08-API-06: the chat send. */
@@ -706,6 +710,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountGroupsReadRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberGroups ? { groups: deps.memberGroups } : {}),
+    });
+    // MOD-12-API-08: the owner and admin controls.
+    mountGroupsManageRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberGroupsManage ? { manage: deps.memberGroupsManage } : {}),
     });
     // MOD-12-API-06: group messages, read position and reactions.
     mountGroupsMessagesRoutes(router, {

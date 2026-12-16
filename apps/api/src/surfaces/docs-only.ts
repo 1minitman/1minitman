@@ -20,28 +20,6 @@ import {
   conversationMediaRoute,
   conversationThreadRoute,
   discoveryDeckRoute,
-  GROUP_MEMBER_ROUTES,
-  groupCreateRoute,
-  groupDetailRoute,
-  groupInviteAcceptRoute,
-  groupInviteCandidatesRoute,
-  groupInviteDeclineRoute,
-  groupInvitesSendRoute,
-  groupJoinRoute,
-  groupLeaveRoute,
-  groupMemberApproveRoute,
-  groupMemberDeclineRoute,
-  groupMemberRemoveRoute,
-  groupMembersRoute,
-  groupMuteRoute,
-  groupMessageDeleteRoute,
-  groupMessageSendRoute,
-  groupMessagesRoute,
-  groupReactionDeleteRoute,
-  groupReactionSetRoute,
-  groupReadRoute,
-  groupsListRoute,
-  myGroupInvitesRoute,
 } from '@1minitman/contracts/routes';
 import type { Router } from '../platform/http/router';
 
@@ -53,31 +31,6 @@ import type { Router } from '../platform/http/router';
 // A handler task that mounts one of these with `router.openapi(route, …)` deletes its entry here
 // and from `docs-only.test.ts` in the same change. The test fails while a path is both listed
 // and mounted, and while the list and the document disagree.
-
-/** The Groups routes already mounted (MOD-12-API-02 to -06). */
-const GROUP_ROUTES_MOUNTED = [
-  groupsListRoute,
-  groupDetailRoute,
-  groupCreateRoute,
-  groupJoinRoute,
-  groupLeaveRoute,
-  groupMuteRoute,
-  groupMessageDeleteRoute,
-  groupMessageSendRoute,
-  groupMessagesRoute,
-  groupReactionDeleteRoute,
-  groupReactionSetRoute,
-  groupReadRoute,
-  groupMemberApproveRoute,
-  groupMemberDeclineRoute,
-  groupMemberRemoveRoute,
-  groupInvitesSendRoute,
-  myGroupInvitesRoute,
-  groupInviteCandidatesRoute,
-  groupInviteAcceptRoute,
-  groupInviteDeclineRoute,
-  groupMembersRoute,
-] as const;
 
 /** The routes registered docs-only, by the task that builds each handler. */
 export const DOCS_ONLY_MEMBER_ROUTES = [
@@ -95,8 +48,6 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   // MOD-08-API-06
   // MOD-08-API-07
   // MOD-08-API-09
-  // MOD-12-API-07 and -08 (MOD-12-API-01, P-0533); MOD-12-API-02 to -06 mounted theirs
-  ...GROUP_MEMBER_ROUTES.filter((route) => !GROUP_ROUTES_MOUNTED.includes(route as never)),
   // MOD-13-API-06 and -07 (MOD-13-API-01, P-0548); MOD-13-API-05 mounted the trusted contacts; MOD-13-API-02 mounted the venue search,
   // MOD-13-API-03 the meet-up create, read, answer, proposal and cancel, MOD-13-API-04 the
   // check-in, snooze and help
