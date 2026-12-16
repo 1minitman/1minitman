@@ -370,6 +370,8 @@ describe('POST /public/v1/uploads', () => {
     expect(rows).toEqual([]);
     // The URL is a presign's for a key no real upload holds, with a forged signature.
     expect(declared).toHaveLength(1);
+    // The decoy asks for the real URL lifetime (`web_uploads.url_ttl_seconds`), as a real upload does.
+    expect(declared[0]!.ttl).toBe(600);
     const key = declared[0]!.declaration.key;
     expect(key).toMatch(/^web\/contact_attachment\/[0-9a-f]{8}-[0-9a-f]{4}-0[0-9a-f]{3}-/);
     const signature = new URL(body.url).searchParams.get('X-Amz-Signature');
