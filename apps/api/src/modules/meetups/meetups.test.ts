@@ -111,7 +111,7 @@ const fake = (over: Partial<MeetupsStore> = {}) => {
 const guards: MemberGuards = {
   requireMember: () =>
     createMiddleware<AppEnv>(async (c, next) => {
-      c.set('member', { memberId: ME, sessionId: 's' });
+      c.set('member', { memberId: ME, sessionId: 's', clientKind: 'app' });
       await next();
     }),
   requireRecentAuth: () => createMiddleware<AppEnv>(async (_c, next) => next()),

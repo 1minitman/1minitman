@@ -187,7 +187,13 @@ import {
   redisIntroPresence,
 } from './modules/messaging';
 import { blockedListCodec, createBlockService, postgresBlockStore } from './modules/safety-blocks';
-import { createVenuesSearch, postgresVenuesReader, venuesCodecs } from './modules/meetups';
+import {
+  createMeetups,
+  createVenuesSearch,
+  postgresMeetupsStore,
+  postgresVenuesReader,
+  venuesCodecs,
+} from './modules/meetups';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
 import { MAX_BODY_BYTES } from './platform/body-limit';
 import {
@@ -1010,6 +1016,14 @@ const app = createApp({
     memberVenues: createVenuesSearch({
       reader: postgresVenuesReader(database),
       codecs: venuesCodecs(),
+    }),
+    // MOD-13-API-03 (TRX-340): meet-ups through migration 0154's definers.
+    memberMeetups: createMeetups({
+      store: postgresMeetupsStore(database),
+      entitlements: createEntitlementResolver({
+        source: postgresEntitlementSource(database),
+        cache: redisEntitlementCache(redis),
+      }),
     }),
     // MOD-08-API-08 (TRX-264): Direct Specs and DM requests through migration 0089's functions.
     memberDirectSpecs: createDirectSpecs({
