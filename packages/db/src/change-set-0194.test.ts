@@ -437,15 +437,17 @@ describe.skipIf(!ready)('0194 · discovery_candidates()', () => {
     const shown = `${SET}_sh`;
     const unshown = `${SET}_un`;
     const gated = `${SET}_ga`;
+    // Consent-gated yet shown on the profile: only needs_consent keeps it off a card.
+    const gatedShown = `${SET}_gs`;
     await owner`
       INSERT INTO option_sets (key, label_key, needs_consent, show_on_profile)
       VALUES (${shown}, 'test.shown', NULL, true), (${unshown}, 'test.unshown', NULL, false),
-             (${gated}, 'test.gated', 'faith', false)`;
+             (${gated}, 'test.gated', 'faith', false), (${gatedShown}, 'test.gatedshown', 'faith', true)`;
     await owner`
       INSERT INTO options (set_key, key, label_key, sort, is_prefer_not_to_say)
-      VALUES (${shown}, 'b', 'test.b', 2, false), (${shown}, 'a', 'test.a', 1, false),
+      VALUES (${shown}, 'b', 'test.b', 1, false), (${shown}, 'a', 'test.a', 2, false),
              (${shown}, 'pnts', 'test.pnts', 9, true), (${unshown}, 'x', 'test.x', 1, false),
-             (${gated}, 'g', 'test.g', 1, false)`;
+             (${gated}, 'g', 'test.g', 1, false), (${gatedShown}, 'h', 'test.h', 1, false)`;
     const answer = async (user: string, set: string, keys: string[]) => {
       await worker`
         INSERT INTO profile_answers (user_id, option_id, set_key)
@@ -461,14 +463,23 @@ describe.skipIf(!ready)('0194 · discovery_candidates()', () => {
     await answer(viewer, shown, ['a', 'b', 'pnts']);
     await answer(viewer, unshown, ['x']);
     await answer(viewer, gated, ['g']);
+    await answer(viewer, gatedShown, ['h']);
     const both = await person();
     await answer(both, shown, ['a', 'b', 'pnts']);
     await answer(both, unshown, ['x']);
     await answer(both, gated, ['g']);
+    await answer(both, gatedShown, ['h']);
     const one = await person();
     await answer(one, shown, ['b']);
     const none = await person();
     await answer(none, unshown, ['x']);
+    // Both members hold the gated answers and both consent to faith now: a card still never shows
+    // a consent-gated set (TRX-306: only on a live match, which the deck never names).
+    for (const member of [viewer, both]) {
+      await worker`
+        INSERT INTO consent_records (user_id, kind, action, version, screen_code)
+        VALUES (${member}, 'faith', 'granted'::consent_action_t, '1.0', 'P0634')`;
+    }
     const rows = new Map((await candidates(viewer)).map((row) => [row.user_id, row.shared_specs]));
     const direct = async (target: string) =>
       asMember(viewer, async (tx) => {
@@ -480,12 +491,13 @@ describe.skipIf(!ready)('0194 · discovery_candidates()', () => {
     const pairs = [];
     for (const id of [both, one, none, ok]) pairs.push([rows.get(id), await direct(id)]);
     for (const [fromQuery, fromFunction] of pairs) expect(fromQuery).toEqual(fromFunction);
-    // And what they are: the shown set only, in the catalogue order, never pnts, unshown or gated.
-    expect(rows.get(both)).toEqual([`${shown}:a`, `${shown}:b`]);
+    // And what they are: the shown set only, in the catalogue's sort order (b sorts before a),
+    // never prefer-not-to-say, an unshown set, or a set that needs consent, shown or not.
+    expect(rows.get(both)).toEqual([`${shown}:b`, `${shown}:a`]);
     expect(rows.get(one)).toEqual([`${shown}:b`]);
     expect(rows.get(none)).toEqual([]);
-    await owner`DELETE FROM profile_answers WHERE set_key IN (${shown}, ${unshown}, ${gated})`;
-    await owner`DELETE FROM option_sets WHERE key IN (${shown}, ${unshown}, ${gated})`;
+    await owner`DELETE FROM profile_answers WHERE set_key IN (${shown}, ${unshown}, ${gated}, ${gatedShown})`;
+    await owner`DELETE FROM option_sets WHERE key IN (${shown}, ${unshown}, ${gated}, ${gatedShown})`;
   });
 
   test('international: only the viewer’s chosen countries, never their own distance', async () => {
@@ -543,6 +555,31 @@ describe.skipIf(!ready)('0194 · discovery_candidates()', () => {
     expect(order).toEqual([star, close, far, stale]);
     expect(rows.map((row) => row.rank)).toEqual(rows.map((_, i) => i + 1));
     expect(rows.find((row) => row.user_id === star)!.spotlight).toBe(true);
+  });
+
+  test('Spotlight: only a live turn inside its window; an ended, a future or a scheduled one is not', async () => {
+    const monday = new Date();
+    monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7));
+    const week = monday.toISOString().slice(0, 10);
+    const turn = async (status: string, startsHoursFromNow: number, endsHoursFromNow: number) => {
+      const id = await person();
+      await owner`
+        INSERT INTO spotlight_rotations (user_id, week_start, turn_no, starts_at, ends_at, status)
+        VALUES (${id}, ${week}, 1, now() + make_interval(hours => ${startsHoursFromNow}),
+                now() + make_interval(hours => ${endsHoursFromNow}), ${status})`;
+      return id;
+    };
+    const live = await turn('live', -1, 1);
+    const ended = await turn('live', -3, -1);
+    const future = await turn('live', 1, 3);
+    const scheduled = await turn('scheduled', -1, 1);
+    const rows = new Map((await candidates(v)).map((row) => [row.user_id, row.spotlight]));
+    expect([live, ended, future, scheduled].map((id) => rows.get(id))).toEqual([
+      true,
+      false,
+      false,
+      false,
+    ]);
   });
 
   test('the limit is clamped to the deck’s 50 and never below 0', async () => {
