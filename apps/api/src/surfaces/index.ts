@@ -22,6 +22,8 @@ import {
 } from '../modules/groups';
 import {
   mountMeetupsRoutes,
+  mountTrustedContactsRoutes,
+  type TrustedContacts,
   mountVenuesRoutes,
   type Meetups,
   type VenuesSearch,
@@ -495,6 +497,8 @@ export interface SurfaceDeps {
   memberVenues?: VenuesSearch;
   /** MOD-13-API-03: meet-ups (create, read, answer, propose, cancel). Absent, 503 after the guard. */
   memberMeetups?: Meetups;
+  /** MOD-13-API-05: LG4's trusted contacts. Absent, 503 after the guard. */
+  memberTrustedContacts?: TrustedContacts;
   /** MOD-06-API-02: the badge overview and the member's vibes. Absent, the routes answer 503. */
   memberBadge?: BadgeStore;
   /** MOD-06-API-05: submit, status and fix. Absent, the three routes answer 503. */
@@ -681,6 +685,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.member,
       idempotency: deps.idempotency,
       ...(deps.memberMeetups ? { meetups: deps.memberMeetups } : {}),
+    });
+    // MOD-13-API-05: LG4's trusted contacts.
+    mountTrustedContactsRoutes(router, {
+      guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
+      ...(deps.memberTrustedContacts ? { contacts: deps.memberTrustedContacts } : {}),
     });
     // MOD-08-API-05: the chat list and search.
     // MOD-12-API-05: invites and members; before the reads, for the fixed invite-candidates path.
