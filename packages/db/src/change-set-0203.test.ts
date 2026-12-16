@@ -74,4 +74,19 @@ describe.skipIf(!ready)('0203 · refresh_stats_view()', () => {
       expect(held!.done).toBe(false);
     });
   });
+
+  test('the refresh is concurrent: a reader is not blocked while a refresh’s transaction is open', async () => {
+    // A plain REFRESH takes ACCESS EXCLUSIVE until commit and would block every dashboard read;
+    // CONCURRENTLY takes EXCLUSIVE, which readers pass. The reader gives up after 500 ms.
+    await worker.begin(async (tx) => {
+      const [done] = await tx<{ done: boolean }[]>`
+        SELECT refresh_stats_view('mv_moderation_sla') AS done`;
+      expect(done!.done).toBe(true);
+      const read = await owner.begin(async (reader) => {
+        await reader`SET LOCAL lock_timeout = '500ms'`;
+        return refusal(() => reader`SELECT count(*) FROM mv_moderation_sla`);
+      });
+      expect(read).toBe('ok');
+    });
+  });
 });
