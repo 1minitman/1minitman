@@ -116,6 +116,51 @@ describe('the answers the platform adds (P-0630)', () => {
     expect(deriveResponses({ ...route, request: undefined }).responses).toBe(route.responses);
   });
 
+  test('deriving and registering leave a fresh route as authored (no change in place)', () => {
+    // A route no earlier test or file has registered, so an in-place change cannot hide behind
+    // an earlier, idempotent derivation (review of #624).
+    const fresh = () =>
+      createRoute({
+        method: 'post',
+        path: '/fresh/{id}',
+        request: {
+          params: z.object({ id: z.uuid() }),
+          body: { content: json(z.object({ name: z.string() })), required: true },
+        },
+        responses: { ...problemResponses('not_found'), 200: { description: 'Done.' } },
+        [RATE_LIMIT_POLICY_EXTENSION]: 'login.ip',
+      });
+    const route = fresh();
+    const authored = JSON.stringify(route.responses);
+    const member = { ...surfaceContext('member'), basePath: '/v1' };
+    const derived = deriveResponses(route, member);
+    expect(Object.keys(derived.responses)).toEqual(
+      expect.arrayContaining(['400', '422', '429', '503']),
+    );
+    expect(JSON.stringify(route.responses)).toBe(authored);
+    expect(route.responses).not.toHaveProperty('422');
+    expect(declared(route, 404)).toEqual(['not_found']);
+    createRouter(surfaceContext('member'))
+      .basePath('/v1')
+      .openapi(route, (c) => c.body(null, 200));
+    expect(JSON.stringify(route.responses)).toBe(authored);
+    expect(JSON.stringify(route.responses)).toBe(JSON.stringify(fresh().responses));
+  });
+
+  test("a route's own 500 is kept when a derived problem response is added", () => {
+    const own500 = { description: 'The route’s own failure.', content: json(z.object({})) };
+    const route = createRoute({
+      method: 'post',
+      path: '/own-500',
+      request: { body: { content: json(z.object({ name: z.string() })), required: true } },
+      responses: { 200: { description: 'Done.' }, 500: own500 },
+    });
+    const derived = deriveResponses(route);
+    expect(declared(derived, 422)).toEqual(['validation']);
+    expect(declared(derived, 400)).toEqual(['bad_request']);
+    expect(derived.responses[500]).toBe(own500);
+  });
+
   test('the route constants stay as authored after the whole app registers them', () => {
     const before = JSON.stringify(
       Object.values(contractRoutes).filter(
