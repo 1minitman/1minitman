@@ -139,6 +139,7 @@ import {
 import { FORM_TIMING_KEYS, formTokensFor } from './modules/public-forms';
 import { parseLimits, postgresWebUploadStore, WEB_UPLOAD_KEYS } from './modules/web-uploads';
 import { NEWSLETTER_SETTING_KEYS, postgresNewsletterStore } from './modules/newsletter';
+import { postgresWaitlistStore } from './modules/waitlist';
 import {
   CONTACT_KEYS,
   parseContactLimits,
@@ -1006,6 +1007,12 @@ const app = createApp({
           ),
         }),
     },
+    // MOD-15-API-08 (P-0620, TRX-427): the website waitlist (double opt-in, W01 by the outbox).
+    waitlist: postgresWaitlistStore({
+      database,
+      cipher: fieldKeys ? createFieldCipher(fieldKeys) : null,
+      appEnv: env.APP_ENV,
+    }),
     // MOD-11-API-07 (P-0559, TRX-344): the website newsletter (double opt-in, W03 by the outbox).
     newsletter: postgresNewsletterStore({
       database,

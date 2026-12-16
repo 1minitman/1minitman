@@ -20,6 +20,7 @@ export * from './schemas/public-forms';
 export * from './schemas/web-uploads';
 export * from './schemas/contact';
 export * from './schemas/newsletter';
+export * from './schemas/waitlist';
 export * from './schemas/member-account-status';
 export * from './schemas/plans';
 export * from './schemas/cms-blocks';

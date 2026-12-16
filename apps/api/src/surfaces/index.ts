@@ -176,6 +176,7 @@ import {
 import { mountUploadRoute, type UploadRouteDeps } from '../modules/web-uploads';
 import { mountContactRoutes, type ContactDeps } from '../modules/contact';
 import { mountNewsletterRoutes, type NewsletterStore } from '../modules/newsletter';
+import { mountWaitlistRoutes, type WaitlistStore } from '../modules/waitlist';
 import {
   mountActionsRoutes,
   mountChatListRoutes,
@@ -322,6 +323,8 @@ export interface SurfaceDeps {
   contact?: ContactDeps;
   /** MOD-11-API-07 (P-0559, TRX-344): the website newsletter. Absent: its routes answer 503. */
   newsletter?: NewsletterStore;
+  /** MOD-15-API-08 (P-0620, TRX-427): the website waitlist. Absent: its routes answer 503. */
+  waitlist?: WaitlistStore;
   // Absent in tests of other surfaces and in the document emitter: the route answers 503.
   /** MOD-01: what the admin-access routes read (`GET /admin/v1/me`). */
   adminAccess: {
@@ -917,6 +920,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountNewsletterRoutes(router, {
       forms,
       ...(deps.newsletter ? { store: deps.newsletter } : {}),
+    });
+    // MOD-15-API-08 (P-0620): W25's join and confirmation (double opt-in, W01 by the outbox).
+    mountWaitlistRoutes(router, {
+      forms,
+      ...(deps.waitlist ? { store: deps.waitlist } : {}),
     });
     // MOD-16-API-01 (P-0575; GAP-MOD16-19, TRX-021): W35's version list.
     mountPublicLegalRoutes(router, { ...(deps.memberSetup ? { setup: deps.memberSetup } : {}) });
