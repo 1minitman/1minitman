@@ -41,8 +41,15 @@ export interface WriteEffects {
   country: string | null;
   /** The queues whose cases changed. */
   queues: string[];
-  /** The member is told, with this reason (rule 17, 19). */
-  notify: { kind: 'media_rejected' | 'prompt_removed'; reasonCode: string } | null;
+  /**
+   * The member is told, with this reason and its `decision_reasons.member_message_key` (rule 17,
+   * 19; P-0646): null when the reason has none.
+   */
+  notify: {
+    kind: 'media_rejected' | 'prompt_removed';
+    reasonCode: string;
+    memberMessageKey: string | null;
+  } | null;
 }
 
 export interface ClaimOutcome {
@@ -118,4 +125,6 @@ export type MemberNotifier = (notice: {
   kind: 'media_rejected' | 'prompt_removed';
   memberId: string;
   reasonCode: string;
+  /** The reason's member message, the template MOD-11's sender renders (P-0646). */
+  memberMessageKey: string | null;
 }) => Promise<void>;
