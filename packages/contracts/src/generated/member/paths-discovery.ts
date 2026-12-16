@@ -99,7 +99,7 @@ export interface paths {
         };
         /**
          * The discovery deck (D1)
-         * @description Up to 10 cards for the tab, the daily counter, and the scarcity, empty or opening-soon block when it applies (rules 12–17). At the daily cap: 402 `quota_exhausted` with `limit`, `used` and `upsell` (`B0` for unverified, `D15` Premium for verified Free; rule 11). `international` needs `discovery.international` (Gold).
+         * @description Up to 10 cards for the tab, the daily counter, and the scarcity, empty or opening-soon block when it applies (rules 12–17). At the daily cap: 402 `quota_exhausted` with `limit`, `used` and `upsell` (`B0` for unverified, `D15` Premium for verified Free; rule 11). `international` needs `discovery.international` (Gold). `nearby` and `new` have no rule yet (GAP-MOD07-32, GAP-MOD07-33): 422 `validation` with `tab` `not_allowed`.
          */
         get: {
             parameters: {
@@ -140,8 +140,17 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `entitlement`: Entitlement required; `restricted`: Account restricted */
+                /** @description `suspended`: Account suspended; `entitlement`: Entitlement required; `restricted`: Account restricted */
                 403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -160,6 +169,15 @@ export interface paths {
                 };
                 /** @description `internal`: Internal error */
                 500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
                     headers: {
                         [name: string]: unknown;
                     };

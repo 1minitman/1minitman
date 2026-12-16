@@ -46,12 +46,14 @@ import { mountEventRoutes, type EventIngest } from '../modules/analytics';
 import { mountCallRoutes, type CallRoutesDeps } from '../modules/calls';
 import {
   mountHideRoutes,
+  mountDeckRoute,
   mountLikesListRoute,
   mountLikesRoutes,
   mountMatchViewRoute,
   mountReactionRoutes,
   mountSpecProfileRoute,
   type HideList,
+  type Deck,
   type Likes,
   type LikesSettings,
   type MatchViews,
@@ -587,6 +589,8 @@ export interface SurfaceDeps {
   discoverySpecProfiles?: SpecProfiles;
   discoveryLikes?: Likes;
   discoveryMatchViews?: MatchViews;
+  /** P-0621 (TRX-404): the deck (`GET /v1/discovery/deck`, MOD-07-API-02). Absent, it answers 503. */
+  discoveryDeck?: Deck;
 }
 
 /** Without a flag reader, calls read as off (MOD-08-API-11). */
@@ -744,6 +748,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountLikesRoutes(router, {
       guards: deps.auth.member,
       ...(deps.discoveryLikesSettings ? { settings: deps.discoveryLikesSettings } : {}),
+    });
+    // P-0621: the deck.
+    mountDeckRoute(router, {
+      guards: deps.auth.member,
+      ...(deps.discoveryDeck ? { deck: deps.discoveryDeck } : {}),
     });
     // P-0618: the spec profile, the likes list and the match views (the deck's wiring follow-up).
     mountSpecProfileRoute(router, {

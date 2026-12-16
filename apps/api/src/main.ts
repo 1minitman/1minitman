@@ -22,6 +22,7 @@ import {
 } from './modules/groups';
 import { createAnalyticsModule } from './modules/analytics';
 import {
+  createDeck,
   createDiscoveryModule,
   databaseAppliedSpecConsent,
   createHideList,
@@ -33,6 +34,12 @@ import {
   postgresHiddenProfiles,
   postgresMatchReader,
   postgresSpecProfileReader,
+  postgresCandidateSource,
+  postgresDeckReader,
+  postgresSpecLedger,
+  redisDeckCache,
+  resolverDeckEntitlements,
+  specQuotaPort,
   noPendingActionCapture,
   postgresRestrictionCheck,
   redisPresence,
@@ -807,6 +814,28 @@ const discoveryMatchViews = createMatchViews({
   onBadgeError,
 });
 
+// P-0621 (TRX-404), the deck (MOD-07-API-02 part b): rule 12's candidates from
+// `discovery_candidates()` (migration 0194), deal-breakers with Premium+, the 50 cached per tab,
+// the merged spec quota and served set, and the cards' shared adapters above.
+const deckEntitlements = resolverDeckEntitlements(memberEntitlements);
+const discoveryDeck = createDeck({
+  candidates: postgresCandidateSource(database, deckEntitlements),
+  consent: specConsent,
+  cache: redisDeckCache(redis),
+  served: discovery.servedSet,
+  reader: postgresDeckReader(database),
+  signer: cardPhotoSigner,
+  presence: redisPresence(redis),
+  restriction: postgresRestrictionCheck(database),
+  entitlements: deckEntitlements,
+  quota: specQuotaPort({
+    database,
+    quota: discovery.specQuota,
+    ledger: postgresSpecLedger(database),
+    redis,
+  }),
+});
+
 // Google and Apple sign-in (MOD-03-API-06a) on the same core and sign-in step. The S2 code e-mail
 // waits for MOD-11's template (GAP-MOD03-31): `oauth/link/start` answers 503 until it is wired.
 const memberOAuth =
@@ -1295,6 +1324,7 @@ const app = createApp({
       entitlements: memberEntitlements,
     }),
     // P-0618: the spec profile, the likes list and the match views.
+    discoveryDeck,
     discoverySpecProfiles,
     discoveryLikes,
     discoveryMatchViews,

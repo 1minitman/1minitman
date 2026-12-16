@@ -16,7 +16,6 @@ import {
   BUILD_STATUS_EXTENSION,
   conversationMediaRoute,
   conversationThreadRoute,
-  discoveryDeckRoute,
   GROUP_MEMBER_ROUTES,
   groupCreateRoute,
   groupDetailRoute,
@@ -83,8 +82,6 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   badgeLivenessResultRoute,
   // MOD-09-API-05 (the age-check upload, GAP-MOD09-02)
   ageCheckSubmitRoute,
-  // MOD-07-API-02
-  discoveryDeckRoute,
   // MOD-08-API-04
   // MOD-08-API-05
   conversationThreadRoute,

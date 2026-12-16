@@ -576,6 +576,10 @@ GRANT EXECUTE ON FUNCTION answer_checkin(uuid, uuid, text) TO app_api;
 GRANT EXECUTE ON FUNCTION snooze_checkin(uuid, uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION raise_escalation(uuid, escalation_kind_t, uuid, uuid, uuid, uuid)
   TO app_api, app_admin_api, app_worker;
+-- Migration 0194 (TRX-404): discovery_candidates() is the deck's one way to rule 12's candidates
+-- (definer, 0007 actor guard, card-safe columns only). account_restriction_live() has no grant:
+-- only that definer calls it.
+GRANT EXECUTE ON FUNCTION discovery_candidates(uuid, text, integer, boolean) TO app_api;
 
 -- Analytics: aggregates only.
 GRANT SELECT ON mv_admin_daily_kpis, mv_revenue_daily, mv_moderation_sla, v_research_summary TO app_readonly;
