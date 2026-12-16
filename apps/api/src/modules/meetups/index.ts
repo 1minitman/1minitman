@@ -9,13 +9,3 @@ export { createMeetups, type Meetups } from './application/meetups';
 export type { MeetupsStore } from './application/meetup-ports';
 export { mountMeetupsRoutes, type MeetupsRoutesDeps } from './http/meetups-routes';
 export { postgresMeetupsStore } from './infrastructure/meetups-store';
-export {
-  createTrustedContacts,
-  type TrustedContacts,
-  type TrustedContactsStore,
-} from './application/trusted-contacts';
-export {
-  mountTrustedContactsRoutes,
-  type TrustedContactsRoutesDeps,
-} from './http/trusted-contacts-routes';
-export { postgresTrustedContactsStore } from './infrastructure/trusted-contacts-store';

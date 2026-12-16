@@ -81,17 +81,6 @@ export const problemFor = (refusal: MeetupRefusal): ProblemError => {
       return new ProblemError('illegal_state', { detail: 'The meet-up is not open.' });
     case 'not_due':
       return new ProblemError('illegal_state', { detail: 'The check-in is not due yet.' });
-    case 'contact_limit':
-      return new ProblemError('illegal_state', {
-        detail: 'You already have the most trusted contacts allowed.',
-      });
-    case 'duplicate_contact':
-      return new ProblemError('illegal_state', { detail: 'This number is already a contact.' });
-    case 'own_number':
-      return new ProblemError('validation', {
-        detail: 'A trusted contact cannot be your own number.',
-        errors: [{ path: 'phone', code: 'self', message: 'Your own number' }],
-      });
     case 'snooze_limit':
       return new ProblemError('illegal_state', {
         detail: 'No snoozes are left for this check-in.',
