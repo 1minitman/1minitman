@@ -154,6 +154,7 @@ import type { AdminStreamHub, WebSocketGateway } from '../platform/realtime';
 import { emptyAdminSearch, mountAdminSearchRoute, type AdminSearch } from '../platform/search';
 import { mountConsoleRoutes, type ConsoleRepository } from '../modules/console';
 import { mountHelpRoutes, type HelpStore } from '../modules/help';
+import { mountSupportRoutes, type SupportStore } from '../modules/support';
 import {
   mountStandingRoutes,
   type AppealService,
@@ -444,6 +445,8 @@ export interface SurfaceDeps {
   memberPrompts?: Prompts;
   /** MOD-14-API-01 (P-0540): the help centre. */
   memberHelp?: HelpStore;
+  /** MOD-14-API-02 (P-0544): member tickets, messages and feedback. */
+  memberSupport?: SupportStore;
   /** MOD-09-API-02b: the client abuse-rule pack. Absent, the route answers 503. */
   memberRulePack?: RulePackSource;
   /** MOD-05-API-07: standing (H6, AS1) and appeals. Absent, the routes answer 503. */
@@ -668,6 +671,10 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountHelpRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberHelp ? { store: deps.memberHelp } : {}),
+    });
+    mountSupportRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberSupport ? { store: deps.memberSupport } : {}),
     });
     mountStandingRoutes(router, { ...deps.memberStanding, guards: deps.auth.member });
     mountAnnouncementMemberRoutes(router, {

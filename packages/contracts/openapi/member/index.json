@@ -15,6 +15,7 @@
     "paths-direct-specs.json",
     "paths-discovery.json",
     "paths-events.json",
+    "paths-feedback.json",
     "paths-group-invites.json",
     "paths-groups.json",
     "paths-help.json",
@@ -34,6 +35,7 @@
     "paths-requests.json",
     "paths-specs.json",
     "paths-spotlight.json",
+    "paths-support.json",
     "paths-verification.json"
   ]
 }
