@@ -1,17 +1,7 @@
 import {
-  MEETUP_MEMBER_ROUTES,
-  MEETUP_PUBLIC_ROUTES,
-  abuseRulePackRoute,
   ageCheckSubmitRoute,
-  badgeFixRoute,
   badgeLivenessResultRoute,
   badgeLivenessSessionRoute,
-  badgePhoneConfirmRoute,
-  badgePhoneStartRoute,
-  badgeStatusRoute,
-  badgeSubmitRoute,
-  blockCreateRoute,
-  blockDeleteRoute,
   BUILD_STATUS_EXTENSION,
   callAnswerRoute,
   callDeclineRoute,
@@ -25,12 +15,10 @@ import {
   likesListRoute,
   matchViewRoute,
   memberStatusRoute,
-  myBlockedRoute,
-  myReportsRoute,
-  reportCreateRoute,
   specProfileRoute,
-  spotlightOptOutRoute,
-  spotlightViewRoute,
+  GROUP_MEMBER_ROUTES,
+  groupDetailRoute,
+  groupsListRoute,
 } from '@1minitman/contracts/routes';
 import type { Router } from '../platform/http/router';
 
@@ -45,25 +33,9 @@ import type { Router } from '../platform/http/router';
 
 /** The routes registered docs-only, by the task that builds each handler. */
 export const DOCS_ONLY_MEMBER_ROUTES = [
-  // MOD-06-API-03
-  badgePhoneStartRoute,
-  badgePhoneConfirmRoute,
   // MOD-06-API-04
   badgeLivenessSessionRoute,
   badgeLivenessResultRoute,
-  // MOD-06-API-05
-  badgeSubmitRoute,
-  badgeStatusRoute,
-  badgeFixRoute,
-  // MOD-09-API-02 (the client rule pack, GAP-MOD09-12)
-  abuseRulePackRoute,
-  // MOD-09-API-03
-  blockCreateRoute,
-  blockDeleteRoute,
-  myBlockedRoute,
-  // MOD-09-API-04
-  reportCreateRoute,
-  myReportsRoute,
   // MOD-09-API-05 (the age-check upload, GAP-MOD09-02)
   ageCheckSubmitRoute,
   // MOD-07-API-02
@@ -75,9 +47,6 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   matchViewRoute,
   // MOD-07-API-07
   memberStatusRoute,
-  // MOD-07-API-08
-  spotlightViewRoute,
-  spotlightOptOutRoute,
   // MOD-08-API-02
   matchesListRoute,
   // MOD-08-API-04
@@ -93,25 +62,11 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   callDeclineRoute,
   callEndRoute,
   callFeedbackRoute,
-  // MOD-13-API-02 to -07 (MOD-13-API-01, P-0548)
-  ...MEETUP_MEMBER_ROUTES,
+  // MOD-12-API-03 to -08 (MOD-12-API-01, P-0533); MOD-12-API-02 mounted the list and the read
+  ...GROUP_MEMBER_ROUTES.filter((route) => route !== groupsListRoute && route !== groupDetailRoute),
 ] as const;
 
-/** The public routes registered docs-only (`/public/v1`), by the task that builds each handler. */
-export const DOCS_ONLY_PUBLIC_ROUTES = [
-  // MOD-13-API-06 (MOD-13-API-01, P-0548): LG5, the trusted contact's page
-  ...MEETUP_PUBLIC_ROUTES,
-] as const;
-
-/** Registers the docs-only public routes in `router`'s OpenAPI registry; mounts no handler. */
-export const registerDocsOnlyPublicRoutes = (router: Router): Router => {
-  for (const route of DOCS_ONLY_PUBLIC_ROUTES) {
-    router.openAPIRegistry.registerPath({ ...route, [BUILD_STATUS_EXTENSION]: 'not-built' });
-  }
-  return router;
-};
-
-/** Registers the docs-only member routes in `router`'s OpenAPI registry; mounts no handler. */
+/** Registers the docs-only routes in `router`'s OpenAPI registry; mounts no handler. */
 export const registerDocsOnlyMemberRoutes = (router: Router): Router => {
   for (const route of DOCS_ONLY_MEMBER_ROUTES) {
     router.openAPIRegistry.registerPath({ ...route, [BUILD_STATUS_EXTENSION]: 'not-built' });
