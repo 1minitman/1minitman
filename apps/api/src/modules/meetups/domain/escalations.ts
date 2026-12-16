@@ -102,6 +102,24 @@ export const escalationScopeCondition = (
   return parts.length === 0 ? sql`false` : sql`(${sql.join(parts, sql` OR `)})`;
 };
 
+/**
+ * True when `assignee` is an active admin whose `safety.escalations` scope covers the escalation
+ * (as support tickets do, #540; coordinator, 16 Dec 2026): global, the member's country or city,
+ * or the `safety_desk` queue. Reads `v_admin_effective_permissions` (live roles only); its aliases
+ * (`ep`, `ea`) leave the caller's `p` and `u` free.
+ */
+export const escalationCoveredBy = (
+  assignee: SQL,
+  columns: { country: SQL; cityId: SQL },
+): SQL => sql`EXISTS (
+  SELECT 1 FROM v_admin_effective_permissions ep JOIN admin_users ea ON ea.id = ep.admin_id
+   WHERE ep.admin_id = ${assignee} AND ea.status = 'active'
+     AND ep.permission_key = ${ESCALATION_PERMISSION}
+     AND (ep.scope_kind = 'global'
+          OR (ep.scope_kind = 'country' AND ep.scope_value = ${columns.country})
+          OR (ep.scope_kind = 'city' AND ep.scope_value = ${columns.cityId}::text)
+          OR (ep.scope_kind = 'queue' AND ep.scope_value = ${SAFETY_DESK_QUEUE})))`;
+
 /** The status a step moves the escalation to, or null when it does not (a note). */
 export const statusAfterStep = (kind: string): string | null => {
   switch (kind) {

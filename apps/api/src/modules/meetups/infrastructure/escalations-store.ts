@@ -22,6 +22,7 @@ import {
   CLOSED_STATUSES,
   decodeQueueCursor,
   encodeQueueCursor,
+  escalationCoveredBy,
   escalationScopeCondition,
   ESCALATION_PERMISSION,
   isClosed,
@@ -331,20 +332,46 @@ export const postgresEscalationsStore = (database: Database): EscalationsStore =
     withAuditedAdminTx(database, actor.context, async (tx, audit) => {
       const row = await loadRow(tx, actor, id, true);
       refuseClosed(row);
-      // Only an active admin who holds the desk's permission through a live role (rule 30's
-      // other side: an admin who cannot open the desk is never assigned).
-      const holders = (await tx.execute(sql`
-        SELECT 1 FROM admin_users a
-          JOIN admin_user_roles ur ON ur.admin_id = a.id AND ur.revoked_at IS NULL
-                                  AND (ur.expires_at IS NULL OR ur.expires_at > now())
-          JOIN admin_roles r ON r.id = ur.role_id AND r.archived_at IS NULL
-          JOIN admin_role_permissions rp ON rp.role_id = r.id
-                                        AND rp.permission_key = ${ESCALATION_PERMISSION}
-         WHERE a.id = ${adminId}::uuid AND a.status = 'active'
-         LIMIT 1`)) as unknown as unknown[];
-      if (holders.length === 0) {
+      // Only an active admin who holds the desk's permission through a live role, and whose scope
+      // of it covers this escalation (coordinator, 16 Dec 2026, as support tickets do): an admin
+      // who could not open the escalation is never assigned it.
+      const [assignee] = (await tx.execute(sql`
+        SELECT EXISTS (
+                 SELECT 1 FROM admin_users a
+                   JOIN admin_user_roles ur ON ur.admin_id = a.id AND ur.revoked_at IS NULL
+                                           AND (ur.expires_at IS NULL OR ur.expires_at > now())
+                   JOIN admin_roles r ON r.id = ur.role_id AND r.archived_at IS NULL
+                   JOIN admin_role_permissions rp ON rp.role_id = r.id
+                                                 AND rp.permission_key = ${ESCALATION_PERMISSION}
+                  WHERE a.id = ${adminId}::uuid AND a.status = 'active') AS holder,
+               ${escalationCoveredBy(sql`${adminId}::uuid`, {
+                 country: sql`u.country::text`,
+                 cityId: sql`p.city_id`,
+               })} AS covers
+          FROM safety_escalations e
+          JOIN users u ON u.id = e.user_id
+          LEFT JOIN profiles p ON p.user_id = e.user_id
+         WHERE e.id = ${id}::uuid`)) as unknown as { holder: boolean; covers: boolean }[];
+      if (!assignee?.holder) {
         throw new ProblemError('validation', {
-          detail: 'The admin is not active or does not hold safety.escalations',
+          errors: [
+            {
+              path: 'admin_id',
+              code: 'not_allowed',
+              message: 'Not an active admin holding safety.escalations',
+            },
+          ],
+        });
+      }
+      if (!assignee.covers) {
+        throw new ProblemError('validation', {
+          errors: [
+            {
+              path: 'admin_id',
+              code: 'not_allowed',
+              message: 'Out of scope: the admin cannot open this escalation',
+            },
+          ],
         });
       }
       await tx.execute(sql`
