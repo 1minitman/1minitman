@@ -271,20 +271,19 @@ describe.skipIf(!ready)('the web checkout store on PostgreSQL', () => {
     const user = await member();
     await payment(user, 'black_badge', 'succeeded');
     const caller = { memberId: user, sessionId: crypto.randomUUID(), clientKind: 'web' as const };
-    expect(await reasonOf(createWebCheckoutModule({ database, env }).checkout(caller))).toBe(
-      'web_only',
-    );
-    const web = () => Promise.resolve(true);
+    // Rule 2 by the session's client (P-0593): an app session is refused before anything is read.
     expect(
       await reasonOf(
-        createWebCheckoutModule({ database, env, isWebSession: web }).checkout(caller),
+        createWebCheckoutModule({ database, env }).checkout({ ...caller, clientKind: 'app' }),
       ),
-    ).toBe('already_paid');
+    ).toBe('web_only');
+    expect(await reasonOf(createWebCheckoutModule({ database, env }).checkout(caller))).toBe(
+      'already_paid',
+    );
     for (const off of [{ FLUTTERWAVE_SECRET_KEY: '' }, { BILLING_WEB_URL: '' }]) {
       const module = createWebCheckoutModule({
         database,
         env: { ...env, ...off },
-        isWebSession: web,
       });
       expect(await reasonOf(module.checkout(caller))).toBe('dependency_unavailable');
     }

@@ -1,5 +1,6 @@
 import { prorate, type FlutterwaveClient, type PaymentChangeKind } from '@1minitman/billing';
 import { ProblemError } from '../../../platform/errors';
+import type { ClientKind } from '../../../platform/auth/principals';
 
 // Web checkout through Flutterwave (MOD-10-API-04a, P-0512; plan §4.1, rules 2, 5, 6, 8; TRX-302).
 // The API writes no money row (coordinator, 14 Dec 2026): it reads, creates Flutterwave's hosted
@@ -61,27 +62,25 @@ export type PlanChange =
 
 export type CancelReason = 'cost' | 'met' | 'few' | 'break' | 'unsafe' | 'other';
 
-/**
- * Rule 2: whether the session is the web app's. GAP-MOD10-50: sessions do not record their client
- * yet (P-0517), so until then nothing counts as web and the checkout routes answer 403.
- */
-export type WebSessionCheck = (sessionId: string) => Promise<boolean>;
-export const sessionKindNotRecorded: WebSessionCheck = () => Promise.resolve(false);
-
 export interface WebCheckoutDeps {
   store: WebCheckoutStore;
   /** Null while `FLUTTERWAVE_SECRET_KEY` is unset: every route answers 503. */
   flutterwave: () => FlutterwaveClient | null;
-  isWebSession: WebSessionCheck;
   /** `BILLING_WEB_URL`: where Flutterwave sends the member back; null answers 503. */
   webUrl: string | null;
   newReference?: () => string;
   now?: () => Date;
 }
 
+/**
+ * The member principal's fields the checkout reads. Rule 2: only a web-app session pays on the web;
+ * the session records its client (`sessions.client_kind`, migration 0122, P-0517), and the guard puts
+ * it on the principal (P-0593, closing GAP-MOD10-50).
+ */
 export interface Caller {
   memberId: string;
   sessionId: string;
+  clientKind: ClientKind;
 }
 
 export interface CheckoutStarted {
@@ -123,7 +122,7 @@ export const createWebCheckout = (deps: WebCheckoutDeps): WebCheckout => {
   const newReference = deps.newReference ?? (() => `fw.${crypto.randomUUID()}`);
   const now = deps.now ?? (() => new Date());
   const ready = async (caller: Caller) => {
-    if (!(await deps.isWebSession(caller.sessionId))) throw new ProblemError('web_only');
+    if (caller.clientKind !== 'web') throw new ProblemError('web_only');
     const client = deps.flutterwave();
     if (!client || !deps.webUrl) throw new ProblemError('dependency_unavailable');
     const facts = await deps.store.facts(caller.memberId);
@@ -267,7 +266,7 @@ export const createWebCheckout = (deps: WebCheckoutDeps): WebCheckout => {
     },
 
     async cancel(caller, reasons) {
-      if (!(await deps.isWebSession(caller.sessionId))) throw new ProblemError('web_only');
+      if (caller.clientKind !== 'web') throw new ProblemError('web_only');
       if (!deps.flutterwave()) throw new ProblemError('dependency_unavailable');
       const live = await webPlan(caller.memberId);
       // In grace Flutterwave has stopped the subscription itself after its retries; billing.sync

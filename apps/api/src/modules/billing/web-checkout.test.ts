@@ -16,7 +16,6 @@ import { createMemoryRateLimiter, createPolicyStore } from '../../platform/rate-
 import {
   createWebCheckout,
   mountWebBillingRoutes,
-  sessionKindNotRecorded,
   type WebCheckout,
   type WebCheckoutStore,
 } from './index';
@@ -39,7 +38,6 @@ const harness = (
     prices?: Record<string, { priceId: string; amountUsdCents: number; providerProductId: string }>;
     applied?: 'succeeded' | 'failed' | null;
     verified?: Partial<VerifiedPayment> | null;
-    web?: boolean;
     client?: boolean;
     webUrl?: string | null;
     live?: Partial<LivePlan> | null;
@@ -130,7 +128,6 @@ const harness = (
   const checkout = createWebCheckout({
     store,
     flutterwave: () => (over.client === false ? null : client),
-    isWebSession: () => Promise.resolve(over.web ?? true),
     webUrl: over.webUrl === undefined ? 'https://web.example/' : over.webUrl,
     newReference: () => `fw.ref${(n += 1)}`,
     // Ten of the period's thirty days used: the TRX-079 fixture.
@@ -146,12 +143,22 @@ const reasonOf = (promise: Promise<unknown>) =>
   );
 
 describe('web checkout', () => {
-  test('GAP-MOD10-50: until sessions record their client, no session is a web session', async () => {
-    expect(await sessionKindNotRecorded(SESSION)).toBe(false);
-    const { checkout, links } = harness({ web: false });
-    expect(await reasonOf(checkout.checkout(caller))).toBe('web_only');
-    expect(await reasonOf(checkout.subscribe(caller, 'premium'))).toBe('web_only');
-    expect(links).toEqual([]);
+  test('rule 2 (P-0593, GAP-MOD10-50): an app session is web_only on every web-only call, before any 503; a web session passes', async () => {
+    const app = { ...caller, clientKind: 'app' as const };
+    // With Flutterwave configured and without it: the app caller learns only that it is not web.
+    for (const over of [{}, { client: false }]) {
+      const { checkout, links, changes } = harness(over);
+      expect(await reasonOf(checkout.checkout(app))).toBe('web_only');
+      expect(await reasonOf(checkout.subscribe(app, 'premium'))).toBe('web_only');
+      expect(await reasonOf(checkout.change(app, 'gold'))).toBe('web_only');
+      expect(await reasonOf(checkout.cancel(app, ['other']))).toBe('web_only');
+      expect(await reasonOf(checkout.retryRenewal(app))).toBe('web_only');
+      expect(links).toEqual([]);
+      expect(changes).toEqual([]);
+    }
+    const { checkout } = harness();
+    expect(await reasonOf(checkout.checkout(caller))).toBe('ok');
+    expect(await reasonOf(checkout.subscribe(caller, 'premium'))).toBe('ok');
   });
 
   test('the Black Badge: the hosted link carries our opaque reference, the price and the member', async () => {
@@ -334,14 +341,13 @@ describe('changing a web plan (P-0516)', () => {
     ).toBe('dependency_unavailable');
   });
 
-  test('change refusals: none, store-billed, grace, ending, the same plan, not web', async () => {
+  test('change refusals: none, store-billed, grace, ending, the same plan', async () => {
     const cases: [Parameters<typeof harness>[0], string][] = [
       [{ live: null }, 'not_found'],
       [{ live: { provider: 'app_store' } }, 'store_billed'],
       [{ live: { status: 'grace' } }, 'payment_declined'],
       [{ live: { cancelAtPeriodEnd: true } }, 'subscription_ending'],
       [{}, 'validation'],
-      [{ web: false }, 'web_only'],
     ];
     for (const [over, code] of cases) {
       const target = over?.live === undefined && code === 'validation' ? 'premium' : 'gold';
@@ -368,7 +374,6 @@ describe('changing a web plan (P-0516)', () => {
       [{ live: null }, 'not_found'],
       [{ live: { provider: 'google_play' } }, 'store_billed'],
       [{ client: false }, 'dependency_unavailable'],
-      [{ web: false }, 'web_only'],
     ];
     for (const [over, code] of cases) {
       expect(await reasonOf(harness(over).checkout.cancel(caller, ['other']))).toBe(code);
@@ -400,8 +405,12 @@ describe('routes', () => {
     tokens: {
       verify: (token) =>
         Promise.resolve(
-          token === 'good'
-            ? { memberId: MEMBER, sessionId: SESSION, clientKind: 'web' as const }
+          token === 'good' || token === 'app'
+            ? {
+                memberId: MEMBER,
+                sessionId: SESSION,
+                clientKind: token === 'app' ? ('app' as const) : ('web' as const),
+              }
             : null,
         ),
     },
@@ -444,12 +453,13 @@ describe('routes', () => {
     path: string,
     body: unknown,
     key: string | null = crypto.randomUUID(),
+    token = 'good',
   ) =>
     app.request(`/v1/billing/flutterwave/${path}`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: 'Bearer good',
+        Authorization: `Bearer ${token}`,
         ...(key ? { 'Idempotency-Key': key } : {}),
       },
       body: JSON.stringify(body),
@@ -473,9 +483,15 @@ describe('routes', () => {
   });
 
   test('refusals: web only, validation, unauthenticated, not configured', async () => {
-    const app = (await appWith(harness({ web: false }).checkout)) as unknown as Router;
-    const res = await post(app, 'checkout', { product: 'black_badge' });
-    expect([res.status, await reason(res)]).toEqual([403, 'web_only']);
+    const app = (await appWith(harness().checkout)) as unknown as Router;
+    // Rule 2 over HTTP: an app session's token is refused on each web-only route (P-0593).
+    for (const [path, body] of [
+      ['checkout', { product: 'black_badge' }],
+      ['subscription', { plan: 'premium' }],
+    ] as const) {
+      const res = await post(app, path, body, crypto.randomUUID(), 'app');
+      expect([res.status, await reason(res)]).toEqual([403, 'web_only']);
+    }
     expect((await post(app, 'subscription', { plan: 'platinum' })).status).toBe(422);
     const anonymous = await app.request('/v1/billing/flutterwave/verify?tx_ref=fw.abcd');
     expect(anonymous.status).toBe(401);
