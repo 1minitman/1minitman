@@ -1,8 +1,11 @@
 import {
   createGroupsCreate,
+  createGroupsInvites,
   createGroupsMembership,
   createGroupsReads,
   groupsCodecs,
+  groupsInvitesCodecs,
+  postgresGroupsInvitesStore,
   postgresGroupsReader,
   postgresGroupsMembershipWriter,
   postgresGroupsWriter,
@@ -939,6 +942,11 @@ const app = createApp({
     memberGroupsMembership: createGroupsMembership({
       writer: postgresGroupsMembershipWriter(database),
       flags: platformConfig.flags,
+    }),
+    memberGroupsInvites: createGroupsInvites({
+      store: postgresGroupsInvitesStore(database),
+      flags: platformConfig.flags,
+      codecs: groupsInvitesCodecs(),
     }),
     memberGroupsCreate: createGroupsCreate({
       writer: postgresGroupsWriter(database),

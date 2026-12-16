@@ -61,8 +61,7 @@ const routeShape = (method: string, path: string) =>
  * with why: a fixed path that must be matched before a parameter route of the same prefix.
  */
 const NOT_BUILT_PLACEHOLDERS: Record<string, string> = {
-  'GET /v1/groups/invite-candidates':
-    'MOD-12-API-05 mounts it before `/groups/{id}`; until then groups-routes.ts answers 404',
+  // `GET /v1/groups/invite-candidates` left with MOD-12-API-05 (P-0550), which mounts it.
 };
 
 describe('the contract freeze (MOD-19 §4.1, MOD-19-QA-01b)', () => {

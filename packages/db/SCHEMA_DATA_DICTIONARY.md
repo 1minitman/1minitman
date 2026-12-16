@@ -501,6 +501,7 @@ New view: `v_public_plan_prices` (website prices and `trial_days` from `prices`,
 | `meetup.default_duration_minutes`         | 120                      | yes    | EV1, EV5        |
 | `intro.decision_window_hours`             | 24                       | yes    | MF3             |
 | `groups.invite_batch_max`                 | 20                       | yes    | GC3             |
+| `groups.invite_decline_cooldown_days`     | 30                       | no     | GAP-MOD12-35    |
 | `safety.ack_target_minutes`               | 15                       | no     | AD-28, A15      |
 | `appeals.window_days`                     | 30                       | yes    | A11             |
 | `media.review_sla_hours`                  | 24                       | no     | A13             |

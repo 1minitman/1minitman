@@ -9,9 +9,11 @@ import {
 } from '../modules/verification';
 import {
   mountGroupsCreateRoutes,
+  mountGroupsInvitesRoutes,
   mountGroupsMembershipRoutes,
   mountGroupsReadRoutes,
   type GroupsCreate,
+  type GroupsInvites,
   type GroupsMembership,
   type GroupsReads,
 } from '../modules/groups';
@@ -426,6 +428,8 @@ export interface SurfaceDeps {
   memberGroupsCreate?: GroupsCreate;
   /** MOD-12-API-04: join, leave, mute, approve, decline, remove. */
   memberGroupsMembership?: GroupsMembership;
+  /** MOD-12-API-05: invites, invite candidates and members. */
+  memberGroupsInvites?: GroupsInvites;
   /** MOD-08-API-06: the chat send. */
   memberSend?: MessageSender;
   /** MOD-06-API-02: the badge overview and the member's vibes. Absent, the routes answer 503. */
@@ -582,6 +586,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       ...(deps.discoveryReactions ? { reactions: deps.discoveryReactions } : {}),
     });
     // MOD-08-API-05: the chat list and search.
+    // MOD-12-API-05: invites and members; before the reads, for the fixed invite-candidates path.
+    mountGroupsInvitesRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberGroupsInvites ? { invites: deps.memberGroupsInvites } : {}),
+    });
     // MOD-12-API-02: the Groups list and read.
     mountGroupsReadRoutes(router, {
       guards: deps.auth.member,

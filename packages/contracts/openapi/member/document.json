@@ -258,6 +258,69 @@
           "maybe"
         ]
       },
+      "GroupInvite": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "group_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "group_name": {
+            "type": "string"
+          },
+          "inviter_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "invitee_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "$ref": "#/components/schemas/GroupInviteStatus"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "responded_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "group_id",
+          "group_name",
+          "inviter_id",
+          "invitee_id",
+          "status",
+          "created_at",
+          "responded_at",
+          "expires_at"
+        ]
+      },
+      "GroupInviteStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "accepted",
+          "declined",
+          "expired",
+          "revoked"
+        ]
+      },
       "GroupMembership": {
         "type": [
           "object",
@@ -730,69 +793,6 @@
           "declined",
           "ended",
           "failed"
-        ]
-      },
-      "GroupInvite": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "group_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "group_name": {
-            "type": "string"
-          },
-          "inviter_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "invitee_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "status": {
-            "$ref": "#/components/schemas/GroupInviteStatus"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "responded_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "expires_at": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "id",
-          "group_id",
-          "group_name",
-          "inviter_id",
-          "invitee_id",
-          "status",
-          "created_at",
-          "responded_at",
-          "expires_at"
-        ]
-      },
-      "GroupInviteStatus": {
-        "type": "string",
-        "enum": [
-          "pending",
-          "accepted",
-          "declined",
-          "expired",
-          "revoked"
         ]
       }
     },
