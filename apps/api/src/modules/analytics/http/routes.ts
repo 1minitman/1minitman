@@ -1,4 +1,4 @@
-import { eventBatchRoute } from '@1minitman/contracts/routes';
+import { eventBatchRoute, ONBOARDING_MEMBER_STATUSES } from '@1minitman/contracts/routes';
 import { currentMember, type MemberGuards } from '../../../platform/auth';
 import { ProblemError } from '../../../platform/errors';
 import type { Router } from '../../../platform/http/router';
@@ -18,11 +18,7 @@ export interface EventRoutesDeps {
  * (GAP-MOD18-18), and an unseeded policy is logged and not enforced.
  */
 export const mountEventRoutes = (router: Router, deps: EventRoutesDeps): Router => {
-  router.on(
-    'POST',
-    '/events',
-    deps.guards.requireMember({ allow: ['onboarding', 'active', 'restricted'] }),
-  );
+  router.on('POST', '/events', deps.guards.requireMember({ allow: ONBOARDING_MEMBER_STATUSES }));
   router.on('POST', '/events', rateLimit(deps.rateLimits, 'events.user'));
   router.openapi(eventBatchRoute, async (c) => {
     if (!deps.ingest) throw new ProblemError('dependency_unavailable');

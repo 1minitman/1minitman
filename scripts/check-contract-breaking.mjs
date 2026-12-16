@@ -6,27 +6,47 @@
 // removed response fields, and newly required request fields. An `allOf` (what zod's `.extend()`
 // emits) is read as the object its branches make together, so a change inside a branch counts
 // (MOD-00-CI-followup-breaking-check-allof, P-0411).
+// A document committed as parts (packages/contracts/openapi/<surface>/, P-0573) is assembled
+// whole before it is compared, on either side; a base with the one-file layout is read as before.
+// Fails closed: a base read that fails for any reason other than an absent path stops the check.
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import {
+  assembleDocument,
+  readOpenApiDocument,
+} from '../packages/contracts/scripts/openapi-parts.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const base = process.argv[2] ?? 'origin/develop';
 const METHODS = ['get', 'put', 'post', 'delete', 'patch'];
+const OPENAPI = 'packages/contracts/openapi';
 
-const fromGit = (file) => {
-  try {
-    return JSON.parse(
-      execFileSync('git', ['show', `${base}:${file}`], {
-        cwd: root,
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'ignore'],
-      }),
-    );
-  } catch {
-    return null; // the document did not exist on the base branch
-  }
+const GIT_MAX_BUFFER = 256 * 1024 * 1024; // generous: a large document must never be cut short
+
+/** Runs git in the repo and returns its stdout; any failure throws. */
+const runGit = (args) =>
+  execFileSync('git', args, {
+    cwd: root,
+    encoding: 'utf8',
+    maxBuffer: GIT_MAX_BUFFER,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+/**
+ * Reads `packages/contracts/openapi/<file>` on `ref` through `git` (which returns stdout or
+ * throws). Returns null only when git lists no such path on that ref; any other failure, a bad
+ * ref, an exec error or a buffer overrun, throws, so the check fails closed and never reads an
+ * error as "the base has no document" (P-0573).
+ */
+export const baseFileReader = (git, ref) => (file) => {
+  const path = `${OPENAPI}/${file}`;
+  if (git(['ls-tree', '--name-only', ref, '--', path]).trim() === '') return null;
+  return git(['show', `${ref}:${path}`]);
 };
+
+/** The whole document of `surface` on `ref`, or null when the ref has none; errors propagate. */
+export const documentOnBase = (git, ref, surface) =>
+  assembleDocument(baseFileReader(git, ref), surface);
 
 const resolve = (doc, schema) => {
   if (!schema) return {};
@@ -142,10 +162,10 @@ export const contractBreaks = (surface, before, after) => {
 const main = () => {
   const breaks = [];
   for (const surface of ['member', 'public', 'admin']) {
-    const file = `packages/contracts/openapi/${surface}.json`;
-    const before = fromGit(file);
+    const before = documentOnBase(runGit, base, surface);
     if (!before) continue;
-    const after = JSON.parse(readFileSync(`${root}/${file}`, 'utf8'));
+    const after = readOpenApiDocument(`${root}/${OPENAPI}`, surface);
+    if (!after) throw new Error(`No OpenAPI document ${surface} in ${OPENAPI}`);
     breaks.push(...contractBreaks(surface, before, after));
   }
   if (breaks.length > 0) {
