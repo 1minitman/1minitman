@@ -1,14 +1,26 @@
 import type { Database } from '@1minitman/db';
 import type postgres from 'postgres';
 import type { Logger } from '../platform/logger';
+import { applyFlutterwave, type StoredFlutterwaveEvent } from './flutterwave-sync';
+import { applyDisputeDecision, isDisputeEvent } from './dispute-decision';
+import { applyRefund, isRefundEvent, type RefundDeps } from './refund-sync';
+import { applyTrialStart, isTrialStart } from './trial-sync';
+import { BillingSyncRefusal, memberOf } from './sync-common';
 import {
+  FlutterwaveUnavailableError,
   eventOf,
   LIVE_STATUSES,
   RevenueCatUnavailableError,
   statusOf,
   transactionKindOf,
+  type FlutterwaveClient,
+  type FlutterwaveEnvironment,
+  type FlutterwaveSubscriptionControl,
   type ProviderSubscriber,
   type RevenueCatClient,
+  type FlutterwaveChargebacks,
+  trialIdentityKey,
+  type TrialIdentitySettings,
 } from '@1minitman/billing';
 
 // `billing.sync` for RevenueCat (MOD-10-API-03, P-0508; plan §4.2, §4.3 rules 1, 3, 4, 5, 13;
@@ -26,9 +38,24 @@ type Tx = postgres.TransactionSql;
 export interface BillingSyncDeps {
   database: Database;
   revenueCat: RevenueCatClient;
+  /** Absent or null while `FLUTTERWAVE_SECRET_KEY` is unset: Flutterwave events wait. */
+  flutterwave?: FlutterwaveClient | null;
+  /** Re-activation for a suspension's resume (P-0522); absent, a resume waits. */
+  subscriptionControl?: FlutterwaveSubscriptionControl | null;
+  /** Which Flutterwave environment this deployment accepts payments from. */
+  deployment?: FlutterwaveEnvironment;
+  /** The refund calls (P-0519); absent or null while their secret key is unset. */
+  refunds?: Omit<RefundDeps, 'flutterwave' | 'database'>;
+  /** Flutterwave's chargebacks, for an admin's dispute decision (P-0520); null without the key. */
+  chargebacks?: FlutterwaveChargebacks | null;
   logger: Logger;
   /** After the commit: clears `ent:{member}` and publishes `entitlements.changed`. */
   notify(memberId: string): Promise<void>;
+  /**
+   * The trial identity key's settings (P-0513, TRX-300 keyed). Absent or null: no key, so a store
+   * trial is recorded with the flag `identity_unavailable` (never an unkeyed key by accident).
+   */
+  trialIdentity?: TrialIdentitySettings | null;
 }
 
 export interface BillingSyncOutcome {
@@ -50,16 +77,6 @@ interface RcEvent {
   environment?: string;
 }
 
-/** A refusal that fails the event for an admin (never retried into success by waiting). */
-export class BillingSyncRefusal extends Error {
-  override readonly name = 'BillingSyncRefusal';
-  constructor(readonly code: string) {
-    super(code);
-  }
-}
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 const STORES: Record<string, 'app_store' | 'google_play'> = {
   APP_STORE: 'app_store',
   PLAY_STORE: 'google_play',
@@ -80,16 +97,6 @@ interface SubscriptionRow {
   plan_code: 'premium' | 'gold';
   status: string;
 }
-
-/** Q3: the app user is our member, alive; otherwise the event fails for an admin. */
-const memberOf = async (tx: Tx, appUserId: string | undefined): Promise<string> => {
-  if (!appUserId || !UUID.test(appUserId)) throw new BillingSyncRefusal('unknown_member');
-  const [user] = await tx<{ id: string }[]>`
-    SELECT id::text AS id FROM users
-     WHERE id = ${appUserId}::uuid AND deleted_at IS NULL AND status <> 'deleted'`;
-  if (!user) throw new BillingSyncRefusal('unknown_member');
-  return user.id;
-};
 
 /** The current price of a store product (GAP-MOD10-12: the ids are the owner's to load). */
 const priceOf = async (
@@ -181,6 +188,7 @@ const recordSubscription = async (
   event: RcEvent,
   subscriber: ProviderSubscriber,
   now: Date,
+  trialIdentity: TrialIdentitySettings | null,
 ): Promise<void> => {
   const productId =
     event.type === 'PRODUCT_CHANGE' && event.new_product_id
@@ -244,6 +252,25 @@ const recordSubscription = async (
       latest_event_at = now(), updated_at = now()
     RETURNING id::text AS id`;
   const subscriptionId = row!.id;
+  // P-0513 (TRX-300): a store Premium trial is recorded against the person's identity (a used or
+  // unknown identity is flagged for A19, never revoked); a renewal after it marks it converted.
+  let trialFlag: string | null = null;
+  if (trial && planNow === 'premium') {
+    // The keyed identity is computed here (the secret never enters the database), from the
+    // fingerprint of the member on this very event; it is never logged.
+    const [face] = await tx<{ fingerprint: Uint8Array | null }[]>`
+      SELECT trial_identity_fingerprint(${member}::uuid, ${webhookId}::uuid) AS fingerprint`;
+    const key = trialIdentity ? trialIdentityKey(face?.fingerprint ?? null, trialIdentity) : null;
+    const [recorded] = await tx<{ r: string }[]>`
+      SELECT record_store_trial(${member}::uuid, ${provider}::payment_provider_t,
+                                ${subscriptionId}::uuid, ${state.expiresAt}::timestamptz,
+                                ${key}::bytea) AS r`;
+    trialFlag = recorded!.r === 'recorded' ? null : recorded!.r;
+  } else if (!trial) {
+    await tx`
+      UPDATE trials SET converted_at = now()
+       WHERE subscription_id = ${subscriptionId}::uuid AND converted_at IS NULL`;
+  }
 
   const eventName = eventOf(
     event.type,
@@ -256,7 +283,7 @@ const recordSubscription = async (
                                      webhook_event_id, details)
     VALUES (${subscriptionId}::uuid, ${eventName}, ${previous?.plan_code ?? null},
             ${price.plan_code}, now(), ${webhookId}::uuid,
-            ${JSON.stringify({ store: provider, environment: environmentOf(state.sandbox), type: event.type })}::jsonb)`;
+            ${JSON.stringify({ store: provider, environment: environmentOf(state.sandbox), type: event.type, ...(trialFlag ? { trial_flag: trialFlag } : {}) })}::jsonb)`;
 
   const kind = transactionKindOf(eventName);
   if (kind && event.transaction_id) {
@@ -273,18 +300,36 @@ const recordSubscription = async (
 
   if (event.type === 'REFUND' && event.transaction_id) {
     // Rule 13: a store refund is mirrored, never issued by us; system refunds need no approval.
-    const [paid] = await tx<{ id: string; amount: number }[]>`
-      UPDATE transactions SET status = 'refunded'
-       WHERE provider = ${provider} AND provider_transaction_id = ${event.transaction_id}
-      RETURNING id::text AS id, amount_usd_cents::int AS amount`;
+    // The refund row first, for what is still unrefunded, then the transaction: rule 15's guard
+    // (0125) refunds only a paid transaction, so the order matters (P-0519).
+    const [paid] = await tx<{ id: string; remaining: number }[]>`
+      SELECT t.id::text AS id,
+             (t.amount_usd_cents - coalesce((SELECT sum(r.amount_usd_cents) FROM refunds r
+                                              WHERE r.transaction_id = t.id
+                                                AND r.status IN ('pending_approval', 'pending',
+                                                                 'processing', 'succeeded')), 0))::int AS remaining
+        FROM transactions t
+       WHERE t.provider = ${provider} AND t.provider_transaction_id = ${event.transaction_id}
+         AND t.status IN ('succeeded', 'partially_refunded')
+       FOR UPDATE OF t`;
     if (paid) {
-      await tx`
-        INSERT INTO refunds (transaction_id, amount_usd_cents, reason, status, provider_refund_id,
-                             initiated_by, completed_at, idempotency_key, access_action)
-        VALUES (${paid.id}::uuid, ${paid.amount}, 'store_refund', 'succeeded',
-                ${`revenuecat:${webhookId}`}, 'system', now(), ${`revenuecat:${webhookId}`},
-                'revoke_now')
-        ON CONFLICT (provider_refund_id) DO NOTHING`;
+      // A guided App Store request (a system refund Apple was to make, P-0519) is settled, not
+      // doubled: its row becomes the store refund.
+      const [settled] = await tx<{ id: string }[]>`
+        UPDATE refunds SET status = 'succeeded', provider_refund_id = ${`revenuecat:${webhookId}`},
+               completed_at = now()
+         WHERE transaction_id = ${paid.id}::uuid AND store_guided AND status = 'pending'
+        RETURNING id::text AS id`;
+      if (!settled && paid.remaining > 0) {
+        await tx`
+          INSERT INTO refunds (transaction_id, amount_usd_cents, reason, status, provider_refund_id,
+                               initiated_by, completed_at, idempotency_key, access_action)
+          VALUES (${paid.id}::uuid, ${paid.remaining}, 'store_refund', 'succeeded',
+                  ${`revenuecat:${webhookId}`}, 'system', now(), ${`revenuecat:${webhookId}`},
+                  'revoke_now')
+          ON CONFLICT (provider_refund_id) DO NOTHING`;
+      }
+      await tx`UPDATE transactions SET status = 'refunded' WHERE id = ${paid.id}::uuid`;
     }
   }
 
@@ -350,24 +395,79 @@ export const markFailed = async (
 };
 
 /** One event in its own transaction; true when processed, false when failed. */
+type Provider = 'revenuecat' | 'flutterwave';
+
 const processOne = async (
   deps: BillingSyncDeps,
   scope: readonly string[] | null,
   now: () => Date,
-): Promise<'done' | 'empty' | 'failed' | 'waiting'> => {
+  providers: readonly Provider[],
+): Promise<'done' | 'empty' | 'failed' | { waiting: Provider }> => {
   let member: string | null = null;
   let claimedId: string | null = null;
   try {
     const result = await deps.database.sql.begin(async (tx) => {
-      const [claimed] = await tx<Claimed[]>`
-        SELECT id::text AS id, payload FROM webhook_events
-         WHERE provider = 'revenuecat' AND status = 'received' AND signature_valid
+      const [claimed] = await tx<(Claimed & { provider: Provider })[]>`
+        SELECT id::text AS id, provider, payload FROM webhook_events
+         WHERE provider = ANY(${[...providers]}::text[]) AND status = 'received' AND signature_valid
+           -- A deferred event (a refund asked about again later, P-0519) waits for its time.
+           AND received_at <= now()
            ${scope ? tx`AND id = ANY(${[...scope]}::uuid[])` : tx``}
          ORDER BY received_at, id
          LIMIT 1
          FOR UPDATE SKIP LOCKED`;
       if (!claimed) return 'empty' as const;
       claimedId = claimed.id;
+      if (isRefundEvent(claimed.payload)) {
+        member = await applyRefund(
+          tx,
+          {
+            database: deps.database,
+            flutterwave: deps.flutterwave ?? null,
+            flutterwaveRefunds: deps.refunds?.flutterwaveRefunds ?? null,
+            revenueCatRefunds: deps.refunds?.revenueCatRefunds ?? null,
+          },
+          claimed.payload,
+        );
+        await tx`
+          UPDATE webhook_events SET status = 'processed', processed_at = now(),
+                 attempts = attempts + 1
+           WHERE id = ${claimed.id}::uuid`;
+        return 'done' as const;
+      }
+      if (isDisputeEvent(claimed.payload)) {
+        member = await applyDisputeDecision(tx, deps.chargebacks ?? null, claimed.payload);
+        await tx`
+          UPDATE webhook_events SET status = 'processed', processed_at = now(),
+                 attempts = attempts + 1
+           WHERE id = ${claimed.id}::uuid`;
+        return 'done' as const;
+      }
+      // P-0513: a web trial's grant needs no provider, so it never waits for one.
+      if (isTrialStart(claimed.payload)) {
+        member = await applyTrialStart(tx, claimed.payload);
+        await tx`
+          UPDATE webhook_events SET status = 'processed', processed_at = now(),
+                 attempts = attempts + 1
+           WHERE id = ${claimed.id}::uuid`;
+        return 'done' as const;
+      }
+      if (claimed.provider === 'flutterwave') {
+        if (!deps.flutterwave) throw new FlutterwaveUnavailableError('not configured');
+        member = await applyFlutterwave(
+          tx,
+          deps.flutterwave,
+          deps.deployment ?? 'sandbox',
+          claimed.payload as StoredFlutterwaveEvent,
+          now(),
+          deps.subscriptionControl ?? null,
+        );
+        await tx`
+          UPDATE webhook_events SET status = 'processed', processed_at = now(),
+                 attempts = attempts + 1
+           WHERE id = ${claimed.id}::uuid`;
+        return 'done' as const;
+      }
       const event = claimed.payload.event;
       if (!event?.type) throw new BillingSyncRefusal('unreadable_event');
       // Q4 (coordinator, 14 Dec 2026): a transfer is recorded and left for an admin.
@@ -381,7 +481,16 @@ const processOne = async (
       if (event.type === 'NON_RENEWING_PURCHASE') {
         await recordPurchase(tx, member, provider, event, subscriber);
       } else {
-        await recordSubscription(tx, member, provider, claimed.id, event, subscriber, now());
+        await recordSubscription(
+          tx,
+          member,
+          provider,
+          claimed.id,
+          event,
+          subscriber,
+          now(),
+          deps.trialIdentity ?? null,
+        );
       }
       await tx`
         INSERT INTO billing_customers (user_id, provider, provider_customer_id,
@@ -397,7 +506,8 @@ const processOne = async (
     if (result === 'done' && member) await deps.notify(member).catch(() => undefined);
     return result;
   } catch (error) {
-    if (error instanceof RevenueCatUnavailableError) return 'waiting';
+    if (error instanceof RevenueCatUnavailableError) return { waiting: 'revenuecat' };
+    if (error instanceof FlutterwaveUnavailableError) return { waiting: 'flutterwave' };
     const code =
       error instanceof BillingSyncRefusal
         ? error.code
@@ -411,8 +521,8 @@ const processOne = async (
 };
 
 /**
- * Processes up to `BILLING_SYNC_BATCH` received RevenueCat events. Without the secret key the run
- * stops at once and every event waits (nothing is granted unverified).
+ * Processes up to `BILLING_SYNC_BATCH` received RevenueCat and Flutterwave events. A provider
+ * without its secret key waits (nothing is granted unverified) while the other's go on.
  */
 export const syncRevenueCatEvents = async (
   deps: BillingSyncDeps,
@@ -428,13 +538,16 @@ export const syncRevenueCatEvents = async (
   } = {},
 ): Promise<BillingSyncOutcome> => {
   const outcome: BillingSyncOutcome = { processed: 0, failed: 0, waiting: false };
+  // A provider that is not configured waits; the other's events are still processed.
+  let providers: Provider[] = ['revenuecat', 'flutterwave'];
   for (let i = 0; i < BILLING_SYNC_BATCH; i += 1) {
-    if (signal?.aborted) break;
-    const result = await processOne(deps, onlyEvents ?? null, now);
+    if (signal?.aborted || providers.length === 0) break;
+    const result = await processOne(deps, onlyEvents ?? null, now, providers);
     if (result === 'empty') break;
-    if (result === 'waiting') {
+    if (typeof result === 'object') {
       outcome.waiting = true;
-      break;
+      providers = providers.filter((p) => p !== result.waiting);
+      continue;
     }
     if (result === 'done') outcome.processed += 1;
     else outcome.failed += 1;
