@@ -1,5 +1,10 @@
 import { describe, expect, test } from 'bun:test';
-import { flutterwaveFromProcess, refundsFromProcess } from './billing-sync';
+import { trialIdentityKey } from '@1minitman/billing';
+import {
+  flutterwaveFromProcess,
+  refundsFromProcess,
+  trialIdentityFromProcess,
+} from './billing-sync';
 
 // MOD-10-API-04a (P-0512; TRX-302): Flutterwave from the process settings. The keys below are
 // test values set and restored here; no real key is read and no request leaves the process.
@@ -25,7 +30,7 @@ describe('flutterwaveFromProcess', () => {
     for (const key of [undefined, '', '   ']) {
       expect(
         withEnv({ FLUTTERWAVE_SECRET_KEY: key, APP_ENV: 'staging' }, flutterwaveFromProcess),
-      ).toEqual({ flutterwave: null, deployment: 'sandbox' });
+      ).toEqual({ flutterwave: null, subscriptionControl: null, deployment: 'sandbox' });
     }
   });
 
@@ -36,6 +41,8 @@ describe('flutterwaveFromProcess', () => {
       flutterwaveFromProcess,
     );
     expect(prod.deployment).toBe('production');
+    // P-0522: the suspension resume's re-activation comes with the same key.
+    expect(typeof prod.subscriptionControl?.activateSubscription).toBe('function');
     expect(prod.flutterwave?.environment).toBe('sandbox');
     for (const appEnv of ['local', 'staging', undefined]) {
       const other = withEnv(
@@ -65,5 +72,36 @@ describe('refundsFromProcess (P-0519)', () => {
     );
     expect(both.flutterwaveRefunds).not.toBeNull();
     expect(both.revenueCatRefunds).not.toBeNull();
+  });
+});
+
+describe('trialIdentityFromProcess (P-0513, TRX-300 keyed)', () => {
+  test('reads TRIAL_IDENTITY_KEY and APP_ENV; an unset APP_ENV counts as production, so nothing falls back unkeyed', () => {
+    expect([
+      withEnv(
+        { TRIAL_IDENTITY_KEY: ' test-trial-key ', APP_ENV: 'staging' },
+        trialIdentityFromProcess,
+      ),
+      withEnv({ TRIAL_IDENTITY_KEY: undefined, APP_ENV: undefined }, trialIdentityFromProcess),
+      withEnv({ TRIAL_IDENTITY_KEY: '', APP_ENV: ' ' }, trialIdentityFromProcess),
+    ]).toEqual([
+      { secret: 'test-trial-key', appEnv: 'staging' },
+      { secret: '', appEnv: 'production' },
+      { secret: '', appEnv: 'production' },
+    ]);
+  });
+});
+
+describe('the worker trial key with nothing set (review)', () => {
+  test('no TRIAL_IDENTITY_KEY and no APP_ENV: no key at all, never the unkeyed fallback', () => {
+    const fingerprint = new Uint8Array(32).fill(7);
+    expect([
+      withEnv({ TRIAL_IDENTITY_KEY: undefined, APP_ENV: undefined }, () =>
+        trialIdentityKey(fingerprint, trialIdentityFromProcess()),
+      ),
+      withEnv({ TRIAL_IDENTITY_KEY: undefined, APP_ENV: 'staging' }, () =>
+        trialIdentityKey(fingerprint, trialIdentityFromProcess()),
+      )?.length,
+    ]).toEqual([null, 32]);
   });
 });

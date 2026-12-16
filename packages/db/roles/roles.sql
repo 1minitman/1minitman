@@ -447,6 +447,20 @@ GRANT EXECUTE ON FUNCTION role_after_lapse(uuid, uuid, timestamptz) TO app_api, 
 -- member's answers in a shared set, consent-gated ones only on a live match under both consents
 -- (definer, 0007 actor guard). Only the member API reads shared specs.
 GRANT EXECUTE ON FUNCTION shared_spec_keys(uuid, uuid, uuid) TO app_api;
+-- Migration 0127 (TRX-310): MOD-10's adapters behind other modules' ports. The Black Badge claim
+-- runs at the member's submit; credits and web-plan hand-offs are the console's and the worker's.
+GRANT EXECUTE ON FUNCTION claim_badge_payment(uuid, uuid, text[]) TO app_api;
+GRANT EXECUTE ON FUNCTION request_web_billing_handoff(uuid, text, text) TO app_admin_api, app_worker;
+GRANT EXECUTE ON FUNCTION record_billing_credit(uuid, uuid, int, text) TO app_admin_api, app_worker;
+GRANT EXECUTE ON FUNCTION apply_billing_credit(uuid) TO app_admin_api, app_worker;
+-- Migration 0129 (TRX-300): the Premium trial. The member API reads eligibility, starts and cancels;
+-- billing.sync records store trials. Both read the fingerprint (own, or the store event's member)
+-- to compute the keyed identity outside the database.
+GRANT EXECUTE ON FUNCTION trial_identity_fingerprint(uuid, uuid) TO app_api, app_worker;
+GRANT EXECUTE ON FUNCTION trial_eligibility(uuid, bytea) TO app_api;
+GRANT EXECUTE ON FUNCTION start_trial(uuid, bytea) TO app_api;
+GRANT EXECUTE ON FUNCTION cancel_trial(uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION record_store_trial(uuid, payment_provider_t, uuid, timestamptz, bytea) TO app_worker;
 
 -- Analytics: aggregates only.
 GRANT SELECT ON mv_admin_daily_kpis, mv_revenue_daily, mv_moderation_sla, v_research_summary TO app_readonly;

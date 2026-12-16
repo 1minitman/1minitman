@@ -6,6 +6,7 @@
 import type { components } from './member/components';
 import type { paths as paths__root } from './member/paths-_root';
 import type { paths as paths_abuse_rules } from './member/paths-abuse-rules';
+import type { paths as paths_appeals } from './member/paths-appeals';
 import type { paths as paths_auth } from './member/paths-auth';
 import type { paths as paths_badge } from './member/paths-badge';
 import type { paths as paths_billing } from './member/paths-billing';
@@ -38,6 +39,7 @@ import type { paths as paths_verification } from './member/paths-verification';
 export interface paths
   extends paths__root,
     paths_abuse_rules,
+    paths_appeals,
     paths_auth,
     paths_badge,
     paths_billing,

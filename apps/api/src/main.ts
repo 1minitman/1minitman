@@ -52,6 +52,7 @@ import {
   registerBillingExecutors,
   registerBillingWebhooks,
 } from './modules/billing';
+import { createTrials } from './modules/billing-trials';
 import {
   createAnnouncementRepository,
   createMemberAnnouncements,
@@ -185,6 +186,11 @@ import {
 } from './platform/rate-limit';
 import { createAdminSearch, createAdminSearchRegistry } from './platform/search';
 import { createConsoleRepository } from './modules/console';
+import {
+  createAppealService,
+  createStandingService,
+  postgresStandingStore,
+} from './modules/member-administration';
 import {
   badgePaymentFor,
   createPhoneStep,
@@ -815,6 +821,7 @@ const app = createApp({
     ...(memberMedia ? { memberMedia } : {}),
     // MOD-10-API-04a: web checkout; 503 until Flutterwave is configured, 403 until GAP-MOD10-50.
     webCheckout: createWebCheckoutModule({ database, env }),
+    trials: createTrials(database, { secret: env.TRIAL_IDENTITY_KEY, appEnv: env.APP_ENV }),
     mediaModeration: {
       moderation: mediaModeration,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
@@ -958,6 +965,10 @@ const app = createApp({
     memberPrompts,
     // MOD-09-API-02b (TRX-281): the client abuse-rule pack.
     memberRulePack: postgresRulePackSource(database),
+    memberStanding: {
+      standing: createStandingService({ store: postgresStandingStore(database) }),
+      appeals: createAppealService({ store: postgresStandingStore(database) }),
+    },
     memberAnnouncements: createMemberAnnouncements(database),
     memberPushTokens: createMemberPushTokens(database),
     memberPreferences: createMemberPreferences(database),
