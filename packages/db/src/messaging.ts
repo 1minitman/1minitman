@@ -302,6 +302,60 @@ export const openIntro = async (tx: Tx, input: OpenIntroInput): Promise<OpenIntr
   }
 };
 
+// ---- The intro skip (migration 0085, MOD-08-API-04, P-0448; TRX-258) ----
+
+export interface SkipIntroInput {
+  sessionId: string;
+  /** The member skipping: the access token's subject, never a request value. */
+  userId: string;
+  /** The skipper's `chat.open_conversations`; null is unlimited. */
+  slotLimit: number | null;
+}
+
+/**
+ * What `skip_intro()` did. On `ok` the match conversation is open with both participant rows and
+ * the skipper holds a slot; the intro is settled as `skipped_to_chat`. Otherwise nothing changed:
+ * - `blocked`, `match_ended`, `expired`: the intro is no longer there (the API's 404);
+ * - `already_decided`: decided, or the pair already has a live thread (409);
+ * - `conversation_limit` (53400): the skipper has no slot left (403);
+ * - `not_participant`: no such session, or not one of its pair (42501).
+ */
+export type SkipIntroResult =
+  | { ok: true; conversationId: string }
+  | {
+      ok: false;
+      refusal:
+        | 'blocked'
+        | 'match_ended'
+        | 'expired'
+        | 'already_decided'
+        | 'conversation_limit'
+        | 'not_participant';
+    };
+
+export const skipIntro = async (tx: Tx, input: SkipIntroInput): Promise<SkipIntroResult> => {
+  try {
+    const rows = await tx.transaction((savepoint) =>
+      savepoint.execute<{
+        outcome: 'skipped_to_chat' | 'blocked' | 'match_ended' | 'expired' | 'already_decided';
+        conversation_id: string | null;
+      }>(sql`
+        SELECT outcome, conversation_id::text AS conversation_id
+          FROM skip_intro(${input.sessionId}::uuid, ${input.userId}::uuid, ${input.slotLimit}::int)`),
+    );
+    const row = rows[0]!;
+    return row.outcome === 'skipped_to_chat'
+      ? { ok: true, conversationId: row.conversation_id! }
+      : { ok: false, refusal: row.outcome };
+  } catch (error) {
+    const pg = pgError(error);
+    if (pg?.code === '53400' && pg.message === 'conversation limit') {
+      return { ok: false, refusal: 'conversation_limit' };
+    }
+    return { ok: false, refusal: refusalOf(error) };
+  }
+};
+
 // ---- The chat send (migration 0084, MOD-08-API-06, P-0450; TRX-257) ----
 
 /** The kinds a member sends through the chat send (date invites are MOD-13's, later). */
@@ -440,5 +494,84 @@ export const recordMessageFailure = async (
   } catch (error) {
     refusalOf(error);
     return false;
+  }
+};
+
+// ---- Delete and read marking (migration 0087, MOD-08-API-07, P-0451; TRX-262) ----
+
+export type DeleteMessageResult =
+  /** `deleted` false: it was already deleted (a repeat changes nothing). */
+  | { ok: true; deleted: boolean; conversationId: string; deletedAt: Date }
+  /** No such message, or not the member's own in a thread of theirs (42501). */
+  | { ok: false; refusal: 'not_the_sender' };
+
+/**
+ * `delete_message(message, member)` (migration 0087), DELETE /v1/messages/{id}: deleted_at set
+ * once, the preview cleared when it was the last message, the other member's unread count lowered.
+ */
+export const deleteMessage = async (
+  tx: Tx,
+  input: { messageId: string; userId: string },
+): Promise<DeleteMessageResult> => {
+  try {
+    const rows = await tx.transaction((savepoint) =>
+      savepoint.execute<{
+        o_deleted: boolean;
+        o_conversation_id: string;
+        o_deleted_at: string | Date;
+      }>(sql`SELECT * FROM delete_message(${input.messageId}::uuid, ${input.userId}::uuid)`),
+    );
+    const row = rows[0]!;
+    return {
+      ok: true,
+      deleted: row.o_deleted,
+      conversationId: row.o_conversation_id,
+      deletedAt: new Date(row.o_deleted_at),
+    };
+  } catch (error) {
+    const pg = pgError(error);
+    if (pg?.code === '42501' && pg.message === 'not the sender') {
+      return { ok: false, refusal: 'not_the_sender' };
+    }
+    refusalOf(error);
+    throw error;
+  }
+};
+
+export type MarkReadResult =
+  | { ok: true; moved: boolean; lastReadMessageId: string; lastReadAt: Date }
+  | { ok: false; refusal: 'not_participant' | 'message_not_in_conversation' };
+
+/**
+ * `mark_read(conversation, member, message)` (migration 0087), POST /v1/conversations/{id}/read:
+ * the read position moves only forward; the unread count is recounted.
+ */
+export const markRead = async (
+  tx: Tx,
+  input: { conversationId: string; userId: string; messageId: string },
+): Promise<MarkReadResult> => {
+  try {
+    const rows = await tx.transaction((savepoint) =>
+      savepoint.execute<{
+        o_moved: boolean;
+        o_last_read_message_id: string;
+        o_last_read_at: string | Date;
+      }>(sql`
+        SELECT * FROM mark_read(${input.conversationId}::uuid, ${input.userId}::uuid,
+                                ${input.messageId}::uuid)`),
+    );
+    const row = rows[0]!;
+    return {
+      ok: true,
+      moved: row.o_moved,
+      lastReadMessageId: row.o_last_read_message_id,
+      lastReadAt: new Date(row.o_last_read_at),
+    };
+  } catch (error) {
+    const pg = pgError(error);
+    if (pg?.code === '22023' && pg.message === 'message not in conversation') {
+      return { ok: false, refusal: 'message_not_in_conversation' };
+    }
+    return { ok: false, refusal: refusalOf(error) };
   }
 };
