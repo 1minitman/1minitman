@@ -5,13 +5,12 @@ import {
   RegisterPushTokenSchema,
 } from '../schemas/push-tokens';
 import { MEMBER_TOKEN_SECURITY, problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operation';
+import { memberGuardProblems, ONBOARDING_MEMBER_STATUSES } from './member-guard';
 
 // A member's push tokens (MOD-11-API-02; NT1, C7; MOD-11 rules 11, 12; TRX-175;
 // GAP-MOD11-57 to -61). The device is the session's, never a value of the request. The calls take
 // an onboarding member's token too: C7 can ask before sign-up ends.
 
-/** Refusals of the member guard that these routes can give. */
-const MEMBER_GUARD = ['unauthenticated', 'session_expired', 'suspended'] as const;
 const pushTokens = {
   tags: ['Member push tokens'],
   security: MEMBER_TOKEN_SECURITY,
@@ -38,7 +37,11 @@ export const registerPushTokenRoute = createRoute({
     },
   },
   responses: {
-    ...problemResponses('validation', ...MEMBER_GUARD, 'dependency_unavailable'),
+    ...problemResponses(
+      'validation',
+      ...memberGuardProblems(ONBOARDING_MEMBER_STATUSES),
+      'dependency_unavailable',
+    ),
     200: {
       description: 'The token as recorded.',
       content: { 'application/json': { schema: PushTokenSchema } },
@@ -61,7 +64,11 @@ export const forgetPushTokenRoute = createRoute({
     },
   },
   responses: {
-    ...problemResponses('validation', ...MEMBER_GUARD, 'dependency_unavailable'),
+    ...problemResponses(
+      'validation',
+      ...memberGuardProblems(ONBOARDING_MEMBER_STATUSES),
+      'dependency_unavailable',
+    ),
     204: { description: 'Removed, or not held.' },
   },
 });

@@ -51,8 +51,8 @@ describe.skipIf(!ready)('push tokens on PostgreSQL', () => {
         await tx.execute(sql`INSERT INTO devices (id, user_id, fingerprint_hash, platform)
           VALUES (${deviceId}, ${userId}, sha256(${deviceId}::text::bytea), 'ios')`);
       }
-      await tx.execute(sql`INSERT INTO sessions (id, user_id, device_id, auth_method, absolute_expires_at)
-        VALUES (${sessionId}, ${userId}, ${deviceId}, 'password', now() + interval '1 day')`);
+      await tx.execute(sql`INSERT INTO sessions (id, user_id, device_id, auth_method, absolute_expires_at, client_kind)
+        VALUES (${sessionId}, ${userId}, ${deviceId}, 'password', now() + interval '1 day', 'app')`);
     });
     return { userId, deviceId, sessionId };
   };
@@ -255,8 +255,8 @@ describe.skipIf(!ready)('push tokens on PostgreSQL', () => {
     // A second live session of a on its own device, and b signed in on a's phone.
     const again = crypto.randomUUID();
     await withWorkerTx(worker, async (tx) => {
-      await tx.execute(sql`INSERT INTO sessions (id, user_id, device_id, auth_method, absolute_expires_at)
-        VALUES (${again}, ${a.userId}, ${a.deviceId}, 'password', now() + interval '1 day')`);
+      await tx.execute(sql`INSERT INTO sessions (id, user_id, device_id, auth_method, absolute_expires_at, client_kind)
+        VALUES (${again}, ${a.userId}, ${a.deviceId}, 'password', now() + interval '1 day', 'app')`);
     });
     const mine = token();
     await register(a, mine);
@@ -283,9 +283,9 @@ describe.skipIf(!ready)('push tokens on PostgreSQL', () => {
     const a = await signedIn();
     const [revoked, lapsed] = [crypto.randomUUID(), crypto.randomUUID()];
     await withWorkerTx(worker, async (tx) => {
-      await tx.execute(sql`INSERT INTO sessions (id, user_id, device_id, auth_method, absolute_expires_at, revoked_at)
-        VALUES (${revoked}, ${a.userId}, ${a.deviceId}, 'password', now() + interval '1 day', now()),
-               (${lapsed}, ${a.userId}, ${a.deviceId}, 'password', now() - interval '1 minute', NULL)`);
+      await tx.execute(sql`INSERT INTO sessions (id, user_id, device_id, auth_method, absolute_expires_at, revoked_at, client_kind)
+        VALUES (${revoked}, ${a.userId}, ${a.deviceId}, 'password', now() + interval '1 day', now(), 'app'),
+               (${lapsed}, ${a.userId}, ${a.deviceId}, 'password', now() - interval '1 minute', NULL, 'app')`);
     });
     const mine = token();
     await register(a, mine);

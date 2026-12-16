@@ -22,6 +22,7 @@ import {
 const MEMBER: MemberPrincipal = {
   memberId: '0190a8a4-0000-7000-8000-000000000001',
   sessionId: '0190a8a4-0000-7000-8000-0000000000aa',
+  clientKind: 'app',
 };
 
 /** Ports that accept exactly one token; everything else is configurable per test. */

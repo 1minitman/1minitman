@@ -8,7 +8,7 @@ import {
   THREAD_PAGE_SIZE,
   watermarkAsked,
 } from '../domain/chat';
-import type { ChatReader, ChatSigner, MessageRow, Position } from './chat-ports';
+import type { ChatReader, ChatSigner, MessageRow, ParticipantRow, Position } from './chat-ports';
 import { scrubbed } from './scrub';
 
 // `GET /v1/conversations`, `/conversations/search`, `/conversations/{id}/messages` and
@@ -41,6 +41,21 @@ const position = (codec: CursorCodec, cursor: string | undefined): Position | un
 const pageOf = <T>(rows: T[], limit: number) => ({
   rows: rows.slice(0, limit),
   more: rows.length > limit,
+});
+
+/**
+ * The caller's participant state as the contract shows it (the thread, PATCH). `muted` is a
+ * boolean on the wire: `muted_until` (possibly 'infinity') never leaves the server.
+ */
+export const participantView = (participant: ParticipantRow) => ({
+  conversation_id: participant.conversationId,
+  state: participant.state,
+  muted: participant.muted,
+  archived: participant.archived,
+  send_read_receipts: participant.sendReadReceipts,
+  read_only_reason: participant.readOnlyReason,
+  unread_count: participant.unreadCount,
+  last_read_message_id: participant.lastReadMessageId,
 });
 
 /** A stored message as the contract shows it (the thread, the send, `message.new`). */
@@ -187,16 +202,7 @@ export const createChatReads = (deps: ChatReadsDeps) => {
         : null;
       const last = rows.at(-1);
       return {
-        participant: {
-          conversation_id: participant.conversationId,
-          state: participant.state,
-          muted: participant.muted,
-          archived: participant.archived,
-          send_read_receipts: participant.sendReadReceipts,
-          read_only_reason: participant.readOnlyReason,
-          unread_count: participant.unreadCount,
-          last_read_message_id: participant.lastReadMessageId,
-        },
+        participant: participantView(participant),
         items: await Promise.all(rows.map(message)),
         next_before:
           more && last
