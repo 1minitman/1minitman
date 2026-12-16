@@ -1,0 +1,157 @@
+{
+  "paths": {
+    "/v1/spotlight": {
+      "get": {
+        "tags": [
+          "Discovery"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "My Spotlight turn (MF6)",
+        "description": "The live or next turn and its stats, for paid tiers (403 `entitlement` for Free, with the upsell). 404 `feature_disabled` while `spotlight.enabled` is off.",
+        "responses": {
+          "200": {
+            "description": "The turn and the opt-out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpotlightView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`entitlement`: Entitlement required",
+            "x-problem-codes": [
+              "entitlement"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`feature_disabled`: Feature disabled",
+            "x-problem-codes": [
+              "feature_disabled"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "SpotlightView": {
+        "type": "object",
+        "properties": {
+          "turn": {
+            "$ref": "#/components/schemas/SpotlightTurn"
+          },
+          "opt_out": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "turn",
+          "opt_out"
+        ]
+      },
+      "SpotlightTurn": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "$ref": "#/components/schemas/SpotlightStatus"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ends_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "impressions": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "likes_received": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "somewhats_received": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "starts_at",
+          "ends_at",
+          "impressions",
+          "likes_received",
+          "somewhats_received"
+        ]
+      },
+      "SpotlightStatus": {
+        "type": "string",
+        "enum": [
+          "scheduled",
+          "live",
+          "done",
+          "skipped",
+          "cancelled"
+        ]
+      }
+    }
+  }
+}

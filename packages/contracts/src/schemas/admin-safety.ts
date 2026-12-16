@@ -126,7 +126,7 @@ export const AdminAgeCheckSchema = z
     case_id: z.uuid().nullable(),
     status: z.enum(AGE_CHECK_STATUSES),
     due_at: z.iso.datetime().nullable(),
-    /** The member sent an ID image; opened only under `conversations.read_reported`. */
+    /** The member sent an ID image; opened only under `age_checks.view_document` (P-0490). */
     submitted_at: z.iso.datetime().nullable(),
     decided_at: z.iso.datetime().nullable(),
     decided_by: AdminRefSchema.nullable(),
@@ -217,6 +217,10 @@ export const AdminAgeCheckRequestSchema = z
 export const AdminAgeCheckDecideSchema = z
   .strictObject({ result: z.enum(['passed', 'failed']), reason: AdminReasonSchema })
   .openapi('AdminAgeCheckDecide');
+/** A short-lived signed link to the ID a member sent for an age check (GAP-MOD09-23, P-0490). */
+export const AdminAgeCheckDocumentSchema = z
+  .object({ url: z.url(), mime_type: z.string(), expires_at: z.iso.datetime() })
+  .openapi('AdminAgeCheckDocument');
 
 export const AdminCaseQaSchema = z
   .strictObject({
@@ -523,6 +527,8 @@ export const AdminSanctionReasonSchema = z
     is_permanent: z.boolean(),
     is_active: z.boolean(),
     sort: z.number().int(),
+    /** The `If-Match` value of a change (a hash of the row's fields; GAP-MOD09-73). */
+    etag: z.string(),
   })
   .openapi('AdminSanctionReason');
 export const AdminSanctionReasonListSchema = z
