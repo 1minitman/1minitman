@@ -22,6 +22,10 @@ export {
   type PendingPayment,
   type VerifiedPayment,
 } from './flutterwave/client';
+export {
+  createFlutterwaveSubscriptionControl,
+  type FlutterwaveSubscriptionControl,
+} from './flutterwave/subscription-control';
 export { prorate, type Proration, type ProrationInput } from './proration';
 export {
   createRevenueCatClient,

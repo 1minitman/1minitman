@@ -13,6 +13,7 @@ import {
   transactionKindOf,
   type FlutterwaveClient,
   type FlutterwaveEnvironment,
+  type FlutterwaveSubscriptionControl,
   type ProviderSubscriber,
   type RevenueCatClient,
 } from '@1minitman/billing';
@@ -34,6 +35,8 @@ export interface BillingSyncDeps {
   revenueCat: RevenueCatClient;
   /** Absent or null while `FLUTTERWAVE_SECRET_KEY` is unset: Flutterwave events wait. */
   flutterwave?: FlutterwaveClient | null;
+  /** Re-activation for a suspension's resume (P-0522); absent, a resume waits. */
+  subscriptionControl?: FlutterwaveSubscriptionControl | null;
   /** Which Flutterwave environment this deployment accepts payments from. */
   deployment?: FlutterwaveEnvironment;
   /** The refund calls (P-0519); absent or null while their secret key is unset. */
@@ -408,6 +411,7 @@ const processOne = async (
           deps.deployment ?? 'sandbox',
           claimed.payload as StoredFlutterwaveEvent,
           now(),
+          deps.subscriptionControl ?? null,
         );
         await tx`
           UPDATE webhook_events SET status = 'processed', processed_at = now(),
