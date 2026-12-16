@@ -348,10 +348,10 @@ export const calls = (
       : null;
   const shapes = relative ? [full, relative] : [full];
   const segments = requested.segments;
-  if (shapes.some((shape) => sameShape(segments, shape))) return true;
   // A trailing `${suffix}` after a literal prefix (`/v1/me/onboarding${query}`): the operation whose
   // template is the prefix itself, so a query string still reads. Never a deeper template: a helper
-  // that adds a path names each operation at its call sites (reviewer, #596).
+  // that adds a path names each operation at its call sites (reviewer, #596). Checked before the
+  // plain match, where the hole would read as `me.*` and match `/v1/meetups` too.
   const last = segments[segments.length - 1] ?? '';
   if (last.endsWith(HOLE) && !last.slice(0, -1).includes(HOLE) && last.length > 1) {
     const prefix = [...segments.slice(0, -1), last.slice(0, -1)];
@@ -362,10 +362,7 @@ export const calls = (
       prefix.length >= baseSegments.length && baseSegments.every((seg, i) => prefix[i] === seg)
         ? prefix.length - baseSegments.length
         : prefix.length;
-    if (pastBase < 2) return false;
-    if (shapes.some((shape) => sameShape(prefix, shape))) {
-      return true;
-    }
+    return pastBase >= 2 && shapes.some((shape) => sameShape(prefix, shape));
   }
-  return false;
+  return shapes.some((shape) => sameShape(segments, shape));
 };

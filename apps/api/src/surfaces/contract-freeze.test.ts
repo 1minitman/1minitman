@@ -243,6 +243,8 @@ describe('the contract freeze (MOD-19 §4.1, MOD-19-QA-01b)', () => {
     );
     expect(rest).toEqual([]);
     expect(calls(short!, 'PATCH', '/v1/me/onboarding', '/v1')).toBe(false);
+    // One segment past the base is never enough, even for the template equal to the prefix.
+    expect(calls(short!, 'PATCH', '/v1/me', '/v1')).toBe(false);
     expect(calls(admin!, 'POST', '/admin/v1/support/tickets/{id}/escalate', '/admin/v1')).toBe(
       false,
     );
