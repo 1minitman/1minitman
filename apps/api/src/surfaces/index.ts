@@ -140,6 +140,11 @@ import type { IdempotencyStore } from '../platform/idempotency';
 import { mountBlockRoutes, type BlockService } from '../modules/safety-blocks';
 import { mountReportRoutes as mountMemberReportRoutes, type Reports } from '../modules/safety';
 import {
+  mountFormTokenRoute,
+  unwiredFormTimings,
+  type PublicFormDeps,
+} from '../modules/public-forms';
+import {
   mountActionsRoutes,
   mountChatListRoutes,
   mountIntroRoutes,
@@ -268,6 +273,13 @@ export interface SurfaceDeps {
    * `maintenance` during website maintenance, unless the form is exempt (rule 13, OD-32).
    */
   siteConfig?: SiteConfig;
+  /**
+   * MOD-14-API-05 (P-0554, TRX-339): what the public form pipeline needs besides `siteConfig`,
+   * `rateLimits` and `idempotency`. A website form route attaches
+   * `...publicFormPipeline({ ...deps.publicForms, siteConfig, rateLimits, idempotency }, '<form>', …)`.
+   * Absent (tests of other surfaces, the document emitter): the token route answers 503.
+   */
+  publicForms?: Pick<PublicFormDeps, 'tokens' | 'timings' | 'allowedOrigins'>;
   // Absent in tests of other surfaces and in the document emitter: the route answers 503.
   /** MOD-01: what the admin-access routes read (`GET /admin/v1/me`). */
   adminAccess: {
@@ -743,6 +755,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
   },
   public: (router, deps) => {
     mountSiteConfigRoutes(router, { siteConfig: deps.siteConfig ?? unavailableSiteConfig });
+    mountFormTokenRoute(router, {
+      siteConfig: deps.siteConfig ?? unavailableSiteConfig,
+      tokens: deps.publicForms?.tokens ?? null,
+      timings: deps.publicForms?.timings ?? unwiredFormTimings,
+    });
     mountPlanRoutes(router, 'public', deps.plans ?? unwiredPlans);
     // Not built yet: in the document only, 404 at runtime (docs-only.ts).
     registerDocsOnlyPublicRoutes(router);

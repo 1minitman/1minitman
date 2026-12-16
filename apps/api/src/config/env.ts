@@ -207,6 +207,18 @@ const EnvSchema = z
         message: 'must be 32 bytes in base64 (openssl rand -base64 32)',
       }),
     /**
+     * The key that signs website form tokens (MOD-14-API-05, P-0554, TRX-339): 32 bytes in base64
+     * (`openssl rand -base64 32`), set on the host only (an owner item). Empty: outside `local`
+     * every website form answers 503 `dependency_unavailable`; `local` uses a fixed development
+     * key, never another environment.
+     */
+    PUBLIC_FORM_TOKEN_KEY: z
+      .string()
+      .default('')
+      .refine((v) => v === '' || Buffer.from(v, 'base64').byteLength === 32, {
+        message: 'must be 32 bytes in base64 (openssl rand -base64 32)',
+      }),
+    /**
      * The breached-password range API (P-0103). Only `local` may point it elsewhere, so a browser
      * test in CI can serve its own range answer instead of calling an outside service from a pull
      * request; every hosted environment uses Pwned Passwords and refuses any other value.
