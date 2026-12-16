@@ -32,6 +32,7 @@ interface Row {
     | 'MOD-09'
     | 'MOD-10'
     | 'MOD-11'
+    | 'MOD-12'
     | 'MOD-14'
     | 'MOD-15'
     | 'MOD-16';
@@ -55,6 +56,12 @@ const mod04 = (...writes: string[][]): Row => ({
   module: 'MOD-04',
   writes,
   proof: "MOD-04's own tests (media-moderation/moderation.integration.test.ts)",
+});
+// MOD-12-API-09 (P-0584): A18 Groups; GAP-MOD12-22 names group.resume and group.member_remove.
+const mod12 = (...writes: string[][]): Row => ({
+  module: 'MOD-12',
+  writes,
+  proof: "MOD-12's own tests (groups/groups-admin.integration.test.ts)",
 });
 const mod09 = (...writes: string[][]): Row => ({
   module: 'MOD-09',
@@ -652,6 +659,13 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     ['media.reject'],
   ),
   'POST /admin/v1/media/bulk-decide': mod04(['media.bulk_decide']),
+  'POST /admin/v1/groups/{id}/approve': mod12(['group.approve']),
+  'POST /admin/v1/groups/{id}/pause': mod12(['group.pause']),
+  'POST /admin/v1/groups/{id}/resume': mod12(['group.resume']),
+  'POST /admin/v1/groups/{id}/remove': mod12(['group.remove']),
+  'POST /admin/v1/groups/{id}/transfer': mod12(['group.transfer']),
+  'POST /admin/v1/groups/{id}/request-rename': mod12(['group.reject_name']),
+  'POST /admin/v1/groups/{id}/members/{userId}/remove': mod12(['group.member_remove']),
 
   // MOD-06 A12 (MOD-06-API-07, TRX-222): each write one audit action. "Also ban" (rule 16) asks
   // A11's approval after the decision commits, in its own transaction: `member.ban.request` with
@@ -1030,7 +1044,7 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus MOD-16-API-01's three legal writes (P-0575).
     // Plus MOD-15-API-02's 24 page, section and block writes (P-0571).
     // Plus MOD-16-API-01b's legal native review (P-0583).
-    expect(writes.length).toBe(195);
+    expect(writes.length).toBe(202);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
