@@ -51,6 +51,20 @@
               }
             }
           },
+          "409": {
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state",
+            "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "500": {
             "description": "`internal`: Internal error",
             "x-problem-codes": [
@@ -133,8 +147,10 @@
             }
           },
           "409": {
-            "description": "`illegal_state`: Illegal state; `trial_already_used`: Trial already used",
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `illegal_state`: Illegal state; `trial_already_used`: Trial already used",
             "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state",
               "illegal_state",
               "trial_already_used"
             ],
@@ -239,10 +255,37 @@
               }
             }
           },
+          "409": {
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state",
+            "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "500": {
             "description": "`internal`: Internal error",
             "x-problem-codes": [
               "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
             ],
             "content": {
               "application/problem+json": {
@@ -329,8 +372,10 @@
             }
           },
           "409": {
-            "description": "`already_paid`: Already paid; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `already_paid`: Already paid; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
             "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state",
               "already_paid",
               "idempotency_key_reused",
               "idempotency_in_progress"
@@ -486,8 +531,10 @@
             }
           },
           "409": {
-            "description": "`subscription_exists`: Subscription exists; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `subscription_exists`: Subscription exists; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
             "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state",
               "subscription_exists",
               "idempotency_key_reused",
               "idempotency_in_progress"
@@ -635,6 +682,20 @@
             "description": "`not_found`: Not found",
             "x-problem-codes": [
               "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state",
+            "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state"
             ],
             "content": {
               "application/problem+json": {
@@ -812,8 +873,10 @@
             }
           },
           "409": {
-            "description": "`store_billed`: Store billed; `subscription_ending`: Subscription ending; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `store_billed`: Store billed; `subscription_ending`: Subscription ending; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
             "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state",
               "store_billed",
               "subscription_ending",
               "idempotency_key_reused",
@@ -982,8 +1045,10 @@
             }
           },
           "409": {
-            "description": "`store_billed`: Store billed; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `store_billed`: Store billed; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
             "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state",
               "store_billed",
               "idempotency_key_reused",
               "idempotency_in_progress"
@@ -1128,8 +1193,10 @@
             }
           },
           "409": {
-            "description": "`store_billed`: Store billed; `not_in_grace`: Not in grace; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `store_billed`: Store billed; `not_in_grace`: Not in grace; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
             "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state",
               "store_billed",
               "not_in_grace",
               "idempotency_key_reused",
