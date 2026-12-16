@@ -19,7 +19,8 @@ describe.skipIf(!databaseTestsReady)('job catalogue against worker_jobs', () => 
       (row) => !row.name.startsWith(TEST_JOB_PREFIX),
     );
 
-  test('registry and manifest equal the catalogue (82 rows: 66 baseline + 4 TRX-049 + 1 TRX-127 + 1 TRX-123 + 2 TRX-131 + 1 TRX-198 + 1 TRX-225 + 1 TRX-226 + 1 TRX-286 + 1 TRX-293 + 1 TRX-294 + 1 TRX-308 + 1 TRX-322)', async () => {
+  // 0164 (TRX-352) seeds `web_uploads.scan` ON CONFLICT DO NOTHING: 0138 (TRX-322) already has it.
+  test('registry and manifest equal the catalogue (84 rows: 66 baseline + 4 TRX-049 + 1 TRX-127 + 1 TRX-123 + 2 TRX-131 + 1 TRX-198 + 1 TRX-225 + 1 TRX-226 + 1 TRX-286 + 1 TRX-293 + 1 TRX-294 + 1 TRX-308 + 1 TRX-322 + 2 TRX-058)', async () => {
     const rows = await catalogued();
     expect(rows).toHaveLength(84);
     const report = compareCatalogue(

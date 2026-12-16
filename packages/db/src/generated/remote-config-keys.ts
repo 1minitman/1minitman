@@ -1552,6 +1552,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: 'forms',
   },
+  'web_uploads.orphan_hours': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'hours',
+    min: 1,
+    max: 168,
+    group: 'forms',
+  },
   'web_uploads.url_ttl_seconds': {
     valueType: 'int',
     isPublic: false,
