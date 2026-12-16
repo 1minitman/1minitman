@@ -92,6 +92,16 @@ module "railway" {
       R2_ACCOUNT_ID     = var.cloudflare_account_id
       R2_ENDPOINT       = module.r2.s3_endpoint
       R2_BUCKET_BACKUPS = module.r2.bucket_names["backups"]
+      # The media and documents buckets the worker's jobs read and write with the media token
+      # (R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY, sealed by hand with the api's values; P-0527):
+      # media.process and liveness.template (quarantine, originals, variants), intro.audio.purge
+      # (quarantine, originals; GAP-MOD08-46), the console exports (exports) and invoices.render
+      # (invoices, P-0526).
+      R2_BUCKET_QUARANTINE = module.r2.bucket_names["quarantine"]
+      R2_BUCKET_ORIGINALS  = module.r2.bucket_names["originals"]
+      R2_BUCKET_VARIANTS   = module.r2.bucket_names["variants"]
+      R2_BUCKET_EXPORTS    = module.r2.bucket_names["exports"]
+      R2_BUCKET_INVOICES   = module.r2.bucket_names["invoices"]
       # Before production every dump is sealed to a key pair (1MM-ADR-0082); the worker holds the
       # public key only. Without it backups.dump fails on staging and names what is missing.
       BACKUP_ENCRYPTION = "keypair"

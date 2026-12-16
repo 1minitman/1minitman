@@ -5,7 +5,12 @@ import { createRouter, type Router } from '../../../platform/http/router';
 import { createLogger } from '../../../platform/logger';
 import type { RefreshRefusal, SessionTokens, TokenPair } from '../infrastructure/token-sessions';
 import { mountTokenRoutes, type TokenRoutesDeps } from './token-routes';
-import { clearOnSignOut, webSessionGuard, type WebSessionOptions } from './web-session';
+import {
+  clientKindOf,
+  clearOnSignOut,
+  webSessionGuard,
+  type WebSessionOptions,
+} from './web-session';
 
 // MOD-03-API-09: the web app's cookie session (rule 28; TRX-020, GAP-MOD03-25, TRX-145).
 
@@ -187,5 +192,12 @@ describe('sign-out', () => {
       headers: webHeaders(),
     });
     expect(unwired.headers.get('set-cookie')).toBeNull();
+  });
+});
+
+describe('clientKindOf (P-0517)', () => {
+  test('web mode starts a web session; bearer mode an app one', () => {
+    expect(clientKindOf({ appEnv: 'staging', allowedOrigins: [] })).toBe('web');
+    expect(clientKindOf(undefined)).toBe('app');
   });
 });

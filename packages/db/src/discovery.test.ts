@@ -21,7 +21,7 @@ import {
   usageCounters,
 } from './schema/discovery';
 import { type MemberRole, users } from './schema/identity';
-import { databaseReady, withSharedTablesLock } from './test-env';
+import { databaseReady, withRemoteConfigForTest, withSharedTablesLock } from './test-env';
 import { type Tx, withMemberTx, withWorkerTx } from './transactions';
 
 // MOD-07-DB-01 (MOD-07 plan §8, done-when): behaviour tests for record_reaction(), undo_reaction(),
@@ -476,22 +476,16 @@ describe.skipIf(!ready)('spend_spec_view() and daily_spec_cap()', () => {
 
   test('daily_spec_cap() reads discovery.daily_cap.*; a key not set falls back to 25 / 50', async () => {
     const read = (tx: Tx) => Promise.all([dailySpecCap(tx, 'BASIC'), dailySpecCap(tx, 'ACTIVE')]);
-    const tuned = await rolledBack(async (tx) => {
-      await tx.execute(
-        sql`UPDATE remote_config SET value = '30'::jsonb WHERE key = 'discovery.daily_cap.basic'`,
-      );
-      await tx.execute(
-        sql`UPDATE remote_config SET value = '120'::jsonb WHERE key = 'discovery.daily_cap.verified_free'`,
-      );
-      return read(tx);
-    });
+    // Config is set as the owner (the worker only reads it, migration 0095) and put back after.
+    const tuned = await withRemoteConfigForTest(
+      { 'discovery.daily_cap.basic': 30, 'discovery.daily_cap.verified_free': 120 },
+      () => rolledBack(read),
+    );
     expect(tuned).toEqual([30, 120]);
-    const unset = await rolledBack(async (tx) => {
-      await tx.execute(sql`
-        UPDATE remote_config SET value = 'null'::jsonb
-         WHERE key IN ('discovery.daily_cap.basic', 'discovery.daily_cap.verified_free')`);
-      return read(tx);
-    });
+    const unset = await withRemoteConfigForTest(
+      { 'discovery.daily_cap.basic': null, 'discovery.daily_cap.verified_free': null },
+      () => rolledBack(read),
+    );
     expect(unset).toEqual([25, 50]);
   });
 });
