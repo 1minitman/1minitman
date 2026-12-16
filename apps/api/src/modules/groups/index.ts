@@ -34,17 +34,3 @@ export {
   type GroupsInvitesRoutesDeps,
 } from './http/groups-invites-routes';
 export { groupsInvitesCodecs, postgresGroupsInvitesStore } from './infrastructure/groups-store';
-export {
-  createGroupsMessages,
-  GROUP_POST_ENTITLEMENT,
-  type GroupsMessages,
-  type GroupsMessagesStore,
-} from './application/groups-messages';
-export {
-  mountGroupsMessagesRoutes,
-  type GroupsMessagesRoutesDeps,
-} from './http/groups-messages-routes';
-export {
-  groupMessagesCodec,
-  postgresGroupsMessagesStore,
-} from './infrastructure/groups-messages-store';

@@ -33,6 +33,7 @@ import {
 } from '../schemas/groups';
 import { IdempotencyHeadersSchema, IfMatchHeadersSchema } from '../schemas/headers';
 import { MEMBER_TOKEN_SECURITY, problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operation';
+import { memberGuardProblems } from './member-guard';
 
 // Groups on the member surface `/v1` (MOD-12-API-01, P-0533; MOD-12 plan §4.1; TR §8.2 with the
 // v3.6 additions TRX-002 and TRX-037; TRX-318). Every route is registered in the API's OpenAPI
@@ -62,7 +63,7 @@ export const groupsListRoute = createRoute({
     "A keyset page of group cards with the caller's membership. Every member may browse (TRX-002); `pending_review`, removed and invite-only groups are never listed (rules 6, 8). `near` orders by distance from the caller's stored location (GAP-MOD12-21), `q` searches, `topic` filters, `mine` lists the caller's own groups (TRX-037).",
   request: { query: GroupsQuerySchema },
   responses: {
-    ...problemResponses(...SESSION, 'feature_disabled', 'validation', 'rate_limited'),
+    ...problemResponses(...memberGuardProblems(), 'feature_disabled', 'validation', 'rate_limited'),
     200: { description: 'One page.', content: body(GroupsPageSchema) },
   },
 });
@@ -77,7 +78,7 @@ export const groupCreateRoute = createRoute({
   request: { headers: IdempotencyHeadersSchema, body: json(CreateGroupRequestSchema) },
   responses: {
     ...problemResponses(
-      ...SESSION,
+      ...memberGuardProblems(),
       'feature_disabled',
       'validation',
       'rate_limited',
@@ -100,7 +101,13 @@ export const groupDetailRoute = createRoute({
     "The group, its owner rules and the caller's membership; the owner also sees the rename note. 404 for an invite-only group the caller is not in or invited to, a removed group, or one whose owner is in a blocked pair with the caller.",
   request: { params: GroupIdParamsSchema },
   responses: {
-    ...problemResponses(...SESSION, 'feature_disabled', 'validation', 'rate_limited', 'not_found'),
+    ...problemResponses(
+      ...memberGuardProblems(),
+      'feature_disabled',
+      'validation',
+      'rate_limited',
+      'not_found',
+    ),
     200: { description: 'The group.', content: body(GroupDetailSchema) },
   },
 });
@@ -161,7 +168,7 @@ export const groupJoinRoute = createRoute({
   request: { params: GroupIdParamsSchema },
   responses: {
     ...problemResponses(
-      ...SESSION,
+      ...memberGuardProblems(),
       'feature_disabled',
       'validation',
       'rate_limited',
@@ -186,7 +193,7 @@ export const groupLeaveRoute = createRoute({
   request: { params: GroupIdParamsSchema },
   responses: {
     ...problemResponses(
-      ...SESSION,
+      ...memberGuardProblems(),
       'feature_disabled',
       'validation',
       'rate_limited',
@@ -205,7 +212,13 @@ export const groupMuteRoute = createRoute({
   description: 'Muted members get no push for new messages (rule 14).',
   request: { params: GroupIdParamsSchema, body: json(GroupMuteRequestSchema) },
   responses: {
-    ...problemResponses(...SESSION, 'feature_disabled', 'validation', 'rate_limited', 'not_found'),
+    ...problemResponses(
+      ...memberGuardProblems(),
+      'feature_disabled',
+      'validation',
+      'rate_limited',
+      'not_found',
+    ),
     200: { description: "The caller's membership.", content: body(GroupMembershipSchema) },
   },
 });
@@ -216,7 +229,7 @@ export const groupMessagesRoute = createRoute({
   path: '/groups/{id}/messages',
   summary: "A group's messages (D13)",
   description:
-    "Active members only (403 `group_role_required`). Newest first by (`created_at`, `id`), each with `is_pinned` (the pinned strip is GAP-MOD12-38); a blocked pair's messages are never returned (rule 19).",
+    "Active members only (403 `group_role_required`). Newest first, pinned first on the first page; a blocked pair's messages are never returned (rule 19).",
   request: { params: GroupIdParamsSchema, query: GroupCursorQuerySchema },
   responses: {
     ...problemResponses(
@@ -237,7 +250,7 @@ export const groupMessageSendRoute = createRoute({
   path: '/groups/{id}/messages',
   summary: 'Post in a group (D13)',
   description:
-    'Needs `groups.post` (403 `entitlement`, upsell D15 Premium), or the owner / admin role in an admins-only group (403 `group_role_required`); 403 `restricted` under a `group_posts` restriction; 422 `safety_filter`; 409 `group_paused` (rules 10–12). A repeated `client_msg_id` returns the original (rule 13); one used for another group is 422.',
+    'Needs `groups.post` (403 `entitlement`, upsell D15 Premium), or the owner / admin role in an admins-only group (403 `group_role_required`); 403 `restricted` under a `group_posts` restriction; 422 `safety_filter`; 409 `group_paused` (rules 10–12). A repeated `client_msg_id` returns the original (rule 13).',
   request: { params: GroupIdParamsSchema, body: json(SendGroupMessageRequestSchema) },
   responses: {
     ...problemResponses(
@@ -282,7 +295,7 @@ export const groupReactionSetRoute = createRoute({
   path: '/groups/{id}/messages/{messageId}/reaction',
   summary: 'React to a group message',
   description:
-    'One emoji per member per message from `groups.reaction_set` (rule 20; TRX-037, TRX-101); another emoji is 422. Every active member may react; 409 `group_paused`. While the set is not configured (GAP-MOD12-36) the answer is 409 `illegal_state`.',
+    'One emoji per member per message from `groups.reaction_set` (rule 20; TRX-037, TRX-101). Every active member may react.',
   request: { params: GroupMessageParamsSchema, body: json(GroupReactionRequestSchema) },
   responses: {
     ...problemResponses(
@@ -292,8 +305,6 @@ export const groupReactionSetRoute = createRoute({
       'rate_limited',
       'not_found',
       'group_role_required',
-      'group_paused',
-      'illegal_state',
     ),
     200: { description: "The message's reactions.", content: body(GroupReactionsSchema) },
   },
@@ -343,7 +354,7 @@ export const groupMembersRoute = createRoute({
   request: { params: GroupIdParamsSchema, query: GroupMembersQuerySchema },
   responses: {
     ...problemResponses(
-      ...SESSION,
+      ...memberGuardProblems(),
       'feature_disabled',
       'validation',
       'rate_limited',
@@ -363,7 +374,7 @@ export const groupMemberApproveRoute = createRoute({
   request: { params: GroupMemberParamsSchema },
   responses: {
     ...problemResponses(
-      ...SESSION,
+      ...memberGuardProblems(),
       'feature_disabled',
       'validation',
       'rate_limited',
@@ -385,7 +396,7 @@ export const groupMemberDeclineRoute = createRoute({
   request: { params: GroupMemberParamsSchema },
   responses: {
     ...problemResponses(
-      ...SESSION,
+      ...memberGuardProblems(),
       'feature_disabled',
       'validation',
       'rate_limited',
@@ -406,7 +417,7 @@ export const groupMemberRemoveRoute = createRoute({
   request: { params: GroupMemberParamsSchema },
   responses: {
     ...problemResponses(
-      ...SESSION,
+      ...memberGuardProblems(),
       'feature_disabled',
       'validation',
       'rate_limited',
@@ -468,7 +479,7 @@ export const groupInvitesSendRoute = createRoute({
   request: { params: GroupIdParamsSchema, body: json(GroupInviteRequestSchema) },
   responses: {
     ...problemResponses(
-      ...SESSION,
+      ...memberGuardProblems(),
       'feature_disabled',
       'validation',
       'rate_limited',
@@ -488,7 +499,7 @@ export const myGroupInvitesRoute = createRoute({
   description: 'Pending invites to the caller, newest first.',
   request: { query: GroupCursorQuerySchema },
   responses: {
-    ...problemResponses(...SESSION, 'feature_disabled', 'validation', 'rate_limited'),
+    ...problemResponses(...memberGuardProblems(), 'feature_disabled', 'validation', 'rate_limited'),
     200: { description: 'One page.', content: body(GroupInvitesPageSchema) },
   },
 });
@@ -501,7 +512,7 @@ export const groupInviteCandidatesRoute = createRoute({
   description: 'People the caller has matched or chatted with; blocks excluded.',
   request: { query: GroupInviteCandidatesQuerySchema },
   responses: {
-    ...problemResponses(...SESSION, 'feature_disabled', 'validation', 'rate_limited'),
+    ...problemResponses(...memberGuardProblems(), 'feature_disabled', 'validation', 'rate_limited'),
     200: { description: 'One page.', content: body(GroupInviteCandidatesPageSchema) },
   },
 });
@@ -516,7 +527,7 @@ export const groupInviteAcceptRoute = createRoute({
   request: { params: GroupInviteIdParamsSchema },
   responses: {
     ...problemResponses(
-      ...SESSION,
+      ...memberGuardProblems(),
       'feature_disabled',
       'validation',
       'rate_limited',
@@ -540,7 +551,7 @@ export const groupInviteDeclineRoute = createRoute({
   request: { params: GroupInviteIdParamsSchema },
   responses: {
     ...problemResponses(
-      ...SESSION,
+      ...memberGuardProblems(),
       'feature_disabled',
       'validation',
       'rate_limited',
