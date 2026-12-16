@@ -1077,10 +1077,27 @@ export interface components {
             position: number;
             text: string;
         };
-        GroupMessagesPage: {
+        PatchGroupRequest: {
+            name?: string;
+            description?: string | null;
+            topic?: components["schemas"]["GroupTopic"];
+            icon_key?: string | null;
+            join_rule?: components["schemas"]["GroupJoinRule"];
+            post_rule?: components["schemas"]["GroupPostRule"];
+            rules?: string[];
+            /** @enum {string} */
+            status?: "active" | "paused";
+        };
+        GroupRoleRequest: {
+            /** @enum {string} */
+            role: "admin" | "member";
+        };
+        GroupTransferRequest: {
+            /** Format: uuid */
+            user_id: string;
+        };
+        GroupPinned: {
             items: components["schemas"]["GroupMessage"][];
-            next_cursor: string | null;
-            has_more: boolean;
         };
         GroupMessage: {
             /** Format: uuid */
@@ -1111,6 +1128,11 @@ export interface components {
             emoji: string;
             count: number;
             mine: boolean;
+        };
+        GroupMessagesPage: {
+            items: components["schemas"]["GroupMessage"][];
+            next_cursor: string | null;
+            has_more: boolean;
         };
         SendGroupMessageResult: {
             message: components["schemas"]["GroupMessage"];
@@ -1149,25 +1171,6 @@ export interface components {
             rules: string[];
             /** @enum {boolean} */
             guidelines_accepted: true;
-        };
-        PatchGroupRequest: {
-            name?: string;
-            description?: string | null;
-            topic?: components["schemas"]["GroupTopic"];
-            icon_key?: string | null;
-            join_rule?: components["schemas"]["GroupJoinRule"];
-            post_rule?: components["schemas"]["GroupPostRule"];
-            rules?: string[];
-            /** @enum {string} */
-            status?: "active" | "paused";
-        };
-        GroupRoleRequest: {
-            /** @enum {string} */
-            role: "admin" | "member";
-        };
-        GroupTransferRequest: {
-            /** Format: uuid */
-            user_id: string;
         };
         HelpCategories: {
             items: components["schemas"]["HelpCategory"][];

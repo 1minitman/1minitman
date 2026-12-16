@@ -8,6 +8,7 @@ import {
 import {
   createGroupsCreate,
   createGroupsInvites,
+  createGroupsManage,
   createGroupsMembership,
   createGroupsMessages,
   createGroupsReads,
@@ -15,6 +16,7 @@ import {
   groupsCodecs,
   groupsInvitesCodecs,
   postgresGroupsInvitesStore,
+  postgresGroupsManageStore,
   postgresGroupsMessagesStore,
   postgresGroupsReader,
   postgresGroupsMembershipWriter,
@@ -1124,6 +1126,16 @@ const app = createApp({
       store: postgresGroupsInvitesStore(database),
       flags: platformConfig.flags,
       codecs: groupsInvitesCodecs(),
+    }),
+    // MOD-12-API-08 (TRX-365): the owner and admin controls through 0175's definers.
+    memberGroupsManage: createGroupsManage({
+      store: postgresGroupsManageStore(database),
+      writer: postgresGroupsWriter(database),
+      reads: groupsReads,
+      flags: platformConfig.flags,
+      abuse: postgresAbuseRuleEvaluator({ database, logger, limiter: rateLimits.limiter }),
+      publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
+      logger,
     }),
     // MOD-12-API-06 (TRX-345): group messages through 0158's definers.
     memberGroupsMessages: createGroupsMessages({
