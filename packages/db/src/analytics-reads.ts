@@ -1,5 +1,8 @@
-import { sql } from 'drizzle-orm';
+import { type SQL, sql } from 'drizzle-orm';
+import { assertRange, type DayRange, type MemberCell, memberCell } from './analytics-cells';
 import type { Tx } from './transactions';
+
+export type { DayRange } from './analytics-cells';
 
 // MOD-18-DB-02 (P-0596; plan §3.1, §3.5 metric registry): the view- and table-backed metric reads,
 // one function per registry metric id, for the admin API (`app_admin_api`) only. They read the
@@ -7,11 +10,6 @@ import type { Tx } from './transactions';
 // the aggregate tables. The domain-table metrics (funnel, retention, matching, safety, badge,
 // paid) are MOD-18-API-04's (coordinator, 16 Dec 2026). Dates are ISO `YYYY-MM-DD`, both ends
 // inclusive; a `country` narrows to one ISO 3166-1 alpha-2 code (`ZZ`: no profile country).
-
-export interface DayRange {
-  from: string;
-  to: string;
-}
 
 const n = (value: unknown): number => Number(value ?? 0);
 
@@ -95,38 +93,85 @@ export const overviewForCountry = async (
 };
 
 /**
- * Metric `dau` (the chart series): members with an event per day (`mv_active_users_daily`), for
- * one country. A member counted on two platforms in a day counts once per platform there.
+ * The `dau` statement: distinct members with an event per UTC day in `range` (`analytics_events`;
+ * only members who allow analytics have events), optionally in one member country. Bounded by
+ * `range` on `occurred_at`, the partition key, so the plan reads only the months it touches.
+ * Exported for the plan check; callers use `dailyActiveMembers`.
+ */
+export const dailyActiveQuery = (range: DayRange, country?: string): SQL => sql`
+  SELECT (occurred_at AT TIME ZONE 'UTC')::date::text AS day, count(DISTINCT user_id) AS members
+    FROM analytics_events
+   WHERE user_id IS NOT NULL
+     AND occurred_at >= ${range.from}::date::timestamp AT TIME ZONE 'UTC'
+     AND occurred_at < (${range.to}::date + 1)::timestamp AT TIME ZONE 'UTC'
+     ${country ? sql`AND country = ${country}` : sql``}
+   GROUP BY 1 ORDER BY 1`;
+
+/**
+ * Metric `dau` (coordinator, 16 Dec 2026): distinct members with an event per UTC day, in all
+ * countries or one. A member active on two platforms in a day counts once. Read from
+ * `analytics_events`, not the view, whose rows are per platform. Days without events are absent.
+ * Each count is a member cell (rule 12: 1–9 suppressed). At most 90 days (rule 15).
  */
 export const dailyActiveMembers = async (
   tx: Tx,
   range: DayRange,
-  country: string,
-): Promise<{ day: string; activeMembers: number }[]> => {
-  const rows = (await tx.execute(sql`
-    SELECT day::text AS day, sum(active_members) AS active_members
-      FROM mv_active_users_daily
-     WHERE day BETWEEN ${range.from}::date AND ${range.to}::date AND country = ${country}
-     GROUP BY day ORDER BY day`)) as unknown as { day: string; active_members: unknown }[];
-  return rows.map((r) => ({ day: r.day, activeMembers: n(r.active_members) }));
+  country?: string,
+): Promise<{ day: string; activeMembers: MemberCell }[]> => {
+  assertRange(range);
+  const rows = (await tx.execute(dailyActiveQuery(range, country))) as unknown as {
+    day: string;
+    members: unknown;
+  }[];
+  return rows.map((r) => ({ day: r.day, activeMembers: memberCell(n(r.members)) }));
 };
 
 /**
- * Metric `mau`: distinct members with an event in the 30 days ending `day` (`analytics_events`;
- * only members who allow analytics have events). Distinct over the window, so not a sum of days.
+ * The `dau` series per platform (`mv_active_users_daily`, as `stats.refresh` last left it), for
+ * one country. Each row is distinct within its platform, so a member active on two platforms in a
+ * day is in both rows: the rows of a day may sum to more than its `dau` total. Member cells (rule
+ * 12). The API shows no `dau` total beside this series where a row is suppressed and the total
+ * would reveal it (rule 12; MOD-18-API-04).
+ */
+export const dailyActiveByPlatform = async (
+  tx: Tx,
+  range: DayRange,
+  country: string,
+): Promise<{ day: string; platform: string; activeMembers: MemberCell }[]> => {
+  assertRange(range);
+  const rows = (await tx.execute(sql`
+    SELECT day::text AS day, platform, active_members
+      FROM mv_active_users_daily
+     WHERE day BETWEEN ${range.from}::date AND ${range.to}::date AND country = ${country}
+     ORDER BY day, platform`)) as unknown as {
+    day: string;
+    platform: string;
+    active_members: unknown;
+  }[];
+  return rows.map((r) => ({
+    day: r.day,
+    platform: r.platform,
+    activeMembers: memberCell(n(r.active_members)),
+  }));
+};
+
+/**
+ * Metric `mau`: distinct members with an event in the 30 UTC days ending `day` (`analytics_events`;
+ * only members who allow analytics have events). Distinct over the window, so not a sum of days. A
+ * member cell (rule 12).
  */
 export const monthlyActiveMembers = async (
   tx: Tx,
   day: string,
   country?: string,
-): Promise<number> => {
+): Promise<MemberCell> => {
   const [row] = (await tx.execute(sql`
     SELECT count(DISTINCT user_id) AS members FROM analytics_events
      WHERE user_id IS NOT NULL
-       AND occurred_at >= ${day}::date - interval '29 days'
-       AND occurred_at < ${day}::date + interval '1 day'
+       AND occurred_at >= (${day}::date - 29)::timestamp AT TIME ZONE 'UTC'
+       AND occurred_at < (${day}::date + 1)::timestamp AT TIME ZONE 'UTC'
        ${country ? sql`AND country = ${country}` : sql``}`)) as unknown as { members: unknown }[];
-  return n(row?.members);
+  return memberCell(n(row?.members));
 };
 
 /** Metric `moderation_sla`: open and overdue cases per case kind (`mv_moderation_sla`). */

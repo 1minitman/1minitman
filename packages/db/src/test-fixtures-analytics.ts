@@ -1,4 +1,5 @@
-import { sql } from 'drizzle-orm';
+import { type SQL, sql } from 'drizzle-orm';
+import { type MemberCell, memberCell } from './analytics-cells';
 import type { Tx } from './transactions';
 
 // The MOD-18 analytics fixture (MOD-18-DB-02, P-0596; plan §8 task 6: "fixture dataset with known
@@ -41,8 +42,15 @@ export interface AnalyticsFixture {
       reports: number;
       grossUsdCents: number;
     };
-    dau: { day: string; activeMembers: number }[];
-    mauOnDayB: number;
+    /** `dau` totals per day over dayA..dayB. */
+    dau: {
+      XA: { day: string; activeMembers: MemberCell }[];
+      XB: { day: string; activeMembers: MemberCell }[];
+    };
+    /** `XB`'s per-platform rows (the view): member 8 is on android and ios on dayA. */
+    dauByPlatformXB: { day: string; platform: string; activeMembers: MemberCell }[];
+    /** `mau` for the 30 days ending dayB. */
+    mauOnDayB: { XA: MemberCell; XB: MemberCell };
     revenue: {
       paidCount: number;
       grossUsdCents: number;
@@ -88,12 +96,14 @@ export const loadAnalyticsFixture = async (tx: Tx, run: string): Promise<Analyti
     onboarded: boolean,
     verified: boolean,
     country = FIXTURE_COUNTRY,
+    joinedAt?: SQL,
   ) => {
+    const joinedSql = joinedAt ?? at(joined);
     const [u] = (await tx.execute(sql`
       INSERT INTO users (email, first_name, country, created_at, onboarding_completed_at,
                          is_verified, verified_at)
-      VALUES (${`fx.${run}.${n}@example.test`}, 'Fx', ${country}, ${at(joined)},
-              ${onboarded ? at(joined) : null}, ${verified}, ${verified ? at(dayB) : null})
+      VALUES (${`fx.${run}.${n}@example.test`}, 'Fx', ${country}, ${joinedSql},
+              ${onboarded ? joinedSql : null}, ${verified}, ${verified ? at(dayB) : null})
       RETURNING id::text AS id`)) as unknown as { id: string }[];
     await tx.execute(sql`
       INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention, country)
@@ -110,7 +120,7 @@ export const loadAnalyticsFixture = async (tx: Tx, run: string): Promise<Analyti
     await member(6, dayB, false, false),
   ];
   // One verified member in the other made-up country: outside every `XA` answer.
-  await member(7, dayA, true, true, OTHER_COUNTRY);
+  const other = await member(7, dayA, true, true, OTHER_COUNTRY);
 
   // Two matches and one maybe on dayA.
   const pair = (a: string, b: string) => (a < b ? [a, b] : [b, a]) as [string, string];
@@ -162,16 +172,39 @@ export const loadAnalyticsFixture = async (tx: Tx, run: string): Promise<Analyti
   }
 
   // Events: members 1 (ios) and 2 (android) on dayA, member 1 again on dayB.
+  const event = async (when: SQL, who: string, platform: string, country: string) =>
+    tx.execute(sql`
+      INSERT INTO analytics_events (occurred_at, user_id, event_name, platform, country)
+      VALUES (${when}, ${who}::uuid, 'screen.view', ${platform}::platform_t, ${country})`);
   for (const [who, day, platform] of [
     [m[0]!, dayA, 'ios'],
     [m[0]!, dayA, 'ios'],
     [m[1]!, dayA, 'android'],
     [m[0]!, dayB, 'ios'],
   ] as const) {
-    await tx.execute(sql`
-      INSERT INTO analytics_events (occurred_at, user_id, event_name, platform, country)
-      VALUES (${at(day)}, ${who}::uuid, 'screen.view', ${platform}::platform_t, ${FIXTURE_COUNTRY})`);
+    await event(at(day), who, platform, FIXTURE_COUNTRY);
   }
+  // `XB`, big enough to show (rule 12: a member count under 10 is suppressed): ten members who
+  // joined long before the fixture days (so no overview answer moves) active on dayA on android,
+  // the first of them on ios too (two platforms, one member); member 7 on dayA and dayB. The
+  // 30-day MAU window ending dayB: one member at its first instant (dayB − 29 days, 00:00 UTC,
+  // inside) and one a microsecond before it (outside).
+  const longAgo = sql`${dayA}::date - 60`;
+  const early = async (k: number) => member(k, '', false, false, OTHER_COUNTRY, longAgo);
+  const busy: string[] = [];
+  for (let k = 8; k <= 17; k += 1) busy.push(await early(k));
+  for (const who of busy) await event(at(dayA), who, 'android', OTHER_COUNTRY);
+  await event(at(dayA), busy[0]!, 'ios', OTHER_COUNTRY);
+  await event(at(dayA), other, 'android', OTHER_COUNTRY);
+  await event(at(dayB), other, 'android', OTHER_COUNTRY);
+  const windowStart = sql`(${dayB}::date - 29)::timestamp AT TIME ZONE 'UTC'`;
+  await event(windowStart, await early(18), 'web', OTHER_COUNTRY);
+  await event(
+    sql`${windowStart} - interval '1 microsecond'`,
+    await early(19),
+    'web',
+    OTHER_COUNTRY,
+  );
 
   // Installs and website redirects, aggregates only.
   for (const [day, platform, campaign, count] of [
@@ -257,11 +290,25 @@ export const loadAnalyticsFixture = async (tx: Tx, run: string): Promise<Analyti
         reports: 1,
         grossUsdCents: 2998,
       },
-      dau: [
-        { day: dayA, activeMembers: 2 },
-        { day: dayB, activeMembers: 1 },
+      // XA: members 1 and 2 on dayA, member 1 on dayB: both under 10, suppressed.
+      // XB on dayA: members 7–17, eleven (member 8 on two platforms counts once); dayB: member 7.
+      dau: {
+        XA: [
+          { day: dayA, activeMembers: memberCell(2) },
+          { day: dayB, activeMembers: memberCell(1) },
+        ],
+        XB: [
+          { day: dayA, activeMembers: memberCell(11) },
+          { day: dayB, activeMembers: memberCell(1) },
+        ],
+      },
+      dauByPlatformXB: [
+        { day: dayA, platform: 'android', activeMembers: memberCell(11) },
+        { day: dayA, platform: 'ios', activeMembers: memberCell(1) },
+        { day: dayB, platform: 'android', activeMembers: memberCell(1) },
       ],
-      mauOnDayB: 2,
+      // XA: members 1 and 2. XB: members 7–17 and the inside-edge member 18 (not 19): twelve.
+      mauOnDayB: { XA: memberCell(2), XB: memberCell(12) },
       revenue: { paidCount: 2, grossUsdCents: 2998, refundsUsdCents: 500, netUsdCents: 2498 },
       reportCasesDelta: { openCases: 2, overdue: 1 },
       installs: { all: 75, ios: 50 },

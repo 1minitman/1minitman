@@ -278,6 +278,14 @@ export { recordTrustSignal, TRUST_SIGNAL_KINDS, TrustSignalWeightMissing } from 
 export type { TrustSignalInput, TrustSignalKind } from './trust-signals';
 // MOD-18-DB-02 (P-0596): the view- and table-backed metric reads, for the admin API.
 export {
+  MAX_RANGE_DAYS,
+  SMALL_CELL,
+  assertRange,
+  memberCell,
+  type MemberCell,
+} from './analytics-cells';
+export {
+  dailyActiveByPlatform,
   dailyActiveMembers,
   installs,
   moderationQueues,

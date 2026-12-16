@@ -1,7 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { sql } from 'drizzle-orm';
+import { assertRange, memberCell } from './analytics-cells';
 import {
+  dailyActiveByPlatform,
   dailyActiveMembers,
+  dailyActiveQuery,
   installs,
   moderationQueues,
   monthlyActiveMembers,
@@ -15,10 +18,12 @@ import { createDatabase, type Database } from './client';
 import { databaseReady } from './test-env';
 import {
   FIXTURE_COUNTRY,
+  OTHER_COUNTRY,
   loadAnalyticsFixture,
   refreshAnalyticsViews,
   type AnalyticsFixture,
 } from './test-fixtures-analytics';
+import { type PlanNode, planNodes } from './test-explain';
 import { type Tx, withAdminTx } from './transactions';
 
 // MOD-18-DB-02 (P-0596; plan §8 task 6: "every registry query returns the known answer"): each
@@ -50,8 +55,17 @@ describe.skipIf(!ready)('MOD-18 metric reads on the synthetic fixture', () => {
       reportCases: { openCases: number; overdue: number };
     };
     country: Awaited<ReturnType<typeof overviewForCountry>>;
-    dau: Awaited<ReturnType<typeof dailyActiveMembers>>;
-    mau: number;
+    dau: {
+      XA: Awaited<ReturnType<typeof dailyActiveMembers>>;
+      XB: Awaited<ReturnType<typeof dailyActiveMembers>>;
+    };
+    dauByPlatformXB: Awaited<ReturnType<typeof dailyActiveByPlatform>>;
+    mau: {
+      XA: Awaited<ReturnType<typeof monthlyActiveMembers>>;
+      XB: Awaited<ReturnType<typeof monthlyActiveMembers>>;
+    };
+    /** The `dau` plan's `analytics_events` partitions, and the fixture's two far-off ones. */
+    dauPlan: { scanned: string[]; farOff: string[] };
     revenue: Awaited<ReturnType<typeof revenueForCountry>>;
     installsAll: number;
     installsIos: number;
@@ -64,6 +78,32 @@ describe.skipIf(!ready)('MOD-18 metric reads on the synthetic fixture', () => {
   const reportCases = async (tx: Tx) => {
     const row = (await moderationQueues(tx)).find((q) => q.kind === 'report');
     return { openCases: row?.openCases ?? 0, overdue: row?.overdue ?? 0 };
+  };
+
+  /**
+   * Two partitions far from the range (2001 and 2091, made in the rolled-back transaction), then
+   * the plan of the `dau` statement: which `analytics_events` partitions it would read. Bounded on
+   * the partition key, the plan prunes both.
+   */
+  const dauPlan = async (tx: Tx, range: { from: string; to: string }) => {
+    const farOff = [`analytics_events_fx_${run}_2001`, `analytics_events_fx_${run}_2091`];
+    for (const [name, from, to] of [
+      [farOff[0]!, '2001-01-01', '2001-02-01'],
+      [farOff[1]!, '2091-01-01', '2091-02-01'],
+    ] as const) {
+      await tx.execute(sql`CREATE TABLE ${sql.identifier(name)} PARTITION OF analytics_events
+        FOR VALUES FROM (${sql.raw(`'${from}'`)}) TO (${sql.raw(`'${to}'`)})`);
+    }
+    const [row] = (await tx.execute(
+      sql`EXPLAIN (FORMAT JSON) ${dailyActiveQuery(range, OTHER_COUNTRY)}`,
+    )) as unknown as { 'QUERY PLAN': unknown }[];
+    const cell = row?.['QUERY PLAN'];
+    const plan = ((typeof cell === 'string' ? JSON.parse(cell) : cell) as { Plan: PlanNode }[])[0]!
+      .Plan;
+    const scanned = planNodes(plan)
+      .map((node) => node['Relation Name'])
+      .filter((name): name is string => Boolean(name?.startsWith('analytics_events')));
+    return { scanned, farOff };
   };
 
   beforeAll(async () => {
@@ -90,8 +130,16 @@ describe.skipIf(!ready)('MOD-18 metric reads on the synthetic fixture', () => {
           before,
           after: { overview: await overviewTotals(tx, range), reportCases: await reportCases(tx) },
           country: await overviewForCountry(tx, range, FIXTURE_COUNTRY),
-          dau: await dailyActiveMembers(tx, range, FIXTURE_COUNTRY),
-          mau: await monthlyActiveMembers(tx, fixture.dayB, FIXTURE_COUNTRY),
+          dau: {
+            XA: await dailyActiveMembers(tx, range, FIXTURE_COUNTRY),
+            XB: await dailyActiveMembers(tx, range, OTHER_COUNTRY),
+          },
+          dauByPlatformXB: await dailyActiveByPlatform(tx, range, OTHER_COUNTRY),
+          mau: {
+            XA: await monthlyActiveMembers(tx, fixture.dayB, FIXTURE_COUNTRY),
+            XB: await monthlyActiveMembers(tx, fixture.dayB, OTHER_COUNTRY),
+          },
+          dauPlan: await dauPlan(tx, range),
           revenue: await revenueForCountry(tx, range, FIXTURE_COUNTRY),
           installsAll: await installs(tx, range, { country: FIXTURE_COUNTRY }),
           installsIos: await installs(tx, range, { country: FIXTURE_COUNTRY, platform: 'ios' }),
@@ -129,12 +177,23 @@ describe.skipIf(!ready)('MOD-18 metric reads on the synthetic fixture', () => {
     expect(seen.country).toEqual(seen.fixture.expected.country);
   });
 
-  test('dau: active members per day in the country, from the view', () => {
+  test('dau: distinct members per day in the country; a member on two platforms counts once; 1–9 suppressed', () => {
     expect(seen.dau).toEqual(seen.fixture.expected.dau);
   });
 
-  test('mau: distinct members over the 30 days, not a sum of days', () => {
-    expect(seen.mau).toBe(seen.fixture.expected.mauOnDayB);
+  test('dau by platform: the view’s rows, distinct within a platform, may sum past the total', () => {
+    expect(seen.dauByPlatformXB).toEqual(seen.fixture.expected.dauByPlatformXB);
+    // dayA: android 11 and ios 1 (member 8 on both), against a total of 11.
+    expect(seen.dau.XB[0]!.activeMembers).toEqual({ value: 11, suppressed: false });
+  });
+
+  test('dau: the plan reads only the partitions the range touches', () => {
+    expect(seen.dauPlan.scanned.length).toBeGreaterThan(0);
+    for (const name of seen.dauPlan.farOff) expect(seen.dauPlan.scanned).not.toContain(name);
+  });
+
+  test('mau: distinct members over the 30 days ending the day, edges exact, not a sum of days', () => {
+    expect(seen.mau).toEqual(seen.fixture.expected.mauOnDayB);
   });
 
   test('revenue: production paid count, gross, refunds and net for the country', () => {
@@ -177,5 +236,24 @@ describe.skipIf(!ready)('MOD-18 metric reads on the synthetic fixture', () => {
       })),
     ).toEqual(u.perTask);
     expect(seen.missingStudy).toBeNull();
+  });
+});
+
+describe('rule 12 member cells and rule 15 ranges', () => {
+  test('a count of 1 to 9 is suppressed; 0 and 10 or more are shown', () => {
+    expect([0, 1, 9, 10, 11].map(memberCell)).toEqual([
+      { value: 0, suppressed: false },
+      { value: null, suppressed: true },
+      { value: null, suppressed: true },
+      { value: 10, suppressed: false },
+      { value: 11, suppressed: false },
+    ]);
+  });
+
+  test('a range is at most 90 days, both ends counted, and runs forward', () => {
+    expect(() => assertRange({ from: '2026-01-01', to: '2026-03-31' })).not.toThrow(); // 90 days
+    expect(() => assertRange({ from: '2026-01-01', to: '2026-04-01' })).toThrow(RangeError);
+    expect(() => assertRange({ from: '2026-01-02', to: '2026-01-01' })).toThrow(RangeError);
+    expect(() => assertRange({ from: 'soon', to: '2026-01-01' })).toThrow(RangeError);
   });
 });
