@@ -140,8 +140,9 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
   // 15 in the baseline [TR §13.3], otp.send.email from 0021 (GAP-MOD03-15) and
   // otp.phone_start.ip from 0027 (GAP-MOD03-37), admin.search from 0028 (GAP-MOD00-81),
   // admin.abuse_rule_test from 0107 (GAP-MOD09-62) and the four billing policies from 0113
-  // (GAP-MOD10-09, owner 14 Dec 2026).
-  test('rate_limit_policies: the 25 policies', async () => {
+  // (GAP-MOD10-09, owner 14 Dec 2026), and group_messages.user from 0134 (GAP-MOD12-04, TRX-315).
+  // share.read, trusted_contacts.add and safety.help from 0141 (GAP-MOD13-07).
+  test('rate_limit_policies: the 29 policies', async () => {
     // Seeded policies only: the API's rate-limit tests add `test.` policies while this suite runs.
     const seeded = admin.db
       .select({ key: rateLimitPolicies.key })
@@ -158,6 +159,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       'chat.actions',
       'chat.typing',
       'export.user',
+      'group_messages.user',
       'login.account',
       'login.ip',
       'media.upload',
@@ -171,8 +173,11 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       'public.forms',
       'reactions.user',
       'reports.user',
+      'safety.help',
+      'share.read',
       'signup.device',
       'signup.ip',
+      'trusted_contacts.add',
     ]);
   });
 
@@ -211,13 +216,15 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // `admin.break_glass.expire` by 0016 (TRX-123), 2 by 0018 (TRX-131),
     // `admin.grants.expire_audit` by 0047 (TRX-198), `face_template.delete` by 0060 (TRX-225),
     // `liveness.template` by 0061 (TRX-226), `blocks.finalize` by 0106 (TRX-286),
-    // `invoices.render` by 0113 (TRX-293) and `media.evidence_purge` by 0114 (TRX-294).
+    // `invoices.render` by 0113 (TRX-293), `media.evidence_purge` by 0114 (TRX-294) and
+    // `billing.disputes_sync` by 0125 (TRX-308),
+    // and `web_uploads.scan` by 0138 (P-0537, TRX-322).
     // Seeded jobs only: the API and worker tests add `test_wrk_` rows while this suite runs.
     const jobs = await admin.db
       .select()
       .from(workerJobs)
       .where(sql`NOT starts_with(${workerJobs.name}, ${TEST_JOB_PREFIX})`);
-    expect(jobs).toHaveLength(80);
+    expect(jobs).toHaveLength(82);
     expect(jobs.filter((job) => job.isDestructive && job.runNowAllowed)).toEqual([]);
   });
 

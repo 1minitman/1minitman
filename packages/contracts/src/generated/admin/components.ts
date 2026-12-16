@@ -1183,6 +1183,8 @@ export interface components {
             gate: "black_badge" | "premium" | "gold";
             /** Format: uuid */
             target_user_id: string | null;
+            /** Format: uuid */
+            target_ref: string | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -1213,6 +1215,137 @@ export interface components {
             /** @enum {string} */
             verdict: "agree" | "disagree";
             reason?: string;
+        };
+        AdminRefundCreate: {
+            /** Format: uuid */
+            transaction_id: string;
+            amount_usd_cents: number;
+            /** @enum {string} */
+            refund_reason: "customer_request" | "duplicate" | "service_issue" | "goodwill";
+            /** @enum {string} */
+            access_action?: "keep_until_period_end" | "revoke_now" | "not_applicable";
+            reason: string;
+            /** Format: uuid */
+            approver_id?: string;
+        };
+        AdminRefundList: {
+            items: components["schemas"]["AdminRefund"][];
+        };
+        AdminRefund: {
+            /** Format: uuid */
+            id: string;
+            public_ref: string;
+            /** Format: uuid */
+            transaction_id: string;
+            amount_usd_cents: number;
+            reason: string;
+            /** @enum {string} */
+            status: "pending_approval" | "pending" | "processing" | "succeeded" | "failed" | "cancelled";
+            /** @enum {string} */
+            initiated_by: "system" | "admin";
+            /** Format: uuid */
+            admin_id: string | null;
+            /** Format: uuid */
+            approval_id: string | null;
+            provider_refund_id: string | null;
+            /** @enum {string|null} */
+            access_action: "keep_until_period_end" | "revoke_now" | "not_applicable" | null;
+            failure_message: string | null;
+            attempts: number;
+            store_guided: boolean;
+            attention: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            completed_at: string | null;
+        };
+        AdminDisputeList: {
+            items: components["schemas"]["AdminDispute"][];
+        };
+        AdminDispute: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            transaction_id: string;
+            /** Format: uuid */
+            user_id: string;
+            provider_dispute_id: string;
+            reason: string;
+            amount_usd_cents: number;
+            /** @enum {string} */
+            status: "needs_response" | "under_review" | "won" | "lost" | "closed";
+            /** Format: date-time */
+            evidence_due_by: string | null;
+            overdue: boolean;
+            /** Format: date-time */
+            evidence_submitted_at: string | null;
+            /** Format: date-time */
+            closed_at: string | null;
+            /** @enum {string|null} */
+            decision: "accepted" | "declined" | null;
+            /** Format: uuid */
+            decided_by: string | null;
+            /** Format: date-time */
+            decided_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        AdminDisputeDetail: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            transaction_id: string;
+            /** Format: uuid */
+            user_id: string;
+            provider_dispute_id: string;
+            reason: string;
+            amount_usd_cents: number;
+            /** @enum {string} */
+            status: "needs_response" | "under_review" | "won" | "lost" | "closed";
+            /** Format: date-time */
+            evidence_due_by: string | null;
+            overdue: boolean;
+            /** Format: date-time */
+            evidence_submitted_at: string | null;
+            /** Format: date-time */
+            closed_at: string | null;
+            /** @enum {string|null} */
+            decision: "accepted" | "declined" | null;
+            /** Format: uuid */
+            decided_by: string | null;
+            /** Format: date-time */
+            decided_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+            evidence: components["schemas"]["AdminDisputeEvidenceSection"][];
+            transaction: {
+                kind: string;
+                status: string;
+                amount_usd_cents: number;
+                product_code: string;
+                /** Format: date-time */
+                occurred_at: string | null;
+            };
+        };
+        AdminDisputeEvidenceSection: {
+            /** @enum {string} */
+            key: "receipt" | "terms" | "refund_policy" | "service" | "purchase_context" | "three_ds" | "communications";
+            recorded: boolean;
+            included: boolean;
+            facts: {
+                [key: string]: unknown;
+            };
+        };
+        AdminDisputeAccept: {
+            reason: string;
+        };
+        AdminDisputeSubmit: {
+            comment: string;
+            reason: string;
+            sections?: ("receipt" | "terms" | "refund_policy" | "service" | "purchase_context" | "three_ds" | "communications")[];
+        };
+        AdminDisputeEvidenceBuild: {
+            reason: string;
         };
         AdminBreakGlassClosed: {
             /** Format: uuid */
@@ -5417,6 +5550,33 @@ export interface components {
             /** @enum {string} */
             answer: "expected" | "not_me";
             reason?: string;
+        };
+        AdminSpotlightList: {
+            items: components["schemas"]["AdminSpotlightTurn"][];
+        };
+        AdminSpotlightTurn: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            user_id: string;
+            city_id: number | null;
+            /** Format: date */
+            week_start: string;
+            turn_no: number;
+            position: number | null;
+            is_priority: boolean;
+            /** Format: date-time */
+            starts_at: string;
+            /** Format: date-time */
+            ends_at: string;
+            status: components["schemas"]["SpotlightStatus"];
+            impressions: number;
+            likes_received: number;
+        };
+        /** @enum {string} */
+        SpotlightStatus: "scheduled" | "live" | "done" | "skipped" | "cancelled";
+        AdminSpotlightAction: {
+            reason: string;
         };
         AdminTemplatePage: {
             items: components["schemas"]["AdminTemplate"][];

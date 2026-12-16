@@ -17,10 +17,21 @@ import { createAdminAccess } from './index';
  *   as `file › title`; the title must be a plain `test(` in that file, not skipped. MOD-02's
  *   rows are mapped here only; their exact assertions are MOD-02's own gate (coordinator,
  *   9 Dec 2026), and MOD-11's and MOD-04's are their own. MOD-00's console rows name their proofs as MOD-01's
- *   do, as paths from this folder, and so do MOD-05's and MOD-06's (MOD-06-API-07).
+ *   do, as paths from this folder, and so do MOD-05's and MOD-06's (MOD-06-API-07) and MOD-10's
+ *   (MOD-10-API-08a, -08b, -08c).
  */
 interface Row {
-  module: 'MOD-00' | 'MOD-01' | 'MOD-02' | 'MOD-04' | 'MOD-05' | 'MOD-06' | 'MOD-09' | 'MOD-11';
+  module:
+    | 'MOD-00'
+    | 'MOD-01'
+    | 'MOD-02'
+    | 'MOD-04'
+    | 'MOD-05'
+    | 'MOD-06'
+    | 'MOD-07'
+    | 'MOD-09'
+    | 'MOD-10'
+    | 'MOD-11';
   writes: string[][];
   executes?: string;
   proof: string | string[];
@@ -89,6 +100,32 @@ const CONSOLE_VIEWS =
   '../console/console.test.ts › saved views: create, list, change with If-Match, delete; each write audited';
 
 const AUDIT_CONTRACT: Record<string, Row> = {
+  // MOD-10-API-08a (P-0519): an admin refund waits for a second admin (rule 14).
+  'POST /admin/v1/billing/refunds': gated(
+    'billing.refund.create',
+    '../billing/refunds.integration.test.ts › an admin refund: asked, approved by another admin, requested once; the worker does the rest',
+    'MOD-10',
+  ),
+  // MOD-10-API-08b (P-0520): a dispute decision, with a reason (`billing.disputes`), once.
+  'POST /admin/v1/billing/disputes/{id}/accept': {
+    module: 'MOD-10',
+    writes: [['billing.dispute.accept']],
+    proof:
+      '../billing/disputes.integration.test.ts › an accept: recorded once with its audit row and hand-off; a second decision answers 409',
+  },
+  'POST /admin/v1/billing/disputes/{id}/submit': {
+    module: 'MOD-10',
+    writes: [['billing.dispute.submit']],
+    proof:
+      '../billing/disputes.integration.test.ts › a decline: recorded with the comment for Flutterwave, its audit row and hand-off',
+  },
+  // MOD-10-API-08c (P-0525): the evidence pack, built with a reason; its facts stay out of the row.
+  'POST /admin/v1/billing/disputes/{id}/evidence-pack': {
+    module: 'MOD-10',
+    writes: [['billing.dispute.evidence_build']],
+    proof:
+      '../billing/disputes.integration.test.ts › the evidence pack: seven sections from what we hold, facts and counts only; rebuilt until decided',
+  },
   // A02 · authentication and own account.
   'POST /admin/v1/auth/password': {
     module: 'MOD-01',
@@ -739,6 +776,19 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     executes: 'announcement.publish',
     proof: "MOD-11's gate",
   },
+
+  // MOD-07 Spotlight (MOD-07-API-08, TRX-244): a scheduled turn skipped or cancelled at once, one
+  // audited transaction each.
+  'POST /admin/v1/spotlight/{id}/skip': {
+    module: 'MOD-07',
+    writes: [['spotlight.turn.skip']],
+    proof: "MOD-07's gate",
+  },
+  'POST /admin/v1/spotlight/{id}/cancel': {
+    module: 'MOD-07',
+    writes: [['spotlight.turn.cancel']],
+    proof: "MOD-07's gate",
+  },
 };
 
 /**
@@ -808,7 +858,11 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // (MOD-09-API-06b), MOD-09-API-08's four ladder and appeal writes (P-0494) and MOD-09-API-09c's
     // five reason-code and macro writes (P-0501)), plus MOD-09-API-09's three abuse-rule writes
     // (P-0498).
-    expect(writes.length).toBe(144);
+    // Plus MOD-10-API-08a's refund write (P-0519).
+    // Plus MOD-10-API-08b's two dispute writes (P-0520).
+    // Plus MOD-10-API-08c's one write (P-0525).
+    // Plus MOD-07-API-08's skip and cancel (P-0434).
+    expect(writes.length).toBe(150);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
@@ -850,7 +904,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
         row.module !== 'MOD-01' &&
         row.module !== 'MOD-00' &&
         row.module !== 'MOD-05' &&
-        row.module !== 'MOD-06'
+        row.module !== 'MOD-06' &&
+        row.module !== 'MOD-10'
       )
         continue;
       for (const proof of [row.proof].flat()) {

@@ -6,6 +6,7 @@
 import type { components } from './member/components';
 import type { paths as paths__root } from './member/paths-_root';
 import type { paths as paths_abuse_rules } from './member/paths-abuse-rules';
+import type { paths as paths_appeals } from './member/paths-appeals';
 import type { paths as paths_auth } from './member/paths-auth';
 import type { paths as paths_badge } from './member/paths-badge';
 import type { paths as paths_billing } from './member/paths-billing';
@@ -17,6 +18,9 @@ import type { paths as paths_conversations } from './member/paths-conversations'
 import type { paths as paths_direct_specs } from './member/paths-direct-specs';
 import type { paths as paths_discovery } from './member/paths-discovery';
 import type { paths as paths_events } from './member/paths-events';
+import type { paths as paths_group_invites } from './member/paths-group-invites';
+import type { paths as paths_groups } from './member/paths-groups';
+import type { paths as paths_help } from './member/paths-help';
 import type { paths as paths_i18n } from './member/paths-i18n';
 import type { paths as paths_intros } from './member/paths-intros';
 import type { paths as paths_legal } from './member/paths-legal';
@@ -38,6 +42,7 @@ import type { paths as paths_verification } from './member/paths-verification';
 export interface paths
   extends paths__root,
     paths_abuse_rules,
+    paths_appeals,
     paths_auth,
     paths_badge,
     paths_billing,
@@ -49,6 +54,9 @@ export interface paths
     paths_direct_specs,
     paths_discovery,
     paths_events,
+    paths_group_invites,
+    paths_groups,
+    paths_help,
     paths_i18n,
     paths_intros,
     paths_legal,

@@ -67,7 +67,6 @@
         "x-rate-limit-policy": null,
         "summary": "Submit the application (B9)",
         "description": "Needs a paid Black Badge transaction and every step done. A replay with the same `Idempotency-Key` returns the first answer.",
-        "x-1mm-status": "not-built",
         "parameters": [
           {
             "schema": {
@@ -188,7 +187,6 @@
         ],
         "x-rate-limit-policy": null,
         "summary": "The application status (B10)",
-        "x-1mm-status": "not-built",
         "responses": {
           "200": {
             "description": "The status.",
@@ -256,7 +254,6 @@
         "x-rate-limit-policy": null,
         "summary": "Resubmit after a needed fix (B10)",
         "description": "After the one step named by `fix_step` is redone; no new charge.",
-        "x-1mm-status": "not-built",
         "parameters": [
           {
             "schema": {
@@ -345,7 +342,14 @@
         "type": "object",
         "properties": {
           "application": {
-            "$ref": "#/components/schemas/BadgeApplication"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BadgeApplication"
+              },
+              {
+                "description": "The open application, else the latest one, else null."
+              }
+            ]
           },
           "price": {
             "$ref": "#/components/schemas/BadgePrice"
@@ -416,6 +420,13 @@
             ],
             "format": "uuid"
           },
+          "target_ref": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -429,6 +440,7 @@
           "kind",
           "gate",
           "target_user_id",
+          "target_ref",
           "created_at",
           "expires_at"
         ]
@@ -475,6 +487,16 @@
           },
           "refund": {
             "$ref": "#/components/schemas/BadgeRefund"
+          },
+          "pending_action": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PendingActionSummary"
+              },
+              {
+                "description": "After approval, the action the app was stopped at (open_profile, open_chat and the other client kinds), delivered once: this read completes it, and the app performs it (TRX-229). A Like or Somewhat is replayed by the server instead."
+              }
+            ]
           }
         },
         "required": [
@@ -482,7 +504,8 @@
           "fix_step",
           "member_message_key",
           "sla_hours",
-          "refund"
+          "refund",
+          "pending_action"
         ]
       },
       "BadgeRefund": {

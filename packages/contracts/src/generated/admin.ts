@@ -17,6 +17,7 @@ import type { paths as paths_approvals } from './admin/paths-approvals';
 import type { paths as paths_audit } from './admin/paths-audit';
 import type { paths as paths_auth } from './admin/paths-auth';
 import type { paths as paths_badges } from './admin/paths-badges';
+import type { paths as paths_billing } from './admin/paths-billing';
 import type { paths as paths_break_glass } from './admin/paths-break-glass';
 import type { paths as paths_broadcasts } from './admin/paths-broadcasts';
 import type { paths as paths_cases } from './admin/paths-cases';
@@ -44,6 +45,7 @@ import type { paths as paths_saved_views } from './admin/paths-saved-views';
 import type { paths as paths_search } from './admin/paths-search';
 import type { paths as paths_security } from './admin/paths-security';
 import type { paths as paths_security_alerts } from './admin/paths-security-alerts';
+import type { paths as paths_spotlight } from './admin/paths-spotlight';
 import type { paths as paths_stream } from './admin/paths-stream';
 import type { paths as paths_templates } from './admin/paths-templates';
 
@@ -61,6 +63,7 @@ export interface paths
     paths_audit,
     paths_auth,
     paths_badges,
+    paths_billing,
     paths_break_glass,
     paths_broadcasts,
     paths_cases,
@@ -88,6 +91,7 @@ export interface paths
     paths_search,
     paths_security,
     paths_security_alerts,
+    paths_spotlight,
     paths_stream,
     paths_templates {}
 export type { components };

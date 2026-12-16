@@ -14,6 +14,7 @@
     "paths-audit.json",
     "paths-auth.json",
     "paths-badges.json",
+    "paths-billing.json",
     "paths-break-glass.json",
     "paths-broadcasts.json",
     "paths-cases.json",
@@ -41,6 +42,7 @@
     "paths-search.json",
     "paths-security.json",
     "paths-security-alerts.json",
+    "paths-spotlight.json",
     "paths-stream.json",
     "paths-templates.json"
   ]

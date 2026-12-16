@@ -1,3 +1,4 @@
+import { createGroupsReads, groupsCodecs, postgresGroupsReader } from './modules/groups';
 import { createAnalyticsModule } from './modules/analytics';
 import {
   createDiscoveryModule,
@@ -13,6 +14,7 @@ import { INBOX_CHANGED_EVENT } from '@1minitman/contracts';
 import { RedisClient } from 'bun';
 import { createApp } from './app';
 import { loadEnv } from './config/env';
+import { postgresHelpStore } from './modules/help';
 import { createPromptsModule } from './modules/profile-prompts';
 import {
   createAdminAccess,
@@ -46,7 +48,20 @@ import {
   createMemberOptionsSource,
   registerCatalogueExecutors,
 } from './modules/catalogues';
-import { createWebCheckoutModule, registerBillingWebhooks } from './modules/billing';
+import {
+  createWebCheckoutModule,
+  postgresDisputeStore,
+  postgresRefundReads,
+  registerBillingExecutors,
+  registerBillingWebhooks,
+} from './modules/billing';
+import { createTrials } from './modules/billing-trials';
+import {
+  createSpotlightMember,
+  postgresSpotlightAdmin,
+  postgresSpotlightMember,
+  SPOTLIGHT_PERMISSION,
+} from './modules/spotlight';
 import {
   createAnnouncementRepository,
   createMemberAnnouncements,
@@ -180,7 +195,25 @@ import {
 } from './platform/rate-limit';
 import { createAdminSearch, createAdminSearchRegistry } from './platform/search';
 import { createConsoleRepository } from './modules/console';
-import { postgresBadgeStore, postgresVerificationStore } from './modules/verification';
+import {
+  createAppealService,
+  createStandingService,
+  postgresStandingStore,
+} from './modules/member-administration';
+import {
+  badgePaymentFor,
+  createPhoneStep,
+  ensureDraft,
+  markStepDone,
+  placeholderNumberLookup,
+  postgresBadgeStore,
+  postgresPendingReplay,
+  postgresPhoneStepStore,
+  postgresSubmissionStore,
+  postgresVerificationStore,
+  readApplicationView,
+  redisPendingPhones,
+} from './modules/verification';
 import { createMemberBillingStore, invoiceStorageFromEnv } from './modules/billing';
 import { createMemberReveals, createRevealStore } from './modules/member-administration';
 import {
@@ -213,6 +246,14 @@ const database = createDatabase({
   applicationName: 'api',
   instrument: telemetry.instrumentSql,
 });
+// MOD-06-API-08 (TRX-229): replays a verified member's gated Like or Somewhat once. MOD-07
+// registers its replayer here; until then none is registered and those actions wait.
+const pendingReplay = postgresPendingReplay(database, [], (error, actionId) =>
+  logger.warn('pending action replay failed', {
+    action_id: actionId,
+    error: error instanceof Error ? error.name : 'unknown',
+  }),
+);
 // The admin surface has its own pool and login; admin modules take it through withAdminTx.
 const adminDatabase = createDatabase({
   url: env.ADMIN_DATABASE_URL,
@@ -409,6 +450,8 @@ registerPlatformExecutors(
 );
 // MOD-02-API-07: the catalogue changes that need a second admin.
 registerCatalogueExecutors(adminAccess.approvalRegistry);
+// MOD-10-API-08a: refunds wait for a second admin (rule 14).
+registerBillingExecutors(adminAccess.approvalRegistry);
 registerTemplateExecutors(adminAccess.approvalRegistry);
 registerBroadcastExecutors(adminAccess.approvalRegistry);
 registerAnnouncementExecutors(adminAccess.approvalRegistry);
@@ -787,6 +830,7 @@ const app = createApp({
     ...(memberMedia ? { memberMedia } : {}),
     // MOD-10-API-04a: web checkout; 503 until Flutterwave is configured, 403 until GAP-MOD10-50.
     webCheckout: createWebCheckoutModule({ database, env }),
+    trials: createTrials(database, { secret: env.TRIAL_IDENTITY_KEY, appEnv: env.APP_ENV }),
     mediaModeration: {
       moderation: mediaModeration,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
@@ -849,7 +893,14 @@ const app = createApp({
     memberOnboarding,
     memberSetup,
     // MOD-06-API-02: B0 and B7.
-    memberBadge: postgresBadgeStore(database),
+    memberBadge: postgresBadgeStore(database, pendingReplay),
+    // MOD-06-API-05: submit, status and fix; payment is the sandbox fake outside production and
+    // 503 in production until MOD-10.
+    memberBadgeSubmission: postgresSubmissionStore(
+      database,
+      badgePaymentFor(env.APP_ENV),
+      pendingReplay,
+    ),
     // MOD-06-API-06: PM4; after a withdrawal, the entitlement cache goes and the sockets hear it.
     memberVerification: postgresVerificationStore(database),
     // MOD-10-API-05a: BL1 and BL2; sandbox rows never show in production (GAP-MOD10-35). Receipt
@@ -862,6 +913,11 @@ const app = createApp({
     // MOD-08-API-03 (TRX-247): intro open and message (one service, shared with the chat socket).
     memberIntros,
     // MOD-08-API-05 (TRX-255): the chat list and search, mounted; photos wait for #400's signer.
+    memberGroups: createGroupsReads({
+      reader: postgresGroupsReader(database),
+      flags: platformConfig.flags,
+      codecs: groupsCodecs(),
+    }),
     memberChat: createChatReads({
       reader: postgresChatReader(database),
       signer: nullChatSigner,
@@ -909,11 +965,25 @@ const app = createApp({
       codec: blockedListCodec(),
       logger,
     }),
+    // MOD-06-API-03: B1 and B2. No code sender is wired until MOD-11's template (GAP-MOD03-36,
+    // P-0420), so both routes answer 503; the line-type lookup is a placeholder (GAP-MOD06-14).
+    badgePhone: createPhoneStep({
+      otp: credentialCore.otp,
+      store: postgresPhoneStepStore(database),
+      lookup: placeholderNumberLookup(env.APP_ENV),
+      pending: redisPendingPhones(redis),
+      tracking: { ensureDraft, markStepDone, readApplicationView },
+    }),
     ...(memberPhone ? { memberPhone } : {}),
     ...(memberSignInMethods ? { memberSignInMethods } : {}),
     memberPrompts,
+    memberHelp: postgresHelpStore(database),
     // MOD-09-API-02b (TRX-281): the client abuse-rule pack.
     memberRulePack: postgresRulePackSource(database),
+    memberStanding: {
+      standing: createStandingService({ store: postgresStandingStore(database) }),
+      appeals: createAppealService({ store: postgresStandingStore(database) }),
+    },
     memberAnnouncements: createMemberAnnouncements(database),
     memberPushTokens: createMemberPushTokens(database),
     memberPreferences: createMemberPreferences(database),
@@ -995,6 +1065,8 @@ const app = createApp({
     },
     platformAdmin: { repository: createPlatformAdminRepository(adminDatabase) },
     translations,
+    adminRefunds: postgresRefundReads(adminDatabase),
+    adminDisputes: postgresDisputeStore(adminDatabase),
     // MOD-10-API-01 (P-0506): the plans read; the max-age and the compare-row flags are read at
     // each request.
     plans: createPlans({
@@ -1005,6 +1077,12 @@ const app = createApp({
     catalogues: {
       repository: createCatalogueRepository(adminDatabase),
       memberOptions: createMemberOptionsSource(database),
+    },
+    // MOD-07-API-08: Spotlight (member reads in the member's transaction; admin changes audited).
+    spotlight: {
+      member: createSpotlightMember(postgresSpotlightMember(database)),
+      admin: postgresSpotlightAdmin(adminDatabase),
+      scopesOf: (adminId) => adminScopes(adminDatabase, adminId, SPOTLIGHT_PERMISSION),
     },
   },
 });

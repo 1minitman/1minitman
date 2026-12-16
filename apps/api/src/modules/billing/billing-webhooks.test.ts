@@ -143,6 +143,15 @@ describe('RevenueCat webhooks (rule 3)', () => {
     });
     expect((await post(app, squat, SECRET)).status).toBe(400);
     expect(store.rows.size).toBe(1);
+    // Nor a refund hand-off's id (P-0519).
+    for (const id of [`refund:${other}`, `refund-check:${other}:1`]) {
+      const refund = JSON.stringify({
+        api_version: '1.0',
+        event: { id, type: 'CANCELLATION', app_user_id: other },
+      });
+      expect((await post(app, refund, SECRET)).status).toBe(400);
+    }
+    expect(store.rows.size).toBe(1);
   });
 
   test('the port: provider, path and availability follow the secret', () => {
@@ -263,10 +272,13 @@ describe('Flutterwave webhooks (P-0512)', () => {
     expect(warnedFor(HASH, 'staging')).toEqual([]);
   });
 
-  test('a body taking the verify hand-off id form is refused, so it holds no reference', async () => {
+  test('a body taking a hand-off id form is refused, so it holds no reference or subscription', async () => {
     const { app, enqueued } = appWith(HASH);
-    const squat = JSON.stringify({ event: 'verify', data: { id: 'fw.abc', tx_ref: 'fw.abc' } });
-    expect((await send(app, squat, HASH)).status).toBe(400);
+    // P-0512's verify hand-off, and P-0516's cancel, downgrade and stop.
+    for (const event of ['verify', 'cancel', 'downgrade', 'stop', 'refund', 'refund-check']) {
+      const squat = JSON.stringify({ event, data: { id: 'fw.abc', tx_ref: 'fw.abc' } });
+      expect((await send(app, squat, HASH)).status).toBe(400);
+    }
     expect(enqueued).toEqual([]);
   });
 
