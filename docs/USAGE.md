@@ -274,7 +274,9 @@ recorded, and fail nothing. Run it with the repository's Node (`.nvmrc`):
 the figure depends on the zlib library inside Node, so another Node can read differently on the
 same build (one build read 16.0 MB and 16.5 MB on 8 Dec 2026). The script prints the Node and
 zlib versions with the figure and says when the Node is not the repository's. The CI job `app-size` (workflow `Mobile health`)
-makes the build and runs it when the app changes.
+makes the build and runs it when the app changes. It restores Gradle's downloads from a cache
+that only develop's own runs write, and tries a build that cannot resolve a dependency again, at
+most three times in all; any other failure fails the job at once.
 
 The website has a service worker (production builds only). It keeps the offline page, the legal
 pages and the help articles a visitor has read, and nothing else.

@@ -1,3 +1,4 @@
+import { ConfigBootstrapSchema } from '@1minitman/contracts';
 import { createDatabase } from '@1minitman/db';
 import { TEST_STORE_URL_PREFIX } from '@1minitman/db/test-support';
 import { appVersions, maintenanceWindows } from '@1minitman/db/schema';
@@ -151,6 +152,25 @@ describe.skipIf(!ready)('the config bootstrap reads on PostgreSQL', () => {
     expect(body.i18n).toEqual({ en: 0, pcm: 0, fr: 0 });
     expect(body.locales.map((locale) => locale.code)).toEqual(['en']);
     expect(body.countries.length).toBeGreaterThan(0);
+    // The answer is the contract's, and phone sign-in is not offered unless the module says so
+    // (TRX-194, GAP-MOD03-99).
+    expect(ConfigBootstrapSchema.parse(body)).toEqual(body);
+    expect(body.sign_in).toEqual({ phone: false });
+    const offering = createConfigBootstrapModule({
+      database: database!,
+      config: {
+        remoteConfig: {
+          get: () => Promise.resolve(null as never),
+          getOr: (_key, fallback) => Promise.resolve(fallback),
+          publicValues: () => Promise.resolve({}),
+        },
+        flags: { evaluate: () => Promise.resolve({}), isOn: () => Promise.resolve(false) },
+      },
+      signInMethods: () => ({ phone: true }),
+    });
+    expect((await offering({ platform: 'ios', version: '1.0.0' })).sign_in).toEqual({
+      phone: true,
+    });
   });
 
   test('the read-only gate on the member login (rule 12)', async () => {

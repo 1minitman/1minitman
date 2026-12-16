@@ -17,6 +17,7 @@ export type {
 export {
   CLIENT_COUNTRY_HEADER,
   clientCountry,
+  countryCode,
   CLIENT_PLATFORM_HEADER,
   CLIENT_VERSION_HEADER,
   observe,

@@ -453,6 +453,44 @@ export interface GrantDraft {
 }
 export type GrantField = 'admin' | 'role' | 'scope_value' | 'ends' | 'reason';
 
+/** Where a grant holds and until when: the part a grant and an invite's role share. */
+export type GrantLimit = Pick<GrantDraft, 'scope' | 'scopeValue' | 'ends'>;
+
+/** A grant everywhere with no end, the start of every choice. */
+export const EVERYWHERE: GrantLimit = { scope: 'global', scopeValue: '', ends: '' };
+
+/**
+ * What to fix in a grant's scope value and end date. `endRequired`: a second super admin's grant
+ * must end (rule 5; the API checks how soon).
+ */
+export const limitErrors = (
+  limit: GrantLimit,
+  { now = Date.now(), endRequired = false }: { now?: number; endRequired?: boolean } = {},
+) => {
+  const errors: { field: 'scope_value' | 'ends'; message: MessageKey }[] = [];
+  const value = limit.scopeValue.trim();
+  if (
+    limit.scope !== 'global' &&
+    (value === '' || (limit.scope === 'country' && !/^[A-Z]{2}$/.test(value)))
+  ) {
+    errors.push({ field: 'scope_value', message: `admin.grant.error_${limit.scope}` });
+  }
+  if (limit.ends === '' ? endRequired : !(Date.parse(endOfDay(limit.ends)) > now)) {
+    errors.push({
+      field: 'ends',
+      message: limit.ends === '' ? 'admin.grant.error_ends_required' : 'admin.grant.error_ends',
+    });
+  }
+  return errors;
+};
+
+/** A limit as the API takes it: a scope value only off global, an end only when chosen. */
+export const limitBody = (limit: GrantLimit) => ({
+  scope_kind: limit.scope,
+  ...(limit.scope === 'global' ? {} : { scope_value: limit.scopeValue.trim() }),
+  ...(limit.ends === '' ? {} : { expires_at: endOfDay(limit.ends) }),
+});
+
 /**
  * What to fix before a grant is sent, in the order of the form. `endRequired`: a second super
  * admin's grant must end (rule 5; the API checks how soon).
@@ -464,19 +502,7 @@ export const grantErrors = (
   const errors: { field: GrantField; message: MessageKey }[] = [];
   if (draft.adminId === '') errors.push({ field: 'admin', message: 'admin.grant.error_admin' });
   if (draft.roleId === '') errors.push({ field: 'role', message: 'admin.grant.error_role' });
-  const value = draft.scopeValue.trim();
-  if (
-    draft.scope !== 'global' &&
-    (value === '' || (draft.scope === 'country' && !/^[A-Z]{2}$/.test(value)))
-  ) {
-    errors.push({ field: 'scope_value', message: `admin.grant.error_${draft.scope}` });
-  }
-  if (draft.ends === '' ? endRequired : !(Date.parse(endOfDay(draft.ends)) > now)) {
-    errors.push({
-      field: 'ends',
-      message: draft.ends === '' ? 'admin.grant.error_ends_required' : 'admin.grant.error_ends',
-    });
-  }
+  errors.push(...limitErrors(draft, { now, endRequired }));
   if (!within(draft.reason, LIMITS.reason)) {
     errors.push({ field: 'reason', message: 'admin.builder.error_reason' });
   }
@@ -487,9 +513,7 @@ export const grantErrors = (
 export const grantBody = (draft: GrantDraft) => ({
   admin_id: draft.adminId,
   role_id: draft.roleId,
-  scope_kind: draft.scope,
-  ...(draft.scope === 'global' ? {} : { scope_value: draft.scopeValue.trim() }),
-  ...(draft.ends === '' ? {} : { expires_at: endOfDay(draft.ends) }),
+  ...limitBody(draft),
   reason: draft.reason.trim(),
 });
 

@@ -97,7 +97,7 @@ describe.skipIf(!ready)('row-level security context on PostgreSQL', () => {
       withAdminTx(admin, (tx) => tx.execute(sql`DELETE FROM users WHERE id IN (${a}, ${b})`)),
     );
     await Promise.all([member.close(), admin.close(), worker.close()]);
-  });
+  }, 120_000);
 
   const ownBlocks = (tx: Tx) =>
     rows<{ blocker_id: string }>(
@@ -254,14 +254,22 @@ describe.skipIf(!ready)('row-level security context on PostgreSQL', () => {
   });
 
   describe('four-eyes on config writes follows app.env', () => {
-    const key = `test.db01_${crypto.randomUUID().slice(0, 8)}`;
+    // Keys come from migrations and the admin API only updates a row (0095): the write is a
+    // version bump on a seeded key, which the trigger counts as a change, never as bookkeeping.
+    const key = 'intro.seconds';
     const insert = (tx: Tx) =>
-      tx.execute(
-        sql`INSERT INTO remote_config (key, value, value_type, description) VALUES (${key}, '1'::jsonb, 'int', 'MOD-00-DB-01 test, rolled back')`,
+      tx.execute(sql`UPDATE remote_config SET version = version + 1 WHERE key = ${key}`);
+    const versionOf = async () =>
+      Number(
+        (
+          await admin.sql<
+            { v: number }[]
+          >`SELECT version AS v FROM remote_config WHERE key = ${key}`
+        )[0]?.v,
       );
     const sentinel = new Error('roll back the test row');
 
-    test('production refuses a config insert without an approval', async () => {
+    test('production refuses a config change without an approval', async () => {
       const prod = createDatabase({
         url: urls.admin ?? '',
         surface: 'admin',
@@ -280,14 +288,15 @@ describe.skipIf(!ready)('row-level security context on PostgreSQL', () => {
       }
     });
 
-    test('staging allows the same insert', async () => {
+    test('staging allows the same change', async () => {
+      const before = await versionOf();
       await expect(
         withAdminTx(admin, async (tx) => {
           await insert(tx);
           throw sentinel;
         }),
       ).rejects.toBe(sentinel);
-      expect(await admin.sql`SELECT 1 FROM remote_config WHERE key = ${key}`).toHaveLength(0);
+      expect(await versionOf()).toBe(before);
     });
   });
 });

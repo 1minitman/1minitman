@@ -81,8 +81,8 @@ then in `envs/staging` and `envs/edge` copy `backend.hcl.example` to `backend.hc
 - [ ] Railway project token for the staging environment (project, Settings, Tokens).
 
 **9. Database bootstrap** ("One-time bootstrap (owner)", steps 3 and 4): `export APP_ENV=staging
-DATABASE_MIGRATION_URL=<Neon owner direct URL>`, `pnpm db:migrate`, `pnpm db:roles`, then the
-five logins.
+DATABASE_MIGRATION_URL=<Neon owner direct URL>`, `pnpm db:migrate`, `pnpm db:roles`, the
+`app_environment` row (`'staging'`, read back), then the five logins.
 
 **10. Railway sealed variables**: every **Sealed** row of "Variables, staging", on each service.
 
@@ -113,17 +113,17 @@ keys, Expo push credentials; then one test e-mail and one test SMS.
 resource: the KMS key and the Rekognition role are created only at production go-live
 (`MOD-19-OPS-01`, Rekognition with Black Badge), per 1MM-ADR-0083.
 
-| Path                                | What it is                                                                                                                                                               |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `terraform/modules/r2_buckets`      | The six private buckets (EU jurisdiction) with a name prefix; `exports` 7 days, `backups` `daily/` 30 days, `monthly/` 365; `i18n-snapshots` no lifecycle rule (TRX-189) |
-| `terraform/modules/neon_project`    | One Neon project, PostgreSQL 16, aws-eu-central-1. Extensions come from migration 0001, roles from `pnpm db:roles`                                                       |
-| `terraform/modules/upstash_redis`   | One Upstash Redis database, primary region eu-central-1, TLS                                                                                                             |
-| `terraform/modules/cloudflare_edge` | Zone-wide: zone settings, WAF custom rules (none yet), the rule that sets `X-Origin-Secret` per API host, the visitor location headers (off), the staff mailbox (off)    |
-| `terraform/envs/edge`               | Root applied once per zone (Cloudflare keeps one entry-point ruleset per phase per zone)                                                                                 |
-| `terraform/modules/railway_app`     | Railway project, `api` and `worker` services (EU West), the API's custom and origin-check domains, plain variables (OPS-02)                                              |
-| `terraform/modules/pages_projects`  | Cloudflare Pages Direct Upload projects, optional custom host per project with its proxied record (OPS-04)                                                               |
-| `terraform/modules/access_app`      | One Cloudflare Access application and its allow-list policy (one-time PIN sign-in), for non-public hosts (OPS-04)                                                        |
-| `terraform/envs/staging`            | Root for staging: buckets, Neon, Upstash, Railway, the API record, Pages, Access. Production becomes `envs/production`                                                   |
+| Path                                | What it is                                                                                                                                                                                                                               |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `terraform/modules/r2_buckets`      | The seven private buckets (EU jurisdiction) with a name prefix; `exports` 7 days, `backups` `daily/` 30 days, `monthly/` 365; `i18n-snapshots` no lifecycle rule (TRX-189); `invoice-documents` no expiry, abort-multipart only (P-0515) |
+| `terraform/modules/neon_project`    | One Neon project, PostgreSQL 16, aws-eu-central-1. Extensions come from migration 0001, roles from `pnpm db:roles`                                                                                                                       |
+| `terraform/modules/upstash_redis`   | One Upstash Redis database, primary region eu-central-1, TLS                                                                                                                                                                             |
+| `terraform/modules/cloudflare_edge` | Zone-wide: zone settings, WAF custom rules (none yet), the rules that set `X-Origin-Secret` and the edge's `X-Edge-Country` per API host, the visitor location headers (off), the staff mailbox (off)                                    |
+| `terraform/envs/edge`               | Root applied once per zone (Cloudflare keeps one entry-point ruleset per phase per zone)                                                                                                                                                 |
+| `terraform/modules/railway_app`     | Railway project, `api` and `worker` services (EU West), the API's custom and origin-check domains, plain variables (OPS-02)                                                                                                              |
+| `terraform/modules/pages_projects`  | Cloudflare Pages Direct Upload projects, optional custom host per project with its proxied record (OPS-04)                                                                                                                               |
+| `terraform/modules/access_app`      | One Cloudflare Access application and its allow-list policy (one-time PIN sign-in), for non-public hosts (OPS-04)                                                                                                                        |
+| `terraform/envs/staging`            | Root for staging: buckets, Neon, Upstash, Railway, the API record, Pages, Access. Production becomes `envs/production`                                                                                                                   |
 
 IP Access Rules belong to MOD-17 (`ip_rules.sync`). Open choices and owner inputs are
 GAP-MOD00-41 (and, for Pages and Access, GAP-MOD00-44) in the MOD-00 plan.
@@ -185,6 +185,52 @@ stops two applies at once. R2 keeps no object versions, so save `terraform state
 the repo) before each apply. State holds secrets (the origin secret, database and Redis
 passwords): never copy it into the repository.
 
+### Terraform in Actions (`MOD-00-OPS-followup-terraform-actions`)
+
+The owner chose this on 11 Dec 2026. `.github/workflows/infra.yml` plans and applies the
+`staging` and `edge` roots from GitHub Actions; production stays a manual apply. On a push to
+`develop` that touches their Terraform, or by hand (Actions, Infra, Run workflow, on
+`develop`), each root runs:
+
+1. **plan**, in environment `infra-<root>-plan`. Terraform's output is not printed, because the
+   logs of this public repository are public. The run page lists only the resource addresses
+   and actions. The saved plan is encrypted with `TF_PLAN_KEY` before it leaves the job.
+2. **apply**, in environment `infra-<root>`, only when the plan has changes. The job waits for
+   the owner's approval. It applies exactly the plan made in that run, after checking its digest,
+   and Terraform refuses it if anything changed in between.
+
+Pull requests never run with these credentials: ci.yml's `terraform` job checks them without
+any. The plan job runs merged `develop` code with full credentials, so the code-owner review of
+`/infra/` and `/.github/` changes on pull requests is the gate.
+
+One-time setup (owner; repository settings and secrets):
+
+1. Settings, Environments: create `infra-staging-plan`, `infra-staging`, `infra-edge-plan`
+   and `infra-edge`. For each, Deployment branches and tags, **Selected branches**, `develop`
+   only. For `infra-staging` and `infra-edge` also: Required reviewers, yourself, and
+   "Prevent self-review" off (you approve your own runs).
+2. Generate one plan key and keep it in the password manager: `openssl rand -hex 32`.
+3. Set the secrets on each environment of a root, the `-plan` one and the other alike, with
+   `gh secret set <NAME> --env <environment>` (it prompts for the value; nothing goes in shell
+   history):
+   - both roots: `TF_BACKEND_HCL` (the root's filled-in `backend.hcl`, from a file:
+     `gh secret set TF_BACKEND_HCL --env <environment> < backend.hcl`), `TF_VARS` (the root's
+     `terraform.tfvars`, the same way), `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` (the
+     state bucket token), `CLOUDFLARE_API_TOKEN`, `TF_PLAN_KEY`;
+   - `staging` only: `NEON_API_KEY`, `UPSTASH_EMAIL`, `UPSTASH_API_KEY`, `RAILWAY_TOKEN`,
+     `TF_VAR_admin_edge_secret`, `TF_VAR_origin_shared_secret`;
+   - `edge` only: `TF_VAR_origin_secrets` (the map, as Terraform's HCL or JSON).
+     A secret left unset is not passed to Terraform at all, so a variable with a default keeps it.
+4. Settings, Variables: set the repository variable `INFRA_ACTIONS` to `on`. Until then the
+   workflow's jobs are skipped.
+5. Run it once by hand for each root (Actions, Infra, Run workflow) and read the plan summary
+   before approving the apply.
+
+These environments are separate from `staging`, which deploys the apps and holds no Terraform
+credential (the checklist above keeps them out of it). R2 keeps no object versions: before
+approving a change to a resource that holds data, save `terraform state pull` outside the
+repository from your own shell, as for a manual apply.
+
 ## Staging on Railway (`MOD-00-OPS-02`)
 
 Staging is the only hosted environment before production. There is **no hosted dev environment**
@@ -235,8 +281,9 @@ Seal); a sealed value can never be read back, not by the dashboard, the API or T
 | `TRUST_EDGE_CITY_HEADER`                                      | yes |        | Unset  | Not set, so `false` (TRX-182): the API records no city from `cf-ipcity` until the owner has checked the zone writes it over (GAP-MOD03-90); `false` in every environment                    |
 | `R2_ACCOUNT_ID`                                               | yes | yes    | TF     | `TF_VAR_cloudflare_account_id`                                                                                                                                                              |
 | `R2_ENDPOINT`                                                 | yes | yes    | TF     | `module.r2.s3_endpoint`: the EU jurisdiction endpoint (GAP-MOD00-38 (e))                                                                                                                    |
-| `R2_BUCKET_QUARANTINE`, `_ORIGINALS`, `_VARIANTS`, `_EXPORTS` | yes |        | TF     | `module.r2.bucket_names` (`staging-` prefix)                                                                                                                                                |
+| `R2_BUCKET_QUARANTINE`, `_ORIGINALS`, `_VARIANTS`, `_EXPORTS` | yes | yes    | TF     | `module.r2.bucket_names` (`staging-` prefix)                                                                                                                                                |
 | `R2_BUCKET_BACKUPS`                                           | yes | yes    | TF     | `module.r2.bucket_names`                                                                                                                                                                    |
+| `R2_BUCKET_INVOICES`                                          | yes | yes    | TF     | `module.r2.bucket_names` invoices (`staging-invoice-documents`, P-0515); the worker writes receipt PDFs (P-0526), the API signs their links (P-0510)                                        |
 | `BACKUP_ENCRYPTION`                                           |     | yes    | TF     | `keypair` (1MM-ADR-0082)                                                                                                                                                                    |
 | `BACKUP_PUBLIC_KEY`                                           |     | yes    | TF     | `backup_public_key`: public half of `pnpm --filter @1minitman/worker backup:keygen` (owner input)                                                                                           |
 | `DATABASE_URL`                                                | yes |        | Sealed | Neon direct host (`neon_host`), login in `app_api`                                                                                                                                          |
@@ -245,7 +292,7 @@ Seal); a sealed value can never be read back, not by the dashboard, the API or T
 | `ORIGIN_SHARED_SECRET`                                        | yes |        | Sealed | `openssl rand -hex 32`; the same value goes in `TF_VAR_origin_secrets` for `envs/edge` and `TF_VAR_origin_shared_secret` for `envs/staging` (admin edge Worker, website maintenance Worker) |
 | `ADMIN_EDGE_SECRET`                                           | yes |        | Sealed | `openssl rand -hex 32`; the same value goes in `TF_VAR_admin_edge_secret` for `envs/staging` (admin edge Worker, MOD-01-API-01)                                                             |
 | `JWT_PRIVATE_KEY`, `JWT_PUBLIC_KEY`                           | yes |        | Sealed | Ed25519 PEM pair, one line each with `\n` (`.env.example`); required, the API refuses to start without it (MOD-03-API-02)                                                                   |
-| `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`                    | yes |        | Sealed | R2 token, Object Read & Write on the four staging media and exports buckets                                                                                                                 |
+| `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`                    | yes | yes    | Sealed | R2 token, Object Read & Write on the four staging media and exports buckets and the invoice documents bucket; the same value on both (P-0527)                                               |
 | `SENTRY_DSN_API`                                              | yes |        | Sealed | Sentry project of the API (optional; empty turns Sentry off)                                                                                                                                |
 | `WORKER_DATABASE_URL`                                         |     | yes    | Sealed | Neon direct host, login in `app_worker` with BYPASSRLS                                                                                                                                      |
 | `QUEUE_DATABASE_URL`                                          |     | yes    | Sealed | Neon direct host (never the pooler), login in `app_queue`                                                                                                                                   |
@@ -272,6 +319,13 @@ production refuses it: phone sign-in stays off there until a SIM-swap vendor, GA
 All database URLs use the direct host (Recommendation, GAP-MOD00-42 (f)): staging traffic is
 small, and the pooler can wait until connections run short.
 
+Bucket names have no default outside `APP_ENV=local` (P-0532, TRX-317): on staging, and on
+production when `envs/production` is written, the API and the worker must each be given
+`R2_BUCKET_QUARANTINE`, `R2_BUCKET_ORIGINALS`, `R2_BUCKET_VARIANTS`, `R2_BUCKET_EXPORTS` and
+`R2_BUCKET_BACKUPS` (with `R2_BUCKET_INVOICES` for receipts and `R2_BUCKET_I18N_SNAPSHOTS` for the
+publish snapshots, both optional), from `module.r2.bucket_names`. The API refuses to start
+without one of the five; a worker job that needs one fails and names it.
+
 ### Admin edge checks after apply (MOD-01-API-01 acceptance)
 
 The admin edge Worker's secret binding is written to Terraform state, like every other
@@ -296,6 +350,14 @@ origin lock answers `404` to every admin call (MOD-01-OPS-followup-admin-edge-or
 also sends the caller's address as `X-Real-IP` and `CF-Connecting-IP`; on a same-zone subrequest
 Cloudflare sets the origin's `CF-Connecting-IP` from `X-Real-IP`, and the API takes the client
 address from `CF-Connecting-IP` alone (`originLock`).
+
+The Worker also sends the caller's country as `X-Admin-Edge-Country`, from `request.cf.country`,
+which Cloudflare's edge derives itself, after removing any copy the caller sent; with no edge
+country it sends none. The admin API reads the country from this header only, never from
+`CF-IPCountry`, which Cloudflare does not document overwriting when a client sends its own
+(TRX-185, GAP-MOD01-58): a spoofed country could otherwise suppress the `new_country` alert. A
+change to `workers/admin-edge/worker.js` reaches staging only with `terraform apply` (the script's
+`content` is the file), which waits for the owner.
 
 ### Rotating the origin and admin edge secrets
 
@@ -417,26 +479,33 @@ Terraform's Cloudflare token already has **Workers R2 Storage Edit**.
 
 Admin C's acceptance on staging was not walked because no staff mailbox received the invite
 (GAP-MOD01-55). Cloudflare Email Routing can give one staff address on a **subdomain** of the zone
-and forward it to an inbox the owner already reads. The zone's own MX records are never touched:
-the plan refuses the zone itself, another zone and deeper names. The destination is personal data
-and never goes in the repository.
+and forward it to an inbox the owner already reads. The zone already has Email Routing on at its
+apex (set up outside Terraform), so the subdomain gets only its own MX and SPF records, as plain DNS
+records. The zone's own MX records are never touched: the plan refuses the zone itself, another
+zone and deeper names. Terraform never manages the zone's Email Routing switch
+(`cloudflare_email_routing_dns`): destroying that resource disables Email Routing for the whole
+zone and removes the apex MX records (P-0360), and a test refuses it. The destination is personal
+data and never goes in the repository.
 
 1. Token: Terraform's Cloudflare token needs **Email Routing Rules Edit** (zone) and **Email
-   Routing Addresses Edit** (account), beside the **Zone Settings Edit** it already has.
+   Routing Addresses Edit** (account), beside the **DNS Edit** it already has.
 2. Pick a subdomain no one uses for mail (not the Resend sending subdomain, MOD-11-OPS-01), e.g.
    `staff.<zone>`. In `envs/edge/terraform.tfvars`: `staff_mail_subdomain = "staff.<zone>"`
    (and `staff_mail_local_part` if not `admin-c`). In the shell only:
    `export TF_VAR_staff_mail_destination="<your inbox>"`.
-3. `terraform plan` in `envs/edge` must show **three additions** and nothing else:
-   `module.edge.cloudflare_email_routing_dns.staff[0]` (MX and SPF records on the subdomain only),
-   `module.edge.cloudflare_email_routing_address.staff[0]` and
-   `module.edge.cloudflare_email_routing_rule.staff[0]`. Anything else: stop and report it.
+3. `terraform plan` in `envs/edge` must show **six additions** and nothing else:
+   `module.edge.cloudflare_dns_record.staff_mail_mx["route1"]`, `["route2"]` and `["route3"]`
+   and `module.edge.cloudflare_dns_record.staff_mail_spf[0]` (MX and SPF records on the subdomain
+   only), `module.edge.cloudflare_email_routing_address.staff[0]` and
+   `module.edge.cloudflare_email_routing_rule.staff[0]`. Anything else, above all any
+   `cloudflare_email_routing_dns`: stop and report it.
 4. `terraform apply`. Cloudflare mails the destination a verification link: click it; nothing is
    forwarded before. `terraform output` is not needed: the address is `admin-c@staff.<zone>`.
 5. Send a test message to the address and see it arrive; then invite Admin C on staging with
    that address and walk the link (GAP-MOD01-55). Report the result to api-coordinator.
-6. To remove it later: `staff_mail_subdomain = ""` and apply; the plan shows only the three
-   destroys.
+6. To remove it later: `staff_mail_subdomain = ""` and apply. The plan must show only those six
+   destroys, which touch the subdomain's records, the destination address and the rule; the apex
+   routing and its MX records stay.
 
 ### One-time bootstrap (owner)
 
@@ -456,7 +525,13 @@ and never goes in the repository.
    and `pnpm db:roles` refuses that against any database not on this machine. Migration 0001
    creates PostGIS, citext and pgcrypto
    (`CREATE EXTENSION IF NOT EXISTS`); Neon allows all three for its owner role, so no separate
-   step is needed.
+   step is needed. Then mark the database's environment, once, as the same owner (migration 0042,
+   TRX-187, GAP-MOD00-45; no app login can write it, and the apps refuse to start against a
+   database marked for another environment):
+   `INSERT INTO app_environment (env) VALUES ('staging') ON CONFLICT (id) DO UPDATE SET env = EXCLUDED.env, set_at = now();`
+   and read it back: `SELECT env, set_at, app_env() FROM app_environment;` must show `staging`
+   twice. Production's row (`'production'`) is set the same way at go-live (MOD-19); production
+   refuses to start without it.
 4. Logins, as the Neon owner, one generated password each (`openssl rand -hex 24`), in the shape of
    `packages/db/roles/local-logins.sql`:
    `CREATE ROLE <login> LOGIN PASSWORD '<generated>' [BYPASSRLS] IN ROLE <group>;` for `app_api`,
@@ -475,10 +550,11 @@ and never goes in the repository.
 8. The first admins (`MOD-01-API-09` (d)): in `apps/api`, run
    `bun src/cli/bootstrap-admins.ts --env staging` with the inputs its header names
    (`ADMIN_DATABASE_URL`, `ADMIN_CONSOLE_ORIGIN`, the field key), from the password manager and
-   never a file. Until GAP-MOD00-45 (a) is decided, the hosted database cannot carry `app.env` as
-   a role or database setting, so point `ADMIN_DATABASE_URL` at the database's direct host (not
-   the pooled one) and add the start-up option `options=-c app.env=staging` (in a connection URL:
-   `options=-c%20app.env%3Dstaging`). The transaction pooler does not pass start-up options on.
+   never a file. The database's `app_environment` row (step 3) tells it the environment. Only
+   while a database has no row yet, the fallback is the direct host (not the pooled one) with the
+   start-up option `options=-c app.env=staging` (in a connection URL:
+   `options=-c%20app.env%3Dstaging`); the transaction pooler does not pass start-up options on.
+   With the row set, the pooled URL needs nothing.
 
 ### Smoke check
 

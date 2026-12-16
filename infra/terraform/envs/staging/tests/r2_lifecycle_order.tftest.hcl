@@ -47,7 +47,15 @@ run "lifecycle_rules_in_api_order" {
     error_message = "ignore_changes in modules/r2_buckets names rules 0 to 2; a fourth rule needs its unused slot added there."
   }
   assert {
-    condition     = toset(keys(cloudflare_r2_bucket_lifecycle.this)) == toset(["backups", "exports"])
-    error_message = "Only the backups and exports buckets carry lifecycle rules."
+    condition     = [for rule in cloudflare_r2_bucket_lifecycle.this["invoices"].rules : rule.id] == ["abort-incomplete-multipart-7d"]
+    error_message = "invoices: abort-incomplete-multipart-7d only; invoice PDFs never expire by a bucket rule (P-0515)."
+  }
+  assert {
+    condition     = toset(keys(cloudflare_r2_bucket_lifecycle.this)) == toset(["backups", "exports", "invoices"])
+    error_message = "Only the backups, exports and invoices buckets carry lifecycle rules."
+  }
+  assert {
+    condition     = cloudflare_r2_bucket.this["invoices"].name == "staging-invoice-documents"
+    error_message = "The invoice documents bucket is private and prefixed like the others: staging-invoice-documents."
   }
 }

@@ -10,6 +10,10 @@ const EnvSchema = z.object({
   EXPO_PUBLIC_API_URL: z.url(),
   // Empty or missing turns crash reporting off; the app runs the same without it.
   EXPO_PUBLIC_SENTRY_DSN: z.url().optional(),
+  // Google sign-in (G1). Empty or missing hides the Google buttons (GAP-MOD03-105). Client ids
+  // are public by design; the web one is the audience of the id token on Android.
+  EXPO_PUBLIC_GOOGLE_OAUTH_WEB_CLIENT_ID: z.string().optional(),
+  EXPO_PUBLIC_GOOGLE_OAUTH_IOS_CLIENT_ID: z.string().optional(),
 });
 
 /** An unset setting arrives as an empty string from a copied .env.example. */
@@ -19,6 +23,12 @@ export const readEnv = (source: Record<string, string | undefined>, appEnv: AppE
   const parsed = EnvSchema.safeParse({
     EXPO_PUBLIC_API_URL: blankToUndefined(source.EXPO_PUBLIC_API_URL),
     EXPO_PUBLIC_SENTRY_DSN: blankToUndefined(source.EXPO_PUBLIC_SENTRY_DSN),
+    EXPO_PUBLIC_GOOGLE_OAUTH_WEB_CLIENT_ID: blankToUndefined(
+      source.EXPO_PUBLIC_GOOGLE_OAUTH_WEB_CLIENT_ID,
+    ),
+    EXPO_PUBLIC_GOOGLE_OAUTH_IOS_CLIENT_ID: blankToUndefined(
+      source.EXPO_PUBLIC_GOOGLE_OAUTH_IOS_CLIENT_ID,
+    ),
   });
   if (!parsed.success) {
     const names = parsed.error.issues.map((issue) => issue.path.join('.')).join(', ');
@@ -32,6 +42,8 @@ export const readEnv = (source: Record<string, string | undefined>, appEnv: AppE
   return {
     apiUrl: parsed.data.EXPO_PUBLIC_API_URL,
     sentryDsn: parsed.data.EXPO_PUBLIC_SENTRY_DSN,
+    googleWebClientId: parsed.data.EXPO_PUBLIC_GOOGLE_OAUTH_WEB_CLIENT_ID,
+    googleIosClientId: parsed.data.EXPO_PUBLIC_GOOGLE_OAUTH_IOS_CLIENT_ID,
   } as const;
 };
 
@@ -40,6 +52,8 @@ export const env = readEnv(
   {
     EXPO_PUBLIC_API_URL: process.env.EXPO_PUBLIC_API_URL,
     EXPO_PUBLIC_SENTRY_DSN: process.env.EXPO_PUBLIC_SENTRY_DSN,
+    EXPO_PUBLIC_GOOGLE_OAUTH_WEB_CLIENT_ID: process.env.EXPO_PUBLIC_GOOGLE_OAUTH_WEB_CLIENT_ID,
+    EXPO_PUBLIC_GOOGLE_OAUTH_IOS_CLIENT_ID: process.env.EXPO_PUBLIC_GOOGLE_OAUTH_IOS_CLIENT_ID,
   },
   appInfo.env,
 );

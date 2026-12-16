@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, withMemberTx, type Database } from '@1minitman/db';
+import postgres from 'postgres';
 import {
   createEntitlementResolver,
   ENTITLEMENT_CACHE_SECONDS,
@@ -26,6 +27,8 @@ import {
 } from './infrastructure/account-repository';
 import { postgresAccountStatus } from './infrastructure/account-status';
 import { createSignOut } from './infrastructure/sign-out';
+import { meSessionsDeleteOthersRoute } from '@1minitman/contracts/routes';
+import { expectContract } from '../../surfaces/contract-response.test-support';
 import {
   accessTokenIssuer,
   accessTokenKeysFromEnv,
@@ -110,6 +113,7 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
     const signIn = async (memberId: string, deviceId: string | null = null) =>
       withMemberTx(database, memberId, (tx) =>
         tokens.startSession(tx, {
+          clientKind: 'app',
           memberId,
           authMethod: 'password',
           deviceId,
@@ -142,7 +146,10 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
     test('GET /v1/me: identity fields; deletion date only while deletion is pending', async () => {
       const id = await newMember();
       const pair = await signIn(id);
-      const me = await json(await call(pair, 'GET', '/me'));
+      const res = await call(pair, 'GET', '/me');
+      // The media slots carry short-lived signed URLs (P-0407): never cached.
+      expect(res.headers.get('cache-control')).toBe('no-store');
+      const me = await json(res);
       expect(me).toEqual({
         id,
         email: `account.${run}.${n}@example.test`,
@@ -157,6 +164,11 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
         onboarding_completed_at: null,
         locale: 'en',
         country: null,
+        // MOD-04-API-01's blocks: empty while no profile service is wired here.
+        profile: null,
+        media: [],
+        prompts: { count: 0, positions: [] },
+        upgrade_progress: { premium: [], gold: [] },
       });
       const pendingId = await newMember(true);
       const pending = await json(await call(await signIn(pendingId), 'GET', '/me'));
@@ -224,6 +236,29 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       await redis.del(entitlementCacheKey(id));
     });
 
+    test('MOD-10 rule 18: a matrix change is visible on the very next request, cache warm', async () => {
+      const id = await newMember();
+      const pair = await signIn(id);
+      const key = 'discovery.specs_per_day';
+      const first = await json(await call(pair, 'GET', '/me/entitlements'));
+      expect(await redis.get(entitlementCacheKey(id))).not.toBeNull();
+      const before = (first.entitlements as Record<string, unknown>)[key];
+      const changed = typeof before === 'number' ? before + 1 : 1;
+      // As A21 would (the admin login): one statement on role_entitlements raises the version.
+      await admin.db.execute(sql`
+        UPDATE role_entitlements SET value = ${JSON.stringify(changed)}::jsonb
+         WHERE role = 'BASIC' AND entitlement_key = ${key}`);
+      try {
+        const next = await json(await call(pair, 'GET', '/me/entitlements'));
+        expect((next.entitlements as Record<string, unknown>)[key]).toBe(changed);
+      } finally {
+        await admin.db.execute(sql`
+          UPDATE role_entitlements SET value = ${JSON.stringify(before)}::jsonb
+           WHERE role = 'BASIC' AND entitlement_key = ${key}`);
+        await redis.del(entitlementCacheKey(id));
+      }
+    });
+
     test('GET /v1/me/entitlements: each role answers its own seeded row, BASIC to SUPER', async () => {
       // The view reads the role and plan cached on users (refresh_member_role writes them from
       // verification, badge review and grants); each member here carries one role's cached pair.
@@ -237,11 +272,20 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       const maps = new Set<string>();
       for (const [role, plan, verified] of roles) {
         const id = await newMember();
-        await admin.db.execute(sql`
-          UPDATE users SET role = ${role}::member_role_t, plan = ${plan}::plan_t,
-                           is_verified = ${verified},
-                           verified_at = ${verified ? sql`now()` : sql`NULL`}
-           WHERE id = ${id}::uuid`);
+        // As the owner: since 0115 the app logins no longer set a role (MOD-10 rule 4).
+        // TODO(P-0507 merge-up): setMemberRoleForTest from @1minitman/db/test-support (P-0509).
+        const owner = postgres(process.env.DATABASE_MIGRATION_URL ?? '', {
+          max: 1,
+          onnotice: () => {},
+        });
+        try {
+          await owner`
+            UPDATE users SET is_verified = ${verified}, verified_at = ${verified ? new Date() : null},
+                             role = ${role}::member_role_t, plan = ${plan}::plan_t
+             WHERE id = ${id}::uuid`;
+        } finally {
+          await owner.end();
+        }
         const pair = await signIn(id);
         const res = await call(pair, 'GET', '/me/entitlements');
         expect(res.status).toBe(200);
@@ -321,6 +365,7 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       expect(await json(await call(pair, 'GET', '/me/settings'))).toEqual({
         ...SETTINGS_DEFAULTS,
         locale: 'en',
+        coach_tips_done_at: null,
       });
       const put = await call(pair, 'PUT', '/me/settings', {
         theme: 'dark',
@@ -333,6 +378,7 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
         theme: 'dark',
         reduce_motion: true,
         locale: 'fr',
+        coach_tips_done_at: null,
       });
       const again = await json(
         await call(pair, 'PUT', '/me/settings', { reduce_motion: null, data_saver: true }),
@@ -351,6 +397,43 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       expect((await call(pair, 'PUT', '/me/settings', { quiet_hours_start: '22:00' })).status).toBe(
         422,
       );
+    });
+
+    test("settings: C8's coach is recorded once, by the server's clock, and never cleared (TRX-196)", async () => {
+      const id = await newMember();
+      const pair = await signIn(id);
+      // A member with no settings row yet: the row is made with only the coach's time.
+      const first = await json(await call(pair, 'PUT', '/me/settings', { coach_tips_done: true }));
+      const at = first.coach_tips_done_at as string;
+      expect(typeof at).toBe('string');
+      expect(first).toMatchObject(SETTINGS_DEFAULTS);
+      const [row] = await admin.db.execute<{ db: string }>(sql`
+        SELECT coach_tips_done_at::text AS db FROM user_settings WHERE user_id = ${id}::uuid`);
+      expect(new Date(row!.db).toISOString()).toBe(at);
+      // A repeat alone changes nothing, not even the row's updated_at.
+      const stamp = async () =>
+        (
+          await admin.db.execute<{ updated: string }>(sql`
+            SELECT updated_at::text AS updated FROM user_settings WHERE user_id = ${id}::uuid`)
+        )[0]!.updated;
+      const before = await stamp();
+      const repeat = await json(await call(pair, 'PUT', '/me/settings', { coach_tips_done: true }));
+      expect(repeat.coach_tips_done_at).toBe(at);
+      expect(await stamp()).toBe(before);
+      // A repeat, alone or with another field, keeps the first time.
+      const again = await json(
+        await call(pair, 'PUT', '/me/settings', { coach_tips_done: true, theme: 'light' }),
+      );
+      expect(again).toMatchObject({ theme: 'light', coach_tips_done_at: at });
+      // Only `true`; the time is the server's.
+      for (const body of [
+        { coach_tips_done: false },
+        { coach_tips_done_at: '2020-01-01T00:00:00.000Z' },
+        { coach_tips_done_at: null },
+      ]) {
+        expect((await call(pair, 'PUT', '/me/settings', body)).status).toBe(422);
+      }
+      expect((await json(await call(pair, 'GET', '/me/settings'))).coach_tips_done_at).toBe(at);
     });
 
     test('sessions: live ones, most recent first, this one marked, no IP address', async () => {
@@ -442,7 +525,12 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       // The access token is refused at once; a second sign-out by the same token is a 401.
       expect((await call(me, 'POST', '/auth/logout')).status).toBe(401);
       const signOut = createSignOut({ database, tokens });
-      expect(await signOut.end({ memberId, sessionId: me.sessionId }, { kind: 'this' })).toBe(true);
+      expect(
+        await signOut.end(
+          { clientKind: 'app', memberId, sessionId: me.sessionId },
+          { kind: 'this' },
+        ),
+      ).toBe(true);
     });
 
     test('deny first: a deny-list failure answers 503 and revokes nothing', async () => {
@@ -603,6 +691,41 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       ] as const) {
         expect((await call(me, method, path, undefined, bare)).status).toBe(503);
       }
+    });
+
+    // MOD-19-QA-followup-route-coverage-1 (P-0603, TRX-388): DELETE /v1/me/sessions against its
+    // contract: 204 ends every other session and keeps this one, 401 without a token, 503 when the
+    // sign-out dependency is unwired. 500 is the error handler's one test; the route has no 429.
+    test('DELETE /v1/me/sessions: 204 ends the others, 401 without a token, 503 unwired (contract)', async () => {
+      const id = await newMember();
+      const me = await signIn(id);
+      const second = await signIn(id);
+      const third = await signIn(id);
+      await expectContract(
+        meSessionsDeleteOthersRoute,
+        await call(me, 'DELETE', '/me/sessions'),
+        204,
+      );
+      expect(await sessionRow(second.sessionId)).toEqual({
+        revoked: true,
+        reason: 'sign_out_others',
+      });
+      expect(await sessionRow(third.sessionId)).toEqual({
+        revoked: true,
+        reason: 'sign_out_others',
+      });
+      expect(await sessionRow(me.sessionId)).toEqual({ revoked: false, reason: null });
+      await expectContract(
+        meSessionsDeleteOthersRoute,
+        await app.request('/v1/me/sessions', { method: 'DELETE' }),
+        401,
+      );
+      const { signOut: _unwired, ...rest } = fullDeps();
+      await expectContract(
+        meSessionsDeleteOthersRoute,
+        await call(me, 'DELETE', '/me/sessions', undefined, appWith(rest)),
+        503,
+      );
     });
   },
 );

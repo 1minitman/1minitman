@@ -1,0 +1,17 @@
+{
+  "description": "Product terms that must never ship ([WEB \u00a76.4] rule 8, plan \u00a74.3 rule 11). The same patterns as scripts/check-banned-terms.mjs, written with [ ] for a space so that scan does not match this file; banned-terms.test.ts keeps the two equal.",
+  "patterns": [
+    {
+      "source": "All[ ]Access",
+      "flags": "i"
+    },
+    {
+      "source": "\\$5\\.40",
+      "flags": ""
+    },
+    {
+      "source": "Black[ ]Badge[ ]subscription",
+      "flags": "i"
+    }
+  ]
+}

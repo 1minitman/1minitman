@@ -9,7 +9,7 @@ import {
   registerPushToken,
   sendablePushTokens,
 } from './push-tokens';
-import { databaseReady } from './test-env';
+import { databaseReady, withSharedTablesLock } from './test-env';
 import { withMemberTx, withWorkerTx, type Tx } from './transactions';
 
 // MOD-11-API-02 on PostgreSQL 16 [SQL]: the token lifecycle (GAP-MOD11-58), the send filter and
@@ -27,10 +27,16 @@ describe.skipIf(!ready)('push tokens on PostgreSQL', () => {
     member = createDatabase({ url: urls.member ?? '', surface: 'member', appEnv: 'local', max: 2 });
   });
   afterAll(async () => {
-    if (users.length > 0) await worker.sql`DELETE FROM users WHERE id = ANY(${users}::uuid[])`;
+    // A user delete cascades into partitioned tables: under the lock partition DDL takes (40P01).
+    if (users.length > 0) {
+      await withSharedTablesLock(
+        () => worker.sql`DELETE FROM users WHERE id = ANY(${users}::uuid[])`,
+        urls.worker,
+      );
+    }
     await worker.close();
     await member.close();
-  });
+  }, 120_000);
 
   /** A member with one device and a session on it; `device: false` gives a session with none. */
   const signedIn = async (device = true) => {
@@ -45,8 +51,8 @@ describe.skipIf(!ready)('push tokens on PostgreSQL', () => {
         await tx.execute(sql`INSERT INTO devices (id, user_id, fingerprint_hash, platform)
           VALUES (${deviceId}, ${userId}, sha256(${deviceId}::text::bytea), 'ios')`);
       }
-      await tx.execute(sql`INSERT INTO sessions (id, user_id, device_id, auth_method, absolute_expires_at)
-        VALUES (${sessionId}, ${userId}, ${deviceId}, 'password', now() + interval '1 day')`);
+      await tx.execute(sql`INSERT INTO sessions (id, user_id, device_id, auth_method, absolute_expires_at, client_kind)
+        VALUES (${sessionId}, ${userId}, ${deviceId}, 'password', now() + interval '1 day', 'app')`);
     });
     return { userId, deviceId, sessionId };
   };
@@ -249,8 +255,8 @@ describe.skipIf(!ready)('push tokens on PostgreSQL', () => {
     // A second live session of a on its own device, and b signed in on a's phone.
     const again = crypto.randomUUID();
     await withWorkerTx(worker, async (tx) => {
-      await tx.execute(sql`INSERT INTO sessions (id, user_id, device_id, auth_method, absolute_expires_at)
-        VALUES (${again}, ${a.userId}, ${a.deviceId}, 'password', now() + interval '1 day')`);
+      await tx.execute(sql`INSERT INTO sessions (id, user_id, device_id, auth_method, absolute_expires_at, client_kind)
+        VALUES (${again}, ${a.userId}, ${a.deviceId}, 'password', now() + interval '1 day', 'app')`);
     });
     const mine = token();
     await register(a, mine);
@@ -277,9 +283,9 @@ describe.skipIf(!ready)('push tokens on PostgreSQL', () => {
     const a = await signedIn();
     const [revoked, lapsed] = [crypto.randomUUID(), crypto.randomUUID()];
     await withWorkerTx(worker, async (tx) => {
-      await tx.execute(sql`INSERT INTO sessions (id, user_id, device_id, auth_method, absolute_expires_at, revoked_at)
-        VALUES (${revoked}, ${a.userId}, ${a.deviceId}, 'password', now() + interval '1 day', now()),
-               (${lapsed}, ${a.userId}, ${a.deviceId}, 'password', now() - interval '1 minute', NULL)`);
+      await tx.execute(sql`INSERT INTO sessions (id, user_id, device_id, auth_method, absolute_expires_at, revoked_at, client_kind)
+        VALUES (${revoked}, ${a.userId}, ${a.deviceId}, 'password', now() + interval '1 day', now(), 'app'),
+               (${lapsed}, ${a.userId}, ${a.deviceId}, 'password', now() - interval '1 minute', NULL, 'app')`);
     });
     const mine = token();
     await register(a, mine);

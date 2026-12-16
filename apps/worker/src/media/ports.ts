@@ -1,0 +1,65 @@
+// The three providers behind `media.process` (MOD-04-WRK-01; MOD-04 plan §4.2). No provider is
+// chosen yet (GAP-MOD04-04; the placeholders are GAP-MOD04-15): the placeholders in `placeholders.ts` stand in, off in production.
+
+export type ProcessedKind = 'photo' | 'clip' | 'voice_prompt';
+
+/** What the transcoder cleans: the processed kinds and `evidence` (metadata stripped only; P-0503). */
+export type CleanedKind = ProcessedKind | 'evidence';
+
+export interface Rendition {
+  /** File name within the asset's folder in the variants bucket, e.g. `original.jpg`. */
+  name: string;
+  mime: string;
+  bytes: Uint8Array;
+}
+
+export interface TranscodeResult {
+  /** The renditions to store; the first is the one the face matcher and moderator look at. */
+  renditions: Rendition[];
+  /** Measured duration of a clip or voice recording; null when not measured. */
+  durationMs: number | null;
+  /**
+   * Photos only: the blurred rendition the likes list shows (P-0445, TRX-248). Provider rule: a
+   * JPEG rendered from the photo scaled down to at most 32 px on its long side, then blurred, so
+   * no feature survives. `media.process` refuses the attempt when it is missing, not a JPEG, or
+   * larger. Clips and voice recordings leave it out.
+   */
+  blurred?: Rendition | null;
+  /** A photo with a colour filter never becomes active ([SQL] CHECK). */
+  colourFilterDetected: boolean;
+  width: number | null;
+  height: number | null;
+}
+
+/** Re-encodes an upload: strips EXIF and GPS, makes the renditions, measures durations. */
+export interface Transcoder {
+  process(input: { kind: CleanedKind; mime: string; bytes: Uint8Array }): Promise<TranscodeResult>;
+}
+
+export type FaceMatchResult = 'match' | 'no_match' | 'manual_review' | 'not_required';
+
+/** Compares a photo or clip against the member's verified face (`face_templates`). */
+export interface FaceMatcher {
+  compare(input: {
+    userId: string;
+    kind: 'photo' | 'clip';
+    rendition: Rendition;
+  }): Promise<{ result: FaceMatchResult; score: number | null; faceCount: number | null }>;
+}
+
+export type ModerationResult = 'approved' | 'flagged' | 'rejected';
+
+/** Image and content moderation (nudity, violence, text, QR; AI-generated score). */
+export interface Moderator {
+  review(input: { kind: ProcessedKind; rendition: Rendition }): Promise<{
+    result: ModerationResult;
+    labels: Record<string, unknown>;
+    aiGeneratedScore: number | null;
+  }>;
+}
+
+export interface MediaProviders {
+  transcoder: Transcoder;
+  faceMatcher: FaceMatcher;
+  moderator: Moderator;
+}

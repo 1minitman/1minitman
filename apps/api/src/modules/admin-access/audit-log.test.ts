@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
+import { acquireSharedTablesLock } from '@1minitman/db/test-support';
 import {
   adminAuditChainRuns,
   adminAuditLog,
@@ -470,7 +471,8 @@ describe.skipIf(!url)('the audit log on PostgreSQL (MOD-01-API-10, rules 39 and 
     expect(detail).toMatchObject({ id: item.id, action: 'member.ban', reason: 'Spam reports' });
     expect(detail.row_hash).toMatch(/^[0-9a-f]{64}$/);
     expect(detail.chain_seq).toMatch(/^\d+$/);
-    expect(detail.chain).toEqual({ status: 'unchecked', run_id: null, checked_at: null });
+    // "unchecked" is checked below, after a run of this file's own: the worker's chain tests
+    // insert real nightly runs on the same database, which may already cover this row.
 
     // Runs start in the future so that they are the latest nightly runs whatever else is
     // running on this database; a manual run (`run_by` set) is never read for the status.
@@ -507,7 +509,7 @@ describe.skipIf(!url)('the audit log on PostgreSQL (MOD-01-API-10, rules 39 and 
     const ok = await nightly('ok', seq, null, 1);
     expect(await chainOf()).toMatchObject({ status: 'verified', run_id: ok });
     await nightly('ok', seq - 1, null, 2);
-    expect(await chainOf()).toMatchObject({ status: 'unchecked', run_id: null });
+    expect(await chainOf()).toEqual({ status: 'unchecked', run_id: null, checked_at: null });
     const after = await nightly('broken', seq + 1, seq + 1, 3);
     expect(await chainOf()).toMatchObject({ status: 'verified', run_id: after });
     const broken = await nightly('broken', seq, seq, 4);
@@ -712,6 +714,81 @@ describe.skipIf(!url)('the audit log on PostgreSQL (MOD-01-API-10, rules 39 and 
       await refused({ filters: { action: 'm' } });
       await refused({ reason: 'no' });
     });
+
+    test('matrix export (GAP-MOD01-42): step-up, one A05 row, role.matrix.export once, replays', async () => {
+      const matrix = { format: 'csv', reason: 'Quarterly access review' };
+      const plain = await sessionOf(await makeAdmin('aud_matrix_plain', ['roles.read']));
+      const denied = await send('/matrix/exports', plain, {
+        key: crypto.randomUUID(),
+        body: matrix,
+      });
+      expect(denied.status).toBe(403);
+      expect(await json(denied)).toMatchObject({
+        reason: 'permission',
+        permission: 'audit.export',
+      });
+
+      const exporter = await makeAdmin('aud_matrix', ['audit.export']);
+      const stale = await send('/matrix/exports', await sessionOf(exporter, false), {
+        key: crypto.randomUUID(),
+        body: matrix,
+      });
+      expect(await json(stale)).toMatchObject({
+        reason: 'reauth_required',
+        permission: 'audit.export',
+      });
+
+      const cookie = await sessionOf(exporter);
+      for (const over of [{ format: 'jsonl' }, { reason: 'no' }]) {
+        const res = await send('/matrix/exports', cookie, {
+          key: crypto.randomUUID(),
+          body: { ...matrix, ...over },
+        });
+        expect(res.status).toBe(422);
+      }
+      const key = crypto.randomUUID();
+      const created = await send('/matrix/exports', cookie, { key, body: matrix });
+      expect(created.status).toBe(202);
+      const queued = await json<{ id: string }>(created);
+      expect(queued).toMatchObject({
+        module: 'A05',
+        kind: 'role_matrix',
+        format: 'csv',
+        status: 'queued',
+        filters: {},
+        expires_at: null,
+      });
+      const replay = await send('/matrix/exports', cookie, { key, body: matrix });
+      expect((await json<{ id: string }>(replay)).id).toBe(queued.id);
+
+      const rows = await database.db
+        .select({
+          requestedBy: adminExports.requestedBy,
+          permissionKey: adminExports.permissionKey,
+        })
+        .from(adminExports)
+        .where(eq(adminExports.id, queued.id));
+      expect(rows).toEqual([{ requestedBy: exporter.adminId, permissionKey: 'audit.export' }]);
+      const audited = await database.db
+        .select({
+          action: adminAuditLog.action,
+          permissionKey: adminAuditLog.permissionKey,
+          reason: adminAuditLog.reason,
+          after: adminAuditLog.after,
+        })
+        .from(adminAuditLog)
+        .where(
+          and(eq(adminAuditLog.targetType, 'admin_export'), eq(adminAuditLog.targetId, queued.id)),
+        );
+      expect(audited).toEqual([
+        {
+          action: 'role.matrix.export',
+          permissionKey: 'audit.export',
+          reason: 'Quarterly access review',
+          after: { format: 'csv' },
+        },
+      ]);
+    });
   });
 
   describe('"Verify range now" (GAP-MOD01-39, TRX-181)', () => {
@@ -727,14 +804,27 @@ describe.skipIf(!url)('the audit log on PostgreSQL (MOD-01-API-10, rules 39 and 
         sql`DELETE FROM job_run_requests WHERE job_name = ${JOB} AND status = 'pending'`,
       );
 
+    // The worker's run-request suite takes every pending request in the table, holding the shared
+    // lock while it runs. These tests file theirs under the same lock and remove them before
+    // letting go (MOD-00-QA-followup-shared-db-sweep).
+    let releaseLock: (() => Promise<void>) | undefined;
+    beforeAll(async () => {
+      releaseLock = await acquireSharedTablesLock(url);
+    }, 120_000);
+
     afterAll(async () => {
-      if (requestIds.length > 0) {
-        await database.db.execute(
-          sql`DELETE FROM job_run_requests WHERE id IN (${sql.join(
-            requestIds.map((id) => sql`${id}::uuid`),
-            sql`, `,
-          )})`,
-        );
+      try {
+        if (requestIds.length > 0) {
+          await database.db.execute(
+            sql`DELETE FROM job_run_requests WHERE id IN (${sql.join(
+              requestIds.map((id) => sql`${id}::uuid`),
+              sql`, `,
+            )})`,
+          );
+        }
+        await clearPending();
+      } finally {
+        await releaseLock?.();
       }
     });
 

@@ -23,7 +23,7 @@ import {
   type FakeState,
 } from './support/console-api';
 import { fontsReady } from './support/fonts';
-import { ROLE, THIRD_ADMIN_ID, answerRbac } from './support/rbac';
+import { ROLE, THIRD_ADMIN_ID, answerRbac, roles } from './support/rbac';
 import { mockSystem } from './support/shell';
 
 // Admin spec A08, the writes (MOD-01-ADM-06b): invite, change names, send an invitation again,
@@ -133,6 +133,7 @@ test.describe('invite', () => {
     await page.getByTestId('invite.display').fill('Ngozi');
     await page.getByTestId('invite.email').fill('ngozi@console.test');
     await page.getByTestId('invite.roles').getByLabel('Super admin').check();
+    await page.getByTestId('invite.ends.super_admin').fill('2027-01-31');
     await page.getByTestId('rbac.reason').fill(REASON);
     await page.getByTestId('invite.send').click();
     await expect(page.getByTestId('step-up')).toContainText('Needed to invite an admin.');
@@ -145,8 +146,111 @@ test.describe('invite', () => {
     expect(keys[0]).toBe(keys[1]);
   });
 
+  /** Fills everything but the roles. */
+  const fillPerson = async (page: Page) => {
+    await page.getByTestId('invite.full').fill('Ngozi Example');
+    await page.getByTestId('invite.display').fill('Ngozi');
+    await page.getByTestId('invite.email').fill('ngozi@console.test');
+    await page.getByTestId('rbac.reason').fill(REASON);
+  };
+
+  test('limits a role to a scope and an end, as "Grant a role" does', async ({ page }) => {
+    const console = await open(page, '/access/admins/invite');
+    await fillPerson(page);
+    await expect(page.getByTestId('invite.limit.reviewer')).toHaveCount(0);
+    await page.getByTestId('invite.roles').getByLabel('Badge and media reviewer').check();
+    await page.getByTestId('invite.roles').getByLabel('Lagos night reviewer').check();
+    const limit = page.getByTestId('invite.limit.reviewer');
+    await expect(limit.getByRole('radio', { name: 'Everywhere' })).toBeChecked();
+    await limit.getByRole('radio', { name: 'Country' }).check();
+    await page.getByTestId('invite.value.reviewer').fill('ng');
+    await page.getByTestId('invite.ends.reviewer').fill('2027-01-31');
+    await page.getByTestId('invite.send').click();
+
+    await expectSentOnce(page, console, 'invite');
+    expect(console.sent(ADMIN_WRITES.invite)[0]).toMatchObject({
+      roles: [
+        {
+          role_id: ROLE.reviewer,
+          scope_kind: 'country',
+          scope_value: 'NG',
+          expires_at: '2027-01-31T23:59:59.000Z',
+        },
+        { role_id: ROLE.lagos, scope_kind: 'global' },
+      ],
+    });
+  });
+
+  test("offers only the scopes the role's permissions allow", async ({ page }) => {
+    await open(page, '/access/admins/invite', {}, {}, (console) => {
+      // A reviewer holding only users.read: global, country and city, no queue.
+      console.answer('GET /admin/v1/roles/{role_id}', (_body, _state, path) => ({
+        status: 200,
+        json: {
+          ...roles().find((role) => path.endsWith(role.id)),
+          permissions: [{ key: 'users.read', allowed_scopes: ['global', 'country', 'city'] }],
+        },
+      }));
+    });
+    await page.getByTestId('invite.roles').getByLabel('Badge and media reviewer').check();
+    const limit = page.getByTestId('invite.limit.reviewer');
+    await expect(limit.getByRole('radio', { name: 'City' })).toBeEnabled();
+    await expect(limit.getByRole('radio', { name: 'Queue' })).toBeDisabled();
+  });
+
+  test('names the role of each limit to fix, and drops a limit with its role', async ({ page }) => {
+    const console = await open(page, '/access/admins/invite');
+    await fillPerson(page);
+    await page.getByTestId('invite.roles').getByLabel('Badge and media reviewer').check();
+    await page.getByTestId('invite.limit.reviewer').getByRole('radio', { name: 'Queue' }).check();
+    await page.getByTestId('invite.send').click();
+    const summary = page.getByTestId('rbac.error-summary');
+    await expect(summary).toContainText('Badge and media reviewer – Queue: choose one.');
+    expect(console.sent(ADMIN_WRITES.invite)).toHaveLength(0);
+
+    // Unticked and ticked again, the role starts over: everywhere.
+    const box = page.getByRole('checkbox', { name: 'Badge and media reviewer' });
+    await box.uncheck();
+    await expect(page.getByTestId('invite.limit.reviewer')).toHaveCount(0);
+    await box.check();
+    await page.getByTestId('invite.send').click();
+    await expectSentOnce(page, console, 'invite');
+    expect(console.sent(ADMIN_WRITES.invite)[0]).toMatchObject({
+      roles: [{ role_id: ROLE.reviewer, scope_kind: 'global' }],
+    });
+  });
+
+  test('needs an end on Super admin while someone else holds it (rule 5)', async ({ page }) => {
+    const console = await open(page, '/access/admins/invite');
+    await fillPerson(page);
+    await page.getByTestId('invite.roles').getByLabel('Super admin').check();
+    await expect(page.getByTestId('invite.limit.super_admin')).toContainText(
+      'Someone else holds Super admin, so a second grant must end soon.',
+    );
+    await page.getByTestId('invite.send').click();
+    await expect(page.getByTestId('rbac.error-summary')).toContainText(
+      "Super admin – Ends: a second super admin's grant needs an end date.",
+    );
+    expect(console.sent(ADMIN_WRITES.invite)).toHaveLength(0);
+  });
+
   for (const [name, answer, text] of [
     ['an address in use', problem(409, 'duplicate'), 'An admin already has this email address.'],
+    [
+      'a scope the API refuses',
+      problem(422, 'validation', { errors: [{ path: 'scope_value', code: 'not_allowed' }] }),
+      "A role can't be limited that way",
+    ],
+    [
+      "a second super admin's end too late",
+      problem(422, 'validation', { errors: [{ path: 'expires_at', code: 'out_of_range' }] }),
+      'so this one must end sooner',
+    ],
+    [
+      'a role at its holder limit',
+      problem(409, 'illegal_state', { limit: 2, used: 2 }),
+      'This role has as many holders as it allows (2 of 2).',
+    ],
     [
       'an address off the staff domains',
       problem(422, 'validation', { errors: [{ path: 'email', code: 'not_allowed' }] }),
@@ -367,6 +471,9 @@ test.describe('accessibility', () => {
     }) => {
       await page.addInitScript((value) => localStorage.setItem('mm-theme', value), theme);
       await open(page, '/access/admins/invite');
+      // A role's limit open, with a value to fix (GAP-MOD01-52).
+      await page.getByTestId('invite.roles').getByLabel('Badge and media reviewer').check();
+      await page.getByTestId('invite.limit.reviewer').getByRole('radio', { name: 'City' }).check();
       await page.getByTestId('invite.send').click();
       await expect(page.getByTestId('rbac.error-summary')).toBeVisible();
       expect(await violations(page)).toEqual([]);

@@ -14,6 +14,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { createApp } from '../../app';
 import { createAdminGuards } from '../../platform/auth';
 import { createFieldCipher, localMasterKeySource } from '../../platform/crypto';
+import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { testAppDeps } from '../../platform/observability/test-support';
 import { createQueueReassigners, QueueReassignerError } from './application/queue-reassigner';
 import { createAdminAccess, type AdminAccess } from './index';
@@ -423,77 +424,91 @@ describe.skipIf(!url)('admin user management on PostgreSQL (rules 41–45)', () 
       roles,
     });
 
-    test('an approved invite makes an invited admin with its grants and a sealed N37 row', async () => {
-      const done = await throughExactly('admin.invite', null, invite('invitee'));
-      expect(done.ok).toBe(true);
-      const [made] = await database.db
-        .select({ id: adminUsers.id })
-        .from(adminUsers)
-        .where(eq(adminUsers.email, email('invitee')));
-      const adminId = made?.id ?? '';
-      const row = await adminRow(adminId);
-      expect(row?.status).toBe('invited');
-      expect(row?.invited_by).toBe(manager.adminId);
-      expect(row?.invite_token_hash).not.toBeNull();
-      const hours = (new Date(row!.invite_expires_at!).getTime() - Date.now()) / 3_600_000;
-      expect(hours).toBeGreaterThan(70);
-      expect(hours).toBeLessThanOrEqual(72);
-      const grants = await database.db
-        .select({ roleId: adminUserRoles.roleId, grantedBy: adminUserRoles.grantedBy })
-        .from(adminUserRoles)
-        .where(eq(adminUserRoles.adminId, adminId));
-      expect(grants).toEqual([{ roleId: viewerRole, grantedBy: manager.adminId }]);
+    test(
+      'an approved invite makes an invited admin with its grants and a sealed N37 row',
+      () =>
+        // The N37 row is due at once, and the worker's delivery tests take any due row and strip its
+        // sealed token: they hold the shared lock per test, so this test reads its row under it.
+        withSharedTablesLock(async () => {
+          const done = await throughExactly('admin.invite', null, invite('invitee'));
+          expect(done.ok).toBe(true);
+          const [made] = await database.db
+            .select({ id: adminUsers.id })
+            .from(adminUsers)
+            .where(eq(adminUsers.email, email('invitee')));
+          const adminId = made?.id ?? '';
+          const row = await adminRow(adminId);
+          expect(row?.status).toBe('invited');
+          expect(row?.invited_by).toBe(manager.adminId);
+          expect(row?.invite_token_hash).not.toBeNull();
+          const hours = (new Date(row!.invite_expires_at!).getTime() - Date.now()) / 3_600_000;
+          expect(hours).toBeGreaterThan(70);
+          expect(hours).toBeLessThanOrEqual(72);
+          const grants = await database.db
+            .select({ roleId: adminUserRoles.roleId, grantedBy: adminUserRoles.grantedBy })
+            .from(adminUserRoles)
+            .where(eq(adminUserRoles.adminId, adminId));
+          expect(grants).toEqual([{ roleId: viewerRole, grantedBy: manager.adminId }]);
 
-      const [mail, ...more] = await outbox(adminId);
-      expect(more).toEqual([]);
-      expect(mail?.template_code).toBe('N37');
-      expect(mail?.recipient_kind).toBe('admin');
-      expect(mail?.channel).toBe('email');
-      // No role details, no plain token (rules 45 and 48); the copy's other arguments (TRX-176,
-      // P-0307): the inviter's display name and admin.invite_valid_hours.
-      expect(Object.keys(mail?.params ?? {}).sort()).toEqual([
-        'hours',
-        'invite_expires_at',
-        'name',
-        'token_enc',
-      ]);
-      const inviter = (await displayNameOf(manager.adminId)) ?? 'no inviter';
-      expect(mail?.params.name).toBe(inviter);
-      expect(mail?.params.hours).toBe(String(Math.round(hours)));
-      const token = new TextDecoder().decode(
-        await cipher.decrypt(
-          INVITE_TOKEN_COLUMN,
-          adminId,
-          new Uint8Array(Buffer.from(String(mail?.params.token_enc), 'base64')),
-        ),
-      );
-      expect(sha256(token)).toBe(hex(row?.invite_token_hash) ?? '');
-      // The published copy renders with what the row carries, the link as delivery builds it.
-      const [copy] = await database.db.execute<{ value: string; is_icu: boolean }>(sql`
+          const [mail, ...more] = await outbox(adminId);
+          expect(more).toEqual([]);
+          expect(mail?.template_code).toBe('N37');
+          expect(mail?.recipient_kind).toBe('admin');
+          expect(mail?.channel).toBe('email');
+          // No role details, no plain token (rules 45 and 48); the copy's other arguments (TRX-176,
+          // P-0307): the inviter's display name and admin.invite_valid_hours.
+          expect(Object.keys(mail?.params ?? {}).sort()).toEqual([
+            'hours',
+            'invite_expires_at',
+            'name',
+            'token_enc',
+          ]);
+          const inviter = (await displayNameOf(manager.adminId)) ?? 'no inviter';
+          expect(mail?.params.name).toBe(inviter);
+          expect(mail?.params.hours).toBe(String(Math.round(hours)));
+          const token = new TextDecoder().decode(
+            await cipher.decrypt(
+              INVITE_TOKEN_COLUMN,
+              adminId,
+              new Uint8Array(Buffer.from(String(mail?.params.token_enc), 'base64')),
+            ),
+          );
+          expect(sha256(token)).toBe(hex(row?.invite_token_hash) ?? '');
+          // The published copy renders with what the row carries, the link as delivery builds it.
+          const [copy] = await database.db.execute<{ value: string; is_icu: boolean }>(sql`
         SELECT value, is_icu FROM i18n_strings
         WHERE key = 'n37.body' AND locale = 'en' AND status = 'published'`);
-      const rendered = renderCopy(
-        { value: copy?.value ?? '', isIcu: copy?.is_icu ?? false },
-        { ...plainValues(mail?.params ?? {}), link: `https://console.test/invite/${token}` },
-      );
-      expect(rendered.ok).toBe(true);
-      expect(rendered.ok && rendered.text).toContain(inviter);
-      const address = new TextDecoder().decode(
-        await cipher.decrypt(INVITE_RECIPIENT_COLUMN, adminId, new Uint8Array(mail!.recipient_enc)),
-      );
-      expect(address).toBe(email('invitee'));
-      expect(hex(mail?.recipient_hash)).toBe(sha256(email('invitee')));
-      const [verb] = await database.db.execute<{ action: string; target_id: string | null }>(sql`
+          const rendered = renderCopy(
+            { value: copy?.value ?? '', isIcu: copy?.is_icu ?? false },
+            { ...plainValues(mail?.params ?? {}), link: `https://console.test/invite/${token}` },
+          );
+          expect(rendered.ok).toBe(true);
+          expect(rendered.ok && rendered.text).toContain(inviter);
+          const address = new TextDecoder().decode(
+            await cipher.decrypt(
+              INVITE_RECIPIENT_COLUMN,
+              adminId,
+              new Uint8Array(mail!.recipient_enc),
+            ),
+          );
+          expect(address).toBe(email('invitee'));
+          expect(hex(mail?.recipient_hash)).toBe(sha256(email('invitee')));
+          const [verb] = await database.db.execute<{
+            action: string;
+            target_id: string | null;
+          }>(sql`
         SELECT action, target_id FROM admin_audit_log
         WHERE action = 'admin.invite' AND approval_id = ${done.ok ? done.approval.id : ''}::uuid`);
-      expect(verb?.action).toBe('admin.invite');
-      // The request and its audit row name the admin it made (GAP-MOD01-56).
-      expect(verb?.target_id).toBe(adminId);
-      expect(done.ok && done.approval.targetId).toBe(adminId);
-      const [stored] = await database.db.execute<{ target_id: string | null }>(sql`
+          expect(verb?.action).toBe('admin.invite');
+          // The request and its audit row name the admin it made (GAP-MOD01-56).
+          expect(verb?.target_id).toBe(adminId);
+          expect(done.ok && done.approval.targetId).toBe(adminId);
+          const [stored] = await database.db.execute<{ target_id: string | null }>(sql`
         SELECT target_id FROM admin_approvals WHERE id = ${done.ok ? done.approval.id : ''}::uuid`);
-      expect(stored?.target_id).toBe(adminId);
-    });
+          expect(stored?.target_id).toBe(adminId);
+        }, url),
+      120_000,
+    );
 
     test('an address off the staff domains is refused, and so is one in use', async () => {
       const off = await ask(manager, 'admin.invite', null, {

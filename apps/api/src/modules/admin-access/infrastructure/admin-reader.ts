@@ -17,8 +17,17 @@ import {
   MIN_LOCAL_PART_MATCH,
 } from '../domain/password-policy';
 import type { Scope } from '../domain/scope';
+import { deviceRequiredSql } from './device-enforcement';
 
 // Reads for `GET /me` and for routes that need the scopes a permission is held in.
+
+/** Whether this session must register a trusted device first (`device-enforcement.ts`). */
+const deviceRequired = async (database: Database, adminId: string, sessionId: string) => {
+  const [row] = await database.db.execute<{ required: boolean }>(
+    sql`SELECT ${deviceRequiredSql(adminId, sessionId)} AS required`,
+  );
+  return row?.required === true;
+};
 
 /** The scopes `permission` is held in now by `adminId`; empty when not held. */
 export const adminScopes = async (
@@ -192,6 +201,7 @@ export const readAdminMe = async (
       idle_expires_at: session.idleExpiresAt.toISOString(),
       expires_at: session.expiresAt.toISOString(),
       reauth_until: reauthUntil && reauthUntil > now ? reauthUntil.toISOString() : null,
+      device_required: await deviceRequired(database, adminId, session.id),
     },
     enrolment: {
       password_set: passwordSet,

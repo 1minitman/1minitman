@@ -1,0 +1,304 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { createDatabase, type Database } from '@1minitman/db';
+import { setMemberRoleForTest } from '@1minitman/db/test-support';
+import { createEntitlementResolver } from '@1minitman/entitlements';
+import postgres from 'postgres';
+import { ProblemError } from '../../platform/errors';
+import { postgresEntitlementSource } from '../member-identity/infrastructure/account-repository';
+import {
+  createMemberPlanChoices,
+  postgresMemberPlanChoicesStore,
+  type MemberPlanChoices,
+} from './index';
+
+// MOD-10-API-07 (P-0514, TRX-301) on PostgreSQL through the member login: BL6 lapse choices
+// against the role after the lapse (0120), GD2 countries and GD3 ticks for a Gold member or a
+// verified member in the Gold flow, and that countries stored early grant nothing. Fixtures and
+// clean-up go through the owner; every row is synthetic and this run's own.
+
+const memberUrl = process.env.DATABASE_URL;
+const ownerUrl = process.env.DATABASE_MIGRATION_URL;
+const run = crypto.randomUUID().slice(0, 8);
+const DAY = 86_400_000;
+
+describe.skipIf(!memberUrl || !ownerUrl)('member billing on PostgreSQL (MOD-10-API-07)', () => {
+  let database: Database;
+  let owner: postgres.Sql;
+  let billing: MemberPlanChoices;
+  let production: MemberPlanChoices;
+  let n = 0;
+
+  beforeAll(() => {
+    database = createDatabase({ url: memberUrl!, surface: 'member', appEnv: 'local' });
+    owner = postgres(ownerUrl!, { max: 1, onnotice: () => {} });
+    billing = createMemberPlanChoices({
+      store: postgresMemberPlanChoicesStore(database, { environments: ['production', 'sandbox'] }),
+    });
+    production = createMemberPlanChoices({
+      store: postgresMemberPlanChoicesStore(database, { environments: ['production'] }),
+    });
+  });
+
+  afterAll(async () => {
+    const mine = owner`SELECT id FROM users WHERE email LIKE ${`bill.${run}.%`}`;
+    await owner`DELETE FROM subscriptions WHERE user_id IN (${mine})`;
+    await owner`DELETE FROM entitlement_grants WHERE user_id IN (${mine})`;
+    await owner`DELETE FROM users WHERE email LIKE ${`bill.${run}.%`}`;
+    await owner.end();
+    await database.close();
+  });
+
+  const newMember = async () => {
+    n += 1;
+    const [row] = await owner<{ id: string }[]>`
+      INSERT INTO users (email, country) VALUES (${`bill.${run}.${n}@example.test`}, 'NG')
+      RETURNING id::text AS id`;
+    return row!.id;
+  };
+
+  /** A Premium member whose subscription lapses at `lapseAt` (grace or a period-end cancel). */
+  const lapsingPremium = async (
+    lapseAt: Date,
+    grace = false,
+    environment = 'production',
+    renewing = false,
+  ) => {
+    const member = await newMember();
+    const { grantId } = await setMemberRoleForTest(member, {
+      role: 'CLASSIC',
+      plan: 'premium',
+      grant: { source: 'subscription', plan: 'premium' },
+    });
+    const [price] = await owner<{ id: string }[]>`SELECT id::text AS id FROM prices LIMIT 1`;
+    const [sub] = await owner<{ id: string }[]>`
+      INSERT INTO subscriptions (user_id, plan_code, price_id, provider, provider_subscription_id,
+                                 status, current_period_start, current_period_end,
+                                 cancel_at_period_end, grace_ends_at, environment)
+      VALUES (${member}, 'premium', ${price!.id}, 'flutterwave', ${`sub-${run}-${n}`},
+              ${grace ? 'grace' : 'active'}, now() - interval '20 days',
+              ${grace ? new Date(Date.now() - DAY) : lapseAt}, ${!grace && !renewing},
+              ${grace ? lapseAt : null}, ${environment})
+      RETURNING id::text AS id`;
+    // The grant names its subscription, as billing.sync writes it (no end date).
+    await owner`UPDATE entitlement_grants SET source_id = ${sub!.id} WHERE id = ${grantId}`;
+    return { member, subscription: sub!.id };
+  };
+
+  /** `count` active photos (the first main) and `clips` clips in the member's slots. */
+  const media = async (member: string, count: number, clips = 0) => {
+    const ids: string[] = [];
+    for (let i = 0; i < count + clips; i += 1) {
+      const kind = i < count ? 'photo' : 'clip';
+      const [asset] = await owner<{ id: string }[]>`
+        INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status, face_match,
+                                  moderation_status, duration_ms)
+        VALUES (${member}, ${kind}, ${`u/${member}/${crypto.randomUUID()}`},
+                ${kind === 'photo' ? 'image/jpeg' : 'video/mp4'}, 10, 'active', 'match', 'approved',
+                ${kind === 'clip' ? 5000 : null})
+        RETURNING id::text AS id`;
+      await owner`
+        INSERT INTO profile_media (user_id, media_id, kind, position, is_main)
+        VALUES (${member}, ${asset!.id}, ${kind}, ${kind === 'photo' ? i + 1 : i - count + 1},
+                ${i === 0})`;
+      ids.push(asset!.id);
+    }
+    return ids;
+  };
+
+  /** An open conversation of `member`'s, holding a chat slot unless `holds` is false. */
+  const openChat = async (member: string, holds = true) => {
+    const other = await newMember();
+    const [a, b] = [member, other].sort();
+    const [chat] = await owner<{ id: string }[]>`
+      INSERT INTO conversations (kind, user_a, user_b) VALUES ('direct_spec', ${a!}, ${b!})
+      RETURNING id::text AS id`;
+    await owner`
+      INSERT INTO conversation_participants (conversation_id, user_id, holds_slot, slot_acquired_at)
+      VALUES (${chat!.id}, ${member}, ${holds}, ${holds ? new Date() : null}),
+             (${chat!.id}, ${other}, false, NULL)`;
+    return chat!.id;
+  };
+
+  const refusal = async (promise: Promise<unknown>) => {
+    try {
+      await promise;
+      return 'ok';
+    } catch (error) {
+      if (!(error instanceof ProblemError)) throw error;
+      const errors = (error.details as { errors?: { code: string }[] }).errors;
+      return errors ? `${error.code}:${errors[0]!.code}` : error.code;
+    }
+  };
+
+  test('BL6: saved against the role after the lapse (Free verified: 3 photos, 1 clip, no chat); a save replaces the last', async () => {
+    const lapseAt = new Date(Date.now() + 3 * DAY);
+    const { member, subscription } = await lapsingPremium(lapseAt);
+    const [main, p2, p3, , clip] = await media(member, 4, 1);
+    const first = await billing.saveLapseChoices(member, {
+      kept_media_ids: [main!, p2!],
+      kept_conversation_ids: [],
+    });
+    const saved = await billing.saveLapseChoices(member, {
+      kept_media_ids: [main!, p2!, p3!, clip!],
+      kept_conversation_ids: [],
+    });
+    const rows = await owner<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM lapse_choices WHERE user_id = ${member}`;
+    const hideDays = (Date.parse(saved.hide_until) - Date.now()) / DAY;
+    expect({
+      first: first.kept_media_ids.length,
+      saved: { ...saved, hide_until: Math.round(hideDays), saved_at: typeof saved.saved_at },
+      rows: rows[0]!.n,
+    }).toEqual({
+      first: 2,
+      saved: {
+        subscription_id: subscription,
+        to_role: 'ACTIVE',
+        kept_media_ids: [main!, p2!, p3!, clip!],
+        kept_conversation_ids: [],
+        hide_until: 90,
+        saved_at: 'string',
+      },
+      rows: 1,
+    });
+  });
+
+  test('BL6 refusals: no lapse coming (none, or renewing), over a limit, the main photo dropped, not own media or open chat', async () => {
+    const { member } = await lapsingPremium(new Date(Date.now() + 5 * DAY));
+    const [main, p2, p3, p4] = await media(member, 4);
+    const chat = await openChat(member);
+    const slotless = await openChat(member, false);
+    const stranger = await newMember();
+    const { member: renewing } = await lapsingPremium(
+      new Date(Date.now() + 5 * DAY),
+      false,
+      'production',
+      true,
+    );
+    const [theirs] = await media(stranger, 1);
+    const nobody = await newMember();
+    const keep = (kept_media_ids: string[], kept_conversation_ids: string[] = []) =>
+      refusal(billing.saveLapseChoices(member, { kept_media_ids, kept_conversation_ids }));
+    expect({
+      noLapse: await refusal(
+        billing.saveLapseChoices(nobody, { kept_media_ids: [], kept_conversation_ids: [] }),
+      ),
+      fourPhotos: await keep([main!, p2!, p3!, p4!]),
+      noMain: await keep([p2!]),
+      chat: await keep([main!], [chat]),
+      theirs: await keep([main!, theirs!]),
+      notMyChat: await keep([main!], [crypto.randomUUID()]),
+      // A conversation the member is in but holds no slot for is not an open one to keep.
+      slotless: await keep([main!], [slotless]),
+      // An active subscription that renews is no lapse coming.
+      renewing: await refusal(
+        billing.saveLapseChoices(renewing, { kept_media_ids: [], kept_conversation_ids: [] }),
+      ),
+    }).toEqual({
+      noLapse: 'illegal_state',
+      fourPhotos: 'validation:out_of_range',
+      noMain: 'validation:required',
+      chat: 'validation:out_of_range',
+      theirs: 'not_found',
+      notMyChat: 'not_found',
+      slotless: 'not_found',
+      renewing: 'illegal_state',
+    });
+  });
+
+  test('BL6 in the grace period: the lapse is the grace end, and hide_until still stops 90 days after the save', async () => {
+    const graceEnd = new Date(Date.now() + 2 * DAY);
+    const { member } = await lapsingPremium(graceEnd, true);
+    const [main] = await media(member, 1);
+    const saved = await billing.saveLapseChoices(member, {
+      kept_media_ids: [main!],
+      kept_conversation_ids: [],
+    });
+    expect(Math.round((Date.parse(saved.hide_until) - graceEnd.getTime()) / DAY)).toBe(88);
+    expect(saved.to_role).toBe('ACTIVE');
+  });
+
+  test('GAP-MOD10-35: in production a sandbox subscription is no lapse to choose for; elsewhere it is', async () => {
+    const { member } = await lapsingPremium(new Date(Date.now() + 4 * DAY), false, 'sandbox');
+    const [main] = await media(member, 1);
+    const input = { kept_media_ids: [main!], kept_conversation_ids: [] };
+    expect({
+      production: await refusal(production.saveLapseChoices(member, input)),
+      staging: await refusal(billing.saveLapseChoices(member, input)),
+    }).toEqual({ production: 'illegal_state', staging: 'ok' });
+  });
+
+  test('GD2: a Black Badge member saves NG; a closed market or an unverified member is refused; the Gold step is recorded', async () => {
+    const verified = await newMember();
+    await setMemberRoleForTest(verified, { role: 'ACTIVE' });
+    const basic = await newMember();
+    const saved = await billing.saveInternational(verified, ['NG']);
+    const steps = await owner<{ flow: string; step: string }[]>`
+      SELECT flow::text AS flow, step FROM upgrade_progress WHERE user_id = ${verified}`;
+    expect({
+      saved,
+      steps: [...steps],
+      closed: await refusal(billing.saveInternational(verified, ['NG', 'GH'])),
+      basic: await refusal(billing.saveInternational(basic, ['NG'])),
+      cleared: await billing.saveInternational(verified, []),
+    }).toEqual({
+      saved: { countries: ['NG'] },
+      steps: [{ flow: 'gold', step: 'international' }],
+      closed: 'validation:not_allowed',
+      basic: 'entitlement',
+      cleared: { countries: [] },
+    });
+  });
+
+  test('GD2 grants nothing early: a non-Gold member with saved countries has no international discovery until a Gold role is active', async () => {
+    const member = await newMember();
+    await setMemberRoleForTest(member, { role: 'ACTIVE' });
+    await billing.saveInternational(member, ['NG']);
+    const resolver = () =>
+      createEntitlementResolver({ source: postgresEntitlementSource(database) });
+    const before =
+      (await resolver().resolve(member))?.entitlements ?? ({} as Record<string, unknown>);
+    await setMemberRoleForTest(member, { role: 'SUPER', plan: 'gold' });
+    const after =
+      (await resolver().resolve(member))?.entitlements ?? ({} as Record<string, unknown>);
+    const [stored] = await owner<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM international_countries WHERE user_id = ${member}`;
+    expect({
+      stored: stored!.n,
+      before: [before['discovery.international'], before['discovery.international_countries']],
+      after: [after['discovery.international'], after['discovery.international_countries']],
+    }).toEqual({ stored: 1, before: [false, 0], after: [true, 5] });
+  });
+
+  test('GD3: four cards give a tick for gold.briefing_refresh_months; the same version again answers that tick', async () => {
+    const member = await newMember();
+    await setMemberRoleForTest(member, { role: 'ACTIVE' });
+    const first = await billing.acknowledgeBriefing(member, {
+      cards_viewed: [1, 2, 3, 4],
+      briefing_version: 3,
+    });
+    const again = await billing.acknowledgeBriefing(member, {
+      cards_viewed: [4, 3, 2, 1],
+      briefing_version: 3,
+    });
+    const [months] = await owner<{ m: number }[]>`
+      SELECT (value #>> '{}')::int AS m FROM remote_config WHERE key = 'gold.briefing_refresh_months'`;
+    const [rows] = await owner<{ n: number; months: number }[]>`
+      SELECT count(*)::int AS n,
+             max(round(extract(epoch FROM expires_at - acknowledged_at) / 86400 / 30.4))::int AS months
+        FROM safety_briefing_acks WHERE user_id = ${member}`;
+    expect({
+      first: first.briefing_version,
+      again: again.acknowledged_at === first.acknowledged_at,
+      rows: { ...rows },
+      fewer: await refusal(
+        billing.acknowledgeBriefing(member, { cards_viewed: [1, 2], briefing_version: 3 }),
+      ),
+    }).toEqual({
+      first: 3,
+      again: true,
+      rows: { n: 1, months: months!.m },
+      fewer: 'validation:required',
+    });
+  });
+});

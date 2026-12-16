@@ -17,6 +17,7 @@ import {
   type RaisedAlert,
   type Responder,
 } from '../application/security-alerts';
+import type { ApprovalAuditFn } from '../application/approval-registry';
 import type { Caller } from '../application/sign-in-ports';
 import {
   localTime,
@@ -50,12 +51,17 @@ const INCIDENT = {
   category: 'account_takeover',
 } as const;
 
-/** `GET /security-alerts`: newest first. */
+/** `GET /security-alerts`: newest first. Cursors issued as `created_at` keep paging (TRX-124). */
 export const securityAlertList = defineKeysetList({
   list: 'admin.security_alerts',
   sorts: {
-    created_at: { column: adminSecurityAlerts.createdAt, kind: 'timestamp', direction: 'desc' },
+    'created_at:desc': {
+      column: adminSecurityAlerts.createdAt,
+      kind: 'timestamp',
+      direction: 'desc',
+    },
   },
+  formerly: { 'created_at:desc': 'created_at' },
   id: adminSecurityAlerts.id,
 });
 
@@ -129,9 +135,62 @@ const recipientsOf = async (tx: Tx, adminId: string | null): Promise<string[]> =
 };
 
 /**
- * Writes one alert with its bell rows, its N38 e-mail (with `mail`) and audit; null when `once`
- * found one already. Exported for the passkey anomaly, which the sign-in repository raises
- * inside a factor check.
+ * Writes one alert in `tx`: the alert, its bell rows, its N38 e-mail (with `mail`) and its audit
+ * row. Exported for the approval of a trusted device, which raises `new_trusted_device` in the
+ * approval's own transaction (GAP-MOD01-59); the caller announces it after the commit.
+ */
+export const writeAlert = async (
+  tx: Tx,
+  audit: ApprovalAuditFn,
+  input: Omit<AlertInput, 'once'>,
+  mail?: AlertMailer,
+): Promise<RaisedAlert> => {
+  const [alert] = await tx
+    .insert(adminSecurityAlerts)
+    .values({
+      rule: input.rule,
+      adminId: input.adminId,
+      ...(input.ip ? { ip: input.ip } : {}),
+      ...(input.ipPrefix ? { ipPrefix: input.ipPrefix } : {}),
+      ...(input.country ? { country: input.country } : {}),
+      evidence: input.evidence,
+    })
+    .returning({ id: adminSecurityAlerts.id });
+  const recipients = await recipientsOf(tx, input.rule === 'spray' ? null : input.adminId);
+  if (recipients.length > 0) {
+    // The title is the rule, an identifier; the console words it by type and rule.
+    await tx
+      .insert(adminNotifications)
+      .values(
+        recipients.map((adminId) => ({
+          adminId,
+          type: SECURITY_ALERT_EVENT,
+          priority: 1,
+          title: input.rule,
+          link: adminId === input.adminId ? OWN_LINK : MANAGER_LINK,
+          dedupeKey: alert!.id,
+        })),
+      )
+      .onConflictDoNothing();
+  }
+  // The e-mail goes to the admin the alert names; spray names none (GAP-MOD01-07).
+  const emailed =
+    mail && input.adminId && input.rule !== 'spray'
+      ? await mail(tx, { id: alert!.id, rule: input.rule, adminId: input.adminId })
+      : false;
+  await audit({
+    action: 'security.alert.create',
+    targetType: 'admin_security_alert',
+    targetId: alert!.id,
+    after: { rule: input.rule, admin_id: input.adminId, ...input.evidence, emailed },
+    plain: ['rule', 'admin_id', ...Object.keys(input.evidence), 'emailed'],
+  });
+  return { id: alert!.id, rule: input.rule, adminId: input.adminId, recipients };
+};
+
+/**
+ * Writes one alert in its own transaction (`writeAlert`); null when `once` found one already.
+ * Exported for the passkey anomaly, which the sign-in repository raises inside a factor check.
  */
 export const raiseAlert = async (
   database: Database,
@@ -148,47 +207,7 @@ export const raiseAlert = async (
         );
         if (found?.found) throw new Duplicate();
       }
-      const [alert] = await tx
-        .insert(adminSecurityAlerts)
-        .values({
-          rule: input.rule,
-          adminId: input.adminId,
-          ...(input.ip ? { ip: input.ip } : {}),
-          ...(input.ipPrefix ? { ipPrefix: input.ipPrefix } : {}),
-          ...(input.country ? { country: input.country } : {}),
-          evidence: input.evidence,
-        })
-        .returning({ id: adminSecurityAlerts.id });
-      const recipients = await recipientsOf(tx, input.rule === 'spray' ? null : input.adminId);
-      if (recipients.length > 0) {
-        // The title is the rule, an identifier; the console words it by type and rule.
-        await tx
-          .insert(adminNotifications)
-          .values(
-            recipients.map((adminId) => ({
-              adminId,
-              type: SECURITY_ALERT_EVENT,
-              priority: 1,
-              title: input.rule,
-              link: adminId === input.adminId ? OWN_LINK : MANAGER_LINK,
-              dedupeKey: alert!.id,
-            })),
-          )
-          .onConflictDoNothing();
-      }
-      // The e-mail goes to the admin the alert names; spray names none (GAP-MOD01-07).
-      const emailed =
-        mail && input.adminId && input.rule !== 'spray'
-          ? await mail(tx, { id: alert!.id, rule: input.rule, adminId: input.adminId })
-          : false;
-      await audit({
-        action: 'security.alert.create',
-        targetType: 'admin_security_alert',
-        targetId: alert!.id,
-        after: { rule: input.rule, admin_id: input.adminId, ...input.evidence, emailed },
-        plain: ['rule', 'admin_id', ...Object.keys(input.evidence), 'emailed'],
-      });
-      return { id: alert!.id, rule: input.rule, adminId: input.adminId, recipients };
+      return writeAlert(tx, audit, input, mail);
     });
   } catch (error) {
     if (error instanceof Duplicate) return null;
