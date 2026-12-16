@@ -143,7 +143,7 @@ const date = (tx: Tx, w: World, actor: string, over: Record<string, unknown> = {
     null,
   ]);
 };
-const event = (tx: Tx, w: World, actor: string, over: Record<string, unknown> = {}) => {
+const _event = (tx: Tx, w: World, actor: string, over: Record<string, unknown> = {}) => {
   const o = { capacity: null, rule: null, ...over };
   return as(tx, actor, CREATE, [
     actor,
@@ -158,7 +158,7 @@ const event = (tx: Tx, w: World, actor: string, over: Record<string, unknown> = 
     o.rule,
   ]);
 };
-const respond = (tx: Tx, actor: string, meetup: string, status: string) =>
+const _respond = (tx: Tx, actor: string, meetup: string, status: string) =>
   as(
     tx,
     actor,
@@ -166,16 +166,16 @@ const respond = (tx: Tx, actor: string, meetup: string, status: string) =>
        FROM respond_meetup($1::uuid, $2::uuid, $3::rsvp_status_t, true)`,
     [actor, meetup, status],
   );
-const propose = (tx: Tx, actor: string, meetup: string, startsAt: string) =>
+const _propose = (tx: Tx, actor: string, meetup: string, startsAt: string) =>
   as(
     tx,
     actor,
     `SELECT o_proposal_id::text FROM propose_meetup_time($1::uuid, $2::uuid, $3::timestamptz)`,
     [actor, meetup, startsAt],
   );
-const cancel = (tx: Tx, actor: string, meetup: string) =>
+const _cancel = (tx: Tx, actor: string, meetup: string) =>
   as(tx, actor, `SELECT cancel_meetup($1::uuid, $2::uuid, 'Plans changed')::text`, [actor, meetup]);
-const meetupRow = async (tx: Tx, id: string) => {
+const _meetupRow = async (tx: Tx, id: string) => {
   const [row] = await tx<
     {
       status: string;
