@@ -57,7 +57,7 @@ describe.skipIf(!ready)('password reset on PostgreSQL and Redis (MOD-03-API-05)'
       endAll: async (memberId: string) => {
         if (failEnd) throw new Error('deny list down');
         ended.push(memberId);
-        const rows = await admin.db.execute(sql`
+        const rows = await database.db.execute(sql`
           SELECT 1 FROM password_credentials
            WHERE user_id = ${memberId}::uuid AND password_hash = '$argon2id$synthetic-old'`);
         endings.push({ memberId, oldPassword: rows.length > 0 });
@@ -230,19 +230,24 @@ describe.skipIf(!ready)('password reset on PostgreSQL and Redis (MOD-03-API-05)'
   });
 
   test('rule 4: the same answer and comparable timing for an account and for nobody', async () => {
-    const rounds = 8;
+    // P-0625: one warm-up pair is not counted, and each round alternates which case goes first,
+    // so a runner that slows down or speeds up during the test moves both medians alike. The
+    // bound below is unchanged.
+    const rounds = 15;
     const knownMs: number[] = [];
     const unknownMs: number[] = [];
     const knownEmails: string[] = [];
-    for (let i = 0; i < rounds; i += 1) knownEmails.push((await member()).email);
-    for (let i = 0; i < rounds; i += 1) {
-      for (const [email, into] of [
+    for (let i = 0; i <= rounds; i += 1) knownEmails.push((await member()).email);
+    for (let i = 0; i <= rounds; i += 1) {
+      const pair = [
         [knownEmails[i]!, knownMs],
         [address(), unknownMs],
-      ] as const) {
+      ] as const;
+      for (const [email, into] of i % 2 === 0 ? pair : [pair[1], pair[0]]) {
         const t0 = performance.now();
         const res = await post('start', { email });
-        into.push(performance.now() - t0);
+        const took = performance.now() - t0;
+        if (i > 0) into.push(took);
         expect(res.status).toBe(202);
         const body = await json(res);
         expect(new Date(body.expires_at as string).getTime()).toBeGreaterThan(Date.now());
@@ -252,7 +257,7 @@ describe.skipIf(!ready)('password reset on PostgreSQL and Redis (MOD-03-API-05)'
     // Both paths hash one code and write the same rows; only the email is skipped.
     const typical = median([...knownMs, ...unknownMs]);
     expect(Math.abs(median(knownMs) - median(unknownMs))).toBeLessThan(Math.max(50, typical / 6));
-  });
+  }, 30_000);
 
   test('verify: a wrong code says so alike for an account and for nobody; a right one gives a token once', async () => {
     const { email } = await member();
@@ -293,7 +298,7 @@ describe.skipIf(!ready)('password reset on PostgreSQL and Redis (MOD-03-API-05)'
       { memberId: id, oldPassword: false },
     ]);
     expect(started.filter((m) => m === id)).toHaveLength(1);
-    const [credential] = await admin.db.execute<{ hash: string; must_change: boolean }>(sql`
+    const [credential] = await database.db.execute<{ hash: string; must_change: boolean }>(sql`
       SELECT password_hash AS hash, must_change FROM password_credentials
        WHERE user_id = ${id}::uuid`);
     expect(credential!.hash).toStartWith('$argon2id$');
@@ -370,7 +375,7 @@ describe.skipIf(!ready)('password reset on PostgreSQL and Redis (MOD-03-API-05)'
       const res = await post('complete', { reset_token: token, new_password: NEW_PASSWORD });
       expect(res.status).toBe(401);
       expect((await json(res)).reason).toBe('unauthenticated');
-      const [credential] = await admin.db.execute<{ hash: string }>(sql`
+      const [credential] = await database.db.execute<{ hash: string }>(sql`
         SELECT password_hash AS hash FROM password_credentials WHERE user_id = ${id}::uuid`);
       expect(credential!.hash).toBe('$argon2id$synthetic-old');
       expect(await resetsFor(email)).toEqual([{ user_id: id, completed: false, others: true }]);
@@ -428,7 +433,7 @@ describe.skipIf(!ready)('password reset on PostgreSQL and Redis (MOD-03-API-05)'
     expect(
       await store.complete({ resetId: reset!.id, userId: id }, '$argon2id$synthetic-again'),
     ).toBe(false);
-    const [credential] = await admin.db.execute<{ hash: string }>(sql`
+    const [credential] = await database.db.execute<{ hash: string }>(sql`
       SELECT password_hash AS hash FROM password_credentials WHERE user_id = ${id}::uuid`);
     expect(credential!.hash).not.toBe('$argon2id$synthetic-again');
   });
@@ -455,7 +460,7 @@ describe.skipIf(!ready)('password reset on PostgreSQL and Redis (MOD-03-API-05)'
     } finally {
       failEnd = false;
     }
-    const [credential] = await admin.db.execute<{ hash: string }>(sql`
+    const [credential] = await database.db.execute<{ hash: string }>(sql`
       SELECT password_hash AS hash FROM password_credentials WHERE user_id = ${id}::uuid`);
     expect(credential!.hash).toBe('$argon2id$synthetic-old');
     expect(await resetsFor(email)).toEqual([{ user_id: id, completed: false, others: true }]);

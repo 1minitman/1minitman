@@ -24,10 +24,10 @@ States: Not started → API in progress → API gate passed → Admin → Web �
 
 | Module                                                                                                                   | State           | Since       | Last entry | Open gaps |
 | ------------------------------------------------------------------------------------------------------------------------ | --------------- | ----------- | ---------- | --------- |
-| [MOD-00 Foundations and platform runtime](execution/1MM-EXE-MOD-00-FOUNDATIONS.md)                                       | Mobile          | 11 Dec 2026 | P-0350     | 60        |
-| [MOD-01 Admin access and governance](execution/1MM-EXE-MOD-01-ADMIN-ACCESS-AND-GOVERNANCE.md)                            | API gate passed | 11 Dec 2026 | P-0342     | 0         |
-| [MOD-02 Platform configuration, catalogues and localisation](execution/1MM-EXE-MOD-02-PLATFORM-CONFIG-AND-CATALOGUES.md) | Admin           | 10 Dec 2026 | P-0346     | 7         |
-| [MOD-03 Member identity and authentication](execution/1MM-EXE-MOD-03-MEMBER-IDENTITY-AND-AUTH.md)                        | API gate passed | 10 Dec 2026 | P-0333     | 12        |
+| [MOD-00 Foundations and platform runtime](execution/1MM-EXE-MOD-00-FOUNDATIONS.md)                                       | Mobile          | 11 Dec 2026 | P-0411     | 60        |
+| [MOD-01 Admin access and governance](execution/1MM-EXE-MOD-01-ADMIN-ACCESS-AND-GOVERNANCE.md)                            | API gate passed | 11 Dec 2026 | P-0373     | 0         |
+| [MOD-02 Platform configuration, catalogues and localisation](execution/1MM-EXE-MOD-02-PLATFORM-CONFIG-AND-CATALOGUES.md) | Admin           | 10 Dec 2026 | P-0348     | 7         |
+| [MOD-03 Member identity and authentication](execution/1MM-EXE-MOD-03-MEMBER-IDENTITY-AND-AUTH.md)                        | API gate passed | 10 Dec 2026 | P-0377     | 12        |
 | [MOD-04 Profile, media and prompts](execution/1MM-EXE-MOD-04-PROFILE-MEDIA-AND-PROMPTS.md)                               | Not started     | 24 Nov 2026 | P-0005     | 8         |
 | [MOD-05 Member administration](execution/1MM-EXE-MOD-05-MEMBER-ADMINISTRATION.md)                                        | Not started     | 24 Nov 2026 | P-0005     | 5         |
 | [MOD-06 Black Badge verification](execution/1MM-EXE-MOD-06-BLACK-BADGE-VERIFICATION.md)                                  | Not started     | 24 Nov 2026 | P-0005     | 11        |
@@ -35,14 +35,14 @@ States: Not started → API in progress → API gate passed → Admin → Web �
 | [MOD-08 1-Minute Intro, chat, Direct Specs and calls](execution/1MM-EXE-MOD-08-INTRO-CHAT-AND-DIRECT-SPECS.md)           | Not started     | 24 Nov 2026 | P-0005     | 13        |
 | [MOD-09 Trust and safety](execution/1MM-EXE-MOD-09-TRUST-AND-SAFETY.md)                                                  | Not started     | 24 Nov 2026 | P-0005     | 13        |
 | [MOD-10 Billing, plans and entitlements](execution/1MM-EXE-MOD-10-BILLING-PLANS-AND-ENTITLEMENTS.md)                     | Not started     | 24 Nov 2026 | P-0005     | 12        |
-| [MOD-11 Notifications and communications](execution/1MM-EXE-MOD-11-NOTIFICATIONS-AND-COMMUNICATIONS.md)                  | API in progress | 11 Dec 2026 | P-0354     | 13        |
+| [MOD-11 Notifications and communications](execution/1MM-EXE-MOD-11-NOTIFICATIONS-AND-COMMUNICATIONS.md)                  | API in progress | 11 Dec 2026 | P-0357     | 13        |
 | [MOD-12 Groups](execution/1MM-EXE-MOD-12-GROUPS.md)                                                                      | Not started     | 24 Nov 2026 | P-0005     | 12        |
 | [MOD-13 Meet-ups and personal safety](execution/1MM-EXE-MOD-13-MEETUPS-AND-PERSONAL-SAFETY.md)                           | Not started     | 24 Nov 2026 | P-0005     | 12        |
 | [MOD-14 Support and help](execution/1MM-EXE-MOD-14-SUPPORT-AND-HELP.md)                                                  | Not started     | 24 Nov 2026 | P-0005     | 17        |
 | [MOD-15 CMS and public website](execution/1MM-EXE-MOD-15-CMS-AND-PUBLIC-WEBSITE.md)                                      | Not started     | 24 Nov 2026 | P-0005     | 16        |
 | [MOD-16 Legal, privacy and data operations](execution/1MM-EXE-MOD-16-LEGAL-PRIVACY-AND-DATA-OPERATIONS.md)               | Not started     | 24 Nov 2026 | P-0005     | 11        |
 | [MOD-17 Network and security operations](execution/1MM-EXE-MOD-17-NETWORK-AND-SECURITY-OPERATIONS.md)                    | Not started     | 24 Nov 2026 | P-0005     | 9         |
-| [MOD-18 Analytics, overview and research](execution/1MM-EXE-MOD-18-ANALYTICS-OVERVIEW-AND-RESEARCH.md)                   | API in progress | 10 Dec 2026 | P-0343     | 13        |
+| [MOD-18 Analytics, overview and research](execution/1MM-EXE-MOD-18-ANALYTICS-OVERVIEW-AND-RESEARCH.md)                   | API in progress | 10 Dec 2026 | P-0375     | 13        |
 | [MOD-19 Hardening, end-to-end verification and launch](execution/1MM-EXE-MOD-19-HARDENING-AND-LAUNCH.md)                 | Not started     | 24 Nov 2026 | P-0005     | 6         |
 
 <!-- board:end -->

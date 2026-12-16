@@ -1,6 +1,6 @@
 import { z } from '@hono/zod-openapi';
 import { AdminReasonSchema } from './admin';
-import { RESTRICTION_KINDS, RESTRICTION_SCOPES } from './member-account-status';
+import { RESTRICTION_KINDS, RESTRICTION_SCOPES } from './safety';
 import { ACCOUNT_STATUSES } from './member-me';
 
 /*

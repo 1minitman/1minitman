@@ -62,6 +62,7 @@ const signInWith = (found: PasswordAccount | null) => {
   });
   const login = (password: string) =>
     signIn.login({
+      clientKind: 'app',
       email: 'member@example.test',
       password,
       deviceId: 'install-id-0001',

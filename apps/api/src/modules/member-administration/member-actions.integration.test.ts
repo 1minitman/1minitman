@@ -254,14 +254,17 @@ describe.skipIf(!url)('member actions on PostgreSQL (MOD-05-API-04)', () => {
     const rows = await database.db.execute<{ hidden_reason: string }>(sql`
       SELECT hidden_reason FROM profiles WHERE user_id IN (${id}::uuid, ${other}::uuid) ORDER BY user_id = ${id}::uuid DESC`);
     expect(rows.map((row) => row.hidden_reason)).toEqual(['restricted', 'suspended']);
+    // One audit row per call, the unchanged one included (its before equals its after).
+    expect(await auditOf('member.profile.hide', id)).toHaveLength(1);
+    expect(await auditOf('member.profile.hide', other)).toHaveLength(1);
   });
 
   test('sessions revoke ends every live session with reason admin and denies them after commit', async () => {
     const id = await newMember();
     await database.db.execute(sql`
-      INSERT INTO sessions (user_id, auth_method, absolute_expires_at)
-      VALUES (${id}::uuid, 'password', now() + interval '30 days'),
-             (${id}::uuid, 'google', now() + interval '30 days')`);
+      INSERT INTO sessions (user_id, auth_method, absolute_expires_at, client_kind)
+      VALUES (${id}::uuid, 'password', now() + interval '30 days', 'app'),
+             (${id}::uuid, 'google', now() + interval '30 days', 'app')`);
     const done = await actions.revokeSessions(as(globalAdmin, 'sessions.revoke'), id);
     expect(done.revoked).toBe(2);
     const live = await database.db.execute<{ reason: string | null }>(

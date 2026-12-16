@@ -1,6 +1,13 @@
 import { describe, expect, test } from 'bun:test';
+import { createAdminGuards, denyAllAdminAuthPorts, type AdminAuthPorts } from '../../platform/auth';
+import { requestContext } from '../../platform/http/middleware';
+import { errorHandler, notFoundHandler } from '../../platform/http/problem';
+import { createRouter, type Router } from '../../platform/http/router';
+import { createMemoryIdempotencyStore } from '../../platform/idempotency';
+import { createLogger } from '../../platform/logger';
 import { noopBillingPort as noBilling } from './infrastructure/billing-port';
 import { createSanctions } from './application/sanctions';
+import { mountSanctionRoutes } from './http/sanction-routes';
 import {
   DEFAULT_SANCTION_DURATIONS,
   isRefusal,
@@ -174,5 +181,121 @@ describe('the sanctions service', () => {
     expect(await noBilling.pauseWebSubscription('m1')).toBeUndefined();
     expect(await noBilling.resumeWebSubscription('m1')).toBeUndefined();
     expect(await noBilling.lostPaidDays('m1', new Date())).toBe(0);
+  });
+});
+
+describe('the sanction routes', () => {
+  const ADMIN = '0190a000-0000-7000-8000-000000000401';
+  const SESSION = '0190a000-0000-7000-8000-00000000040a';
+  const M1 = '0190a000-0000-7000-8000-0000000004b1';
+  const R1 = '0190a000-0000-7000-8000-0000000004c1';
+  const allow: AdminAuthPorts = {
+    ...denyAllAdminAuthPorts(),
+    session: () =>
+      Promise.resolve({ allow: true, principal: { adminId: ADMIN, sessionId: SESSION } as never }),
+    status: () => Promise.resolve({ allow: true }),
+    permission: () => Promise.resolve({ allow: true }),
+    scope: () => Promise.resolve({ allow: true }),
+    ip: () => Promise.resolve({ allow: true }),
+    reauth: () => Promise.resolve({ allow: true }),
+  };
+  const view = (kind: 'restricted' | 'suspended', lifted: boolean) => ({
+    id: R1,
+    member_id: M1,
+    kind,
+    scope: kind === 'restricted' ? ['discovery'] : [],
+    reason_code: 'harassment',
+    member_message_key: 'sanction.harassment',
+    starts_at: '2026-12-12T10:00:00.000000Z',
+    ends_at: null,
+    lifted_at: lifted ? '2026-12-13T10:00:00.000000Z' : null,
+    lifted_by: lifted ? ADMIN : null,
+    paid_days_credited: 0,
+    account_status: lifted ? ('active' as const) : kind,
+  });
+  const appWith = () => {
+    const sanctions = createSanctions({
+      store: {
+        create: (kind) => Promise.resolve({ sanction: view(kind, false), revokedSessions: [] }),
+        lift: (kind) => Promise.resolve({ sanction: view(kind, true), revokedSessions: [] }),
+        startOf: () => Promise.resolve(new Date('2026-12-12T10:00:00Z')),
+      },
+      scope: { inScope: () => Promise.resolve(true) },
+      durations: () => Promise.resolve({}),
+      denyList: { deny: () => Promise.resolve() },
+      billing: noBilling,
+      signal: { changed: () => Promise.resolve(), entitlementsChanged: () => Promise.resolve() },
+    });
+    const app = createRouter();
+    app.use('*', requestContext(createLogger('error')));
+    app.onError(errorHandler);
+    app.notFound(notFoundHandler);
+    const admin = createRouter().basePath('/admin/v1') as Router;
+    mountSanctionRoutes(admin, {
+      guards: createAdminGuards(allow),
+      idempotency: createMemoryIdempotencyStore(),
+      sanctions,
+    });
+    app.route('/', admin);
+    return app;
+  };
+  const send = (app: ReturnType<typeof appWith>, method: string, path: string, body: unknown) =>
+    app.request(`/admin/v1${path}`, {
+      method,
+      headers: { 'content-type': 'application/json', 'idempotency-key': crypto.randomUUID() },
+      body: JSON.stringify(body),
+    });
+  const reason = 'Reported by two members';
+
+  test('each route answers with its sanction', async () => {
+    const app = appWith();
+    // One plain call per route, so the contract freeze's scan sees each operation requested.
+    const answers = {
+      restrict: await send(app, 'POST', `/members/${M1}/restrictions`, {
+        reason_code: 'harassment',
+        duration_hours: 24,
+        reason,
+      }),
+      liftRestriction: await send(app, 'POST', `/members/${M1}/restrictions/${R1}/lift`, {
+        reason,
+      }),
+      suspend: await send(app, 'POST', `/members/${M1}/suspensions`, {
+        reason_code: 'harassment',
+        days: 7,
+        reason,
+      }),
+      liftSuspension: await send(app, 'POST', `/members/${M1}/suspensions/${R1}/lift`, {
+        credit_days: 3,
+        reason,
+      }),
+    };
+    const seen: Record<string, [number, unknown]> = {};
+    for (const [name, res] of Object.entries(answers)) {
+      const body = (await res.json()) as { kind?: string; lifted_at?: string | null };
+      seen[name] = [res.status, [body.kind, body.lifted_at !== null]];
+    }
+    expect(seen).toEqual({
+      restrict: [200, ['restricted', false]],
+      liftRestriction: [200, ['restricted', true]],
+      suspend: [200, ['suspended', false]],
+      liftSuspension: [200, ['suspended', true]],
+    });
+  });
+
+  test('without the service every route answers 503', async () => {
+    const app = createRouter();
+    app.use('*', requestContext(createLogger('error')));
+    app.onError(errorHandler);
+    const admin = createRouter().basePath('/admin/v1') as Router;
+    mountSanctionRoutes(admin, {
+      guards: createAdminGuards(allow),
+      idempotency: createMemoryIdempotencyStore(),
+    });
+    app.route('/', admin);
+    const res = await send(app as never, 'POST', `/members/${M1}/restrictions`, {
+      reason_code: 'harassment',
+      reason,
+    });
+    expect(res.status).toBe(503);
   });
 });

@@ -1,3 +1,8 @@
+import {
+  type AccountStatus,
+  DEFAULT_MEMBER_STATUSES,
+  memberStatusRefusal,
+} from '@1minitman/contracts/routes';
 import type { Context } from 'hono';
 import { createMiddleware } from 'hono/factory';
 import { ProblemError } from '../errors';
@@ -35,9 +40,8 @@ export interface RecentAuthCheck {
   isRecent(principal: MemberPrincipal): Promise<boolean>;
 }
 
-/** `account_status_t` [SQL]. */
-export type AccountStatus =
-  'onboarding' | 'active' | 'restricted' | 'suspended' | 'banned' | 'deletion_pending' | 'deleted';
+/** `account_status_t` [SQL]; the guard's statuses and refusals live in contracts (P-0604). */
+export type { AccountStatus };
 
 /**
  * `users.status` of the signed-in member, read on every guarded request with no cache, so a
@@ -72,32 +76,13 @@ export interface MemberAuthPorts {
   restrictions?: RestrictionReader;
 }
 
-/** What every member route accepts unless it widens the list (GAP-MOD03-62). */
-export const DEFAULT_MEMBER_STATUSES: readonly AccountStatus[] = ['active', 'restricted'];
-
 /**
- * The answer for a status a route does not accept (GAP-MOD03-62, rule 26): `onboarding` resumes
- * sign-up, `suspended` and `banned` go to H6, `deletion_pending` to AS5, and a deleted or missing
- * account ends the session. An `active` or `restricted` member outside a narrower list gets 409
- * `illegal_state`: the session is valid, so it must not be answered with a 401 that signs the
- * member out (P-0203).
+ * What every member route accepts unless it widens the list (GAP-MOD03-62), and the answer for a
+ * status a route does not accept (rule 26). Both are the contracts' own objects, so each route's
+ * declared problems (`memberGuardProblems`) and the guard's answers cannot fork (P-0604).
  */
-export const statusRefusal = (status: AccountStatus | null) => {
-  switch (status) {
-    case 'active':
-    case 'restricted':
-      return 'illegal_state' as const;
-    case 'onboarding':
-      return 'onboarding_incomplete' as const;
-    case 'suspended':
-    case 'banned':
-      return 'suspended' as const;
-    case 'deletion_pending':
-      return 'deletion_state' as const;
-    default:
-      return 'session_expired' as const;
-  }
-};
+export { DEFAULT_MEMBER_STATUSES };
+export const statusRefusal = memberStatusRefusal;
 
 export interface RequireMemberOptions {
   /** The account statuses this route accepts; default `DEFAULT_MEMBER_STATUSES`. */

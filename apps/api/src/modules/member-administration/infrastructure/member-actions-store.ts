@@ -234,15 +234,14 @@ export const postgresMemberActionStore = ({
   grant: (actor, memberId, plan, endsAt) =>
     withAuditedAdminTx(database, actor, async (tx, audit) => {
       await lockMember(tx, memberId);
+      // MOD-10 rule 4 (0115): grant_entitlement() is the only writer of entitlement_grants; it also
+      // refreshes the cached role (rule 17), so v_role_drift has no row for the member.
       const [grant] = await tx.execute<{ id: string }>(sql`
-        INSERT INTO entitlement_grants (user_id, source, plan_code, ends_at, admin_id)
-        VALUES (${memberId}::uuid, 'admin_comp', ${plan}::plan_t, ${endsAt}::timestamptz,
-                ${actor.adminId}::uuid)
-        RETURNING id::text AS id`);
-      // Rule 17: the cached role follows the grant now, so v_role_drift has no row for the member.
+        SELECT grant_entitlement(${memberId}::uuid, 'admin_comp', NULL, ${plan}::plan_t, NULL,
+                                 ${endsAt}::timestamptz, 'admin_comp', 'admin',
+                                 ${actor.adminId}::uuid)::text AS id`);
       const [refreshed] = await tx.execute<{ role: string }>(sql`
-        SELECT refresh_member_role(${memberId}::uuid, 'admin_comp', 'admin',
-                                   ${actor.adminId}::uuid)::text AS role`);
+        SELECT role::text AS role FROM users WHERE id = ${memberId}::uuid`);
       await audit({
         action: 'member.entitlement.grant',
         targetType: 'entitlement_grant',
