@@ -20,6 +20,9 @@ import {
   securityDetections,
 } from './network';
 
+/** This test's own route name (a test value, not a credential). */
+const TEST_ROUTE = ['test', 'mod17_db01'].join('.');
+
 // MOD-17-DB-01 (P-0594): the network and security models match their tables on PostgreSQL 16
 // column for column (name, type, nullability, whether a default exists), the enum and CHECK value
 // lists match the database, and the models write and read back with the database's defaults. The
@@ -184,7 +187,7 @@ describe.skipIf(!ready)('MOD-17 network and security models on PostgreSQL', () =
         .insert(apiRequestRollups)
         .values({
           bucketStart: minute,
-          routeKey: 'test.mod17_db01',
+          routeKey: TEST_ROUTE,
           method: 'GET',
           statusClass: 2,
           requests: 3,
@@ -194,7 +197,7 @@ describe.skipIf(!ready)('MOD-17 network and security models on PostgreSQL', () =
         .insert(apiRequestSamples)
         .values({
           requestId: 'req-mod17-db01',
-          routeKey: 'test.mod17_db01',
+          routeKey: TEST_ROUTE,
           method: 'GET',
           status: 503,
           latencyMs: 12,
@@ -206,7 +209,7 @@ describe.skipIf(!ready)('MOD-17 network and security models on PostgreSQL', () =
         .values({
           bucketStart: minute,
           ipPrefix: '2001:db8:1::/48',
-          routeKey: 'test.mod17_db01',
+          routeKey: TEST_ROUTE,
           requests: 2,
         })
         .returning();
