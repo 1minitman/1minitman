@@ -169,6 +169,7 @@ describe.skipIf(!ready)('email sign-up on PostgreSQL and Redis (MOD-03-API-03a)'
     platform: 'android' as const,
     verdict: 'meets_device' as const,
     ip: '192.0.2.10',
+    clientKind: 'app' as const,
   });
 
   const account = async (email: string) => {
@@ -335,6 +336,7 @@ describe.skipIf(!ready)('email sign-up on PostgreSQL and Redis (MOD-03-API-03a)'
     const wrong = sent[0]!.code === '000000' ? '111111' : '000000';
     const refused = await signup
       .verify({
+        clientKind: 'app',
         email,
         code: wrong,
         deviceId: phone.id,
@@ -349,6 +351,7 @@ describe.skipIf(!ready)('email sign-up on PostgreSQL and Redis (MOD-03-API-03a)'
     redisKeys.add(rateLimitKeys('otp.verify.email', destinationHash('email', email)).counter);
 
     const verified = await signup.verify({
+      clientKind: 'app',
       email,
       code: sent[0]!.code,
       deviceId: phone.id,
@@ -363,6 +366,7 @@ describe.skipIf(!ready)('email sign-up on PostgreSQL and Redis (MOD-03-API-03a)'
     // The code is used once.
     const reused = await signup
       .verify({
+        clientKind: 'app',
         email,
         code: sent[0]!.code,
         deviceId: phone.id,
