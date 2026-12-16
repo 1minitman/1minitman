@@ -11,6 +11,7 @@ import {
   type StandingService,
 } from '../member-administration';
 import { postgresAgeCheckSubmitter, type AgeCheckSubmitter } from './index';
+import { createLogger } from '../../platform/logger';
 
 // MOD-09-API-05 (P-0502, TRX-291; GAP-MOD09-02, GAP-MOD09-03, GAP-MOD04-27) on PostgreSQL, through
 // the member login: the account status's age check and warnings, an appeal of a warning, appeal
@@ -32,7 +33,11 @@ describe.skipIf(!memberUrl || !adminUrl)('the member side of MOD-09 (MOD-09-API-
     database = createDatabase({ url: memberUrl!, surface: 'member', appEnv: 'local' });
     admin = createDatabase({ url: adminUrl!, surface: 'admin', appEnv: 'local' });
     const store = postgresStandingStore(database);
-    standing = createStandingService({ store });
+    standing = createStandingService({
+      store,
+      legal: { pendingFor: () => Promise.resolve({ pending: [] }) },
+      logger: createLogger('error'),
+    });
     appeals = createAppealService({ store });
     submitter = postgresAgeCheckSubmitter(database);
   });
