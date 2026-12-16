@@ -16,12 +16,13 @@ import type { Router } from '../../../platform/http/router';
 import { idempotent, type IdempotencyStore } from '../../../platform/idempotency';
 import { auditContextFrom } from '../../admin-access';
 import type { ContentTable } from '../domain/content';
-import type {
-  CmsStore,
-  ListQuery,
-  Row,
-  SectionInput,
-  StoreResult,
+import {
+  type CmsStore,
+  isCursorInstant,
+  type ListQuery,
+  type Row,
+  type SectionInput,
+  type StoreResult,
 } from '../infrastructure/cms-store';
 
 /*
@@ -71,6 +72,9 @@ const createdWithETag = (c: Context<AppEnv>, row: Row) => {
   return c.json(row as never, 201);
 };
 
+/** A row id in a cursor. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const decodeAfter = (table: string, cursor: string | undefined): ListQuery['after'] => {
   if (!cursor) return undefined;
   try {
@@ -79,7 +83,16 @@ const decodeAfter = (table: string, cursor: string | undefined): ListQuery['afte
       v?: unknown;
     };
     if (parsed.l === table && Array.isArray(parsed.v) && parsed.v.length === 2) {
-      return { updatedAt: String(parsed.v[0]), id: String(parsed.v[1]) };
+      const [updatedAt, id] = parsed.v as unknown[];
+      // Checked here, so a forged cursor is a 422 and never reaches the timestamptz cast.
+      if (
+        typeof updatedAt === 'string' &&
+        isCursorInstant(updatedAt) &&
+        typeof id === 'string' &&
+        UUID.test(id)
+      ) {
+        return { updatedAt, id };
+      }
     }
   } catch {
     // Refused below.

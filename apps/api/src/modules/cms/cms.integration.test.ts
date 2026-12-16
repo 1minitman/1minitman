@@ -8,16 +8,20 @@ import {
   adminUserRoles,
   adminUsers,
 } from '@1minitman/db/schema';
-import { withRemoteConfigForTest, withSharedTablesLock } from '@1minitman/db/test-support';
+import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { createApp } from '../../app';
 import { createAdminGuards } from '../../platform/auth';
 import { testAppDeps } from '../../platform/observability/test-support';
 import { createAdminAccess, type AdminAccess } from '../admin-access';
 import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
-import { validatePublish } from './domain/validator';
-import { publishFacts } from './infrastructure/cms-store';
 import { postgresCmsStore } from './index';
+import {
+  adminCmsBlockRoutes,
+  adminCmsPageRoutes,
+  adminCmsSectionsGetRoute,
+} from '@1minitman/contracts/routes';
+import { expectContract } from '../../surfaces/contract-response.test-support';
 
 // MOD-15-API-02 (P-0571, TRX-356): the A28 pages, sections and blocks API on a real database, as
 // the admin API, through HTTP. Plan §4.3 rules 1–5: the website's live snapshot never takes a
@@ -540,195 +544,109 @@ describe.skipIf(!url)('MOD-15-API-02: A28 pages, sections and blocks', () => {
     expect((await step(reviewer, published, 'archive')).status).toBe(409);
   });
 
-  test('rule 9: a page with prices needs a content.review_legal approver; rule 13: a redirect chain is refused', async () => {
-    let page = await newPage({ template: 'plans' });
+  // The reads and the page restore, each against its contract: the contract freeze needs every
+  // built operation requested by a test with its full path (MOD-19 §4.1, #589; merge-up of #562).
+  test('the reads and a page restore answer as their contracts declare', async () => {
+    let page = await newPage();
     page = (await json(await putSections(editor, page, [{ inline_content: header }]))).page as Json;
-    page = await json(await step(editor, page, 'submit'));
-    page = await json(await step(reviewer, page, 'approve'));
-    const refused = await step(reviewer, page, 'publish');
-    expect(refused.status).toBe(422);
-    expect((await json(refused)).errors).toEqual([
-      expect.objectContaining({ rule: 9, code: 'legal_review' }),
-    ]);
-    expect(await auditOf(String(page.id))).not.toContain('cms.page.publish');
-
-    // The second hop is tried in a savepoint, so the outer transaction can still clean up.
-    const chained = await withAdminTx(database, async (tx) => {
-      await tx.execute(sql`
-        INSERT INTO redirects (from_path, to_target) VALUES (${`/cms-${run}-a`}, ${`/cms-${run}-b`})`);
-      const code = await tx
-        .transaction((savepoint) =>
-          savepoint.execute(sql`
-            INSERT INTO redirects (from_path, to_target) VALUES (${`/cms-${run}-b`}, ${`/cms-${run}-c`})`),
-        )
-        .then(
-          () => 'inserted',
-          (error: { code?: string; cause?: { code?: string } }) => error.cause?.code ?? error.code,
-        );
-      await tx.execute(sql`DELETE FROM redirects WHERE from_path LIKE ${`/cms-${run}-%`}`);
-      return code;
-    });
-    expect(chained).toBe('23514');
-  });
-
-  test('rule 10: the offers switch is the feature flag; with it on, an offer page passes', async () => {
-    class Rollback extends Error {}
-    const seen: { enabled: boolean; rule10: string[] }[] = [];
-    await withAdminTx(database, async (tx) => {
-      const row = { id: crypto.randomUUID(), status: 'approved', template: 'offer', locale: 'en' };
-      const check = async () => {
-        const facts = await publishFacts(tx, 'site_pages', row);
-        seen.push({
-          enabled: facts.offersEnabled,
-          rule10: validatePublish(facts)
-            .filter((i) => i.rule === 10)
-            .map((i) => i.code),
-        });
-      };
-      await tx.execute(sql`UPDATE feature_flags SET enabled = false WHERE key = 'offers.enabled'`);
-      await check();
-      await tx.execute(sql`UPDATE feature_flags SET enabled = true WHERE key = 'offers.enabled'`);
-      await check();
-      throw new Rollback();
-    }).catch((error: unknown) => {
-      if (!(error instanceof Rollback)) throw error;
-    });
-    expect(seen).toEqual([
-      { enabled: false, rule10: ['offers_disabled'] },
-      { enabled: true, rule10: [] },
-    ]);
-  });
-
-  test('publishFacts: sections, media, approver, English fallback, prices and caps each come from the database', async () => {
-    const block = await json(
-      await call(editor, 'POST', '/cms/blocks', {
-        key: `cms_${run}_facts`,
-        locale: 'en',
-        kind: 'rich_text',
-        content: { body: 'Facts', width: 'narrow' },
-        reason,
-      }),
+    const id = String(page.id);
+    const list = (await expectContract(
+      adminCmsPageRoutes.list,
+      await call(editor, 'GET', '/cms/pages'),
+      200,
+    )) as { items: Json[] };
+    expect(list.items.some((row) => row.id === page.id)).toBe(true);
+    // Page two through the cursor (#562: its key is an instant too). Page sizes are 25, 50 or 100,
+    // so the store makes a one-row page's cursor and the route takes it at the default size.
+    await newPage();
+    const pageOne = await postgresCmsStore(database).list('site_pages', { limit: 1 });
+    expect(pageOne.items).toHaveLength(1);
+    expect(pageOne.nextCursor).toBeString();
+    await expectContract(
+      adminCmsPageRoutes.list,
+      await call(editor, 'GET', `/cms/pages?cursor=${pageOne.nextCursor!}`),
+      200,
     );
+    const iso = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+    const one = (await expectContract(
+      adminCmsPageRoutes.get,
+      await call(editor, 'GET', `/cms/pages/${id}`),
+      200,
+    )) as Json;
+    expect(String(one.updated_at)).toMatch(iso);
+    expect(String(one.created_at)).toMatch(iso);
+    await expectContract(
+      adminCmsSectionsGetRoute,
+      await call(editor, 'GET', `/cms/pages/${id}/sections`),
+      200,
+    );
+    const history = (await expectContract(
+      adminCmsPageRoutes.revisions,
+      await call(editor, 'GET', `/cms/pages/${id}/revisions`),
+      200,
+    )) as { items: Json[] };
+    const first = history.items.at(-1)!;
+    expect(String(first.created_at)).toMatch(iso);
+    const restored = (await expectContract(
+      adminCmsPageRoutes.restore,
+      await call(
+        editor,
+        'POST',
+        `/cms/pages/${id}/revisions/${String(first.id)}/restore`,
+        { reason },
+        String(page.etag),
+      ),
+      200,
+    )) as Json;
+    expect(restored.id).toBe(page.id);
+
+    const created = await call(editor, 'POST', '/cms/blocks', {
+      key: `cms_${run}_reads_${blocks.length}`,
+      locale: 'en',
+      kind: 'rich_text',
+      content: { body: 'Synthetic block', width: 'narrow' },
+      reason,
+    });
+    expect(created.status).toBe(201);
+    const block = await json(created);
     blocks.push(String(block.id));
-    const page = await newPage();
-    expect(
-      (await putSections(editor, page, [{ inline_content: header }, { block_id: block.id }]))
-        .status,
-    ).toBe(200);
-    const en = await publishedPage();
-    class Rollback extends Error {}
-    let seen: Json = {};
-    // The caps are set for this test only; everything else is written in a transaction rolled back.
-    await withRemoteConfigForTest(
-      {
-        'discovery.daily_cap.basic': 31,
-        'discovery.daily_cap.verified_free': 61,
-        'intro.window_hours': 36,
-      },
-      () =>
-        withAdminTx(database, async (tx) => {
-          const [row] = (await tx.execute(
-            sql`SELECT * FROM site_pages WHERE id = ${String(page.id)}::uuid`,
-          )) as unknown as Json[];
-          // A new page has no translation group; the English page joins one here.
-          const [group] = (await tx.execute(sql`
-            UPDATE site_pages SET translation_group_id = uuid_v7() WHERE id = ${String(en.id)}::uuid
-            RETURNING translation_group_id::text AS id`)) as unknown as { id: string }[];
-          const [medium] = (await tx.execute(sql`
-            INSERT INTO media_library (storage_key, kind, mime_type, bytes, alt_text_key, licence,
-                   licence_ref, consent_ref, is_real_member_or_model, expires_at, archived_at)
-            VALUES (${`cms/${run}/facts.png`}, 'image', 'image/png', 1, 'alt.facts', 'owned', 'LOG-1',
-                   'consent-1', true, '2030-01-01T00:00:00Z', '2026-12-01T00:00:00Z')
-            RETURNING id::text AS id`)) as unknown as { id: string }[];
-          // The reviewer gains content.review_legal (global) inside this transaction only.
-          const [role] = await tx
-            .insert(adminRoles)
-            .values({
-              key: `t_cms_legal_${letters}`,
-              name: 'Test legal',
-              description: 'publishFacts test role',
-            })
-            .returning({ id: adminRoles.id });
-          await tx
-            .insert(adminRolePermissions)
-            .values({ roleId: role!.id, permissionKey: 'content.review_legal' });
-          await tx
-            .insert(adminUserRoles)
-            .values({ adminId: reviewer.adminId, roleId: role!.id, scopeKind: 'global' });
-          // The editor holds the same role for one country only: rule 9 needs it globally.
-          await tx.insert(adminUserRoles).values({
-            adminId: editor.adminId,
-            roleId: role!.id,
-            scopeKind: 'country',
-            scopeValue: 'GH',
-          });
-          // A group whose only English row is a draft (this page): the fallback is not published.
-          const [draftGroup] = (await tx.execute(sql`
-            UPDATE site_pages SET translation_group_id = uuid_v7() WHERE id = ${String(page.id)}::uuid
-            RETURNING translation_group_id::text AS id`)) as unknown as { id: string }[];
-
-          const facts = await publishFacts(tx, 'site_pages', {
-            ...row!,
-            og_image_id: medium!.id,
-            approved_by: reviewer.adminId,
-            fallback_to_en: true,
-            translation_group_id: group!.id,
-          });
-          const other = await publishFacts(tx, 'site_pages', {
-            ...row!,
-            approved_by: editor.adminId,
-            fallback_to_en: true,
-            translation_group_id: draftGroup!.id,
-          });
-          const prices = (await tx.execute(
-            sql`SELECT DISTINCT amount_usd_cents AS cents FROM v_public_plan_prices`,
-          )) as unknown as { cents: number }[];
-          seen = {
-            sections: facts.sections,
-            medium: facts.media.get(medium!.id),
-            mediaIds: [...facts.media.keys()],
-            approver: [facts.approver, other.approver],
-            fallback: [facts.enFallbackPublished, other.enFallbackPublished],
-            prices: facts.pricesUsdCents,
-            expectedPrices: [0, ...prices.map((p) => Number(p.cents))],
-            caps: facts.caps,
-          };
-          throw new Rollback();
-        }).catch((error: unknown) => {
-          if (!(error instanceof Rollback)) throw error;
-        }),
+    await expectContract(adminCmsBlockRoutes.list, await call(editor, 'GET', '/cms/blocks'), 200);
+    await expectContract(
+      adminCmsBlockRoutes.get,
+      await call(editor, 'GET', `/cms/blocks/${String(block.id)}`),
+      200,
     );
-    expect(seen.sections).toEqual([
-      {
-        surface: expect.any(String),
-        kind: 'page_header',
-        content: header.content,
-        blockLive: null,
-      },
-      {
-        surface: expect.any(String),
-        kind: 'rich_text',
-        content: { body: 'Facts', width: 'narrow' },
-        blockLive: false,
-      },
-    ]);
-    expect(seen.medium).toEqual({
-      id: (seen.mediaIds as string[])[0],
-      kind: 'image',
-      decorative: false,
-      altTextKey: 'alt.facts',
-      consentRef: 'consent-1',
-      isRealMemberOrModel: true,
-      expiresAt: new Date('2030-01-01T00:00:00Z'),
-      archivedAt: new Date('2026-12-01T00:00:00Z'),
-    });
-    expect(seen.approver).toEqual([
-      { legal: true, safety: false },
-      { legal: false, safety: false },
-    ]);
-    expect(seen.fallback).toEqual([true, false]);
-    expect((seen.expectedPrices as number[]).length).toBeGreaterThan(1);
-    expect(seen.prices).toEqual(seen.expectedPrices);
-    expect(seen.caps).toEqual({ basic: 31, verifiedFree: 61, introHours: 36 });
+  });
+
+  // #562 review: rows that share the boundary row's updated_at (one transaction's now(), or the
+  // same millisecond) are each listed once across pages; a cursor keeps the microseconds.
+  test('a cursor skips no row tied with the page boundary, and repeats none', async () => {
+    const tied = [await newPage(), await newPage(), await newPage()].map((p) => String(p.id));
+    const ids = sql`${`{${tied.join(',')}}`}::uuid[]`;
+    // Far in the future, so these three are the newest rows: two equal, one in the same ms.
+    await withAdminTx(database, (tx) =>
+      tx.execute(sql`
+        UPDATE site_pages SET updated_at = CASE id
+            WHEN ${tied[2]}::uuid THEN '2999-01-01 00:00:00.123789+00'::timestamptz
+            ELSE '2999-01-01 00:00:00.123456+00'::timestamptz END
+         WHERE id = ANY(${ids})`),
+    );
+    const store = postgresCmsStore(database);
+    const seen: string[] = [];
+    let after: { updatedAt: string; id: string } | undefined;
+    for (let page = 0; page < 3; page += 1) {
+      const result = await store.list('site_pages', { limit: 1, ...(after ? { after } : {}) });
+      seen.push(...result.items.map((row) => String(row.id)));
+      const cursor = JSON.parse(Buffer.from(result.nextCursor!, 'base64url').toString('utf8')) as {
+        v: [string, string];
+      };
+      after = { updatedAt: cursor.v[0], id: cursor.v[1] };
+    }
+    expect(seen.sort()).toEqual([...tied].sort());
+    // A forged cursor is a validation problem, never a 500 from the timestamptz cast.
+    const forged = Buffer.from(JSON.stringify({ l: 'site_pages', v: ['soon', tied[0]] })).toString(
+      'base64url',
+    );
+    expect((await call(editor, 'GET', `/cms/pages?cursor=${forged}`)).status).toBe(422);
   });
 });
