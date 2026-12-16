@@ -135,7 +135,9 @@ describe.skipIf(!ready)(
       } catch (error) {
         if (!(error instanceof Rollback)) throw error;
       }
-    });
+      // P-0626: the fixture, the view refresh and some 25 reads run in one transaction on one
+      // connection; a loaded runner took over bun's 5 s default for a hook.
+    }, 60_000);
     afterAll(async () => {
       await owner.close();
     });
