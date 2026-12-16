@@ -4,7 +4,6 @@ import {
   isoTimeOrNull as isoOrNull,
   readEscalationRow,
   toEscalationRow,
-  withAdminTx,
   type Database,
   type EscalationRowRaw as Row,
   type Tx,
@@ -103,7 +102,7 @@ const PLAIN = ['status', 'kind', 'outcome', 'assigned_admin_id', 'acknowledged_a
 
 export const postgresEscalationsStore = (database: Database): EscalationsStore => ({
   queue: (actor, query) =>
-    withAdminTx(database, async (tx) => {
+    database.db.transaction(async (tx) => {
       const limit = query.limit ?? PAGE;
       const where: SQL[] = [escalationScopeCondition(actor.scopes, actor.adminId, scopeColumns)];
       if (query.status) where.push(sql`e.status = ${query.status}`);
@@ -138,7 +137,7 @@ export const postgresEscalationsStore = (database: Database): EscalationsStore =
     }),
 
   detail: (actor, id) =>
-    withAdminTx(database, async (tx) => {
+    database.db.transaction(async (tx) => {
       const row = await loadRow(tx, actor, id, false);
       const timeline = (await tx.execute(sql`
         SELECT id::text AS id, admin_id::text AS admin_id, kind, contact_method, authority_name,
@@ -363,10 +362,12 @@ export const postgresEscalationsStore = (database: Database): EscalationsStore =
     }),
 
   raised: (id) =>
-    withAdminTx(database, async (tx) => {
+    database.db.transaction(async (tx) => {
       const found = await readEscalationRow(tx, id);
       if (!found) return null;
       const row = found.row;
+      // A system notice, not an admin's write (MOD-01 rule 37 audits an admin's own change): the
+      // member's help raised it, so there is no admin actor to audit, as for the worker's notice.
       // As `checkin.escalate` writes its notice (same type and dedupe key), so one escalation
       // gives each desk member one notice whichever path raised it. Title: the kind and SE-n.
       await tx.execute(sql`
