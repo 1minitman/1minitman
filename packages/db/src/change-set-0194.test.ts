@@ -292,6 +292,32 @@ describe.skipIf(!ready)('0194 · discovery_candidates()', () => {
     }
   });
 
+  test('the 0007 guard itself: as A’s session (app_api), asking for B is refused even when B has no candidates; A for A is not', async () => {
+    // B sits far from everyone with a 1 km distance, so the query reaches no candidate and no
+    // nested definer (shared_spec_keys, dealbreaker_match_count) whose own guard would refuse first:
+    // only discovery_candidates()'s guard can refuse this call.
+    const a = await person({
+      gender: 'woman',
+      interestedIn: 'men',
+      km: 400,
+      prefs: { showMe: 'men', maxKm: 1 },
+    });
+    const b = await person({
+      gender: 'woman',
+      interestedIn: 'men',
+      km: 800,
+      prefs: { showMe: 'men', maxKm: 1 },
+    });
+    const forB = await asMember(a, (tx) =>
+      refusal(() => tx`SELECT * FROM discovery_candidates(${b}, 'for_you', 50, false)`),
+    );
+    const forSelf = await asMember(a, (tx) =>
+      refusal(() => tx`SELECT * FROM discovery_candidates(${a}, 'for_you', 50, false)`),
+    );
+    expect({ forB, forSelf }).toEqual({ forB: '42501', forSelf: 'ok' });
+    expect(await candidates(b)).toEqual([]);
+  });
+
   test('another member’s candidates and a call with no member context are refused', async () => {
     const mismatch = await asMember(ok, (tx) =>
       refusal(() => tx`SELECT * FROM discovery_candidates(${v}, 'for_you', 50, false)`),
@@ -354,6 +380,19 @@ describe.skipIf(!ready)('0194 · discovery_candidates()', () => {
       false,
       false,
     ]);
+  });
+
+  test('the viewer’s own show_me: a woman who wants women is left out for a viewer who wants men, and kept for one who wants both', async () => {
+    // Her own preference admits the viewer (a woman), so only the viewer's show_me can exclude her.
+    const herself = await person({ gender: 'woman', interestedIn: 'women' });
+    const wantsBoth = await person({
+      gender: 'woman',
+      interestedIn: 'both',
+      km: 0,
+      prefs: { showMe: 'both', ageMin: 25, ageMax: 40, maxKm: 10, intentions: ['long_term'] },
+    });
+    expect((await ids(v)).includes(herself)).toBe(false);
+    expect((await ids(wantsBoth)).includes(herself)).toBe(true);
   });
 
   test('a missing preferences row is no filter on that side', async () => {
