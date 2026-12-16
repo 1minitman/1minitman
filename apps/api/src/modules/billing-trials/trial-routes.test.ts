@@ -20,7 +20,9 @@ const MEMBER = '0190a000-0000-7000-8000-000000000513';
 const ports = (): MemberAuthPorts => ({
   tokens: {
     verify: (token) =>
-      Promise.resolve(token === 'good' ? { memberId: MEMBER, sessionId: 's' } : null),
+      Promise.resolve(
+        token === 'good' ? { memberId: MEMBER, sessionId: 's', clientKind: 'app' } : null,
+      ),
   },
   denyList: { isDenied: () => Promise.resolve(false) },
   recentAuth: { isRecent: () => Promise.resolve(false) },
@@ -66,6 +68,7 @@ const call = (
 const trial = {
   started_at: '2026-12-14T00:00:00.000000Z',
   ends_at: '2026-12-17T00:00:00.000000Z',
+  converted_at: null,
   cancelled_at: null,
 };
 

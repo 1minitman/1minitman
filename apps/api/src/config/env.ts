@@ -135,6 +135,9 @@ const EnvSchema = z
     FLUTTERWAVE_SECRET_KEY: z.string().default(''),
     FLUTTERWAVE_WEBHOOK_HASH: z.string().default(''),
     BILLING_WEB_URL: z.string().default(''),
+    // MOD-10-API-06 (P-0513, TRX-300 keyed): the trial identity HMAC key. Unset in production the
+    // web trial answers 503; elsewhere the unkeyed fallback (GAP-MOD10-96).
+    TRIAL_IDENTITY_KEY: z.string().default(''),
     /**
      * Twilio Programmable Messaging (GAP-MOD11-18, TRX-156): the SMS sender when Termii's settings
      * are not set. The Messaging Service is preferred and is the only sender production accepts

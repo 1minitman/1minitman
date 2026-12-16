@@ -20,6 +20,8 @@ export type TrialReason = (typeof TRIAL_REASONS)[number];
 export type MemberTrial = {
   started_at: string;
   ends_at: string;
+  /** #502's MemberTrial (one component; api-coordinator, 16 Dec 2026): null until converted. */
+  converted_at: string | null;
   cancelled_at: string | null;
 };
 
@@ -42,12 +44,15 @@ export interface TrialEligibilityPort {
 }
 
 const iso = (column: string) =>
-  sql.raw(`to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`);
+  sql`to_char(${sql.join(
+    column.split('.').map((part) => sql.identifier(part)),
+    sql`.`,
+  )} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 
 const liveTrial = async (tx: Tx, memberId: string): Promise<MemberTrial | null> => {
   const [row] = await tx.execute<MemberTrial>(sql`
     SELECT ${iso('started_at')} AS started_at, ${iso('ends_at')} AS ends_at,
-           ${iso('cancelled_at')} AS cancelled_at
+           ${iso('converted_at')} AS converted_at, ${iso('cancelled_at')} AS cancelled_at
       FROM trials
      WHERE user_id = ${memberId}::uuid AND converted_at IS NULL AND ends_at > now()
      ORDER BY started_at DESC
@@ -147,7 +152,7 @@ export const createTrials = (database: Database, settings: TrialIdentitySettings
       if (!row) throw new ProblemError('not_found');
       const [trial] = await tx.execute<MemberTrial>(sql`
         SELECT ${iso('started_at')} AS started_at, ${iso('ends_at')} AS ends_at,
-               ${iso('cancelled_at')} AS cancelled_at
+               ${iso('converted_at')} AS converted_at, ${iso('cancelled_at')} AS cancelled_at
           FROM trials WHERE id = ${row.trial_id}::uuid`);
       return trial!;
     });

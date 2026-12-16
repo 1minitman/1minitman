@@ -1,9 +1,6 @@
 import { createRoute } from '@hono/zod-openapi';
-import {
-  MemberTrialSchema,
-  TrialEligibilitySchema,
-  TrialStartedSchema,
-} from '../schemas/member-trials';
+import { MemberTrialSchema } from '../schemas/member-billing';
+import { TrialEligibilitySchema, TrialStartedSchema } from '../schemas/member-trials';
 import { MEMBER_TOKEN_SECURITY, problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operation';
 
 // MOD-10-API-06 (P-0513; TRX-300; BL7, B11; rule 12). The trial is once per verified person: the

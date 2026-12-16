@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { MEMBER_TRIAL_ROUTES } from '../routes/member-trials';
-import { MemberTrialSchema, TRIAL_REFUSALS, TrialEligibilitySchema } from './member-trials';
+import { MemberTrialSchema } from './member-billing';
+import { TRIAL_REFUSALS, TrialEligibilitySchema } from './member-trials';
 
 // MOD-10-API-06 (P-0513): the trial bodies and the routes' place and rate-limit policies.
 
@@ -9,6 +10,7 @@ const ok = (schema: { safeParse: (v: unknown) => { success: boolean } }, value: 
 const trial = {
   started_at: '2026-12-14T00:00:00.000Z',
   ends_at: '2026-12-17T00:00:00.000Z',
+  converted_at: null,
   cancelled_at: null,
 };
 

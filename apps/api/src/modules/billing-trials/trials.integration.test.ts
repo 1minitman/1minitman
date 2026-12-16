@@ -128,9 +128,10 @@ describe.skipIf(!memberUrl || !ownerUrl)('the Premium trial on PostgreSQL', () =
     const other = await member(19_000_000 + Math.floor(Math.random() * 1_000_000));
     expect({
       cancelled: cancelled.cancelled_at !== null,
+      converted: cancelled.converted_at,
       ends: Date.parse(cancelled.ends_at) > Date.now(),
       none: await refusal(trials.cancel(other)),
-    }).toEqual({ cancelled: true, ends: true, none: 'not_found' });
+    }).toEqual({ cancelled: true, converted: null, ends: true, none: 'not_found' });
   });
 
   test('keyed: the stored identity is HMAC-SHA256 under TRIAL_IDENTITY_KEY; production without the key answers 503', async () => {

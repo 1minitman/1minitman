@@ -1,4 +1,5 @@
 import { z } from '@hono/zod-openapi';
+import { MemberTrialSchema } from './member-billing';
 import { TimestampSchema } from './primitives';
 
 // MOD-10-API-06 (P-0513; TRX-300; MOD-10 plan §4.1 BL7, §4.3 rule 12): the Premium trial, once per
@@ -12,14 +13,6 @@ export const TRIAL_REFUSALS = [
   'trial_already_used',
   'no_trial_price',
 ] as const;
-
-export const MemberTrialSchema = z
-  .object({
-    started_at: TimestampSchema,
-    ends_at: TimestampSchema,
-    cancelled_at: TimestampSchema.nullable(),
-  })
-  .openapi('MemberTrial');
 
 /**
  * The trial a start answers (202): `starting` until billing.sync grants Premium (a few seconds;

@@ -7147,42 +7147,6 @@
           "exp_year"
         ]
       },
-      "MemberTrial": {
-        "type": [
-          "object",
-          "null"
-        ],
-        "properties": {
-          "started_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "ends_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "converted_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "cancelled_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "started_at",
-          "ends_at",
-          "converted_at",
-          "cancelled_at"
-        ]
-      },
       "BillingHistoryPage": {
         "type": "object",
         "properties": {
