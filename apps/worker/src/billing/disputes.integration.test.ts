@@ -1,0 +1,448 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import {
+  FlutterwaveQueryError,
+  type Chargeback,
+  type FlutterwaveChargebacks,
+} from '@1minitman/billing';
+import { createDatabase, type Database } from '@1minitman/db';
+import postgres from 'postgres';
+import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-database';
+import { createBillingDisputesSync } from '../jobs/billing-disputes-sync';
+import { recordingLogger } from '../platform/test-support';
+import {
+  CHARGEBACK_UNMATCHED_TYPE,
+  DISPUTE_DUE_TYPE,
+  disputeStatusOf,
+  syncDisputes,
+  WINDOW_DAYS,
+} from './disputes-sync';
+import { syncRevenueCatEvents } from './revenuecat-sync';
+
+// MOD-10-API-08b (P-0520; ADM A20; rule 23; TRX-308) on PostgreSQL: Flutterwave's chargebacks are
+// copied into `disputes` hourly, their status only moving forward; an admin's decision is applied
+// at Flutterwave once, after reading what Flutterwave shows; the admins who handle disputes are
+// alerted to an unmatched chargeback and to an open dispute nearly due. The fake answers as the
+// documented calls do.
+
+describe.skipIf(!databaseTestsReady)('billing.disputes_sync and dispute decisions', () => {
+  let worker: Database;
+  let owner: postgres.Sql;
+  const logger = recordingLogger();
+  const users: string[] = [];
+  const events: string[] = [];
+  const admin = crypto.randomUUID();
+  const NOW = new Date('2026-12-15T12:00:00Z');
+  const inHours = (h: number) => new Date(NOW.getTime() + h * 3_600_000).toISOString();
+
+  /** Flutterwave's chargebacks, by id; what decide() was asked; how it answers. */
+  const shown = new Map<string, Chargeback>();
+  const decided: [string, string, string][] = [];
+  let decideAnswer: 'ok' | 400 | 429 | 503 = 'ok';
+  /** Every chargeback looked up, in order. */
+  const looked: string[] = [];
+  const listed: string[] = [];
+  const chargebacks: FlutterwaveChargebacks = {
+    list: (page, from) => {
+      listed.push(`${page}:${from}`);
+      const all = [...shown.values()];
+      const items = all.slice((page - 1) * 2, page * 2);
+      return Promise.resolve({ items, totalPages: Math.max(1, Math.ceil(all.length / 2)) });
+    },
+    find: (id) => {
+      looked.push(id);
+      return Promise.resolve(shown.get(id) ?? null);
+    },
+    decide: (id, action, comment) => {
+      if (decideAnswer !== 'ok') return Promise.reject(new FlutterwaveQueryError(decideAnswer));
+      decided.push([id, action, comment]);
+      const cb = shown.get(id);
+      if (cb) shown.set(id, { ...cb, status: action === 'accept' ? 'accepted' : 'declined' });
+      return Promise.resolve();
+    },
+  };
+
+  beforeAll(async () => {
+    worker = createDatabase({ url: workerUrl!, surface: 'worker', appEnv: 'local' });
+    owner = postgres(migrationUrl ?? '', { max: 1, onnotice: () => {} });
+    await owner`
+      INSERT INTO admin_users (id, email, full_name, display_name, status, password_hash)
+      VALUES (${admin}, ${`dsp-${admin}@example.com`}, 'Test Admin', 'Tester', 'active',
+              'not-a-real-hash')`;
+    await owner`
+      INSERT INTO admin_user_roles (admin_id, role_id)
+      SELECT ${admin}, id FROM admin_roles WHERE key = 'finance'`;
+  });
+
+  afterAll(async () => {
+    await owner`DELETE FROM admin_notifications WHERE admin_id = ${admin}::uuid`;
+    await owner`DELETE FROM admin_user_roles WHERE admin_id = ${admin}::uuid`;
+    await owner`DELETE FROM admin_users WHERE id = ${admin}::uuid`;
+    if (users.length > 0) {
+      await owner`DELETE FROM disputes WHERE transaction_id IN
+                    (SELECT id FROM transactions WHERE user_id = ANY(${users}::uuid[]))`;
+      await owner`DELETE FROM transactions WHERE user_id = ANY(${users}::uuid[])`;
+      await owner`DELETE FROM users WHERE id = ANY(${users}::uuid[])`;
+    }
+    if (events.length > 0)
+      await owner`DELETE FROM webhook_events WHERE id = ANY(${events}::uuid[])`;
+    await owner.end();
+    await worker.close();
+  });
+
+  /** A web payment of $9.75, and its Flutterwave id. */
+  const paid = async () => {
+    const user = crypto.randomUUID();
+    await owner`
+      INSERT INTO users (id, email, first_name, status, onboarding_step)
+      VALUES (${user}, ${`dsp-${user}@example.invalid`}, 'Test', 'active', 10)`;
+    users.push(user);
+    const [price] = await owner<{ id: string; product: number }[]>`
+      SELECT pr.id::text AS id, p.id::int AS product FROM prices pr JOIN products p ON p.id = pr.product_id
+       WHERE pr.provider = 'flutterwave' AND pr.valid_to IS NULL ORDER BY p.id LIMIT 1`;
+    const flw = String(Math.floor(Math.random() * 1e12));
+    const [tx] = await owner<{ id: string }[]>`
+      INSERT INTO transactions (user_id, product_id, price_id, provider, provider_transaction_id,
+                                idempotency_key, kind, status, amount_usd_cents, payment_method,
+                                environment)
+      VALUES (${user}::uuid, ${price!.product}::smallint, ${price!.id}::uuid, 'flutterwave', ${flw},
+              ${`flutterwave:dsp-${flw}`}, 'purchase', 'succeeded', 975, 'card', 'sandbox')
+      RETURNING id::text AS id`;
+    return { user, transactionId: tx!.id, flw };
+  };
+  const chargeback = (flw: string | null, status: string, extra: Partial<Chargeback> = {}) => {
+    const cb: Chargeback = {
+      id: String(Math.floor(Math.random() * 1e12)),
+      amountUsdCents: 975,
+      status,
+      stage: 'new',
+      dueDate: inHours(240),
+      txRef: null,
+      transactionId: flw,
+      comment: 'Fraudulent transaction',
+      ...extra,
+    };
+    shown.set(cb.id, cb);
+    return cb;
+  };
+  const dispute = async (providerId: string) =>
+    (
+      await owner<
+        {
+          id: string;
+          status: string;
+          amount: number;
+          reason: string;
+          due: Date | null;
+          closed: boolean;
+          submitted: boolean;
+        }[]
+      >`
+        SELECT id::text AS id, status::text AS status, amount_usd_cents::int AS amount, reason,
+               evidence_due_by AS due, closed_at IS NOT NULL AS closed,
+               evidence_submitted_at IS NOT NULL AS submitted
+          FROM disputes WHERE provider_dispute_id = ${providerId}`
+    ).map((r) => ({ ...r }))[0];
+  const alerts = async (type: string, title: string) =>
+    Number(
+      (
+        await owner<{ n: number }[]>`
+          SELECT count(*)::int AS n FROM admin_notifications
+           WHERE admin_id = ${admin}::uuid AND type = ${type} AND title = ${title}`
+      )[0]!.n,
+    );
+  const sync = (withClient = true) =>
+    syncDisputes({
+      database: worker,
+      chargebacks: withClient ? chargebacks : null,
+      logger,
+      now: () => NOW,
+    });
+  /** Only this test's chargebacks are listed. */
+  const only = (...ids: string[]) => {
+    for (const id of [...shown.keys()]) if (!ids.includes(id)) shown.delete(id);
+  };
+
+  test("statuses: Flutterwave's to ours; one we do not know is left alone", () => {
+    expect(
+      ['initiated', 'pending', 'declined', 'accepted', 'won', 'lost', 'reversed'].map(
+        disputeStatusOf,
+      ),
+    ).toEqual(['needs_response', 'needs_response', 'under_review', 'closed', 'won', 'lost', null]);
+  });
+
+  test('a run copies every page of chargebacks into disputes; an unmatched open one alerts once', async () => {
+    const a = await paid();
+    const b = await paid();
+    const open = chargeback(a.flw, 'initiated', { amountUsdCents: 99_999 });
+    const won = chargeback(b.flw, 'won', { comment: null, stage: 'arbitration' });
+    const stray = chargeback(String(Math.floor(Math.random() * 1e12)), 'initiated');
+    const strayClosed = chargeback(String(Math.floor(Math.random() * 1e12)), 'lost');
+    const noTx = chargeback(null, 'initiated');
+    const odd = chargeback(a.flw, 'reversed');
+    only(open.id, won.id, stray.id, strayClosed.id, noTx.id, odd.id);
+    listed.length = 0;
+    const outcome = await sync();
+    expect(outcome).toMatchObject({ pages: 3, seen: 6, saved: 2, unmatched: 3, unknownStatus: 1 });
+    const from = new Date(NOW.getTime() - WINDOW_DAYS * 86_400_000).toISOString().slice(0, 10);
+    expect(listed).toEqual([`1:${from}`, `2:${from}`, `3:${from}`]);
+    // Never more than was paid.
+    expect(await dispute(open.id)).toMatchObject({
+      status: 'needs_response',
+      amount: 975,
+      reason: 'Fraudulent transaction',
+      due: new Date(inHours(240)),
+      closed: false,
+    });
+    expect(await dispute(won.id)).toMatchObject({
+      status: 'won',
+      reason: 'arbitration',
+      closed: true,
+    });
+    expect(await dispute(stray.id)).toBeUndefined();
+    expect(await dispute(odd.id)).toBeUndefined();
+    // The open unmatched ones (with or without a payment id) alert; a closed one does not.
+    expect(await alerts(CHARGEBACK_UNMATCHED_TYPE, stray.id)).toBe(1);
+    expect(await alerts(CHARGEBACK_UNMATCHED_TYPE, noTx.id)).toBe(1);
+    expect(await alerts(CHARGEBACK_UNMATCHED_TYPE, strayClosed.id)).toBe(0);
+    expect(logger.lines.some((e) => e.message.includes('no row for'))).toBe(true);
+    expect(JSON.stringify(logger.lines)).not.toContain(stray.id);
+    await sync();
+    expect(await alerts(CHARGEBACK_UNMATCHED_TYPE, stray.id)).toBe(1);
+  });
+
+  test('a status only moves forward; a closed dispute never changes', async () => {
+    const a = await paid();
+    const cb = chargeback(a.flw, 'initiated');
+    only(cb.id);
+    await sync();
+    await owner`UPDATE disputes SET status = 'under_review' WHERE provider_dispute_id = ${cb.id}`;
+    // Flutterwave not caught up with our decline: not reopened, though the due date follows it.
+    shown.set(cb.id, { ...cb, dueDate: inHours(300) });
+    await sync();
+    expect(await dispute(cb.id)).toMatchObject({
+      status: 'under_review',
+      due: new Date(inHours(300)),
+    });
+    shown.set(cb.id, { ...cb, status: 'lost', dueDate: null });
+    await sync();
+    expect(await dispute(cb.id)).toMatchObject({
+      status: 'lost',
+      closed: true,
+      due: new Date(inHours(300)),
+    });
+    shown.set(cb.id, { ...cb, status: 'won' });
+    await sync();
+    expect((await dispute(cb.id))?.status).toBe('lost');
+  });
+
+  test('an open dispute within a day of its due date alerts once; later or applied ones do not', async () => {
+    const soon = chargeback((await paid()).flw, 'initiated', { dueDate: inHours(12) });
+    const later = chargeback((await paid()).flw, 'initiated', { dueDate: inHours(72) });
+    // Decided and sent before it came near its due date (Flutterwave then moved the date in).
+    const sent = chargeback((await paid()).flw, 'initiated', { dueDate: inHours(240) });
+    only(soon.id, later.id, sent.id);
+    await sync();
+    await owner`
+      UPDATE disputes SET evidence_submitted_at = now(), evidence_due_by = ${inHours(6)}::timestamptz
+       WHERE provider_dispute_id = ${sent.id}`;
+    // Without the key nothing is listed, but the alerts still run.
+    const outcome = await sync(false);
+    expect(outcome).toMatchObject({ pages: 0, seen: 0 });
+    const [s, l, d] = [await dispute(soon.id), await dispute(later.id), await dispute(sent.id)];
+    expect(await alerts(DISPUTE_DUE_TYPE, s!.id)).toBe(1);
+    expect(await alerts(DISPUTE_DUE_TYPE, l!.id)).toBe(0);
+    expect(await alerts(DISPUTE_DUE_TYPE, d!.id)).toBe(0);
+    await sync(false);
+    expect(await alerts(DISPUTE_DUE_TYPE, s!.id)).toBe(1);
+    const [link] = await owner<{ link: string; priority: number }[]>`
+      SELECT link, priority FROM admin_notifications
+       WHERE admin_id = ${admin}::uuid AND type = ${DISPUTE_DUE_TYPE} AND title = ${s!.id}`;
+    expect({ ...link }).toEqual({ link: `/revenue/disputes/${s!.id}`, priority: 1 });
+  });
+
+  test('the job: lists with the key; without it says so, still alerting', async () => {
+    const cb = chargeback((await paid()).flw, 'initiated');
+    only(cb.id);
+    const lines = recordingLogger();
+    await createBillingDisputesSync({ chargebacks: () => chargebacks }).handle(
+      {},
+      { database: worker, logger: lines },
+    );
+    expect(await dispute(cb.id)).toMatchObject({ status: 'needs_response' });
+    expect(lines.lines.at(-1)).toMatchObject({
+      level: 'info',
+      message: 'billing.disputes_sync finished',
+      fields: { pages: 1, seen: 1, saved: 1 },
+    });
+    const waiting = recordingLogger();
+    await createBillingDisputesSync({ chargebacks: () => null }).handle(
+      {},
+      { database: worker, logger: waiting },
+    );
+    expect(waiting.lines.map((l) => [l.level, l.message])).toEqual([
+      ['warn', 'billing.disputes_sync is waiting: Flutterwave is not configured'],
+      ['info', 'billing.disputes_sync finished'],
+    ]);
+  });
+
+  // --------------------------------------------------------------------------------------------
+  // The decision, applied by billing.sync
+  // --------------------------------------------------------------------------------------------
+  const run = (ids: string[], withClient = true) =>
+    syncRevenueCatEvents(
+      {
+        database: worker,
+        revenueCat: { subscriber: () => Promise.resolve(null) },
+        chargebacks: withClient ? chargebacks : null,
+        logger,
+        notify: () => Promise.resolve(),
+      },
+      { onlyEvents: ids },
+    );
+  /** A dispute decided by an admin and its hand-off, as the API writes them. */
+  const decide = async (providerId: string, decision: 'accepted' | 'declined') => {
+    const row = await dispute(providerId);
+    await owner`
+      UPDATE disputes SET decision = ${decision}, decided_at = now() WHERE id = ${row!.id}::uuid`;
+    const [event] = await worker.sql<{ id: string }[]>`
+      INSERT INTO webhook_events (provider, event_id, event_type, signature_valid, payload)
+      VALUES ('flutterwave', ${`dispute:${row!.id}`}, 'dispute.decision', true,
+              ${JSON.stringify({
+                source: 'dispute',
+                data: { dispute_id: row!.id, comment: 'Service was delivered; receipt attached.' },
+              })}::jsonb)
+      RETURNING id::text AS id`;
+    events.push(event!.id);
+    return event!.id;
+  };
+  const again = async (eventId: string) => {
+    await owner`UPDATE webhook_events SET status = 'received' WHERE id = ${eventId}::uuid`;
+    return run([eventId]);
+  };
+  const attempt = async (eventId: string) =>
+    (
+      await owner<{ status: string; log: { error: string; permanent?: boolean }[] }[]>`
+        SELECT status, attempt_log AS log FROM webhook_events WHERE id = ${eventId}::uuid`
+    )[0]!;
+
+  test('a decline is sent once with the comment: under review, evidence submitted', async () => {
+    const cb = chargeback((await paid()).flw, 'initiated');
+    only(cb.id);
+    await sync();
+    const eventId = await decide(cb.id, 'declined');
+    decided.length = 0;
+    expect(await run([eventId])).toMatchObject({ processed: 1 });
+    expect(decided).toEqual([[cb.id, 'decline', 'Service was delivered; receipt attached.']]);
+    expect(await dispute(cb.id)).toMatchObject({ status: 'under_review', submitted: true });
+    expect(await again(eventId)).toMatchObject({ processed: 1 });
+    expect(decided).toHaveLength(1);
+  });
+
+  test('an accept: closed; one Flutterwave shows decided already is recorded, not sent', async () => {
+    const cb = chargeback((await paid()).flw, 'initiated');
+    only(cb.id);
+    await sync();
+    const eventId = await decide(cb.id, 'accepted');
+    decided.length = 0;
+    expect(await run([eventId])).toMatchObject({ processed: 1 });
+    expect(decided).toEqual([[cb.id, 'accept', 'Service was delivered; receipt attached.']]);
+    expect(await dispute(cb.id)).toMatchObject({
+      status: 'closed',
+      closed: true,
+      submitted: false,
+    });
+
+    const known = chargeback((await paid()).flw, 'initiated');
+    only(known.id);
+    await sync();
+    const knownEvent = await decide(known.id, 'declined');
+    // Decided at Flutterwave meanwhile (an earlier attempt whose answer was lost).
+    shown.set(known.id, { ...known, status: 'declined' });
+    decided.length = 0;
+    expect(await run([knownEvent])).toMatchObject({ processed: 1 });
+    expect(decided).toEqual([]);
+    expect(await dispute(known.id)).toMatchObject({ status: 'under_review', submitted: true });
+  });
+
+  test('Flutterwave asking us to slow down (429) is retried, never left to an admin', async () => {
+    const cb = chargeback((await paid()).flw, 'initiated');
+    only(cb.id);
+    await sync();
+    const eventId = await decide(cb.id, 'declined');
+    decideAnswer = 429;
+    expect(await run([eventId])).toMatchObject({ failed: 1 });
+    const last = (await attempt(eventId)).log.at(-1);
+    expect(last).toMatchObject({ error: 'FlutterwaveQueryError' });
+    expect(last?.permanent).toBeUndefined();
+    decideAnswer = 'ok';
+    decided.length = 0;
+    expect(await again(eventId)).toMatchObject({ processed: 1 });
+    expect(decided).toEqual([[cb.id, 'decline', 'Service was delivered; receipt attached.']]);
+  });
+
+  test('a dispute already submitted is neither looked up nor sent again', async () => {
+    const cb = chargeback((await paid()).flw, 'initiated');
+    only(cb.id);
+    await sync();
+    const eventId = await decide(cb.id, 'declined');
+    await owner`UPDATE disputes SET evidence_submitted_at = now() WHERE provider_dispute_id = ${cb.id}`;
+    looked.length = 0;
+    decided.length = 0;
+    expect(await run([eventId])).toMatchObject({ processed: 1 });
+    expect(looked).toEqual([]);
+    expect(decided).toEqual([]);
+  });
+
+  test('a refusal is left to an admin; a provider error or a missing key waits for a retry', async () => {
+    const cb = chargeback((await paid()).flw, 'initiated');
+    only(cb.id);
+    await sync();
+    const eventId = await decide(cb.id, 'declined');
+    decideAnswer = 503;
+    expect(await run([eventId])).toMatchObject({ failed: 1 });
+    expect((await attempt(eventId)).log.at(-1)).toMatchObject({ error: 'FlutterwaveQueryError' });
+    expect((await attempt(eventId)).log.at(-1)?.permanent).toBeUndefined();
+    decideAnswer = 400;
+    expect(await again(eventId)).toMatchObject({ failed: 1 });
+    expect((await attempt(eventId)).log.at(-1)).toMatchObject({
+      error: 'provider_refused_400',
+      permanent: true,
+    });
+    decideAnswer = 'ok';
+    expect(await dispute(cb.id)).toMatchObject({ status: 'needs_response', submitted: false });
+    await owner`UPDATE webhook_events SET status = 'received' WHERE id = ${eventId}::uuid`;
+    expect(await run([eventId], false)).toMatchObject({ waiting: true, processed: 0 });
+    expect((await attempt(eventId)).status).toBe('received');
+  });
+
+  test('a chargeback Flutterwave no longer shows, or a dispute not decided, is refused', async () => {
+    const cb = chargeback((await paid()).flw, 'initiated');
+    only(cb.id);
+    await sync();
+    const eventId = await decide(cb.id, 'declined');
+    shown.delete(cb.id);
+    expect(await run([eventId])).toMatchObject({ failed: 1 });
+    expect((await attempt(eventId)).log.at(-1)).toMatchObject({
+      error: 'dispute_not_in_provider',
+      permanent: true,
+    });
+    const [undecided] = await worker.sql<{ id: string }[]>`
+      INSERT INTO webhook_events (provider, event_id, event_type, signature_valid, payload)
+      VALUES ('flutterwave', ${`dispute:${crypto.randomUUID()}`}, 'dispute.decision', true,
+              ${JSON.stringify({ source: 'dispute', data: { dispute_id: crypto.randomUUID() } })}::jsonb)
+      RETURNING id::text AS id`;
+    events.push(undecided!.id);
+    expect(await run([undecided!.id])).toMatchObject({ failed: 1 });
+    expect((await attempt(undecided!.id)).log.at(-1)).toMatchObject({
+      error: 'dispute_not_decided',
+    });
+    const [unreadable] = await worker.sql<{ id: string }[]>`
+      INSERT INTO webhook_events (provider, event_id, event_type, signature_valid, payload)
+      VALUES ('flutterwave', ${`dispute:${crypto.randomUUID()}`}, 'dispute.decision', true,
+              ${JSON.stringify({ source: 'dispute', data: {} })}::jsonb)
+      RETURNING id::text AS id`;
+    events.push(unreadable!.id);
+    expect(await run([unreadable!.id])).toMatchObject({ failed: 1 });
+    expect((await attempt(unreadable!.id)).log.at(-1)).toMatchObject({ error: 'unreadable_event' });
+  });
+});
