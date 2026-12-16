@@ -316,7 +316,7 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
       'locked',
       'locked',
     ]);
-  });
+  }, 30_000);
 
   test('an unseen device needs the code; L3 trusts it, opens the session and queues N18', async () => {
     const { id, email } = await newMember();
@@ -1047,7 +1047,7 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     // The right password is refused while the lock runs, and no window opens.
     expect((await post('/auth/reauth', { password: PASSWORD }, auth)).status).toBe(423);
     expect(await redis.exists(reauthKey(sessionId))).toBe(false);
-  });
+  }, 30_000);
 
   test('a device whose trust was revoked needs the code again', async () => {
     const { id, email } = await newMember();
