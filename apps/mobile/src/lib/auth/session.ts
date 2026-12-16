@@ -118,8 +118,11 @@ export const createSessionClient = (deps: SessionDeps) => {
 
 export type SessionClient = ReturnType<typeof createSessionClient>;
 
-/** Calls made with no member token and no refresh: the refresh itself, and the first `me`. */
-const unsigned = createMemberClient({
+/**
+ * Calls made with no member token and no refresh: the refresh itself, the first `me`, and the
+ * sign-in, sign-up and verify requests of MOD-03-MOB-02 to -07, which use it too.
+ */
+export const unsignedApi = createMemberClient({
   baseUrl: env.apiUrl,
   fetch: createApiFetch({
     fetch: (...args) => globalThis.fetch(...args),
@@ -136,14 +139,14 @@ export const session = createSessionClient({
   readRefreshToken: () => secureStore.get(SECURE_KEYS.refreshToken),
   saveRefreshToken: (token) => secureStore.set(SECURE_KEYS.refreshToken, token),
   exchange: async (refreshToken) => {
-    const { data } = await unsigned.POST('/v1/auth/refresh', {
+    const { data } = await unsignedApi.POST('/v1/auth/refresh', {
       body: { refresh_token: refreshToken },
     });
     if (!data) throw clientError('bad_response');
     return parseResponse(TokenPairSchema, data);
   },
   fetchMe: async (accessToken, signal) => {
-    const { data } = await unsigned.GET('/v1/me', {
+    const { data } = await unsignedApi.GET('/v1/me', {
       headers: bearer(accessToken),
       ...(signal ? { signal } : {}),
     });
@@ -154,10 +157,11 @@ export const session = createSessionClient({
       onboarding_step: me.onboarding_step,
       onboarding_completed_at: me.onboarding_completed_at,
       locale: me.locale,
+      first_name: me.first_name,
     };
   },
   logout: async (accessToken) => {
-    await unsigned.POST('/v1/auth/logout', { headers: bearer(accessToken) });
+    await unsignedApi.POST('/v1/auth/logout', { headers: bearer(accessToken) });
   },
   setOutboxMember: (id) => outbox.setMember(id),
   setLocale: (locale) => usePreferencesStore.getState().setLocale(locale),
