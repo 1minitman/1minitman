@@ -152,16 +152,6 @@ export interface components {
         LikesSort: "new" | "near" | "specs";
         /** @enum {string} */
         LikesKind: "like" | "somewhat" | "direct";
-        /** @enum {string} */
-        IntroStatus: "waiting" | "live" | "ended" | "decided" | "expired";
-        FairUseNotice: {
-            /** @enum {string} */
-            key: "chat.fair_use";
-        };
-        /** @enum {string} */
-        DmKind: "direct_spec" | "group_member";
-        /** @enum {string} */
-        DmStatus: "pending" | "accepted" | "declined" | "blocked" | "expired" | "filtered";
         SpecCard: {
             /** Format: uuid */
             user_id: string;
@@ -174,6 +164,16 @@ export interface components {
             shared_specs: string[];
             active_now: boolean;
         };
+        /** @enum {string|null} */
+        IntroStatus: "waiting" | "live" | "ended" | "decided" | "expired" | null;
+        FairUseNotice: {
+            /** @enum {string} */
+            key: "chat.fair_use";
+        };
+        /** @enum {string} */
+        DmKind: "direct_spec" | "group_member";
+        /** @enum {string} */
+        DmStatus: "pending" | "accepted" | "declined" | "blocked" | "expired" | "filtered";
         CallJoin: {
             call: components["schemas"]["Call"];
             room_token: string;
@@ -1364,6 +1364,11 @@ export interface components {
         };
         /** @enum {string} */
         LikesDirection: "received" | "sent";
+        MatchesPage: {
+            items: components["schemas"]["MatchSummary"][];
+            next_cursor: string | null;
+            has_more: boolean;
+        };
         MatchSummary: {
             /** Format: uuid */
             id: string;
@@ -1376,17 +1381,12 @@ export interface components {
             /** Format: date-time */
             created_at: string;
             other: components["schemas"]["SpecCard"];
-            intro_status: components["schemas"]["IntroStatus"] & (string | null);
+            intro_status: components["schemas"]["IntroStatus"];
             /** Format: date-time */
             decide_by: string | null;
         };
         /** @enum {string} */
         MatchStatus: "active" | "intro_expired" | "moved_on" | "unmatched" | "blocked" | "closed";
-        MatchesPage: {
-            items: components["schemas"]["MatchSummary"][];
-            next_cursor: string | null;
-            has_more: boolean;
-        };
         SpotlightOptOut: {
             opt_out: boolean;
         };

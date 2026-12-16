@@ -634,48 +634,6 @@
           "direct"
         ]
       },
-      "IntroStatus": {
-        "type": "string",
-        "enum": [
-          "waiting",
-          "live",
-          "ended",
-          "decided",
-          "expired"
-        ]
-      },
-      "FairUseNotice": {
-        "type": "object",
-        "properties": {
-          "key": {
-            "type": "string",
-            "enum": [
-              "chat.fair_use"
-            ]
-          }
-        },
-        "required": [
-          "key"
-        ]
-      },
-      "DmKind": {
-        "type": "string",
-        "enum": [
-          "direct_spec",
-          "group_member"
-        ]
-      },
-      "DmStatus": {
-        "type": "string",
-        "enum": [
-          "pending",
-          "accepted",
-          "declined",
-          "blocked",
-          "expired",
-          "filtered"
-        ]
-      },
       "SpecCard": {
         "type": "object",
         "properties": {
@@ -726,6 +684,52 @@
           "distance_band",
           "shared_specs",
           "active_now"
+        ]
+      },
+      "IntroStatus": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "enum": [
+          "waiting",
+          "live",
+          "ended",
+          "decided",
+          "expired",
+          null
+        ]
+      },
+      "FairUseNotice": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "enum": [
+              "chat.fair_use"
+            ]
+          }
+        },
+        "required": [
+          "key"
+        ]
+      },
+      "DmKind": {
+        "type": "string",
+        "enum": [
+          "direct_spec",
+          "group_member"
+        ]
+      },
+      "DmStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "accepted",
+          "declined",
+          "blocked",
+          "expired",
+          "filtered"
         ]
       },
       "CallJoin": {

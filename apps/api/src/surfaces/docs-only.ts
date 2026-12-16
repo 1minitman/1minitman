@@ -14,10 +14,6 @@ import {
   conversationMediaRoute,
   conversationThreadRoute,
   discoveryDeckRoute,
-  matchesListRoute,
-  likesListRoute,
-  matchViewRoute,
-  specProfileRoute,
   GROUP_MEMBER_ROUTES,
   groupCreateRoute,
   groupDetailRoute,
@@ -74,13 +70,6 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   ageCheckSubmitRoute,
   // MOD-07-API-02
   discoveryDeckRoute,
-  // MOD-07-API-05
-  specProfileRoute,
-  // MOD-07-API-06
-  likesListRoute,
-  matchViewRoute,
-  // MOD-08-API-02
-  matchesListRoute,
   // MOD-08-API-04
   // MOD-08-API-05
   conversationThreadRoute,
