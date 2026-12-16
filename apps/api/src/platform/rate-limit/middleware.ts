@@ -49,8 +49,9 @@ export const normaliseIdentity = (scope: RateLimitPolicy['scope'], identity: str
  * `account` or `account_ip` when no one is signed in yet (for example the e-mail typed at an
  * admin sign-in). A supplied identity is normalised first (`normaliseIdentity`). Without one,
  * `account` uses the signed-in member or staff member id (a UUID, kept as it is), and `ip` the
- * caller's address. Phone numbers, e-mail addresses, a supplied `account` identity and
- * `account_ip` pairs are stored hashed, so no direct identifier sits in a Redis key. Returns
+ * caller's address. Phone numbers, e-mail addresses, the caller's address (P-0554, TRX-339), a
+ * supplied `account` identity and `account_ip` pairs are stored hashed, so no direct identifier
+ * sits in a Redis key. Returns
  * undefined when the scope cannot be resolved.
  */
 export const resolveSubject = (
@@ -65,7 +66,7 @@ export const resolveSubject = (
   const signedIn = c.get('member')?.memberId ?? c.get('admin')?.adminId;
   switch (policy.scope) {
     case 'ip':
-      return clientIp(c);
+      return sha256(clientIp(c));
     case 'account':
       return supplied === undefined ? signedIn : sha256(supplied);
     case 'account_ip': {
