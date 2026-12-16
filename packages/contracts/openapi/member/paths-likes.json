@@ -1,0 +1,332 @@
+{
+  "paths": {
+    "/v1/likes/summary": {
+      "get": {
+        "tags": [
+          "Discovery"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "New likes and counts per kind (D1 tab badge, D7F)",
+        "responses": {
+          "200": {
+            "description": "The summary.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LikesSummary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/likes": {
+      "get": {
+        "tags": [
+          "Discovery"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Likes received or sent (D7)",
+        "description": "Received likes without `likes.see_who` come as a count and blurred items only, never an identity or a sharp image (rule 19). `sort` and `kinds` need `likes.sort_filter` (403 `entitlement`, upsell `D15` Premium). Reading a received page sets `seen_by_target_at` (rule 21).",
+        "x-1mm-status": "not-built",
+        "parameters": [
+          {
+            "schema": {
+              "$ref": "#/components/schemas/LikesDirection"
+            },
+            "required": true,
+            "name": "direction",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "$ref": "#/components/schemas/LikesSort"
+            },
+            "required": false,
+            "name": "sort",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^(like|somewhat|direct)(,(like|somewhat|direct))*$"
+            },
+            "required": false,
+            "name": "kinds",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "cursor",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LikesPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`entitlement`: Entitlement required",
+            "x-problem-codes": [
+              "entitlement"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "LikesSummary": {
+        "type": "object",
+        "properties": {
+          "new_likes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "counts": {
+            "type": "object",
+            "properties": {
+              "like": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "somewhat": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "direct": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "like",
+              "somewhat",
+              "direct"
+            ]
+          }
+        },
+        "required": [
+          "new_likes",
+          "counts"
+        ]
+      },
+      "LikesPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LikeItem"
+            }
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "has_more": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "count",
+          "next_cursor",
+          "has_more"
+        ]
+      },
+      "LikeItem": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "blurred": {
+                "type": "boolean",
+                "enum": [
+                  false
+                ]
+              },
+              "user_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "nickname": {
+                "type": "string"
+              },
+              "age": {
+                "type": "integer",
+                "minimum": 18,
+                "maximum": 99
+              },
+              "photo_url": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uri"
+              },
+              "kind": {
+                "$ref": "#/components/schemas/LikesKind"
+              },
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "blurred",
+              "user_id",
+              "nickname",
+              "age",
+              "photo_url",
+              "kind",
+              "created_at"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "blurred": {
+                "type": "boolean",
+                "enum": [
+                  true
+                ]
+              },
+              "blurred_photo_url": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uri"
+              },
+              "kind": {
+                "$ref": "#/components/schemas/LikesKind"
+              },
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "blurred",
+              "blurred_photo_url",
+              "kind",
+              "created_at"
+            ]
+          }
+        ]
+      },
+      "LikesDirection": {
+        "type": "string",
+        "enum": [
+          "received",
+          "sent"
+        ]
+      }
+    }
+  }
+}

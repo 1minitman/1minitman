@@ -11,6 +11,7 @@ import {
   AdminAbuseRuleTestResultSchema,
   AdminAbuseRuleTestSchema,
   AdminAgeCheckDecideSchema,
+  AdminAgeCheckDocumentSchema,
   AdminAgeCheckRequestSchema,
   AdminAgeCheckSchema,
   AdminAppealDecideSchema,
@@ -238,7 +239,7 @@ const watch = (method: 'put' | 'delete', summary: string) =>
     path: '/cases/{id}/watch',
     summary,
     description:
-      'Watchers are told when the case is decided (`moderation_case_watchers`, GAP-MOD09-06). A repeat is a no-op. Not audited (no member data changes).',
+      'Watchers are told when the case is decided (`moderation_case_watchers`, GAP-MOD09-06). A repeat changes nothing but is audited, as every admin write is (`case.watch`, `case.unwatch`; MOD-01 rule 37).',
     request: { params: AdminSafetyIdParamsSchema, headers: writeHeaders },
     responses: {
       ...problemResponses(...WRITE),
@@ -285,6 +286,30 @@ export const adminAgeCheckDecideRoute = createRoute({
     ...problemResponses(...WRITE, 'illegal_state'),
     200: { description: 'The decided request.', content: body(AdminAgeCheckSchema) },
     ...accepted,
+  },
+});
+
+export const adminAgeCheckDocumentRoute = createRoute({
+  ...common(CASES, 'age_checks.view_document'),
+  method: 'post',
+  path: '/age-checks/{id}/document',
+  summary: 'Open the ID a member sent for an age check',
+  description:
+    'GAP-MOD09-23, GAP-MOD09-61: a signed link to the member’s ID in `originals`, valid for 5 minutes. These may be minors’ documents, so the permission is its own: a reason and a step-up within 5 minutes (403 `reauth_required`). Only while the request holds a sent ID (409 `illegal_state`) that has been processed (409 `media_not_ready`; a raw upload is never signed); 503 without storage. Each open writes `age_check.document.view`. Answered with `Cache-Control: no-store`; no `Idempotency-Key`, so nothing is kept for a replay.',
+  request: { params: AdminSafetyIdParamsSchema, body: json(AdminEvidenceOpenSchema) },
+  responses: {
+    ...problemResponses(
+      ...READ,
+      'not_found',
+      'illegal_state',
+      'media_not_ready',
+      'dependency_unavailable',
+    ),
+    200: {
+      description: 'The signed link.',
+      headers: noStore,
+      content: body(AdminAgeCheckDocumentSchema),
+    },
   },
 });
 
@@ -388,10 +413,10 @@ export const adminReportEvidenceRoute = createRoute({
   path: '/reports/{id}/evidence',
   summary: 'Open a report’s frozen evidence',
   description:
-    'Rule 16: the report’s `report_evidence` rows only, never live messages; needs a reason and a step-up within 5 minutes (403 `reauth_required`). Each open writes `report.evidence.view`. Rule 17: answered with `Cache-Control: no-store`; no `Idempotency-Key`, so nothing is kept for a replay.',
+    'Rule 16: the report’s `report_evidence` rows only, never live messages; needs a reason and a step-up within 5 minutes (403 `reauth_required`). Each open writes `report.evidence.view`; if that row cannot be written, 503 `dependency_unavailable` and no evidence. Rule 17: answered with `Cache-Control: no-store`; no `Idempotency-Key`, so nothing is kept for a replay.',
   request: { params: AdminSafetyIdParamsSchema, body: json(AdminEvidenceOpenSchema) },
   responses: {
-    ...problemResponses(...READ, 'not_found'),
+    ...problemResponses(...READ, 'not_found', 'dependency_unavailable'),
     200: {
       description: 'The frozen evidence.',
       headers: noStore,
@@ -817,6 +842,7 @@ export const ADMIN_SAFETY_ROUTES = [
   adminCaseUnwatchRoute,
   adminCaseAgeCheckRoute,
   adminAgeCheckDecideRoute,
+  adminAgeCheckDocumentRoute,
   adminCaseQaRoute,
   adminReportListRoute,
   adminReportTriageRoute,

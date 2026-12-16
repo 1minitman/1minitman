@@ -1,0 +1,282 @@
+import { describe, expect, test } from 'bun:test';
+import { createMiddleware } from 'hono/factory';
+import type { AdminGuards } from '../../platform/auth/admin';
+import type { AppEnv } from '../../platform/http/context';
+import { requestContext } from '../../platform/http/middleware';
+import { errorHandler, problemResponse } from '../../platform/http/problem';
+import { createRouter, type Router } from '../../platform/http/router';
+import { createMemoryIdempotencyStore } from '../../platform/idempotency';
+import { createLogger } from '../../platform/logger';
+import { ADMIN_SUPPORT_PAGE, mountAdminSupportRoutes, type AdminSupportStore } from './index';
+
+// MOD-14-API-03 (P-0546): the inbox routes over stub guards and a stub store (scope, audit rows and
+// the database are the integration test's).
+
+const ADMIN = '00000000-0000-7000-8000-0000000000a1';
+const ID = '00000000-0000-7000-8000-0000000000e5';
+const guards: AdminGuards = {
+  requireAdmin: (permission, options) =>
+    createMiddleware<AppEnv>(async (c, next) => {
+      if (c.req.header('x-test-deny') === permission) return problemResponse(c, 'permission');
+      // As the real guard: a country-scoped admin holds the permission only on a route that
+      // matches its target against the scopes itself (`{ scoped: true }`).
+      if (c.req.header('x-test-country-admin') === '1' && options?.scoped !== true) {
+        return problemResponse(c, 'permission');
+      }
+      c.set('admin', { adminId: ADMIN, sessionId: 's' });
+      await next();
+    }),
+  requireAdminSession: () => createMiddleware<AppEnv>((_c, next) => next()),
+};
+
+const ticket = (n: number) => ({
+  id: `00000000-0000-7000-8000-${String(n).padStart(12, '0')}`,
+  public_ref: `S-${n}`,
+  member_id: null,
+  contact_email_masked: null,
+  channel: 'in_app_chat',
+  status: 'pending_agent',
+  priority: 3,
+  topic_key: null,
+  subject: null,
+  assigned_admin_id: null,
+  merged_into_id: null,
+  last_member_message_at: null,
+  reply_due_at: null,
+  first_response_at: null,
+  solved_at: null,
+  created_at: '2026-12-15T10:00:00.000000Z',
+  updated_at: '2026-12-15T10:00:00.000000Z',
+});
+const message = {
+  id: '00000000-0000-7000-8000-0000000000f1',
+  author_kind: 'agent' as const,
+  author_admin_id: ADMIN,
+  agent_display_name: 'Tobi',
+  body: 'Hi',
+  quick_topic: null,
+  is_internal_note: false,
+  read_by_member_at: null,
+  created_at: '2026-12-15T10:00:00.000000Z',
+};
+
+const recording = () => {
+  const calls: unknown[][] = [];
+  const store: AdminSupportStore = {
+    queue: (...args) => {
+      calls.push(['queue', ...args]);
+      return Promise.resolve(
+        Array.from({ length: ADMIN_SUPPORT_PAGE + 1 }, (_, i) => ({
+          ...ticket(i + 1),
+          position: `3:${1_797_000_000_000_000 + i}`,
+        })),
+      );
+    },
+    detail: (actor, id) => {
+      calls.push(['detail', actor, id]);
+      return Promise.resolve(
+        id === ID ? { ticket: ticket(1), messages: [message], version: '17' } : null,
+      );
+    },
+    reply: (...args) => {
+      calls.push(['reply', ...args]);
+      return Promise.resolve(message);
+    },
+    note: (...args) => {
+      calls.push(['note', ...args]);
+      return Promise.resolve({ ...message, is_internal_note: true });
+    },
+    patch: (...args) => {
+      calls.push(['patch', ...args]);
+      return Promise.resolve({ ticket: ticket(1), version: '18' });
+    },
+    merge: (...args) => {
+      calls.push(['merge', ...args]);
+      return Promise.resolve(ticket(2));
+    },
+    escalate: (...args) => {
+      calls.push(['escalate', ...args]);
+      return Promise.resolve({ case_ref: 'SE-301' });
+    },
+  };
+  return { store, calls };
+};
+
+const appWith = (store?: AdminSupportStore, withScopes = true) => {
+  const app = createRouter();
+  app.use('*', requestContext(createLogger('error')));
+  app.onError(errorHandler);
+  const admin = createRouter().basePath('/admin/v1') as Router;
+  mountAdminSupportRoutes(admin, {
+    guards,
+    idempotency: createMemoryIdempotencyStore(),
+    ...(withScopes
+      ? { scopesOf: () => Promise.resolve([{ kind: 'country' as const, value: 'NG' }]) }
+      : {}),
+    ...(store ? { store } : {}),
+  });
+  app.route('/', admin);
+  return app as unknown as Router;
+};
+const send = (
+  app: Router,
+  method: string,
+  path: string,
+  body?: unknown,
+  headers: Record<string, string> = {},
+) =>
+  app.request(`/admin/v1/support/tickets${path}`, {
+    method,
+    headers: {
+      'Content-Type': 'application/json',
+      'Idempotency-Key': crypto.randomUUID(),
+      ...headers,
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+
+describe('admin support routes', () => {
+  test('queue and detail: scopes passed, a page with its cursor, the ETag', async () => {
+    const { store, calls } = recording();
+    const app = appWith(store);
+    const res = await app.request(
+      '/admin/v1/support/tickets?status=pending_agent&assigned=me&priority=3',
+    );
+    const page = (await res.json()) as { items: { id: string }[]; next_cursor: string };
+    expect(page.items).toHaveLength(ADMIN_SUPPORT_PAGE);
+    expect(page.items[0]).not.toHaveProperty('position');
+    expect(calls[0]).toEqual([
+      'queue',
+      { adminId: ADMIN, scopes: [{ kind: 'country', value: 'NG' }] },
+      { status: 'pending_agent', assigned: 'me', priority: 3 },
+      ADMIN_SUPPORT_PAGE,
+    ]);
+    await app.request(`/admin/v1/support/tickets?cursor=${page.next_cursor}`);
+    expect(calls[1]?.[2]).toEqual({
+      after: {
+        priority: 3,
+        at: String(1_797_000_000_000_000 + ADMIN_SUPPORT_PAGE - 1),
+        id: page.items.at(-1)!.id,
+      },
+    });
+    expect((await app.request('/admin/v1/support/tickets?cursor=nope!')).status).toBe(422);
+    const detail = await app.request(`/admin/v1/support/tickets/${ID}`);
+    expect(detail.status).toBe(200);
+    expect(detail.headers.get('etag')).toBe('"17"');
+    expect((await app.request(`/admin/v1/support/tickets/${crypto.randomUUID()}`)).status).toBe(
+      404,
+    );
+  });
+
+  test('writes: reply, note, patch with If-Match, merge, escalate', async () => {
+    const { store, calls } = recording();
+    const app = appWith(store);
+    expect((await send(app, 'POST', `/${ID}/messages`, { body: ' Hello ' })).status).toBe(201);
+    expect(calls.at(-1)?.slice(2)).toEqual([ID, 'Hello']);
+    expect(
+      (calls.at(-1)?.[1] as { context: { permissionKey: string } }).context.permissionKey,
+    ).toBe('support.tickets');
+    expect((await send(app, 'POST', `/${ID}/notes`, { body: 'Note' })).status).toBe(201);
+    // The full path, so the contract freeze (MOD-19-QA-01b) sees the PATCH requested.
+    const unconditional = await app.request(`/admin/v1/support/tickets/${ID}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+      body: JSON.stringify({ priority: 5 }),
+    });
+    expect(unconditional.status).toBe(428);
+    const patched = await send(
+      app,
+      'PATCH',
+      `/${ID}`,
+      { priority: 5, assigned_admin_id: null },
+      { 'If-Match': '"17"' },
+    );
+    expect(patched.status).toBe(200);
+    expect(patched.headers.get('etag')).toBe('"18"');
+    expect(calls.at(-1)?.slice(2)).toEqual([ID, '17', { priority: 5, assigned_admin_id: null }]);
+    expect((await send(app, 'PATCH', `/${ID}`, {}, { 'If-Match': '"17"' })).status).toBe(422);
+    expect((await send(app, 'POST', `/${ID}/merge`, { target_id: ID })).status).toBe(200);
+    expect((await send(app, 'POST', `/${ID}/escalate`)).status).toBe(201);
+    for (const [path, body] of [
+      [`/${ID}/messages`, { body: '' }],
+      [`/${ID}/messages`, { body: 'x'.repeat(4001) }],
+      [`/${ID}/merge`, { target_id: 'nope' }],
+    ] as const) {
+      expect((await send(app, 'POST', path, body)).status).toBe(422);
+    }
+    expect(
+      (
+        await send(
+          app,
+          'POST',
+          `/${ID}/messages`,
+          { body: 'x' },
+          { 'x-test-deny': 'support.tickets' },
+        )
+      ).status,
+    ).toBe(403);
+  });
+
+  test('without a store every route answers 503', async () => {
+    const app = appWith();
+    expect((await app.request('/admin/v1/support/tickets')).status).toBe(503);
+    expect((await send(app, 'POST', `/${ID}/escalate`)).status).toBe(503);
+  });
+
+  test('a store without its scope reader answers 503 too', async () => {
+    const { store, calls } = recording();
+    const app = appWith(store, false);
+    expect((await app.request('/admin/v1/support/tickets')).status).toBe(503);
+    expect(calls).toEqual([]);
+  });
+
+  test('a replayed write with the same Idempotency-Key answers the first result and runs once', async () => {
+    const { store, calls } = recording();
+    const app = appWith(store);
+    const key = { 'Idempotency-Key': crypto.randomUUID() };
+    const first = await send(app, 'POST', `/${ID}/messages`, { body: 'Hello' }, key);
+    const again = await send(app, 'POST', `/${ID}/messages`, { body: 'Hello' }, key);
+    expect([first.status, again.status]).toEqual([201, 201]);
+    expect(await again.json()).toEqual(await first.json());
+    expect(calls.filter((call) => call[0] === 'reply')).toHaveLength(1);
+  });
+
+  test('the last page of the queue has no next cursor', async () => {
+    const { store } = recording();
+    const app = appWith({
+      ...store,
+      queue: () => Promise.resolve([{ ...ticket(1), position: '3:1797000000000000' }]),
+    });
+    const page = (await (await app.request('/admin/v1/support/tickets')).json()) as {
+      items: unknown[];
+      next_cursor: string | null;
+    };
+    expect(page).toMatchObject({ next_cursor: null });
+    expect(page.items).toHaveLength(1);
+  });
+
+  test('a country-scoped agent reaches every inbox route: the guard is scoped, the store filters', async () => {
+    const { store, calls } = recording();
+    const app = appWith(store);
+    const country = { 'x-test-country-admin': '1' };
+    expect((await app.request('/admin/v1/support/tickets', { headers: country })).status).toBe(200);
+    expect(
+      (await app.request(`/admin/v1/support/tickets/${ID}`, { headers: country })).status,
+    ).toBe(200);
+    expect((await send(app, 'POST', `/${ID}/messages`, { body: 'Hi' }, country)).status).toBe(201);
+    expect((await send(app, 'POST', `/${ID}/notes`, { body: 'Note' }, country)).status).toBe(201);
+    expect(
+      (await send(app, 'PATCH', `/${ID}`, { priority: 4 }, { ...country, 'If-Match': '"17"' }))
+        .status,
+    ).toBe(200);
+    expect((await send(app, 'POST', `/${ID}/merge`, { target_id: ID }, country)).status).toBe(200);
+    expect((await send(app, 'POST', `/${ID}/escalate`, undefined, country)).status).toBe(201);
+    // The store got the country scope to filter by.
+    expect(calls[0]).toEqual([
+      'queue',
+      { adminId: ADMIN, scopes: [{ kind: 'country', value: 'NG' }] },
+      {},
+      ADMIN_SUPPORT_PAGE,
+    ]);
+  });
+});
