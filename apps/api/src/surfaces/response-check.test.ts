@@ -236,12 +236,17 @@ describe('the verdict against the baseline (P-0616)', () => {
         exercised: ['member GET /a', 'member GET /b'],
         violations: { 'member GET /a 200 schema:x': 'GET /v1/a' },
       });
-      expect(() =>
-        concludeRun(recording, {
-          'member GET /a 200 schema:x': 'listed',
-          'member GET /b 503 undeclared': 'fixed since',
-        }),
-      ).toThrow('fixed, remove from the baseline: member GET /b 503 undeclared');
+      const withStale = {
+        'member GET /a 200 schema:x': 'listed',
+        'member GET /b 503 undeclared': 'fixed since',
+      };
+      // A filtered run cannot judge a stale entry; a full run fails on it (#619).
+      expect(() => concludeRun(recording, withStale)).not.toThrow();
+      expect(() => concludeRun(recording, withStale, undefined, true)).toThrow(
+        'fixed, remove from the baseline: member GET /b 503 undeclared',
+      );
+      // A new violation fails every run, filtered or full.
+      expect(() => concludeRun(recording, {}, undefined, false)).toThrow('1 new');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

@@ -157,12 +157,18 @@ export const verdict = (recording: Recording, baseline: Record<string, string>) 
 
 /**
  * The end of a run (the test preload's `afterAll`): writes what the run saw to `out` when given
- * (the baseline is built from it), then throws when a violation is new or a listed one is fixed.
+ * (the baseline is built from it), then throws when a violation is new, on any run, or a listed
+ * one is fixed, on a full run only (`enforceStale`).
  */
 export const concludeRun = (
   recording: Recording,
   baseline: Record<string, string>,
   out?: string,
+  /**
+   * Whether a listed violation the run did not see fails it. Only a full run can say: a filtered
+   * run can reach an operation without the test file that produced its listed violation (#619).
+   */
+  enforceStale = false,
 ): void => {
   if (out) {
     const seen = {
@@ -172,7 +178,9 @@ export const concludeRun = (
     };
     writeFileSync(out, JSON.stringify(seen, null, 1));
   }
-  const { newViolations, stale } = verdict(recording, baseline);
+  const found = verdict(recording, baseline);
+  const newViolations = found.newViolations;
+  const stale = enforceStale ? found.stale : [];
   if (newViolations.length + stale.length === 0) return;
   const lines = [
     ...newViolations.map((key) => `  new: ${key} (first: ${recording.violations.get(key)})`),

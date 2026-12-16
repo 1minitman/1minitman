@@ -18,4 +18,13 @@ const recording = newRecording();
 // Only the contracts' own routes are judged; a test's fake route is not an API operation.
 installResponseCheck(recordingCheck(recording, contractRoutes(contractRouteExports)));
 
-afterAll(() => concludeRun(recording, CONTRACT_VIOLATIONS, process.env.CONTRACT_VIOLATIONS_OUT));
+// A new violation fails every run; a fixed (stale) entry only a full run, which the package's
+// `test` script marks (CI runs it; a filtered `bun test <path>` does not set it).
+afterAll(() =>
+  concludeRun(
+    recording,
+    CONTRACT_VIOLATIONS,
+    process.env.CONTRACT_VIOLATIONS_OUT,
+    process.env.CONTRACT_VIOLATIONS_FULL_RUN === '1',
+  ),
+);
