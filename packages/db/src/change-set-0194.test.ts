@@ -237,7 +237,7 @@ afterAll(async () => {
     await worker`UPDATE users SET status = 'onboarding', deletion_scheduled_for = NULL WHERE id = ANY(${made})`;
     for (const id of made) await worker`SELECT purge_onboarding_user(${id})`;
   }
-  if (ready) await owner`DELETE FROM option_sets WHERE key = ${SET}`;
+  if (ready) await owner`DELETE FROM option_sets WHERE key LIKE ${`${SET}%`}`;
   await Promise.all([api.end(), worker.end(), owner.end()]);
 }, 180_000);
 
@@ -431,6 +431,61 @@ describe.skipIf(!ready)('0194 · discovery_candidates()', () => {
     // A shared answer in a shown set comes back as a shared key, from shared_spec_keys().
     const row = (await candidates(v)).find((r) => r.user_id === meets);
     expect(row!.shared_specs).toEqual([`${SET}:yes`]);
+  });
+
+  test('shared specs equal shared_spec_keys() for every candidate: shown, unshown, consent-gated and prefer-not-to-say answers', async () => {
+    const shown = `${SET}_sh`;
+    const unshown = `${SET}_un`;
+    const gated = `${SET}_ga`;
+    await owner`
+      INSERT INTO option_sets (key, label_key, needs_consent, show_on_profile)
+      VALUES (${shown}, 'test.shown', NULL, true), (${unshown}, 'test.unshown', NULL, false),
+             (${gated}, 'test.gated', 'faith', false)`;
+    await owner`
+      INSERT INTO options (set_key, key, label_key, sort, is_prefer_not_to_say)
+      VALUES (${shown}, 'b', 'test.b', 2, false), (${shown}, 'a', 'test.a', 1, false),
+             (${shown}, 'pnts', 'test.pnts', 9, true), (${unshown}, 'x', 'test.x', 1, false),
+             (${gated}, 'g', 'test.g', 1, false)`;
+    const answer = async (user: string, set: string, keys: string[]) => {
+      await worker`
+        INSERT INTO profile_answers (user_id, option_id, set_key)
+        SELECT ${user}, id, set_key FROM options
+         WHERE set_key = ${set} AND key = ANY(${`{${keys.join(',')}}`}::text[])`;
+    };
+    const viewer = await person({
+      gender: 'woman',
+      interestedIn: 'men',
+      km: 0,
+      prefs: { showMe: 'men', ageMin: 25, ageMax: 40, maxKm: 10, intentions: ['long_term'] },
+    });
+    await answer(viewer, shown, ['a', 'b', 'pnts']);
+    await answer(viewer, unshown, ['x']);
+    await answer(viewer, gated, ['g']);
+    const both = await person();
+    await answer(both, shown, ['a', 'b', 'pnts']);
+    await answer(both, unshown, ['x']);
+    await answer(both, gated, ['g']);
+    const one = await person();
+    await answer(one, shown, ['b']);
+    const none = await person();
+    await answer(none, unshown, ['x']);
+    const rows = new Map((await candidates(viewer)).map((row) => [row.user_id, row.shared_specs]));
+    const direct = async (target: string) =>
+      asMember(viewer, async (tx) => {
+        const [row] = await tx<
+          { keys: string[] }[]
+        >`SELECT shared_spec_keys(${viewer}, ${target}) AS keys`;
+        return row!.keys;
+      });
+    const pairs = [];
+    for (const id of [both, one, none, ok]) pairs.push([rows.get(id), await direct(id)]);
+    for (const [fromQuery, fromFunction] of pairs) expect(fromQuery).toEqual(fromFunction);
+    // And what they are: the shown set only, in the catalogue order, never pnts, unshown or gated.
+    expect(rows.get(both)).toEqual([`${shown}:a`, `${shown}:b`]);
+    expect(rows.get(one)).toEqual([`${shown}:b`]);
+    expect(rows.get(none)).toEqual([]);
+    await owner`DELETE FROM profile_answers WHERE set_key IN (${shown}, ${unshown}, ${gated})`;
+    await owner`DELETE FROM option_sets WHERE key IN (${shown}, ${unshown}, ${gated})`;
   });
 
   test('international: only the viewer’s chosen countries, never their own distance', async () => {
