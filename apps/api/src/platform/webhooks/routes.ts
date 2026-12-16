@@ -12,6 +12,11 @@ export const mountWebhookRoutes = (router: Router, intake: WebhookIntake): Route
   router.post('/:vendor', async (c) => {
     const vendor = intake.vendorFor(c.req.param('vendor'));
     if (!vendor) return problemResponse(c, 'not_found');
+    // A vendor that cannot verify anything yet (its secret unset) refuses before the body is read
+    // and stores nothing (MOD-10-API-03, GAP-MOD10-25).
+    if (vendor.available && !vendor.available()) {
+      return problemResponse(c, 'dependency_unavailable');
+    }
 
     let rawBody: Uint8Array;
     try {

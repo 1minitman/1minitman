@@ -102,6 +102,10 @@ export interface LegalDocument {
   status: 'published' | 'draft';
   publishedAt: Date | null;
   effectiveAt: Date | null;
+  /** MOD-16-API-01 (plan §4.1): what the re-accept sheet and W35 show. */
+  isMaterialChange: boolean;
+  reacceptFrom: Date | null;
+  changeSummary: string | null;
 }
 
 export interface LegalDocuments {
@@ -111,6 +115,10 @@ export interface LegalDocuments {
    */
   current(kind: string, locale: string): Promise<LegalDocument | null>;
   byId(id: string): Promise<LegalDocument | null>;
+  /** One named published version, in effect or not (GAP-MOD16-03); no drafts, no fallback. */
+  version(kind: string, locale: string, version: string): Promise<LegalDocument | null>;
+  /** Every published version, newest publication first (GAP-MOD16-03); no fallback here. */
+  published(kind: string, locale: string): Promise<LegalDocument[]>;
 }
 
 export interface SetupConfig {
@@ -152,10 +160,41 @@ export const createMemberSetup = (deps: MemberSetupDeps) => {
     (await deps.legal.current(kind, locale)) ??
     (locale === LEGAL_FALLBACK_LOCALE ? null : deps.legal.current(kind, LEGAL_FALLBACK_LOCALE));
 
-  const readLegal = async (kind: string, locale: string): Promise<LegalDocument> => {
-    const document = await servedDocument(kind, locale);
+  /** GAP-MOD16-03 (TRX-021): a named published version, with the same fallback. */
+  const servedVersion = async (kind: string, locale: string, version: string) =>
+    (await deps.legal.version(kind, locale, version)) ??
+    (locale === LEGAL_FALLBACK_LOCALE
+      ? null
+      : deps.legal.version(kind, LEGAL_FALLBACK_LOCALE, version));
+
+  const readLegal = async (
+    kind: string,
+    locale: string,
+    version?: string,
+  ): Promise<LegalDocument> => {
+    const document =
+      version === undefined
+        ? await servedDocument(kind, locale)
+        : await servedVersion(kind, locale, version);
     if (!document) throw new ProblemError('not_found');
     return document;
+  };
+
+  /**
+   * GAP-MOD16-03 (TRX-021; MOD-16-API-01): the published versions in the member's language, else
+   * in English when that language has none; 404 when neither has one.
+   */
+  const listLegalVersions = async (
+    kind: string,
+    locale: string,
+  ): Promise<{ locale: string; versions: LegalDocument[] }> => {
+    const own = await deps.legal.published(kind, locale);
+    if (own.length > 0) return { locale, versions: own };
+    if (locale !== LEGAL_FALLBACK_LOCALE) {
+      const english = await deps.legal.published(kind, LEGAL_FALLBACK_LOCALE);
+      if (english.length > 0) return { locale: LEGAL_FALLBACK_LOCALE, versions: english };
+    }
+    throw new ProblemError('not_found');
   };
 
   const usable = (account: SetupAccount | null): SetupAccount => {
@@ -316,7 +355,7 @@ export const createMemberSetup = (deps: MemberSetupDeps) => {
     });
   };
 
-  return { setNickname, setLocation, recordConsent, readLegal };
+  return { setNickname, setLocation, recordConsent, readLegal, listLegalVersions };
 };
 
 export type MemberSetup = ReturnType<typeof createMemberSetup>;

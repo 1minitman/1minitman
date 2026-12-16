@@ -229,8 +229,8 @@ describe('abuse rules (ruling R9)', () => {
     expect(lines).toEqual([
       {
         level: 'error',
-        message: 'abuse rule pattern does not compile, skipped',
-        fields: { rule: 'c' },
+        message: 'abuse rule skipped',
+        fields: { rule: 'c', version: 1, reason: 'compile' },
       },
     ]);
 
@@ -399,6 +399,7 @@ const verifyInput = (email: string, code = '123456') => ({
   locale: 'en' as const,
   platform: 'ios' as const,
   ip: 'unknown',
+  clientKind: 'app' as const,
 });
 
 describe('email/start', () => {
@@ -535,6 +536,7 @@ describe('email/verify', () => {
         verdict: 'meets_strong',
         // `clientIp` falls back to "unknown", which is not an address.
         ip: null,
+        clientKind: 'app',
       },
     ]);
   });
