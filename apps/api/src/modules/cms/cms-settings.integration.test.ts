@@ -16,6 +16,8 @@ import { testAppDeps } from '../../platform/observability/test-support';
 import { createAdminAccess, type AdminAccess } from '../admin-access';
 import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
 import { postgresCmsSettingsStore, registerCmsExecutors } from './index';
+import { adminCmsRedirectListRoute } from '@1minitman/contracts/routes';
+import { expectContract } from '../../surfaces/contract-response.test-support';
 
 // MOD-15-API-04 (P-0579, TRX-364): A28 site settings and redirects on a real database through
 // HTTP. A key is written directly, or for maintenance and emergency numbers through a second
@@ -257,6 +259,14 @@ describe.skipIf(!url)('MOD-15-API-04: A28 site settings and redirects', () => {
     const made = await create({ from_path: path('a'), to_target: path('b'), code: 301 });
     expect(made.status).toBe(201);
     const a = await json(made);
+    // The list, against its contract (the contract freeze needs every built operation requested
+    // with its full path; merge-up of #574).
+    const listed = (await expectContract(
+      adminCmsRedirectListRoute,
+      await call(editor, 'GET', '/cms/redirects'),
+      200,
+    )) as { items: Json[] };
+    expect(listed.items.some((row) => row.id === a.id)).toBe(true);
     expect(
       (await create({ from_path: path('s'), to_target: 'https://status.1minitman.com', code: 302 }))
         .status,
@@ -304,5 +314,47 @@ describe.skipIf(!url)('MOD-15-API-04: A28 site settings and redirects', () => {
       'cms.redirect.update',
       'cms.redirect.delete',
     ]);
+  });
+
+  // #574: redirects that share the boundary row's created_at (one transaction's now(), or the
+  // same millisecond) are each listed once across pages; a cursor keeps the microseconds.
+  test('a redirect cursor skips no row tied with the page boundary, and repeats none', async () => {
+    const made: string[] = [];
+    for (const name of ['t1', 't2', 't3']) {
+      const res = await call(editor, 'POST', '/cms/redirects', {
+        reason,
+        from_path: `/cmss-${run}-${name}`,
+        to_target: `/cmss-${run}-${name}-to`,
+        code: 301,
+      });
+      expect(res.status).toBe(201);
+      made.push(String((await json(res)).id));
+    }
+    const ids = sql`${`{${made.join(',')}}`}::uuid[]`;
+    // Far in the future, so these three are the newest rows: two equal, one in the same ms.
+    await withAdminTx(database, (tx) =>
+      tx.execute(sql`
+        UPDATE redirects SET created_at = CASE id
+            WHEN ${made[2]}::uuid THEN '2999-01-01 00:00:00.123789+00'::timestamptz
+            ELSE '2999-01-01 00:00:00.123456+00'::timestamptz END
+         WHERE id = ANY(${ids})`),
+    );
+    const store = postgresCmsSettingsStore(database);
+    const seen: string[] = [];
+    let after: { createdAt: string; id: string } | undefined;
+    for (let page = 0; page < 3; page += 1) {
+      const result = await store.listRedirects({ limit: 1, ...(after ? { after } : {}) });
+      seen.push(...result.items.map((row) => String(row.id)));
+      const cursor = JSON.parse(Buffer.from(result.nextCursor!, 'base64url').toString('utf8')) as {
+        v: [string, string];
+      };
+      after = { createdAt: cursor.v[0], id: cursor.v[1] };
+    }
+    expect(seen.sort()).toEqual([...made].sort());
+    // A forged cursor is a validation problem, never a 500 from the timestamptz cast.
+    const forged = Buffer.from(JSON.stringify({ l: 'redirects', v: ['soon', made[0]] })).toString(
+      'base64url',
+    );
+    expect((await call(editor, 'GET', `/cms/redirects?cursor=${forged}`)).status).toBe(422);
   });
 });

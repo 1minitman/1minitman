@@ -811,6 +811,17 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   'PUT /admin/v1/cms/pages/{id}/sections': mod15('cms.page.update'),
   ...cmsResource('/cms/blocks', 'block'),
   'DELETE /admin/v1/cms/blocks/{id}': mod15('cms.block.delete'),
+  // MOD-15 A28 site settings and redirects (MOD-15-API-04, P-0579, TRX-364): a settings change is
+  // direct, or for maintenance and emergency_numbers a request the engine executes.
+  'PUT /admin/v1/cms/settings/{key}': {
+    module: 'MOD-15',
+    writes: [['cms.settings.update'], ['cms.settings.update.request'], []],
+    executes: 'cms.settings.update',
+    proof: "MOD-15's own tests (cms/cms-settings.integration.test.ts)",
+  },
+  'POST /admin/v1/cms/redirects': mod15('cms.redirect.create'),
+  'PATCH /admin/v1/cms/redirects/{id}': mod15('cms.redirect.update'),
+  'DELETE /admin/v1/cms/redirects/{id}': mod15('cms.redirect.delete'),
 
   // MOD-11 templates (MOD-11-API-04a, TRX-152): a create, and a PATCH that is either a direct
   // edit or, for `required_channels` alone, an approval request (GAP-MOD11-17).
@@ -1023,7 +1034,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus MOD-14-API-04's twelve help-centre and support-macro writes (P-0572).
     // Plus MOD-16-API-01's three legal writes (P-0575).
     // Plus MOD-15-API-02's 24 page, section and block writes (P-0571).
-    expect(writes.length).toBe(194);
+    // Plus MOD-15-API-04's four settings and redirect writes (P-0579).
+    expect(writes.length).toBe(198);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

@@ -91,7 +91,7 @@ import {
   createMemberOptionsSource,
   registerCatalogueExecutors,
 } from './modules/catalogues';
-import { postgresCmsStore } from './modules/cms';
+import { postgresCmsSettingsStore, postgresCmsStore, registerCmsExecutors } from './modules/cms';
 import {
   createWebCheckoutModule,
   postgresDisputeStore,
@@ -531,6 +531,8 @@ registerPlatformExecutors(
 registerCatalogueExecutors(adminAccess.approvalRegistry);
 // MOD-10-API-08a: refunds wait for a second admin (rule 14).
 registerBillingExecutors(adminAccess.approvalRegistry);
+// MOD-15-API-04: the site settings that change through approval (TRX-364).
+registerCmsExecutors(adminAccess.approvalRegistry);
 registerTemplateExecutors(adminAccess.approvalRegistry);
 // MOD-16-API-01 (P-0575): publishing a legal version, four eyes under legal.publish.
 registerLegalExecutors(adminAccess.approvalRegistry);
@@ -1365,7 +1367,10 @@ const app = createApp({
       scopesOf: (adminId) => adminScopes(adminDatabase, adminId, SPOTLIGHT_PERMISSION),
     },
     // MOD-15-API-02: A28 pages, sections and blocks, as the admin API (never the member API, TRX-341).
-    cms: { store: postgresCmsStore(adminDatabase) },
+    cms: {
+      store: postgresCmsStore(adminDatabase),
+      settings: postgresCmsSettingsStore(adminDatabase),
+    },
   },
 });
 

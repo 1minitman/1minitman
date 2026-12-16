@@ -18,7 +18,7 @@ import {
   type ApprovalEngine,
 } from '../../admin-access';
 import { needsApproval } from '../domain/settings';
-import type { Row, StoreResult } from '../infrastructure/cms-store';
+import { isCursorInstant, type Row, type StoreResult } from '../infrastructure/cms-store';
 import type { CmsSettingsStore, RedirectQuery } from '../infrastructure/settings-store';
 
 /*
@@ -56,6 +56,9 @@ const settle = <T>(result: StoreResult<T>): T => {
   } as ProblemDetails);
 };
 
+/** A row id in a cursor. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const decodeAfter = (cursor: string | undefined): RedirectQuery['after'] => {
   if (!cursor) return undefined;
   try {
@@ -64,7 +67,16 @@ const decodeAfter = (cursor: string | undefined): RedirectQuery['after'] => {
       v?: unknown;
     };
     if (parsed.l === 'redirects' && Array.isArray(parsed.v) && parsed.v.length === 2) {
-      return { createdAt: String(parsed.v[0]), id: String(parsed.v[1]) };
+      const [createdAt, id] = parsed.v as unknown[];
+      // Checked here, so a forged cursor is a 422 and never reaches the timestamptz cast (#574).
+      if (
+        typeof createdAt === 'string' &&
+        isCursorInstant(createdAt) &&
+        typeof id === 'string' &&
+        UUID.test(id)
+      ) {
+        return { createdAt, id };
+      }
     }
   } catch {
     // Refused below.

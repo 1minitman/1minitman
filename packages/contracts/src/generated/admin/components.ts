@@ -2295,6 +2295,82 @@ export interface components {
             /** Format: date-time */
             visible_until?: string | null;
         };
+        AdminCmsSettingList: {
+            items: components["schemas"]["AdminCmsSetting"][];
+        };
+        AdminCmsSetting: {
+            key: string;
+            value?: unknown;
+            version: number;
+            etag: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** Format: uuid */
+            updated_by: string | null;
+            /** @description A change needs a second admin’s approval. */
+            approval: boolean;
+            /**
+             * Format: uuid
+             * @description A request waiting for a decision.
+             */
+            pending_approval_id: string | null;
+        };
+        AdminCmsSettingPut: {
+            value?: unknown;
+            reason: string;
+            /** Format: uuid */
+            approver_id?: string;
+        };
+        AdminCmsRedirectList: {
+            items: components["schemas"]["AdminCmsRedirect"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminCmsRedirect: {
+            /** Format: uuid */
+            id: string;
+            from_path: string;
+            to_target: string | null;
+            code: 301 | 302 | 410;
+            /** @enum {string|null} */
+            locale: "en" | "pcm" | "fr" | null;
+            /** @enum {string} */
+            source: "manual" | "slug_change" | "import";
+            /** Format: date-time */
+            expires_at: string | null;
+            hits: number;
+            /** Format: date-time */
+            last_hit_at: string | null;
+            /** Format: uuid */
+            created_by: string | null;
+            /** Format: date-time */
+            created_at: string;
+            etag: string;
+        };
+        AdminCmsRedirectCreate: {
+            from_path: string;
+            to_target: string | null;
+            code: 301 | 302 | 410;
+            /** @enum {string|null} */
+            locale?: "en" | "pcm" | "fr" | null;
+            /** Format: date-time */
+            expires_at?: string | null;
+            reason: string;
+        };
+        AdminCmsRedirectPatch: {
+            to_target?: string | null;
+            code?: 301 | 302 | 410;
+            /** @enum {string|null} */
+            locale?: "en" | "pcm" | "fr" | null;
+            /** Format: date-time */
+            expires_at?: string | null;
+            reason: string;
+        };
+        AdminCmsRedirectDelete: {
+            reason: string;
+        };
         AdminMarketLanguageList: {
             items: components["schemas"]["AdminCatalogueLanguage"][];
         };

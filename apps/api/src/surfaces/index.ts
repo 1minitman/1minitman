@@ -41,7 +41,12 @@ import {
   type CatalogueRepository,
   type MemberOptionsSource,
 } from '../modules/catalogues';
-import { mountCmsAdminRoutes, type CmsStore } from '../modules/cms';
+import {
+  mountCmsAdminRoutes,
+  mountCmsSettingsAdminRoutes,
+  type CmsSettingsStore,
+  type CmsStore,
+} from '../modules/cms';
 import { mountEventRoutes, type EventIngest } from '../modules/analytics';
 import { mountCallRoutes, type CallRoutesDeps } from '../modules/calls';
 import {
@@ -445,7 +450,7 @@ export interface SurfaceDeps {
     scopesOf?: (adminId: string) => Promise<Scope[]>;
   };
   /** MOD-15-API-02: the A28 pages, sections and blocks store. */
-  cms?: { store?: CmsStore };
+  cms?: { store?: CmsStore; settings?: CmsSettingsStore };
   /**
    * MOD-03: the member token service (`POST /v1/auth/refresh`), member sign-in (API-04, with
    * the bound `signInMember` that API-06a and API-07 call) and password reset (API-05); each
@@ -930,6 +935,13 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
       ...(deps.cms?.store ? { store: deps.cms.store } : {}),
+    });
+    // MOD-15-API-04: A28 site settings (two keys through approval) and redirects.
+    mountCmsSettingsAdminRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.cms?.settings ? { store: deps.cms.settings } : {}),
+      ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
     });
     mountCatalogueAdminRoutes(router, {
       guards: deps.auth.admin,

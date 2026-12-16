@@ -5,6 +5,7 @@ import {
   needsApproval,
   redirectIssues,
 } from './domain/settings';
+import { SETTINGS_INTEGER_COLUMNS, safeInteger } from './infrastructure/settings-store';
 
 // MOD-15-API-04 (P-0579, TRX-364): the redirect targets the CMS allows, the shape of a redirect,
 // and rule 14 on emergency numbers.
@@ -86,5 +87,17 @@ describe('site settings (rule 14)', () => {
       ok: false,
       errors: [{ code: 'unknown_key' }],
     });
+  });
+});
+
+// #574: `redirects.hits` is a bigint, which Postgres hands back as text; the contract says number.
+describe('safeInteger', () => {
+  test('a bigint read as text becomes a number; anything else throws, never passes through', () => {
+    expect(SETTINGS_INTEGER_COLUMNS.has('hits')).toBe(true);
+    expect(safeInteger('42')).toBe(42);
+    expect(safeInteger(7)).toBe(7);
+    for (const bad of ['9007199254740993', 'x', '1.5', null, {}]) {
+      expect(() => safeInteger(bad)).toThrow();
+    }
   });
 });

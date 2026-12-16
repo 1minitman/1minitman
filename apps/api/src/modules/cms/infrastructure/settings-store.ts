@@ -4,7 +4,7 @@ import { sql, type SQL } from 'drizzle-orm';
 import { withAuditedAdminTx, type AuditContext, type AuditFn } from '../../admin-access';
 import type { ContentIssue } from '../domain/content';
 import { checkSetting, needsApproval, redirectIssues } from '../domain/settings';
-import type { Row, StoreResult } from './cms-store';
+import { cursorInstant, isoInstant, type Row, type StoreResult } from './cms-store';
 
 /*
  * A28 site settings and redirects (MOD-15-API-04, P-0579; TRX-364), as the admin API, each write
@@ -50,9 +50,39 @@ const run = async <T>(
   }
 };
 
+/**
+ * The settings and redirect columns that hold an instant, listed on purpose (#574, as #562's
+ * CMS_TIME_COLUMNS): raw `SELECT *` reads give them back as Postgres text, so each is turned into
+ * ISO 8601 for the contract; every other field is left as read.
+ */
+export const SETTINGS_TIME_COLUMNS: ReadonlySet<string> = new Set([
+  'created_at',
+  'updated_at',
+  'expires_at',
+  'last_hit_at',
+]);
+
+/**
+ * The integer columns read as `bigint` (#574): Postgres hands `int8` back as text, and the
+ * contract declares a number. Converted only when the value is a safe integer; otherwise it throws.
+ */
+export const SETTINGS_INTEGER_COLUMNS: ReadonlySet<string> = new Set(['hits']);
+
+export const safeInteger = (value: unknown): number => {
+  const number = typeof value === 'number' ? value : Number(value);
+  if (typeof value !== 'number' && typeof value !== 'string') throw new Error('not an integer');
+  if (!Number.isSafeInteger(number)) throw new Error(`not a safe integer: ${String(value)}`);
+  return number;
+};
+
 const iso = (row: Row): Row =>
   Object.fromEntries(
-    Object.entries(row).map(([k, v]) => [k, v instanceof Date ? v.toISOString() : v]),
+    Object.entries(row).map(([k, v]) => {
+      if (v === null || v === undefined) return [k, v];
+      if (SETTINGS_TIME_COLUMNS.has(k)) return [k, isoInstant(v)];
+      if (SETTINGS_INTEGER_COLUMNS.has(k)) return [k, safeInteger(v)];
+      return [k, v];
+    }),
   );
 
 /** A settings row as the API returns it. */
@@ -200,7 +230,7 @@ export const postgresCmsSettingsStore = (database: Database): CmsSettingsStore =
             ? Buffer.from(
                 JSON.stringify({
                   l: 'redirects',
-                  v: [new Date(last.created_at as string | Date).toISOString(), String(last.id)],
+                  v: [cursorInstant(last.created_at), String(last.id)],
                 }),
               ).toString('base64url')
             : null,
