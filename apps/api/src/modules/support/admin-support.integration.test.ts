@@ -435,13 +435,21 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('support inbox on PostgreS
     // postgres.js sends a time with milliseconds only; the store writes it with microseconds.
     const decidedAtSet = '2026-12-01T10:00:00.123Z';
     const decidedAt = '2026-12-01T10:00:00.123000Z';
+    // An approval the case once waited on (A14a): nothing clears the pointer after it has run.
+    const [approval] = await owner<{ id: string }[]>`
+      INSERT INTO admin_approvals (permission_key, action, target_type, target_id, reason,
+                                   requested_by)
+      VALUES ('cases.assign', 'case.decide', 'moderation_cases', ${case_ref},
+              'Synthetic test approval', ${agent}::uuid)
+      RETURNING id::text AS id`;
     for (const ended of ['decided', 'closed']) {
       // Decided, sampled for QA and not yet reviewed: what QA takes (case-extras-store.ts).
       await owner`
         UPDATE moderation_cases
            SET status = ${ended}::case_status_t, decided_at = ${decidedAtSet}::timestamptz,
                decision = 'dismiss', claimed_by = ${agent}::uuid, claimed_at = now(),
-               sla_due_at = now() - interval '1 day', sampled_for_qa = true, qa_verdict = NULL
+               sla_due_at = now() - interval '1 day', sampled_for_qa = true, qa_verdict = NULL,
+               pending_approval_id = ${approval!.id}::uuid
          WHERE id = ${case_ref}::uuid`;
       expect(
         await withAck(() => store(supportTicketCases).escalate(actor(agent), ticket.id)),
@@ -456,6 +464,9 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('support inbox on PostgreS
         decided_at: null,
       });
       expect(kase!.due_in_minutes).toBeGreaterThan(ACK_MINUTES - 1);
+      const [pointer] = await owner<{ pending: string | null }[]>`
+        SELECT pending_approval_id::text AS pending FROM moderation_cases WHERE id = ${case_ref}::uuid`;
+      expect(pointer!.pending).toBeNull();
       // The history the reopen cleared is in the escalation's audit row.
       expect((await escalations(ticket.id)).at(-1)).toEqual({
         before: { case_status: ended, decision: 'dismiss', decided_at: decidedAt },
@@ -470,6 +481,7 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('support inbox on PostgreS
         message: 'Only a decided case sampled for QA takes a verdict.',
       });
     }
+    await owner`DELETE FROM admin_approvals WHERE id = ${approval!.id}::uuid`;
     // Claimed, overdue and carrying a decision: still open, so its claim, due time and decision
     // stay, and QA still takes it (the control for the refusals above).
     await owner`

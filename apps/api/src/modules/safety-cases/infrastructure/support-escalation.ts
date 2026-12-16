@@ -17,6 +17,10 @@ import type { SupportEscalation } from '../../support';
 //     decision and decision time cleared (coordinator, 16 Dec 2026), so A14's QA, which takes a
 //     case with `decided_at` set, no longer offers it. The old status, decision and time go to the
 //     escalation's audit row (`before`); the ledger (`moderation_actions`) keeps the decision too.
+//     A pending approval (A14a) is cleared as well: nothing clears it once the approval has run,
+//     and a queued case pointing at one would show in A14 as awaiting approval.
+//     `auto_decided`, `sampled_for_qa` and the `qa_*` columns are left alone: only badge cases
+//     carry them (A26), never a support escalation.
 //     No CHECK or trigger needs them on a queued row: 0001's CHECKs bind `claimed` and `decided`
 //     only, and 0105's trigger acts on `claimed` only.
 
@@ -78,6 +82,8 @@ export const supportTicketCases: SupportEscalation = {
                                ELSE moderation_cases.decision END,
                decided_at = CASE WHEN moderation_cases.status IN ${ENDED} THEN NULL
                                  ELSE moderation_cases.decided_at END,
+               pending_approval_id = CASE WHEN moderation_cases.status IN ${ENDED} THEN NULL
+                                          ELSE moderation_cases.pending_approval_id END,
                updated_at = now()
         RETURNING id::text AS id
       )
