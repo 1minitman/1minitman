@@ -1,12 +1,11 @@
 import type { AppLocale, ContactKind, WebSafetyCategory } from '@1minitman/contracts';
-import type { Tx } from '@1minitman/db';
 import { createHash } from 'node:crypto';
 import type { FieldCipher } from '../../../platform/crypto';
 import { ProblemError } from '../../../platform/errors';
 import type { Logger } from '../../../platform/logger';
 import {
   checkUploadList,
-  planRouting,
+  planAcknowledgement,
   planUploads,
   type ContactForm,
   type ContactLimits,
@@ -15,31 +14,20 @@ import {
 
 // A website contact submission or safety report (MOD-14-API-07, P-0565; TRX-350; MOD-14 plan
 // rules 15–22; rulings of api-coordinator, 15 Dec 2026), in one transaction: the row first (the
-// source of truth), then its uploads, its routing through the two ports, and its acknowledgement
-// through the outbox. Only ids are ever logged: never a name, address, message or detail.
+// source of truth), then its uploads and its acknowledgement through the outbox. The row is left
+// `new`: the worker's `contact.route_submissions` opens its ticket and case (rule 17; P-0640,
+// TRX-424; coordinator, 16 Dec 2026), as this login writes no ticket or case. Only ids are ever
+// logged: never a name, address, message or detail.
 
 /** The column the extra fields are sealed for, per row. */
 export const PAYLOAD_COLUMN = 'contact_submissions.payload_enc';
 /** The column an outbox address is sealed for, per source row. */
 export const RECIPIENT_COLUMN = 'notifications.recipient_enc';
-/** `routed_to` of a safety report sent over `public.forms`: stored, held for staff, not routed. */
+/**
+ * `routed_to` of a safety report sent over `public.forms`: stored and held for staff; the worker
+ * opens only the case of an urgent one (GAP-MOD14-36).
+ */
 export const HELD_RATE_LIMIT = 'held_rate_limit';
-
-/** Opens a support ticket for a stored row (MOD-14's ticket desk; GAP-MOD14-31). */
-export interface ContactTicketOpener {
-  open(
-    tx: Tx,
-    input: { submissionId: string; kind: ContactKind | 'safety'; channel: 'web_form' | 'safety' },
-  ): Promise<{ ticketId: string } | null>;
-}
-
-/** Opens a safety case for an urgent report, and alerts staff (MOD-09's port; GAP-MOD14-31, -35). */
-export interface SafetyCaseOpener {
-  open(
-    tx: Tx,
-    input: { submissionId: string; urgent: boolean },
-  ): Promise<{ caseRef: string } | null>;
-}
 
 export interface NewSubmission {
   id: string;
@@ -58,8 +46,6 @@ export interface NewSubmission {
 
 /** The statements of one submission, inside its transaction. */
 export interface SubmissionTx {
-  /** The transaction itself, for the routing ports. */
-  readonly tx: Tx;
   newId(): Promise<string>;
   /** Writes the row; the trigger sets `reference` and, for a report, `priority` and `sla_due_at`. */
   insert(row: NewSubmission): Promise<{ reference: string; priority: 'normal' | 'urgent' }>;
@@ -72,8 +58,6 @@ export interface SubmissionTx {
   ): Promise<void>;
   /** `routed_to = 'held_rate_limit'`; the row stays `new` for staff. */
   hold(submissionId: string): Promise<void>;
-  /** `routed_to`, `status = 'routed'` and the ticket, when one was opened. */
-  route(submissionId: string, outcome: { routedTo: string; ticketId?: string }): Promise<void>;
   queueAck(input: {
     templateCode: 'W04' | 'W05';
     submissionId: string;
@@ -92,8 +76,6 @@ export interface ContactDeps {
   store: ContactStore;
   /** Null without a field key: extra fields are refused (503) and no acknowledgement is sent. */
   cipher: FieldCipher | null;
-  tickets: ContactTicketOpener;
-  cases: SafetyCaseOpener;
   limits: () => Promise<ContactLimits>;
 }
 
@@ -139,7 +121,7 @@ export const submit = async (
       extra && deps.cipher
         ? await deps.cipher.encrypt(PAYLOAD_COLUMN, id, utf8(JSON.stringify(extra)))
         : null;
-    const { reference, priority } = await tx.insert({
+    const { reference } = await tx.insert({
       id,
       kind: input.kind,
       topic: input.topic ?? null,
@@ -158,13 +140,6 @@ export const submit = async (
       await tx.attachUploads(id, plan.attach, plan.record);
     }
 
-    const plan = planRouting({
-      form: input.form,
-      kind: input.kind,
-      hasEmail: input.email !== undefined,
-      urgent: priority === 'urgent',
-      held: input.held,
-    });
     if (input.held) {
       await tx.hold(id);
       // No metrics counter exists in the API yet: the warning is the count (ids only).
@@ -173,22 +148,14 @@ export const submit = async (
         reason: HELD_RATE_LIMIT,
       });
     }
-    const ticket = plan.ticket
-      ? await deps.tickets.open(tx.tx, { submissionId: id, kind: input.kind, channel: plan.ticket })
-      : null;
-    const safetyCase = plan.safetyCase
-      ? await deps.cases.open(tx.tx, { submissionId: id, urgent: true })
-      : null;
-    if (safetyCase || ticket) {
-      await tx.route(id, {
-        routedTo: safetyCase ? 'safety_case' : 'support',
-        ...(ticket ? { ticketId: ticket.ticketId } : {}),
-      });
-    }
-
-    if (plan.ack && input.email !== undefined) {
+    const ack = planAcknowledgement({
+      form: input.form,
+      hasEmail: input.email !== undefined,
+      held: input.held,
+    });
+    if (ack && input.email !== undefined) {
       await acknowledge(deps.cipher, tx, logger, {
-        templateCode: plan.ack,
+        templateCode: ack,
         submissionId: id,
         email: input.email,
         locale: input.locale,

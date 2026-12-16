@@ -6355,7 +6355,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            author_kind: "member" | "agent" | "system";
+            author_kind: "member" | "agent" | "system" | "visitor";
             /** Format: uuid */
             author_admin_id: string | null;
             agent_display_name: string | null;

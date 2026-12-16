@@ -137,13 +137,7 @@ import {
 import { FORM_TIMING_KEYS, formTokensFor } from './modules/public-forms';
 import { parseLimits, postgresWebUploadStore, WEB_UPLOAD_KEYS } from './modules/web-uploads';
 import { NEWSLETTER_SETTING_KEYS, postgresNewsletterStore } from './modules/newsletter';
-import {
-  CONTACT_KEYS,
-  parseContactLimits,
-  placeholderCaseOpener,
-  placeholderTicketOpener,
-  postgresContactStore,
-} from './modules/contact';
+import { CONTACT_KEYS, parseContactLimits, postgresContactStore } from './modules/contact';
 import {
   accessTokenIssuer,
   accessTokenKeysFromEnv,
@@ -959,14 +953,12 @@ const app = createApp({
       store: postgresWebUploadStore(database),
       ...(exportsStorage ? { storage: exportsStorage } : {}),
     },
-    // MOD-14-API-07 (P-0565, TRX-350): website contact submissions and safety reports. Routing
-    // runs through placeholder ports until the ticket desk and MOD-09's case port land
-    // (GAP-MOD14-31).
+    // MOD-14-API-07 (P-0565, TRX-350): website contact submissions and safety reports, stored
+    // and acknowledged here; the worker's `contact.route_submissions` opens their tickets and
+    // cases (P-0640, TRX-424).
     contact: {
       store: postgresContactStore(database),
       cipher: fieldKeys ? createFieldCipher(fieldKeys) : null,
-      tickets: placeholderTicketOpener(env.APP_ENV),
-      cases: placeholderCaseOpener(env.APP_ENV),
       limits: async () =>
         parseContactLimits({
           retentionMonths: await platformConfig.remoteConfig.getOr(

@@ -1,0 +1,159 @@
+import type { Database } from '@1minitman/db';
+import type postgres from 'postgres';
+import {
+  HELD_RATE_LIMIT,
+  PLACEHOLDER,
+  planRouting,
+  sqlOpeners,
+  type Openers,
+  type SubmissionRow,
+} from '../contact/routing';
+import { defineJob } from '../platform/job';
+import { uuidList } from '../web-uploads/storage';
+
+// `contact.route_submissions` (MOD-14-API-followup-submission-routing, P-0640; TRX-424; migration
+// 0198; plan rule 17; GAP-MOD14-31; coordinator rulings, 16 Dec 2026): every minute, not
+// destructive, may be run now. The public API commits a website submission and answers its
+// reference (rule 18); this job routes it (see `../contact/routing.ts` for where each kind goes).
+// Unrouted rows are `status = 'new'`, not marked spam, of kind `support` or `safety`, with
+// `routed_to` empty, the old placeholder mark, or held (a held report gets its case only).
+// Oldest first, each in its own transaction, claimed FOR UPDATE SKIP LOCKED: the ticket, its
+// messages, the case and the row's `status = 'routed'`, `routed_to` (`support` or `safety_case`) and `ticket_id` commit
+// together, so a row is routed once: a failure rolls the row back to `new`, the run goes on with
+// the others and then fails, and the runner's retry (or the next minute) routes it. Logs counts
+// only: no id, address or message.
+
+/** Submissions listed per query; each is routed in its own transaction. */
+export const ROUTE_BATCH = 100;
+
+export interface RouteOutcome {
+  tickets: number;
+  cases: number;
+  /** Rows that failed this run; left `new` for the next. */
+  failed: number;
+}
+
+export interface RouteOptions {
+  openers?: Openers;
+  batchSize?: number;
+  signal?: AbortSignal;
+  /** Tests only: consider these submissions and no others (the suites share a database). */
+  onlyIds?: readonly string[];
+}
+
+interface Listed {
+  id: string;
+  created_at: string;
+}
+
+/** Whether a row is waiting for this job, on the row aliased `c`. */
+const waiting = (tag: postgres.Sql | postgres.TransactionSql) => {
+  // Both tags build the same fragment; the union has no common call signature.
+  const sql = tag as postgres.Sql;
+  return sql`
+    c.status = 'new' AND c.spam_marked_at IS NULL AND c.kind IN ('support', 'safety')
+    AND (c.routed_to IS NULL OR c.routed_to IN (${PLACEHOLDER}, ${HELD_RATE_LIMIT}))`;
+};
+
+/** One submission, in its own transaction: what it opened, or null when it was not waiting. */
+export const routeSubmission = (
+  database: Database,
+  id: string,
+  openers: Openers = sqlOpeners,
+): Promise<{ ticket: boolean; safetyCase: boolean } | null> =>
+  database.sql.begin(async (tx) => {
+    const [row] = await tx<SubmissionRow[]>`
+      SELECT c.id::text AS id, c.kind::text AS kind, c.email::text AS email, c.topic, c.message,
+             c.priority, c.routed_to AS "routedTo", c.ticket_id::text AS "ticketId"
+        FROM contact_submissions c
+       WHERE c.id = ${id}::uuid AND ${waiting(tx)}
+       FOR UPDATE SKIP LOCKED`;
+    if (!row) return null;
+    const plan = planRouting(row);
+    if (!plan) return null;
+    // A ticket staff already linked is kept: never a second one.
+    const ticketId =
+      plan.ticket && row.ticketId === null ? await openers.ticket(tx, row, plan.ticket) : null;
+    if (plan.safetyCase) await openers.safetyCase(tx, row);
+    await tx`
+      UPDATE contact_submissions
+         SET status = 'routed', routed_to = ${plan.safetyCase ? 'safety_case' : 'support'},
+             ticket_id = COALESCE(${ticketId}::uuid, ticket_id)
+       WHERE id = ${row.id}::uuid`;
+    return { ticket: ticketId !== null, safetyCase: plan.safetyCase };
+  });
+
+export const routeSubmissions = async (
+  database: Database,
+  { openers = sqlOpeners, batchSize = ROUTE_BATCH, signal, onlyIds }: RouteOptions = {},
+  onError: (error: unknown) => void = () => undefined,
+): Promise<RouteOutcome> => {
+  const outcome: RouteOutcome = { tickets: 0, cases: 0, failed: 0 };
+  const scope = uuidList(onlyIds);
+  // Keyset over (created_at, id): a row that fails is not listed again in this run.
+  let after: Listed | null = null;
+  for (;;) {
+    if (signal?.aborted) break;
+    const listed: Listed[] = await database.sql<Listed[]>`
+      SELECT c.id::text AS id, c.created_at::text AS created_at FROM contact_submissions c
+       WHERE ${waiting(database.sql)}
+         AND (${scope}::uuid[] IS NULL OR c.id = ANY (${scope}::uuid[]))
+         AND (${after?.created_at ?? null}::timestamptz IS NULL
+              OR (c.created_at, c.id) > (${after?.created_at ?? null}::timestamptz,
+                                         ${after?.id ?? null}::uuid))
+       ORDER BY c.created_at, c.id
+       LIMIT ${batchSize}`;
+    if (listed.length === 0) break;
+    for (const item of listed) {
+      if (signal?.aborted) break;
+      after = item;
+      try {
+        const opened = await routeSubmission(database, item.id, openers);
+        if (opened?.ticket) outcome.tickets += 1;
+        if (opened?.safetyCase) outcome.cases += 1;
+      } catch (error) {
+        outcome.failed += 1;
+        onError(error);
+      }
+    }
+  }
+  return outcome;
+};
+
+export interface ContactRouteDeps {
+  openers?: Openers;
+  /** Tests only: as `RouteOptions.onlyIds`. */
+  onlyIds?: readonly string[];
+}
+
+export const createContactRoute = (deps: ContactRouteDeps = {}) =>
+  defineJob({
+    name: 'contact.route_submissions',
+    async handle(_payload, { database, logger, signal }) {
+      let firstError: unknown;
+      const outcome = await routeSubmissions(
+        database,
+        {
+          ...(deps.openers ? { openers: deps.openers } : {}),
+          ...(signal ? { signal } : {}),
+          ...(deps.onlyIds ? { onlyIds: deps.onlyIds } : {}),
+        },
+        (error) => {
+          firstError ??= error;
+        },
+      );
+      logger.info('website submissions routed', {
+        tickets: outcome.tickets,
+        cases: outcome.cases,
+        failed: outcome.failed,
+      });
+      // The rows that failed stay `new`; failing the run hands them to the runner's retry.
+      if (outcome.failed > 0) {
+        throw new Error(`${outcome.failed} website submission(s) not routed`, {
+          cause: firstError,
+        });
+      }
+    },
+  });
+
+export const contactRoute = createContactRoute();
