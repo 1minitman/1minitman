@@ -8,12 +8,13 @@ import { DOCS_ONLY_MEMBER_ROUTES } from './docs-only';
 // P-0425; MOD-08-API-01, P-0439). A handler task that mounts one of these removes it here and in
 // docs-only.ts in the same change.
 const EXPECTED = [
-  // MOD-06-API-03
-  'POST /v1/verification/phone/start',
-  'POST /v1/verification/phone/confirm',
   // MOD-06-API-04
   'POST /v1/verification/liveness/session',
   'POST /v1/verification/liveness/result',
+  // MOD-06-API-05
+  'POST /v1/badge/submit',
+  'GET /v1/badge/status',
+  'POST /v1/badge/fix',
   // MOD-09-API-05
   'POST /v1/me/age-check',
   // MOD-07-API-02

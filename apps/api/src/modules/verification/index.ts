@@ -20,26 +20,6 @@ export {
 } from './infrastructure/badge-store';
 export { mountBadgeRoutes, type BadgeRoutesDeps } from './http/badge-routes';
 
-// MOD-06-API-05 (P-0415, TRX-224): submit, status and fix (B9, B10); the API side of the Black
-// Badge payment (`BadgePayment`, read-only: refunds are the worker's `badge.refund`).
-export {
-  type BadgePayment,
-  type BadgeRefundView,
-  type PaidBadgeTransaction,
-} from './application/badge-payment';
-export {
-  badgePaymentFor,
-  productionBadgePayment,
-  readerBadgePayment,
-  sandboxBadgePayment,
-} from './infrastructure/badge-payment';
-export {
-  postgresSubmissionStore,
-  type BadgeStatusView,
-  type BadgeSubmitted,
-  type SubmissionStore,
-} from './infrastructure/submission-store';
-
 // MOD-06-API-06 (P-0416, TRX-225): PM4 and biometric consent withdrawal (rule 21).
 export {
   ENTITLEMENTS_CHANGED_EVENT,
@@ -75,3 +55,17 @@ export {
   BADGE_PERMISSION,
   postgresBadgeReviewStore,
 } from './infrastructure/review-store';
+
+// MOD-06-API-03: the phone step (B1, B2).
+export { createPhoneStep, type PhoneStep, type PhoneStepDeps } from './application/phone-step';
+export type {
+  BadgeCodeSender,
+  BadgeTracking,
+  NumberTypeLookup,
+  PendingPhones,
+  PhoneStepStore,
+} from './application/phone-step-ports';
+export { placeholderNumberLookup } from './infrastructure/number-lookup';
+export { redisPendingPhones } from './infrastructure/pending-phones';
+export { postgresPhoneStepStore } from './infrastructure/phone-step-store';
+export { mountPhoneStepRoutes, type PhoneStepRoutesDeps } from './http/phone-step-routes';
