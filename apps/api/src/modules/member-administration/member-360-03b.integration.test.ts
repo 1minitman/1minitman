@@ -61,21 +61,27 @@ interface TabBody {
   sections: Record<string, Section>;
 }
 
-/** Every key and scalar value of a parsed JSON answer, as text (P-0597). */
-const jsonLeaves = (value: unknown): string[] => {
-  if (value === null || value === undefined) return [];
-  if (Array.isArray(value)) return value.flatMap(jsonLeaves);
-  if (typeof value === 'object')
-    return Object.entries(value as Record<string, unknown>).flatMap(([key, inner]) => [
-      key,
-      ...jsonLeaves(inner),
-    ]);
-  return [String(value)];
+/**
+ * Every string value of a parsed JSON answer with the key it sits under (P-0597). A contact's
+ * phone is text, so a leak is a string; numbers (counts, confidences) and key names are not
+ * member text.
+ */
+const jsonStrings = (value: unknown, key = ''): [string, string][] => {
+  if (typeof value === 'string') return [[key, value]];
+  if (Array.isArray(value)) return value.flatMap((inner) => jsonStrings(inner, key));
+  if (value !== null && typeof value === 'object')
+    return Object.entries(value as Record<string, unknown>).flatMap(([name, inner]) =>
+      jsonStrings(inner, name),
+    );
+  return [];
 };
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/;
-/** An id or a timestamp: generated, never a member's text. */
-const isKeyOrTime = (value: string) => UUID.test(value) || ISO_TIME.test(value);
+// Generated text that four random digits can turn up in by chance: ids and timestamps are cut
+// out of each value (a space, so the halves cannot join into new digits) before the tail check,
+// and generated references and cursors are skipped by key.
+const UUID_IN = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+const ISO_TIME_IN = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})?/g;
+const GENERATED_KEYS = new Set(['public_ref', 'next_cursor']);
+const withoutGenerated = (value: string) => value.replace(UUID_IN, ' ').replace(ISO_TIME_IN, ' ');
 
 describe.skipIf(!url || !ownerUrl)('Member 360 tabs of MOD-05-API-03b on PostgreSQL', () => {
   let database: Database;
@@ -930,10 +936,12 @@ describe.skipIf(!url || !ownerUrl)('Member 360 tabs of MOD-05-API-03b on Postgre
       expect(body.sections.trusted_contacts!.items).toEqual([{ count: 1 }]);
       for (const value of [seeded.trustedName, phone, phone.slice(1), 'sister'])
         expect(text).not.toContain(value);
-      // P-0597: every key and value of the parsed answer, but an id or a timestamp, which four
-      // digits can occur in by chance and which never carry a contact's number.
-      const leaks = jsonLeaves(body).filter(
-        (value) => !isKeyOrTime(value) && (value.includes(phone.slice(1)) || value.includes(tail)),
+      // P-0597: every string of the parsed answer; the full phone anywhere, the last four digits
+      // once ids and timestamps are cut out, and never in a generated reference or cursor.
+      const leaks = jsonStrings(body).filter(
+        ([key, value]) =>
+          value.includes(phone.slice(1)) ||
+          (!GENERATED_KEYS.has(key) && withoutGenerated(value).includes(tail)),
       );
       expect({ role, leaks }).toEqual({ role, leaks: [] });
     }
