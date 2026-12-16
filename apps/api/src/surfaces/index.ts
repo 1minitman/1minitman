@@ -156,6 +156,7 @@ import {
   unwiredFormTimings,
   type PublicFormDeps,
 } from '../modules/public-forms';
+import { mountUploadRoute, type UploadRouteDeps } from '../modules/web-uploads';
 import { mountNewsletterRoutes, type NewsletterStore } from '../modules/newsletter';
 import {
   mountActionsRoutes,
@@ -293,6 +294,8 @@ export interface SurfaceDeps {
    * Absent (tests of other surfaces, the document emitter): the token route answers 503.
    */
   publicForms?: Pick<PublicFormDeps, 'tokens' | 'timings' | 'allowedOrigins'>;
+  /** MOD-14-API-06 (P-0562, TRX-347): website uploads. Absent: the route answers 503. */
+  webUploads?: Omit<UploadRouteDeps, 'forms'>;
   /** MOD-11-API-07 (P-0559, TRX-344): the website newsletter. Absent: its routes answer 503. */
   newsletter?: NewsletterStore;
   // Absent in tests of other surfaces and in the document emitter: the route answers 503.
@@ -830,6 +833,17 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     });
     // MOD-16-API-01 (P-0575; GAP-MOD16-19, TRX-021): W35's version list.
     mountPublicLegalRoutes(router, { ...(deps.memberSetup ? { setup: deps.memberSetup } : {}) });
+    mountUploadRoute(router, {
+      forms: {
+        siteConfig: deps.siteConfig ?? unavailableSiteConfig,
+        rateLimits: deps.rateLimits,
+        idempotency: deps.idempotency,
+        allowedOrigins: deps.publicForms?.allowedOrigins ?? [],
+        tokens: deps.publicForms?.tokens ?? null,
+        timings: deps.publicForms?.timings ?? unwiredFormTimings,
+      },
+      ...(deps.webUploads ?? { appEnv: 'local' }),
+    });
     mountFormTokenRoute(router, {
       siteConfig: deps.siteConfig ?? unavailableSiteConfig,
       tokens: deps.publicForms?.tokens ?? null,

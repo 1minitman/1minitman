@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'bun:test';
+import { createHash } from 'node:crypto';
+import { WebUploadSchema } from '@1minitman/contracts';
 import { errorHandler } from '../../platform/http/problem';
 import { requestContext } from '../../platform/http/middleware';
 import { createRouter, type Router } from '../../platform/http/router';
@@ -12,6 +14,9 @@ import {
 import type { ObjectStorage, UploadDeclaration } from '../../platform/storage';
 import { createFormTokens, mountFormTokenRoute, type PublicFormDeps } from '../public-forms';
 import { formOf, mountUploadRoute, parseLimits, pdfRefused, type WebUploadStore } from '.';
+import { decoyKeyId, withForgedSignature } from './http/upload-route';
+import { startLocalS3 } from '@1minitman/storage/testing';
+import { createR2Storage } from '../../platform/storage/r2-storage';
 
 // `POST /public/v1/uploads` (MOD-14-API-06, P-0562; TRX-347; rule 20; plan §9: oversize or
 // wrong-type file, replayed Idempotency-Key): the pipeline of the purpose's form, then type, PDF
@@ -19,6 +24,8 @@ import { formOf, mountUploadRoute, parseLimits, pdfRefused, type WebUploadStore 
 
 const SITE = 'https://1minitman.test';
 const T0 = 1_797_000_000_000;
+/** The stub presigner's signature: what a real presign of that key would carry. */
+const signatureOf = (key: string) => createHash('sha256').update(key).digest('hex');
 const SEEDED = {
   maxBytes: 5_242_880,
   urlTtlSeconds: 600,
@@ -92,7 +99,7 @@ const setup = async (
       });
       return {
         method: 'PUT' as const,
-        url: `https://quarantine.test/${declaration.key}?sig=x`,
+        url: `https://quarantine.test/${declaration.key}?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Expires=600&X-Amz-Signature=${signatureOf(declaration.key)}`,
         headers: { 'Content-Type': declaration.contentType },
         bytes: declaration.bytes,
         expiresAt: new Date(T0 + 600_000),
@@ -330,6 +337,88 @@ describe('POST /public/v1/uploads', () => {
       bytes: 10,
     });
     expect(res.status).toBe(503);
+  });
+
+  test('a filled honeypot: a 201 shaped like a real upload, field for field, but no row and a URL no PUT can use', async () => {
+    const real = await setup();
+    const realRes = await real.upload({
+      form_token: await real.token('contact'),
+      purpose: 'contact_attachment',
+      mime_type: 'image/png',
+      bytes: 1024,
+    });
+    const realBody = (await realRes.json()) as Record<string, unknown>;
+    const { upload, declared, rows } = await setup();
+    const res = await upload({
+      purpose: 'contact_attachment',
+      mime_type: 'image/png',
+      bytes: 1024,
+      honeypot: 'http://spam.test',
+    });
+    // The status, the headers and the body's schema are a real upload's.
+    expect(res.status).toBe(realRes.status);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    const body = WebUploadSchema.parse(await res.json());
+    expect(Object.keys(body).sort()).toEqual(Object.keys(realBody).sort());
+    for (const key of Object.keys(body)) {
+      expect(typeof body[key as keyof typeof body]).toBe(typeof realBody[key]);
+    }
+    expect(body.headers).toEqual(realBody.headers as Record<string, string>);
+    expect(body.expires_at).toBe(realBody.expires_at as string);
+    expect(body.upload_id).not.toBe(realBody.upload_id);
+    // Nothing is stored: no row.
+    expect(rows).toEqual([]);
+    // The URL is a presign's for a key no real upload holds, with a forged signature.
+    expect(declared).toHaveLength(1);
+    const key = declared[0]!.declaration.key;
+    expect(key).toMatch(/^web\/contact_attachment\/[0-9a-f]{8}-[0-9a-f]{4}-0[0-9a-f]{3}-/);
+    const signature = new URL(body.url).searchParams.get('X-Amz-Signature');
+    expect(signature).toMatch(/^[0-9a-f]{64}$/);
+    expect(signature).not.toBe(signatureOf(key));
+    expect(body.url.startsWith(`https://quarantine.test/${key}?`)).toBe(true);
+  });
+
+  test('a PUT to a forged decoy URL is refused by a store that checks SigV4; the real presign is taken', async () => {
+    const local = startLocalS3();
+    try {
+      const storage = createR2Storage({
+        endpoint: local.endpoint,
+        ...local.credentials,
+        buckets: {
+          quarantine: 'media-quarantine',
+          originals: 'media-originals',
+          variants: 'media-variants',
+          exports: 'exports',
+          backups: 'backups',
+        },
+      });
+      const key = `web/contact_attachment/${decoyKeyId()}`;
+      const presigned = storage.presignUpload({ key, contentType: 'image/png', bytes: 4 });
+      const put = (url: string) =>
+        fetch(url, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'image/png', 'Content-Length': '4' },
+          body: new Uint8Array([1, 2, 3, 4]),
+        });
+      const forged = await put(withForgedSignature(presigned.url));
+      expect(forged.ok).toBe(false);
+      expect(await storage.head({ bucket: 'quarantine', key })).toBeNull();
+      // The control: the same declaration with its real signature is accepted.
+      expect((await put(presigned.url)).ok).toBe(true);
+    } finally {
+      await local.stop();
+    }
+  });
+
+  test('the decoy key is never a v4 UUID, and a forged URL differs from the real one only in its signature', () => {
+    for (let i = 0; i < 200; i++) expect(decoyKeyId()[14]).toBe('0');
+    const url = `https://store.test/q/k?X-Amz-Expires=600&X-Amz-Signature=${'a'.repeat(64)}`;
+    const forged = withForgedSignature(url);
+    const at = url.lastIndexOf('&X-Amz-Signature=') + '&X-Amz-Signature='.length;
+    expect(forged.slice(0, at)).toBe(url.slice(0, at));
+    expect(forged.slice(at)).toMatch(/^[0-9a-f]{64}$/);
+    expect(forged.slice(at)).not.toBe('a'.repeat(64));
+    expect(() => withForgedSignature('https://store.test/q/k?sig=x')).toThrow();
   });
 
   test('a body that is not JSON runs the contact pipeline and is refused (400)', async () => {

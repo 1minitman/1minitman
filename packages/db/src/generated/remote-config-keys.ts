@@ -1498,6 +1498,42 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: 'otp',
   },
+  'web_uploads.max_bytes': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'bytes',
+    min: 1,
+    max: 5242880,
+    group: 'forms',
+  },
+  'web_uploads.mime_types.contact_attachment': {
+    valueType: 'json',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: null,
+    min: null,
+    max: null,
+    group: 'forms',
+  },
+  'web_uploads.mime_types.safety_evidence': {
+    valueType: 'json',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: null,
+    min: null,
+    max: null,
+    group: 'forms',
+  },
+  'web_uploads.url_ttl_seconds': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'seconds',
+    min: 60,
+    max: 3600,
+    group: 'forms',
+  },
 } as const satisfies Record<string, RemoteConfigKeySpec>;
 
 /** A key the migrations seed. */
