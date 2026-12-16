@@ -1,11 +1,13 @@
 import { RedisClient } from 'bun';
 import type { EntitlementSignalRedis } from '@1minitman/entitlements';
 import {
+  createFlutterwaveChargebacks,
   createFlutterwaveClient,
   createFlutterwaveRefunds,
   createFlutterwaveSubscriptionControl,
   createRevenueCatClient,
   createRevenueCatRefunds,
+  type FlutterwaveChargebacks,
   type FlutterwaveClient,
   type FlutterwaveSubscriptionControl,
   type FlutterwaveEnvironment,
@@ -40,6 +42,8 @@ export const createBillingSync = (options: {
   };
   /** The refund calls (P-0519). */
   refunds?: () => NonNullable<Parameters<typeof syncRevenueCatEvents>[0]['refunds']>;
+  /** Flutterwave's chargebacks, for dispute decisions (P-0520). */
+  chargebacks?: () => FlutterwaveChargebacks | null;
   /** The trial identity key's settings (P-0513, TRX-300 keyed). */
   trialIdentity?: () => TrialIdentitySettings;
 }) =>
@@ -57,6 +61,7 @@ export const createBillingSync = (options: {
             revenueCat: options.revenueCat(),
             ...flutterwave,
             ...(options.refunds ? { refunds: options.refunds() } : {}),
+            ...(options.chargebacks ? { chargebacks: options.chargebacks() } : {}),
             ...(options.trialIdentity ? { trialIdentity: options.trialIdentity() } : {}),
             logger,
             notify: (memberId) => entitlements?.changed(memberId) ?? Promise.resolve(),
@@ -112,6 +117,12 @@ export const refundsFromProcess = () => {
   };
 };
 
+/** Flutterwave's chargebacks from the process settings (P-0520); null without the key. */
+export const chargebacksFromProcess = (): FlutterwaveChargebacks | null => {
+  const secretKey = process.env.FLUTTERWAVE_SECRET_KEY?.trim() ?? '';
+  return secretKey ? createFlutterwaveChargebacks({ secretKey }) : null;
+};
+
 /**
  * TRIAL_IDENTITY_KEY and APP_ENV (P-0513). An unset APP_ENV counts as production, so a missing
  * setting never falls back to the unkeyed identity (GAP-MOD10-96 is for local and staging only).
@@ -126,5 +137,6 @@ export const billingSync = createBillingSync({
   redis: signalRedisFromProcess,
   flutterwave: flutterwaveFromProcess,
   refunds: refundsFromProcess,
+  chargebacks: chargebacksFromProcess,
   trialIdentity: trialIdentityFromProcess,
 });
