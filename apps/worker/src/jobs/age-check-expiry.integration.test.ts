@@ -6,7 +6,7 @@ import {
   type Database,
 } from '@1minitman/db';
 import { withSharedTablesLock } from '@1minitman/db/test-support';
-import { databaseTestsReady, workerUrl } from '../platform/test-database';
+import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
 import { ageCheckExpiryStep } from './cases-release-stale';
 
@@ -92,7 +92,9 @@ describe.skipIf(!databaseTestsReady)('age-check expiry (cases.release_stale)', (
 
   beforeAll(async () => {
     worker = createDatabase({ url: workerUrl!, surface: 'worker', appEnv: 'local', max: 2 });
-    other = createDatabase({ url: workerUrl!, surface: 'worker', appEnv: 'local', max: 1 });
+    // The member's own submit (MOD-09-API-05's submit_age_check, migration 0178) runs as the public
+    // API's login, which alone may execute it: the migration role, SET LOCAL ROLE app_api.
+    other = createDatabase({ url: migrationUrl!, surface: 'worker', appEnv: 'local', max: 1 });
     const [admin] = await worker.sql<{ id: string }[]>`
       INSERT INTO admin_users (email, full_name, display_name, status)
       VALUES (${`ace.asker.${crypto.randomUUID().slice(0, 8)}@1minit.com`}, 'Synthetic Asker',
@@ -119,26 +121,37 @@ describe.skipIf(!databaseTestsReady)('age-check expiry (cases.release_stale)', (
     await worker.close();
   });
 
-  // The stand-in for MOD-09-API-05's submit_age_check (#498, migration 0178), which locks the
-  // member's newest request FOR UPDATE before it records the ID: when #498 merges up, this test
-  // calls submit_age_check itself in place of the bare lock.
-  test('submit_age_check stand-in: a request locked by the member’s submit is skipped, then expired by the next run', async () => {
+  // MOD-09-API-05's submit_age_check (#498, migration 0178) against the expiry: the submit locks the
+  // member's newest request FOR UPDATE and records the ID; held, the expiry skips the row (SKIP
+  // LOCKED); committed, the ID is sent, so the request waits for review and never expires.
+  test('submit_age_check: a request the member is sending an ID for is skipped, and once sent never expires', async () => {
+    const [media] = await worker.sql<{ id: string }[]>`
+      INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status, variants)
+      VALUES (${memberOf.G!}, 'evidence', ${`t/ace/${memberOf.G!}/id`}, 'image/jpeg', 1000, 'active',
+              ${JSON.stringify({ original: { key: `u/${memberOf.G!}/id.jpg` } })}::jsonb)
+      RETURNING id::text AS id`;
     let release!: () => void;
     const held = new Promise<void>((resolve) => (release = resolve));
-    let locked!: () => void;
-    const isLocked = new Promise<void>((resolve) => (locked = resolve));
-    const holder = other.sql.begin(async (tx) => {
-      await tx`SELECT id FROM age_verification_requests WHERE id = ${req.G!} FOR UPDATE`;
-      locked();
+    let sent!: () => void;
+    const isSent = new Promise<void>((resolve) => (sent = resolve));
+    const submit = other.sql.begin(async (tx) => {
+      await tx`SELECT set_config('app.user_id', ${memberOf.G!}, true)`;
+      await tx.unsafe('SET LOCAL ROLE app_api');
+      await tx`SELECT * FROM submit_age_check(${memberOf.G!}::uuid, ${media!.id}::uuid, 'Age check sent')`;
+      sent();
       await held;
     });
-    await isLocked;
+    await isSent;
     expect(await expireAgeChecks(worker.sql, { onlyIds: [req.G!] })).toEqual([]);
     release();
-    await holder;
-    expect(await expireAgeChecks(worker.sql, { onlyIds: [req.G!] })).toEqual([
-      { id: req.G!, caseId: caseOf.G!, caseReopened: true },
-    ]);
+    await submit;
+    expect(await expireAgeChecks(worker.sql, { onlyIds: [req.G!] })).toEqual([]);
+    const [row] = await worker.sql<{ status: string; sent: boolean }[]>`
+      SELECT status, submitted_at IS NOT NULL AS sent FROM age_verification_requests WHERE id = ${req.G!}`;
+    expect(row).toEqual({ status: 'open', sent: true });
+    await worker.sql`DELETE FROM admin_notifications WHERE dedupe_key = ${`age-check-submitted:${req.G!}`}`;
+    await worker.sql`UPDATE age_verification_requests SET media_id = NULL WHERE id = ${req.G!}`;
+    await worker.sql`DELETE FROM media_assets WHERE id = ${media!.id}`;
   });
 
   test('overdue with no ID: expired, the case back in the queue (claim cleared, SLA kept); the rest untouched; a rerun changes nothing', async () => {
@@ -173,12 +186,15 @@ describe.skipIf(!databaseTestsReady)('age-check expiry (cases.release_stale)', (
     expect(effects).toEqual({ restrictions: 0, bells: 0 });
 
     // The audit: one system row per expired request, ids and statuses only.
-    const audit = await worker.sql<{ actor_kind: string; after: Record<string, unknown> }[]>`
-      SELECT actor_kind::text AS actor_kind, after FROM admin_audit_log
+    const audit = await worker.sql<
+      { actor_kind: string; before: Record<string, unknown>; after: Record<string, unknown> }[]
+    >`
+      SELECT actor_kind::text AS actor_kind, before, after FROM admin_audit_log
        WHERE action = ${AGE_CHECK_EXPIRE_ACTION} AND target_id = ${req.A!}`;
     expect(audit).toHaveLength(1);
     expect(audit[0]).toEqual({
       actor_kind: 'system',
+      before: { status: 'open' },
       after: { status: 'expired', case_id: caseOf.A!, case_reopened: true },
     });
 
