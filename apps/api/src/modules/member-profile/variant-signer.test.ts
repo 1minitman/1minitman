@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   ADMIN_URL_MAX_SECONDS,
+  BLURRED_RENDITIONS,
   createVariantSigner,
   urlSeconds,
   variantKeyOf,
@@ -84,6 +85,23 @@ describe('createVariantSigner', () => {
     expect(calls).toEqual([
       { bucket: 'variants', key: `u/${USER}/${MEDIA}/a.avif`, seconds: 600, type: 'image/avif' },
     ]);
+  });
+
+  test('the blurred rendition only: signed when there, null (never the sharp review) when not', async () => {
+    const { calls, storage } = recordingStorage();
+    const signer = createVariantSigner({ storage, ttlSeconds: () => Promise.resolve(600) });
+    const blurred = { key: `u/${USER}/${MEDIA}/blurred.jpg`, mime: 'image/jpeg' };
+    const input = {
+      userId: USER,
+      mediaId: MEDIA,
+      audience: 'member' as const,
+      prefer: BLURRED_RENDITIONS,
+    };
+    expect(await signer.sign({ ...input, variants: { review, blurred } })).toMatchObject({
+      url: `https://store.test/variants/u/${USER}/${MEDIA}/blurred.jpg`,
+    });
+    expect(await signer.sign({ ...input, variants: { review } })).toBeNull();
+    expect(calls.map((call) => call.key)).toEqual([`u/${USER}/${MEDIA}/blurred.jpg`]);
   });
 
   test('a member link lives as long as the key says, beyond the console cap', async () => {

@@ -5,6 +5,7 @@ import {
   OnboardingStepResponseSchema,
 } from '../schemas/member-onboarding';
 import { MEMBER_TOKEN_SECURITY, problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operation';
+import { memberGuardProblems, ONBOARDING_MEMBER_STATUSES } from './member-guard';
 
 // Onboarding (MOD-03-API-03b; MOD-03 plan §4.1). The member token of the onboarding session
 // (GAP-MOD03-49); both calls refuse an account that is not in onboarding.
@@ -28,8 +29,7 @@ export const onboardingStepRoute = createRoute({
   },
   responses: {
     ...problemResponses(
-      'unauthenticated',
-      'session_expired',
+      ...memberGuardProblems(ONBOARDING_MEMBER_STATUSES),
       'validation',
       'age_gate_blocked',
       'illegal_state',
@@ -54,8 +54,7 @@ export const onboardingCompleteRoute = createRoute({
   [RATE_LIMIT_POLICY_EXTENSION]: null,
   responses: {
     ...problemResponses(
-      'unauthenticated',
-      'session_expired',
+      ...memberGuardProblems(ONBOARDING_MEMBER_STATUSES),
       'onboarding_incomplete',
       'illegal_state',
       'dependency_unavailable',
