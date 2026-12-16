@@ -17,3 +17,6 @@ export const ADMIN_ALL_CHANNEL = 'ch:admin:all';
 
 /** Set of a member's open connection ids, 120 s TTL refreshed by the heartbeat [DD §14]. */
 export const connectionKey = (userId: string) => `ws:conn:${userId}`;
+
+/** A member's live presence, 120 s TTL refreshed by the heartbeat [DD §14] (MOD-07, P-0437). */
+export const presenceKey = (userId: string) => `presence:${userId}`;
