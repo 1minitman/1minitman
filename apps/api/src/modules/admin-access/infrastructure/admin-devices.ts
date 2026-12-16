@@ -447,7 +447,7 @@ export const createAdminDevices = (deps: {
             errors: [
               {
                 path: 'mfa_factor_id',
-                code: 'not_passkey',
+                code: 'not_allowed',
                 message: 'not a confirmed passkey of yours',
               },
             ],

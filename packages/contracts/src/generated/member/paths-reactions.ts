@@ -17,7 +17,7 @@ export interface paths {
         put?: never;
         /**
          * React to a card: Like, Somewhat or Pass (D1, D4)
-         * @description Written only through `record_reaction()` (rules 1–8). `client_id` is the outbox key: a replay returns the first outcome with `replayed: true` and writes nothing. Pass is open to everyone and returns `undo_until`; Like and Somewhat need the Black Badge (403 `entitlement`, upsell `B0`; the pending action is stored). `match` is set when this reaction completed or upgraded the pair’s match. The target must be a card served to the member that local day or the day before (`feed:served:*`), else 404 `not_found`; 503 `dependency_unavailable` when that cannot be checked. 404 `not_found` too for a target that is not active or is hidden. 403 `restricted` for a member restricted from `discovery` or `new_conversations` (MOD-07-API-04).
+         * @description Written only through `record_reaction()` (rules 1–8). `client_id` is the outbox key: a replay returns the first outcome with `replayed: true` and writes nothing. Pass is open to everyone and returns `undo_until`; Like and Somewhat need the Black Badge (403 `entitlement`, upsell `B0`; the pending action is stored). `match` is set when this reaction completed or upgraded the pair’s match. The target must be a card served to the member that local day or the day before (`feed:served:*`), else 404 `not_found`; 503 `dependency_unavailable` when that cannot be checked. 404 `not_found` too for a target that is not active or is hidden. 403 `restricted` for a member restricted from `discovery` or `new_conversations` (MOD-07-API-04). The member’s first reaction to a target in a local day spends one daily spec view (rule 10; MOD-07-API-03); at the cap: 402 `quota_exhausted` with `limit`, `used` and `upsell` (`B0` for unverified, `D15` Premium for verified Free; rule 11), nothing written. A replay, a second reaction to the same target that day, and Undo or Rewind spend and refund nothing.
          */
         post: {
             parameters: {
@@ -50,7 +50,16 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `entitlement`: Entitlement required; `blocked`: Blocked; `restricted`: Account restricted */
+                /** @description `quota_exhausted`: Quota exhausted */
+                402: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `entitlement`: Entitlement required; `blocked`: Blocked; `restricted`: Account restricted */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -61,6 +70,15 @@ export interface paths {
                 };
                 /** @description `not_found`: Not found */
                 404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -156,7 +174,16 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `nothing_to_undo`: Nothing to undo */
+                /** @description `suspended`: Account suspended */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `nothing_to_undo`: Nothing to undo */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -185,6 +212,15 @@ export interface paths {
                 };
                 /** @description `internal`: Internal error */
                 500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -244,7 +280,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `entitlement`: Entitlement required */
+                /** @description `suspended`: Account suspended; `entitlement`: Entitlement required */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -253,7 +289,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `nothing_to_undo`: Nothing to undo */
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `nothing_to_undo`: Nothing to undo */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -282,6 +318,15 @@ export interface paths {
                 };
                 /** @description `internal`: Internal error */
                 500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
                     headers: {
                         [name: string]: unknown;
                     };

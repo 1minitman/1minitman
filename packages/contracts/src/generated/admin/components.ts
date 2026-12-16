@@ -80,6 +80,9 @@ export interface components {
             is_active: boolean;
             etag: string;
         };
+        AdminHelpReason: {
+            reason: string;
+        };
         AdminAgeCheck: {
             /** Format: uuid */
             id: string;
@@ -528,6 +531,90 @@ export interface components {
             mime_type: string;
             /** Format: date-time */
             expires_at: string;
+        };
+        AdminAnalyticsFunnel: {
+            segments: {
+                segment: string;
+                steps: {
+                    /** @enum {string} */
+                    step: "signup" | "onboarded" | "verified" | "first_match" | "first_intro" | "first_chat" | "paid";
+                    members: components["schemas"]["AnalyticsMemberCell"];
+                    conversion: number | null;
+                }[];
+            }[];
+            total: {
+                /** @enum {string} */
+                step: "signup" | "onboarded" | "verified" | "first_match" | "first_intro" | "first_chat" | "paid";
+                members: components["schemas"]["AnalyticsMemberCell"] & (Record<string, never> | null);
+                conversion: number | null;
+            }[];
+        };
+        /** @description A count of members. When it is 1 to 9, `suppressed` is true and `value` is null: the console shows "<10" (rule 12). Zero is shown. */
+        AnalyticsMemberCell: {
+            value: number | null;
+            suppressed: boolean;
+        };
+        AdminAnalyticsRetention: {
+            rows: {
+                /** Format: date */
+                cohort: string;
+                size: components["schemas"]["AnalyticsMemberCell"];
+                periods: {
+                    n: number;
+                    active: components["schemas"]["AnalyticsMemberCell"];
+                    share: number | null;
+                }[];
+            }[];
+        };
+        AdminAnalyticsMatching: {
+            match_rate: components["schemas"]["AnalyticsRateCell"];
+            maybe_share: components["schemas"]["AnalyticsRateCell"];
+            intro_start_rate: components["schemas"]["AnalyticsRateCell"];
+            intro_completion: components["schemas"]["AnalyticsRateCell"];
+            keep_talking_rate: components["schemas"]["AnalyticsRateCell"];
+            expired_intro_rate: components["schemas"]["AnalyticsRateCell"];
+        };
+        /** @description A rate, to four decimals. Suppressed, both parts and the rate, when the members behind its denominator number 1 to 9, or when its numerator counts members and is 1 to 9; a numerator counting events (reports, blocks, matches, sessions) follows the denominator rule only (rule 12). */
+        AnalyticsRateCell: {
+            numerator: number | null;
+            denominator: number | null;
+            rate: number | null;
+            suppressed: boolean;
+        };
+        AdminAnalyticsSafety: {
+            active_members: components["schemas"]["AnalyticsMemberCell"];
+            reports_per_1000_active: components["schemas"]["AnalyticsRateCell"];
+            fake_or_scam_reports_per_1000_active: components["schemas"]["AnalyticsRateCell"];
+            report_sla_compliance: components["schemas"]["AnalyticsRateCell"];
+            under_one_hour_compliance: components["schemas"]["AnalyticsRateCell"];
+            escalation_acknowledge: {
+                median_seconds: number | null;
+                acknowledged: number;
+                open: number;
+                suppressed: boolean;
+            };
+            blocks_per_1000_active: components["schemas"]["AnalyticsRateCell"];
+            restriction_rate: components["schemas"]["AnalyticsRateCell"];
+            appeal_overturn_rate: components["schemas"]["AnalyticsRateCell"];
+        };
+        AdminAnalyticsMarkets: {
+            rows: {
+                country: string;
+                signups: components["schemas"]["AnalyticsMemberCell"];
+                verified: components["schemas"]["AnalyticsMemberCell"];
+                matches: number;
+                active: components["schemas"]["AnalyticsMemberCell"];
+                reports_per_1000_active: components["schemas"]["AnalyticsRateCell"];
+                paid: components["schemas"]["AnalyticsMemberCell"];
+            }[];
+            total: {
+                signups: components["schemas"]["AnalyticsMemberCell"] & (Record<string, never> | null);
+                verified: components["schemas"]["AnalyticsMemberCell"] & (Record<string, never> | null);
+                matches: number;
+                active: components["schemas"]["AnalyticsMemberCell"] & (Record<string, never> | null);
+                reports_per_1000_active: components["schemas"]["AnalyticsRateCell"] & (Record<string, never> | null);
+                paid: components["schemas"]["AnalyticsMemberCell"] & (Record<string, never> | null);
+            };
         };
         AdminAnnouncementPage: {
             items: components["schemas"]["AdminAnnouncement"][];
@@ -1183,6 +1270,8 @@ export interface components {
             gate: "black_badge" | "premium" | "gold";
             /** Format: uuid */
             target_user_id: string | null;
+            /** Format: uuid */
+            target_ref: string | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -1213,6 +1302,137 @@ export interface components {
             /** @enum {string} */
             verdict: "agree" | "disagree";
             reason?: string;
+        };
+        AdminRefundCreate: {
+            /** Format: uuid */
+            transaction_id: string;
+            amount_usd_cents: number;
+            /** @enum {string} */
+            refund_reason: "customer_request" | "duplicate" | "service_issue" | "goodwill";
+            /** @enum {string} */
+            access_action?: "keep_until_period_end" | "revoke_now" | "not_applicable";
+            reason: string;
+            /** Format: uuid */
+            approver_id?: string;
+        };
+        AdminRefundList: {
+            items: components["schemas"]["AdminRefund"][];
+        };
+        AdminRefund: {
+            /** Format: uuid */
+            id: string;
+            public_ref: string;
+            /** Format: uuid */
+            transaction_id: string;
+            amount_usd_cents: number;
+            reason: string;
+            /** @enum {string} */
+            status: "pending_approval" | "pending" | "processing" | "succeeded" | "failed" | "cancelled";
+            /** @enum {string} */
+            initiated_by: "system" | "admin";
+            /** Format: uuid */
+            admin_id: string | null;
+            /** Format: uuid */
+            approval_id: string | null;
+            provider_refund_id: string | null;
+            /** @enum {string|null} */
+            access_action: "keep_until_period_end" | "revoke_now" | "not_applicable" | null;
+            failure_message: string | null;
+            attempts: number;
+            store_guided: boolean;
+            attention: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            completed_at: string | null;
+        };
+        AdminDisputeList: {
+            items: components["schemas"]["AdminDispute"][];
+        };
+        AdminDispute: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            transaction_id: string;
+            /** Format: uuid */
+            user_id: string;
+            provider_dispute_id: string;
+            reason: string;
+            amount_usd_cents: number;
+            /** @enum {string} */
+            status: "needs_response" | "under_review" | "won" | "lost" | "closed";
+            /** Format: date-time */
+            evidence_due_by: string | null;
+            overdue: boolean;
+            /** Format: date-time */
+            evidence_submitted_at: string | null;
+            /** Format: date-time */
+            closed_at: string | null;
+            /** @enum {string|null} */
+            decision: "accepted" | "declined" | null;
+            /** Format: uuid */
+            decided_by: string | null;
+            /** Format: date-time */
+            decided_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        AdminDisputeDetail: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            transaction_id: string;
+            /** Format: uuid */
+            user_id: string;
+            provider_dispute_id: string;
+            reason: string;
+            amount_usd_cents: number;
+            /** @enum {string} */
+            status: "needs_response" | "under_review" | "won" | "lost" | "closed";
+            /** Format: date-time */
+            evidence_due_by: string | null;
+            overdue: boolean;
+            /** Format: date-time */
+            evidence_submitted_at: string | null;
+            /** Format: date-time */
+            closed_at: string | null;
+            /** @enum {string|null} */
+            decision: "accepted" | "declined" | null;
+            /** Format: uuid */
+            decided_by: string | null;
+            /** Format: date-time */
+            decided_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+            evidence: components["schemas"]["AdminDisputeEvidenceSection"][];
+            transaction: {
+                kind: string;
+                status: string;
+                amount_usd_cents: number;
+                product_code: string;
+                /** Format: date-time */
+                occurred_at: string | null;
+            };
+        };
+        AdminDisputeEvidenceSection: {
+            /** @enum {string} */
+            key: "receipt" | "terms" | "refund_policy" | "service" | "purchase_context" | "three_ds" | "communications";
+            recorded: boolean;
+            included: boolean;
+            facts: {
+                [key: string]: unknown;
+            };
+        };
+        AdminDisputeAccept: {
+            reason: string;
+        };
+        AdminDisputeSubmit: {
+            comment: string;
+            reason: string;
+            sections?: ("receipt" | "terms" | "refund_policy" | "service" | "purchase_context" | "three_ds" | "communications")[];
+        };
+        AdminDisputeEvidenceBuild: {
+            reason: string;
         };
         AdminBreakGlassClosed: {
             /** Format: uuid */
@@ -1769,6 +1989,312 @@ export interface components {
             /** Format: uuid */
             approver_id?: string;
         };
+        AdminCmsPageList: {
+            items: components["schemas"]["AdminCmsPage"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminCmsPage: {
+            /** Format: uuid */
+            id: string;
+            slug: string;
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+            /** @enum {string} */
+            page_type: "home" | "standard" | "landing" | "legal_wrapper" | "listing";
+            /** @enum {string} */
+            template: "landing" | "generic" | "legal" | "safety" | "careers" | "investors" | "press" | "help" | "contact" | "how_it_works" | "plans" | "download" | "offer" | "waitlist" | "about" | "stories" | "journal" | "newsletter" | "status" | "campaign" | "error";
+            /** Format: uuid */
+            parent_id: string | null;
+            /** @enum {string} */
+            nav_visibility: "header" | "footer" | "both" | "hidden";
+            title: string;
+            seo_title: string | null;
+            seo_description: string | null;
+            /** Format: uuid */
+            og_image_id: string | null;
+            canonical_override: string | null;
+            noindex: boolean;
+            breadcrumb_label: string | null;
+            /** @enum {string|null} */
+            legal_kind: "terms" | "privacy" | "guidelines" | "biometric_notice" | "cookies" | "accessibility" | "offer_terms" | "refund_policy" | null;
+            campaign_code: string | null;
+            ref_code: string | null;
+            /** @enum {string} */
+            default_store_behaviour: "auto" | "app_store" | "google_play";
+            /** Format: date-time */
+            expires_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** @enum {string} */
+            status: "draft" | "in_review" | "approved" | "scheduled" | "published" | "archived";
+            version: number;
+            /** @description Send in `If-Match` to change this row. */
+            etag: string;
+            /**
+             * Format: uuid
+             * @description The publish snapshot the website serves; a newer draft never replaces it.
+             */
+            live_revision_id: string | null;
+            live_version: string | null;
+            /** Format: date-time */
+            submitted_at: string | null;
+            /** Format: uuid */
+            approved_by: string | null;
+            /** Format: date-time */
+            approved_at: string | null;
+            /** Format: uuid */
+            published_by: string | null;
+            /** Format: date-time */
+            published_at: string | null;
+            /** Format: date-time */
+            publish_at: string | null;
+            /** Format: date-time */
+            unpublish_at: string | null;
+            /** Format: date-time */
+            archived_at: string | null;
+            review_comment: string | null;
+            /** Format: uuid */
+            translation_group_id: string | null;
+            /** Format: uuid */
+            native_reviewed_by: string | null;
+            /** Format: date-time */
+            native_reviewed_at: string | null;
+            fallback_to_en: boolean;
+            /** Format: uuid */
+            updated_by: string | null;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        AdminCmsPageCreate: {
+            slug: string;
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+            /** @enum {string} */
+            page_type?: "home" | "standard" | "landing" | "legal_wrapper" | "listing";
+            /** @enum {string} */
+            template: "landing" | "generic" | "legal" | "safety" | "careers" | "investors" | "press" | "help" | "contact" | "how_it_works" | "plans" | "download" | "offer" | "waitlist" | "about" | "stories" | "journal" | "newsletter" | "status" | "campaign" | "error";
+            /** Format: uuid */
+            parent_id?: string | null;
+            /** @enum {string} */
+            nav_visibility?: "header" | "footer" | "both" | "hidden";
+            title: string;
+            seo_title?: string | null;
+            seo_description?: string | null;
+            /** Format: uuid */
+            og_image_id?: string | null;
+            canonical_override?: string | null;
+            noindex?: boolean;
+            breadcrumb_label?: string | null;
+            /** @enum {string|null} */
+            legal_kind?: "terms" | "privacy" | "guidelines" | "biometric_notice" | "cookies" | "accessibility" | "offer_terms" | "refund_policy" | null;
+            campaign_code?: string | null;
+            ref_code?: string | null;
+            /** @enum {string} */
+            default_store_behaviour?: "auto" | "app_store" | "google_play";
+            /** Format: date-time */
+            expires_at?: string | null;
+            /** Format: uuid */
+            translation_group_id?: string | null;
+            fallback_to_en?: boolean;
+            reason: string;
+        };
+        AdminCmsPagePatch: {
+            slug?: string;
+            /** @enum {string} */
+            page_type?: "home" | "standard" | "landing" | "legal_wrapper" | "listing";
+            /** @enum {string} */
+            template?: "landing" | "generic" | "legal" | "safety" | "careers" | "investors" | "press" | "help" | "contact" | "how_it_works" | "plans" | "download" | "offer" | "waitlist" | "about" | "stories" | "journal" | "newsletter" | "status" | "campaign" | "error";
+            /** Format: uuid */
+            parent_id?: string | null;
+            /** @enum {string} */
+            nav_visibility?: "header" | "footer" | "both" | "hidden";
+            title?: string;
+            seo_title?: string | null;
+            seo_description?: string | null;
+            /** Format: uuid */
+            og_image_id?: string | null;
+            canonical_override?: string | null;
+            noindex?: boolean;
+            breadcrumb_label?: string | null;
+            /** @enum {string|null} */
+            legal_kind?: "terms" | "privacy" | "guidelines" | "biometric_notice" | "cookies" | "accessibility" | "offer_terms" | "refund_policy" | null;
+            campaign_code?: string | null;
+            ref_code?: string | null;
+            /** @enum {string} */
+            default_store_behaviour?: "auto" | "app_store" | "google_play";
+            /** Format: date-time */
+            expires_at?: string | null;
+            /** Format: uuid */
+            translation_group_id?: string | null;
+            fallback_to_en?: boolean;
+            reason: string;
+        };
+        AdminCmsStep: {
+            reason: string;
+            comment?: string;
+        };
+        AdminCmsSchedule: {
+            reason: string;
+            /** Format: date-time */
+            publish_at: string;
+        };
+        AdminCmsRevisionList: {
+            items: components["schemas"]["AdminCmsRevision"][];
+        };
+        AdminCmsRevision: {
+            /** Format: uuid */
+            id: string;
+            version: number;
+            /** @enum {string} */
+            kind: "save" | "submit" | "approve" | "publish" | "unpublish" | "restore";
+            /** @enum {string|null} */
+            status: "draft" | "in_review" | "approved" | "scheduled" | "published" | "archived" | null;
+            comment: string | null;
+            /** Format: uuid */
+            created_by: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        AdminCmsBlockList: {
+            items: components["schemas"]["AdminCmsBlock"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminCmsBlock: {
+            /** Format: uuid */
+            id: string;
+            key: string;
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+            name: string | null;
+            reusable: boolean;
+            /** @enum {string} */
+            kind: "hero_promise" | "proof_trio" | "intro_ring_explainer" | "feature_list" | "promise_band" | "plans_teaser" | "plan_cards" | "plan_compare_table" | "billing_facts" | "black_badge_explainer" | "stories_teaser" | "city_strip" | "press_logos" | "faq_list" | "cta_band" | "download_panel" | "interest_tiles" | "circle_invite" | "page_header" | "rich_text" | "media_feature" | "steps_timeline" | "timeline" | "glossary" | "values_list" | "team_grid" | "emergency_numbers" | "tips_list" | "cta_pair" | "help_links" | "offer_claim" | "waitlist_form" | "newsletter_signup" | "form_embed" | "job_list" | "media_kit" | "legal_document_view" | "investor_updates_list" | "facts_box" | "documents_on_request" | "disclaimer" | "family_strip" | "hero" | "proof_strip" | "how_it_works" | "interests" | "plans" | "stories" | "circle" | "get_the_app" | "faq" | "cta" | "image" | "footer";
+            content: {
+                [key: string]: unknown;
+            };
+            /** @enum {string} */
+            status: "draft" | "in_review" | "approved" | "scheduled" | "published" | "archived";
+            version: number;
+            /** @description Send in `If-Match` to change this row. */
+            etag: string;
+            /**
+             * Format: uuid
+             * @description The publish snapshot the website serves; a newer draft never replaces it.
+             */
+            live_revision_id: string | null;
+            live_version: string | null;
+            /** Format: date-time */
+            submitted_at: string | null;
+            /** Format: uuid */
+            approved_by: string | null;
+            /** Format: date-time */
+            approved_at: string | null;
+            /** Format: uuid */
+            published_by: string | null;
+            /** Format: date-time */
+            published_at: string | null;
+            /** Format: date-time */
+            publish_at: string | null;
+            /** Format: date-time */
+            unpublish_at: string | null;
+            /** Format: date-time */
+            archived_at: string | null;
+            review_comment: string | null;
+            /** Format: uuid */
+            translation_group_id: string | null;
+            /** Format: uuid */
+            native_reviewed_by: string | null;
+            /** Format: date-time */
+            native_reviewed_at: string | null;
+            fallback_to_en: boolean;
+            /** Format: uuid */
+            updated_by: string | null;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        AdminCmsBlockCreate: {
+            key: string;
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+            name?: string | null;
+            reusable?: boolean;
+            /** @enum {string} */
+            kind: "hero_promise" | "proof_trio" | "intro_ring_explainer" | "feature_list" | "promise_band" | "plans_teaser" | "plan_cards" | "plan_compare_table" | "billing_facts" | "black_badge_explainer" | "stories_teaser" | "city_strip" | "press_logos" | "faq_list" | "cta_band" | "download_panel" | "interest_tiles" | "circle_invite" | "page_header" | "rich_text" | "media_feature" | "steps_timeline" | "timeline" | "glossary" | "values_list" | "team_grid" | "emergency_numbers" | "tips_list" | "cta_pair" | "help_links" | "offer_claim" | "waitlist_form" | "newsletter_signup" | "form_embed" | "job_list" | "media_kit" | "legal_document_view" | "investor_updates_list" | "facts_box" | "documents_on_request" | "disclaimer" | "family_strip" | "hero" | "proof_strip" | "how_it_works" | "interests" | "plans" | "stories" | "circle" | "get_the_app" | "faq" | "cta" | "image" | "footer";
+            content: {
+                [key: string]: unknown;
+            };
+            /** Format: uuid */
+            translation_group_id?: string | null;
+            fallback_to_en?: boolean;
+            reason: string;
+        };
+        AdminCmsBlockPatch: {
+            name?: string | null;
+            reusable?: boolean;
+            content?: {
+                [key: string]: unknown;
+            };
+            /** Format: uuid */
+            translation_group_id?: string | null;
+            fallback_to_en?: boolean;
+            reason: string;
+        };
+        AdminCmsPageSections: {
+            page: components["schemas"]["AdminCmsPage"];
+            sections: components["schemas"]["AdminCmsSection"][];
+        };
+        AdminCmsSection: {
+            /** Format: uuid */
+            id: string;
+            position: number;
+            /** Format: uuid */
+            block_id: string | null;
+            inline_content: components["schemas"]["AdminCmsInlineContent"];
+            is_visible: boolean;
+            /** @enum {string} */
+            surface: "bg" | "surface" | "ink_band";
+            anchor_id: string | null;
+            visible_locales: ("en" | "pcm" | "fr")[] | null;
+            /** Format: date-time */
+            visible_from: string | null;
+            /** Format: date-time */
+            visible_until: string | null;
+        };
+        AdminCmsInlineContent: {
+            /** @enum {string} */
+            kind: "hero_promise" | "proof_trio" | "intro_ring_explainer" | "feature_list" | "promise_band" | "plans_teaser" | "plan_cards" | "plan_compare_table" | "billing_facts" | "black_badge_explainer" | "stories_teaser" | "city_strip" | "press_logos" | "faq_list" | "cta_band" | "download_panel" | "interest_tiles" | "circle_invite" | "page_header" | "rich_text" | "media_feature" | "steps_timeline" | "timeline" | "glossary" | "values_list" | "team_grid" | "emergency_numbers" | "tips_list" | "cta_pair" | "help_links" | "offer_claim" | "waitlist_form" | "newsletter_signup" | "form_embed" | "job_list" | "media_kit" | "legal_document_view" | "investor_updates_list" | "facts_box" | "documents_on_request" | "disclaimer" | "family_strip" | "hero" | "proof_strip" | "how_it_works" | "interests" | "plans" | "stories" | "circle" | "get_the_app" | "faq" | "cta" | "image" | "footer";
+            content: {
+                [key: string]: unknown;
+            };
+        } | null;
+        AdminCmsSectionsPut: {
+            sections: components["schemas"]["AdminCmsSectionInput"][];
+            reason: string;
+        };
+        AdminCmsSectionInput: {
+            /** Format: uuid */
+            block_id?: string | null;
+            inline_content?: components["schemas"]["AdminCmsInlineContent"];
+            /** @default true */
+            is_visible: boolean;
+            /**
+             * @default bg
+             * @enum {string}
+             */
+            surface: "bg" | "surface" | "ink_band";
+            anchor_id?: string | null;
+            visible_locales?: ("en" | "pcm" | "fr")[] | null;
+            /** Format: date-time */
+            visible_from?: string | null;
+            /** Format: date-time */
+            visible_until?: string | null;
+        };
         AdminMarketLanguageList: {
             items: components["schemas"]["AdminCatalogueLanguage"][];
         };
@@ -2230,6 +2756,32 @@ export interface components {
             /** Format: date-time */
             expires_at: string;
         };
+        AdminFeedbackPage: {
+            items: components["schemas"]["AdminFeedbackItem"][];
+            next_cursor: string | null;
+            weekly: components["schemas"]["AdminFeedbackWeek"][];
+        };
+        AdminFeedbackItem: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            member_id: string | null;
+            rating: number;
+            text: string | null;
+            screen_code: string | null;
+            /** @enum {string|null} */
+            platform: "ios" | "android" | "web" | null;
+            app_version: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        AdminFeedbackWeek: {
+            week: string;
+            /** Format: date */
+            week_start: string;
+            count: number;
+            average_rating: number;
+        };
         AdminGrantPage: {
             items: components["schemas"]["AdminGrant"][];
             next_cursor: string | null;
@@ -2282,6 +2834,239 @@ export interface components {
             reason: string;
             /** Format: uuid */
             approver_id?: string;
+        };
+        AdminGroupsPage: {
+            items: components["schemas"]["AdminGroupRow"][];
+            next_cursor: string | null;
+            has_more: boolean;
+        };
+        AdminGroupRow: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            description: string | null;
+            /** Format: uuid */
+            owner_id: string;
+            owner_nickname: string | null;
+            owner_role: string;
+            city_id: number | null;
+            join_rule: components["schemas"]["GroupJoinRule"];
+            post_rule: components["schemas"]["GroupPostRule"];
+            status: components["schemas"]["GroupStatus"];
+            member_count: number;
+            max_members: number;
+            /** Format: date-time */
+            created_at: string;
+        };
+        /** @enum {string} */
+        GroupJoinRule: "public" | "ask" | "invite";
+        /** @enum {string} */
+        GroupPostRule: "premium_plus" | "admins";
+        /** @enum {string} */
+        GroupStatus: "pending_review" | "active" | "paused" | "removed" | "deleted";
+        AdminGroupDetail: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            description: string | null;
+            /** Format: uuid */
+            owner_id: string;
+            owner_nickname: string | null;
+            owner_role: string;
+            city_id: number | null;
+            join_rule: components["schemas"]["GroupJoinRule"];
+            post_rule: components["schemas"]["GroupPostRule"];
+            status: components["schemas"]["GroupStatus"];
+            member_count: number;
+            max_members: number;
+            /** Format: date-time */
+            created_at: string;
+            topic: components["schemas"]["GroupTopic"];
+            icon_key: string | null;
+            slug: string | null;
+            rules: components["schemas"]["GroupRule"][];
+            review_note_key: string | null;
+            /** Format: date-time */
+            rename_requested_at: string | null;
+            member_counts: {
+                by_role: {
+                    owner: number;
+                    admin: number;
+                    member: number;
+                };
+                by_status: {
+                    active?: number;
+                    pending_approval?: number;
+                    invited?: number;
+                    left?: number;
+                    removed?: number;
+                    banned?: number;
+                };
+            };
+            flagged_message_count: number;
+            report_count: number;
+            event_count: number;
+        };
+        /** @enum {string} */
+        GroupTopic: "food" | "music" | "books" | "faith" | "fitness" | "travel" | "sport" | "culture" | "other";
+        GroupRule: {
+            position: number;
+            text: string;
+        };
+        AdminGroupAction: {
+            reason: string;
+        };
+        AdminGroupTransfer: {
+            reason: string;
+            /** Format: uuid */
+            user_id: string;
+        };
+        AdminGroupRenameRequest: {
+            reason: string;
+            note_key: string;
+        };
+        AdminHelpCategoryList: {
+            items: components["schemas"]["AdminHelpCategory"][];
+        };
+        AdminHelpCategory: {
+            id: number;
+            key: string;
+            title_key: string;
+            icon: string;
+            deep_link: string | null;
+            sort: number;
+            is_active: boolean;
+            etag: string;
+        };
+        AdminHelpCategoryCreate: {
+            key: string;
+            title_key: string;
+            icon: string;
+            deep_link?: string | null;
+            sort?: number;
+            is_active?: boolean;
+            reason: string;
+        };
+        AdminHelpCategoryPatch: {
+            key?: string;
+            title_key?: string;
+            icon?: string;
+            deep_link?: string | null;
+            sort?: number;
+            is_active?: boolean;
+            reason: string;
+        };
+        AdminHelpArticlePage: {
+            items: components["schemas"]["AdminHelpArticleSummary"][];
+            next_cursor: string | null;
+        };
+        AdminHelpArticleSummary: {
+            /** Format: uuid */
+            id: string;
+            category_id: number;
+            category_key: string;
+            slug: string;
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+            title: string;
+            /** @enum {string} */
+            status: "draft" | "in_review" | "approved" | "scheduled" | "published" | "archived";
+            version: number;
+            is_popular: boolean;
+            view_count: number;
+            helpful_yes: number;
+            helpful_no: number;
+            /** Format: uuid */
+            live_revision_id: string | null;
+            /** Format: uuid */
+            updated_by: string | null;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        AdminHelpArticle: {
+            /** Format: uuid */
+            id: string;
+            category_id: number;
+            category_key: string;
+            slug: string;
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+            title: string;
+            /** @enum {string} */
+            status: "draft" | "in_review" | "approved" | "scheduled" | "published" | "archived";
+            version: number;
+            is_popular: boolean;
+            view_count: number;
+            helpful_yes: number;
+            helpful_no: number;
+            /** Format: uuid */
+            live_revision_id: string | null;
+            /** Format: uuid */
+            updated_by: string | null;
+            /** Format: date-time */
+            updated_at: string;
+            summary: string | null;
+            steps: unknown[];
+            body_md: string | null;
+            cta_label_key: string | null;
+            cta_deep_link: string | null;
+            related_ids: string[];
+            applies_to_plans: ("free" | "premium" | "gold")[];
+            platforms: ("ios" | "android" | "all")[];
+            /** Format: date-time */
+            last_reviewed_at: string | null;
+            /** Format: uuid */
+            created_by: string | null;
+            /** Format: date-time */
+            submitted_at: string | null;
+            /** Format: uuid */
+            approved_by: string | null;
+            /** Format: date-time */
+            approved_at: string | null;
+            /** Format: uuid */
+            native_reviewed_by: string | null;
+            /** Format: date-time */
+            native_reviewed_at: string | null;
+            /** Format: uuid */
+            published_by: string | null;
+            /** Format: date-time */
+            published_at: string | null;
+            /** Format: date-time */
+            archived_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        AdminHelpArticleCreate: {
+            category_key: string;
+            slug: string;
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+            title: string;
+            summary?: string | null;
+            steps?: string[];
+            body_md?: string | null;
+            cta_label_key?: string | null;
+            cta_deep_link?: string | null;
+            is_popular?: boolean;
+            related_ids?: string[];
+            applies_to_plans?: ("free" | "premium" | "gold")[];
+            platforms?: ("ios" | "android" | "all")[];
+            reason: string;
+        };
+        AdminHelpArticlePatch: {
+            category_key?: string;
+            slug?: string;
+            title?: string;
+            summary?: string | null;
+            steps?: string[];
+            body_md?: string | null;
+            cta_label_key?: string | null;
+            cta_deep_link?: string | null;
+            is_popular?: boolean;
+            related_ids?: string[];
+            applies_to_plans?: ("free" | "premium" | "gold")[];
+            platforms?: ("ios" | "android" | "all")[];
+            reason: string;
         };
         AdminI18nPage: {
             items: components["schemas"]["AdminI18nString"][];
@@ -2401,6 +3186,155 @@ export interface components {
         };
         AdminJobRunBody: {
             reason: string;
+        };
+        AdminLegalPage: {
+            items: components["schemas"]["AdminLegalDocument"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminLegalDocument: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["LegalKind"];
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+            version: string;
+            title: string;
+            short_version_md: string;
+            body_md: string;
+            is_material_change: boolean;
+            /** @enum {string} */
+            status: "draft" | "in_review" | "approved" | "scheduled" | "published" | "archived";
+            /** Format: date-time */
+            published_at: string | null;
+            /** Format: date-time */
+            effective_at: string | null;
+            /** Format: date-time */
+            reaccept_from: string | null;
+            /** Format: uuid */
+            approved_by: string | null;
+            /** Format: date-time */
+            approved_at: string | null;
+            /** Format: uuid */
+            published_by: string | null;
+            change_summary: string | null;
+            counsel_review_ref: string | null;
+            fallback_to_en: boolean;
+            /** Format: uuid */
+            native_reviewed_by: string | null;
+            /** Format: date-time */
+            native_reviewed_at: string | null;
+            /** Format: uuid */
+            updated_by: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            etag: string;
+        };
+        /** @enum {string} */
+        LegalKind: "terms" | "privacy" | "guidelines" | "biometric_notice" | "cookies" | "accessibility" | "offer_terms" | "refund_policy";
+        AdminLegalCreate: {
+            kind: components["schemas"]["LegalKind"];
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+            /** @example 1.0 */
+            version: string;
+            title: string;
+            short_version_md: string;
+            body_md: string;
+            is_material_change?: boolean;
+            /** Format: date-time */
+            effective_at?: string | null;
+            /**
+             * Format: date-time
+             * @description For a material change, at least 14 days after publish (rule 7); checked when publishing is asked and again when it is approved.
+             */
+            reaccept_from?: string | null;
+            change_summary?: string | null;
+            counsel_review_ref?: string | null;
+            fallback_to_en?: boolean;
+            reason: string;
+        };
+        AdminLegalPatch: {
+            /** @example 1.0 */
+            version?: string;
+            title?: string;
+            short_version_md?: string;
+            body_md?: string;
+            is_material_change?: boolean;
+            /** Format: date-time */
+            effective_at?: string | null;
+            /**
+             * Format: date-time
+             * @description For a material change, at least 14 days after publish (rule 7); checked when publishing is asked and again when it is approved.
+             */
+            reaccept_from?: string | null;
+            change_summary?: string | null;
+            counsel_review_ref?: string | null;
+            fallback_to_en?: boolean;
+            reason: string;
+        };
+        AdminLegalNativeReview: {
+            reason: string;
+        };
+        AdminLegalDiff: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            against: string | null;
+            fields: {
+                /** @enum {string} */
+                field: "title" | "short_version_md" | "body_md";
+                changed: boolean;
+                added: number;
+                removed: number;
+                lines: {
+                    /** @enum {string} */
+                    op: "equal" | "add" | "remove";
+                    text: string;
+                }[];
+            }[];
+            settings: {
+                /** @enum {string} */
+                field: "version" | "is_material_change" | "effective_at" | "reaccept_from" | "change_summary" | "counsel_review_ref" | "fallback_to_en";
+                before: string | boolean | null;
+                after: string | boolean | null;
+            }[];
+            summary: string;
+        };
+        AdminLegalPublish: {
+            reason: string;
+            /** Format: uuid */
+            approver_id?: string;
+        };
+        AdminLegalAcceptance: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["LegalKind"];
+            version: string;
+            must_accept: number;
+            accepted: number;
+            not_yet: number;
+            by_country: {
+                country: string | null;
+                must_accept: number;
+                accepted: number;
+                not_yet: number;
+            }[];
+            /** @description Approximate (user agent): the platform is read from the user agent of the accepting consent record (Android; iPhone, iPad, iOS or Darwin; other browsers `web`; none `unknown`), not from a device record (GAP-MOD16-17). */
+            by_platform: {
+                /** @enum {string} */
+                platform: "ios" | "android" | "web" | "other" | "unknown";
+                accepted: number;
+            }[];
+            daily: {
+                /** Format: date */
+                date: string;
+                accepted: number;
+            }[];
         };
         AdminMacroList: {
             items: components["schemas"]["AdminMacro"][];
@@ -5484,6 +6418,172 @@ export interface components {
             /** @enum {string} */
             answer: "expected" | "not_me";
             reason?: string;
+        };
+        AdminSpotlightList: {
+            items: components["schemas"]["AdminSpotlightTurn"][];
+        };
+        AdminSpotlightTurn: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            user_id: string;
+            city_id: number | null;
+            /** Format: date */
+            week_start: string;
+            turn_no: number;
+            position: number | null;
+            is_priority: boolean;
+            /** Format: date-time */
+            starts_at: string;
+            /** Format: date-time */
+            ends_at: string;
+            status: components["schemas"]["SpotlightStatus"];
+            impressions: number;
+            likes_received: number;
+        };
+        /** @enum {string} */
+        SpotlightStatus: "scheduled" | "live" | "done" | "skipped" | "cancelled";
+        AdminSpotlightAction: {
+            reason: string;
+        };
+        AdminSupportQueue: {
+            items: components["schemas"]["AdminSupportTicket"][];
+            next_cursor: string | null;
+        };
+        AdminSupportTicket: {
+            /** Format: uuid */
+            id: string;
+            public_ref: string;
+            /** Format: uuid */
+            member_id: string | null;
+            contact_email_masked: string | null;
+            /** @enum {string} */
+            channel: "in_app_chat" | "email" | "web_form" | "feedback" | "safety";
+            /** @enum {string} */
+            status: "open" | "pending_member" | "pending_agent" | "solved" | "closed";
+            priority: number;
+            topic_key: string | null;
+            subject: string | null;
+            /** Format: uuid */
+            assigned_admin_id: string | null;
+            /** Format: uuid */
+            merged_into_id: string | null;
+            /** Format: date-time */
+            last_member_message_at: string | null;
+            /** Format: date-time */
+            reply_due_at: string | null;
+            /** Format: date-time */
+            first_response_at: string | null;
+            /** Format: date-time */
+            solved_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        AdminSupportTicketDetail: {
+            /** Format: uuid */
+            id: string;
+            public_ref: string;
+            /** Format: uuid */
+            member_id: string | null;
+            contact_email_masked: string | null;
+            /** @enum {string} */
+            channel: "in_app_chat" | "email" | "web_form" | "feedback" | "safety";
+            /** @enum {string} */
+            status: "open" | "pending_member" | "pending_agent" | "solved" | "closed";
+            priority: number;
+            topic_key: string | null;
+            subject: string | null;
+            /** Format: uuid */
+            assigned_admin_id: string | null;
+            /** Format: uuid */
+            merged_into_id: string | null;
+            /** Format: date-time */
+            last_member_message_at: string | null;
+            /** Format: date-time */
+            reply_due_at: string | null;
+            /** Format: date-time */
+            first_response_at: string | null;
+            /** Format: date-time */
+            solved_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            messages: components["schemas"]["AdminSupportMessage"][];
+        };
+        AdminSupportMessage: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            author_kind: "member" | "agent" | "system";
+            /** Format: uuid */
+            author_admin_id: string | null;
+            agent_display_name: string | null;
+            body: string;
+            quick_topic: string | null;
+            is_internal_note: boolean;
+            /** Format: date-time */
+            read_by_member_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        AdminSupportReply: {
+            body: string;
+        };
+        AdminSupportPatch: {
+            /** @enum {string} */
+            status?: "open" | "pending_member" | "pending_agent" | "solved" | "closed";
+            priority?: number;
+            /** Format: uuid */
+            assigned_admin_id?: string | null;
+            topic_key?: string | null;
+        };
+        AdminSupportMerge: {
+            /** Format: uuid */
+            target_id: string;
+        };
+        AdminSupportEscalation: {
+            case_ref: string;
+        };
+        SupportMacroList: {
+            items: components["schemas"]["SupportMacro"][];
+        };
+        SupportMacro: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            body: {
+                en: string;
+                pcm?: string;
+                fr?: string;
+            };
+            topic_key: string | null;
+            is_active: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        SupportMacroCreate: {
+            name: string;
+            body: components["schemas"]["SupportMacroBody"];
+            topic_key?: string | null;
+            is_active?: boolean;
+            reason: string;
+        };
+        SupportMacroBody: {
+            en: string;
+            pcm?: string;
+            fr?: string;
+        };
+        SupportMacroPatch: {
+            name?: string;
+            body?: components["schemas"]["SupportMacroBody"];
+            topic_key?: string | null;
+            is_active?: boolean;
+            reason: string;
         };
         AdminTemplatePage: {
             items: components["schemas"]["AdminTemplate"][];

@@ -144,3 +144,40 @@ export const createRevenueCatClient = ({
     return parsed;
   },
 });
+
+/**
+ * Google Play refunds through RevenueCat (MOD-10-API-08a, P-0519; rule 13; GAP-MOD10-61): the v1
+ * "refund and revoke purchase" call refunds one store transaction and revokes its access, for
+ * purchases of the last 365 days. App Store purchases cannot be refunded by us at all.
+ */
+export interface RevenueCatRefunds {
+  refundGooglePurchase(appUserId: string, storeTransactionId: string): Promise<void>;
+}
+
+export const createRevenueCatRefunds = ({
+  apiKey,
+  fetch: fetcher = fetch,
+  timeoutMs = REVENUECAT_TIMEOUT_MS,
+}: {
+  apiKey: string;
+  fetch?: typeof fetch;
+  timeoutMs?: number;
+}): RevenueCatRefunds => ({
+  async refundGooglePurchase(appUserId, storeTransactionId) {
+    if (!apiKey) throw new RevenueCatUnavailableError('REVENUECAT_SECRET_API_KEY is not set');
+    let res: Response;
+    try {
+      res = await fetcher(
+        `${BASE}/subscribers/${encodeURIComponent(appUserId)}/transactions/${encodeURIComponent(storeTransactionId)}/refund`,
+        {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' },
+          signal: AbortSignal.timeout(timeoutMs),
+        },
+      );
+    } catch {
+      throw new RevenueCatQueryError(0);
+    }
+    if (!res.ok) throw new RevenueCatQueryError(res.status);
+  },
+});
