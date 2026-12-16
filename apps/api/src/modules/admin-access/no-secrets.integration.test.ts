@@ -1,6 +1,11 @@
 import { postgresDisputeStore, postgresRefundReads } from '../billing';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { postgresAdminSupportStore } from '../support';
+import {
+  postgresAdminHelpStore,
+  postgresFeedbackStore,
+  postgresSupportMacroStore,
+} from '../help-admin';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
 import { insertFaceTemplateFixture, withSharedTablesLock } from '@1minitman/db/test-support';
 import {
@@ -177,6 +182,9 @@ const CATALOGUE_WRITE =
 const A16_WRITE =
   'a MOD-09 A16 write: an appeal needs a member’s sanction and appeal, which the scan does not create (404), and a ladder change needs If-Match with the stored version (428); their answers carry appeal, ladder and approval fields only, never session, factor or credential data (MOD-09’s own tests drive each to success)';
 
+const HELP_ADMIN_WRITE =
+  'a help, macro or workflow write needs a reason and its fields in the body, which the scan’s empty body does not carry (422), and an existing category, article or macro; the help-admin integration test proves the 2xx (MOD-14-API-04)';
+
 /**
  * The write operations the scan does not drive to a 2xx, each with the reason. The gate checks
  * that exactly these, and no other write, never answered 2xx: a new operation, or a write that
@@ -193,6 +201,18 @@ export const NO_SUCCESS: Record<string, string> = {
     'needs a support ticket within scope, which the scan does not make; the support integration test proves the 2xx (MOD-14-API-03)',
   'POST /support/tickets/{id}/escalate':
     'needs a support ticket within scope, which the scan does not make; the support integration test proves the 2xx (MOD-14-API-03)',
+  'POST /help/categories': HELP_ADMIN_WRITE,
+  'PATCH /help/categories/{id}': HELP_ADMIN_WRITE,
+  'POST /help/articles': HELP_ADMIN_WRITE,
+  'PATCH /help/articles/{id}': HELP_ADMIN_WRITE,
+  'POST /help/articles/{id}/submit': HELP_ADMIN_WRITE,
+  'POST /help/articles/{id}/native-review': HELP_ADMIN_WRITE,
+  'POST /help/articles/{id}/approve': HELP_ADMIN_WRITE,
+  'POST /help/articles/{id}/publish': HELP_ADMIN_WRITE,
+  'POST /help/articles/{id}/archive': HELP_ADMIN_WRITE,
+  'POST /support/macros': HELP_ADMIN_WRITE,
+  'PATCH /support/macros/{id}': HELP_ADMIN_WRITE,
+  'DELETE /support/macros/{id}': HELP_ADMIN_WRITE,
   'POST /billing/refunds':
     'needs a paid transaction of a member the scan made, which it does not make; the refunds integration test proves the 202 (MOD-10-API-08a)',
   'POST /billing/disputes/{id}/accept':
@@ -769,6 +789,14 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
           },
         }),
         scopesOf: () => Promise.resolve([{ kind: 'global' as const, value: null }]),
+      },
+      // MOD-14-API-04: help centre, support macros and feedback on the real stores.
+      adminHelp: {
+        help: postgresAdminHelpStore(database),
+        macros: postgresSupportMacroStore(database),
+        feedback: postgresFeedbackStore(database),
+        scopesOf: (adminId: string, permission: string) =>
+          adminScopes(database, adminId, permission),
       },
       adminRefunds: postgresRefundReads(database),
       adminDisputes: postgresDisputeStore(database),

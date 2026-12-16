@@ -163,6 +163,7 @@ import type { AdminStreamHub, WebSocketGateway } from '../platform/realtime';
 import { emptyAdminSearch, mountAdminSearchRoute, type AdminSearch } from '../platform/search';
 import { mountConsoleRoutes, type ConsoleRepository } from '../modules/console';
 import { mountHelpRoutes, type HelpStore } from '../modules/help';
+import { mountHelpAdminRoutes, type HelpAdminRoutesDeps } from '../modules/help-admin';
 import {
   mountAdminSupportRoutes,
   mountSupportRoutes,
@@ -469,6 +470,8 @@ export interface SurfaceDeps {
   memberSupport?: SupportStore;
   /** MOD-14-API-03 (P-0546): the support inbox; its scopes come from `adminScopes`. */
   adminSupport?: Required<Pick<AdminSupportRoutesDeps, 'store' | 'scopesOf'>>;
+  /** MOD-14-API-04 (P-0572): help centre, support macros and feedback for staff. */
+  adminHelp?: Required<Pick<HelpAdminRoutesDeps, 'help' | 'macros' | 'feedback' | 'scopesOf'>>;
   /** MOD-09-API-02b: the client abuse-rule pack. Absent, the route answers 503. */
   memberRulePack?: RulePackSource;
   /** MOD-05-API-07: standing (H6, AS1) and appeals. Absent, the routes answer 503. */
@@ -792,6 +795,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       ...(deps.adminSupport
         ? { store: deps.adminSupport.store, scopesOf: deps.adminSupport.scopesOf }
         : {}),
+    });
+    // MOD-14-API-04 (P-0572): help centre, support macros and feedback.
+    mountHelpAdminRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.adminHelp ?? {}),
     });
     // MOD-10-API-08a: refunds, approved by a second admin (rule 14); 08b: disputes.
     mountAdminBillingRoutes(router, {
