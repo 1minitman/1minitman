@@ -1,5 +1,6 @@
 import { postgresDisputeStore, postgresRefundReads } from '../billing';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { postgresAdminSupportStore } from '../support';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
 import { insertFaceTemplateFixture, withSharedTablesLock } from '@1minitman/db/test-support';
 import {
@@ -182,6 +183,16 @@ const A16_WRITE =
  * stops succeeding, fails the gate until it is driven to success or named here.
  */
 export const NO_SUCCESS: Record<string, string> = {
+  'POST /support/tickets/{id}/messages':
+    'needs a support ticket within scope, which the scan does not make; the support integration test proves the 2xx (MOD-14-API-03)',
+  'POST /support/tickets/{id}/notes':
+    'needs a support ticket within scope, which the scan does not make; the support integration test proves the 2xx (MOD-14-API-03)',
+  'PATCH /support/tickets/{id}':
+    'needs a support ticket within scope, which the scan does not make; the support integration test proves the 2xx (MOD-14-API-03)',
+  'POST /support/tickets/{id}/merge':
+    'needs a support ticket within scope, which the scan does not make; the support integration test proves the 2xx (MOD-14-API-03)',
+  'POST /support/tickets/{id}/escalate':
+    'needs a support ticket within scope, which the scan does not make; the support integration test proves the 2xx (MOD-14-API-03)',
   'POST /billing/refunds':
     'needs a paid transaction of a member the scan made, which it does not make; the refunds integration test proves the 202 (MOD-10-API-08a)',
   'POST /billing/disputes/{id}/accept':
@@ -749,6 +760,16 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       },
       platformAdmin: { repository: createPlatformAdminRepository(database) },
       catalogues: { repository: createCatalogueRepository(database) },
+      // MOD-14-API-03: the support inbox on the real store; the member is never told here.
+      adminSupport: {
+        store: postgresAdminSupportStore(database, {
+          announcer: {
+            inTransaction: () => Promise.resolve(),
+            afterCommit: () => Promise.resolve(),
+          },
+        }),
+        scopesOf: () => Promise.resolve([{ kind: 'global' as const, value: null }]),
+      },
       adminRefunds: postgresRefundReads(database),
       adminDisputes: postgresDisputeStore(database),
       spotlight: {

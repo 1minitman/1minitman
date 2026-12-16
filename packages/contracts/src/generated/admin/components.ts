@@ -5578,6 +5578,107 @@ export interface components {
         AdminSpotlightAction: {
             reason: string;
         };
+        AdminSupportQueue: {
+            items: components["schemas"]["AdminSupportTicket"][];
+            next_cursor: string | null;
+        };
+        AdminSupportTicket: {
+            /** Format: uuid */
+            id: string;
+            public_ref: string;
+            /** Format: uuid */
+            member_id: string | null;
+            contact_email_masked: string | null;
+            /** @enum {string} */
+            channel: "in_app_chat" | "email" | "web_form" | "feedback" | "safety";
+            /** @enum {string} */
+            status: "open" | "pending_member" | "pending_agent" | "solved" | "closed";
+            priority: number;
+            topic_key: string | null;
+            subject: string | null;
+            /** Format: uuid */
+            assigned_admin_id: string | null;
+            /** Format: uuid */
+            merged_into_id: string | null;
+            /** Format: date-time */
+            last_member_message_at: string | null;
+            /** Format: date-time */
+            reply_due_at: string | null;
+            /** Format: date-time */
+            first_response_at: string | null;
+            /** Format: date-time */
+            solved_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        AdminSupportTicketDetail: {
+            /** Format: uuid */
+            id: string;
+            public_ref: string;
+            /** Format: uuid */
+            member_id: string | null;
+            contact_email_masked: string | null;
+            /** @enum {string} */
+            channel: "in_app_chat" | "email" | "web_form" | "feedback" | "safety";
+            /** @enum {string} */
+            status: "open" | "pending_member" | "pending_agent" | "solved" | "closed";
+            priority: number;
+            topic_key: string | null;
+            subject: string | null;
+            /** Format: uuid */
+            assigned_admin_id: string | null;
+            /** Format: uuid */
+            merged_into_id: string | null;
+            /** Format: date-time */
+            last_member_message_at: string | null;
+            /** Format: date-time */
+            reply_due_at: string | null;
+            /** Format: date-time */
+            first_response_at: string | null;
+            /** Format: date-time */
+            solved_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            messages: components["schemas"]["AdminSupportMessage"][];
+        };
+        AdminSupportMessage: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            author_kind: "member" | "agent" | "system";
+            /** Format: uuid */
+            author_admin_id: string | null;
+            agent_display_name: string | null;
+            body: string;
+            quick_topic: string | null;
+            is_internal_note: boolean;
+            /** Format: date-time */
+            read_by_member_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        AdminSupportReply: {
+            body: string;
+        };
+        AdminSupportPatch: {
+            /** @enum {string} */
+            status?: "open" | "pending_member" | "pending_agent" | "solved" | "closed";
+            priority?: number;
+            /** Format: uuid */
+            assigned_admin_id?: string | null;
+            topic_key?: string | null;
+        };
+        AdminSupportMerge: {
+            /** Format: uuid */
+            target_id: string;
+        };
+        AdminSupportEscalation: {
+            case_ref: string;
+        };
         AdminTemplatePage: {
             items: components["schemas"]["AdminTemplate"][];
             next_cursor: string | null;

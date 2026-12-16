@@ -13,6 +13,20 @@ export {
   type SupportTicket,
 } from './infrastructure/support-store';
 export {
+  ADMIN_SUPPORT_PAGE,
+  mountAdminSupportRoutes,
+  SUPPORT_PERMISSION,
+  type AdminSupportRoutesDeps,
+} from './http/admin-support-routes';
+export {
+  postgresAdminSupportStore,
+  supportTicketReassigner,
+  unwiredSupportEscalation,
+  type AdminActor,
+  type AdminSupportStore,
+  type SupportEscalation,
+} from './infrastructure/admin-support-store';
+export {
   createSupportReplyAnnouncer,
   n30CollapseKey,
   type AgentReply,

@@ -32,6 +32,7 @@ export * from './member-billing';
 export * from './member-prompts';
 export * from './help';
 export * from './support';
+export * from './admin-support';
 export * from './member-profile';
 export * from './member-preferences';
 export * from './member-plan-choices';

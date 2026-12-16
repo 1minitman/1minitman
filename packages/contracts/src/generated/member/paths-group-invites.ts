@@ -17,7 +17,7 @@ export interface paths {
         put?: never;
         /**
          * Accept a group invite
-         * @description The invitee only (404 otherwise); 409 `not_pending` when expired or answered (rule 16); 409 `group_full`.
+         * @description The invitee only (404 otherwise); 409 `not_pending` when expired or answered (rule 16); 409 `group_full`. Accepting needs what joining needs: the Black Badge (403 `entitlement`, upsell B0; GAP-MOD12-31), a group not paused (409 `group_paused`) and no ban (403 `group_banned`); the join and ask rules do not apply.
          */
         post: {
             parameters: {
@@ -48,6 +48,15 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
+                /** @description `entitlement`: Entitlement required; `group_banned`: Group banned */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `feature_disabled`: Feature disabled; `not_found`: Not found */
                 404: {
                     headers: {
@@ -57,7 +66,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `not_pending`: Not pending; `group_full`: Group full */
+                /** @description `not_pending`: Not pending; `group_full`: Group full; `group_paused`: Group paused */
                 409: {
                     headers: {
                         [name: string]: unknown;

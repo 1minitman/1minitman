@@ -18,7 +18,7 @@ import { createAdminAccess } from './index';
  *   rows are mapped here only; their exact assertions are MOD-02's own gate (coordinator,
  *   9 Dec 2026), and MOD-11's and MOD-04's are their own. MOD-00's console rows name their proofs as MOD-01's
  *   do, as paths from this folder, and so do MOD-05's and MOD-06's (MOD-06-API-07) and MOD-10's
- *   (MOD-10-API-08a, -08b, -08c).
+ *   (MOD-10-API-08a, -08b, -08c) and MOD-14's (MOD-14-API-03).
  */
 interface Row {
   module:
@@ -31,7 +31,8 @@ interface Row {
     | 'MOD-07'
     | 'MOD-09'
     | 'MOD-10'
-    | 'MOD-11';
+    | 'MOD-11'
+    | 'MOD-14';
   writes: string[][];
   executes?: string;
   proof: string | string[];
@@ -100,6 +101,42 @@ const CONSOLE_VIEWS =
   '../console/console.test.ts › saved views: create, list, change with If-Match, delete; each write audited';
 
 const AUDIT_CONTRACT: Record<string, Row> = {
+  // MOD-14-API-03 (P-0546): the support inbox (ADM A27's events; no reason, no approval).
+  'POST /admin/v1/support/tickets/{id}/messages': {
+    module: 'MOD-14',
+    writes: [['support.reply']],
+    proof:
+      '../support/admin-support.integration.test.ts › a reply: the agent’s display name, first response and pending member, audited, the member told',
+  },
+  'POST /admin/v1/support/tickets/{id}/notes': {
+    module: 'MOD-14',
+    writes: [['support.note']],
+    proof:
+      '../support/admin-support.integration.test.ts › a note: audited, and never on the member’s side',
+  },
+  'PATCH /admin/v1/support/tickets/{id}': {
+    module: 'MOD-14',
+    writes: [
+      [],
+      ['support.assign'],
+      ['support.assign', 'support.status.update'],
+      ['support.status.update'],
+    ],
+    proof:
+      '../support/admin-support.integration.test.ts › patch: status, priority, topic and assignee with If-Match, each audited; no change writes nothing',
+  },
+  'POST /admin/v1/support/tickets/{id}/merge': {
+    module: 'MOD-14',
+    writes: [['support.merge']],
+    proof:
+      '../support/admin-support.integration.test.ts › merge: the same member only, never into itself; the source closes',
+  },
+  'POST /admin/v1/support/tickets/{id}/escalate': {
+    module: 'MOD-14',
+    writes: [[], ['support.escalate']],
+    proof:
+      '../support/admin-support.integration.test.ts › escalate: 503 and nothing written until the case path is wired; with a port, audited',
+  },
   // MOD-10-API-08a (P-0519): an admin refund waits for a second admin (rule 14).
   'POST /admin/v1/billing/refunds': gated(
     'billing.refund.create',
@@ -862,7 +899,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus MOD-10-API-08b's two dispute writes (P-0520).
     // Plus MOD-10-API-08c's one write (P-0525).
     // Plus MOD-07-API-08's skip and cancel (P-0434).
-    expect(writes.length).toBe(150);
+    // Plus MOD-14-API-03's five support-inbox writes (P-0546).
+    expect(writes.length).toBe(155);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
@@ -905,7 +943,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
         row.module !== 'MOD-00' &&
         row.module !== 'MOD-05' &&
         row.module !== 'MOD-06' &&
-        row.module !== 'MOD-10'
+        row.module !== 'MOD-10' &&
+        row.module !== 'MOD-14'
       )
         continue;
       for (const proof of [row.proof].flat()) {

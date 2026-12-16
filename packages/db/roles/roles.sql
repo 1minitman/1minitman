@@ -183,6 +183,14 @@ GRANT EXECUTE ON FUNCTION join_group(uuid, uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION leave_group(uuid, uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION decide_join_request(uuid, uuid, uuid, boolean) TO app_api;
 GRANT EXECUTE ON FUNCTION remove_member(uuid, uuid, uuid) TO app_api;
+-- Migration 0149 (TRX-335): the invite paths and the member reads, for the calling member only.
+GRANT EXECUTE ON FUNCTION send_group_invites(uuid, uuid, uuid[]) TO app_api;
+GRANT EXECUTE ON FUNCTION accept_group_invite(uuid, uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION decline_group_invite(uuid, uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION list_my_group_invites(uuid, timestamptz, uuid, int) TO app_api;
+GRANT EXECUTE ON FUNCTION list_invite_candidates(uuid, text, text, uuid, int) TO app_api;
+GRANT EXECUTE ON FUNCTION list_group_members(uuid, uuid, group_member_status_t, int, timestamptz,
+                                             uuid, int) TO app_api;
 -- What a member may change on their own membership row (row policy group_members_own_update picks
 -- the row): mute and the read position. Everything else on the row goes through the MOD-12 definers.
 REVOKE UPDATE ON group_members FROM app_api;
@@ -621,6 +629,23 @@ BEGIN
   END IF;
 END $$;
 RESET ROLE;
+
+-- MOD-18 (P-0601, TRX-385, closes GAP-MOD18-22; api-coordinator 16 Dec 2026): the member API gets
+-- nothing on the analytics rollups, the store and website aggregates, the A34 saved reports and
+-- schedules, or the A35 research tables: the blanket grant above reaches them, none has row
+-- security, and only the admin API (app_admin_api) and the worker read or write them.
+-- `analytics_events` keeps the member API's INSERT (POST /v1/events, the billing-trials event) and
+-- SELECT on `id` alone, which the ingest's `INSERT ... RETURNING id` needs; nothing else of a row is
+-- readable, and it neither updates nor deletes (erasure deletes run as app_worker, MOD-16's
+-- `erasure.run`). Before the partition step below, which copies the parent's privileges.
+REVOKE ALL ON mv_admin_daily_kpis, mv_admin_daily_kpis_by_country, mv_active_users_daily,
+              mv_moderation_sla, mv_revenue_daily, mv_city_weekly_joins, store_installs_daily,
+              web_redirects_daily, analytics_saved_reports, scheduled_exports, research_studies,
+              research_tasks, research_participants, research_sessions, research_task_results,
+              research_findings, v_research_summary
+  FROM app_api;
+REVOKE SELECT, UPDATE, DELETE ON analytics_events FROM app_api;
+GRANT SELECT (id) ON analytics_events TO app_api;
 
 -- L2 (migration 0080, TRX-253) · Every partition carries exactly its parent's table privileges for
 -- the app roles: the blanket grant above reaches partitions too, so this runs last, on every run.

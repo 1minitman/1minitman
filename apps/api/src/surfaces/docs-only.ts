@@ -21,13 +21,19 @@ import {
   GROUP_MEMBER_ROUTES,
   groupCreateRoute,
   groupDetailRoute,
+  groupInviteAcceptRoute,
+  groupInviteCandidatesRoute,
+  groupInviteDeclineRoute,
+  groupInvitesSendRoute,
   groupJoinRoute,
   groupLeaveRoute,
   groupMemberApproveRoute,
   groupMemberDeclineRoute,
   groupMemberRemoveRoute,
+  groupMembersRoute,
   groupMuteRoute,
   groupsListRoute,
+  myGroupInvitesRoute,
 } from '@1minitman/contracts/routes';
 import type { Router } from '../platform/http/router';
 
@@ -51,6 +57,12 @@ const GROUP_ROUTES_MOUNTED = [
   groupMemberApproveRoute,
   groupMemberDeclineRoute,
   groupMemberRemoveRoute,
+  groupInvitesSendRoute,
+  myGroupInvitesRoute,
+  groupInviteCandidatesRoute,
+  groupInviteAcceptRoute,
+  groupInviteDeclineRoute,
+  groupMembersRoute,
 ] as const;
 
 /** The routes registered docs-only, by the task that builds each handler. */
