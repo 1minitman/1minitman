@@ -1,0 +1,133 @@
+import { describe, expect, test } from 'bun:test';
+import { createRoute, z } from '@hono/zod-openapi';
+import { PROBLEM_TYPE_PREFIX } from '@1minitman/contracts';
+import * as contractRoutes from '@1minitman/contracts/routes';
+import {
+  PROBLEM_CODES_EXTENSION,
+  problemResponses,
+  RATE_LIMIT_POLICY_EXTENSION,
+} from '@1minitman/contracts/routes';
+import { createApp } from '../../app';
+import { openApiDeps, OPENAPI_DEFAULT_VERSION } from '../../cli/openapi-documents';
+import { READ_ONLY_EXEMPT_ROUTES, readOnlyGuard } from '../../modules/platform-config';
+import { surfaceContext } from '../../surfaces';
+import { derivedCodes, deriveResponses, routeKeyOf } from './derive-responses';
+import { errorHandler } from './problem';
+import { createRouter } from './router';
+
+// The answers the platform adds to a route (P-0630, TRX-414): each rule is proven against the
+// code that gives the answer, and the route constants stay as authored.
+
+const json = <T extends z.ZodType>(schema: T) => ({ 'application/json': { schema } });
+const codeOf = async (res: Response) =>
+  String(((await res.json()) as { type?: string }).type ?? '').slice(PROBLEM_TYPE_PREFIX.length);
+const declared = (route: { responses: Record<string | number, unknown> }, status: number) =>
+  ((route.responses[status] as Record<string, unknown> | undefined)?.[PROBLEM_CODES_EXTENSION] ??
+    []) as string[];
+
+const withBody = createRoute({
+  method: 'post',
+  path: '/things/{id}',
+  request: {
+    params: z.object({ id: z.uuid() }),
+    body: { content: json(z.object({ name: z.string() })), required: true },
+  },
+  responses: { ...problemResponses('not_found'), 200: { description: 'Done.' } },
+});
+
+describe('the answers the platform adds (P-0630)', () => {
+  test('422 validation: the router refuses a request that fails its schemas', async () => {
+    const app = createRouter();
+    app.openapi(withBody, (c) => c.body(null, 200));
+    const res = await app.request('/things/not-a-uuid', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'x' }),
+    });
+    expect(res.status).toBe(422);
+    expect(await codeOf(res)).toBe('validation');
+    expect(declared(deriveResponses(withBody), 422)).toContain('validation');
+  });
+
+  test('400 bad_request: a JSON body that does not parse', async () => {
+    const app = createRouter();
+    // As createApp: the platform's error handler maps Hono's 400 to `bad_request`.
+    app.onError(errorHandler);
+    app.openapi(withBody, (c) => c.body(null, 200));
+    const res = await app.request('/things/00000000-0000-7000-8000-000000000001', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{',
+    });
+    expect(res.status).toBe(400);
+    expect(await codeOf(res)).toBe('bad_request');
+    expect(declared(deriveResponses(withBody), 400)).toContain('bad_request');
+  });
+
+  test('429 rate_limited: a route with a rate-limit policy, as the rateLimit middleware answers', () => {
+    const limited = { ...withBody, [RATE_LIMIT_POLICY_EXTENSION]: 'login.ip' };
+    expect(declared(deriveResponses(limited), 429)).toEqual(['rate_limited']);
+    expect(derivedCodes({ ...withBody, [RATE_LIMIT_POLICY_EXTENSION]: null })).not.toContain(
+      'rate_limited',
+    );
+  });
+
+  test('503 maintenance: the member read-only guard, on writes outside its exempt list', async () => {
+    const guard = readOnlyGuard(() => Promise.resolve({ readOnly: true, retryAfterSeconds: 60 }));
+    const app = createRouter(surfaceContext('member')).basePath('/v1');
+    app.use('*', guard);
+    app.openapi(withBody, (c) => c.body(null, 200));
+    const res = await app.request('/v1/things/00000000-0000-7000-8000-000000000001', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'x' }),
+    });
+    expect(res.status).toBe(503);
+    expect(await codeOf(res)).toBe('maintenance');
+    const member = { ...surfaceContext('member'), basePath: '/v1' };
+    expect(declared(deriveResponses(withBody, member), 503)).toContain('maintenance');
+    // A read, another surface, and every exempt route declare no maintenance.
+    expect(derivedCodes({ ...withBody, method: 'get' }, member)).not.toContain('maintenance');
+    expect(derivedCodes(withBody, { surface: 'admin', basePath: '/admin/v1' })).not.toContain(
+      'maintenance',
+    );
+    for (const exempt of READ_ONLY_EXEMPT_ROUTES) {
+      const path = exempt.slice('/v1'.length).replace(/:([a-z_]+)/g, '{$1}');
+      expect(routeKeyOf('/v1', path)).toBe(exempt);
+      expect(derivedCodes({ ...withBody, path }, member)).not.toContain('maintenance');
+    }
+  });
+
+  test('a derived code joins a problem response the route already declares, never removes one', () => {
+    const route = createRoute({
+      method: 'post',
+      path: '/x',
+      request: { body: { content: json(z.object({})) } },
+      responses: {
+        ...problemResponses('validation', 'illegal_state'),
+        204: { description: 'Done.' },
+      },
+    });
+    const derived = deriveResponses(route);
+    expect(declared(derived, 422)).toEqual(['validation']);
+    expect(declared(derived, 400)).toEqual(['bad_request']);
+    expect(declared(derived, 409)).toEqual(declared(route, 409));
+    expect(derived.responses[204]).toBe(route.responses[204]);
+    expect(deriveResponses({ ...route, request: undefined }).responses).toBe(route.responses);
+  });
+
+  test('the route constants stay as authored after the whole app registers them', () => {
+    const before = JSON.stringify(
+      Object.values(contractRoutes).filter(
+        (value) => typeof value === 'object' && value !== null && 'responses' in value,
+      ),
+    );
+    createApp(openApiDeps(OPENAPI_DEFAULT_VERSION));
+    const after = JSON.stringify(
+      Object.values(contractRoutes).filter(
+        (value) => typeof value === 'object' && value !== null && 'responses' in value,
+      ),
+    );
+    expect(after).toBe(before);
+  });
+});
