@@ -363,6 +363,8 @@ export interface DomainFixture {
   cityId: number;
   /** Last calendar month, first and last day (UTC), for monthly paid retention. */
   lastMonth: { from: string; to: string };
+  /** The calendar month before last, first and last day (UTC). */
+  monthBeforeLast: { from: string; to: string };
 }
 
 /**
@@ -375,10 +377,14 @@ export const loadDomainFixture = async (tx: Tx, run: string): Promise<DomainFixt
   const [anchor] = (await tx.execute(sql`
     SELECT date_trunc('week', now() - interval '40 days')::date::text AS c,
            (date_trunc('month', now()) - interval '1 month')::date::text AS mf,
-           (date_trunc('month', now()) - interval '1 day')::date::text AS mt`)) as unknown as {
+           (date_trunc('month', now()) - interval '1 day')::date::text AS mt,
+           (date_trunc('month', now()) - interval '2 months')::date::text AS m2f,
+           (date_trunc('month', now()) - interval '1 month' - interval '1 day')::date::text AS m2t`)) as unknown as {
     c: string;
     mf: string;
     mt: string;
+    m2f: string;
+    m2t: string;
   }[];
   const cohortDay = anchor!.c;
   const day = (k: number): string => {
@@ -401,17 +407,18 @@ export const loadDomainFixture = async (tx: Tx, run: string): Promise<DomainFixt
   const cityId = Number(city!.id);
 
   // Members. XC 0–19: 0–9 sign up by e-mail and live in the city, 10–19 by Google; 0–15 onboard on
-  // day 1; 0–11 and 16 verify on day 2, 12 and 13 on day 10. XD 0–3: all onboard, 0–1 verify.
+  // day 1, 16 exactly 7 days after signing up (inside a 7-day window), 17 a minute after that
+  // (outside it); 0–11, 16 and 17 verify on day 2, 12 and 13 on day 10. XD 0–3: all onboard, 0–1 verify.
   const join = async (
     tag: string,
     country: string,
-    opts: { path: string; onboarded: boolean; verifiedDay: number | null; city: boolean },
+    opts: { path: string; onboarded: SQL | null; verifiedDay: number | null; city: boolean },
   ) => {
     const [u] = (await tx.execute(sql`
       INSERT INTO users (email, first_name, country, created_at, onboarding_completed_at,
                          is_verified, verified_at, signup_path)
       VALUES (${`fx.${run}.${tag}@example.test`}, 'Fx', ${country}, ${at(0)},
-              ${opts.onboarded ? at(1) : null}, ${opts.verifiedDay !== null},
+              ${opts.onboarded}, ${opts.verifiedDay !== null},
               ${opts.verifiedDay === null ? null : at(opts.verifiedDay)},
               ${opts.path}::signup_path_t)
       RETURNING id::text AS id`)) as unknown as { id: string }[];
@@ -427,8 +434,8 @@ export const loadDomainFixture = async (tx: Tx, run: string): Promise<DomainFixt
     xc.push(
       await join(`c${i}`, BIG_COUNTRY, {
         path: i < 10 ? 'email' : 'google',
-        onboarded: i <= 15,
-        verifiedDay: i <= 11 || i === 16 ? 2 : i === 12 || i === 13 ? 10 : null,
+        onboarded: i <= 15 ? at(1) : i === 16 ? at(7) : i === 17 ? at(7, 1) : null,
+        verifiedDay: i <= 11 || i === 16 || i === 17 ? 2 : i === 12 || i === 13 ? 10 : null,
         city: i < 10,
       }),
     );
@@ -438,7 +445,7 @@ export const loadDomainFixture = async (tx: Tx, run: string): Promise<DomainFixt
     xd.push(
       await join(`d${i}`, SMALL_COUNTRY, {
         path: 'email',
-        onboarded: true,
+        onboarded: at(1),
         verifiedDay: i <= 1 ? 2 : null,
         city: false,
       }),
@@ -640,8 +647,9 @@ export const loadDomainFixture = async (tx: Tx, run: string): Promise<DomainFixt
               'appeal.fx', 'Fixture decision', ${at(3, 30)})`);
   }
 
-  // Subscriptions (production Premium, from 100 days ago) for XC 0–13; 0–2 lapse on the 11th of last
-  // month.
+  // Subscriptions (production Premium). The month before last: XC 4–13 pay from 100 days ago, and
+  // 4–9 lapse on its 11th, 10–13 at its end (10 at its start, 4 at its end). Last month: XC 0–13 pay from the day
+  // before it (14 at its start), and 0–2 lapse on its 11th (11 at its end).
   for (let i = 0; i <= 13; i += 1) {
     const lapsed = i <= 2;
     await tx.execute(sql`
@@ -650,9 +658,34 @@ export const loadDomainFixture = async (tx: Tx, run: string): Promise<DomainFixt
                                  created_at, lapsed_at)
       VALUES (${xc[i]!}::uuid, 'premium', ${premium.id}::uuid, 'flutterwave', ${`fxs-${run}-${i}`},
               'production', ${lapsed ? 'lapsed' : 'active'}::subscription_status_t,
-              now() - interval '10 days', now() + interval '20 days', now() - interval '100 days',
+              now() - interval '10 days', now() + interval '20 days',
+              (${anchor!.mf}::date - 1)::timestamp AT TIME ZONE 'UTC',
               ${lapsed ? sql`(${anchor!.mf}::date + 10)::timestamp AT TIME ZONE 'UTC'` : null})`);
   }
 
-  return { cohortDay, day, cityId, lastMonth: { from: anchor!.mf, to: anchor!.mt } };
+  for (let i = 4; i <= 13; i += 1) {
+    // One live subscription per member (uq_subs_one_live), so every one of these has lapsed: 4–9 on
+    // the 11th of the month before last, 10–13 at the first instant of last month (still paying
+    // at the end of the month before last).
+    const lapseAt =
+      i <= 9
+        ? sql`(${anchor!.m2f}::date + 10)::timestamp AT TIME ZONE 'UTC'`
+        : sql`(${anchor!.mf}::date)::timestamp AT TIME ZONE 'UTC'`;
+    await tx.execute(sql`
+      INSERT INTO subscriptions (user_id, plan_code, price_id, provider, provider_subscription_id,
+                                 environment, status, current_period_start, current_period_end,
+                                 created_at, lapsed_at)
+      VALUES (${xc[i]!}::uuid, 'premium', ${premium.id}::uuid, 'flutterwave', ${`fxs-${run}-b${i}`},
+              'production', 'lapsed'::subscription_status_t,
+              now() - interval '10 days', now() + interval '20 days', now() - interval '100 days',
+              ${lapseAt})`);
+  }
+
+  return {
+    cohortDay,
+    day,
+    cityId,
+    lastMonth: { from: anchor!.mf, to: anchor!.mt },
+    monthBeforeLast: { from: anchor!.m2f, to: anchor!.m2t },
+  };
 };

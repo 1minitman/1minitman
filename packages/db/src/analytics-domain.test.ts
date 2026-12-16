@@ -94,6 +94,10 @@ const readAll = async (tx: Tx, f: DomainFixture) => {
     badge: await badgeMeasures(tx, { range: week, scopes: XC }),
     paid: await paidMeasures(tx, { range: twoWeeks, scopes: XC }),
     paidLastMonth: await paidMeasures(tx, { range: f.lastMonth, scopes: XC }),
+    paidTwoMonths: await paidMeasures(tx, {
+      range: { from: f.monthBeforeLast.from, to: f.lastMonth.to },
+      scopes: XC,
+    }),
     marketsBoth: await markets(tx, { range: week, scopes: BOTH }),
     marketsBig: await markets(tx, { range: week, scopes: XC }),
     marketsQueue: await markets(tx, { range: week, scopes: QUEUE_ONLY }),
@@ -141,16 +145,16 @@ describe.skipIf(!ready)(
       expect(seen.devicesPlatform).toBe(true);
     });
 
-    // Funnel, XC, cohort day, within 30 days. Sign-up 20; onboarded 0–15 = 16; verified and
-    // onboarded 0–13 = 14 (16 verified, not onboarded); first match 0–13 = 14; first intro 0–9 and
+    // Funnel, XC, cohort day, within 30 days. Sign-up 20; onboarded 0–17 = 18; verified and
+    // onboarded 0–13, 16 and 17 = 16; first match 0–13 = 14; first intro 0–9 and
     // 12–13 = 12; first open chat 0–9 = 10 (12–13's chat is a request); paid 0 and 2–9 = 9 (<10: 1's Premium
     // is on day 35, and the Black Badges on day 3 are not paid).
     test('funnel: an ordered funnel within 30 days; conversions step on step', () => {
       expect(seen.funnel30.segments).toEqual([]);
       expect(seen.funnel30.total.map((s) => s.members)).toEqual([
         shown(20),
+        shown(18),
         shown(16),
-        shown(14),
         shown(14),
         shown(12),
         shown(10),
@@ -158,9 +162,9 @@ describe.skipIf(!ready)(
       ]);
       expect(seen.funnel30.total.map((s) => s.conversion)).toEqual([
         null,
-        0.8,
+        0.9,
+        0.8889,
         0.875,
-        1,
         0.8571,
         0.8333,
         null,
@@ -171,8 +175,8 @@ describe.skipIf(!ready)(
     test('funnel: within 90 days the day-35 purchase counts', () => {
       expect(seen.funnel90.total.map((s) => s.members)).toEqual([
         shown(20),
+        shown(18),
         shown(16),
-        shown(14),
         shown(14),
         shown(12),
         shown(10),
@@ -180,22 +184,24 @@ describe.skipIf(!ready)(
       ]);
       expect(seen.funnel90.total.map((s) => s.conversion)).toEqual([
         null,
-        0.8,
+        0.9,
+        0.8889,
         0.875,
-        1,
         0.8571,
         0.8333,
         1,
       ]);
     });
 
-    // Within 7 days: 12 and 13 verify on day 10, so verified = 0–11 = 12, and they leave every
-    // later step: match 0–11 = 12, intro 0–9 = 10, chat 10, paid 9.
+    // Within 7 days: 16 onboards exactly 7 days after signing up (counted), 17 a minute later (not):
+    // onboarded 0–16 = 17. 12 and 13 verify on day 10 and 17 onboards too late, so verified =
+    // 0–11 and 16 = 13, and match
+    // 0–11 = 12, intro 0–9 = 10, chat 10, paid 9.
     test('funnel: within 7 days drops the step reached on day 10', () => {
       expect(seen.funnel7.total.map((s) => s.members)).toEqual([
         shown(20),
-        shown(16),
-        shown(12),
+        shown(17),
+        shown(13),
         shown(12),
         shown(10),
         shown(10),
@@ -203,9 +209,9 @@ describe.skipIf(!ready)(
       ]);
       expect(seen.funnel7.total.map((s) => s.conversion)).toEqual([
         null,
-        0.8,
-        0.75,
-        1,
+        0.85,
+        0.7647,
+        0.9231,
         0.8333,
         1,
         null,
@@ -307,16 +313,16 @@ describe.skipIf(!ready)(
       ]);
     });
 
-    // By verified week: 0–11 and 16 verify on day 2 (13; active weeks 0 and 1: 0–11 = 12 →
-    // 0.9231); 12 and 13 on day 10, the next week (2, suppressed; never active again).
+    // By verified week: 0–11, 16 and 17 verify on day 2 (14; active weeks 0 and 1: 0–11 = 12 →
+    // 0.8571); 12 and 13 on day 10, the next week (2, suppressed; never active again).
     test('retention: verified cohorts by week, a small cohort suppressed', () => {
       expect(seen.retentionVerified).toEqual([
         {
           cohort: seen.fixture.cohortDay,
-          size: shown(13),
+          size: shown(14),
           periods: [
-            { n: 0, active: shown(12), share: 0.9231 },
-            { n: 1, active: shown(12), share: 0.9231 },
+            { n: 0, active: shown(12), share: 0.8571 },
+            { n: 1, active: shown(12), share: 0.8571 },
             { n: 2, active: SUP, share: null },
             { n: 3, active: shown(0), share: 0 },
           ],
@@ -378,18 +384,24 @@ describe.skipIf(!ready)(
     });
 
     // Paid, XC, days 0–13: first paid 0 (day 5), 2–10 Premium and 11 Gold (day 6) = 11 (1's is
-    // day 35). Verified in the range 0–13 and 16 = 15; Premium within 30 days 0 and 2–10 = 10 (11's
-    // is Gold, 1's too late) → 0.6667.
+    // day 35). Verified in the range 0–13, 16 and 17 = 16; Premium within 30 days 0 and 2–10 = 10 (11's
+    // is Gold, 1's too late) → 0.625.
     // Last month: 14 paying at its start, 0–2 lapse on the 11th → 11 at its end → 0.7857.
     test('paid measures', () => {
       expect(seen.paid.firstPaid).toEqual(shown(11));
-      expect(seen.paid.verifiedToPremium30Days).toEqual(rate(10, 15, 0.6667));
+      expect(seen.paid.verifiedToPremium30Days).toEqual(rate(10, 16, 0.625));
       expect(seen.paidLastMonth.monthlyPaidRetention).toEqual([
+        { month: seen.fixture.lastMonth.from, retention: rate(11, 14, 0.7857) },
+      ]);
+      // The month before last: 10 paying at its start, 4 at its end: a count of members under 10,
+      // so the rate is suppressed though its base is not.
+      expect(seen.paidTwoMonths.monthlyPaidRetention).toEqual([
+        { month: seen.fixture.monthBeforeLast.from, retention: RSUP },
         { month: seen.fixture.lastMonth.from, retention: rate(11, 14, 0.7857) },
       ]);
     });
 
-    // Markets, days 0–6. XC: sign-ups 20, verified 0–11 and 16 = 13, matches 7, active 15,
+    // Markets, days 0–6. XC: sign-ups 20, verified 0–11, 16 and 17 = 14, matches 7, active 15,
     // reports 13 → 866.6667, paid 11. XD: sign-ups 4, verified 2, active 3 (all <10), matches 1,
     // reports per 1,000 suppressed (3 active), paid 0. Totals: withheld where XD is suppressed;
     // matches 8; paid 11.
@@ -398,7 +410,7 @@ describe.skipIf(!ready)(
         {
           country: BIG_COUNTRY,
           signups: shown(20),
-          verified: shown(13),
+          verified: shown(14),
           matches: 7,
           active: shown(15),
           reportsPer1000Active: rate(13, 15, 866.6667),
@@ -424,7 +436,7 @@ describe.skipIf(!ready)(
       });
       expect(seen.marketsBig.total).toEqual({
         signups: shown(20),
-        verified: shown(13),
+        verified: shown(14),
         matches: 7,
         active: shown(15),
         reportsPer1000Active: rate(13, 15, 866.6667),
