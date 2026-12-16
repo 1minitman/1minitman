@@ -46,6 +46,7 @@ import { deliverySettingsFromProcess } from '../notifications/settings';
 import { createNotificationsDeliver } from './notifications-deliver';
 import { partitionsEnsure } from './partitions-ensure';
 import { partitionsRetain } from './partitions-retain';
+import { restrictionsExpire } from './restrictions-expire';
 import { createVendorHealth } from './vendor-health';
 import { cooldownsPurge } from './cooldowns-purge';
 import { groupInvitesExpire } from './group-invites-expire';
@@ -180,4 +181,6 @@ export const jobs: JobDefinition[] = [
     appEnv: process.env.APP_ENV ?? 'local',
   }),
   helpStaleReview,
+  // Ended restrictions and suspensions lifted (MOD-05-WRK-01, TRX-217).
+  restrictionsExpire,
 ];
