@@ -144,7 +144,7 @@ const date = (tx: Tx, w: World, actor: string, over: Record<string, unknown> = {
     null,
   ]);
 };
-const event = (tx: Tx, w: World, actor: string, over: Record<string, unknown> = {}) => {
+const _event = (tx: Tx, w: World, actor: string, over: Record<string, unknown> = {}) => {
   const o = { capacity: null, rule: null, ...over };
   return as(tx, actor, CREATE, [
     actor,

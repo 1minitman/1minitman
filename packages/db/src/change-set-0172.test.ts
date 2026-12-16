@@ -166,7 +166,7 @@ const respond = (tx: Tx, actor: string, meetup: string, status: string) =>
        FROM respond_meetup($1::uuid, $2::uuid, $3::rsvp_status_t, true)`,
     [actor, meetup, status],
   );
-const propose = (tx: Tx, actor: string, meetup: string, startsAt: string) =>
+const _propose = (tx: Tx, actor: string, meetup: string, startsAt: string) =>
   as(
     tx,
     actor,
