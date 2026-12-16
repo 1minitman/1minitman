@@ -17,6 +17,11 @@ import type { CardPhotoSigner, SpecConsent } from '../application/shared-ports';
  * (`media_assets_shown_read`, `visibleToViewer`). The port carries no viewer, so the variants are
  * read in the owner's context, and the same conditions are checked again here: an id that is not
  * that member's shown photo signs to null.
+ *
+ * `member_profile_shown()` of the policy is left out on purpose: in the owner's context it would test
+ * the owner's own profile, not the viewer's view of it. Whether the viewer may see the member
+ * (hidden, paused, blocked) was already decided by the caller's reader under the viewer's row
+ * security; a second, owner-side check would wrongly blank cards the reader allowed.
  */
 export const variantCardPhotoSigner = (
   database: Database,

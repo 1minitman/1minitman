@@ -48,6 +48,9 @@ describe.skipIf(!ready)('the cards’ adapters on PostgreSQL (P-0618)', () => {
     users.push(id);
     await owner`INSERT INTO users (id, email, first_name, status)
                 VALUES (${id}, ${`cards-${run}-${id.slice(0, 8)}@example.test`}, 'Test', 'active')`;
+    // A visible profile, so another member's row security lets them see this member's shown media.
+    await owner`INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention)
+                VALUES (${id}, ${`Card${users.length}`}, DATE '1995-01-01', 'woman', 'men', 'long_term')`;
     return id;
   };
   /** Each member's next profile slot (2 to 20; `uq_profile_media_slot`), past the main photo's. */
@@ -128,8 +131,30 @@ describe.skipIf(!ready)('the cards’ adapters on PostgreSQL (P-0618)', () => {
     expect(await cards.sign({ userId: ada, mediaId: hidden })).toBeNull();
     expect(await cards.sign({ userId: ada, mediaId: pending })).toBeNull();
     expect(await cards.sign({ userId: ada, mediaId: offProfile })).toBeNull();
-    // Ada's photo asked for as Bo's: not his, so nothing.
+    // Ada's photo asked for as Bo's: Bo's row security does let him see Ada's shown photo, but it
+    // is not his, so nothing.
     expect(await cards.sign({ userId: bo, mediaId: shown })).toBeNull();
+    expect(asked).toEqual([]);
+  });
+
+  test('a voice note on a removed prompt answer does not sign', async () => {
+    const ada = await member();
+    const voice = randomUUID();
+    await owner`
+      INSERT INTO media_assets (id, user_id, kind, storage_key, mime_type, bytes, duration_ms,
+                                status, moderation_status, variants)
+      VALUES (${voice}, ${ada}, 'voice_prompt', ${`u/${ada}/${voice}`}, 'audio/ogg', 1000, 5000,
+              'active', 'approved',
+              ${owner.json({ review: { key: `u/${ada}/${voice}/review.ogg`, mime: 'audio/ogg' } })})`;
+    await owner`
+      INSERT INTO prompt_answers (user_id, prompt_id, position, kind, media_id, voice_duration_ms,
+                                  moderation_status, removed_at)
+      VALUES (${ada}, (SELECT id FROM prompts ORDER BY sort LIMIT 1), 1, 'voice', ${voice}, 5000,
+              'approved', now())`;
+    const { signer, asked } = recordingSigner();
+    expect(
+      await variantCardPhotoSigner(database, signer).sign({ userId: ada, mediaId: voice }),
+    ).toBeNull();
     expect(asked).toEqual([]);
   });
 
