@@ -1330,6 +1330,9 @@ export interface components {
             /** Format: date-time */
             decide_by: string | null;
         };
+        SpotlightOptOut: {
+            opt_out: boolean;
+        };
         Me: {
             /** Format: uuid */
             id: string;
@@ -1815,9 +1818,6 @@ export interface components {
         MemberStatus: {
             presence: components["schemas"]["Presence"];
             note?: string | null;
-        };
-        SpotlightOptOut: {
-            opt_out: boolean;
         };
         GroupInvitesPage: {
             items: components["schemas"]["GroupInvite"][];

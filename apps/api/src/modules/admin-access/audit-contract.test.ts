@@ -28,6 +28,7 @@ interface Row {
     | 'MOD-04'
     | 'MOD-05'
     | 'MOD-06'
+    | 'MOD-07'
     | 'MOD-09'
     | 'MOD-10'
     | 'MOD-11';
@@ -775,6 +776,19 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     executes: 'announcement.publish',
     proof: "MOD-11's gate",
   },
+
+  // MOD-07 Spotlight (MOD-07-API-08, TRX-244): a scheduled turn skipped or cancelled at once, one
+  // audited transaction each.
+  'POST /admin/v1/spotlight/{id}/skip': {
+    module: 'MOD-07',
+    writes: [['spotlight.turn.skip']],
+    proof: "MOD-07's gate",
+  },
+  'POST /admin/v1/spotlight/{id}/cancel': {
+    module: 'MOD-07',
+    writes: [['spotlight.turn.cancel']],
+    proof: "MOD-07's gate",
+  },
 };
 
 /**
@@ -847,7 +861,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus MOD-10-API-08a's refund write (P-0519).
     // Plus MOD-10-API-08b's two dispute writes (P-0520).
     // Plus MOD-10-API-08c's one write (P-0525).
-    expect(writes.length).toBe(148);
+    // Plus MOD-07-API-08's skip and cancel (P-0434).
+    expect(writes.length).toBe(150);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

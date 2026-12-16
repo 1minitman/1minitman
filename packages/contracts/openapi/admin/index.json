@@ -42,6 +42,7 @@
     "paths-search.json",
     "paths-security.json",
     "paths-security-alerts.json",
+    "paths-spotlight.json",
     "paths-stream.json",
     "paths-templates.json"
   ]

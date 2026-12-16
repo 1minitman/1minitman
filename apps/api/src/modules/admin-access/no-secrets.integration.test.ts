@@ -32,6 +32,7 @@ import {
   staticPolicySource,
 } from '../../platform/rate-limit';
 import { createCatalogueRepository, registerCatalogueExecutors } from '../catalogues';
+import { postgresSpotlightAdmin, SPOTLIGHT_PERMISSION } from '../spotlight';
 import { createRecordingSenders } from '@1minitman/messaging';
 import { createConsoleRepository } from '../console';
 import {
@@ -591,6 +592,8 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
     if (path === '/saved-views') return '?module=A98';
     // A17 related accounts are read per member; an unknown member answers 404.
     if (path === '/risk/identity-links') return `?user_id=${crypto.randomUUID()}`;
+    // A rotation week's Monday and a city id; with no turns there the list is empty or a 404.
+    if (path === '/spotlight') return '?week=2026-12-14&city_id=1';
     if (path === '/config/app-versions/preview') {
       return '?platform=ios&min_supported=1.0.0&latest=1.0.0';
     }
@@ -748,6 +751,10 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       catalogues: { repository: createCatalogueRepository(database) },
       adminRefunds: postgresRefundReads(database),
       adminDisputes: postgresDisputeStore(database),
+      spotlight: {
+        admin: postgresSpotlightAdmin(database),
+        scopesOf: (adminId: string) => adminScopes(database, adminId, SPOTLIGHT_PERMISSION),
+      },
       console: { repository: createConsoleRepository(database) },
       // MOD-04-API-05: A13 on the real store; config at its fallbacks, no stream, no storage.
       mediaModeration: {
@@ -1934,6 +1941,39 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
               )
             ).status,
           ).toBe(200);
+
+          // MOD-07-API-08: Spotlight's skip and cancel, each on its own scheduled turn of a
+          // synthetic member (no city: a global scope matches it); the member goes at the end.
+          const [spotMember] = await database.db.execute<{ id: string }>(sql`
+            INSERT INTO users (email, first_name, status, onboarding_step)
+            VALUES (${`spot-scan-${run}@example.invalid`}, 'Scan', 'active', 10)
+            RETURNING id::text AS id`);
+          const turnIds: string[] = [];
+          for (const turnNo of [1, 2]) {
+            const [turn] = await database.db.execute<{ id: string }>(sql`
+              INSERT INTO spotlight_rotations (user_id, week_start, turn_no, starts_at, ends_at)
+              VALUES (${spotMember!.id}::uuid, DATE '2026-12-14', ${turnNo},
+                      now() + interval '1 day', now() + interval '1 day 30 minutes')
+              RETURNING id::text AS id`);
+            turnIds.push(turn!.id);
+          }
+          try {
+            for (const [verb, id] of [
+              ['skip', turnIds[0]],
+              ['cancel', turnIds[1]],
+            ] as const) {
+              const changed = await call(
+                `POST /spotlight/{id}/${verb}`,
+                'POST',
+                `/spotlight/${id}/${verb}`,
+                session,
+                { reason: `Scan ${verb}` },
+              );
+              expect(changed.status).toBe(200);
+            }
+          } finally {
+            await database.db.execute(sql`DELETE FROM users WHERE id = ${spotMember!.id}::uuid`);
+          }
 
           await storedSecrets([
             a.adminId,
