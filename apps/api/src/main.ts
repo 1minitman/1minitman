@@ -119,6 +119,7 @@ import {
   registerPlatformExecutors,
 } from './modules/platform-config';
 import { FORM_TIMING_KEYS, formTokensFor } from './modules/public-forms';
+import { NEWSLETTER_SETTING_KEYS, postgresNewsletterStore } from './modules/newsletter';
 import {
   accessTokenIssuer,
   accessTokenKeysFromEnv,
@@ -879,6 +880,26 @@ const app = createApp({
     webhooks,
     notifications,
     siteConfig: platformConfig.siteConfig,
+    // MOD-11-API-07 (P-0559, TRX-344): the website newsletter (double opt-in, W03 by the outbox).
+    newsletter: postgresNewsletterStore({
+      database,
+      cipher: fieldKeys ? createFieldCipher(fieldKeys) : null,
+      appEnv: env.APP_ENV,
+      settings: async () => ({
+        resendHours: Number(
+          await platformConfig.remoteConfig.getOr(
+            NEWSLETTER_SETTING_KEYS.resendHours[0],
+            NEWSLETTER_SETTING_KEYS.resendHours[1],
+          ),
+        ),
+        confirmDays: Number(
+          await platformConfig.remoteConfig.getOr(
+            NEWSLETTER_SETTING_KEYS.confirmDays[0],
+            NEWSLETTER_SETTING_KEYS.confirmDays[1],
+          ),
+        ),
+      }),
+    }),
     // MOD-14-API-05 (P-0554, TRX-339): the public form pipeline's token, timings and origins.
     publicForms: {
       tokens: formTokensFor(env.APP_ENV, env.PUBLIC_FORM_TOKEN_KEY),
