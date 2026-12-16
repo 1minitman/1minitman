@@ -1153,6 +1153,60 @@ export interface components {
             /** Format: uri */
             photo_url: string | null;
         };
+        HelpCategories: {
+            items: components["schemas"]["HelpCategory"][];
+        };
+        HelpCategory: {
+            key: string;
+            title_key: string;
+            icon: string;
+            deep_link: string | null;
+        };
+        HelpArticlePage: {
+            items: components["schemas"]["HelpArticleSummary"][];
+            next_cursor: string | null;
+        };
+        HelpArticleSummary: {
+            slug: string;
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+            fallback: boolean;
+            category_key: string;
+            title: string;
+            summary: string | null;
+            is_popular: boolean;
+            /** Format: date-time */
+            last_reviewed_at: string | null;
+        };
+        HelpArticle: {
+            slug: string;
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+            fallback: boolean;
+            category_key: string;
+            title: string;
+            summary: string | null;
+            is_popular: boolean;
+            /** Format: date-time */
+            last_reviewed_at: string | null;
+            steps: unknown[];
+            body_md: string | null;
+            cta_label_key: string | null;
+            cta_deep_link: string | null;
+            related: string[];
+            applies_to_plans: ("free" | "premium" | "gold")[];
+            platforms: ("ios" | "android" | "all")[];
+            rating?: {
+                helpful_yes: number;
+                helpful_no: number;
+            };
+        };
+        HelpVote: {
+            helpful: boolean;
+            /** @default false */
+            opened_chat: boolean;
+            visit_id?: string;
+        };
         I18nCatalogue: {
             /** @enum {string} */
             locale: "en" | "pcm" | "fr";

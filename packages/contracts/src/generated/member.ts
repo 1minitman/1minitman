@@ -20,6 +20,7 @@ import type { paths as paths_discovery } from './member/paths-discovery';
 import type { paths as paths_events } from './member/paths-events';
 import type { paths as paths_group_invites } from './member/paths-group-invites';
 import type { paths as paths_groups } from './member/paths-groups';
+import type { paths as paths_help } from './member/paths-help';
 import type { paths as paths_i18n } from './member/paths-i18n';
 import type { paths as paths_intros } from './member/paths-intros';
 import type { paths as paths_legal } from './member/paths-legal';
@@ -55,6 +56,7 @@ export interface paths
     paths_events,
     paths_group_invites,
     paths_groups,
+    paths_help,
     paths_i18n,
     paths_intros,
     paths_legal,
