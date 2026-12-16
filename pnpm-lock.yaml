@@ -239,6 +239,9 @@ importers:
 
   apps/api:
     dependencies:
+      '@1minitman/billing':
+        specifier: workspace:*
+        version: link:../../packages/billing
       '@1minitman/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts

@@ -1,6 +1,14 @@
 import { RedisClient } from 'bun';
 import type { EntitlementSignalRedis } from '@1minitman/entitlements';
-import { createRevenueCatClient, type RevenueCatClient } from '@1minitman/billing';
+import {
+  createFlutterwaveClient,
+  createFlutterwaveRefunds,
+  createRevenueCatClient,
+  createRevenueCatRefunds,
+  type FlutterwaveClient,
+  type FlutterwaveEnvironment,
+  type RevenueCatClient,
+} from '@1minitman/billing';
 import { syncRevenueCatEvents } from '../billing/revenuecat-sync';
 import { createWorkerEntitlementSignal } from '../entitlements/signal';
 import { defineJob } from '../platform/job';
@@ -20,18 +28,25 @@ export type SignalRedis = EntitlementSignalRedis & { close(): void };
 export const createBillingSync = (options: {
   revenueCat: () => RevenueCatClient;
   redis: () => SignalRedis | null;
+  /** The Flutterwave client and the environment this deployment accepts (P-0512). */
+  flutterwave?: () => { flutterwave: FlutterwaveClient | null; deployment: FlutterwaveEnvironment };
+  /** The refund calls (P-0519). */
+  refunds?: () => NonNullable<Parameters<typeof syncRevenueCatEvents>[0]['refunds']>;
 }) =>
   defineJob({
     name: 'billing.sync',
     expireInSeconds: 240,
     async handle(_payload, { database, logger, signal }) {
       const redis = options.redis();
+      const flutterwave = options.flutterwave?.() ?? {};
       try {
         const entitlements = redis ? createWorkerEntitlementSignal(redis, logger) : null;
         const outcome = await syncRevenueCatEvents(
           {
             database,
             revenueCat: options.revenueCat(),
+            ...flutterwave,
+            ...(options.refunds ? { refunds: options.refunds() } : {}),
             logger,
             notify: (memberId) => entitlements?.changed(memberId) ?? Promise.resolve(),
           },
@@ -59,7 +74,35 @@ export const signalRedisFromProcess = (): SignalRedis | null => {
   return url ? new RedisClient(url) : null;
 };
 
+/**
+ * Flutterwave from the process settings: an empty key makes its events wait. Production accepts
+ * live payments only, every other environment sandbox ones (TRX-302).
+ */
+export const flutterwaveFromProcess = () => {
+  const secretKey = process.env.FLUTTERWAVE_SECRET_KEY?.trim() ?? '';
+  return {
+    flutterwave: secretKey ? createFlutterwaveClient({ secretKey }) : null,
+    deployment: (process.env.APP_ENV === 'production'
+      ? 'production'
+      : 'sandbox') as FlutterwaveEnvironment,
+  };
+};
+
+/** The refund calls from the process settings (P-0519): an empty key makes its refunds wait. */
+export const refundsFromProcess = () => {
+  const flutterwaveKey = process.env.FLUTTERWAVE_SECRET_KEY?.trim() ?? '';
+  const revenueCatKey = process.env.REVENUECAT_SECRET_API_KEY?.trim() ?? '';
+  return {
+    flutterwaveRefunds: flutterwaveKey
+      ? createFlutterwaveRefunds({ secretKey: flutterwaveKey })
+      : null,
+    revenueCatRefunds: revenueCatKey ? createRevenueCatRefunds({ apiKey: revenueCatKey }) : null,
+  };
+};
+
 export const billingSync = createBillingSync({
   revenueCat: revenueCatFromProcess,
   redis: signalRedisFromProcess,
+  flutterwave: flutterwaveFromProcess,
+  refunds: refundsFromProcess,
 });

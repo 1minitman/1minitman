@@ -1214,6 +1214,49 @@ export interface components {
             verdict: "agree" | "disagree";
             reason?: string;
         };
+        AdminRefundCreate: {
+            /** Format: uuid */
+            transaction_id: string;
+            amount_usd_cents: number;
+            /** @enum {string} */
+            refund_reason: "customer_request" | "duplicate" | "service_issue" | "goodwill";
+            /** @enum {string} */
+            access_action?: "keep_until_period_end" | "revoke_now" | "not_applicable";
+            reason: string;
+            /** Format: uuid */
+            approver_id?: string;
+        };
+        AdminRefundList: {
+            items: components["schemas"]["AdminRefund"][];
+        };
+        AdminRefund: {
+            /** Format: uuid */
+            id: string;
+            public_ref: string;
+            /** Format: uuid */
+            transaction_id: string;
+            amount_usd_cents: number;
+            reason: string;
+            /** @enum {string} */
+            status: "pending_approval" | "pending" | "processing" | "succeeded" | "failed" | "cancelled";
+            /** @enum {string} */
+            initiated_by: "system" | "admin";
+            /** Format: uuid */
+            admin_id: string | null;
+            /** Format: uuid */
+            approval_id: string | null;
+            provider_refund_id: string | null;
+            /** @enum {string|null} */
+            access_action: "keep_until_period_end" | "revoke_now" | "not_applicable" | null;
+            failure_message: string | null;
+            attempts: number;
+            store_guided: boolean;
+            attention: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            completed_at: string | null;
+        };
         AdminBreakGlassClosed: {
             /** Format: uuid */
             admin_id: string;
