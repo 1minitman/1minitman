@@ -82,9 +82,9 @@ describe('content rules', () => {
           kind: 'rich_text',
           inline: { body: 'b', width: 'wide' },
         })),
-      ]).map((i) => i.code),
+      ]).map((i) => i.reason),
     ).toEqual(['too_many_ink_bands']);
-    expect(sectionIssues([{ surface: 'bg', kind: null }]).map((i) => i.code)).toEqual([
+    expect(sectionIssues([{ surface: 'bg', kind: null }]).map((i) => i.reason)).toEqual([
       'not_found',
       'h1_source',
     ]);
