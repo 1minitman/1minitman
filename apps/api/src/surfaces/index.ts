@@ -62,6 +62,7 @@ import {
   mountAnnouncementMemberRoutes,
   mountPushTokenMemberRoutes,
   mountPreferenceMemberRoutes,
+  mountEmailUnsubscribeRoutes,
   mountTemplateAdminRoutes,
   type DeliveryLogs,
   type Notifications,
@@ -71,6 +72,7 @@ import {
   type MemberAnnouncements,
   type MemberPushTokens,
   type MemberPreferences,
+  type EmailUnsubscribe,
   type MemberActivity,
   type TemplateRepository,
 } from '../modules/notifications';
@@ -224,6 +226,11 @@ export interface SurfaceDeps {
    * Absent (tests of other surfaces, the document emitter): the token route answers 503.
    */
   publicForms?: Pick<PublicFormDeps, 'tokens' | 'timings' | 'allowedOrigins'>;
+  /**
+   * P-0560 (TRX-386): the member e-mail unsubscribe, `POST /public/v1/email/unsubscribe` and
+   * `/status`. Absent (tests of other surfaces, the document emitter): both answer 503.
+   */
+  emailUnsubscribe?: EmailUnsubscribe;
   // Absent in tests of other surfaces and in the document emitter: the route answers 503.
   /** MOD-01: what the admin-access routes read (`GET /admin/v1/me`). */
   adminAccess: {
@@ -542,6 +549,10 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       siteConfig: deps.siteConfig ?? unavailableSiteConfig,
       tokens: deps.publicForms?.tokens ?? null,
       timings: deps.publicForms?.timings ?? unwiredFormTimings,
+    });
+    mountEmailUnsubscribeRoutes(router, {
+      rateLimits: deps.rateLimits,
+      ...(deps.emailUnsubscribe ? { unsubscribe: deps.emailUnsubscribe } : {}),
     });
     return mountCatalogueRoute(router, 'public', deps.translations ?? unwiredTranslations);
   },

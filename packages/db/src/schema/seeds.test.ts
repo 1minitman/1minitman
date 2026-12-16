@@ -85,7 +85,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // delete members' messages at the owner's 90 and 30 days); 0097 (TRX-273,
     // MOD-09-DB-01) adds evidence.viewer_idle_minutes and reports.evidence_message_count, neither
     // public; 0153 (P-0554, TRX-339) adds forms.min_submit_seconds and forms.token_ttl_seconds,
-    // neither public.
+    // neither public; 0192 (P-0560, TRX-386) adds notifications.unsubscribe_token_days, not public.
     // Public: 41 in the baseline, 4 of the added keys, and 2 SLA keys made public by 0007 (SC-11),
     // less the one 0018 removes, plus 0030's, 0051's, 0052's two, 0055's, 0066's and 0084's two.
     const [row] = await admin.db
@@ -96,7 +96,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       })
       .from(remoteConfig)
       .where(sql`NOT starts_with(${remoteConfig.key}, ${TEST_KEY_PREFIX})`);
-    expect(row).toEqual({ all: 153, public: 54, notSet: 14 });
+    expect(row).toEqual({ all: 154, public: 54, notSet: 14 });
     const [snooze] = await admin.db
       .select()
       .from(remoteConfig)

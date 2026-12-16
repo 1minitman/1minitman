@@ -10,7 +10,7 @@ import {
   timestamp,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { bytea, citext, TIMESTAMPTZ } from './types';
+import { bytea, citext, sha256Hash, TIMESTAMPTZ } from './types';
 
 // Notifications [TR §4.2]. Constraints, indexes and foreign keys are owned by the SQL
 // migrations; models carry only what queries need: names, types, nullability, defaults.
@@ -146,6 +146,19 @@ export const emailSuppressions = pgTable('email_suppressions', {
   reason: text().$type<EmailSuppressionReason>().notNull(),
   createdAt: timestamp('created_at', TIMESTAMPTZ).notNull().defaultNow(),
   id: uuid().notNull().default(sql`uuid_v7()`),
+});
+
+/**
+ * Member e-mail unsubscribe links (migration 0192, P-0560): the SHA-256 of the token only, one
+ * member and category each, valid until `expires_at`. No app role reads it: the functions
+ * `issue_email_unsubscribe_token` and `email_unsubscribe_target` are the only way in.
+ */
+export const emailUnsubscribeTokens = pgTable('email_unsubscribe_tokens', {
+  tokenHash: sha256Hash('token_hash').primaryKey(),
+  userId: uuid('user_id').notNull(),
+  categoryKey: text('category_key').notNull(),
+  createdAt: timestamp('created_at', TIMESTAMPTZ).notNull().defaultNow(),
+  expiresAt: timestamp('expires_at', TIMESTAMPTZ).notNull(),
 });
 
 /**

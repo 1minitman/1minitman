@@ -1030,6 +1030,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: 'notifications',
   },
+  'notifications.unsubscribe_token_days': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'days',
+    min: 30,
+    max: 365,
+    group: 'notifications',
+  },
   'otp.resend_seconds': {
     valueType: 'int',
     isPublic: true,
