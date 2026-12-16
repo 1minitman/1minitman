@@ -643,12 +643,35 @@ describe.skipIf(!url)('A15 safety desk on PostgreSQL', () => {
       SELECT after::text AS after, reason FROM admin_audit_log WHERE target_id = ${id} ORDER BY id`);
     expect(rows.map((r) => r.reason)).toEqual([reason, reason, reason]);
     const text = rows.map((r) => r.after).join(' ');
-    for (const value of [phone('0003'), '+2348039990043', 'latitude', 'longitude', '6.4281']) {
+    for (const value of [
+      phone('0003'),
+      phone('0003').slice(1),
+      '+2348039990043',
+      '2348039990043',
+      'latitude',
+      'longitude',
+      '6.4281',
+    ]) {
       expect(text.includes(value)).toBe(false);
     }
     expect(text).toContain('member_phone');
     expect(await timelineOf(id)).toEqual(['reveal_phone', 'reveal_contact', 'reveal_location']);
 
+    // An escalation naming the meet-up but no check-in (the member's help on that date): the
+    // area comes from the member's check-in for the meet-up.
+    const byMeetup = await escalation(a, 'need_help', 1, { meetupId });
+    expect(
+      await json(
+        await call(nigeria, 'POST', `/escalations/${byMeetup}/reveal`, {
+          reason,
+          kind: 'coarse_area',
+        }),
+      ),
+    ).toEqual({
+      kind: 'coarse_area',
+      phone: null,
+      coarse_area: { latitude: 6.43, longitude: 3.42 },
+    });
     // Once resolved: 409, nothing revealed.
     await call(global, 'PATCH', `/escalations/${id}`, {
       reason,
@@ -709,6 +732,24 @@ describe.skipIf(!url)('A15 safety desk on PostgreSQL', () => {
     expect(escalationReassigner.kind).toBe('safety_escalation');
     // To Nigeria's desk admin: the two Nigerian ones; the Ghanaian one, outside that scope, goes
     // back to the desk (coordinator, 16 Dec 2026: per escalation, never failing the deactivation).
+    // To an admin holding safety.escalations only for Ghana and another permission globally: the
+    // Ghanaian one goes to them, the Nigerian ones back to the desk (the cover is the desk
+    // permission's own scope).
+    const mixed = await makeAdmin('mixedr', { kind: 'country', value: 'GH' });
+    const jobs = await makeAdmin('mixedrjobs', { kind: 'global' }, 'jobs.read');
+    await database.db.execute(sql`
+      INSERT INTO admin_user_roles (admin_id, role_id, scope_kind)
+      SELECT ${mixed.adminId}::uuid, role_id, 'global' FROM admin_user_roles
+       WHERE admin_id = ${jobs.adminId}::uuid`);
+    expect(await reassign(mixed.adminId)).toBe(3);
+    expect(await assigned()).toEqual({
+      [open]: null,
+      [other]: null,
+      [closed]: leaver,
+      [ghanaian]: mixed.adminId,
+    });
+    await database.db.execute(sql`UPDATE safety_escalations SET assigned_admin_id = ${leaver}::uuid
+                                    WHERE id = ANY(${ids}) AND status <> 'resolved'`);
     expect(await reassign(nigeria.adminId)).toBe(3);
     expect(await assigned()).toEqual({
       [open]: nigeria.adminId,
