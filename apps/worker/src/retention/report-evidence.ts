@@ -25,7 +25,9 @@ import type { RetentionPart } from './parts';
 //     `withdrawn` (appeal_status_t; the API's open set is submitted, in_review).
 // Each batch is one transaction: the rows are deleted (the DELETE takes their row locks; app_worker
 // may delete report evidence but not update it, so a FOR UPDATE claim is refused: roles.sql l.50;
-// retention.purge runs one at a time),
+// retention.purge is not a pg-boss singleton (platform/runner.ts: a standard queue, one cron job a
+// day), but two overlapping runs are safe: the second finds the rows gone, and the asset release
+// re-checks every reference),
 // and, in the same transaction, each screenshot's asset (media kind `evidence`) that nothing else
 // refers to any more is soft-deleted (status `deleted`, as the media part's abandoned uploads;
 // `deleted_at` and `purge_after` now), so the media part deletes its objects and then the row on a
