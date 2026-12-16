@@ -2,7 +2,17 @@ import { describe, expect, test } from 'bun:test';
 import { PWNED_RANGE_URL } from '../platform/passwords/breach';
 import { loadEnv } from './env';
 
+/** The bucket names every hosted environment sets (P-0532: required outside local). */
+const buckets = {
+  R2_BUCKET_QUARANTINE: 'staging-media-quarantine',
+  R2_BUCKET_ORIGINALS: 'staging-media-originals',
+  R2_BUCKET_VARIANTS: 'staging-media-variants',
+  R2_BUCKET_EXPORTS: 'staging-exports',
+  R2_BUCKET_BACKUPS: 'staging-backups',
+};
+
 const base = {
+  ...buckets,
   APP_ENV: 'local',
   DATABASE_URL: 'postgres://member@localhost:5432/minitman',
   ADMIN_DATABASE_URL: 'postgres://admin@localhost:5432/minitman',
@@ -58,13 +68,48 @@ describe('ORIGIN_SHARED_SECRET (MOD-00 rule 9)', () => {
 });
 
 describe('R2 settings (storage port)', () => {
-  test('are optional, with the bucket names of .env.example', () => {
-    const env = loadEnv(base);
+  const unnamed = Object.fromEntries(
+    Object.entries(base).filter(([key]) => !(key in buckets)),
+  ) as Record<string, string>;
+
+  test('are optional on a local machine, with the bucket names of .env.example', () => {
+    const env = loadEnv(unnamed);
     expect(env.R2_ACCESS_KEY_ID).toBe('');
     expect(env.R2_ENDPOINT).toBe('');
-    expect(env.R2_BUCKET_QUARANTINE).toBe('media-quarantine');
-    expect(env.R2_BUCKET_BACKUPS).toBe('backups');
+    expect([
+      env.R2_BUCKET_QUARANTINE,
+      env.R2_BUCKET_ORIGINALS,
+      env.R2_BUCKET_VARIANTS,
+      env.R2_BUCKET_EXPORTS,
+      env.R2_BUCKET_BACKUPS,
+    ]).toEqual(['media-quarantine', 'media-originals', 'media-variants', 'exports', 'backups']);
+    expect(loadEnv({ ...unnamed, R2_BUCKET_EXPORTS: 'mine' }).R2_BUCKET_EXPORTS).toBe('mine');
   });
+
+  test.each(['dev', 'demo', 'staging', 'production'])(
+    '%s refuses to start without every bucket name, naming each (P-0532)',
+    (APP_ENV) => {
+      const hosted = { ...unnamed, APP_ENV, ORIGIN_SHARED_SECRET: 'a'.repeat(64) };
+      let message = '';
+      try {
+        loadEnv({ ...hosted, R2_BUCKET_VARIANTS: 'v' });
+      } catch (error) {
+        message = (error as Error).message;
+      }
+      for (const key of Object.keys(buckets).filter((k) => k !== 'R2_BUCKET_VARIANTS')) {
+        expect(message).toContain(`${key}: required outside local`);
+      }
+      expect(message).not.toContain('R2_BUCKET_VARIANTS');
+      expect(() => loadEnv({ ...hosted, ...buckets, R2_BUCKET_BACKUPS: ' ' })).toThrow(
+        /R2_BUCKET_BACKUPS: required outside local/,
+      );
+      expect(loadEnv({ ...hosted, ...buckets }).R2_BUCKET_ORIGINALS).toBe(
+        'staging-media-originals',
+      );
+      // The invoice documents bucket keeps its own rule: optional, empty means not configured.
+      expect(loadEnv({ ...hosted, ...buckets }).R2_BUCKET_INVOICES).toBe('');
+    },
+  );
 
   test('refuse an endpoint that is not a URL', () => {
     expect(() => loadEnv({ ...base, R2_ENDPOINT: 'not a url' })).toThrow(/R2_ENDPOINT/);
@@ -231,6 +276,19 @@ describe('TRUST_EDGE_CITY_HEADER (TRX-182)', () => {
       expect(() => loadEnv({ ...base, TRUST_EDGE_CITY_HEADER: value })).toThrow(
         /TRUST_EDGE_CITY_HEADER/,
       );
+    }
+  });
+});
+
+describe('PUBLIC_FORM_TOKEN_KEY (P-0554, TRX-339)', () => {
+  test('empty or 32 bytes in base64 are taken; any other length is refused', () => {
+    expect(loadEnv(base).PUBLIC_FORM_TOKEN_KEY).toBe('');
+    const key = Buffer.alloc(32, 5).toString('base64');
+    expect(loadEnv({ ...base, PUBLIC_FORM_TOKEN_KEY: key }).PUBLIC_FORM_TOKEN_KEY).toBe(key);
+    for (const bytes of [16, 31, 33]) {
+      expect(() =>
+        loadEnv({ ...base, PUBLIC_FORM_TOKEN_KEY: Buffer.alloc(bytes, 5).toString('base64') }),
+      ).toThrow(/PUBLIC_FORM_TOKEN_KEY/);
     }
   });
 });

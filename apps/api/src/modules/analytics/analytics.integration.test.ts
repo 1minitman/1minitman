@@ -71,6 +71,7 @@ describe.skipIf(!ready)('analytics events on PostgreSQL', () => {
         userId,
         deviceId: device?.id ?? null,
         authMethod: 'password',
+        clientKind: 'app',
         absoluteExpiresAt: new Date(Date.now() + 86_400_000),
       })
       .returning({ id: sessions.id });

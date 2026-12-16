@@ -36,6 +36,7 @@ import {
   ADMIN_SESSION_SECURITY,
 } from './admin';
 import { MEMBER_TOKEN_SECURITY, problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operation';
+import { memberGuardProblems, ONBOARDING_MEMBER_STATUSES } from './member-guard';
 
 // Catalogues (MOD-02-API-07; plan §4.1, rule 18; GAP-MOD02-16, TRX-130). Admin: every write takes
 // an `Idempotency-Key` and a reason (`catalogues.manage` requires one); a PATCH also takes
@@ -270,8 +271,7 @@ export const memberOptionsRoute = createRoute({
   },
   responses: {
     ...problemResponses(
-      'unauthenticated',
-      'session_expired',
+      ...memberGuardProblems(ONBOARDING_MEMBER_STATUSES),
       'validation',
       'not_found',
       'dependency_unavailable',

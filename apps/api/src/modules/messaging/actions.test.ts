@@ -280,7 +280,7 @@ describe('the action routes', () => {
   const guards: MemberGuards = {
     requireMember: () =>
       createMiddleware<AppEnv>(async (c, next) => {
-        c.set('member', { memberId: ME, sessionId: 's' });
+        c.set('member', { memberId: ME, sessionId: 's', clientKind: 'app' });
         await next();
       }),
     requireRecentAuth: () => createMiddleware<AppEnv>(async (_c, next) => next()),
@@ -291,6 +291,15 @@ describe('the action routes', () => {
         key: 'messages.user',
         scope: 'account',
         maxRequests: 2,
+        windowSeconds: 60,
+        lockoutSeconds: null,
+        algorithm: 'sliding_window',
+        isActive: true,
+      },
+      {
+        key: 'chat.actions',
+        scope: 'account',
+        maxRequests: 3,
         windowSeconds: 60,
         lockoutSeconds: null,
         algorithm: 'sliding_window',
@@ -334,6 +343,26 @@ describe('the action routes', () => {
     expect((await send(app, 'DELETE', `/v1/messages/${MSG}/reaction`)).status).toBe(204);
     expect((await send(app, 'DELETE', `/v1/messages/${MSG}`)).status).toBe(204);
     expect((await send(app, 'PATCH', `/v1/conversations/${CONV}`, {})).status).toBe(422);
+  });
+
+  test('TRX-267: read, the patch and delete share chat.actions; over it 429 with Retry-After', async () => {
+    await policies.reload();
+    for (const [method, path, body] of [
+      ['POST', `/v1/conversations/${CONV}/read`, { last_read_message_id: MSG }],
+      ['PATCH', `/v1/conversations/${CONV}`, { archived: true }],
+      ['DELETE', `/v1/messages/${MSG}`, undefined],
+    ] as const) {
+      const app = appWith(harness().actions);
+      const statuses = [];
+      let retry: string | null = null;
+      for (let i = 0; i < 4; i += 1) {
+        const res = await send(app, method, path, body);
+        statuses.push(res.status);
+        retry = res.headers.get('retry-after');
+      }
+      expect([method, statuses.at(-1)]).toEqual([method, 429]);
+      expect(Number(retry)).toBeGreaterThan(0);
+    }
   });
 
   test('reactions carry messages.user; without a service every route answers 503', async () => {

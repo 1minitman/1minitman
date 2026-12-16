@@ -15,6 +15,7 @@ import {
   problemResponses,
   RATE_LIMIT_POLICY_EXTENSION,
 } from './operation';
+import { memberGuardProblems, ONBOARDING_MEMBER_STATUSES } from './member-guard';
 
 // MOD-03-API-03c (MOD-03 plan §4.1, TRX-160). The member calls take the onboarding session's
 // token as well as an active member's; the routes check `users.status` (GAP-MOD03-49, -54).
@@ -35,8 +36,7 @@ export const nicknameRoute = createRoute({
   },
   responses: {
     ...problemResponses(
-      'unauthenticated',
-      'session_expired',
+      ...memberGuardProblems(ONBOARDING_MEMBER_STATUSES),
       'validation',
       'cooldown',
       'nickname_unavailable',
@@ -63,8 +63,7 @@ export const locationRoute = createRoute({
   },
   responses: {
     ...problemResponses(
-      'unauthenticated',
-      'session_expired',
+      ...memberGuardProblems(ONBOARDING_MEMBER_STATUSES),
       'validation',
       'invite_required',
       'market_waitlist',
@@ -85,7 +84,9 @@ export const consentRoute = createRoute({
   summary: 'Record a consent',
   description:
     'C5 and C6. Append-only. During sign-up the C5 kinds need step 9 and `location` step 10; ' +
-    'the fourth C5 consent granted moves the account to step 10.',
+    'the fourth C5 consent granted moves the account to step 10. A document consent accepts the ' +
+    'version in effect and, during its re-accept window, the published version members are asked ' +
+    'to accept (MOD-16-API-01b); any other version is 422 `version_not_current`.',
   security: MEMBER_TOKEN_SECURITY,
   [RATE_LIMIT_POLICY_EXTENSION]: null,
   request: {
@@ -93,8 +94,7 @@ export const consentRoute = createRoute({
   },
   responses: {
     ...problemResponses(
-      'unauthenticated',
-      'session_expired',
+      ...memberGuardProblems(ONBOARDING_MEMBER_STATUSES),
       'validation',
       'version_not_current',
       'illegal_state',
@@ -114,7 +114,9 @@ export const legalDocumentRoute = createRoute({
   summary: 'Read a legal document',
   description:
     'C5 and A5. The current version in the locale asked, else English (GAP-MOD03-60). Outside ' +
-    'production the latest draft stands in while nothing is published.',
+    'production the latest draft stands in while nothing is published. With `version`, that ' +
+    'published version instead, in effect or not (GAP-MOD16-03, TRX-021; MOD-16-API-01); an ' +
+    'unknown or unpublished version is 404.',
   security: NO_AUTH,
   [RATE_LIMIT_POLICY_EXTENSION]: null,
   request: { params: LegalParamsSchema, query: LegalQuerySchema },
