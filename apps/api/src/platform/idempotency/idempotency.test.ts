@@ -54,7 +54,7 @@ const harness = (
   // Stand-in for requireMember(): the principal is part of the fingerprint.
   app.use('*', async (c, next) => {
     const member = c.req.header('x-test-member');
-    if (member) c.set('member', { memberId: member, sessionId: member });
+    if (member) c.set('member', { memberId: member, sessionId: member, clientKind: 'app' });
     await next();
   });
   app.post('/things', idempotent(store, options), async (c) => {

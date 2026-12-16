@@ -1161,6 +1161,31 @@ describe.skipIf(!url || !ownerUrl)('the admin config API on PostgreSQL', () => {
     });
   });
 
+  test('MOD-09-API-08: the generic route never writes the sanctions ladder, asked or approved', async () => {
+    // The ladder has its own route, executor and validator (rule 27): the generic one refuses it
+    // when asked and again when an approval filed before the guard is executed.
+    const executor = remoteUpdateExecutor('sanctions.manage');
+    const ladder = { version: 2, categories: {} };
+    await withAdminTx(database, async (tx) => {
+      expect(await executor.check?.(tx, 'safety.sanctions_ladder', { value: ladder })).toEqual({
+        code: 'illegal_state',
+        details: { detail: 'Change the ladder through PUT /admin/v1/sanctions/ladder' },
+      });
+      const refused = await executor
+        .execute(tx, {
+          approvalId: crypto.randomUUID(),
+          targetId: 'safety.sanctions_ladder',
+          change: { value: ladder },
+          requestedBy: crypto.randomUUID(),
+        } as never)
+        .catch((error: unknown) => error);
+      expect((refused as { code?: string }).code).toBe('illegal_state');
+    });
+    const [row] = await database.sql<{ version: number }[]>`
+      SELECT version FROM remote_config WHERE key = 'safety.sanctions_ladder'`;
+    expect(row?.version).toBeGreaterThanOrEqual(1);
+  });
+
   test('without wiring, every config route answers 503', async () => {
     const res = await call(editor, 'GET', '/config/flags', undefined, {}, unwiredApp);
     expect(res.status).toBe(503);

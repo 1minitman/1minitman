@@ -3,6 +3,8 @@ import { createDatabase, type Database } from '@1minitman/db';
 import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { RedisClient } from 'bun';
 import { sql } from 'drizzle-orm';
+import postgres from 'postgres';
+import { postgresPreferencesStore } from '../member-profile';
 import {
   postgresLikesReader,
   postgresMatchReader,
@@ -16,9 +18,11 @@ import {
 const memberUrl = process.env.DATABASE_URL;
 const adminUrl = process.env.ADMIN_DATABASE_URL;
 const redisUrl = process.env.REDIS_URL;
+// Clean-up only: `consent_records` is append-only (as in preferences.integration.test.ts).
+const ownerUrl = process.env.DATABASE_MIGRATION_URL;
 const run = crypto.randomUUID().slice(0, 8);
 
-describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
+describe.skipIf(!memberUrl || !adminUrl || !redisUrl || !ownerUrl)(
   'likes and the match read (MOD-07-API-06)',
   () => {
     let database: Database;
@@ -31,6 +35,13 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       admin = createDatabase({ url: adminUrl!, surface: 'admin', appEnv: 'local' });
     });
     afterAll(async () => {
+      const owner = postgres(ownerUrl!, { max: 1, onnotice: () => {} });
+      await owner.begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = replica`;
+        await tx`DELETE FROM consent_records
+                   WHERE user_id IN (SELECT id FROM users WHERE email LIKE ${`likes.${run}.%`})`;
+      });
+      await owner.end();
       await withSharedTablesLock(
         () => admin.db.execute(sql`DELETE FROM users WHERE email LIKE ${`likes.${run}.%`}`),
         adminUrl,
@@ -256,6 +267,183 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       await reader.markSeen(y, m2!.id);
       expect(await seen2()).toEqual({ a: true, b: true });
       expect(await reader.config('discovery.distance_bands_km')).toBeDefined();
+    });
+
+    test('a shared consent-gated spec never counts in the specs order; on a full match only under both consents, while my answer predates the match (GAP-MOD04-18)', async () => {
+      const me = await member();
+      const sharer = await member();
+      const newer = await member();
+      await react(sharer, me, 'like', 20);
+      await react(newer, me, 'like', 10);
+      // Consent-gated (faith) and not shown on the profile, like the seeded faith set.
+      const FAITH = `t_${run.replace(/[0-9]/g, (d) => 'abcdefghij'[Number(d)]!)}_lkfaith`;
+      await admin.db.execute(sql`
+        INSERT INTO option_sets (key, label_key, needs_consent, multi_select, premium_only,
+                                 can_be_dealbreaker, show_on_profile)
+        VALUES (${FAITH}, 'test.faith', 'faith', false, false, false, false)`);
+      try {
+        const opts = await admin.db.execute<{ id: number; key: string }>(sql`
+          INSERT INTO options (set_key, key, label_key, sort)
+          VALUES (${FAITH}, 'christian', 'test.christian', 1), (${FAITH}, 'muslim', 'test.muslim', 2)
+          RETURNING id, key`);
+        const option = Object.fromEntries(opts.map((o) => [o.key, Number(o.id)]));
+        // Both answer before the match is made.
+        for (const user of [me, sharer]) {
+          await admin.db.execute(sql`
+            INSERT INTO profile_answers (user_id, option_id, set_key)
+            VALUES (${user}::uuid, ${option.christian!}, ${FAITH})`);
+        }
+        const [a, b] = me < sharer ? [me, sharer] : [sharer, me];
+        const [m] = await admin.db.execute<{ id: string }>(sql`
+          INSERT INTO matches (user_a, user_b, kind, intro_expires_at)
+          VALUES (${a}::uuid, ${b}::uuid, 'match', now() + interval '1 day')
+          RETURNING id::text AS id`);
+        // Each record a second after the one before, so the latest never ties.
+        let tick = 0;
+        const consent = (id: string, action: 'granted' | 'withdrawn') => {
+          tick += 1;
+          return admin.db.execute(sql`
+            INSERT INTO consent_records (user_id, kind, action, version, screen_code, created_at)
+            VALUES (${id}::uuid, 'faith', ${action}::consent_action_t, 'v1', 'P2',
+                    now() + make_interval(secs => ${tick}::int))`);
+        };
+        /** My faith answer saved through the member profile's store (PUT /v1/me/answers). */
+        const save = (key: 'christian' | 'muslim') =>
+          postgresPreferencesStore(database).inTransaction(me, (store) =>
+            store.replaceAnswers([{ setKey: FAITH, optionIds: [option[key]!] }]),
+          );
+        const seen = async () => ({
+          specs: (await likes().received(me, { ...page, sort: 'specs' })).rows.map((r) => r.userId),
+          match: (await postgresMatchReader(database).match(me, m!.id))!.other.sharedSpecs,
+        });
+        await consent(me, 'granted');
+        const oneSide = await seen();
+        await consent(sharer, 'granted');
+        const both = await seen();
+        // The same live match as a maybe: plain keys only (a gated key needs a full match).
+        const kindOf = (kind: 'match' | 'maybe') =>
+          admin.db.execute(
+            sql`UPDATE matches SET kind = ${kind}::match_kind_t WHERE id = ${m!.id}::uuid`,
+          );
+        await kindOf('maybe');
+        const onMaybe = await seen();
+        await kindOf('match');
+        await consent(me, 'withdrawn');
+        const withdrawn = await seen();
+        await consent(me, 'granted');
+        // Re-saving the same answer after the match changes nothing.
+        await save('christian');
+        const resaved = await seen();
+        // A real change after the match hides it for this match, even once changed back.
+        await save('muslim');
+        await save('christian');
+        const changedBack = await seen();
+        // The specs order never counts the gated key: the newest like stays first throughout.
+        const order = [newer, sharer];
+        expect({ oneSide, both, onMaybe, withdrawn, resaved, changedBack }).toEqual({
+          oneSide: { specs: order, match: [] },
+          both: { specs: order, match: [`${FAITH}:christian`] },
+          onMaybe: { specs: order, match: [] },
+          withdrawn: { specs: order, match: [] },
+          resaved: { specs: order, match: [`${FAITH}:christian`] },
+          changedBack: { specs: order, match: [] },
+        });
+      } finally {
+        await admin.db.execute(sql`DELETE FROM profile_answers WHERE set_key = ${FAITH}`);
+        await admin.db.execute(sql`DELETE FROM option_sets WHERE key = ${FAITH}`);
+      }
+    });
+
+    /** A match between two members, made `minutesAgo`, with an intro session in `status` or none. */
+    const matchOf = async (
+      one: string,
+      two: string,
+      options: {
+        minutesAgo?: number;
+        intro?: string | null;
+        expiresIn?: string;
+        decideBy?: string;
+      } = {},
+    ) => {
+      const [a, b] = one < two ? [one, two] : [two, one];
+      const [m] = await admin.db.execute<{ id: string }>(sql`
+        INSERT INTO matches (user_a, user_b, kind, intro_expires_at, created_at)
+        VALUES (${a}::uuid, ${b}::uuid, 'match', now() + ${options.expiresIn ?? '1 day'}::interval,
+                now() - make_interval(mins => ${options.minutesAgo ?? 0}::int))
+        RETURNING id::text AS id`);
+      const intro = options.intro === undefined ? 'waiting' : options.intro;
+      if (intro) {
+        await admin.db.execute(sql`
+          INSERT INTO intro_sessions (match_id, user_a, user_b, status, expires_at, decide_by)
+          VALUES (${m!.id}::uuid, ${a}::uuid, ${b}::uuid, ${intro}::intro_status_t,
+                  now() + interval '1 day', ${options.decideBy ?? null}::timestamptz)`);
+      }
+      return m!.id;
+    };
+
+    test('MOD-08-API-02: fresh matches are mine with an intro still to come, newest first, paged by cursor', async () => {
+      const me = await member();
+      const [w, l, e, d, x, none, hidden, gone] = await Promise.all(
+        [1, 2, 3, 4, 5, 6, 7, 8].map((i) => member(i)),
+      );
+      const waiting = await matchOf(me, w!, { minutesAgo: 3, intro: 'waiting' });
+      const live = await matchOf(me, l!, { minutesAgo: 2, intro: 'live' });
+      const ended = await matchOf(me, e!, {
+        minutesAgo: 1,
+        intro: 'ended',
+        decideBy: '2026-12-31T10:00:00Z',
+      });
+      await matchOf(me, d!, { minutesAgo: 4, intro: 'decided' });
+      await matchOf(me, x!, { minutesAgo: 5, intro: 'waiting', expiresIn: '-1 hour' });
+      await matchOf(me, none!, { minutesAgo: 6, intro: null });
+      await matchOf(me, hidden!, { minutesAgo: 7, intro: 'waiting' });
+      await admin.db.execute(
+        sql`UPDATE profiles SET is_hidden = true, hidden_reason = 'suspended' WHERE user_id = ${hidden!}::uuid`,
+      );
+      await matchOf(gone!, w!, { minutesAgo: 1, intro: 'waiting' });
+      const reader = postgresMatchReader(database);
+      const all = await reader.fresh(me, null, 10);
+      expect(all.map((row) => row.id)).toEqual([ended, live, waiting]);
+      expect(all[0]).toMatchObject({
+        introStatus: 'ended',
+        decideBy: '2026-12-31T10:00:00.000Z',
+        other: { userId: e },
+      });
+      expect(all[1]).toMatchObject({ introStatus: 'live', decideBy: null });
+      const first = await reader.fresh(me, null, 1);
+      expect(first.map((row) => row.id)).toEqual([ended]);
+      const rest = await reader.fresh(me, { createdAt: first[0]!.createdAt, id: first[0]!.id }, 10);
+      expect(rest.map((row) => row.id)).toEqual([live, waiting]);
+    });
+
+    test('MOD-08-API-02: two matches made in one millisecond are both paged, in id order', async () => {
+      const me = await member();
+      const [p, q] = [await member(1), await member(2)];
+      const one = await matchOf(me, p!);
+      const two = await matchOf(me, q!);
+      // The same millisecond, different microseconds: the cursor carries milliseconds only.
+      await admin.db.execute(sql`
+        UPDATE matches SET created_at = CASE WHEN id = ${one}::uuid
+                                             THEN TIMESTAMPTZ '2026-12-12 09:00:00.000400+00'
+                                             ELSE TIMESTAMPTZ '2026-12-12 09:00:00.000100+00' END
+         WHERE id IN (${one}::uuid, ${two}::uuid)`);
+      const reader = postgresMatchReader(database);
+      const [higher, lower] = one > two ? [one, two] : [two, one];
+      const first = await reader.fresh(me, null, 1);
+      expect(first.map((row) => row.id)).toEqual([higher]);
+      const next = await reader.fresh(me, { createdAt: first[0]!.createdAt, id: first[0]!.id }, 5);
+      expect(next.map((row) => row.id)).toEqual([lower]);
+    });
+
+    test('MOD-08-API-02: the single read carries the intro status and deadline', async () => {
+      const me = await member();
+      const other = await member(10);
+      const id = await matchOf(me, other, { intro: 'ended', decideBy: '2026-12-31T10:00:00Z' });
+      const reader = postgresMatchReader(database);
+      expect(await reader.match(me, id)).toMatchObject({
+        introStatus: 'ended',
+        decideBy: '2026-12-31T10:00:00.000Z',
+      });
     });
 
     test('the tab badge key goes', async () => {
