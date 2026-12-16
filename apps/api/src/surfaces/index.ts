@@ -17,7 +17,7 @@ import {
   type GroupsMembership,
   type GroupsReads,
 } from '../modules/groups';
-import { registerDocsOnlyMemberRoutes } from './docs-only';
+import { registerDocsOnlyMemberRoutes, registerDocsOnlyPublicRoutes } from './docs-only';
 import { mountMemberBillingRoutes, type MemberBillingStore } from '../modules/billing';
 import type { Bucket, ObjectStorage } from '../platform/storage';
 import { SURFACES, WEBHOOKS_BASE_PATH, type SurfaceName } from '@1minitman/contracts';
@@ -741,6 +741,8 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
   public: (router, deps) => {
     mountSiteConfigRoutes(router, { siteConfig: deps.siteConfig ?? unavailableSiteConfig });
     mountPlanRoutes(router, 'public', deps.plans ?? unwiredPlans);
+    // Not built yet: in the document only, 404 at runtime (docs-only.ts).
+    registerDocsOnlyPublicRoutes(router);
     return mountCatalogueRoute(router, 'public', deps.translations ?? unwiredTranslations);
   },
   admin: (router, deps) => {
