@@ -132,6 +132,7 @@ import {
   registerPlatformExecutors,
 } from './modules/platform-config';
 import { FORM_TIMING_KEYS, formTokensFor } from './modules/public-forms';
+import { parseLimits, postgresWebUploadStore, WEB_UPLOAD_KEYS } from './modules/web-uploads';
 import { NEWSLETTER_SETTING_KEYS, postgresNewsletterStore } from './modules/newsletter';
 import {
   accessTokenIssuer,
@@ -928,6 +929,22 @@ const app = createApp({
     webhooks,
     notifications,
     siteConfig: platformConfig.siteConfig,
+    // MOD-14-API-06 (P-0562, TRX-347): website uploads into quarantine, scanned before any use.
+    webUploads: {
+      appEnv: env.APP_ENV,
+      limits: async () =>
+        parseLimits({
+          maxBytes: await platformConfig.remoteConfig.getOr(WEB_UPLOAD_KEYS.maxBytes, 5_242_880),
+          urlTtlSeconds: await platformConfig.remoteConfig.getOr(
+            WEB_UPLOAD_KEYS.urlTtlSeconds,
+            600,
+          ),
+          contactTypes: await platformConfig.remoteConfig.getOr(WEB_UPLOAD_KEYS.contactTypes, []),
+          evidenceTypes: await platformConfig.remoteConfig.getOr(WEB_UPLOAD_KEYS.evidenceTypes, []),
+        }),
+      store: postgresWebUploadStore(database),
+      ...(exportsStorage ? { storage: exportsStorage } : {}),
+    },
     // MOD-11-API-07 (P-0559, TRX-344): the website newsletter (double opt-in, W03 by the outbox).
     newsletter: postgresNewsletterStore({
       database,

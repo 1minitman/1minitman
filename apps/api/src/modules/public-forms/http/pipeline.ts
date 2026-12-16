@@ -48,10 +48,15 @@ export interface PublicFormDeps {
 
 export interface PublicFormOptions {
   /**
-   * The honeypot's silent 202 body: shaped like the form's real answer (a `W-…` or `SR-…`
-   * reference; the newsletter's `{status: 'submitted'}`), so a bot cannot tell them apart.
+   * The honeypot's silent body: shaped like the form's real answer (a `W-…` or `SR-…`
+   * reference; the newsletter's `{status: 'submitted'}`; an upload's presign), so a bot cannot
+   * tell them apart. It gets the submitted fields, for an answer that echoes them (uploads).
    */
-  decoy: () => Record<string, unknown>;
+  decoy: (
+    fields: Record<string, unknown>,
+  ) => Record<string, unknown> | Promise<Record<string, unknown>>;
+  /** The decoy's status: the real answer's. 202 unless set (uploads answer 201; P-0562). */
+  decoyStatus?: 201 | 202;
 }
 
 const isJson = (contentType: string | undefined) =>
@@ -75,7 +80,7 @@ const formChecks = (deps: PublicFormDeps, form: string, options: PublicFormOptio
     const honeypot = fields[HONEYPOT_FIELD];
     if (typeof honeypot === 'string' && honeypot !== '') {
       c.header('Cache-Control', 'no-store');
-      return c.json(options.decoy(), 202);
+      return c.json(await options.decoy(fields), options.decoyStatus ?? 202);
     }
     const token = fields[FORM_TOKEN_FIELD];
     if (typeof token !== 'string' || token === '') {
