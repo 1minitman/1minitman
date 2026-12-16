@@ -7,6 +7,7 @@ import {
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
 import {
   adminMfaFactors,
+  adminRolePermissions,
   adminRoles,
   adminSessions,
   adminUserRoles,
@@ -28,6 +29,7 @@ import { createRouter } from '../../platform/http/router';
 import { errorHandler } from '../../platform/http/problem';
 import { requestContext } from '../../platform/http/middleware';
 import { createLogger } from '../../platform/logger';
+import { postgresSafetyRisk } from '../safety-risk';
 
 describe('scopeAllows (rule 2)', () => {
   const me = 'admin-1';
@@ -114,6 +116,58 @@ describe('admin operation declarations (MOD-01-API-03 enumeration)', () => {
   });
 });
 
+/**
+ * The admin operations open to any signed-in admin (`x-admin-permission: null`): sign-in steps,
+ * the admin's own account, sessions, factors, devices, notifications, saved views and exports, the
+ * approvals they take part in, search (filtered by the caller's permissions) and the event stream.
+ * Pinned so that an operation cannot ship without a permission unnoticed (MOD-19-QA-01a, P-0598;
+ * TRX-383): adding one here is a reviewed decision.
+ */
+const SESSION_ONLY_OPERATIONS = [
+  'DELETE /admin/v1/me/mfa/{factor_id}',
+  'DELETE /admin/v1/me/sessions/{session_id}',
+  'DELETE /admin/v1/saved-views/{view_id}',
+  'GET /admin/v1/admin-devices',
+  'GET /admin/v1/approvals',
+  'GET /admin/v1/approvals/count',
+  'GET /admin/v1/approvals/{approval_id}',
+  'GET /admin/v1/exports',
+  'GET /admin/v1/exports/{id}',
+  'GET /admin/v1/me',
+  'GET /admin/v1/me/sessions',
+  'GET /admin/v1/notifications',
+  'GET /admin/v1/saved-views',
+  'GET /admin/v1/search',
+  'GET /admin/v1/security-alerts',
+  'GET /admin/v1/stream',
+  'PATCH /admin/v1/saved-views/{view_id}',
+  'POST /admin/v1/admin-devices',
+  'POST /admin/v1/admin-devices/{device_id}/revoke',
+  'POST /admin/v1/approvals/{approval_id}/cancel',
+  'POST /admin/v1/auth/keep-alive',
+  'POST /admin/v1/auth/mfa/totp',
+  'POST /admin/v1/auth/mfa/webauthn/options',
+  'POST /admin/v1/auth/mfa/webauthn/verify',
+  'POST /admin/v1/auth/password',
+  'POST /admin/v1/auth/recovery-code',
+  'POST /admin/v1/auth/sign-out',
+  'POST /admin/v1/auth/step-up',
+  'POST /admin/v1/auth/step-up/webauthn/options',
+  'POST /admin/v1/exports/{id}/download-link',
+  'POST /admin/v1/invites/{token}/accept',
+  'POST /admin/v1/me/mfa/totp/confirm',
+  'POST /admin/v1/me/mfa/totp/start',
+  'POST /admin/v1/me/mfa/webauthn/register/options',
+  'POST /admin/v1/me/mfa/webauthn/register/verify',
+  'POST /admin/v1/me/password',
+  'POST /admin/v1/me/recovery-codes/regenerate',
+  'POST /admin/v1/me/sessions/revoke-others',
+  'POST /admin/v1/notifications/read-all',
+  'POST /admin/v1/notifications/{notification_id}/read',
+  'POST /admin/v1/saved-views',
+  'POST /admin/v1/security-alerts/{alert_id}/respond',
+];
+
 const url = process.env.ADMIN_DATABASE_URL;
 
 describe.skipIf(!url)('the admin pipeline on PostgreSQL (rules 1-3, 6, 49)', () => {
@@ -122,6 +176,7 @@ describe.skipIf(!url)('the admin pipeline on PostgreSQL (rules 1-3, 6, 49)', () 
   const admins: string[] = [];
   const sessions: string[] = [];
   const rules: string[] = [];
+  const roleIds: string[] = [];
   let holder: { adminId: string; sessionId: string; token: string };
   let bare: { adminId: string; sessionId: string; token: string };
 
@@ -191,6 +246,10 @@ describe.skipIf(!url)('the admin pipeline on PostgreSQL (rules 1-3, 6, 49)', () 
         await tx.execute(sql`DELETE FROM ip_access_rules WHERE id = ${id}::uuid`);
       await tx.delete(adminSessions).where(inArray(adminSessions.id, sessions));
       await tx.delete(adminUserRoles).where(inArray(adminUserRoles.adminId, admins));
+      if (roleIds.length > 0) {
+        await tx.delete(adminRolePermissions).where(inArray(adminRolePermissions.roleId, roleIds));
+        await tx.delete(adminRoles).where(inArray(adminRoles.id, roleIds));
+      }
       await tx.delete(adminMfaFactors).where(inArray(adminMfaFactors.adminId, admins));
       await tx.delete(adminUsers).where(inArray(adminUsers.id, admins));
     });
@@ -484,5 +543,97 @@ describe.skipIf(!url)('the admin pipeline on PostgreSQL (rules 1-3, 6, 49)', () 
         expect(await res.json()).toMatchObject({ reason: 'permission', permission: op.permission });
       }
     }
+  });
+
+  /** An admin whose one role holds only `permission`, in global scope. */
+  const adminHolding = async (permission: string) => {
+    const letters = (text: string) => text.replace(/[0-9]/g, (d) => 'abcdefghij'[Number(d)] ?? 'a');
+    // admin_roles.key is ^[a-z_]{3,40}$: the run and the counter spelt in letters.
+    const key = `t_enum_${letters(run)}_${letters(String(roleIds.length))}`;
+    const [role] = await withAdminTx(database, (tx) =>
+      tx
+        .insert(adminRoles)
+        .values({
+          key,
+          name: `Enumeration ${roleIds.length}`,
+          description: 'P-0598 enumeration role',
+        })
+        .returning({ id: adminRoles.id }),
+    );
+    roleIds.push(role!.id);
+    await withAdminTx(database, (tx) =>
+      tx.insert(adminRolePermissions).values({ roleId: role!.id, permissionKey: permission }),
+    );
+    return makeAdmin(`enum${roleIds.length}`, key);
+  };
+
+  test('every admin operation: the one permission it declares, held alone, passes the guard (MOD-19-QA-01a)', async () => {
+    const access = createAdminAccess({ appEnv: 'local', database });
+    const base = testAppDeps();
+    const deps = {
+      ...base,
+      surfaces: {
+        ...base.surfaces,
+        auth: { ...base.surfaces.auth, admin: createAdminGuards(access.ports) },
+        adminAccess: { readMe: access.readMe },
+        // The A17 network and device-ban routes check for a global grant through `scopesOf`, wired
+        // as main.ts wires it (unwired, they refuse every admin, fail closed).
+        safetyRisk: {
+          risk: postgresSafetyRisk({
+            database,
+            config: {
+              getOr: (_key: string, fallback: unknown) => Promise.resolve(fallback),
+            } as never,
+          }),
+          scopesOf: (adminId: string, permission: string) =>
+            adminScopes(database, adminId, permission),
+        },
+      },
+    };
+    const app = createApp(deps);
+    const operations = adminOperations(buildOpenApiDocument(deps, 'admin'));
+    // Only the pinned operations are open to any signed-in admin.
+    expect(
+      operations
+        .filter((op) => op.permission === null)
+        .map((op) => `${op.method} ${op.template}`)
+        .sort(),
+    ).toEqual([...SESSION_ONLY_OPERATIONS].sort());
+    const keys = [
+      ...new Set(
+        operations.flatMap((op) => (typeof op.permission === 'string' ? [op.permission] : [])),
+      ),
+    ].sort();
+    expect(keys.length).toBeGreaterThan(0);
+    const refused: string[] = [];
+    for (const permission of keys) {
+      const holderOfOne = await adminHolding(permission);
+      for (const op of operations.filter((o) => o.permission === permission)) {
+        // A fresh session for each request: no operation can end the one the next request uses.
+        // No body and no Idempotency-Key, so a write stops at validation before it changes anything.
+        const [factor] = await database.db
+          .select({ id: adminMfaFactors.id })
+          .from(adminMfaFactors)
+          .where(eq(adminMfaFactors.adminId, holderOfOne.adminId));
+        const issued = await access.sessions.issue({
+          adminId: holderOfOne.adminId,
+          mfaFactorId: factor?.id ?? '',
+          idleMinutes: 30,
+        });
+        sessions.push(issued.sessionId);
+        const res = await app.request(op.path, {
+          method: op.method,
+          headers: { cookie: `mm_admin=${issued.token}` },
+        });
+        if (res.status === 401 || res.status === 403) {
+          refused.push(
+            `${op.method} ${op.template} (${permission}): ${res.status} ${await res.text()}`,
+          );
+        } else {
+          await res.body?.cancel();
+        }
+      }
+    }
+    expect(refused).toEqual([]);
   });
 });

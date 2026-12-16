@@ -143,3 +143,8 @@ export { insertFaceTemplateFixture } from './test-fixtures';
 // Config values a test needs, set and put back as the owner (P-0480).
 export { withRemoteConfigForTest } from './test-fixtures';
 export { setMemberRoleForTest, type MemberRoleForTest } from './test-fixtures';
+
+// The conversation.closed frame rule as cases, run by the API's and the worker's copies of the rule
+// (MOD-09-WRK-02, P-0497; GAP-MOD09-52).
+export { CLOSED_FRAME_CASES } from './closed-frame-cases';
+export type { ClosedFrameCase, ClosedFrameMember, ClosedFrameReason } from './closed-frame-cases';
