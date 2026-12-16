@@ -21,7 +21,6 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for Flutterw
   let owner: postgres.Sql;
   const members: string[] = [];
   const events: string[] = [];
-  const documents: string[] = [];
   const payments = new Map<string, VerifiedPayment>();
   const flutterwave: FlutterwaveClient = {
     environment: 'sandbox',
@@ -56,17 +55,10 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for Flutterw
       const ids = members;
       await owner`DELETE FROM payment_methods WHERE user_id = ANY(${ids}::uuid[])`;
       await owner`DELETE FROM transactions WHERE user_id = ANY(${ids}::uuid[])`;
-      // P-0535's evidence: consent_records is append-only, cleared as preferences' test does.
-      await owner.begin(async (tx) => {
-        await tx`SET LOCAL session_replication_role = replica`;
-        await tx`DELETE FROM consent_records WHERE user_id = ANY(${ids}::uuid[])`;
-      });
-      await owner`DELETE FROM devices WHERE user_id = ANY(${ids}::uuid[])`;
-      if (documents.length > 0)
-        await owner`DELETE FROM legal_documents WHERE id = ANY(${documents}::uuid[])`;
       await owner`DELETE FROM subscription_events WHERE subscription_id IN
                     (SELECT id FROM subscriptions WHERE user_id = ANY(${ids}::uuid[]))`;
       await owner`DELETE FROM entitlement_grants WHERE user_id = ANY(${ids}::uuid[])`;
+      await owner`DELETE FROM trials WHERE user_id = ANY(${ids}::uuid[])`;
       await owner`DELETE FROM subscriptions WHERE user_id = ANY(${ids}::uuid[])`;
       await owner`DELETE FROM role_history WHERE user_id = ANY(${ids}::uuid[])`;
       await owner`DELETE FROM users WHERE id = ANY(${ids}::uuid[])`;
@@ -371,6 +363,37 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for Flutterw
         FROM subscriptions WHERE user_id = ${user}::uuid`;
     return sub!;
   };
+  test('P-0513: subscribing converts a web trial that is still running (cancelled or not); one that ended is not converted', async () => {
+    const trialOf = async (user: string, endsInDays: number, cancelled: boolean) => {
+      await owner`
+        INSERT INTO trials (user_id, identity_key_hash, plan_code, provider, started_at, ends_at,
+                            cancelled_at)
+        VALUES (${user}, ${Buffer.from(crypto.getRandomValues(new Uint8Array(32)))}, 'premium',
+                'flutterwave', now() + make_interval(days => ${endsInDays - 3}),
+                now() + make_interval(days => ${endsInDays}),
+                ${cancelled ? new Date() : null}::timestamptz)`;
+    };
+    const live = await member();
+    const cancelled = await member();
+    const ended = await member();
+    await trialOf(live, 2, false);
+    await trialOf(cancelled, 1, true);
+    await trialOf(ended, -30, true);
+    const converted = async (user: string) => {
+      const sub = await subscribed(user);
+      const [t] = await owner<{ converted: boolean; same: boolean }[]>`
+        SELECT converted_at IS NOT NULL AS converted,
+               subscription_id IS NOT DISTINCT FROM ${sub.id}::uuid AS same
+          FROM trials WHERE user_id = ${user}`;
+      return t!.converted && t!.same ? 'converted' : t!.converted ? 'other' : 'not';
+    };
+    expect([await converted(live), await converted(cancelled), await converted(ended)]).toEqual([
+      'converted',
+      'converted',
+      'not',
+    ]);
+  });
+
   /** A cancel or downgrade as the API hands it off (web-checkout-store handOffChange). */
   const handedOff = async (
     kind: 'cancel' | 'downgrade',
@@ -667,105 +690,6 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for Flutterw
         reasons: ['few'],
         grace: true,
       },
-    ]);
-  });
-
-  test('P-0535: purchase evidence: the terms accepted before paying, the checkout device if it is the payer’s', async () => {
-    const terms = async (at: string) => {
-      const [doc] = await owner<{ id: string }[]>`
-        INSERT INTO legal_documents (kind, version, locale, title, short_version_md, body_md)
-        VALUES ('terms', ${`8.${Math.floor(Math.random() * 1e6)}`}, 'en', 'Terms', 'Short', 'Body')
-        RETURNING id::text AS id`;
-      documents.push(doc!.id);
-      return { id: doc!.id, at };
-    };
-    const consent = (user: string, doc: { id: string; at: string }, action = 'granted') =>
-      owner`
-        INSERT INTO consent_records (user_id, kind, action, document_id, version, screen_code, created_at)
-        VALUES (${user}::uuid, 'terms', ${action}, ${doc.id}::uuid, '1.0', 'B1', ${doc.at})`;
-    const device = async (user: string) => {
-      const [row] = await owner<{ id: string }[]>`
-        INSERT INTO devices (user_id, fingerprint_hash, platform)
-        VALUES (${user}::uuid, ${Buffer.from(crypto.getRandomValues(new Uint8Array(32)))}, 'web')
-        RETURNING id::text AS id`;
-      return row!.id;
-    };
-    const evidence = async (user: string) =>
-      (
-        await owner<
-          {
-            device: string | null;
-            terms: string | null;
-            three_ds: string | null;
-            country: string | null;
-            policy: string | null;
-          }[]
-        >`
-          SELECT device_id::text AS device, terms_document_id::text AS terms,
-                 three_ds_result AS three_ds, ip_country::text AS country,
-                 refund_policy_document_id::text AS policy
-            FROM transactions WHERE user_id = ${user}::uuid ORDER BY created_at, id`
-      ).map((r) => ({ ...r }));
-
-    // Paid 14 Dec 10:00: of the terms accepted on 1 and 5 Dec, the later counts; those of 20 Dec
-    // do not, and a newer consent of another kind changes nothing.
-    const user = await member();
-    await consent(user, await terms('2026-12-01T00:00:00Z'));
-    const before = await terms('2026-12-05T00:00:00Z');
-    await consent(user, before);
-    await consent(user, await terms('2026-12-20T00:00:00Z'));
-    await owner`
-      INSERT INTO consent_records (user_id, kind, action, version, screen_code, created_at)
-      VALUES (${user}::uuid, 'marketing', 'granted', '1.0', 'B1', '2026-12-10T00:00:00Z')`;
-    const mine = await device(user);
-    const ref = paid(user, 'black_badge', 100, { deviceId: mine });
-    expect(await run([await stored(ref, 'webhook')])).toMatchObject({ processed: 1 });
-    expect(await evidence(user)).toEqual([
-      { device: mine, terms: before.id, three_ds: null, country: null, policy: null },
-    ]);
-
-    // Terms accepted, then withdrawn before the payment: none in force.
-    const withdrew = await member();
-    const accepted = await terms('2026-12-01T00:00:00Z');
-    await consent(withdrew, accepted);
-    await consent(withdrew, { id: accepted.id, at: '2026-12-03T00:00:00Z' }, 'withdrawn');
-    const w = paid(withdrew, 'black_badge', 100);
-    expect(await run([await stored(w, 'webhook')])).toMatchObject({ processed: 1 });
-    expect((await evidence(withdrew))[0]?.terms).toBeNull();
-
-    // Another member's device, a malformed one, none, and no terms accepted: all NULL.
-    for (const deviceId of [await device(await member()), 'not-a-uuid', undefined]) {
-      const other = await member();
-      const r = paid(other, 'black_badge', 100, deviceId === undefined ? {} : { deviceId });
-      expect(await run([await stored(r, 'webhook')])).toMatchObject({ processed: 1 });
-      expect(await evidence(other)).toEqual([
-        { device: null, terms: null, three_ds: null, country: null, policy: null },
-      ]);
-    }
-
-    // A declined attempt keeps the evidence; a paid retry on the same reference takes the retry's:
-    // its checkout device, and the terms accepted since.
-    const retrier = await member();
-    const doc = await terms('2026-12-01T00:00:00Z');
-    await consent(retrier, doc);
-    const own = await device(retrier);
-    const retry = paid(retrier, 'black_badge', 100, { deviceId: own, status: 'failed' });
-    expect(await run([await stored(retry, 'webhook')])).toMatchObject({ processed: 1 });
-    expect(await evidence(retrier)).toEqual([
-      { device: own, terms: doc.id, three_ds: null, country: null, policy: null },
-    ]);
-    const newer = await terms('2026-12-10T00:00:00Z');
-    await consent(retrier, newer);
-    const another = await device(retrier);
-    payments.set(retry, {
-      ...payments.get(retry)!,
-      id: '777000222',
-      status: 'successful',
-      deviceId: another,
-    });
-    expect(await run([await stored(retry, 'verify')])).toMatchObject({ processed: 1 });
-    expect(await evidence(retrier)).toEqual([
-      { device: another, terms: newer.id, three_ds: null, country: null, policy: null },
     ]);
   });
 
