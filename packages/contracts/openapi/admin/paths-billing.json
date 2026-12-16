@@ -1008,6 +1008,177 @@
           }
         }
       }
+    },
+    "/admin/v1/billing/disputes/{id}/evidence-pack": {
+      "post": {
+        "tags": [
+          "Admin billing: disputes"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-admin-permission": "billing.disputes",
+        "x-rate-limit-policy": null,
+        "summary": "Build the evidence pack",
+        "description": "Builds (or rebuilds) the evidence pack of an open, undecided dispute from what we hold about the payment: facts and counts only, the purchase country only, support tickets by reference only. The admin reviews it before declining. 409 `already_decided` once decided, `not_pending` once no longer open. The PDF and its upload to Flutterwave follow (GAP-MOD10-81, GAP-MOD10-82).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminDisputeEvidenceBuild"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The dispute with its pack.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminDisputeDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`idempotency_key_required`: Idempotency-Key required",
+            "x-problem-codes": [
+              "idempotency_key_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "permission",
+              "reauth_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`already_decided`: Already decided; `not_pending`: Not pending; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
+            "x-problem-codes": [
+              "already_decided",
+              "not_pending",
+              "idempotency_key_reused",
+              "idempotency_in_progress"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1400,6 +1571,12 @@
             "type": "string",
             "format": "date-time"
           },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminDisputeEvidenceSection"
+            }
+          },
           "transaction": {
             "type": "object",
             "properties": {
@@ -1448,7 +1625,41 @@
           "decided_by",
           "decided_at",
           "created_at",
+          "evidence",
           "transaction"
+        ]
+      },
+      "AdminDisputeEvidenceSection": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "enum": [
+              "receipt",
+              "terms",
+              "refund_policy",
+              "service",
+              "purchase_context",
+              "three_ds",
+              "communications"
+            ]
+          },
+          "recorded": {
+            "type": "boolean"
+          },
+          "included": {
+            "type": "boolean"
+          },
+          "facts": {
+            "type": "object",
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "key",
+          "recorded",
+          "included",
+          "facts"
         ]
       },
       "AdminDisputeAccept": {
@@ -1477,10 +1688,40 @@
             "type": "string",
             "minLength": 5,
             "maxLength": 2000
+          },
+          "sections": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "receipt",
+                "terms",
+                "refund_policy",
+                "service",
+                "purchase_context",
+                "three_ds",
+                "communications"
+              ]
+            },
+            "maxItems": 7
           }
         },
         "required": [
           "comment",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "AdminDisputeEvidenceBuild": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 2000
+          }
+        },
+        "required": [
           "reason"
         ],
         "additionalProperties": false

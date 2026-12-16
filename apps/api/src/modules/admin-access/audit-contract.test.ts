@@ -18,7 +18,7 @@ import { createAdminAccess } from './index';
  *   rows are mapped here only; their exact assertions are MOD-02's own gate (coordinator,
  *   9 Dec 2026), and MOD-11's and MOD-04's are their own. MOD-00's console rows name their proofs as MOD-01's
  *   do, as paths from this folder, and so do MOD-05's and MOD-06's (MOD-06-API-07) and MOD-10's
- *   (MOD-10-API-08a, -08b).
+ *   (MOD-10-API-08a, -08b, -08c).
  */
 interface Row {
   module:
@@ -117,6 +117,13 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     writes: [['billing.dispute.submit']],
     proof:
       '../billing/disputes.integration.test.ts › a decline: recorded with the comment for Flutterwave, its audit row and hand-off',
+  },
+  // MOD-10-API-08c (P-0525): the evidence pack, built with a reason; its facts stay out of the row.
+  'POST /admin/v1/billing/disputes/{id}/evidence-pack': {
+    module: 'MOD-10',
+    writes: [['billing.dispute.evidence_build']],
+    proof:
+      '../billing/disputes.integration.test.ts › the evidence pack: seven sections from what we hold, facts and counts only; rebuilt until decided',
   },
   // A02 · authentication and own account.
   'POST /admin/v1/auth/password': {
@@ -839,7 +846,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // (P-0498).
     // Plus MOD-10-API-08a's refund write (P-0519).
     // Plus MOD-10-API-08b's two dispute writes (P-0520).
-    expect(writes.length).toBe(147);
+    // Plus MOD-10-API-08c's one write (P-0525).
+    expect(writes.length).toBe(148);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

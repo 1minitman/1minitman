@@ -1317,6 +1317,7 @@ export interface components {
             decided_at: string | null;
             /** Format: date-time */
             created_at: string;
+            evidence: components["schemas"]["AdminDisputeEvidenceSection"][];
             transaction: {
                 kind: string;
                 status: string;
@@ -1326,11 +1327,24 @@ export interface components {
                 occurred_at: string | null;
             };
         };
+        AdminDisputeEvidenceSection: {
+            /** @enum {string} */
+            key: "receipt" | "terms" | "refund_policy" | "service" | "purchase_context" | "three_ds" | "communications";
+            recorded: boolean;
+            included: boolean;
+            facts: {
+                [key: string]: unknown;
+            };
+        };
         AdminDisputeAccept: {
             reason: string;
         };
         AdminDisputeSubmit: {
             comment: string;
+            reason: string;
+            sections?: ("receipt" | "terms" | "refund_policy" | "service" | "purchase_context" | "three_ds" | "communications")[];
+        };
+        AdminDisputeEvidenceBuild: {
             reason: string;
         };
         AdminBreakGlassClosed: {
