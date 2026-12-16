@@ -93,7 +93,7 @@ const setup = async (
   for (const form of ['contact', 'safety_report']) {
     site.use(
       `/test/${form}`,
-      ...publicFormPipeline(deps, form, { decoyReference: () => 'W-1000' }),
+      ...publicFormPipeline(deps, form, { decoy: () => ({ reference: 'W-1000' }) }),
     );
     site.post(`/test/${form}`, async (c) => {
       seen.push(await c.req.json());
@@ -104,7 +104,7 @@ const setup = async (
   site.use(
     '/test/flagged',
     ...publicFormPipeline(deps, 'safety_report', {
-      decoyReference: () => 'SR-1000',
+      decoy: () => ({ reference: 'SR-1000' }),
       overLimit: 'flag',
     }),
   );

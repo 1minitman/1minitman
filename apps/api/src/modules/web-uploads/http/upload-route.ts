@@ -1,7 +1,7 @@
 import { WEB_UPLOAD_PURPOSES, type Environment, type WebUploadPurpose } from '@1minitman/contracts';
 import { publicUploadRoute } from '@1minitman/contracts/routes';
 import type { Context, MiddlewareHandler, Next } from 'hono';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { ProblemError } from '../../../platform/errors';
 import type { AppEnv } from '../../../platform/http/context';
 import type { Router } from '../../../platform/http/router';
@@ -42,12 +42,67 @@ const chain =
     return at(0);
   };
 
+const SIGNATURE_PARAM = '&X-Amz-Signature=';
+
+/** A UUID with version nibble 0: `randomUUID()` (v4) never makes one, so no real upload's key. */
+export const decoyKeyId = () => {
+  const id = randomUUID();
+  return `${id.slice(0, 14)}0${id.slice(15)}`;
+};
+
+/** The presigned URL with its signature (always the last parameter) replaced by random hex. */
+export const withForgedSignature = (url: string) => {
+  const at = url.lastIndexOf(SIGNATURE_PARAM);
+  if (at < 0) throw new Error('a presigned URL without a signature');
+  const real = url.slice(at + SIGNATURE_PARAM.length);
+  let forged = real;
+  while (forged === real)
+    forged = randomBytes(Math.ceil(real.length / 2))
+      .toString('hex')
+      .slice(0, real.length);
+  return `${url.slice(0, at + SIGNATURE_PARAM.length)}${forged}`;
+};
+
+/**
+ * The honeypot's silent answer (P-0554; coordinator, 16 Dec 2026): a real upload's 201 field for
+ * field (the storage host and key layout, the request's type in the headers, the real URL
+ * lifetime), but no row, a key no real upload can hold (`decoyKeyId`) and a forged signature, so
+ * no PUT to the URL can succeed. The URL is never logged.
+ */
+const uploadDecoy =
+  (deps: UploadRouteDeps, purpose: WebUploadPurpose) => async (fields: Record<string, unknown>) => {
+    if (!deps.limits || !deps.storage) throw new ProblemError('dependency_unavailable');
+    const limits = await deps.limits();
+    const allowed = limits.mimeTypes[purpose];
+    const asked = typeof fields.mime_type === 'string' ? fields.mime_type.trim().toLowerCase() : '';
+    const contentType = allowed.includes(asked)
+      ? asked
+      : (allowed[0] ?? 'application/octet-stream');
+    const bytes =
+      typeof fields.bytes === 'number' && Number.isSafeInteger(fields.bytes) && fields.bytes > 0
+        ? Math.min(fields.bytes, limits.maxBytes)
+        : 1;
+    const upload = deps.storage.presignUpload(
+      { key: `web/${purpose}/${decoyKeyId()}`, contentType, bytes },
+      { expiresInSeconds: limits.urlTtlSeconds },
+    );
+    return {
+      upload_id: randomUUID(),
+      url: withForgedSignature(upload.url),
+      headers: upload.headers,
+      expires_at: upload.expiresAt.toISOString(),
+    };
+  };
+
 export const mountUploadRoute = (router: Router, deps: UploadRouteDeps) => {
   const pipelines = Object.fromEntries(
     WEB_UPLOAD_PURPOSES.map((purpose) => [
       purpose,
       chain(
-        publicFormPipeline(deps.forms, formOf(purpose), { decoyReference: () => randomUUID() }),
+        publicFormPipeline(deps.forms, formOf(purpose), {
+          decoy: uploadDecoy(deps, purpose),
+          decoyStatus: 201,
+        }),
       ),
     ]),
   ) as Record<WebUploadPurpose, ReturnType<typeof chain>>;

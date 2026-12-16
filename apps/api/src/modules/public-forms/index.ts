@@ -11,6 +11,7 @@ export {
   HONEYPOT_FIELD,
   overFormLimit,
   publicFormPipeline,
+  publicTokenPipeline,
   type FormTimings,
   type PublicFormDeps,
   type PublicFormOptions,

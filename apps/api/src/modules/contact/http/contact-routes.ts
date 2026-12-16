@@ -20,8 +20,13 @@ export interface ContactRouteDeps {
   contact?: ContactDeps;
 }
 
-/** A reference shaped like the sequence's (`contact_public_ref_seq` starts at 100001). */
-const decoy = (prefix: 'W' | 'SR') => () => `${prefix}-${randomInt(100_001, 1_000_000)}`;
+/**
+ * The honeypot's 202 body, shaped like the routes' own `{reference}`: a reference shaped like the
+ * sequence's (`contact_public_ref_seq` starts at 100001).
+ */
+const decoy = (prefix: 'W' | 'SR') => () => ({
+  reference: `${prefix}-${randomInt(100_001, 1_000_000)}`,
+});
 
 const run = async (
   c: Context<AppEnv>,
@@ -39,14 +44,11 @@ const run = async (
 };
 
 export const mountContactRoutes = (router: Router, deps: ContactRouteDeps) => {
-  router.use(
-    '/contact',
-    ...publicFormPipeline(deps.forms, 'contact', { decoyReference: decoy('W') }),
-  );
+  router.use('/contact', ...publicFormPipeline(deps.forms, 'contact', { decoy: decoy('W') }));
   router.use(
     '/safety-reports',
     ...publicFormPipeline(deps.forms, 'safety_report', {
-      decoyReference: decoy('SR'),
+      decoy: decoy('SR'),
       overLimit: 'flag',
     }),
   );
