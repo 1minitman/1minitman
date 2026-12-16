@@ -63,6 +63,20 @@
               }
             }
           },
+          "409": {
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state",
+            "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "413": {
             "description": "`payload_too_large`: Payload too large",
             "x-problem-codes": [
@@ -220,8 +234,10 @@
             }
           },
           "409": {
-            "description": "`upload_mismatch`: Upload mismatch",
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `upload_mismatch`: Upload mismatch",
             "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state",
               "upload_mismatch"
             ],
             "content": {
@@ -376,8 +392,10 @@
             }
           },
           "409": {
-            "description": "`already_requested`: Already requested; `illegal_state`: Illegal state",
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `already_requested`: Already requested; `illegal_state`: Illegal state",
             "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state",
               "already_requested",
               "illegal_state"
             ],
@@ -406,6 +424,19 @@
             "description": "`internal`: Internal error",
             "x-problem-codes": [
               "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
             ],
             "content": {
               "application/problem+json": {

@@ -31,6 +31,7 @@ import {
   ADMIN_SESSION_SECURITY,
 } from './admin';
 import { MEMBER_TOKEN_SECURITY, problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operation';
+import { memberGuardProblems } from './member-guard';
 
 // Discovery, reactions, matching and Spotlight (MOD-07-API-01, P-0425; MOD-07 plan §4.1; TRX-228).
 // The member routes are registered in the API's OpenAPI document before their handlers exist
@@ -87,7 +88,7 @@ export const reactionCreateRoute = createRoute({
   request: { body: { content: json(ReactionRequestSchema), required: true } },
   responses: {
     ...problemResponses(
-      ...SESSION,
+      ...memberGuardProblems(),
       'validation',
       'quota_exhausted',
       'entitlement',
@@ -110,7 +111,7 @@ export const reactionUndoRoute = createRoute({
     'Inside `undo_until` only; the card returns and the pass cooldown is removed (rule 9). 409 `nothing_to_undo` when the window has passed or there is no Pass. Naturally idempotent.',
   request: { body: { content: json(ReactionTargetSchema), required: true } },
   responses: {
-    ...problemResponses(...SESSION, 'validation', 'nothing_to_undo', 'rate_limited'),
+    ...problemResponses(...memberGuardProblems(), 'validation', 'nothing_to_undo', 'rate_limited'),
     200: { description: 'Undone.', content: json(ReactionUndoneSchema) },
   },
 });
@@ -124,7 +125,13 @@ export const reactionRewindRoute = createRoute({
     'Needs `discovery.rewind` (403 `entitlement`, upsell `D15` Gold); removes the pass cooldown (rule 9). 409 `nothing_to_undo` when there is no Pass. Naturally idempotent.',
   request: { body: { content: json(ReactionTargetSchema), required: true } },
   responses: {
-    ...problemResponses(...SESSION, 'validation', 'entitlement', 'nothing_to_undo', 'rate_limited'),
+    ...problemResponses(
+      ...memberGuardProblems(),
+      'validation',
+      'entitlement',
+      'nothing_to_undo',
+      'rate_limited',
+    ),
     200: { description: 'Rewound.', content: json(ReactionUndoneSchema) },
   },
 });
@@ -137,7 +144,7 @@ export const specHideRoute = createRoute({
   description: 'The member is not told; reversible in H5 (rule 22). Naturally idempotent.',
   request: { params: UserIdParamsSchema },
   responses: {
-    ...problemResponses(...SESSION, 'not_found'),
+    ...problemResponses(...memberGuardProblems(), 'not_found'),
     204: { description: 'Hidden.' },
   },
 });
@@ -150,7 +157,7 @@ export const specUnhideRoute = createRoute({
   description: 'Naturally idempotent.',
   request: { params: UserIdParamsSchema },
   responses: {
-    ...problemResponses(...SESSION, 'not_found'),
+    ...problemResponses(...memberGuardProblems(), 'not_found'),
     204: { description: 'Shown again.' },
   },
 });
@@ -175,7 +182,7 @@ export const likesSummaryRoute = createRoute({
   path: '/likes/summary',
   summary: 'New likes and counts per kind (D1 tab badge, D7F)',
   responses: {
-    ...problemResponses(...SESSION),
+    ...problemResponses(...memberGuardProblems()),
     200: { description: 'The summary.', content: json(LikesSummarySchema) },
   },
 });
@@ -188,7 +195,7 @@ export const likesFilterRoute = createRoute({
   description: 'Needs `likes.sort_filter` (rule 20). Naturally idempotent.',
   request: { body: { content: json(LikesFilterSchema), required: true } },
   responses: {
-    ...problemResponses(...SESSION, 'validation', 'entitlement'),
+    ...problemResponses(...memberGuardProblems(), 'validation', 'entitlement'),
     200: { description: 'Saved.', content: json(LikesFilterSchema) },
   },
 });
@@ -201,7 +208,7 @@ export const spotlightViewRoute = createRoute({
   description:
     'The live or next turn and its stats, for paid tiers (403 `entitlement` for Free, with the upsell). 404 `feature_disabled` while `spotlight.enabled` is off.',
   responses: {
-    ...problemResponses(...SESSION, 'entitlement', 'feature_disabled'),
+    ...problemResponses(...memberGuardProblems(), 'entitlement', 'feature_disabled'),
     200: { description: 'The turn and the opt-out.', content: json(SpotlightViewSchema) },
   },
 });
@@ -215,7 +222,7 @@ export const spotlightOptOutRoute = createRoute({
     '`profiles.spotlight_opt_out`. 404 `feature_disabled` while `spotlight.enabled` is off. Naturally idempotent.',
   request: { body: { content: json(SpotlightOptOutSchema), required: true } },
   responses: {
-    ...problemResponses(...SESSION, 'validation', 'entitlement', 'feature_disabled'),
+    ...problemResponses(...memberGuardProblems(), 'validation', 'entitlement', 'feature_disabled'),
     200: { description: 'Saved.', content: json(SpotlightOptOutSchema) },
   },
 });
@@ -229,7 +236,7 @@ export const memberStatusRoute = createRoute({
     '`invisible` needs `presence.invisible` (403 `entitlement`, upsell `D15` Gold). The note is at most 40 characters and passes the contact-detail filter (422 `validation`, field codes `too_long`, `contact_details`; rule 24). Naturally idempotent.',
   request: { body: { content: json(MemberStatusSchema), required: true } },
   responses: {
-    ...problemResponses(...SESSION, 'validation', 'entitlement'),
+    ...problemResponses(...memberGuardProblems(), 'validation', 'entitlement'),
     200: { description: 'Saved.', content: json(MemberStatusSavedSchema) },
   },
 });
@@ -297,7 +304,7 @@ export const adminSpotlightListRoute = createRoute({
   description: 'Scoped by country or city [ADM §1.1]. A read: no audit row.',
   request: { query: AdminSpotlightQuerySchema },
   responses: {
-    ...problemResponses(...ADMIN_READ, 'validation'),
+    ...problemResponses(...memberGuardProblems(), ...ADMIN_READ, 'validation'),
     200: { description: 'The turns.', content: json(AdminSpotlightListSchema) },
   },
 });
