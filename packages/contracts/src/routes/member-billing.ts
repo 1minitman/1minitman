@@ -18,6 +18,7 @@ import {
   MemberBillingSchema,
 } from '../schemas/member-billing';
 import { MEMBER_TOKEN_SECURITY, problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operation';
+import { memberGuardProblems } from './member-guard';
 
 // BL1 and BL2, read-only (MOD-10-API-05a, P-0510; plan §4.1; TRX-298). Every route takes the
 // member access token and reads only the member's own rows (row-level security, migration 0118).
@@ -29,8 +30,6 @@ const common = {
   [RATE_LIMIT_POLICY_EXTENSION]: 'billing.reads',
 };
 const json = <T>(schema: T) => ({ 'application/json': { schema } });
-const AUTH_PROBLEMS = ['unauthenticated', 'session_expired', 'dependency_unavailable'] as const;
-
 export const memberBillingRoute = createRoute({
   ...common,
   method: 'get',
@@ -41,7 +40,7 @@ export const memberBillingRoute = createRoute({
     'saved web card (brand, last four and expiry only), the trial and the store link. 403 ' +
     '`restricted` while a restriction is live.',
   responses: {
-    ...problemResponses(...AUTH_PROBLEMS, 'restricted'),
+    ...problemResponses(...memberGuardProblems(), 'restricted'),
     200: { description: 'The billing state.', content: json(MemberBillingSchema) },
   },
 });
@@ -56,7 +55,7 @@ export const memberBillingHistoryRoute = createRoute({
     "pages. Only the deployment's own environment: sandbox rows never show in production.",
   request: { query: BillingHistoryQuerySchema },
   responses: {
-    ...problemResponses(...AUTH_PROBLEMS, 'validation'),
+    ...problemResponses(...memberGuardProblems(), 'validation'),
     200: { description: 'A page of payments.', content: json(BillingHistoryPageSchema) },
   },
 });
@@ -71,7 +70,7 @@ export const memberInvoicePdfRoute = createRoute({
     'invoice; 409 `not_rendered` while the PDF is being made.',
   request: { params: InvoiceParamSchema },
   responses: {
-    ...problemResponses(...AUTH_PROBLEMS, 'validation', 'not_found', 'not_rendered'),
+    ...problemResponses(...memberGuardProblems(), 'validation', 'not_found', 'not_rendered'),
     200: { description: 'The link.', content: json(InvoicePdfLinkSchema) },
   },
 });
@@ -80,7 +79,6 @@ export const memberInvoicePdfRoute = createRoute({
 // routes answer only a web-app session (403 `web_only` unless the session's client is `web`;
 // P-0593 closed GAP-MOD10-50). Nothing here takes card data: the member pays on Flutterwave's hosted checkout.
 
-const MEMBER_GUARD = ['unauthenticated', 'session_expired', 'suspended'] as const;
 const IDEMPOTENT = ['idempotency_key_reused', 'idempotency_in_progress'] as const;
 const member = {
   tags: ['Member billing'],
@@ -107,7 +105,7 @@ export const flutterwaveCheckoutRoute = createRoute({
   responses: {
     ...problemResponses(
       'validation',
-      ...MEMBER_GUARD,
+      ...memberGuardProblems(),
       'web_only',
       'already_paid',
       'rate_limited',
@@ -137,7 +135,7 @@ export const flutterwaveSubscriptionRoute = createRoute({
   responses: {
     ...problemResponses(
       'validation',
-      ...MEMBER_GUARD,
+      ...memberGuardProblems(),
       'web_only',
       'verification_required',
       'subscription_exists',
@@ -165,7 +163,7 @@ export const flutterwavePaymentStatusRoute = createRoute({
   responses: {
     ...problemResponses(
       'validation',
-      ...MEMBER_GUARD,
+      ...memberGuardProblems(),
       'not_found',
       'rate_limited',
       'dependency_unavailable',
@@ -200,7 +198,7 @@ export const flutterwaveSubscriptionChangeRoute = createRoute({
   responses: {
     ...problemResponses(
       'validation',
-      ...MEMBER_GUARD,
+      ...memberGuardProblems(),
       'web_only',
       'payment_declined',
       ...LIVE_PLAN,
@@ -235,7 +233,7 @@ export const flutterwaveSubscriptionCancelRoute = createRoute({
   responses: {
     ...problemResponses(
       'validation',
-      ...MEMBER_GUARD,
+      ...memberGuardProblems(),
       'web_only',
       ...LIVE_PLAN,
       'rate_limited',
@@ -263,7 +261,7 @@ export const flutterwavePaymentMethodRoute = createRoute({
   request: { headers: idempotencyHeader },
   responses: {
     ...problemResponses(
-      ...MEMBER_GUARD,
+      ...memberGuardProblems(),
       'web_only',
       ...LIVE_PLAN,
       'not_in_grace',
