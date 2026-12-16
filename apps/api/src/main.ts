@@ -106,6 +106,7 @@ import {
   registerBroadcastExecutors,
   registerTemplateExecutors,
 } from './modules/notifications';
+import { createLegalRepository, registerLegalExecutors } from './modules/legal-documents';
 import {
   createConfigAdminRepository,
   createConfigBootstrapModule,
@@ -507,6 +508,8 @@ registerCatalogueExecutors(adminAccess.approvalRegistry);
 // MOD-10-API-08a: refunds wait for a second admin (rule 14).
 registerBillingExecutors(adminAccess.approvalRegistry);
 registerTemplateExecutors(adminAccess.approvalRegistry);
+// MOD-16-API-01 (P-0575): publishing a legal version, four eyes under legal.publish.
+registerLegalExecutors(adminAccess.approvalRegistry);
 registerBroadcastExecutors(adminAccess.approvalRegistry);
 registerAnnouncementExecutors(adminAccess.approvalRegistry);
 // MOD-09-API-09: abuse rules change only by approval (rule 28).
@@ -1166,6 +1169,7 @@ const app = createApp({
       adminDevices: adminAccess.adminDevices,
       breakGlass: adminAccess.breakGlass,
     },
+    legalDocuments: createLegalRepository(adminDatabase),
     notificationTemplates: {
       repository: createTemplateRepository(adminDatabase),
       // MOD-11-API-04b: preview and the e-mail test send, through the API's e-mail sender. Both

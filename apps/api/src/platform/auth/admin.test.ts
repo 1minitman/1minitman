@@ -8,6 +8,7 @@ import {
   createAdminGuards,
   currentAdmin,
   denyAllAdminAuthPorts,
+  requireAnyAdmin,
   type AdminAuthPorts,
   type AdminCheck,
   type AdminCheckInput,
@@ -253,5 +254,91 @@ describe('currentAdmin', () => {
       401,
       'unauthenticated',
     );
+  });
+});
+
+describe('requireAnyAdmin (MOD-16-API-01: privacy.requests or analytics.read)', () => {
+  const appHolding = (held: string[], fresh = true) => {
+    const calls: string[] = [];
+    const ports = recordingPorts(calls, {
+      permission: ({ permission }) =>
+        Promise.resolve(
+          held.includes(permission)
+            ? { allow: true }
+            : { allow: false, code: 'permission', details: { permission } },
+        ),
+      reauth: ({ permission }) =>
+        Promise.resolve(
+          fresh || permission === 'analytics.read'
+            ? { allow: true }
+            : { allow: false, code: 'reauth_required', details: { permission } },
+        ),
+    });
+    const guards = createAdminGuards(ports);
+    const app = createRouter().basePath('/admin/v1');
+    app.use('*', requestContext(createLogger('error')));
+    app.onError(errorHandler);
+    app.get('/either', requireAnyAdmin(guards, ['analytics.read', 'privacy.requests']), (c) =>
+      c.json(currentAdmin(c)),
+    );
+    return { app, calls };
+  };
+  const cookie = { headers: { cookie: 'mm_admin=x' } };
+
+  test('the first permission held lets the request through, with the principal', async () => {
+    const analyst = appHolding(['analytics.read']);
+    const res = await analyst.app.request('/admin/v1/either', cookie);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(ADMIN);
+    const officer = appHolding(['privacy.requests']);
+    expect((await officer.app.request('/admin/v1/either', cookie)).status).toBe(200);
+    // The second pipeline ran after the first refused at the permission step.
+    expect(officer.calls.filter((c) => c === 'permission')).toHaveLength(2);
+  });
+
+  test("none held: the last permission's refusal; a step-up refusal is kept", async () => {
+    const body = await expectProblem(
+      await appHolding([]).app.request('/admin/v1/either', cookie),
+      403,
+      'permission',
+    );
+    expect(body.permission).toBe('privacy.requests');
+    await expectProblem(
+      await appHolding(['privacy.requests'], false).app.request('/admin/v1/either', cookie),
+      403,
+      'reauth_required',
+    );
+  });
+
+  test('an outage is 503 at once: a failing check is never hidden behind a later refusal', async () => {
+    const calls: string[] = [];
+    const guards = createAdminGuards(
+      recordingPorts(calls, { permission: () => Promise.reject(new Error('db down')) }),
+    );
+    const app = createRouter().basePath('/admin/v1');
+    app.use('*', requestContext(createLogger('error')));
+    app.onError(errorHandler);
+    let reached = false;
+    app.get('/either', requireAnyAdmin(guards, ['analytics.read', 'privacy.requests']), (c) => {
+      reached = true;
+      return c.json(currentAdmin(c));
+    });
+    const spy = spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      await expectProblem(
+        await app.request('/admin/v1/either', cookie),
+        503,
+        'dependency_unavailable',
+      );
+    } finally {
+      spy.mockRestore();
+    }
+    expect(reached).toBe(false);
+    // The second permission's pipeline never ran: one permission check, then the answer.
+    expect(calls.filter((c) => c === 'permission')).toHaveLength(1);
+  });
+
+  test('needs at least one permission', () => {
+    expect(() => requireAnyAdmin(createAdminGuards(denyAllAdminAuthPorts()), [])).toThrow();
   });
 });

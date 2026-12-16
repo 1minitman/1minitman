@@ -55,4 +55,5 @@ export * from './events';
 export * from './admin-billing';
 export * from './member-safety';
 export * from './admin-safety';
+export * from './legal-admin';
 export * from './plans';
