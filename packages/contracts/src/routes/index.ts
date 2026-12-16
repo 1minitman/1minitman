@@ -58,3 +58,4 @@ export * from './member-safety';
 export * from './admin-safety';
 export * from './legal-admin';
 export * from './plans';
+export * from './admin-cms';

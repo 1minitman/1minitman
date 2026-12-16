@@ -1905,6 +1905,312 @@ export interface components {
             /** Format: uuid */
             approver_id?: string;
         };
+        AdminCmsPageList: {
+            items: components["schemas"]["AdminCmsPage"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminCmsPage: {
+            /** Format: uuid */
+            id: string;
+            slug: string;
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+            /** @enum {string} */
+            page_type: "home" | "standard" | "landing" | "legal_wrapper" | "listing";
+            /** @enum {string} */
+            template: "landing" | "generic" | "legal" | "safety" | "careers" | "investors" | "press" | "help" | "contact" | "how_it_works" | "plans" | "download" | "offer" | "waitlist" | "about" | "stories" | "journal" | "newsletter" | "status" | "campaign" | "error";
+            /** Format: uuid */
+            parent_id: string | null;
+            /** @enum {string} */
+            nav_visibility: "header" | "footer" | "both" | "hidden";
+            title: string;
+            seo_title: string | null;
+            seo_description: string | null;
+            /** Format: uuid */
+            og_image_id: string | null;
+            canonical_override: string | null;
+            noindex: boolean;
+            breadcrumb_label: string | null;
+            /** @enum {string|null} */
+            legal_kind: "terms" | "privacy" | "guidelines" | "biometric_notice" | "cookies" | "accessibility" | "offer_terms" | "refund_policy" | null;
+            campaign_code: string | null;
+            ref_code: string | null;
+            /** @enum {string} */
+            default_store_behaviour: "auto" | "app_store" | "google_play";
+            /** Format: date-time */
+            expires_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** @enum {string} */
+            status: "draft" | "in_review" | "approved" | "scheduled" | "published" | "archived";
+            version: number;
+            /** @description Send in `If-Match` to change this row. */
+            etag: string;
+            /**
+             * Format: uuid
+             * @description The publish snapshot the website serves; a newer draft never replaces it.
+             */
+            live_revision_id: string | null;
+            live_version: string | null;
+            /** Format: date-time */
+            submitted_at: string | null;
+            /** Format: uuid */
+            approved_by: string | null;
+            /** Format: date-time */
+            approved_at: string | null;
+            /** Format: uuid */
+            published_by: string | null;
+            /** Format: date-time */
+            published_at: string | null;
+            /** Format: date-time */
+            publish_at: string | null;
+            /** Format: date-time */
+            unpublish_at: string | null;
+            /** Format: date-time */
+            archived_at: string | null;
+            review_comment: string | null;
+            /** Format: uuid */
+            translation_group_id: string | null;
+            /** Format: uuid */
+            native_reviewed_by: string | null;
+            /** Format: date-time */
+            native_reviewed_at: string | null;
+            fallback_to_en: boolean;
+            /** Format: uuid */
+            updated_by: string | null;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        AdminCmsPageCreate: {
+            slug: string;
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+            /** @enum {string} */
+            page_type?: "home" | "standard" | "landing" | "legal_wrapper" | "listing";
+            /** @enum {string} */
+            template: "landing" | "generic" | "legal" | "safety" | "careers" | "investors" | "press" | "help" | "contact" | "how_it_works" | "plans" | "download" | "offer" | "waitlist" | "about" | "stories" | "journal" | "newsletter" | "status" | "campaign" | "error";
+            /** Format: uuid */
+            parent_id?: string | null;
+            /** @enum {string} */
+            nav_visibility?: "header" | "footer" | "both" | "hidden";
+            title: string;
+            seo_title?: string | null;
+            seo_description?: string | null;
+            /** Format: uuid */
+            og_image_id?: string | null;
+            canonical_override?: string | null;
+            noindex?: boolean;
+            breadcrumb_label?: string | null;
+            /** @enum {string|null} */
+            legal_kind?: "terms" | "privacy" | "guidelines" | "biometric_notice" | "cookies" | "accessibility" | "offer_terms" | "refund_policy" | null;
+            campaign_code?: string | null;
+            ref_code?: string | null;
+            /** @enum {string} */
+            default_store_behaviour?: "auto" | "app_store" | "google_play";
+            /** Format: date-time */
+            expires_at?: string | null;
+            /** Format: uuid */
+            translation_group_id?: string | null;
+            fallback_to_en?: boolean;
+            reason: string;
+        };
+        AdminCmsPagePatch: {
+            slug?: string;
+            /** @enum {string} */
+            page_type?: "home" | "standard" | "landing" | "legal_wrapper" | "listing";
+            /** @enum {string} */
+            template?: "landing" | "generic" | "legal" | "safety" | "careers" | "investors" | "press" | "help" | "contact" | "how_it_works" | "plans" | "download" | "offer" | "waitlist" | "about" | "stories" | "journal" | "newsletter" | "status" | "campaign" | "error";
+            /** Format: uuid */
+            parent_id?: string | null;
+            /** @enum {string} */
+            nav_visibility?: "header" | "footer" | "both" | "hidden";
+            title?: string;
+            seo_title?: string | null;
+            seo_description?: string | null;
+            /** Format: uuid */
+            og_image_id?: string | null;
+            canonical_override?: string | null;
+            noindex?: boolean;
+            breadcrumb_label?: string | null;
+            /** @enum {string|null} */
+            legal_kind?: "terms" | "privacy" | "guidelines" | "biometric_notice" | "cookies" | "accessibility" | "offer_terms" | "refund_policy" | null;
+            campaign_code?: string | null;
+            ref_code?: string | null;
+            /** @enum {string} */
+            default_store_behaviour?: "auto" | "app_store" | "google_play";
+            /** Format: date-time */
+            expires_at?: string | null;
+            /** Format: uuid */
+            translation_group_id?: string | null;
+            fallback_to_en?: boolean;
+            reason: string;
+        };
+        AdminCmsStep: {
+            reason: string;
+            comment?: string;
+        };
+        AdminCmsSchedule: {
+            reason: string;
+            /** Format: date-time */
+            publish_at: string;
+        };
+        AdminCmsRevisionList: {
+            items: components["schemas"]["AdminCmsRevision"][];
+        };
+        AdminCmsRevision: {
+            /** Format: uuid */
+            id: string;
+            version: number;
+            /** @enum {string} */
+            kind: "save" | "submit" | "approve" | "publish" | "unpublish" | "restore";
+            /** @enum {string|null} */
+            status: "draft" | "in_review" | "approved" | "scheduled" | "published" | "archived" | null;
+            comment: string | null;
+            /** Format: uuid */
+            created_by: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        AdminCmsBlockList: {
+            items: components["schemas"]["AdminCmsBlock"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminCmsBlock: {
+            /** Format: uuid */
+            id: string;
+            key: string;
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+            name: string | null;
+            reusable: boolean;
+            /** @enum {string} */
+            kind: "hero_promise" | "proof_trio" | "intro_ring_explainer" | "feature_list" | "promise_band" | "plans_teaser" | "plan_cards" | "plan_compare_table" | "billing_facts" | "black_badge_explainer" | "stories_teaser" | "city_strip" | "press_logos" | "faq_list" | "cta_band" | "download_panel" | "interest_tiles" | "circle_invite" | "page_header" | "rich_text" | "media_feature" | "steps_timeline" | "timeline" | "glossary" | "values_list" | "team_grid" | "emergency_numbers" | "tips_list" | "cta_pair" | "help_links" | "offer_claim" | "waitlist_form" | "newsletter_signup" | "form_embed" | "job_list" | "media_kit" | "legal_document_view" | "investor_updates_list" | "facts_box" | "documents_on_request" | "disclaimer" | "family_strip" | "hero" | "proof_strip" | "how_it_works" | "interests" | "plans" | "stories" | "circle" | "get_the_app" | "faq" | "cta" | "image" | "footer";
+            content: {
+                [key: string]: unknown;
+            };
+            /** @enum {string} */
+            status: "draft" | "in_review" | "approved" | "scheduled" | "published" | "archived";
+            version: number;
+            /** @description Send in `If-Match` to change this row. */
+            etag: string;
+            /**
+             * Format: uuid
+             * @description The publish snapshot the website serves; a newer draft never replaces it.
+             */
+            live_revision_id: string | null;
+            live_version: string | null;
+            /** Format: date-time */
+            submitted_at: string | null;
+            /** Format: uuid */
+            approved_by: string | null;
+            /** Format: date-time */
+            approved_at: string | null;
+            /** Format: uuid */
+            published_by: string | null;
+            /** Format: date-time */
+            published_at: string | null;
+            /** Format: date-time */
+            publish_at: string | null;
+            /** Format: date-time */
+            unpublish_at: string | null;
+            /** Format: date-time */
+            archived_at: string | null;
+            review_comment: string | null;
+            /** Format: uuid */
+            translation_group_id: string | null;
+            /** Format: uuid */
+            native_reviewed_by: string | null;
+            /** Format: date-time */
+            native_reviewed_at: string | null;
+            fallback_to_en: boolean;
+            /** Format: uuid */
+            updated_by: string | null;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        AdminCmsBlockCreate: {
+            key: string;
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+            name?: string | null;
+            reusable?: boolean;
+            /** @enum {string} */
+            kind: "hero_promise" | "proof_trio" | "intro_ring_explainer" | "feature_list" | "promise_band" | "plans_teaser" | "plan_cards" | "plan_compare_table" | "billing_facts" | "black_badge_explainer" | "stories_teaser" | "city_strip" | "press_logos" | "faq_list" | "cta_band" | "download_panel" | "interest_tiles" | "circle_invite" | "page_header" | "rich_text" | "media_feature" | "steps_timeline" | "timeline" | "glossary" | "values_list" | "team_grid" | "emergency_numbers" | "tips_list" | "cta_pair" | "help_links" | "offer_claim" | "waitlist_form" | "newsletter_signup" | "form_embed" | "job_list" | "media_kit" | "legal_document_view" | "investor_updates_list" | "facts_box" | "documents_on_request" | "disclaimer" | "family_strip" | "hero" | "proof_strip" | "how_it_works" | "interests" | "plans" | "stories" | "circle" | "get_the_app" | "faq" | "cta" | "image" | "footer";
+            content: {
+                [key: string]: unknown;
+            };
+            /** Format: uuid */
+            translation_group_id?: string | null;
+            fallback_to_en?: boolean;
+            reason: string;
+        };
+        AdminCmsBlockPatch: {
+            name?: string | null;
+            reusable?: boolean;
+            content?: {
+                [key: string]: unknown;
+            };
+            /** Format: uuid */
+            translation_group_id?: string | null;
+            fallback_to_en?: boolean;
+            reason: string;
+        };
+        AdminCmsPageSections: {
+            page: components["schemas"]["AdminCmsPage"];
+            sections: components["schemas"]["AdminCmsSection"][];
+        };
+        AdminCmsSection: {
+            /** Format: uuid */
+            id: string;
+            position: number;
+            /** Format: uuid */
+            block_id: string | null;
+            inline_content: components["schemas"]["AdminCmsInlineContent"];
+            is_visible: boolean;
+            /** @enum {string} */
+            surface: "bg" | "surface" | "ink_band";
+            anchor_id: string | null;
+            visible_locales: ("en" | "pcm" | "fr")[] | null;
+            /** Format: date-time */
+            visible_from: string | null;
+            /** Format: date-time */
+            visible_until: string | null;
+        };
+        AdminCmsInlineContent: {
+            /** @enum {string} */
+            kind: "hero_promise" | "proof_trio" | "intro_ring_explainer" | "feature_list" | "promise_band" | "plans_teaser" | "plan_cards" | "plan_compare_table" | "billing_facts" | "black_badge_explainer" | "stories_teaser" | "city_strip" | "press_logos" | "faq_list" | "cta_band" | "download_panel" | "interest_tiles" | "circle_invite" | "page_header" | "rich_text" | "media_feature" | "steps_timeline" | "timeline" | "glossary" | "values_list" | "team_grid" | "emergency_numbers" | "tips_list" | "cta_pair" | "help_links" | "offer_claim" | "waitlist_form" | "newsletter_signup" | "form_embed" | "job_list" | "media_kit" | "legal_document_view" | "investor_updates_list" | "facts_box" | "documents_on_request" | "disclaimer" | "family_strip" | "hero" | "proof_strip" | "how_it_works" | "interests" | "plans" | "stories" | "circle" | "get_the_app" | "faq" | "cta" | "image" | "footer";
+            content: {
+                [key: string]: unknown;
+            };
+        } | null;
+        AdminCmsSectionsPut: {
+            sections: components["schemas"]["AdminCmsSectionInput"][];
+            reason: string;
+        };
+        AdminCmsSectionInput: {
+            /** Format: uuid */
+            block_id?: string | null;
+            inline_content?: components["schemas"]["AdminCmsInlineContent"];
+            /** @default true */
+            is_visible: boolean;
+            /**
+             * @default bg
+             * @enum {string}
+             */
+            surface: "bg" | "surface" | "ink_band";
+            anchor_id?: string | null;
+            visible_locales?: ("en" | "pcm" | "fr")[] | null;
+            /** Format: date-time */
+            visible_from?: string | null;
+            /** Format: date-time */
+            visible_until?: string | null;
+        };
         AdminMarketLanguageList: {
             items: components["schemas"]["AdminCatalogueLanguage"][];
         };

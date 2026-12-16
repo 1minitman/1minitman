@@ -16,6 +16,12 @@ import { testAppDeps } from '../../platform/observability/test-support';
 import { createAdminAccess, type AdminAccess } from '../admin-access';
 import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
 import { postgresCmsStore } from './index';
+import {
+  adminCmsBlockRoutes,
+  adminCmsPageRoutes,
+  adminCmsSectionsGetRoute,
+} from '@1minitman/contracts/routes';
+import { expectContract } from '../../surfaces/contract-response.test-support';
 
 // MOD-15-API-02 (P-0571, TRX-356): the A28 pages, sections and blocks API on a real database, as
 // the admin API, through HTTP. Plan §4.3 rules 1–5: the website's live snapshot never takes a
@@ -536,5 +542,79 @@ describe.skipIf(!url)('MOD-15-API-02: A28 pages, sections and blocks', () => {
     // A published item is unpublished, not archived.
     const published = await publishedPage();
     expect((await step(reviewer, published, 'archive')).status).toBe(409);
+  });
+
+  // The reads and the page restore, each against its contract: the contract freeze needs every
+  // built operation requested by a test with its full path (MOD-19 §4.1, #589; merge-up of #562).
+  test('the reads and a page restore answer as their contracts declare', async () => {
+    let page = await newPage();
+    page = (await json(await putSections(editor, page, [{ inline_content: header }]))).page as Json;
+    const id = String(page.id);
+    const list = (await expectContract(
+      adminCmsPageRoutes.list,
+      await call(editor, 'GET', '/cms/pages'),
+      200,
+    )) as { items: Json[] };
+    expect(list.items.some((row) => row.id === page.id)).toBe(true);
+    // Page two through the cursor (#562: its key is an instant too). Page sizes are 25, 50 or 100,
+    // so the store makes a one-row page's cursor and the route takes it at the default size.
+    await newPage();
+    const pageOne = await postgresCmsStore(database).list('site_pages', { limit: 1 });
+    expect(pageOne.items).toHaveLength(1);
+    expect(pageOne.nextCursor).toBeString();
+    await expectContract(
+      adminCmsPageRoutes.list,
+      await call(editor, 'GET', `/cms/pages?cursor=${pageOne.nextCursor!}`),
+      200,
+    );
+    const iso = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+    const one = (await expectContract(
+      adminCmsPageRoutes.get,
+      await call(editor, 'GET', `/cms/pages/${id}`),
+      200,
+    )) as Json;
+    expect(String(one.updated_at)).toMatch(iso);
+    expect(String(one.created_at)).toMatch(iso);
+    await expectContract(
+      adminCmsSectionsGetRoute,
+      await call(editor, 'GET', `/cms/pages/${id}/sections`),
+      200,
+    );
+    const history = (await expectContract(
+      adminCmsPageRoutes.revisions,
+      await call(editor, 'GET', `/cms/pages/${id}/revisions`),
+      200,
+    )) as { items: Json[] };
+    const first = history.items.at(-1)!;
+    expect(String(first.created_at)).toMatch(iso);
+    const restored = (await expectContract(
+      adminCmsPageRoutes.restore,
+      await call(
+        editor,
+        'POST',
+        `/cms/pages/${id}/revisions/${String(first.id)}/restore`,
+        { reason },
+        String(page.etag),
+      ),
+      200,
+    )) as Json;
+    expect(restored.id).toBe(page.id);
+
+    const created = await call(editor, 'POST', '/cms/blocks', {
+      key: `cms_${run}_reads_${blocks.length}`,
+      locale: 'en',
+      kind: 'rich_text',
+      content: { body: 'Synthetic block', width: 'narrow' },
+      reason,
+    });
+    expect(created.status).toBe(201);
+    const block = await json(created);
+    blocks.push(String(block.id));
+    await expectContract(adminCmsBlockRoutes.list, await call(editor, 'GET', '/cms/blocks'), 200);
+    await expectContract(
+      adminCmsBlockRoutes.get,
+      await call(editor, 'GET', `/cms/blocks/${String(block.id)}`),
+      200,
+    );
   });
 });
