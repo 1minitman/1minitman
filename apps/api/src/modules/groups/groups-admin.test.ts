@@ -26,12 +26,15 @@ const logger = {
   error: () => {},
   child: () => logger,
 } as unknown as Logger;
+const guardCalls: unknown[][] = [];
 const guards: AdminGuards = {
-  requireAdmin: () =>
-    createMiddleware<AppEnv>(async (c, next) => {
+  requireAdmin: (...args: unknown[]) => {
+    guardCalls.push(args);
+    return createMiddleware<AppEnv>(async (c, next) => {
       c.set('admin', { adminId: ADMIN, sessionId: 's' });
       await next();
-    }),
+    });
+  },
   requireAdminSession: () => createMiddleware<AppEnv>(async (_c, next) => next()),
 };
 const membership = {
@@ -188,6 +191,12 @@ describe('the A18 Groups routes', () => {
       broken: [200, ['group frame audience not read']],
       gone: 0,
     });
+  });
+
+  test("one guard for every route: groups.moderate, scoped to the admin's countries and cities", () => {
+    guardCalls.length = 0;
+    appWith(null);
+    expect(guardCalls).toEqual([['groups.moderate', { scoped: true }]]);
   });
 
   test('no service is 503', async () => {

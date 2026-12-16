@@ -195,6 +195,7 @@ describe.skipIf(!adminUrl || !ownerUrl || !memberUrl)(
       const ownerResume = await edit({ status: 'active' });
       const ownerRename = await edit({ name: letters(`Renamed ${run}`) });
       const ownerDescribe = await edit({ description: 'Still here' });
+      const ownerRepeat = await edit({ status: 'paused' });
       // A bare UPDATE (no WHERE: only an UPDATE policy could let it through) in the owner's own
       // member session: row security gives app_api no write on groups, so the pause stands.
       let bare = -1;
@@ -232,6 +233,7 @@ describe.skipIf(!adminUrl || !ownerUrl || !memberUrl)(
         ownerResume,
         ownerRename,
         ownerDescribe,
+        ownerRepeat,
         bare,
         stillHeld: [stillHeld.status, stillHeld.by],
         staffResume,
@@ -253,6 +255,7 @@ describe.skipIf(!adminUrl || !ownerUrl || !memberUrl)(
         ownerResume: 'paused by staff',
         ownerRename: 'paused by staff',
         ownerDescribe: 'ok',
+        ownerRepeat: 'ok',
         bare: 0,
         stillHeld: ['paused', adminId],
         staffResume: 'ok',
@@ -356,6 +359,17 @@ describe.skipIf(!adminUrl || !ownerUrl || !memberUrl)(
         FROM venues v ORDER BY v.id LIMIT 1
       RETURNING id::text AS id`;
       await owner`INSERT INTO meetup_rsvps (meetup_id, user_id, status) VALUES (${meetup!.id}, ${attendee}, 'going')`;
+      const [past] = await owner<{ id: string }[]>`
+      INSERT INTO meetups (kind, title, created_by, venue_id, group_id, starts_at, ends_at, status)
+      SELECT 'group', 'Last swap', ${ownerId}, v.id, ${g}, now() - interval '2 days',
+             now() - interval '2 days' + interval '2 hours', 'scheduled'
+        FROM venues v ORDER BY v.id LIMIT 1
+      RETURNING id::text AS id`;
+      await owner`INSERT INTO meetup_rsvps (meetup_id, user_id, status) VALUES (${past!.id}, ${attendee}, 'going')`;
+      const gone = await group(ownerId, { status: 'removed' });
+      await join(gone, admin, 'admin');
+      const transferGone = await problem(s().transfer(global, gone, admin));
+      const renameGone = await problem(s().requestRename(global, gone, 'groups.review.rename'));
       const toPlain = await problem(s().transfer(global, g, plain));
       const toBlocked = await problem(s().transfer(global, g, blockedAdmin));
       const toStranger = await problem(s().transfer(global, g, crypto.randomUUID()));
@@ -380,27 +394,48 @@ describe.skipIf(!adminUrl || !ownerUrl || !memberUrl)(
        WHERE group_id = ${g} AND user_id = ${attendee}`;
       const [rsvp] = await owner<{ status: string }[]>`
       SELECT status::text AS status FROM meetup_rsvps WHERE meetup_id = ${meetup!.id} AND user_id = ${attendee}`;
+      const [pastRsvp] = await owner<{ status: string }[]>`
+      SELECT status::text AS status FROM meetup_rsvps WHERE meetup_id = ${past!.id} AND user_id = ${attendee}`;
+      const befores = await owner<
+        { action: string; owner: string | null; status: string | null }[]
+      >`
+        SELECT action, before->>'owner_id' AS owner, before->>'status' AS status FROM admin_audit_log
+         WHERE target_type = 'group' AND target_id = ${g} ORDER BY id`;
       const audience = await s().audience(g);
       expect({
         toPlain,
         toBlocked,
         toStranger,
+        transferGone,
+        renameGone,
         moved: moved.owner_id === admin,
         roles,
         renamed: [renamed.status, renamed.review_note_key],
         ownerOut,
-        removed: [removed.member_count, row, rsvp?.status],
+        removed: [removed.member_count, row, rsvp?.status, pastRsvp?.status],
+        befores: befores.map((b) => [
+          b.action,
+          b.owner === ownerId ? 'old owner' : b.owner,
+          b.status,
+        ]),
         audience: [audience?.status, audience?.members.length],
         audits: await audits(g),
       }).toEqual({
         toPlain: 'group_role_required',
         toBlocked: 'not_found',
         toStranger: 'not_found',
+        transferGone: 'not_found',
+        renameGone: 'not_found',
         moved: true,
         roles: { old: 'admin', new: 'owner' },
         renamed: ['pending_review', 'groups.review.rename'],
         ownerOut: 'owner_cannot_leave',
-        removed: [4, { status: 'removed', by_admin: true }, 'cancelled'],
+        removed: [4, { status: 'removed', by_admin: true }, 'cancelled', 'going'],
+        befores: [
+          ['group.transfer', 'old owner', null],
+          ['group.reject_name', null, 'active'],
+          ['group.member_remove', null, 'active'],
+        ],
         audience: ['pending_review', 4],
         audits: [
           'group.transfer:Checked by staff',
@@ -421,6 +456,8 @@ describe.skipIf(!adminUrl || !ownerUrl || !memberUrl)(
       await owner`
       INSERT INTO group_messages (group_id, sender_id, kind, body, safety_flags)
       VALUES (${g}, ${m1}, 'text', 'secret words', '{money}'), (${g}, ${m1}, 'text', 'fine', '{}')`;
+      // Same name, another status: the list keeps to the status asked for.
+      await group(ownerId, { status: 'paused', name: letters(`Detail ${run} paused`) });
       const detail = (await s().detail(global, g)) as Record<string, unknown>;
       const page = (await s().list(global, {
         status: 'active',

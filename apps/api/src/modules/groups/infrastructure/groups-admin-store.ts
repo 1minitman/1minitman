@@ -1,4 +1,4 @@
-import { enqueueNotification, withAdminTx, type Database, type Tx } from '@1minitman/db';
+import { enqueueNotification, type Database, type Tx } from '@1minitman/db';
 import { sql, type SQL } from 'drizzle-orm';
 import { ProblemError } from '../../../platform/errors';
 import { createCursorCodec } from '../../../platform/pagination';
@@ -18,7 +18,11 @@ import { iso } from './groups-store';
 // same transaction: `withAuditedAdminTx`); the member invariants the definers keep (one active
 // owner, the member count, a removed member's RSVPs) are kept here the same way.
 
-const rows = async <T>(tx: Tx, query: SQL) => (await tx.execute(query)) as unknown as T[];
+/** What a read needs: a transaction (writes) or the admin pool (reads, no transaction). */
+type Reader = Pick<Tx, 'execute'>;
+const rows = async <T>(tx: Reader, query: SQL) => (await tx.execute(query)) as unknown as T[];
+/** MOD-01 rule 37: admin code opens transactions only through withAuditedAdminTx; reads use the pool. */
+const read = <T>(database: Database, run: (reader: Reader) => Promise<T>) => run(database.db);
 
 /** A group's country: its city's, else its owner's (as `create_group`'s review case). */
 const COUNTRY = sql`coalesce(c.country, ou.country)`;
@@ -101,7 +105,7 @@ const loadForWrite = async (tx: Tx, actor: GroupsAdminActor, groupId: string) =>
   return row;
 };
 
-const detailOf = async (tx: Tx, groupId: string) => {
+const detailOf = async (tx: Reader, groupId: string) => {
   const [row] = await rows<
     RowRaw & {
       topic: string;
@@ -210,7 +214,7 @@ const audited = <T>(
 
 export const postgresGroupsAdminStore = (database: Database): GroupsAdminStore => ({
   list: (actor, query: AdminGroupsQuery) =>
-    withAdminTx(database, async (tx) => {
+    read(database, async (tx) => {
       const codec = adminGroupsCodec();
       const at = codec.decode(query.cursor);
       // GAP-MOD12-20: no report names a group yet, so "has reports" lists none.
@@ -242,7 +246,7 @@ export const postgresGroupsAdminStore = (database: Database): GroupsAdminStore =
     }),
 
   detail: (actor, groupId) =>
-    withAdminTx(database, async (tx) => {
+    read(database, async (tx) => {
       const [row] = await rows<RowRaw>(
         tx,
         sql`SELECT ${ROW} FROM ${FROM} WHERE g.id = ${groupId}::uuid`,
@@ -392,7 +396,7 @@ export const postgresGroupsAdminStore = (database: Database): GroupsAdminStore =
     }),
 
   audience: (groupId) =>
-    withAdminTx(database, async (tx) => {
+    read(database, async (tx) => {
       const [group] = await rows<{ status: string }>(
         tx,
         sql`SELECT status::text AS status FROM groups WHERE id = ${groupId}::uuid`,
