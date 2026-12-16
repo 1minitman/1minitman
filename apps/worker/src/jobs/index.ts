@@ -3,18 +3,22 @@ import type { JobDefinition } from '../platform/job';
 import { adminBreakGlassExpire } from './admin-break-glass-expire';
 import { adminGrantsExpireAudit } from './admin-grants-expire-audit';
 import { approvalsExpire } from './approvals-expire';
+import { billingDisputesSync } from './billing-disputes-sync';
+import { billingSync } from './billing-sync';
 import { badgeAutodecide } from './badge-autodecide';
 import { spotlightSchedule } from './spotlight-schedule';
 import { spotlightStart } from './spotlight-start';
 import { dmExpire } from './dm-expire';
 import { introExpire } from './intro-expire';
 import { auditVerifyChain } from './audit-verify-chain';
+import { blocksFinalize } from './blocks-finalize';
 import { badgeReminders } from './badge-reminders';
 import { badgeRefundsFromProcess, createBadgeRefund } from './badge-refund';
 import { casesReleaseStale } from './cases-release-stale';
 import { createLivenessPurge, livenessVendorFromProcess } from './liveness-purge';
 import { authDeviceChallengesExpire } from './auth-device-challenges-expire';
 import { authOnboardingPurge } from './auth-onboarding-purge';
+import { evidencePurge } from './evidence-purge';
 import { createBackupsDump } from './backups-dump';
 import { createExportsAdminBuild } from './exports-admin-build';
 import { createExportsAdminPurge } from './exports-admin-purge';
@@ -75,6 +79,10 @@ export const jobs: JobDefinition[] = [
   }),
   auditVerifyChain,
   approvalsExpire,
+  // MOD-10-API-03 (P-0508, TRX-296): RevenueCat events, polled every minute (0116).
+  billingSync,
+  // MOD-10-API-08b (P-0520): Flutterwave chargebacks, hourly, with the due alerts.
+  billingDisputesSync,
   // MOD-06-WRK-01 (P-0418, TRX-230): the Black Badge auto-decision sweep.
   badgeAutodecide,
   // MOD-07-WRK-02 (P-0436, TRX-240): Spotlight planning and turns.
@@ -86,6 +94,8 @@ export const jobs: JobDefinition[] = [
   // Member auth (MOD-03-WRK-01).
   authDeviceChallengesExpire,
   authOnboardingPurge,
+  // Evidence uploads nothing uses, once media.evidence_unattached_days is set (P-0505, GAP-MOD04-28).
+  evidencePurge,
   // Console exports (MOD-01-WRK-02): settings read when each job runs.
   createExportsAdminBuild({ storage: exportStorageFromProcess }),
   createExportsAdminPurge({
@@ -132,4 +142,6 @@ export const jobs: JobDefinition[] = [
       appEnv: process.env.APP_ENV ?? 'local',
     }),
   ]),
+  // Deferred block effects after the undo window (MOD-09-WRK-02, TRX-286).
+  blocksFinalize,
 ];

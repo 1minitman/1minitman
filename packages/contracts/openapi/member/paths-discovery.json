@@ -1,0 +1,387 @@
+{
+  "paths": {
+    "/v1/discovery/count": {
+      "get": {
+        "tags": [
+          "Discovery"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Count the pool for the saved preferences",
+        "description": "P3’s pool meter: how many members the saved preferences match (TRX-202). Exact up to 999; beyond, `{count: 999, more: true}` (GAP-MOD04-09). A member with no saved preferences is counted with the defaults.",
+        "responses": {
+          "200": {
+            "description": "The count.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscoveryCount"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended",
+            "x-problem-codes": [
+              "suspended"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state",
+            "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/discovery/deck": {
+      "get": {
+        "tags": [
+          "Discovery"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "The discovery deck (D1)",
+        "description": "Up to 10 cards for the tab, the daily counter, and the scarcity, empty or opening-soon block when it applies (rules 12–17). At the daily cap: 402 `quota_exhausted` with `limit`, `used` and `upsell` (`B0` for unverified, `D15` Premium for verified Free; rule 11). `international` needs `discovery.international` (Gold).",
+        "x-1mm-status": "not-built",
+        "parameters": [
+          {
+            "schema": {
+              "$ref": "#/components/schemas/DeckTab"
+            },
+            "required": false,
+            "name": "tab",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "cursor",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of the deck.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Deck"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "`quota_exhausted`: Quota exhausted",
+            "x-problem-codes": [
+              "quota_exhausted"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`entitlement`: Entitlement required; `restricted`: Account restricted",
+            "x-problem-codes": [
+              "entitlement",
+              "restricted"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "DiscoveryCount": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 999
+          },
+          "more": {
+            "type": "boolean",
+            "description": "True when more than 999 members match (GAP-MOD04-09)."
+          }
+        },
+        "required": [
+          "count",
+          "more"
+        ]
+      },
+      "Deck": {
+        "type": "object",
+        "properties": {
+          "tab": {
+            "$ref": "#/components/schemas/DeckTab"
+          },
+          "cards": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SpecCard"
+            },
+            "maxItems": 10
+          },
+          "quota": {
+            "$ref": "#/components/schemas/DeckQuota"
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "scarcity": {
+            "$ref": "#/components/schemas/DeckScarcity"
+          },
+          "empty": {
+            "$ref": "#/components/schemas/DeckEmpty"
+          },
+          "opening_soon": {
+            "$ref": "#/components/schemas/DeckOpeningSoon"
+          }
+        },
+        "required": [
+          "tab",
+          "cards",
+          "quota",
+          "next_cursor"
+        ]
+      },
+      "DeckTab": {
+        "type": "string",
+        "enum": [
+          "for_you",
+          "nearby",
+          "new",
+          "international"
+        ]
+      },
+      "DeckQuota": {
+        "type": "object",
+        "properties": {
+          "used": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          }
+        },
+        "required": [
+          "used",
+          "limit"
+        ]
+      },
+      "DeckScarcity": {
+        "type": "object",
+        "properties": {
+          "specs_left": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "joined_this_week": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "city_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0
+          },
+          "suggested_distance_km": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 500
+          }
+        },
+        "required": [
+          "specs_left",
+          "joined_this_week",
+          "city_id",
+          "suggested_distance_km"
+        ]
+      },
+      "DeckEmpty": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": [
+              "no_candidates",
+              "seen_all_today"
+            ]
+          },
+          "filters": {
+            "type": "object",
+            "properties": {
+              "max_distance_km": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 500
+              },
+              "age_min": {
+                "type": "integer",
+                "minimum": 18,
+                "maximum": 99
+              },
+              "age_max": {
+                "type": "integer",
+                "minimum": 18,
+                "maximum": 99
+              }
+            },
+            "required": [
+              "max_distance_km",
+              "age_min",
+              "age_max"
+            ]
+          }
+        },
+        "required": [
+          "reason",
+          "filters"
+        ]
+      },
+      "DeckOpeningSoon": {
+        "type": "object",
+        "properties": {
+          "waitlist_count": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "waitlist_count"
+        ]
+      }
+    }
+  }
+}
