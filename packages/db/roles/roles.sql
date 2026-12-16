@@ -599,6 +599,19 @@ REVOKE ALL ON age_verification_requests FROM app_api;
 GRANT SELECT (id, user_id, status, due_at, submitted_at, created_at, member_message_key)
   ON age_verification_requests TO app_api;
 GRANT EXECUTE ON FUNCTION submit_age_check(uuid, uuid, text) TO app_api;
+-- Its row-level policy names app_api, so on a fresh cluster (migrations before roles) it is made
+-- here when missing; where it exists, migration 0178 owns it, so a roles run never replaces it.
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+     WHERE schemaname = current_schema() AND tablename = 'age_verification_requests'
+       AND policyname = 'age_check_member_read'
+  ) THEN
+    CREATE POLICY age_check_member_read ON age_verification_requests
+      FOR SELECT TO app_api USING (user_id = app_current_user_id());
+  END IF;
+END $$;
 
 -- Analytics: aggregates only.
 GRANT SELECT ON mv_admin_daily_kpis, mv_revenue_daily, mv_moderation_sla, v_research_summary TO app_readonly;

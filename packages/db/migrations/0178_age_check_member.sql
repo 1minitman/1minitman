@@ -94,7 +94,13 @@ COMMENT ON FUNCTION submit_age_check(uuid, uuid, text) IS 'The member sends thei
 
 -- 2 ------------------------------------------------------------------------------------------
 ALTER TABLE age_verification_requests ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS age_check_member_read ON age_verification_requests;
-CREATE POLICY age_check_member_read ON age_verification_requests
-  FOR SELECT TO app_api
-  USING (user_id = app_current_user_id());
+-- The policy names app_api. CI migrates a clean database before the roles exist, so it is made
+-- here only where the role exists; roles.sql makes it on a fresh cluster when it is missing.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_api') THEN
+    DROP POLICY IF EXISTS age_check_member_read ON age_verification_requests;
+    EXECUTE 'CREATE POLICY age_check_member_read ON age_verification_requests '
+            'FOR SELECT TO app_api USING (user_id = app_current_user_id())';
+  END IF;
+END $$;
