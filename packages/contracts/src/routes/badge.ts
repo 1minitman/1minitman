@@ -30,6 +30,7 @@ import {
   ADMIN_SESSION_SECURITY,
 } from './admin';
 import { MEMBER_TOKEN_SECURITY, problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operation';
+import { memberGuardProblems } from './member-guard';
 
 // Black Badge verification (MOD-06-API-01, P-0409; MOD-06 plan §4.1; TRX-220). The member routes
 // are registered in the API's OpenAPI document before their handlers exist (`apps/api`
@@ -56,7 +57,7 @@ export const badgeOverviewRoute = createRoute({
   description:
     'The open application (else the latest), the price and the pending action. Creates no row (TRX-220: the first step call does).',
   responses: {
-    ...problemResponses(...SESSION),
+    ...problemResponses(...memberGuardProblems()),
     200: { description: 'The overview.', content: json(BadgeOverviewSchema) },
   },
 });
@@ -71,7 +72,14 @@ export const badgePhoneStartRoute = createRoute({
     'One account per number; VoIP numbers are refused (`validation`, field code `voip_blocked`).',
   request: { body: { content: json(PhoneStartSchema), required: true } },
   responses: {
-    ...problemResponses(...SESSION, 'number_in_use', 'validation', 'rate_limited', 'locked'),
+    ...problemResponses(
+      ...memberGuardProblems(),
+      'number_in_use',
+      'validation',
+      'rate_limited',
+      'locked',
+      'dependency_unavailable',
+    ),
     200: { description: 'The code was sent.', content: json(PhoneChallengeSchema) },
   },
 });
@@ -85,7 +93,15 @@ export const badgePhoneConfirmRoute = createRoute({
   description: 'The number is verified and the `phone` step is done.',
   request: { body: { content: json(PhoneConfirmSchema), required: true } },
   responses: {
-    ...problemResponses(...SESSION, 'validation', 'code_wrong', 'code_expired', 'locked'),
+    ...problemResponses(
+      ...memberGuardProblems(),
+      'validation',
+      'code_wrong',
+      'code_expired',
+      'locked',
+      'number_in_use',
+      'dependency_unavailable',
+    ),
     200: { description: 'The application after the step.', content: json(BadgeStepResultSchema) },
   },
 });
@@ -127,7 +143,7 @@ export const vibesPutRoute = createRoute({
     'Replaces the member’s 3–10 vibe tags. With `badge_context` and no open application, also creates the draft (TRX-220); the `vibe` step is done when an application is open.',
   request: { body: { content: json(VibesPutSchema), required: true } },
   responses: {
-    ...problemResponses(...SESSION, 'validation'),
+    ...problemResponses(...memberGuardProblems(), 'validation'),
     200: { description: 'The saved tags.', content: json(VibesSchema) },
   },
 });
@@ -139,7 +155,7 @@ export const vibeSuggestionsRoute = createRoute({
   summary: 'Vibe suggestions from the bio (B7)',
   description: 'TRX-070: the bio matched against `vibe_tags.aliases` on the server; no vendor.',
   responses: {
-    ...problemResponses(...SESSION),
+    ...problemResponses(...memberGuardProblems()),
     200: { description: 'Suggested tag ids.', content: json(VibeSuggestionsSchema) },
   },
 });
@@ -154,7 +170,7 @@ export const badgeSubmitRoute = createRoute({
   request: { headers: IdempotencyHeadersSchema },
   responses: {
     ...problemResponses(
-      ...SESSION,
+      ...memberGuardProblems(),
       'payment_required',
       'badge_steps_incomplete',
       'badge_already_submitted',
@@ -174,7 +190,7 @@ export const badgeStatusRoute = createRoute({
   path: '/badge/status',
   summary: 'The application status (B10)',
   responses: {
-    ...problemResponses(...SESSION, 'not_found'),
+    ...problemResponses(...memberGuardProblems(), 'not_found'),
     200: { description: 'The status.', content: json(BadgeStatusViewSchema) },
   },
 });
@@ -188,7 +204,7 @@ export const badgeFixRoute = createRoute({
   request: { headers: IdempotencyHeadersSchema },
   responses: {
     ...problemResponses(
-      ...SESSION,
+      ...memberGuardProblems(),
       'illegal_state',
       'badge_steps_incomplete',
       'idempotency_key_required',
@@ -205,7 +221,7 @@ export const myVerificationRoute = createRoute({
   path: '/me/verification',
   summary: 'My verification (PM4)',
   responses: {
-    ...problemResponses(...SESSION),
+    ...problemResponses(...memberGuardProblems()),
     200: { description: 'The member’s checks.', content: json(MyVerificationSchema) },
   },
 });
@@ -218,7 +234,7 @@ export const withdrawFaceRoute = createRoute({
   description:
     'Needs a sign-in within the last 5 minutes. Deletes the face template, withdraws the consent and removes the badge. Naturally idempotent.',
   responses: {
-    ...problemResponses(...SESSION, 'reauth_required', 'illegal_state'),
+    ...problemResponses(...memberGuardProblems(), 'reauth_required', 'illegal_state'),
     204: { description: 'Withdrawn.' },
   },
 });

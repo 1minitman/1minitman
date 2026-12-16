@@ -535,6 +535,477 @@
           "enabled"
         ]
       },
+      "LegalVersions": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/LegalKind"
+          },
+          "locale": {
+            "type": "string",
+            "enum": [
+              "en",
+              "pcm",
+              "fr"
+            ],
+            "description": "The locale actually served."
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LegalVersionItem"
+            },
+            "description": "Every published version, the newest publication first."
+          }
+        },
+        "required": [
+          "kind",
+          "locale",
+          "versions"
+        ]
+      },
+      "LegalKind": {
+        "type": "string",
+        "enum": [
+          "terms",
+          "privacy",
+          "guidelines",
+          "biometric_notice",
+          "cookies",
+          "accessibility",
+          "offer_terms",
+          "refund_policy"
+        ]
+      },
+      "LegalVersionItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "published_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "effective_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "is_material_change": {
+            "type": "boolean"
+          },
+          "change_summary": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "title",
+          "published_at",
+          "effective_at",
+          "is_material_change",
+          "change_summary"
+        ]
+      },
+      "PublicFormToken": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "Sent back as `form_token` with the form; good for one form only."
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "After this the form answers 410 `expired`; ask for a new token."
+          },
+          "not_before": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Sent sooner, the form answers 409 `cooldown` (`forms.min_submit_seconds` after issue)."
+          }
+        },
+        "required": [
+          "token",
+          "expires_at",
+          "not_before"
+        ]
+      },
+      "PublicFormKey": {
+        "type": "string",
+        "enum": [
+          "contact",
+          "safety_report"
+        ],
+        "description": "A website form that runs the public form pipeline."
+      },
+      "PublicPlanList": {
+        "type": "object",
+        "properties": {
+          "plans": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Plan"
+            },
+            "maxItems": 10
+          },
+          "compare_rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanCompareRow"
+            },
+            "maxItems": 200
+          }
+        },
+        "required": [
+          "plans",
+          "compare_rows"
+        ],
+        "description": "The plans, plus the active compare rows by `sort`; a row whose feature flag is off is left out."
+      },
+      "Plan": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "free",
+              "premium",
+              "gold"
+            ]
+          },
+          "rank": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "name_key": {
+            "type": "string"
+          },
+          "tagline_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "key_perk_keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50
+          },
+          "tier_colour": {
+            "type": "object",
+            "properties": {
+              "light": {
+                "type": "string",
+                "pattern": "^#[0-9A-Fa-f]{6}$"
+              },
+              "dark": {
+                "type": "string",
+                "pattern": "^#[0-9A-Fa-f]{6}$"
+              }
+            },
+            "required": [
+              "light",
+              "dark"
+            ]
+          },
+          "prices": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/PlanPrice"
+            },
+            "maxItems": 20,
+            "description": "`[]`: the plan is sold by no product (Free). `null`: the plan is sold, but no price can be charged yet (\"price not set\": every price is still a store placeholder or none is active; GAP-MOD10-30)."
+          }
+        },
+        "required": [
+          "code",
+          "rank",
+          "name_key",
+          "tagline_key",
+          "key_perk_keys",
+          "tier_colour",
+          "prices"
+        ]
+      },
+      "PlanPrice": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "app_store",
+              "google_play",
+              "stripe",
+              "flutterwave"
+            ]
+          },
+          "amount_usd_cents": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$"
+          },
+          "interval": {
+            "type": "string",
+            "enum": [
+              "none",
+              "month"
+            ]
+          },
+          "trial_days": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "provider",
+          "amount_usd_cents",
+          "currency",
+          "interval",
+          "trial_days"
+        ],
+        "description": "A current list price a store can charge: active, not ended, and with a real store product (a `TBD:` placeholder id is never shown; GAP-MOD10-30)."
+      },
+      "PlanCompareRow": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label_key": {
+            "type": "string"
+          },
+          "note_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "values": {
+            "type": "object",
+            "properties": {
+              "free": {
+                "$ref": "#/components/schemas/PlanCompareCell"
+              },
+              "premium": {
+                "$ref": "#/components/schemas/PlanCompareCell"
+              },
+              "gold": {
+                "$ref": "#/components/schemas/PlanCompareCell"
+              }
+            },
+            "required": [
+              "free",
+              "premium",
+              "gold"
+            ]
+          }
+        },
+        "required": [
+          "key",
+          "label_key",
+          "note_key",
+          "values"
+        ]
+      },
+      "PlanCompareCell": {
+        "type": "object",
+        "properties": {
+          "copy_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The cell’s copy key as `plan_compare_rows` holds it; `null` where none is set."
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "From the entitlement matrix when the row has an entitlement key, else from its public config key. The matrix is read for the plan’s role (Free is role ACTIVE, verified free; Premium and Gold `plans.grants_role`); a config value is the same for every plan. `null` when the row has no source, the value is not set or not public, or it is unlimited (see `unlimited`)."
+          },
+          "unlimited": {
+            "type": "boolean",
+            "description": "True when the matrix holds `null` for the role: no limit."
+          }
+        },
+        "required": [
+          "copy_key",
+          "value",
+          "unlimited"
+        ],
+        "description": "The client shows the copy key’s text when copy_key is set, otherwise the value (unlimited when unlimited is true)."
+      },
+      "PublicShare": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "date_shared",
+              "missed_checkin"
+            ]
+          },
+          "meetup": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "starts_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "ends_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "title",
+              "starts_at",
+              "ends_at"
+            ]
+          },
+          "venue": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "area": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "location": {
+                "$ref": "#/components/schemas/VenuePoint"
+              }
+            },
+            "required": [
+              "name",
+              "area",
+              "location"
+            ]
+          },
+          "match": {
+            "type": "object",
+            "properties": {
+              "first_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "verified": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "first_name",
+              "verified"
+            ]
+          },
+          "member_phone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^\\+[1-9][0-9]{6,14}$"
+          },
+          "coarse_area": {
+            "$ref": "#/components/schemas/CoarseArea"
+          }
+        },
+        "required": [
+          "kind",
+          "meetup",
+          "venue",
+          "match",
+          "member_phone",
+          "coarse_area"
+        ]
+      },
+      "VenuePoint": {
+        "type": "object",
+        "properties": {
+          "latitude": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90
+          },
+          "longitude": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
+          }
+        },
+        "required": [
+          "latitude",
+          "longitude"
+        ]
+      },
+      "CoarseArea": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "latitude": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90
+          },
+          "longitude": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
+          }
+        },
+        "required": [
+          "latitude",
+          "longitude"
+        ]
+      },
       "I18nCatalogue": {
         "type": "object",
         "properties": {
@@ -683,6 +1154,324 @@
             "description": "`dependency_unavailable`: Dependency unavailable",
             "x-problem-codes": [
               "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/public/v1/legal/{kind}/versions": {
+      "get": {
+        "tags": [
+          "Website"
+        ],
+        "summary": "List the published versions of a legal document",
+        "description": "Every published version in the locale asked, else in English, newest publication first, including one published but not yet in effect. No drafts. Nothing published in either is 404. One version is read with `GET /v1/legal/{kind}?version=`. `Cache-Control: public, max-age=60`.",
+        "security": [],
+        "x-rate-limit-policy": null,
+        "parameters": [
+          {
+            "schema": {
+              "$ref": "#/components/schemas/LegalKind"
+            },
+            "required": true,
+            "name": "kind",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "pcm",
+                "fr"
+              ],
+              "description": "Defaults to `en`; a locale without the document falls back to `en` (GAP-MOD03-60)."
+            },
+            "required": false,
+            "description": "Defaults to `en`; a locale without the document falls back to `en` (GAP-MOD03-60).",
+            "name": "locale",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The versions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegalVersions"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/public/v1/forms/{form_key}/token": {
+      "get": {
+        "tags": [
+          "Website"
+        ],
+        "summary": "A token to send with a website form",
+        "security": [],
+        "x-rate-limit-policy": null,
+        "parameters": [
+          {
+            "schema": {
+              "$ref": "#/components/schemas/PublicFormKey"
+            },
+            "required": true,
+            "description": "A website form that runs the public form pipeline.",
+            "name": "form_key",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The token. `Cache-Control: no-store`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicFormToken"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`maintenance`: Maintenance; `dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "maintenance",
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/public/v1/plans": {
+      "get": {
+        "tags": [
+          "Plans"
+        ],
+        "summary": "The plans, their prices and the compare table (W12, W22)",
+        "description": "No sign-in. Prices come from `v_public_plan_prices`; a price whose store product is still a `TBD:` placeholder is never shown, so a plan with no chargeable price has `prices: null` (GAP-MOD10-30). No product id or store product id is returned. `Cache-Control: public, max-age=` `plans.cache_max_age_seconds`; send the `ETag` back as `If-None-Match` for a 304. Adds the active compare rows; each cell carries the copy key the row holds and the value resolved from the entitlement matrix (Free from role ACTIVE, owner decision 14 Dec 2026) or the row’s remote config key.",
+        "security": [],
+        "x-rate-limit-policy": null,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "if-none-match",
+            "in": "header"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The active plans and compare rows.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string",
+                  "pattern": "^(W\\/)?\"[\\x21\\x23-\\x7E]*\"$"
+                },
+                "required": true
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicPlanList"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Unchanged since the `If-None-Match` version."
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/public/v1/share/{token}": {
+      "get": {
+        "tags": [
+          "Website"
+        ],
+        "summary": "The trusted contact’s page (LG5)",
+        "description": "No login: the token is the key, and only its SHA-256 hash is looked up (rule 16), through `meetup_share_view()` (0142). Exactly what that function returns: the time, the place and the match’s verified card; after a missed check-in also the member’s number and the coarse area (two decimals, about 1 km). One 404 for an unknown, expired or revoked token (rule 19); `Cache-Control: no-store`. A view is counted by `meetup_share_viewed()`. The emergency number waits for GAP-MOD13-14.",
+        "security": [],
+        "x-rate-limit-policy": "share.read",
+        "x-1mm-status": "not-built",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "token",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicShare"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
             ],
             "content": {
               "application/problem+json": {
