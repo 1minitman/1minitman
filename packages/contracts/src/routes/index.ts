@@ -47,6 +47,7 @@ export * from './groups';
 export * from './admin-groups';
 export * from './meetups';
 export * from './admin-meetups';
+export * from './admin-analytics';
 export * from './admin-console';
 export * from './admin-members';
 export * from './admin-member-360';

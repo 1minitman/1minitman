@@ -11,6 +11,7 @@ import type { paths as paths_admin_login_attempts } from './admin/paths-admin-lo
 import type { paths as paths_admin_sessions } from './admin/paths-admin-sessions';
 import type { paths as paths_admins } from './admin/paths-admins';
 import type { paths as paths_age_checks } from './admin/paths-age-checks';
+import type { paths as paths_analytics } from './admin/paths-analytics';
 import type { paths as paths_announcements } from './admin/paths-announcements';
 import type { paths as paths_appeals } from './admin/paths-appeals';
 import type { paths as paths_approvals } from './admin/paths-approvals';
@@ -60,6 +61,7 @@ export interface paths
     paths_admin_sessions,
     paths_admins,
     paths_age_checks,
+    paths_analytics,
     paths_announcements,
     paths_appeals,
     paths_approvals,

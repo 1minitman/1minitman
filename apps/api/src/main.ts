@@ -64,6 +64,7 @@ import {
   watchersOnDecide,
 } from './modules/safety-cases';
 import { postgresSafetyRisk, registerRiskExecutors } from './modules/safety-risk';
+import { postgresAdminAnalytics } from './modules/analytics-admin';
 import { postgresSafetyReports } from './modules/safety-reports';
 import { banRequesterFrom, createBadgeReviewModule } from './modules/verification';
 import { registerLadderExecutor } from './modules/safety-ladder';
@@ -915,6 +916,11 @@ const app = createApp({
     // MOD-09-API-09b (P-0499): the A17 risk views; counts, ids and enums only.
     safetyRisk: {
       risk: postgresSafetyRisk({ database: adminDatabase, config: platformConfig.remoteConfig }),
+      scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
+    },
+    // MOD-18-API-04b (P-0607): the A34 analytics tabs; aggregates and cells only.
+    adminAnalytics: {
+      analytics: postgresAdminAnalytics(adminDatabase),
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
     },
     safetyReports: {
