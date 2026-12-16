@@ -19,6 +19,8 @@ export * from './schemas/public-config';
 export * from './schemas/public-forms';
 export * from './schemas/member-account-status';
 export * from './schemas/plans';
+export * from './schemas/cms-blocks';
+export * from './schemas/cms-settings';
 export * from './schemas/member-auth';
 export * from './schemas/member-recovery';
 export * from './schemas/member-me';
