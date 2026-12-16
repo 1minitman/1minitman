@@ -183,6 +183,14 @@ GRANT EXECUTE ON FUNCTION join_group(uuid, uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION leave_group(uuid, uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION decide_join_request(uuid, uuid, uuid, boolean) TO app_api;
 GRANT EXECUTE ON FUNCTION remove_member(uuid, uuid, uuid) TO app_api;
+-- Migration 0149 (TRX-335): the invite paths and the member reads, for the calling member only.
+GRANT EXECUTE ON FUNCTION send_group_invites(uuid, uuid, uuid[]) TO app_api;
+GRANT EXECUTE ON FUNCTION accept_group_invite(uuid, uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION decline_group_invite(uuid, uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION list_my_group_invites(uuid, timestamptz, uuid, int) TO app_api;
+GRANT EXECUTE ON FUNCTION list_invite_candidates(uuid, text, text, uuid, int) TO app_api;
+GRANT EXECUTE ON FUNCTION list_group_members(uuid, uuid, group_member_status_t, int, timestamptz,
+                                             uuid, int) TO app_api;
 -- What a member may change on their own membership row (row policy group_members_own_update picks
 -- the row): mute and the read position. Everything else on the row goes through the MOD-12 definers.
 REVOKE UPDATE ON group_members FROM app_api;

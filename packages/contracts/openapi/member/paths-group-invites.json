@@ -12,8 +12,7 @@
         ],
         "x-rate-limit-policy": null,
         "summary": "Accept a group invite",
-        "description": "The invitee only (404 otherwise); 409 `not_pending` when expired or answered (rule 16); 409 `group_full`.",
-        "x-1mm-status": "not-built",
+        "description": "The invitee only (404 otherwise); 409 `not_pending` when expired or answered (rule 16); 409 `group_full`. Accepting needs what joining needs: the Black Badge (403 `entitlement`, upsell B0; GAP-MOD12-31), a group not paused (409 `group_paused`) and no ban (403 `group_banned`); the join and ask rules do not apply.",
         "parameters": [
           {
             "schema": {
@@ -50,6 +49,20 @@
               }
             }
           },
+          "403": {
+            "description": "`entitlement`: Entitlement required; `group_banned`: Group banned",
+            "x-problem-codes": [
+              "entitlement",
+              "group_banned"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "404": {
             "description": "`feature_disabled`: Feature disabled; `not_found`: Not found",
             "x-problem-codes": [
@@ -65,10 +78,11 @@
             }
           },
           "409": {
-            "description": "`not_pending`: Not pending; `group_full`: Group full",
+            "description": "`not_pending`: Not pending; `group_full`: Group full; `group_paused`: Group paused",
             "x-problem-codes": [
               "not_pending",
-              "group_full"
+              "group_full",
+              "group_paused"
             ],
             "content": {
               "application/problem+json": {
@@ -133,7 +147,6 @@
         "x-rate-limit-policy": null,
         "summary": "Decline a group invite",
         "description": "The invitee only; 409 `not_pending`.",
-        "x-1mm-status": "not-built",
         "parameters": [
           {
             "schema": {

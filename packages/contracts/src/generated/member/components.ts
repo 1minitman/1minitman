@@ -63,6 +63,26 @@ export interface components {
         } | null;
         /** @enum {string} */
         MatchKind: "match" | "maybe";
+        GroupInvite: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            group_id: string;
+            group_name: string;
+            /** Format: uuid */
+            inviter_id: string;
+            /** Format: uuid */
+            invitee_id: string;
+            status: components["schemas"]["GroupInviteStatus"];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            responded_at: string | null;
+            /** Format: date-time */
+            expires_at: string;
+        };
+        /** @enum {string} */
+        GroupInviteStatus: "pending" | "accepted" | "declined" | "expired" | "revoked";
         GroupMembership: {
             status: components["schemas"]["GroupMemberStatus"];
             role: components["schemas"]["GroupRole"];
@@ -175,26 +195,6 @@ export interface components {
         CallKind: "audio" | "video";
         /** @enum {string} */
         CallStatus: "ringing" | "active" | "missed" | "declined" | "ended" | "failed";
-        GroupInvite: {
-            /** Format: uuid */
-            id: string;
-            /** Format: uuid */
-            group_id: string;
-            group_name: string;
-            /** Format: uuid */
-            inviter_id: string;
-            /** Format: uuid */
-            invitee_id: string;
-            status: components["schemas"]["GroupInviteStatus"];
-            /** Format: date-time */
-            created_at: string;
-            /** Format: date-time */
-            responded_at: string | null;
-            /** Format: date-time */
-            expires_at: string;
-        };
-        /** @enum {string} */
-        GroupInviteStatus: "pending" | "accepted" | "declined" | "expired" | "revoked";
         Health: {
             /** @enum {string} */
             status: "ok";
@@ -967,6 +967,49 @@ export interface components {
             invite: components["schemas"]["GroupInvite"];
             membership: components["schemas"]["GroupMembership"];
         };
+        GroupInviteResult: {
+            created: components["schemas"]["GroupInvite"][];
+            skipped: {
+                /** Format: uuid */
+                user_id: string;
+                reason: components["schemas"]["GroupInviteSkipReason"];
+            }[];
+        };
+        /** @enum {string} */
+        GroupInviteSkipReason: "not_connected" | "already_member" | "already_invited" | "over_batch" | "unavailable" | "declined_recently";
+        GroupInviteRequest: {
+            invitee_ids: string[];
+        };
+        GroupInviteCandidatesPage: {
+            items: components["schemas"]["GroupInviteCandidate"][];
+            next_cursor: string | null;
+            has_more: boolean;
+        };
+        GroupInviteCandidate: {
+            /** Format: uuid */
+            user_id: string;
+            nickname: string | null;
+            /** Format: uri */
+            photo_url: string | null;
+        };
+        GroupMembersPage: {
+            items: components["schemas"]["GroupMember"][];
+            next_cursor: string | null;
+            has_more: boolean;
+        };
+        GroupMember: {
+            /** Format: uuid */
+            user_id: string;
+            nickname: string | null;
+            /** Format: uri */
+            photo_url: string | null;
+            role: components["schemas"]["GroupRole"];
+            status: components["schemas"]["GroupMemberStatus"];
+            /** Format: date-time */
+            joined_at: string | null;
+            /** Format: date-time */
+            requested_at: string | null;
+        };
         GroupsPage: {
             items: components["schemas"]["GroupCard"][];
             next_cursor: string | null;
@@ -1030,19 +1073,6 @@ export interface components {
         };
         GroupMuteRequest: {
             muted: boolean;
-        };
-        GroupMember: {
-            /** Format: uuid */
-            user_id: string;
-            nickname: string | null;
-            /** Format: uri */
-            photo_url: string | null;
-            role: components["schemas"]["GroupRole"];
-            status: components["schemas"]["GroupMemberStatus"];
-            /** Format: date-time */
-            joined_at: string | null;
-            /** Format: date-time */
-            requested_at: string | null;
         };
         CreateGroupRequest: {
             name: string;
@@ -1125,11 +1155,6 @@ export interface components {
             /** Format: uuid */
             last_read_message_id: string;
         };
-        GroupMembersPage: {
-            items: components["schemas"]["GroupMember"][];
-            next_cursor: string | null;
-            has_more: boolean;
-        };
         GroupRoleRequest: {
             /** @enum {string} */
             role: "admin" | "member";
@@ -1137,31 +1162,6 @@ export interface components {
         GroupTransferRequest: {
             /** Format: uuid */
             user_id: string;
-        };
-        GroupInviteResult: {
-            created: components["schemas"]["GroupInvite"][];
-            skipped: {
-                /** Format: uuid */
-                user_id: string;
-                reason: components["schemas"]["GroupInviteSkipReason"];
-            }[];
-        };
-        /** @enum {string} */
-        GroupInviteSkipReason: "not_connected" | "already_member" | "already_invited" | "over_batch" | "unavailable";
-        GroupInviteRequest: {
-            invitee_ids: string[];
-        };
-        GroupInviteCandidatesPage: {
-            items: components["schemas"]["GroupInviteCandidate"][];
-            next_cursor: string | null;
-            has_more: boolean;
-        };
-        GroupInviteCandidate: {
-            /** Format: uuid */
-            user_id: string;
-            nickname: string | null;
-            /** Format: uri */
-            photo_url: string | null;
         };
         HelpCategories: {
             items: components["schemas"]["HelpCategory"][];
@@ -1695,6 +1695,11 @@ export interface components {
             /** @description Sign-up in a beta city while `markets.beta_requires_invite` is on (GAP-MOD03-57). Redeemed once; an unknown, used or expired code is 422 on `invite_code`. */
             invite_code?: string | null;
         };
+        GroupInvitesPage: {
+            items: components["schemas"]["GroupInvite"][];
+            next_cursor: string | null;
+            has_more: boolean;
+        };
         Vibes: {
             vibe_tag_ids: number[];
             application: components["schemas"]["BadgeApplication"] & unknown;
@@ -1869,11 +1874,6 @@ export interface components {
         MemberStatus: {
             presence: components["schemas"]["Presence"];
             note?: string | null;
-        };
-        GroupInvitesPage: {
-            items: components["schemas"]["GroupInvite"][];
-            next_cursor: string | null;
-            has_more: boolean;
         };
         SignInMethods: {
             methods: components["schemas"]["SignInMethod"][];

@@ -4,6 +4,15 @@ import { createCursorCodec } from '../../../platform/pagination';
 import type { GroupsCodecs } from '../application/groups';
 import type { GroupsWriter } from '../application/groups-create';
 import type {
+  CandidateRow,
+  GroupInviteRow,
+  GroupsInvitesCodecs,
+  GroupsInvitesStore,
+  InviteSendRow,
+  InviteSkipReason,
+  MemberListRow,
+} from '../application/groups-invites';
+import type {
   GroupMemberRow,
   GroupsMembershipWriter,
   MembershipRefusal,
@@ -296,20 +305,34 @@ const refusalOf = (error: unknown): MembershipRefusal | null => {
     : null;
 };
 
+/** The caller's own membership row, read back after a write. */
+const own = async (tx: Tx, memberId: string, groupId: string): Promise<MembershipRow> => {
+  const [row] = await rows<Raw>(
+    tx,
+    sql`SELECT gm.status::text AS my_status, gm.role::text AS my_role, gm.muted AS my_muted,
+               gm.unread_count AS my_unread, ${iso(sql`gm.last_read_at`)} AS my_last_read_at,
+               ${iso(sql`gm.joined_at`)} AS my_joined_at, ${iso(sql`gm.requested_at`)} AS my_requested_at
+          FROM group_members gm WHERE gm.group_id = ${groupId}::uuid AND gm.user_id = ${memberId}::uuid`,
+  );
+  return membership(row!)!;
+};
+
+/** Runs one definer call in a savepoint: a refusal is an outcome, anything else is thrown. */
+const attempt = async <T>(tx: Tx, call: SQL, then: () => Promise<T>): Promise<Outcome<T>> => {
+  try {
+    await tx.transaction((sp) => sp.execute(call));
+  } catch (error) {
+    const refusal = refusalOf(error);
+    if (refusal) return { ok: false, refusal };
+    throw error;
+  }
+  return { ok: true, value: await then() };
+};
+
 /** The membership write paths (MOD-12-API-04, P-0547): 0146's definers as the member. */
 export const postgresGroupsMembershipWriter = (database: Database): GroupsMembershipWriter => {
   const as = <T>(memberId: string, run: (tx: Tx) => Promise<T>) =>
     withMemberTx(database, memberId, run);
-  const own = async (tx: Tx, memberId: string, groupId: string): Promise<MembershipRow> => {
-    const [row] = await rows<Raw>(
-      tx,
-      sql`SELECT gm.status::text AS my_status, gm.role::text AS my_role, gm.muted AS my_muted,
-                 gm.unread_count AS my_unread, ${iso(sql`gm.last_read_at`)} AS my_last_read_at,
-                 ${iso(sql`gm.joined_at`)} AS my_joined_at, ${iso(sql`gm.requested_at`)} AS my_requested_at
-            FROM group_members gm WHERE gm.group_id = ${groupId}::uuid AND gm.user_id = ${memberId}::uuid`,
-    );
-    return membership(row!)!;
-  };
   // The decided or removed member as the manager sees them. Across a blocked pair the member row is
   // hidden (rule 19), so only the id and the outcome are answered, never a name (a block shields no
   // one from moderation: 0146 decides and removes across it).
@@ -352,17 +375,6 @@ export const postgresGroupsMembershipWriter = (database: Database): GroupsMember
       requestedAt: row.requested_at,
     };
   };
-  /** Runs one definer call in a savepoint: a refusal is an outcome, anything else is thrown. */
-  const attempt = async <T>(tx: Tx, call: SQL, then: () => Promise<T>): Promise<Outcome<T>> => {
-    try {
-      await tx.transaction((sp) => sp.execute(call));
-    } catch (error) {
-      const refusal = refusalOf(error);
-      if (refusal) return { ok: false, refusal };
-      throw error;
-    }
-    return { ok: true, value: await then() };
-  };
   return {
     join: (memberId, groupId) =>
       as(memberId, (tx) =>
@@ -403,5 +415,188 @@ export const postgresGroupsMembershipWriter = (database: Database): GroupsMember
           () => member(tx, groupId, userId, 'removed'),
         ),
       ),
+  };
+};
+
+/** The cursor codecs of the invite and member lists (MOD-12-API-05, P-0550). */
+export const groupsInvitesCodecs = (): GroupsInvitesCodecs => ({
+  mine: createCursorCodec({
+    list: 'member.group_invites.mine',
+    sort: 'created_at:desc',
+    kind: 'timestamp',
+  }),
+  candidates: createCursorCodec({
+    list: 'member.groups.invite_candidates',
+    sort: 'nickname:asc',
+    kind: 'text',
+  }),
+  members: createCursorCodec({ list: 'member.groups.members', sort: 'role:asc', kind: 'text' }),
+  pending: createCursorCodec({
+    list: 'member.groups.members.pending',
+    sort: 'requested_at:asc',
+    kind: 'text',
+  }),
+});
+
+interface InviteRaw {
+  id: string;
+  group_id: string;
+  group_name: string;
+  inviter_id: string;
+  invitee_id: string;
+  status: string;
+  created_at: string;
+  responded_at: string | null;
+  expires_at: string;
+}
+
+const inviteOf = (raw: InviteRaw): GroupInviteRow => ({
+  id: raw.id,
+  groupId: raw.group_id,
+  groupName: raw.group_name,
+  inviterId: raw.inviter_id,
+  inviteeId: raw.invitee_id,
+  status: raw.status,
+  createdAt: raw.created_at,
+  respondedAt: raw.responded_at,
+  expiresAt: raw.expires_at,
+});
+
+const INVITE_COLUMNS = sql`i.id::text AS id, i.group_id::text AS group_id, g.name AS group_name,
+  i.inviter_id::text AS inviter_id, i.invitee_id::text AS invitee_id, i.status::text AS status,
+  ${iso(sql`i.created_at`)} AS created_at, ${iso(sql`i.responded_at`)} AS responded_at,
+  ${iso(sql`i.expires_at`)} AS expires_at`;
+
+/** One invite read back by id after a write (the invitee or inviter reads it under 0135). */
+const inviteById = async (tx: Tx, inviteId: string): Promise<GroupInviteRow> => {
+  const [row] = await rows<InviteRaw>(
+    tx,
+    sql`SELECT ${INVITE_COLUMNS} FROM group_invites i JOIN groups g ON g.id = i.group_id
+         WHERE i.id = ${inviteId}::uuid`,
+  );
+  return inviteOf(row!);
+};
+
+/** Runs one definer call in a savepoint and returns its rows; a refusal is an outcome. */
+const attemptRows = async <T>(tx: Tx, call: SQL): Promise<Outcome<T[]>> => {
+  try {
+    return { ok: true, value: await tx.transaction((sp) => rows<T>(sp, call)) };
+  } catch (error) {
+    const refusal = refusalOf(error);
+    if (refusal) return { ok: false, refusal };
+    throw error;
+  }
+};
+
+/** The invite paths and member reads (MOD-12-API-05, P-0550): 0149's definers as the member. */
+export const postgresGroupsInvitesStore = (database: Database): GroupsInvitesStore => {
+  const as = <T>(memberId: string, run: (tx: Tx) => Promise<T>) =>
+    withMemberTx(database, memberId, run);
+  const uuids = (ids: string[]) => `{${ids.join(',')}}`;
+  return {
+    send: (memberId, groupId, inviteeIds) =>
+      as(memberId, async (tx) => {
+        const sent = await attemptRows<{
+          user_id: string;
+          invite_id: string | null;
+          reason: string | null;
+        }>(
+          tx,
+          sql`SELECT user_id::text AS user_id, invite_id::text AS invite_id, reason
+                FROM send_group_invites(${memberId}::uuid, ${groupId}::uuid, ${uuids(inviteeIds)}::uuid[])`,
+        );
+        if (!sent.ok) return sent;
+        const out: InviteSendRow[] = [];
+        for (const row of sent.value) {
+          out.push({
+            userId: row.user_id,
+            invite: row.invite_id ? await inviteById(tx, row.invite_id) : null,
+            reason: row.reason as InviteSkipReason | null,
+          });
+        }
+        return { ok: true as const, value: out };
+      }),
+    accept: (memberId, inviteId) =>
+      as(memberId, (tx) =>
+        attempt(
+          tx,
+          sql`SELECT accept_group_invite(${memberId}::uuid, ${inviteId}::uuid)`,
+          async () => {
+            const invite = await inviteById(tx, inviteId);
+            return { invite, membership: await own(tx, memberId, invite.groupId) };
+          },
+        ),
+      ),
+    decline: (memberId, inviteId) =>
+      as(memberId, (tx) =>
+        attempt(tx, sql`SELECT decline_group_invite(${memberId}::uuid, ${inviteId}::uuid)`, () =>
+          inviteById(tx, inviteId),
+        ),
+      ),
+    mine: (memberId, after, limit) =>
+      as(memberId, async (tx) =>
+        (
+          await rows<InviteRaw>(
+            tx,
+            sql`SELECT i.id::text AS id, i.group_id::text AS group_id, i.group_name, i.inviter_id::text AS inviter_id,
+                       i.invitee_id::text AS invitee_id, i.status::text AS status,
+                       ${iso(sql`i.created_at`)} AS created_at, ${iso(sql`i.responded_at`)} AS responded_at,
+                       ${iso(sql`i.expires_at`)} AS expires_at
+                  FROM list_my_group_invites(${memberId}::uuid,
+                                             'epoch'::timestamptz
+                                               + ${after?.key ?? null}::bigint * interval '1 microsecond',
+                                             ${after?.id ?? null}::uuid, ${limit}) i`,
+          )
+        ).map(inviteOf),
+      ),
+    candidates: (memberId, q, after, limit) =>
+      as(memberId, async (tx) =>
+        (
+          await rows<{ user_id: string; nickname: string | null; sort_key: string }>(
+            tx,
+            sql`SELECT user_id::text AS user_id, nickname, sort_key
+                  FROM list_invite_candidates(${memberId}::uuid, ${q ?? null}::text, ${after?.key ?? null}::text,
+                                              ${after?.id ?? null}::uuid, ${limit})`,
+          )
+        ).map((row): CandidateRow => ({
+          userId: row.user_id,
+          nickname: row.nickname,
+          sortKey: row.sort_key,
+        })),
+      ),
+    members: (memberId, groupId, status, after, limit) =>
+      as(memberId, async (tx) => {
+        const [rank, at] = after ? after.key.split('|') : [null, null];
+        const listed = await attemptRows<{
+          user_id: string;
+          nickname: string | null;
+          role: string;
+          status: string;
+          joined_at: string | null;
+          requested_at: string | null;
+          sort_key: string;
+        }>(
+          tx,
+          sql`SELECT m.user_id::text AS user_id, m.nickname, m.role::text AS role, m.status::text AS status,
+                     ${iso(sql`m.joined_at`)} AS joined_at, ${iso(sql`m.requested_at`)} AS requested_at,
+                     m.sort_rank::text || '|' || ${iso(sql`m.sort_at`)} AS sort_key
+                FROM list_group_members(${memberId}::uuid, ${groupId}::uuid,
+                                        ${status}::group_member_status_t, ${rank}::int,
+                                        ${at}::timestamptz, ${after?.id ?? null}::uuid, ${limit}) m`,
+        );
+        if (!listed.ok) return listed;
+        return {
+          ok: true as const,
+          value: listed.value.map((row): MemberListRow => ({
+            userId: row.user_id,
+            nickname: row.nickname,
+            role: row.role,
+            status: row.status,
+            joinedAt: row.joined_at,
+            requestedAt: row.requested_at,
+            sortKey: row.sort_key,
+          })),
+        };
+      }),
   };
 };

@@ -778,6 +778,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: 'groups',
   },
+  'groups.invite_decline_cooldown_days': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'days',
+    min: 1,
+    max: 365,
+    group: 'groups',
+  },
   'groups.invite_expiry_days': {
     valueType: 'int',
     isPublic: false,
