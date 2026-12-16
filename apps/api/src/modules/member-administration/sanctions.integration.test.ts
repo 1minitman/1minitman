@@ -158,8 +158,8 @@ describe.skipIf(!url || !memberUrl)('A11 sanctions on PostgreSQL', () => {
       VALUES (${id}::uuid, ${`San${n}`}, DATE '1995-01-01', 'woman', 'men', 'long_term')`);
     for (let s = 0; s < 2; s += 1) {
       await database.db.execute(sql`
-        INSERT INTO sessions (user_id, auth_method, absolute_expires_at)
-        VALUES (${id}::uuid, 'password', now() + interval '30 days')`);
+        INSERT INTO sessions (user_id, auth_method, absolute_expires_at, client_kind)
+        VALUES (${id}::uuid, 'password', now() + interval '30 days', 'app')`);
     }
     members.push(id);
     return id;
@@ -410,6 +410,11 @@ describe.skipIf(!url || !memberUrl)('A11 sanctions on PostgreSQL', () => {
       SELECT days, reason FROM billing_credits WHERE user_id = ${id}::uuid`);
     expect(credit).toEqual({ days: 3, reason: 'suspension_overturned' });
     expect(await noticesOf(id)).toEqual(['N21', 'N35', 'N36']);
+    expect(await auditOf(id)).toEqual([
+      'member.restriction.create',
+      'member.suspension.create',
+      'member.suspension.lift',
+    ]);
     const again = await call(lead, `/members/${id}/suspensions/${suspended.id as string}/lift`, {
       reason: 'the report was mistaken',
     });

@@ -94,6 +94,8 @@ const cmsResource = (path: string, noun: 'page' | 'block') => ({
 // MOD-05-API-04's proofs: its member-action tests, which read each action's audit rows.
 const MEMBER_ACTIONS = '../member-administration/member-actions.integration.test.ts';
 const mod05 = (proof: string, ...writes: string[][]): Row => ({ module: 'MOD-05', writes, proof });
+// MOD-05-API-05's proofs: its sanction tests, which read each write's audit rows.
+const SANCTIONS = '../member-administration/sanctions.integration.test.ts';
 const catalogue = (resource: string, ...more: string[][]) => ({
   create: mod02([`catalogue.${resource}.create`]),
   patch: mod02([`catalogue.${resource}.update`], [`catalogue.${resource}.deactivate`], ...more),
@@ -1004,6 +1006,23 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     `${MEMBER_ACTIONS} › a credit is recorded unapplied`,
     ['member.credit.create'],
   ),
+  // MOD-05 sanctions (MOD-05-API-05, P-0401, TRX-214): one row per write, in its transaction.
+  'POST /admin/v1/members/{id}/restrictions': mod05(
+    `${SANCTIONS} › restrict: the row, its ledger action, the status, N21 and one audit row; the guard reads the scope (rule 9)`,
+    ['member.restriction.create'],
+  ),
+  'POST /admin/v1/members/{id}/restrictions/{rid}/lift': mod05(
+    `${SANCTIONS} › lift a restriction with credit days: back to active (rule 10)`,
+    ['member.restriction.lift'],
+  ),
+  'POST /admin/v1/members/{id}/suspensions': mod05(
+    `${SANCTIONS} › suspend: sessions ended, profile hidden, web billing paused, N36 (rule 11)`,
+    ['member.suspension.create'],
+  ),
+  'POST /admin/v1/members/{id}/suspensions/{rid}/lift': mod05(
+    `${SANCTIONS} › lift a suspension: status from what is still live, profile shown, billing resumed, lost days credited, N35 (rule 12)`,
+    ['member.suspension.lift'],
+  ),
 };
 
 /**
@@ -1083,7 +1102,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus MOD-15-API-02's 24 page, section and block writes (P-0571).
     // Plus MOD-16-API-01b's legal native review (P-0583).
     // Plus MOD-05-API-04's eight member actions (P-0399).
-    expect(writes.length).toBe(210);
+    // Plus MOD-05-API-05's four sanction writes: restrict, suspend and their lifts (P-0401).
+    expect(writes.length).toBe(214);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

@@ -32,6 +32,8 @@ export type {
   MemberGuards,
   RecentAuthCheck,
   RequireMemberOptions,
+  RestrictionReader,
+  RestrictionScope,
   SessionDenyList,
 } from './member';
 export type { AdminPrincipal, ClientKind, MemberPrincipal } from './principals';
