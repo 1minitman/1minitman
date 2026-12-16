@@ -33,6 +33,10 @@ describe('incident rules', () => {
     expect(breachClock(base, new Date('2026-12-04T00:00:01.000Z'))?.overdue).toBe(true);
     const onTime = { ...base, regulator_notified_at: '2026-12-03T12:00:00.000Z' };
     expect(breachClock(onTime, new Date('2026-12-20T00:00:00.000Z'))?.overdue).toBe(false);
+    // The boundary: exactly 72 hours is on time, one second past is late, notified or not.
+    expect(breachClock(base, new Date(deadline))?.overdue).toBe(false);
+    const atDeadline = { ...base, regulator_notified_at: deadline };
+    expect(breachClock(atDeadline, new Date('2026-12-20T00:00:00.000Z'))?.overdue).toBe(false);
     const late = { ...base, regulator_notified_at: '2026-12-04T00:00:01.000Z' };
     expect(breachClock(late, new Date('2026-12-20T00:00:00.000Z'))?.overdue).toBe(true);
   });

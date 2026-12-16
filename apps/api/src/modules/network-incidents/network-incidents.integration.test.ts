@@ -274,6 +274,14 @@ describe.skipIf(!url)('the security incidents register on PostgreSQL', () => {
       incidentIds.push(row!.id);
       ours.add(row!.id);
     }
+    const [held] = await database.db.execute<{ id: string }>(sql`
+      INSERT INTO security_incidents (title, severity, category, aware_at, status, contained_at,
+                                      created_by)
+      VALUES (${`Contained ${run}`}, ${severity}, 'otp_abuse', ${marks[3]}::timestamptz,
+              'contained', now(), ${lead.adminId}::uuid)
+      RETURNING id::text AS id`);
+    incidentIds.push(held!.id);
+    const contained = held!.id;
     const seen: { id: string; at: number }[] = [];
     let cursor: string | null = null;
     let pages = 0;
@@ -291,6 +299,18 @@ describe.skipIf(!url)('the security incidents register on PostgreSQL', () => {
       cursor = page.next_cursor as string | null;
     } while (cursor);
     expect(pages).toBeGreaterThan(1);
+    // The status filter: a contained incident of the same severity is left out of `open`, and
+    // `contained` lists it and nothing open.
+    expect(seen.some((row) => row.id === contained)).toBe(false);
+    const res = await call(
+      lead,
+      'GET',
+      `/network/incidents?severity=${severity}&status=contained&limit=100`,
+    );
+    expect(res.status).toBe(200);
+    const items = (await json(res)).items as Json[];
+    expect(items.map((item) => item.id)).toContain(contained);
+    expect(items.every((item) => item.status === 'contained')).toBe(true);
     // Each row once, and never newer than the row before it.
     expect(new Set(seen.map((row) => row.id)).size).toBe(seen.length);
     expect(seen.filter((row) => ours.has(row.id))).toHaveLength(27);
@@ -328,6 +348,69 @@ describe.skipIf(!url)('the security incidents register on PostgreSQL', () => {
       'security.incident.create',
       'security.incident.update',
     ]);
+  });
+
+  test('rule 13: open → post_mortem stamps contained_at and resolved_at; resolved → post_mortem keeps resolved_at', async () => {
+    const { incident, etag } = await open();
+    const jumped = await call(
+      lead,
+      'PATCH',
+      `/network/incidents/${incident.id}`,
+      { status: 'post_mortem', reason },
+      { 'if-match': etag },
+    );
+    expect(jumped.status).toBe(200);
+    const done = await json(jumped);
+    expect(done.status).toBe('post_mortem');
+    expect(done.contained_at).not.toBeNull();
+    expect(done.resolved_at).not.toBeNull();
+
+    const second = await open();
+    const resolving = await call(
+      lead,
+      'PATCH',
+      `/network/incidents/${second.incident.id}`,
+      { status: 'resolved', reason },
+      { 'if-match': second.etag },
+    );
+    const resolved = await json(resolving);
+    // A later write must not move the stamp, so wait past the clock's resolution.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const closing = await call(
+      lead,
+      'PATCH',
+      `/network/incidents/${second.incident.id}`,
+      { status: 'post_mortem', reason },
+      { 'if-match': resolving.headers.get('etag')! },
+    );
+    expect(closing.status).toBe(200);
+    const closed = await json(closing);
+    expect(closed.status).toBe('post_mortem');
+    expect(closed.resolved_at).toBe(resolved.resolved_at);
+    expect(closed.contained_at).toBe(resolved.contained_at);
+  });
+
+  test('the summary is audited as changed, never quoted', async () => {
+    const first = `Synthetic summary one ${run}`;
+    const second = `Synthetic summary two ${run}`;
+    const { incident, etag } = await open({ summary: first });
+    const res = await call(
+      lead,
+      'PATCH',
+      `/network/incidents/${incident.id}`,
+      { summary: second, reason },
+      { 'if-match': etag },
+    );
+    expect(res.status).toBe(200);
+    expect((await json(res)).summary).toBe(second);
+    const rows = await auditOf(incident.id as string);
+    expect(rows.map((row) => row.action)).toEqual([
+      'security.incident.create',
+      'security.incident.update',
+    ]);
+    expect(rows.some((row) => row.after_text.includes(first))).toBe(false);
+    expect(rows.some((row) => row.after_text.includes(second))).toBe(false);
+    expect(rows.at(-1)?.after_text).toContain('summary');
   });
 
   test('If-Match: none is 428, a stale one is 412, and nothing changes', async () => {
@@ -423,6 +506,21 @@ describe.skipIf(!url)('the security incidents register on PostgreSQL', () => {
     const { incident: second } = await open({ links: [{ kind: 'detection', id: ids.detection }] });
     expect(second.links).toEqual([{ kind: 'detection', id: ids.detection }]);
     expect(await incidentOf('security_detections', ids.detection)).toBe(incident.id as string);
+  });
+
+  test('rule 14: adding a link the incident already holds keeps one entry', async () => {
+    const id = await detection();
+    const link = { kind: 'detection', id };
+    const { incident, etag } = await open({ links: [link] });
+    const res = await call(
+      lead,
+      'PATCH',
+      `/network/incidents/${incident.id}`,
+      { links: [link, link], reason },
+      { 'if-match': etag },
+    );
+    expect(res.status).toBe(200);
+    expect((await json(res)).links).toEqual([link]);
   });
 
   test('rule 14: a link to an unknown row is 404 and opens nothing', async () => {
