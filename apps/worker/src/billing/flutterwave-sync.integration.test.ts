@@ -58,7 +58,6 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for Flutterw
       await owner`DELETE FROM subscription_events WHERE subscription_id IN
                     (SELECT id FROM subscriptions WHERE user_id = ANY(${ids}::uuid[]))`;
       await owner`DELETE FROM entitlement_grants WHERE user_id = ANY(${ids}::uuid[])`;
-      await owner`DELETE FROM trials WHERE user_id = ANY(${ids}::uuid[])`;
       await owner`DELETE FROM subscriptions WHERE user_id = ANY(${ids}::uuid[])`;
       await owner`DELETE FROM role_history WHERE user_id = ANY(${ids}::uuid[])`;
       await owner`DELETE FROM users WHERE id = ANY(${ids}::uuid[])`;
@@ -363,37 +362,6 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for Flutterw
         FROM subscriptions WHERE user_id = ${user}::uuid`;
     return sub!;
   };
-  test('P-0513: subscribing converts a web trial that is still running (cancelled or not); one that ended is not converted', async () => {
-    const trialOf = async (user: string, endsInDays: number, cancelled: boolean) => {
-      await owner`
-        INSERT INTO trials (user_id, identity_key_hash, plan_code, provider, started_at, ends_at,
-                            cancelled_at)
-        VALUES (${user}, ${Buffer.from(crypto.getRandomValues(new Uint8Array(32)))}, 'premium',
-                'flutterwave', now() + make_interval(days => ${endsInDays - 3}),
-                now() + make_interval(days => ${endsInDays}),
-                ${cancelled ? new Date() : null}::timestamptz)`;
-    };
-    const live = await member();
-    const cancelled = await member();
-    const ended = await member();
-    await trialOf(live, 2, false);
-    await trialOf(cancelled, 1, true);
-    await trialOf(ended, -30, true);
-    const converted = async (user: string) => {
-      const sub = await subscribed(user);
-      const [t] = await owner<{ converted: boolean; same: boolean }[]>`
-        SELECT converted_at IS NOT NULL AS converted,
-               subscription_id IS NOT DISTINCT FROM ${sub.id}::uuid AS same
-          FROM trials WHERE user_id = ${user}`;
-      return t!.converted && t!.same ? 'converted' : t!.converted ? 'other' : 'not';
-    };
-    expect([await converted(live), await converted(cancelled), await converted(ended)]).toEqual([
-      'converted',
-      'converted',
-      'not',
-    ]);
-  });
-
   /** A cancel or downgrade as the API hands it off (web-checkout-store handOffChange). */
   const handedOff = async (
     kind: 'cancel' | 'downgrade',

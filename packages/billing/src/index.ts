@@ -47,8 +47,3 @@ export {
   transactionKindOf,
   type PreviousSubscription,
 } from './revenuecat/mapping';
-export {
-  TRIAL_IDENTITY_CONTEXT,
-  trialIdentityKey,
-  type TrialIdentitySettings,
-} from './trial-identity';

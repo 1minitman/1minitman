@@ -10,7 +10,6 @@ import {
   type FlutterwaveSubscriptionControl,
   type FlutterwaveEnvironment,
   type RevenueCatClient,
-  type TrialIdentitySettings,
 } from '@1minitman/billing';
 import { syncRevenueCatEvents } from '../billing/revenuecat-sync';
 import { createWorkerEntitlementSignal } from '../entitlements/signal';
@@ -40,8 +39,6 @@ export const createBillingSync = (options: {
   };
   /** The refund calls (P-0519). */
   refunds?: () => NonNullable<Parameters<typeof syncRevenueCatEvents>[0]['refunds']>;
-  /** The trial identity key's settings (P-0513, TRX-300 keyed). */
-  trialIdentity?: () => TrialIdentitySettings;
 }) =>
   defineJob({
     name: 'billing.sync',
@@ -57,7 +54,6 @@ export const createBillingSync = (options: {
             revenueCat: options.revenueCat(),
             ...flutterwave,
             ...(options.refunds ? { refunds: options.refunds() } : {}),
-            ...(options.trialIdentity ? { trialIdentity: options.trialIdentity() } : {}),
             logger,
             notify: (memberId) => entitlements?.changed(memberId) ?? Promise.resolve(),
           },
@@ -112,19 +108,9 @@ export const refundsFromProcess = () => {
   };
 };
 
-/**
- * TRIAL_IDENTITY_KEY and APP_ENV (P-0513). An unset APP_ENV counts as production, so a missing
- * setting never falls back to the unkeyed identity (GAP-MOD10-96 is for local and staging only).
- */
-export const trialIdentityFromProcess = (): TrialIdentitySettings => ({
-  secret: process.env.TRIAL_IDENTITY_KEY?.trim() ?? '',
-  appEnv: process.env.APP_ENV?.trim() || 'production',
-});
-
 export const billingSync = createBillingSync({
   revenueCat: revenueCatFromProcess,
   redis: signalRedisFromProcess,
   flutterwave: flutterwaveFromProcess,
   refunds: refundsFromProcess,
-  trialIdentity: trialIdentityFromProcess,
 });

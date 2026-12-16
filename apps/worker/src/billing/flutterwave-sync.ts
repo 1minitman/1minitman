@@ -236,12 +236,6 @@ export const applyFlutterwave = async (
     INSERT INTO subscription_events (subscription_id, event, to_plan, occurred_at, details)
     VALUES (${sub.id}::uuid, 'created', ${price.plan_code}, now(),
             ${JSON.stringify({ store: 'flutterwave', environment })}::jsonb)`;
-  // P-0513 (TRX-300): a web trial converts when its member subscribes on the web while it runs
-  // (cancelled or not); a trial that already ended is not a conversion (review, 15 Dec 2026).
-  await tx`
-    UPDATE trials SET converted_at = now(), subscription_id = ${sub.id}::uuid
-     WHERE user_id = ${member}::uuid AND provider = 'flutterwave' AND converted_at IS NULL
-       AND ends_at > now()`;
   if (card) await saveCard(tx, member, card);
   // Rule 4: through the entitlement service.
   await tx`
