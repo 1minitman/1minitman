@@ -139,6 +139,16 @@ export const ARGUMENT_COPY = {
   'n18.city.unknown': { template: 'N18', argument: 'city' },
 } as const satisfies Record<string, { template: TemplateCode; argument: NotificationArgument }>;
 
+/**
+ * The push text in discreet mode (MOD-11 rule 9, [CN notif-rules]; MOD-11-WRK-02a, TRX-191): it
+ * replaces every push's title and body. Published in `i18n_strings` by migration 0044 with the
+ * same `en` text. Plain text. Provisional until the owner's copy review (GAP-MOD11-73).
+ */
+export const DISCREET_COPY = {
+  title: 'notif.discreet.title',
+  body: 'notif.discreet.body',
+} as const;
+
 /** The sample value of each argument a template takes. */
 export const sampleArguments = (code: TemplateCode): Record<string, string> =>
   Object.fromEntries(

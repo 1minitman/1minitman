@@ -1,5 +1,5 @@
 import type { SessionMember } from '@/stores/session';
-import { destinationFor, routeFor, type Destination } from './guards';
+import { FALLBACK_ROUTE, destinationFor, routeFor, type Destination } from './guards';
 
 const member = (status: SessionMember['status'], step = 10): SessionMember => ({
   id: '0190a000-0000-7000-8000-000000000216',
@@ -28,15 +28,36 @@ describe('destinationFor', () => {
 });
 
 describe('routeFor', () => {
-  it('opens home on the tabs', () => {
+  it('opens home on the tabs, which is also the fallback', () => {
     expect(routeFor({ area: 'home' })).toBe('/specs');
+    expect(FALLBACK_ROUTE).toBe('/specs');
+  });
+
+  // MOD-03-MOB-03: the e-mail path's steps, numbered as the API's ONBOARDING_STEPS.
+  it.each<[number, string]>([
+    [3, '/name'],
+    [4, '/password'],
+    // MOD-03-MOB-05: C1–C6.
+    [5, '/birthday'],
+    [6, '/gender'],
+    [7, '/interested-in'],
+    [8, '/intention'],
+    [9, '/rules'],
+    [10, '/location'],
+  ])('opens onboarding step %i on %s', (step, route) => {
+    expect(routeFor({ area: 'onboarding', step })).toBe(route);
+  });
+
+  it('opens the welcome flow at A1 once A5 has a way in (MOD-03-MOB-02)', () => {
+    expect(routeFor({ area: 'welcome' })).toBeNull();
+    expect(routeFor({ area: 'welcome' }, { emailSignUp: '/email' })).toBe('/welcome/1');
   });
 
   // GAP-MOD03-91: these screens come with MOD-03-MOB-02 to -07 and MOD-05; each is one line in
   // ROUTES when it lands.
   it.each<Destination>([
-    { area: 'welcome' },
     { area: 'onboarding', step: 1 },
+    { area: 'onboarding', step: 2 },
     { area: 'account_status', screen: 'H6' },
     { area: 'deletion_pending', screen: 'AS5' },
   ])('has no route yet for %o', (destination) => {

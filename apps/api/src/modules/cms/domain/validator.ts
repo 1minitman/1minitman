@@ -1,0 +1,450 @@
+import { bannedTermsIn } from '@1minitman/contracts';
+import {
+  blockIssues,
+  contentIssue,
+  sectionIssues,
+  type ContentIssue,
+  type SectionForCheck,
+} from './content';
+
+/*
+ * The publish validator (MOD-15-API-03, P-0574; TRX-359; plan §4.3 rules 3–13 and 16). Pure: the
+ * store gathers the facts of the row being published, these decide. A publish is refused (422)
+ * with every issue found, each tagged with its rule. Rules the database already enforces (the
+ * workflow and native review of rule 2–3, the media CHECKs of rule 6, the redirect chain trigger
+ * of rule 13) are not repeated here; their refusals map as in `content.ts`.
+ */
+
+export interface ValidatorIssue extends ContentIssue {
+  rule: number;
+}
+
+/** A `media_library` row as the validator needs it [SQL]. */
+export interface MediaFacts {
+  id: string;
+  kind: string;
+  decorative: boolean;
+  altTextKey: string | null;
+  consentRef: string | null;
+  isRealMemberOrModel: boolean;
+  expiresAt: Date | null;
+  archivedAt: Date | null;
+}
+
+/** A section of the page being published, with the block it shows. */
+export interface SectionFacts {
+  surface: string;
+  kind: string | null;
+  content: unknown;
+  /** The referenced block has a live publish snapshot; null for inline content. */
+  blockLive: boolean | null;
+}
+
+export interface PublishFacts {
+  table: string;
+  row: Record<string, unknown>;
+  /** A page's sections; absent for other tables. */
+  sections?: readonly SectionFacts[];
+  /** Every media row the content names, by id (a missing id is a missing row). */
+  media: ReadonlyMap<string, MediaFacts>;
+  /** What the approver may approve (rule 9). */
+  approver: { legal: boolean; safety: boolean };
+  /** `offers.enabled` (rule 10, OD-01). */
+  offersEnabled: boolean;
+  /** For a pcm or fr row falling back to English: its en row is published (rule 3). */
+  enFallbackPublished: boolean;
+  /** The list prices in USD cents, from `v_public_plan_prices` (rule 11). */
+  pricesUsdCents: readonly number[];
+  /** `discovery.daily_cap.basic`, `.verified_free` and `intro.window_hours` (rule 11). */
+  caps: { basic: number; verifiedFree: number; introHours: number };
+  now: Date;
+}
+
+const issue = (rule: number, path: string, reason: string, message: string): ValidatorIssue => ({
+  ...contentIssue(path, reason, message),
+  rule,
+});
+
+/** Every string in a value, with its path. */
+const stringsIn = (value: unknown, path: string, out: { path: string; text: string }[] = []) => {
+  if (typeof value === 'string') out.push({ path, text: value });
+  else if (Array.isArray(value)) value.forEach((v, i) => stringsIn(v, `${path}.${i}`, out));
+  else if (value && typeof value === 'object') {
+    for (const [key, v] of Object.entries(value)) stringsIn(v, `${path}.${key}`, out);
+  }
+  return out;
+};
+
+/** The block kinds and content the row puts on the site: a block, or a page's sections. */
+const contentsOf = (
+  facts: PublishFacts,
+): { kind: string; content: unknown; path: string; inline: boolean }[] => {
+  if (facts.table === 'site_blocks') {
+    return [
+      { kind: String(facts.row.kind), content: facts.row.content, path: 'content', inline: true },
+    ];
+  }
+  return (facts.sections ?? []).flatMap((s, i) =>
+    s.kind
+      ? [{ kind: s.kind, content: s.content, path: `sections.${i}`, inline: s.blockLive === null }]
+      : [],
+  );
+};
+
+/** The texts a visitor reads: content strings and, for a page, its own text fields. */
+const textsOf = (facts: PublishFacts) => {
+  const texts = contentsOf(facts).flatMap((c) => stringsIn(c.content, c.path));
+  for (const field of [
+    'title',
+    'seo_title',
+    'seo_description',
+    'breadcrumb_label',
+    'summary',
+    'body_md',
+  ]) {
+    const value = facts.row[field];
+    if (typeof value === 'string') texts.push({ path: field, text: value });
+  }
+  return texts;
+};
+
+// Rule 3: a pcm or fr row falling back to English needs its English row published.
+export const rule3 = (facts: PublishFacts): ValidatorIssue[] =>
+  (facts.row.locale === 'pcm' || facts.row.locale === 'fr') &&
+  facts.row.fallback_to_en === true &&
+  !facts.enFallbackPublished
+    ? [
+        issue(
+          3,
+          'fallback_to_en',
+          'fallback_missing',
+          'The English row of this translation group is not published',
+        ),
+      ]
+    : [];
+
+/** True when a text holds an HTML tag (`<` then a letter, `/` or `!`). */
+const hasHtml = (text: string): boolean => {
+  for (let i = 0; i < text.length - 1; i += 1) {
+    if (text[i] !== '<') continue;
+    const next = text[i + 1]!;
+    if (
+      next === '/' ||
+      next === '!' ||
+      (next >= 'a' && next <= 'z') ||
+      (next >= 'A' && next <= 'Z')
+    ) {
+      return true;
+    }
+  }
+  return false;
+};
+
+// Rule 4: content within its schema (limits, links) and no raw HTML in any text.
+export const rule4 = (facts: PublishFacts): ValidatorIssue[] => [
+  // A referenced block was checked when it was published; inline content is checked here.
+  ...contentsOf(facts)
+    .filter((c) => c.inline)
+    .flatMap((c) => blockIssues(c.kind, c.content, c.path).map((i) => ({ ...i, rule: 4 }))),
+  ...textsOf(facts)
+    .filter((t) => hasHtml(t.text))
+    .map((t) => issue(4, t.path, 'raw_html', 'No raw HTML in text')),
+];
+
+// Rule 5 (and the published-blocks rule): sections as on save, and every block they name is live.
+export const rule5 = (facts: PublishFacts): ValidatorIssue[] => {
+  if (!facts.sections) return [];
+  const checked: SectionForCheck[] = facts.sections.map((s) => ({
+    surface: s.surface,
+    kind: s.kind,
+  }));
+  return [
+    ...sectionIssues(checked).map((i) => ({ ...i, rule: 5 })),
+    ...facts.sections.flatMap((s, i) =>
+      s.blockLive === false
+        ? [issue(5, `sections.${i}.block_id`, 'block_not_published', 'The block is not published')]
+        : [],
+    ),
+  ];
+};
+
+/** The content fields that name a media row, and those that must show a consented person. */
+const MEDIA_KEYS = new Set([
+  'illustration',
+  'photo',
+  'media',
+  'mockup',
+  'device_mockup',
+  'assets',
+  'image',
+  'logo',
+]);
+const CONSENTED_PARENTS = new Set(['member_cards', 'tiles', 'people']);
+
+const mediaRefsOf = (
+  value: unknown,
+  path: string,
+  parent: string | null,
+  out: { id: string; path: string; consented: boolean }[] = [],
+) => {
+  if (Array.isArray(value)) value.forEach((v, i) => mediaRefsOf(v, `${path}.${i}`, parent, out));
+  else if (value && typeof value === 'object') {
+    for (const [key, v] of Object.entries(value)) {
+      if (MEDIA_KEYS.has(key)) {
+        for (const [i, id] of (Array.isArray(v) ? v : [v]).entries()) {
+          if (typeof id === 'string') {
+            out.push({
+              id,
+              path: Array.isArray(v) ? `${path}.${key}.${i}` : `${path}.${key}`,
+              consented: parent !== null && CONSENTED_PARENTS.has(parent),
+            });
+          }
+        }
+      } else mediaRefsOf(v, `${path}.${key}`, key, out);
+    }
+  }
+  return out;
+};
+
+// Rule 6: every media row the content names exists, is current, has alt text or is decorative,
+// and a photo of a member, tile or team person has a consent reference.
+export const rule6 = (facts: PublishFacts): ValidatorIssue[] => {
+  const refs = contentsOf(facts).flatMap((c) => mediaRefsOf(c.content, c.path, null));
+  if (typeof facts.row.og_image_id === 'string')
+    refs.push({ id: facts.row.og_image_id, path: 'og_image_id', consented: false });
+  return refs.flatMap((ref) => {
+    const media = facts.media.get(ref.id);
+    if (!media) return [issue(6, ref.path, 'media_missing', 'No such media')];
+    const out: ValidatorIssue[] = [];
+    if (media.archivedAt || (media.expiresAt && media.expiresAt <= facts.now)) {
+      out.push(
+        issue(
+          6,
+          ref.path,
+          'media_expired',
+          'The media is archived or its licence or consent expired',
+        ),
+      );
+    }
+    if (
+      ['image', 'illustration', 'svg'].includes(media.kind) &&
+      !media.decorative &&
+      !media.altTextKey
+    ) {
+      out.push(issue(6, ref.path, 'media_alt', 'Alt text, or marked decorative'));
+    }
+    if (ref.consented && !media.consentRef) {
+      out.push(
+        issue(6, ref.path, 'media_consent', 'A photo of a person needs a consent reference'),
+      );
+    }
+    return out;
+  });
+};
+
+// Rule 7: a sourced figure names its source and a date that has passed (stale ones are hidden at
+// build, not refused).
+export const rule7 = (facts: PublishFacts): ValidatorIssue[] =>
+  contentsOf(facts).flatMap((c) => {
+    const stats =
+      (c.content as { proof_stats?: { source?: string; as_of?: string }[] } | null)?.proof_stats ??
+      [];
+    return stats.flatMap((stat, i) =>
+      !stat.source || !stat.as_of || new Date(stat.as_of) > facts.now
+        ? [
+            issue(
+              7,
+              `${c.path}.proof_stats.${i}`,
+              'stat_unsourced',
+              'A figure needs a source and a past as_of date',
+            ),
+          ]
+        : [],
+    );
+  });
+
+// Rule 8: a story publishes with both partners' consent, active, with its reference.
+export const rule8 = (facts: PublishFacts): ValidatorIssue[] => {
+  if (facts.table !== 'stories') return [];
+  const row = facts.row;
+  return row.consent_status === 'active' && row.both_consented_at && row.consent_ref
+    ? []
+    : [
+        issue(
+          8,
+          'consent_status',
+          'story_consent',
+          'Both partners confirmed, consent active and a consent reference',
+        ),
+      ];
+};
+
+/** Page and block kinds whose approver needs `content.review_legal` or `content.review_safety`. */
+const PRICE_KINDS = [
+  'plans_teaser',
+  'plan_cards',
+  'plan_compare_table',
+  'billing_facts',
+  'black_badge_explainer',
+];
+const LEGAL_TEMPLATES = ['plans', 'offer', 'legal', 'investors'];
+
+// Rule 9: pages with prices, legal wrappers and investor pages need a legal reviewer; safety
+// pages, safety articles and emergency numbers a safety reviewer.
+export const rule9 = (facts: PublishFacts): ValidatorIssue[] => {
+  const kinds = contentsOf(facts).map((c) => c.kind);
+  const row = facts.row;
+  const legal =
+    LEGAL_TEMPLATES.includes(String(row.template)) ||
+    row.page_type === 'legal_wrapper' ||
+    (row.legal_kind ?? null) !== null ||
+    facts.table === 'investor_documents' ||
+    kinds.some((k) => PRICE_KINDS.includes(k));
+  const safety =
+    row.template === 'safety' ||
+    kinds.includes('emergency_numbers') ||
+    (facts.table === 'journal_articles' && row.requires_ts_review === true);
+  return [
+    ...(legal && !facts.approver.legal
+      ? [issue(9, 'approved_by', 'legal_review', 'Needs a content.review_legal approver')]
+      : []),
+    ...(safety && !facts.approver.safety
+      ? [issue(9, 'approved_by', 'safety_review', 'Needs a content.review_safety approver')]
+      : []),
+  ];
+};
+
+const PRIZE_WORDS = ['prize draw', 'lottery', 'sweepstake'];
+
+// Rule 10: no offer content while offers are off, and no prize draw, lottery or sweepstake ever.
+export const rule10 = (facts: PublishFacts): ValidatorIssue[] => {
+  const out: ValidatorIssue[] = [];
+  if (!facts.offersEnabled) {
+    const offer =
+      facts.row.template === 'offer' ||
+      facts.row.legal_kind === 'offer_terms' ||
+      contentsOf(facts).some((c) => {
+        const content = (c.content ?? {}) as Record<string, unknown>;
+        return (
+          c.kind === 'offer_claim' ||
+          content.offer_teaser !== undefined ||
+          content.offer_ref !== undefined
+        );
+      });
+    if (offer)
+      out.push(issue(10, 'content', 'offers_disabled', 'Offers are off (offers.enabled = false)'));
+  }
+  for (const t of textsOf(facts)) {
+    const lower = t.text.toLowerCase();
+    if (PRIZE_WORDS.some((w) => lower.includes(w)))
+      out.push(issue(10, t.path, 'prize_content', 'No prize draw, lottery or sweepstake'));
+  }
+  return out;
+};
+
+/** `$n.nn` amounts in a text, in cents. */
+const pricesIn = (text: string): number[] => {
+  const out: number[] = [];
+  for (let i = text.indexOf('$'); i >= 0; i = text.indexOf('$', i + 1)) {
+    let j = i + 1;
+    while (j < text.length && text[j]! >= '0' && text[j]! <= '9') j += 1;
+    if (j === i + 1 || text[j] !== '.' || !/^\d\d$/.test(text.slice(j + 1, j + 3))) continue;
+    out.push(Number(text.slice(i + 1, j)) * 100 + Number(text.slice(j + 1, j + 3)));
+  }
+  return out;
+};
+
+/** The whole numbers that come just before a phrase (`25 specs a day`). */
+const numbersBefore = (lower: string, phrase: string): number[] => {
+  const out: number[] = [];
+  for (let at = lower.indexOf(phrase); at >= 0; at = lower.indexOf(phrase, at + 1)) {
+    let end = at;
+    while (end > 0 && lower[end - 1] === ' ') end -= 1;
+    let start = end;
+    while (start > 0 && lower[start - 1]! >= '0' && lower[start - 1]! <= '9') start -= 1;
+    if (start < end) out.push(Number(lower.slice(start, end)));
+  }
+  return out;
+};
+
+// Rule 11: the banned terms (one list with the CI scan), and the claims that must match
+// configuration: a price not in the price list, a daily cap or intro window that differs, a
+// Black Badge said to renew, the deferred live phone check.
+export const rule11 = (facts: PublishFacts): ValidatorIssue[] =>
+  textsOf(facts).flatMap((t) => {
+    const out: ValidatorIssue[] = [];
+    const lower = t.text.toLowerCase();
+    for (const source of bannedTermsIn(t.text))
+      out.push(issue(11, t.path, 'banned_term', `A banned term (${source})`));
+    if (lower.includes('black badge') && lower.includes('renew')) {
+      out.push(issue(11, t.path, 'badge_renews', 'The Black Badge never renews'));
+    }
+    if (lower.includes('live phone check'))
+      out.push(issue(11, t.path, 'live_phone_check', 'Not at launch (OD-06)'));
+    for (const cents of pricesIn(t.text)) {
+      if (!facts.pricesUsdCents.includes(cents))
+        out.push(issue(11, t.path, 'unknown_price', 'A price not in the price list'));
+    }
+    for (const n of numbersBefore(lower, 'specs a day')) {
+      if (n !== facts.caps.basic && n !== facts.caps.verifiedFree) {
+        out.push(issue(11, t.path, 'cap_mismatch', 'A daily cap that differs from configuration'));
+      }
+    }
+    for (const n of [
+      ...numbersBefore(lower, 'hours to start'),
+      ...numbersBefore(lower, '-hour intro'),
+      ...numbersBefore(lower, ' hour intro'),
+    ]) {
+      if (n !== facts.caps.introHours)
+        out.push(
+          issue(
+            11,
+            t.path,
+            'intro_window_mismatch',
+            'An intro window that differs from configuration',
+          ),
+        );
+    }
+    return out;
+  });
+
+// Rule 12: a job publishes with its closing date.
+export const rule12 = (facts: PublishFacts): ValidatorIssue[] =>
+  facts.table === 'careers_jobs' && !facts.row.closes_at
+    ? [issue(12, 'closes_at', 'job_closes_at', 'A job needs closes_at')]
+    : [];
+
+// Rule 16: a coverage item publishes only with a working https link.
+export const rule16 = (facts: PublishFacts): ValidatorIssue[] => {
+  if (facts.table !== 'press_items' || facts.row.kind !== 'coverage') return [];
+  const status = Number(facts.row.link_status ?? 0);
+  return status >= 200 && status < 400 && String(facts.row.url ?? '').startsWith('https://')
+    ? []
+    : [
+        issue(
+          16,
+          'link_status',
+          'coverage_link',
+          'The coverage link must answer (2xx or 3xx) over https',
+        ),
+      ];
+};
+
+/** Every rule the validator runs, in order. */
+export const RULES = [
+  rule3,
+  rule4,
+  rule5,
+  rule6,
+  rule7,
+  rule8,
+  rule9,
+  rule10,
+  rule11,
+  rule12,
+  rule16,
+];
+
+/** The issues that refuse a publish; none means it may go ahead. */
+export const validatePublish = (facts: PublishFacts): ValidatorIssue[] =>
+  RULES.flatMap((rule) => rule(facts));
