@@ -220,18 +220,31 @@ export const postgresEntitlementSource = (database: Database): EntitlementSource
         is_verified: boolean;
         is_restricted: boolean;
         entitlements: unknown;
+        matrix_version: string;
       }>(sql`
-        SELECT role::text AS role, plan::text AS plan, is_verified, is_restricted, entitlements
-          FROM v_member_entitlements WHERE user_id = ${memberId}::uuid`);
+        SELECT e.role::text AS role, e.plan::text AS plan, e.is_verified, e.is_restricted,
+               e.entitlements, v.version::text AS matrix_version
+          FROM v_member_entitlements e CROSS JOIN entitlement_matrix_version v
+         WHERE e.user_id = ${memberId}::uuid`);
       if (!row) return null;
-      return parseMemberEntitlements({
-        role: row.role,
-        plan: row.plan,
-        isVerified: row.is_verified,
-        isRestricted: row.is_restricted,
-        entitlements: row.entitlements,
-      });
+      return {
+        ...parseMemberEntitlements({
+          role: row.role,
+          plan: row.plan,
+          isVerified: row.is_verified,
+          isRestricted: row.is_restricted,
+          entitlements: row.entitlements,
+        }),
+        matrixVersion: Number(row.matrix_version),
+      };
     }),
+  // MOD-10 rule 18 (migration 0115): one primary-key read per cached answer.
+  matrixVersion: async () => {
+    const [row] = await database.db.execute<{ version: string }>(
+      sql`SELECT version::text AS version FROM entitlement_matrix_version`,
+    );
+    return Number(row?.version ?? 0);
+  },
 });
 
 /** Every Redis command on a request has a timeout (1MM-STD-16 §6). */
