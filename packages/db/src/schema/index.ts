@@ -4,6 +4,7 @@ export * from './admin';
 export * from './analytics';
 export * from './badge';
 export * from './catalogues';
+export * from './cms';
 export * from './discovery';
 export * from './groups';
 export * from './i18n-publishes';

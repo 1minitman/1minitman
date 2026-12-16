@@ -147,24 +147,14 @@ export const storeInstallsDaily = pgTable('store_installs_daily', {
   campaign: text().notNull().default(''),
 });
 
-/** Server-side `/get` redirects and QR scans per day [WEB §1.4]. */
-export const webRedirectsDaily = pgTable('web_redirects_daily', {
-  day: date({ mode: 'string' }).notNull(),
-  /** `store_redirect` or `qr_scan` (CHECK). */
-  event: text().notNull(),
-  /** `app_store`, `google_play`, `download` or `waitlist` (CHECK). */
-  store: text().notNull(),
-  src: text().notNull().default(''),
-  placement: text().notNull().default(''),
-  campaign: text().notNull().default(''),
-  /** `''` or ISO 3166-1 alpha-2 (CHECK). */
-  country: text().notNull().default(''),
-  hits: integer().notNull(),
-});
+// `web_redirects_daily` is modelled once, in `./cms` (0152, P-0553): typed values and the
+// baseline's primary key.
 
 /** A34 saved views; the query never holds a member id. */
 export const analyticsSavedReports = pgTable('analytics_saved_reports', {
-  id: uuid().primaryKey().default(sql`uuid_v7()`),
+  id: uuid()
+    .primaryKey()
+    .default(sql`uuid_v7()`),
   ownerAdminId: uuid('owner_admin_id').notNull(),
   name: text().notNull(),
   /** `funnel`, `retention`, `matching_health`, `safety`, `revenue` or `markets` (CHECK). */
@@ -178,7 +168,9 @@ export const analyticsSavedReports = pgTable('analytics_saved_reports', {
 
 /** A saved report delivered to admins on a schedule (`exports.scheduled`, MOD-18-WRK-02). */
 export const scheduledExports = pgTable('scheduled_exports', {
-  id: uuid().primaryKey().default(sql`uuid_v7()`),
+  id: uuid()
+    .primaryKey()
+    .default(sql`uuid_v7()`),
   reportId: uuid('report_id').notNull(),
   /** `daily`, `weekly` or `monthly` (CHECK). */
   frequency: text().notNull(),
@@ -201,7 +193,9 @@ export const scheduledExports = pgTable('scheduled_exports', {
 
 /** A usability round (A35; [OD-26]). */
 export const researchStudies = pgTable('research_studies', {
-  id: uuid().primaryKey().default(sql`uuid_v7()`),
+  id: uuid()
+    .primaryKey()
+    .default(sql`uuid_v7()`),
   code: text().notNull(),
   name: text().notNull(),
   cityId: integer('city_id'),
@@ -221,7 +215,9 @@ export const researchStudies = pgTable('research_studies', {
 });
 
 export const researchTasks = pgTable('research_tasks', {
-  id: uuid().primaryKey().default(sql`uuid_v7()`),
+  id: uuid()
+    .primaryKey()
+    .default(sql`uuid_v7()`),
   studyId: uuid('study_id').notNull(),
   taskNo: smallint('task_no').notNull(),
   title: text().notNull(),
@@ -232,7 +228,9 @@ export const researchTasks = pgTable('research_tasks', {
 
 /** Pseudonymous participants (`^P[0-9]{2}$`); identities stay on paper, outside the database. */
 export const researchParticipants = pgTable('research_participants', {
-  id: uuid().primaryKey().default(sql`uuid_v7()`),
+  id: uuid()
+    .primaryKey()
+    .default(sql`uuid_v7()`),
   studyId: uuid('study_id').notNull(),
   pseudonym: text().notNull(),
   /** `23-27`, `28-32`, `33-40` or `41-45` (CHECK). */
@@ -249,7 +247,9 @@ export const researchParticipants = pgTable('research_participants', {
 
 /** One moderated session per participant; `sus_score` is generated from the ten answers. */
 export const researchSessions = pgTable('research_sessions', {
-  id: uuid().primaryKey().default(sql`uuid_v7()`),
+  id: uuid()
+    .primaryKey()
+    .default(sql`uuid_v7()`),
   studyId: uuid('study_id').notNull(),
   participantId: uuid('participant_id').notNull(),
   moderatorAdminId: uuid('moderator_admin_id'),
@@ -280,13 +280,18 @@ export const researchTaskResults = pgTable('research_task_results', {
 });
 
 export const researchFindings = pgTable('research_findings', {
-  id: uuid().primaryKey().default(sql`uuid_v7()`),
+  id: uuid()
+    .primaryKey()
+    .default(sql`uuid_v7()`),
   studyId: uuid('study_id').notNull(),
   theme: text().notNull(),
   /** `critical`, `major`, `minor` or `cosmetic` (CHECK). */
   severity: text().notNull(),
   mentionedBy: smallint('mentioned_by').notNull().default(1),
-  screenCodes: text('screen_codes').array().notNull().default(sql`'{}'`),
+  screenCodes: text('screen_codes')
+    .array()
+    .notNull()
+    .default(sql`'{}'`),
   /** `open`, `fixing`, `fixed` or `wont_fix` (CHECK). */
   status: text().notNull().default('open'),
   fixedInVersion: text('fixed_in_version'),
