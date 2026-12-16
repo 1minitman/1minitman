@@ -89,7 +89,7 @@ const freeCode = async () => {
 };
 
 describe.skipIf(!ready)('0192 · email_unsubscribe_tokens', () => {
-  test('RLS forced, no policy; no app role reads or writes, DELETE only for the member cascade', async () => {
+  test('RLS forced, no policy; only the worker reads it; the member cascade needs no grant', async () => {
     const [table] = await owner<{ rls: boolean; forced: boolean; policies: number }[]>`
       SELECT c.relrowsecurity AS rls, c.relforcerowsecurity AS forced,
              (SELECT count(*)::int FROM pg_policies p WHERE p.tablename = c.relname) AS policies
@@ -97,25 +97,27 @@ describe.skipIf(!ready)('0192 · email_unsubscribe_tokens', () => {
     expect(table).toEqual({ rls: true, forced: true, policies: 0 });
     const grants = await owner`
       SELECT r AS role,
-             has_table_privilege(r, 'email_unsubscribe_tokens', 'INSERT, UPDATE') AS writes,
-             has_table_privilege(r, 'email_unsubscribe_tokens', 'SELECT') AS reads,
-             has_table_privilege(r, 'email_unsubscribe_tokens', 'DELETE') AS "delete"
+             has_table_privilege(r, 'email_unsubscribe_tokens', 'INSERT, UPDATE, DELETE') AS writes,
+             has_table_privilege(r, 'email_unsubscribe_tokens', 'SELECT') AS reads
         FROM unnest(ARRAY['app_api', 'app_admin_api', 'app_worker']) r ORDER BY r`;
     expect([...grants]).toEqual([
-      { role: 'app_admin_api', writes: false, reads: false, delete: false },
-      { role: 'app_api', writes: false, reads: false, delete: true },
-      { role: 'app_worker', writes: false, reads: true, delete: true },
+      { role: 'app_admin_api', writes: false, reads: false },
+      { role: 'app_api', writes: false, reads: false },
+      { role: 'app_worker', writes: false, reads: true },
     ]);
     expect(await refusal(api`SELECT count(*) FROM email_unsubscribe_tokens`)).toContain(
       'permission denied',
     );
-    // RLS with no policy: a direct DELETE by the member API reaches no row.
+    expect(await refusal(api`DELETE FROM email_unsubscribe_tokens`)).toContain('permission denied');
     const { id } = await member();
-    await issue(id, 'news');
-    const gone = await api`DELETE FROM email_unsubscribe_tokens`;
-    expect(gone.count).toBe(0);
+    const tokenHash = hash();
+    await issue(id, 'news', tokenHash);
+    // The worker bypasses RLS, so its purge checks see the row despite the forced policy-less RLS.
+    const [seen] = await worker<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM email_unsubscribe_tokens WHERE token_hash = ${tokenHash}`;
+    expect(seen!.n).toBe(1);
     // Removing the member as the API does (onboarding, in member context) takes its links with
-    // it: the cascade the DELETE grant is for.
+    // it, with no grant on this table: the ON DELETE CASCADE runs as the table's owner.
     await api.begin(async (tx) => {
       await tx`SELECT set_config('app.user_id', ${id}, true)`;
       await tx`DELETE FROM users WHERE id = ${id}`;

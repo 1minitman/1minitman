@@ -5,10 +5,10 @@
 -- 1. `email_unsubscribe_tokens`: one row per issued unsubscribe link. Only the SHA-256 of the
 --    token is stored, never the token. A token names one member and one category and is valid
 --    until `expires_at`; using it again is not an error (RFC 8058 one-click must be idempotent).
---    No app role reads or writes the table: RLS is forced with no policy and roles.sql revokes
---    every grant but DELETE for app_api and app_worker (the cascade when they remove a member)
---    and SELECT for app_worker (its purge checks); links are issued and read for a member only
---    through the three functions below.
+--    No app role writes the table: RLS is forced with no policy and roles.sql revokes every grant
+--    but SELECT for app_worker (BYPASSRLS; its purge checks). Removing a member takes its links
+--    by ON DELETE CASCADE, which runs as the table's owner. Links are issued and read for a
+--    member only through the three functions below.
 -- 2. `issue_email_unsubscribe_token(user, category, token_hash)`: the worker's call when it sends
 --    a mail that carries the link. Refuses a transactional category and a category whose e-mail
 --    channel an active template requires (MOD-11 rule 5), so a link can never switch off
