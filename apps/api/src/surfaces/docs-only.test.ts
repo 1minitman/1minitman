@@ -30,12 +30,6 @@ const EXPECTED = [
   // MOD-08-API-07
   // MOD-08-API-08
   // MOD-08-API-09
-  // MOD-08-API-11
-  'POST /v1/conversations/{id}/calls',
-  'POST /v1/calls/{id}/answer',
-  'POST /v1/calls/{id}/decline',
-  'POST /v1/calls/{id}/end',
-  'POST /v1/calls/{id}/feedback',
   // MOD-12-API-03 to -08 (MOD-12-API-01, P-0533)
   'PATCH /v1/groups/{id}',
   'DELETE /v1/groups/{id}',

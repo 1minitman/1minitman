@@ -168,6 +168,12 @@ export interface components {
             shared_specs: string[];
             active_now: boolean;
         };
+        /** @enum {string} */
+        VenueCategory: "cafe" | "restaurant" | "gallery" | "park" | "mall" | "culture" | "other_public";
+        VenuePoint: {
+            latitude: number;
+            longitude: number;
+        };
         CallJoin: {
             call: components["schemas"]["Call"];
             room_token: string;
@@ -195,12 +201,6 @@ export interface components {
         CallKind: "audio" | "video";
         /** @enum {string} */
         CallStatus: "ringing" | "active" | "missed" | "declined" | "ended" | "failed";
-        /** @enum {string} */
-        VenueCategory: "cafe" | "restaurant" | "gallery" | "park" | "mall" | "culture" | "other_public";
-        VenuePoint: {
-            latitude: number;
-            longitude: number;
-        };
         Health: {
             /** @enum {string} */
             status: "ok";

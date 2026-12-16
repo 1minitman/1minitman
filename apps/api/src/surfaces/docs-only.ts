@@ -5,11 +5,6 @@ import {
   badgeLivenessResultRoute,
   badgeLivenessSessionRoute,
   BUILD_STATUS_EXTENSION,
-  callAnswerRoute,
-  callDeclineRoute,
-  callEndRoute,
-  callFeedbackRoute,
-  callStartRoute,
   conversationMediaRoute,
   conversationThreadRoute,
   discoveryDeckRoute,
@@ -87,12 +82,6 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   // MOD-08-API-06
   // MOD-08-API-07
   // MOD-08-API-09
-  // MOD-08-API-11
-  callStartRoute,
-  callAnswerRoute,
-  callDeclineRoute,
-  callEndRoute,
-  callFeedbackRoute,
   // MOD-12-API-05 to -08 (MOD-12-API-01, P-0533); MOD-12-API-02 to -04 mounted theirs
   ...GROUP_MEMBER_ROUTES.filter((route) => !GROUP_ROUTES_MOUNTED.includes(route as never)),
   // MOD-13-API-02 to -07 (MOD-13-API-01, P-0548)

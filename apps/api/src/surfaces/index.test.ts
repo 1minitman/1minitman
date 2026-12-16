@@ -170,6 +170,7 @@ describe('the member surface', () => {
                       ? {
                           memberId: '01936f8e-0000-7000-8000-000000000001',
                           sessionId: '01936f8e-0000-7000-8000-000000000002',
+                          clientKind: 'app' as const,
                         }
                       : null,
                   ),
