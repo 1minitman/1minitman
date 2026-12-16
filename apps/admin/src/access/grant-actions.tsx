@@ -21,6 +21,7 @@ import {
   grantBlock,
   grantBody,
   grantErrors,
+  GRANT_SCOPES,
   grantScopes,
   queueName,
   sortRoles,
@@ -202,39 +203,18 @@ function GrantForm({ startRole, onClose }: { startRole: string; onClose: () => v
           </Select>
         )}
       </Field>
-      <fieldset className="flex flex-col gap-2">
-        <legend className="mb-1 text-body-sm font-bold">{t('admin.grant.limit_to')}</legend>
-        <div className="flex flex-wrap gap-2" data-testid="grant.scope">
-          {(['global', 'country', 'city', 'queue'] as const).map((kind) => {
-            const allowed = (scopes as readonly string[]).includes(kind);
-            return (
-              <label
-                key={kind}
-                className={`inline-flex h-10 items-center gap-2 rounded-sm border px-3.5 text-body-sm font-bold ${
-                  allowed ? 'border-border-strong' : 'border-dashed border-border text-fg-2'
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="grant-scope"
-                  value={kind}
-                  checked={draft.scope === kind}
-                  disabled={!allowed}
-                  onChange={() => update({ scope: kind, scopeValue: '' })}
-                />
-                {t(SCOPE_LABEL[kind])}
-              </label>
-            );
-          })}
-        </div>
-        <p className="text-body-sm text-fg-2">
-          {scopes.length === 1 && chosen
-            ? t('admin.grant.scope_only_everywhere', { role: chosen.name })
-            : t('admin.grant.scope_help')}
-        </p>
-      </fieldset>
+      <ScopeChoice
+        name="grant-scope"
+        scopes={scopes}
+        value={draft.scope}
+        onChange={(scope) => update({ scope, scopeValue: '' })}
+        roleName={chosen?.name}
+        testId="grant.scope"
+      />
       {draft.scope === 'global' ? null : (
         <ScopeValue
+          id={FIELD_ID.scope_value}
+          testId="grant.value"
           scope={draft.scope}
           value={draft.scopeValue}
           onChange={(scopeValue) => update({ scopeValue })}
@@ -315,13 +295,75 @@ function GrantForm({ startRole, onClose }: { startRole: string; onClose: () => v
   );
 }
 
-function ScopeValue({
+/**
+ * "Limit to": the four scope kinds, those the role's permissions do not allow shown but off
+ * ([ADM A06]: a role is granted only in a scope one of its permissions allows, rule 29).
+ */
+export function ScopeChoice({
+  name,
+  scopes,
+  value,
+  onChange,
+  roleName,
+  testId,
+  legend = t('admin.grant.limit_to'),
+}: {
+  name: string;
+  scopes: readonly GrantScope[];
+  value: GrantScope;
+  onChange: (scope: GrantScope) => void;
+  /** The chosen role's name, to say when it can only be granted everywhere. */
+  roleName?: string;
+  testId: string;
+  legend?: string;
+}) {
+  return (
+    <fieldset className="flex flex-col gap-2">
+      <legend className="mb-1 text-body-sm font-bold">{legend}</legend>
+      <div className="flex flex-wrap gap-2" data-testid={testId}>
+        {GRANT_SCOPES.map((kind) => {
+          const allowed = scopes.includes(kind);
+          return (
+            <label
+              key={kind}
+              className={`inline-flex h-10 items-center gap-2 rounded-sm border px-3.5 text-body-sm font-bold ${
+                allowed ? 'border-border-strong' : 'border-dashed border-border text-fg-2'
+              }`}
+            >
+              <input
+                type="radio"
+                name={name}
+                value={kind}
+                checked={value === kind}
+                disabled={!allowed}
+                onChange={() => onChange(kind)}
+              />
+              {t(SCOPE_LABEL[kind])}
+            </label>
+          );
+        })}
+      </div>
+      <p className="text-body-sm text-fg-2">
+        {scopes.length === 1 && roleName
+          ? t('admin.grant.scope_only_everywhere', { role: roleName })
+          : t('admin.grant.scope_help')}
+      </p>
+    </fieldset>
+  );
+}
+
+/** The country, city or queue a grant is limited to. */
+export function ScopeValue({
+  id,
+  testId,
   scope,
   value,
   onChange,
   error,
   cities,
 }: {
+  id: string;
+  testId: string;
   scope: Exclude<GrantScope, 'global'>;
   value: string;
   onChange: (value: string) => void;
@@ -330,7 +372,7 @@ function ScopeValue({
 }) {
   return (
     <Field
-      id={FIELD_ID.scope_value}
+      id={id}
       label={t(SCOPE_LABEL[scope])}
       requirement={t('admin.common.required')}
       required
@@ -343,7 +385,7 @@ function ScopeValue({
             {...control}
             value={value}
             onChange={(e) => onChange(e.target.value)}
-            data-testid="grant.value"
+            data-testid={testId}
           >
             <option value="">{t('admin.grant.choose_queue')}</option>
             {CASE_KINDS.map((kind) => (
@@ -357,7 +399,7 @@ function ScopeValue({
             {...control}
             value={value}
             onChange={(e) => onChange(e.target.value)}
-            data-testid="grant.value"
+            data-testid={testId}
           >
             <option value="">{t('admin.grant.choose_city')}</option>
             {cities.cities.map((city) => (
@@ -376,7 +418,7 @@ function ScopeValue({
             onChange={(e) =>
               onChange(scope === 'country' ? e.target.value.toUpperCase() : e.target.value)
             }
-            data-testid="grant.value"
+            data-testid={testId}
           />
         )
       }

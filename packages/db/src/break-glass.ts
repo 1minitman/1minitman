@@ -1,6 +1,4 @@
-import { and, eq, gt, isNull, not, or, sql } from 'drizzle-orm';
-import { QueryBuilder } from 'drizzle-orm/pg-core';
-import { adminRoles, adminUserRoles, adminUsers } from './schema/admin';
+import { sql } from 'drizzle-orm';
 import type { Tx } from './transactions';
 
 // Break-glass (MOD-01-API-09 (c), rule 24, [ADM A03g], TRX-123): opening and closing the single
@@ -79,40 +77,36 @@ export const openBreakGlassGrant = async (
   return rows[0] ?? null;
 };
 
-/**
- * Every active admin with a live global `super_admin` grant that is not break-glass, the account
- * itself left out: who is told (point 18). "The CTO" has no address yet (GAP-MOD01-37).
- */
-export const superAdminRecipients = async (tx: Tx): Promise<string[]> => {
-  const rows = await tx.execute<{ admin_id: string }>(superAdminRecipientsQuery());
-  return rows.map((row) => row.admin_id);
-};
+/** A SQL template tag: Drizzle's `sql` or postgres.js's `sql`. */
+export type SqlTag<T> = (strings: TemplateStringsArray, ...values: string[]) => T;
 
 /**
- * The query of `superAdminRecipients`, typed against the schema. Built apart from the
- * transaction and run through `tx.execute`, as one statement: the config news wrapper (MOD-02,
- * GAP-MOD02-39) and its tests rely on that.
+ * Who is told when the super admins are (point 18; GAP-MOD02-39), as one SQL template that both
+ * drivers run with their own tag, so the API and the worker ask the same question: Drizzle's
+ * `sql` through `superAdminRecipients` (the API and the break-glass flow), postgres.js's `sql` as
+ * a fragment in the worker's `notifySuperAdmins`. Every active admin with a live global
+ * `super_admin` grant: a time-bound grant counts until it expires; a revoked or expired grant, a
+ * scoped grant, a break-glass grant and the break-glass account never do. One row per admin, in id
+ * order. "The CTO" has no address yet (GAP-MOD01-37).
  */
-export const superAdminRecipientsQuery = () =>
-  new QueryBuilder()
-    .selectDistinct({ admin_id: sql<string>`${adminUserRoles.adminId}::text`.as('admin_id') })
-    .from(adminUserRoles)
-    .innerJoin(
-      adminRoles,
-      and(eq(adminRoles.id, adminUserRoles.roleId), eq(adminRoles.key, BREAK_GLASS_ROLE)),
-    )
-    .innerJoin(adminUsers, eq(adminUsers.id, adminUserRoles.adminId))
-    .where(
-      and(
-        eq(adminUsers.status, 'active'),
-        not(adminUsers.isBreakGlass),
-        eq(adminUserRoles.scopeKind, 'global'),
-        not(adminUserRoles.isBreakGlass),
-        isNull(adminUserRoles.revokedAt),
-        or(isNull(adminUserRoles.expiresAt), gt(adminUserRoles.expiresAt, sql`now()`)),
-      ),
-    )
-    .orderBy(sql`1`);
+export const superAdminRecipientsSql = <T>(tag: SqlTag<T>): T => tag`
+    SELECT DISTINCT g.admin_id::text AS admin_id
+      FROM admin_user_roles g
+      JOIN admin_roles r ON r.id = g.role_id AND r.key = ${BREAK_GLASS_ROLE}
+      JOIN admin_users u ON u.id = g.admin_id
+     WHERE u.status = 'active' AND NOT u.is_break_glass AND g.scope_kind = 'global'
+       AND NOT g.is_break_glass AND g.revoked_at IS NULL
+       AND (g.expires_at IS NULL OR g.expires_at > now())
+     ORDER BY 1`;
+
+/**
+ * The ids `superAdminRecipientsSql` names, in the caller's transaction, as one statement: the
+ * config news wrapper (MOD-02, GAP-MOD02-39) and its tests rely on that.
+ */
+export const superAdminRecipients = async (tx: Tx): Promise<string[]> => {
+  const rows = await tx.execute<{ admin_id: string }>(superAdminRecipientsSql(sql));
+  return rows.map((row) => row.admin_id);
+};
 
 const notify = async (
   tx: Tx,

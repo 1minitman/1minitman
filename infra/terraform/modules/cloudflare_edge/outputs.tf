@@ -3,6 +3,21 @@ output "origin_secret_ruleset_id" {
   value       = one(cloudflare_ruleset.origin_secret[*].id)
 }
 
+output "origin_rules" {
+  description = "The late-transform rules as expression and header operations, values left out (tests)."
+  value = flatten([
+    for ruleset in cloudflare_ruleset.origin_secret : [
+      for rule in ruleset.rules : {
+        expression = rule.expression
+        headers = {
+          for name, header in rule.action_parameters.headers :
+          name => "${header.operation}${header.expression == null ? "" : " ${header.expression}"}"
+        }
+      }
+    ]
+  ])
+}
+
 output "visitor_location_headers_id" {
   description = "Id of the managed transforms resource, one element when visitor_location_headers is on (tests)."
   value       = cloudflare_managed_transforms.this[*].zone_id
@@ -20,9 +35,18 @@ output "staff_mail_address" {
 
 
 output "staff_mail_resources" {
-  description = "The subdomain routing is enabled on and the addresses its rules match (tests)."
+  description = "The subdomain the staff MX records are on and the addresses its rules match (tests)."
   value = concat(
-    cloudflare_email_routing_dns.staff[*].name,
+    distinct([for record in cloudflare_dns_record.staff_mail_mx : record.name]),
     flatten([for rule in cloudflare_email_routing_rule.staff : [for m in rule.matchers : m.value]]),
+  )
+}
+
+
+output "staff_mail_records" {
+  description = "The staff subdomain's DNS records as type and content (tests)."
+  value = concat(
+    [for record in cloudflare_dns_record.staff_mail_mx : "MX ${record.priority} ${record.content}"],
+    [for record in cloudflare_dns_record.staff_mail_spf : "TXT ${record.content}"],
   )
 }

@@ -9,7 +9,8 @@ const env = {
   ORIGIN_SHARED_SECRET: 'o'.repeat(64),
 };
 
-const capture = async (url, init = {}, workerEnv = env) => {
+/** `request.cf` is set by Cloudflare at its edge; a test request gets it as a property. */
+const capture = async (url, init = {}, workerEnv = env, cf = undefined) => {
   let seen;
   const original = globalThis.fetch;
   globalThis.fetch = async (target, options) => {
@@ -17,7 +18,9 @@ const capture = async (url, init = {}, workerEnv = env) => {
     return new Response('ok', { status: 200, headers: { 'set-cookie': 'a=b' } });
   };
   try {
-    const response = await worker.fetch(new Request(url, init), workerEnv);
+    const request = new Request(url, init);
+    if (cf !== undefined) Object.defineProperty(request, 'cf', { value: cf });
+    const response = await worker.fetch(request, workerEnv);
     return { response, seen };
   } finally {
     globalThis.fetch = original;
@@ -91,4 +94,34 @@ test('without the origin secret the edge answers 503 rather than forwarding', as
   );
   assert.equal(response.status, 503);
   assert.equal(seen, undefined);
+});
+
+test("the caller's country comes from request.cf, never from the client (TRX-185)", async () => {
+  const { seen } = await capture(
+    'https://admin.example.test/admin/v1/auth/password',
+    {
+      method: 'POST',
+      headers: {
+        'cf-connecting-ip': '203.0.113.7',
+        'x-admin-edge-country': 'FR',
+        'cf-ipcountry': 'FR',
+      },
+      body: '{}',
+    },
+    env,
+    { country: 'NG' },
+  );
+  assert.equal(seen.headers.get('x-admin-edge-country'), 'NG');
+});
+
+test("a client's country header is dropped when the edge has none (TRX-185)", async () => {
+  for (const cf of [undefined, {}, { country: '' }, { country: null }]) {
+    const { seen } = await capture(
+      'https://admin.example.test/admin/v1/me',
+      { headers: { 'cf-connecting-ip': '203.0.113.7', 'x-admin-edge-country': 'FR' } },
+      env,
+      cf,
+    );
+    assert.equal(seen.headers.get('x-admin-edge-country'), null);
+  }
 });

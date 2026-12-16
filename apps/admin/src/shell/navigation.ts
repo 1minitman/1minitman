@@ -153,7 +153,7 @@ export const NAVIGATION: NavGroup[] = [
         to: '/engagement/catalogues/prompts',
         pages: ['/engagement/catalogues'],
         module: 'A24',
-        milestone: 'M7',
+        milestone: 'M6',
         permission: 'catalogues.manage',
       },
       {
@@ -174,6 +174,13 @@ export const NAVIGATION: NavGroup[] = [
         module: 'A25',
         milestone: 'M6',
         permission: 'notifications.templates',
+      },
+      {
+        label: 'admin.nav.comms_translations',
+        to: '/comms/translations',
+        module: 'A25',
+        milestone: 'M6',
+        permission: 'i18n.manage',
       },
       {
         label: 'admin.nav.comms_broadcasts',
@@ -362,6 +369,15 @@ export const NAVIGATION: NavGroup[] = [
         module: 'A03',
         milestone: 'M2',
         permission: null,
+      },
+      {
+        // A03e, a page of "Sessions & security" on the boards (its sub-tabs link the two); its
+        // own item because it needs `audit.read`, which the sessions page does not.
+        label: 'admin.nav.access_sign_in_log',
+        to: '/access/sign-in-log',
+        module: 'A03',
+        milestone: 'M2',
+        permission: 'audit.read',
       },
     ],
   },

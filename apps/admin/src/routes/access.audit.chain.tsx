@@ -1,22 +1,45 @@
 import { Button, KeyValueList, Notice, StatusBadge, type KeyValueItem } from '@1minitman/ui-web';
 import { useQuery } from '@tanstack/react-query';
 import { Link, createFileRoute } from '@tanstack/react-router';
+import { useState } from 'react';
 import { chainStatusQuery } from '../access/audit-queries';
+import { VerifyRangeButton } from '../access/chain-verify';
+import { useAdminNames, useHolds } from '../access/rbac-queries';
 import { LoadFailed, Loading, accessCrumbs } from '../access/rbac-ui';
-import { auditTime, runResult, type ChainRun } from '../lib/audit';
+import {
+  VERIFY_CHAIN_PERMISSION,
+  auditTime,
+  rangeRunAwaited,
+  runResult,
+  type ChainRun,
+} from '../lib/audit';
 import { t } from '../lib/i18n';
 import { PageHeader } from '../shell/page-header';
 
-// Admin spec A07 `/access/audit/chain` (MOD-01-ADM-05a), board A07c. The latest
+// Admin spec A07 `/access/audit/chain` (MOD-01-ADM-05a), board A07c. The latest nightly
 // `audit.verify_chain` run: when, the period, the rows, the result and, when broken, the first
-// bad row and its incident. "Check a period now" has no API (GAP-MOD01-39) and is not offered.
+// bad row and its incident. "Verify range now" (TRX-181, MOD-01-ADM-followup-verify-range-now)
+// is offered to holders of `audit.verify_chain`; the latest range check shows apart from the
+// nightly run, with who asked for it, and is read again while it is awaited or running.
+
+/** How often the page reads the tamper check while a range check is awaited or running. */
+const RANGE_POLL_MS = 5_000;
 
 export const Route = createFileRoute('/access/audit/chain')({
   component: ChainPage,
 });
 
 function ChainPage() {
-  const query = useQuery(chainStatusQuery);
+  const { holds } = useHolds();
+  const canVerify = holds(VERIFY_CHAIN_PERMISSION);
+  // The latest range check's id when a check was filed here (null: there was none yet).
+  const [asked, setAsked] = useState<string | null | undefined>(undefined);
+  const query = useQuery({
+    ...chainStatusQuery,
+    refetchInterval: (state) =>
+      rangeRunAwaited(state.state.data?.range_run ?? null, asked) ? RANGE_POLL_MS : false,
+  });
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const title = t('admin.audit.chain_title');
   const crumbs = [
     ...accessCrumbs({ label: t('admin.audit.title'), to: '/access/audit' }),
@@ -24,7 +47,21 @@ function ChainPage() {
   ];
   return (
     <>
-      <PageHeader title={title} description={t('admin.audit.chain_description')} crumbs={crumbs} />
+      <PageHeader
+        title={title}
+        description={t('admin.audit.chain_description')}
+        crumbs={crumbs}
+        {...(canVerify
+          ? {
+              actions: (
+                <VerifyRangeButton
+                  timeZone={zone}
+                  onFiled={() => setAsked(query.data?.range_run?.id ?? null)}
+                />
+              ),
+            }
+          : {})}
+      />
       {query.isPending ? (
         <Loading />
       ) : query.isError ? (
@@ -33,14 +70,25 @@ function ChainPage() {
           error={query.error}
           onRetry={() => void query.refetch()}
         />
-      ) : query.data.run === null ? (
-        <div data-testid="chain.none">
-          <Notice tone="info" title={t('admin.audit.chain_none')}>
-            {t('admin.audit.chain_none_body')}
-          </Notice>
-        </div>
       ) : (
-        <Run run={query.data.run} />
+        <div className="flex flex-col gap-8">
+          {query.data.run === null ? (
+            <div data-testid="chain.none">
+              <Notice tone="info" title={t('admin.audit.chain_none')}>
+                {t('admin.audit.chain_none_body')}
+              </Notice>
+            </div>
+          ) : (
+            <Run run={query.data.run} heading={t('admin.audit.chain_latest')} testId="chain" />
+          )}
+          {query.data.range_run ? (
+            <Run
+              run={query.data.range_run}
+              heading={t('admin.audit.chain_latest_range')}
+              testId="chain.range"
+            />
+          ) : null}
+        </div>
       )}
       <div className="mt-6">
         <Button asChild variant="ghost" size="compact">
@@ -65,17 +113,33 @@ const tookText = (run: ChainRun) => {
     : t('admin.audit.took_minutes', { count: Math.round(seconds / 60) });
 };
 
-function Run({ run }: { run: ChainRun }) {
+/** Who asked for a range check: "You", their name when the admin may list admins, or "An admin". */
+const useAskedBy = () => {
+  const { me } = useHolds();
+  const { names } = useAdminNames();
+  return (adminId: string) =>
+    adminId === me?.admin.id
+      ? t('admin.audit.run_by_you')
+      : (names.get(adminId) ?? t('admin.audit.run_by_admin'));
+};
+
+/** One run: the nightly check (`testId` "chain") or the latest range check ("chain.range"). */
+function Run({ run, heading, testId }: { run: ChainRun; heading: string; testId: string }) {
+  const askedBy = useAskedBy();
   const result = runResult(run);
   const broken = run.result === 'broken';
   const started = auditTime(run.started_at);
   const took = tookText(run);
+  const headingId = `${testId.replace('.', '-')}-result`;
   const items: KeyValueItem[] = [
     {
       id: 'kind',
       label: t('admin.audit.run_kind'),
       value: run.run_by ? t('admin.audit.run_manual') : t('admin.audit.run_nightly'),
     },
+    ...(run.run_by
+      ? [{ id: 'by', label: t('admin.audit.run_by'), value: askedBy(run.run_by) }]
+      : []),
     {
       id: 'started',
       label: t('admin.audit.run_started'),
@@ -140,10 +204,14 @@ function Run({ run }: { run: ChainRun }) {
       : []),
   ];
   return (
-    <section aria-labelledby="chain-result" className="flex flex-col gap-4" data-testid="chain.run">
-      <h2 id="chain-result" className="flex items-center gap-3 text-heading-sm font-bold">
-        {t('admin.audit.chain_latest')}
-        <span data-testid="chain.result">
+    <section
+      aria-labelledby={headingId}
+      className="flex flex-col gap-4"
+      data-testid={`${testId}.run`}
+    >
+      <h2 id={headingId} className="flex items-center gap-3 text-heading-sm font-bold">
+        {heading}
+        <span data-testid={`${testId}.result`}>
           <StatusBadge
             {...(result.tone ? { tone: result.tone } : {})}
             {...(result.form ? { form: result.form } : {})}
@@ -153,7 +221,7 @@ function Run({ run }: { run: ChainRun }) {
         </span>
       </h2>
       {broken ? (
-        <div data-testid="chain.broken">
+        <div data-testid={`${testId}.broken`}>
           <Notice tone="error" title={t('admin.audit.chain_broken_title')}>
             {t('admin.audit.chain_broken_body')}
           </Notice>
@@ -161,7 +229,7 @@ function Run({ run }: { run: ChainRun }) {
       ) : null}
       {run.result === 'failed' ? (
         <Notice tone="warning" title={t('admin.audit.chain_failed_title')}>
-          {t('admin.audit.chain_failed_body')}
+          {t(run.run_by ? 'admin.audit.range_failed_body' : 'admin.audit.chain_failed_body')}
         </Notice>
       ) : null}
       <KeyValueList items={items} className="max-w-2xl" />

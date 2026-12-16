@@ -20,6 +20,10 @@ import { sessionCookie } from './infrastructure/session-cookie';
 // MOD-01-API-followup-list-sort-form (TRX-124): every MOD-01 admin list takes `sort` as
 // `field:direction` [ADM §1.4]. The bare field stays an alias of the default direction, and a
 // cursor issued under the bare name keeps paging, so a console written before the change works.
+// MOD-01-API-followup-sort-form (P-0306) brings the other five lists to the same form: the
+// security alerts move from `created_at` to `created_at:desc` (their old cursors keep paging);
+// the audit log, exports, admins and devices already sorted `field:direction` and now take the
+// bare field too. Those four never issued a bare-name cursor, so one is refused.
 
 const url = process.env.ADMIN_DATABASE_URL;
 
@@ -34,22 +38,64 @@ describe.skipIf(!url)('admin list sorts as field:direction', () => {
   let cookie = '';
 
   const lists = [
-    { path: '/admin-sessions', list: 'admin.sessions', field: 'created_at', id: 'uuid' },
+    {
+      path: '/admin-sessions',
+      list: 'admin.sessions',
+      field: 'created_at',
+      id: 'uuid',
+      formerly: true,
+    },
     {
       path: '/admin-login-attempts',
       list: 'admin.login_attempts',
       field: 'created_at',
       id: 'bigint',
+      formerly: true,
     },
     {
       path: '/approvals',
       list: 'admin.approvals',
       field: 'requested_at',
       id: 'uuid',
+      formerly: true,
       // #234 declares both directions of both approval sorts, so no `field:asc` is undeclared here.
       undeclared: 'requested_at:sideways',
     },
-    { path: '/grants', list: 'admin.grants', field: 'granted_at', id: 'uuid' },
+    { path: '/grants', list: 'admin.grants', field: 'granted_at', id: 'uuid', formerly: true },
+    {
+      path: '/security-alerts',
+      list: 'admin.security_alerts',
+      field: 'created_at',
+      id: 'uuid',
+      formerly: true,
+    },
+    {
+      path: '/audit',
+      list: 'admin.audit',
+      field: 'created_at',
+      id: 'bigint',
+      formerly: false,
+      // Both directions are declared; the date range is required.
+      undeclared: 'created_at:sideways',
+      range: true,
+    },
+    { path: '/exports', list: 'admin.exports', field: 'created_at', id: 'uuid', formerly: false },
+    {
+      path: '/admins',
+      list: 'admin.admins',
+      field: 'created_at',
+      id: 'uuid',
+      formerly: false,
+      // The second sort: its bare field is an alias of its own listed direction.
+      also: 'display_name:asc',
+    },
+    {
+      path: '/admin-devices',
+      list: 'admin.devices',
+      field: 'registered_at',
+      id: 'uuid',
+      formerly: false,
+    },
   ] as const;
 
   beforeAll(async () => {
@@ -71,7 +117,13 @@ describe.skipIf(!url)('admin list sorts as field:direction', () => {
         .values({ key: `a_sorts_${letters}`, name: 'Test sorts', description: 'list sort test' })
         .returning({ id: adminRoles.id });
       roleId = role?.id ?? '';
-      for (const permissionKey of ['admins.manage', 'audit.read', 'roles.read', 'approvals.read']) {
+      for (const permissionKey of [
+        'admins.manage',
+        'admins.read',
+        'audit.read',
+        'roles.read',
+        'approvals.read',
+      ]) {
         await tx.insert(adminRolePermissions).values({ roleId, permissionKey });
       }
       const [user] = await tx
@@ -117,6 +169,10 @@ describe.skipIf(!url)('admin list sorts as field:direction', () => {
           signIn: access.signIn!,
           approvals: access.approvals,
           rbac: access.rbac,
+          auditLog: access.auditLog,
+          exports: access.exports,
+          adminDirectory: access.adminDirectory,
+          adminDevices: access.adminDevices,
         },
       },
     });
@@ -134,6 +190,10 @@ describe.skipIf(!url)('admin list sorts as field:direction', () => {
     });
     await database.close();
   });
+
+  /** The audit log answers only inside a date range: the last day, up to an hour ahead. */
+  const range = () =>
+    `&from=${new Date(Date.now() - 86_400_000).toISOString()}&to=${new Date(Date.now() + 3_600_000).toISOString()}`;
 
   const get = (path: string) =>
     app.request(`/admin/v1${path}`, {
@@ -169,29 +229,54 @@ describe.skipIf(!url)('admin list sorts as field:direction', () => {
   };
 
   for (const route of lists) {
-    const { path, list, field, id } = route;
+    const { list, field, id, formerly } = route;
+    const path = (query: string) =>
+      `${route.path}?${query}${'range' in route && route.range ? range() : ''}`;
     const undeclared = 'undeclared' in route ? route.undeclared : `${field}:asc`;
-    test(`${path}: field:desc, the bare alias and no sort return the same page`, async () => {
-      const directed = await ids(`${path}?limit=25&sort=${field}:desc`);
-      expect(await ids(`${path}?limit=25&sort=${field}`)).toEqual(directed);
-      expect(await ids(`${path}?limit=25`)).toEqual(directed);
-      if (path === '/admin-sessions') expect(directed.length).toBeGreaterThan(0);
+    test(`${route.path}: field:desc, the bare alias and no sort return the same page`, async () => {
+      const directed = await ids(path(`limit=25&sort=${field}:desc`));
+      expect(await ids(path(`limit=25&sort=${field}`))).toEqual(directed);
+      expect(await ids(path('limit=25'))).toEqual(directed);
+      if (route.path === '/admin-sessions' || route.path === '/admins') {
+        expect(directed.length).toBeGreaterThan(0);
+      }
     });
 
-    test(`${path}: an undeclared direction or field is a 422 on sort`, async () => {
-      await sortError(`${path}?sort=${undeclared}`, 'sort');
-      await sortError(`${path}?sort=password_hash:desc`, 'sort');
+    if ('also' in route) {
+      const other = route.also;
+      test(`${route.path}: the bare ${other.split(':')[0]} is an alias of ${other}`, async () => {
+        const directed = await ids(path(`limit=25&sort=${other}`));
+        expect(directed.length).toBeGreaterThan(0);
+        expect(await ids(path(`limit=25&sort=${other.split(':')[0]}`))).toEqual(directed);
+      });
+    }
+
+    test(`${route.path}: an undeclared direction or field is a 422 on sort`, async () => {
+      await sortError(path(`sort=${undeclared}`), 'sort');
+      await sortError(path('sort=password_hash:desc'), 'sort');
     });
 
-    test(`${path}: a cursor issued under the bare name still pages, another sort's does not`, async () => {
-      const directed = await ids(
-        `${path}?limit=25&sort=${field}:desc&cursor=${cursor(list, `${field}:desc`, id)}`,
-      );
-      expect(await ids(`${path}?limit=25&sort=${field}&cursor=${cursor(list, field, id)}`)).toEqual(
-        directed,
-      );
-      expect(await ids(`${path}?limit=25&cursor=${cursor(list, field, id)}`)).toEqual(directed);
-      await sortError(`${path}?limit=25&cursor=${cursor(list, `${field}:asc`, id)}`, 'cursor');
+    test(`${route.path}: a cursor of the directed sort pages under either form, another sort's does not`, async () => {
+      const at = cursor(list, `${field}:desc`, id);
+      const directed = await ids(path(`limit=25&sort=${field}:desc&cursor=${at}`));
+      expect(await ids(path(`limit=25&sort=${field}&cursor=${at}`))).toEqual(directed);
+      await sortError(path(`limit=25&cursor=${cursor(list, `${field}:asc`, id)}`), 'cursor');
     });
+
+    if (formerly) {
+      test(`${route.path}: a cursor issued under the bare name still pages`, async () => {
+        const directed = await ids(
+          path(`limit=25&sort=${field}:desc&cursor=${cursor(list, `${field}:desc`, id)}`),
+        );
+        expect(await ids(path(`limit=25&sort=${field}&cursor=${cursor(list, field, id)}`))).toEqual(
+          directed,
+        );
+        expect(await ids(path(`limit=25&cursor=${cursor(list, field, id)}`))).toEqual(directed);
+      });
+    } else {
+      test(`${route.path}: no bare-name cursor was ever issued, so one is refused`, async () => {
+        await sortError(path(`limit=25&cursor=${cursor(list, field, id)}`), 'cursor');
+      });
+    }
   }
 });

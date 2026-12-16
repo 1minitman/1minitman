@@ -46,10 +46,16 @@ import {
 // approval and put back to its seeded 50 in the same test.
 
 const url = process.env.ADMIN_DATABASE_URL;
+// Keys come from migrations and the admin login only updates a value (migration 0095): the test
+// keys are added and removed as the owner, and rule 6's direct permission_key change, which no
+// admin route makes, is proved on the owner login under the same four-eyes trigger.
+const ownerUrl = process.env.DATABASE_MIGRATION_URL;
 
-describe.skipIf(!url)('the admin config API on PostgreSQL', () => {
+describe.skipIf(!url || !ownerUrl)('the admin config API on PostgreSQL', () => {
   let database: Database;
   let production: Database;
+  let owner: Database;
+  let ownerProduction: Database;
   let access: AdminAccess;
   let app: ReturnType<typeof createApp>;
   let unwiredApp: ReturnType<typeof createApp>;
@@ -156,6 +162,13 @@ describe.skipIf(!url)('the admin config API on PostgreSQL', () => {
     database = createDatabase({ url: url ?? '', surface: 'admin', appEnv: 'local', max: 4 });
     // The same login, with app.env = 'production' in every transaction: the four-eyes trigger on.
     production = createDatabase({ url: url ?? '', surface: 'admin', appEnv: 'production', max: 2 });
+    owner = createDatabase({ url: ownerUrl ?? '', surface: 'admin', appEnv: 'local', max: 1 });
+    ownerProduction = createDatabase({
+      url: ownerUrl ?? '',
+      surface: 'admin',
+      appEnv: 'production',
+      max: 1,
+    });
     access = createAdminAccess({ appEnv: 'local', database });
     registerConfigExecutors(access.approvalRegistry, (adminId, event) => {
       news.push({ adminId, event });
@@ -176,14 +189,16 @@ describe.skipIf(!url)('the admin config API on PostgreSQL', () => {
       .where(eq(adminRoles.key, 'super_admin'));
     superAdmin = await makeAdmin('super', superRole?.id);
     bare = await makeAdmin('bare');
-    await withAdminTx(database, async (tx) => {
-      await tx.execute(sql`
+    await withAdminTx(owner, (tx) =>
+      tx.execute(sql`
         INSERT INTO remote_config (key, value, value_type, description, is_public, permission_key,
                                    min_value, max_value)
         VALUES (${remoteKey}, '5', 'int', 'config test key', false, 'config.remote', 1, 10),
                (${sanctionsKey}, '{"steps":1}', 'json', 'config test key', false,
                 'sanctions.manage', NULL, NULL),
-               (${prodKey}, '1', 'int', 'config test key', false, 'config.remote', NULL, NULL)`);
+               (${prodKey}, '1', 'int', 'config test key', false, 'config.remote', NULL, NULL)`),
+    );
+    await withAdminTx(database, async (tx) => {
       const [member] = (await tx.execute(
         sql`INSERT INTO users (email, first_name)
               VALUES (${`test.${run}@example.test`}, 'Test') RETURNING id`,
@@ -247,7 +262,6 @@ describe.skipIf(!url)('the admin config API on PostgreSQL', () => {
       () =>
         withAdminTx(database, async (tx) => {
           await tx.execute(sql`DELETE FROM feature_flags WHERE key LIKE ${`test.%${run}%`}`);
-          await tx.execute(sql`DELETE FROM remote_config WHERE key LIKE ${`test.cfg_${run}%`}`);
           if (versionIds.length > 0) {
             await tx.execute(sql`DELETE FROM app_versions WHERE id IN ${versionIds}`);
           }
@@ -268,7 +282,15 @@ describe.skipIf(!url)('the admin config API on PostgreSQL', () => {
         }),
       url,
     );
-    await Promise.all([database.close(), production.close()]);
+    await withAdminTx(owner, (tx) =>
+      tx.execute(sql`DELETE FROM remote_config WHERE key LIKE ${`test.cfg_${run}%`}`),
+    );
+    await Promise.all([
+      database.close(),
+      production.close(),
+      owner.close(),
+      ownerProduction.close(),
+    ]);
   });
 
   const call = (
@@ -510,7 +532,7 @@ describe.skipIf(!url)('the admin config API on PostgreSQL', () => {
       }),
     );
     const key = `test.cfg_${run}_news`;
-    await withAdminTx(database, (tx) =>
+    await withAdminTx(owner, (tx) =>
       tx.execute(sql`
         INSERT INTO remote_config (key, value, value_type, description, is_public, permission_key)
         VALUES (${key}, '1', 'int', 'config test key', false, 'config.remote')`),
@@ -793,27 +815,34 @@ describe.skipIf(!url)('the admin config API on PostgreSQL', () => {
           tx.execute(sql`UPDATE remote_config SET value = ${JSON.stringify(value)}::jsonb
                           WHERE key = ${key}`),
         );
-      await setIdle('admin.session_idle_warning_minutes', 2);
-      try {
-        let second: Promise<unknown> | undefined;
-        await withAdminTx(database, async (tx) => {
-          const key = 'admin.session_idle_warning_minutes';
-          expect(await executor.check?.(tx, key, { value: 5 })).toBeNull();
-          second = withAdminTx(
-            database,
-            async (other) =>
-              (await executor.check?.(other, 'admin.session_idle_minutes', { value: 5 })) ?? null,
+      // These are seeded keys: changed and put back under the shared lock the db seeds test
+      // reads them under, and put back to what they held, not to fixed numbers.
+      const keys = ['admin.session_idle_warning_minutes', 'admin.session_idle_minutes'];
+      await withSharedTablesLock(async () => {
+        const held = await database.sql<{ key: string; value: number }[]>`
+        SELECT key, value FROM remote_config WHERE key IN ${database.sql(keys)}`;
+        expect(held).toHaveLength(2);
+        await setIdle('admin.session_idle_warning_minutes', 2);
+        try {
+          let second: Promise<unknown> | undefined;
+          await withAdminTx(database, async (tx) => {
+            const key = 'admin.session_idle_warning_minutes';
+            expect(await executor.check?.(tx, key, { value: 5 })).toBeNull();
+            second = withAdminTx(
+              database,
+              async (other) =>
+                (await executor.check?.(other, 'admin.session_idle_minutes', { value: 5 })) ?? null,
+            );
+            await Bun.sleep(200);
+            await tx.execute(sql`UPDATE remote_config SET value = '5'::jsonb WHERE key = ${key}`);
+          });
+          expect(JSON.stringify(await second)).toContain(
+            'MOD-01 rule 46: must stay above the idle warning (5 minutes)',
           );
-          await Bun.sleep(200);
-          await tx.execute(sql`UPDATE remote_config SET value = '5'::jsonb WHERE key = ${key}`);
-        });
-        expect(JSON.stringify(await second)).toContain(
-          'MOD-01 rule 46: must stay above the idle warning (5 minutes)',
-        );
-      } finally {
-        await setIdle('admin.session_idle_warning_minutes', 5);
-        await setIdle('admin.session_idle_minutes', 30);
-      }
+        } finally {
+          for (const row of held) await setIdle(row.key, Number(row.value));
+        }
+      }, url);
     });
 
     test('the list filters by group and pages by key', async () => {
@@ -1026,9 +1055,12 @@ describe.skipIf(!url)('the admin config API on PostgreSQL', () => {
       )) as unknown as { id: string }[];
       return row?.id ?? '';
     };
-    const tryWrite = async (statement: ReturnType<typeof sql>) => {
+    const tryWrite = async (
+      statement: ReturnType<typeof sql>,
+      login: () => Database = () => production,
+    ) => {
       try {
-        await withAdminTx(production, (tx) => tx.execute(statement));
+        await withAdminTx(login(), (tx) => tx.execute(statement));
         return 'written';
       } catch (error) {
         for (let e: unknown = error; e; e = (e as { cause?: unknown }).cause) {
@@ -1075,6 +1107,7 @@ describe.skipIf(!url)('the admin config API on PostgreSQL', () => {
         tryWrite(
           sql`UPDATE remote_config SET permission_key = 'config.remote', approval_id = ${approvalId}::uuid
                WHERE key = ${sanctionsKey}`,
+          () => ownerProduction,
         );
       expect([
         await move(await approved('config.remote', 'remote_config', sanctionsKey)),
@@ -1126,6 +1159,31 @@ describe.skipIf(!url)('the admin config API on PostgreSQL', () => {
       );
       expect(killed.ok).toBe(true);
     });
+  });
+
+  test('MOD-09-API-08: the generic route never writes the sanctions ladder, asked or approved', async () => {
+    // The ladder has its own route, executor and validator (rule 27): the generic one refuses it
+    // when asked and again when an approval filed before the guard is executed.
+    const executor = remoteUpdateExecutor('sanctions.manage');
+    const ladder = { version: 2, categories: {} };
+    await withAdminTx(database, async (tx) => {
+      expect(await executor.check?.(tx, 'safety.sanctions_ladder', { value: ladder })).toEqual({
+        code: 'illegal_state',
+        details: { detail: 'Change the ladder through PUT /admin/v1/sanctions/ladder' },
+      });
+      const refused = await executor
+        .execute(tx, {
+          approvalId: crypto.randomUUID(),
+          targetId: 'safety.sanctions_ladder',
+          change: { value: ladder },
+          requestedBy: crypto.randomUUID(),
+        } as never)
+        .catch((error: unknown) => error);
+      expect((refused as { code?: string }).code).toBe('illegal_state');
+    });
+    const [row] = await database.sql<{ version: number }[]>`
+      SELECT version FROM remote_config WHERE key = 'safety.sanctions_ladder'`;
+    expect(row?.version).toBeGreaterThanOrEqual(1);
   });
 
   test('without wiring, every config route answers 503', async () => {

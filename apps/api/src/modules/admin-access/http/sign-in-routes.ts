@@ -14,9 +14,9 @@ import {
 import type { Context } from 'hono';
 import { isIP } from 'node:net';
 import { currentAdmin, type AdminGuards } from '../../../platform/auth/admin';
+import { adminEdgeCountry } from '../../../platform/auth/admin-edge';
 import { ProblemError, type ProblemDetails } from '../../../platform/errors';
 import type { AppEnv } from '../../../platform/http/context';
-import { clientCountry } from '../../../platform/observability';
 import type { Router } from '../../../platform/http/router';
 import { idempotent, type IdempotencyStore } from '../../../platform/idempotency';
 import {
@@ -42,9 +42,10 @@ const USER_AGENT_MAX = 512;
 
 export const callerFrom = (c: Context<AppEnv>): Caller => {
   const ip = clientIp(c);
-  // The edge's country (DEC-009). The admin origin only answers requests that came through the
-  // edge (the origin lock of TRX-009), so the header is the edge's, not the caller's.
-  const country = clientCountry(c);
+  // The edge's country (DEC-009 as amended by TRX-185): only the admin edge Worker's own header,
+  // set from `request.cf.country` after it drops a client's copy. `CF-IPCountry` is never read
+  // here: Cloudflare does not document overwriting one the client sent (GAP-MOD01-58).
+  const country = adminEdgeCountry(c);
   return {
     ip: isIP(ip) ? ip : null,
     userAgent: c.req.header('user-agent')?.slice(0, USER_AGENT_MAX) ?? null,

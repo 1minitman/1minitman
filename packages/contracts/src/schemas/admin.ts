@@ -1,5 +1,5 @@
 import { z } from '@hono/zod-openapi';
-import { cursorPage, directedListQuerySchema, listQuerySchema } from './pagination';
+import { cursorPage, directedListQuerySchema } from './pagination';
 import { EnvironmentSchema } from './system';
 import { boundedText } from './text';
 
@@ -93,6 +93,11 @@ export const AdminMeSchema = z
       expires_at: z.iso.datetime(),
       /** Step-up holds until then; null when no fresh factor check is in effect. */
       reauth_until: z.iso.datetime().nullable(),
+      /**
+       * Trusted-device enforcement (GAP-MOD01-59): this session must register a device first and
+       * reaches nothing else (403 `device_required`). Always false while enforcement is off.
+       */
+      device_required: z.boolean(),
     }),
     /** What is left to set up (rule 16); all done for an active admin with a factor. */
     enrolment: z.object({
@@ -328,6 +333,11 @@ export const AdminLoginAttemptSchema = z
     created_at: z.iso.datetime(),
     /** Null when the attempt named no known admin, or the admin has since been deleted. */
     admin_id: z.uuid().nullable(),
+    /**
+     * `admin_users.display_name` of that admin (GAP-MOD01-66, TRX-201); null whenever `admin_id`
+     * is null.
+     */
+    admin_display_name: z.string().nullable(),
     step: z.enum(ADMIN_LOGIN_STEPS),
     success: z.boolean(),
     failure_reason: z.string().nullable(),
@@ -341,11 +351,36 @@ export const AdminLoginAttemptSchema = z
 export const AdminLoginAttemptPageSchema =
   cursorPage(AdminLoginAttemptSchema).openapi('AdminLoginAttemptPage');
 
-/** `GET /admin-login-attempts`: newest first. */
+/**
+ * A network to search the sign-in log by: one IPv4 or IPv6 address, or a CIDR block
+ * (`102.89.34.0/24`, `2001:db8::/48`). An address alone matches that address only.
+ */
+export const AdminLoginNetworkSchema = z
+  .union([z.ipv4(), z.ipv6(), z.cidrv4(), z.cidrv6()])
+  .openapi({ description: 'An IPv4 or IPv6 address, or a CIDR block such as 102.89.34.0/24.' });
+
+/**
+ * `GET /admin-login-attempts`: newest first. Filters (GAP-MOD01-64, TRX-201) are joined with
+ * "and" and combine with the cursor: `from` inclusive and `to` exclusive, on `created_at`;
+ * `network` keeps the attempts whose address lies in it. The cursor carries only the position,
+ * so a cursor sent with other filters continues from that position through the new filters.
+ */
 export const AdminLoginAttemptListQuerySchema = directedListQuerySchema(
   ['created_at:desc'],
   'created_at:desc',
-);
+)
+  .extend({
+    success: z.enum(['true', 'false']).optional(),
+    step: z.enum(ADMIN_LOGIN_STEPS).optional(),
+    from: z.iso.datetime({ offset: true }).optional(),
+    to: z.iso.datetime({ offset: true }).optional(),
+    admin_id: z.uuid().optional(),
+    network: AdminLoginNetworkSchema.optional(),
+  })
+  .refine((query) => !query.from || !query.to || Date.parse(query.to) > Date.parse(query.from), {
+    path: ['to'],
+    message: 'Must be after from',
+  });
 
 /** Rule 5: the reason is 5 to 2,000 characters and goes into `admin_audit_log.reason`. */
 export const AdminReasonSchema = boundedText({ min: 5, max: 2000, multiline: true });
@@ -746,7 +781,7 @@ export type AuditFilters = z.infer<typeof AuditFiltersSchema>;
  * (rule 39); a wider range is a 422 `out_of_range` on `to`. Newest first unless
  * `sort=created_at:asc` ([ADM §1.4] `sort=<field>:<asc|desc>`).
  */
-export const AuditListQuerySchema = listQuerySchema(
+export const AuditListQuerySchema = directedListQuerySchema(
   ['created_at:desc', 'created_at:asc'],
   'created_at:desc',
 )
@@ -775,6 +810,61 @@ export const AuditEntrySchema = z
   .openapi('AuditEntry');
 
 export const AuditEntryPageSchema = cursorPage(AuditEntrySchema).openapi('AuditEntryPage');
+
+/**
+ * `GET /roles/{role_id}/history` ([ADM A05] "History (audit rows for this role)"; TRX-183): the
+ * role's own rows (`admin_role`), the rows of its grants (`admin_user_role`) and the executed
+ * `grant.create` rows that gave it (`admin_user`, `after.role_id`). Served under `roles.read`, not
+ * `audit.read`, so a row carries no session, IP, user agent or request id, the grantee comes as a
+ * display name, and `before` and `after` keep only the role and grant fields.
+ */
+export const AdminRoleHistoryQuerySchema = directedListQuerySchema(
+  ['created_at:desc', 'created_at:asc'],
+  'created_at:desc',
+);
+
+export const ROLE_HISTORY_TARGET_TYPES = ['admin_role', 'admin_user_role', 'admin_user'] as const;
+
+export const AdminRoleHistoryEntrySchema = z
+  .object({
+    id: BigintTextSchema,
+    created_at: z.iso.datetime(),
+    actor_kind: z.enum(AUDIT_ACTOR_KINDS),
+    admin_id: z.uuid().nullable(),
+    admin_display_name: z.string().nullable(),
+    action: z.string(),
+    target_type: z.enum(ROLE_HISTORY_TARGET_TYPES),
+    target_id: z.string().nullable(),
+    /** The admin a grant row is about; null on the role's own rows. */
+    grantee_id: z.uuid().nullable(),
+    grantee_display_name: z.string().nullable(),
+    reason: z.string().nullable(),
+    approval_id: z.uuid().nullable(),
+    /**
+     * The display name of the admin who asked for `approval_id`, whatever its state (TRX-195);
+     * null when the row has no approval. On an executed row the actor is the approver, so this
+     * is how the row names who asked.
+     */
+    requester_display_name: z.string().nullable(),
+    /**
+     * The display name of the admin who approved `approval_id` (TRX-195, GAP-MOD01-60): set
+     * while the request is `approved`, `executed` or `failed`; null when the row has no approval
+     * or it is pending, rejected, expired or cancelled. A name only, as the actor's.
+     */
+    approver_display_name: z.string().nullable(),
+    /**
+     * A `role.clone` row's source role (`after.source_role_id`) by name (TRX-195); null on every
+     * other row, and when that role no longer exists.
+     */
+    source_role_name: z.string().nullable(),
+    before: z.record(z.string(), z.unknown()).nullable(),
+    after: z.record(z.string(), z.unknown()).nullable(),
+  })
+  .openapi('AdminRoleHistoryEntry');
+
+export const AdminRoleHistoryPageSchema = cursorPage(AdminRoleHistoryEntrySchema).openapi(
+  'AdminRoleHistoryPage',
+);
 
 /**
  * Where a row stands in the chain (TRX-117 (5) as amended by TRX-119), read from the latest
@@ -897,6 +987,16 @@ export const AuditExportRequestSchema = z
   })
   .openapi('AuditExportRequest');
 
+/** The permission matrix export ([ADM A05], GAP-MOD01-42, TRX-184): CSV only. */
+export const ROLE_MATRIX_EXPORT_FORMATS = ['csv'] as const;
+
+export const RoleMatrixExportRequestSchema = z
+  .object({
+    format: z.enum(ROLE_MATRIX_EXPORT_FORMATS),
+    reason: AdminReasonSchema,
+  })
+  .openapi('RoleMatrixExportRequest');
+
 export const AdminExportSchema = z
   .object({
     id: z.uuid(),
@@ -922,7 +1022,7 @@ export const AdminExportSchema = z
  * `GET /exports` (GAP-MOD01-05 (d), TRX-118): the caller's own exports, newest first. Filters:
  * `status`, and `module` (the console page code, `A07`).
  */
-export const AdminExportListQuerySchema = listQuerySchema(
+export const AdminExportListQuerySchema = directedListQuerySchema(
   ['created_at:desc'],
   'created_at:desc',
 ).extend({
@@ -950,6 +1050,7 @@ export const ADMIN_ALERT_RULES = [
   'spray',
   'offhours_super_admin',
   'passkey_anomaly',
+  'new_trusted_device',
 ] as const;
 
 export const ADMIN_ALERT_STATUSES = ['open', 'expected', 'not_me', 'network_blocked'] as const;
@@ -982,10 +1083,10 @@ export const AdminSecurityAlertSchema = z
 export const AdminSecurityAlertPageSchema =
   cursorPage(AdminSecurityAlertSchema).openapi('AdminSecurityAlertPage');
 
-/** `GET /security-alerts`: newest first; filters are joined with "and". */
-export const AdminSecurityAlertListQuerySchema = listQuerySchema(
-  ['created_at'],
-  'created_at',
+/** `GET /security-alerts`: newest first (`created_at:desc`); filters are joined with "and". */
+export const AdminSecurityAlertListQuerySchema = directedListQuerySchema(
+  ['created_at:desc'],
+  'created_at:desc',
 ).extend({
   admin_id: z.uuid().optional(),
   status: z.enum(ADMIN_ALERT_STATUSES).optional(),
@@ -1053,23 +1154,24 @@ export const ADMIN_LIST_SORTS = ['created_at:desc', 'display_name:asc'] as const
  * (TRX-120): the status filter and `inactive_days` cover them. `q` is an exact e-mail when it holds
  * `@`, otherwise the start of either name.
  */
-export const AdminUserListQuerySchema = listQuerySchema(ADMIN_LIST_SORTS, 'created_at:desc').extend(
-  {
-    status: z.enum(ADMIN_STATUSES).optional(),
-    role: z
-      .string()
-      .regex(/^[a-z_]{3,40}$/)
-      .optional(),
-    country: z
-      .string()
-      .regex(/^[A-Z]{2}$/)
-      .optional(),
-    mfa_gap: z.enum(['true', 'false']).optional(),
-    /** No audit row in this many days. */
-    inactive_days: z.enum(['30', '60', '90']).optional(),
-    q: z.string().trim().min(1).max(254).optional(),
-  },
-);
+export const AdminUserListQuerySchema = directedListQuerySchema(
+  ADMIN_LIST_SORTS,
+  'created_at:desc',
+).extend({
+  status: z.enum(ADMIN_STATUSES).optional(),
+  role: z
+    .string()
+    .regex(/^[a-z_]{3,40}$/)
+    .optional(),
+  country: z
+    .string()
+    .regex(/^[A-Z]{2}$/)
+    .optional(),
+  mfa_gap: z.enum(['true', 'false']).optional(),
+  /** No audit row in this many days. */
+  inactive_days: z.enum(['30', '60', '90']).optional(),
+  q: z.string().trim().min(1).max(254).optional(),
+});
 
 export const AdminUserRoleChipSchema = z.object({
   key: z.string(),
@@ -1197,7 +1299,7 @@ export const AdminDevicePageSchema = cursorPage(AdminDeviceSchema).openapi('Admi
  * `GET /admin-devices`: newest first. Without `admins.manage` only the caller's own devices, and
  * `admin_id` of another admin is 403; with it, everyone's unless `admin_id` is given.
  */
-export const AdminDeviceListQuerySchema = listQuerySchema(
+export const AdminDeviceListQuerySchema = directedListQuerySchema(
   ['registered_at:desc'],
   'registered_at:desc',
 ).extend({

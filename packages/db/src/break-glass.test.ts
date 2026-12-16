@@ -6,26 +6,14 @@ import { adminRoles, adminUserRoles, adminUsers } from './schema';
 import { databaseReady } from './test-env';
 import { type Tx, withAdminTx } from './transactions';
 
-// `superAdminRecipients` (MOD-01-API-09 (c), point 18; reused by MOD-02's config news,
-// GAP-MOD02-39) as a typed Drizzle query (MOD-01-API-followup-typed-recipients, P-0210). The raw
-// SQL it replaced is kept below as the reference: the typed query must answer exactly as it did,
-// in the same order. Every row written here is synthetic and rolled back.
+// `superAdminRecipients` and `superAdminRecipientsSql` (MOD-01-API-09 (c), point 18): the one
+// rule for who is told, shared by the API, the break-glass flow and the worker (GAP-MOD02-39;
+// MOD-02-API-followup-super-admin-recipients, P-0328, which made it one SQL template for both
+// drivers). These tests pin the rule; the worker's run of the same template is pinned in
+// `apps/worker/src/platform/super-admins.integration.test.ts`. Every row written here is
+// synthetic and rolled back.
 const url = process.env.ADMIN_DATABASE_URL;
 const ready = databaseReady({ ADMIN_DATABASE_URL: url });
-
-/** The query as it stood before P-0210, word for word. */
-const referenceRecipients = async (tx: Tx) =>
-  (
-    await tx.execute<{ admin_id: string }>(sql`
-    SELECT DISTINCT g.admin_id::text AS admin_id
-    FROM admin_user_roles g
-    JOIN admin_roles r ON r.id = g.role_id AND r.key = ${BREAK_GLASS_ROLE}
-    JOIN admin_users u ON u.id = g.admin_id
-    WHERE u.status = 'active' AND NOT u.is_break_glass AND g.scope_kind = 'global'
-      AND NOT g.is_break_glass AND g.revoked_at IS NULL
-      AND (g.expires_at IS NULL OR g.expires_at > now())
-    ORDER BY 1`)
-  ).map((row) => row.admin_id);
 
 /**
  * The database's one break-glass account (`uq_one_break_glass`), active for this rolled-back
@@ -69,7 +57,7 @@ class Rollback<T> extends Error {
   }
 }
 
-describe.skipIf(!ready)('superAdminRecipients, typed', () => {
+describe.skipIf(!ready)('superAdminRecipients (GAP-MOD02-39)', () => {
   let admin: Database;
   const rolledBack = <T>(fn: (tx: Tx) => Promise<T>): Promise<T> =>
     withAdminTx(admin, async (tx) => {
@@ -154,26 +142,20 @@ describe.skipIf(!ready)('superAdminRecipients, typed', () => {
     return { told, left };
   };
 
-  test('the same admins as the raw SQL: active, live global grant, break-glass left out', async () => {
-    const { typed, reference, told, left } = await rolledBack(async (tx) => {
+  test('active, live global grant (time-bound until it expires); break-glass, expired, revoked, scoped and suspended left out', async () => {
+    const { typed, told, left } = await rolledBack(async (tx) => {
       const ids = await seed(tx);
-      return {
-        typed: await superAdminRecipients(tx),
-        reference: await referenceRecipients(tx),
-        ...ids,
-      };
+      return { typed: await superAdminRecipients(tx), ...ids };
     });
-    // Compared on this test's own admins: suites running in parallel may commit admins of their
-    // own between the two reads.
+    // Compared on this test's own admins: suites running in parallel may commit admins of their own.
     const mine = new Set<string>([...Object.values(told), ...Object.values(left)]);
     const own = (ids: string[]) => ids.filter((id) => mine.has(id));
-    expect(own(typed)).toEqual(own(reference));
     expect(own(typed)).toEqual([told.first, told.later]);
     for (const id of Object.values(left)) expect(typed).not.toContain(id);
   });
 
   test('an activated break-glass account (a live break-glass grant) is still left out', async () => {
-    const { typed, reference, account, told } = await rolledBack(async (tx) => {
+    const { typed, account, told } = await rolledBack(async (tx) => {
       // The account as `POST /break-glass/activate` leaves it: a live, global, break-glass grant
       // of the role, as another suite may have committed it.
       const account = await breakGlassAccount(tx, crypto.randomUUID().slice(0, 8));
@@ -191,7 +173,6 @@ describe.skipIf(!ready)('superAdminRecipients, typed', () => {
       const ids = await seed(tx);
       return {
         typed: await superAdminRecipients(tx),
-        reference: await referenceRecipients(tx),
         account,
         ...ids,
       };
@@ -199,11 +180,10 @@ describe.skipIf(!ready)('superAdminRecipients, typed', () => {
     expect(typed).not.toContain(account);
     const mine = new Set<string>([account, ...Object.values(told)]);
     const own = (ids: string[]) => ids.filter((id) => mine.has(id));
-    expect(own(typed)).toEqual(own(reference));
     expect(own(typed)).toEqual([told.first, told.later]);
   });
 
-  test('in the same order as the raw SQL: by id as text, each admin once', async () => {
+  test('in id order: by id as text, each admin once', async () => {
     const { typed, told } = await rolledBack(async (tx) => {
       const ids = await seed(tx);
       return { typed: await superAdminRecipients(tx), ...ids };

@@ -56,11 +56,21 @@ export interface OAuthClientIds {
 
 const orNull = (value: string | undefined) => (value ? value : null);
 
+/** `sign_in` in the bootstrap (TRX-194): whether P1 is offered. */
+export interface SignInMethods {
+  phone: boolean;
+}
+
 export const createConfigBootstrap = (deps: {
   config: PlatformConfig;
   source: BootstrapSource;
   catalogueVersions: CatalogueVersions;
   oauthClientIds?: OAuthClientIds;
+  /**
+   * The sign-in methods a client may offer besides e-mail (GAP-MOD03-99): phone sign-in only where
+   * the phone module says it can work. Asked on every call; absent, phone reads false.
+   */
+  signInMethods?: () => SignInMethods;
   now?: () => Date;
 }) => {
   const now = deps.now ?? (() => new Date());
@@ -136,6 +146,7 @@ export const createConfigBootstrap = (deps: {
         google_web_client_id: orNull(deps.oauthClientIds?.googleWeb),
         apple_services_id: orNull(deps.oauthClientIds?.appleServices),
       },
+      sign_in: { phone: deps.signInMethods?.().phone ?? false },
     };
   };
 };

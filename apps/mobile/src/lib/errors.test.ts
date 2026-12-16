@@ -49,6 +49,13 @@ describe('errorFromResponse', () => {
     expect(errorFromResponse(423, problem('locked', 423, { until }), null).until).toBe(until);
   });
 
+  it('carries the wrong-code tries left, and null when the problem has none', () => {
+    expect(
+      errorFromResponse(422, problem('code_wrong', 422, { tries_left: 3 }), null).triesLeft,
+    ).toBe(3);
+    expect(errorFromResponse(410, problem('code_expired', 410), null).triesLeft).toBeNull();
+  });
+
   it('treats a code from a newer API by status class and never crashes', () => {
     expect(errorFromResponse(409, problem('brand_new_code', 409), null).retry).toBe('never');
     expect(errorFromResponse(503, problem('brand_new_code', 503), null).retry).toBe('backoff');

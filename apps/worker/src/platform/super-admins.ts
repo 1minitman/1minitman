@@ -1,4 +1,4 @@
-import type { QuerySql } from '@1minitman/db';
+import { superAdminRecipientsSql, type QuerySql } from '@1minitman/db';
 
 /** A console notification to the super admins (GAP-MOD02-33, GAP-MOD02-35, TRX-153). */
 export interface SuperAdminNote {
@@ -13,21 +13,16 @@ export interface SuperAdminNote {
 }
 
 /**
- * One priority-1 bell row for each active admin with a live global `super_admin` grant that is
- * not break-glass: the recipients `superAdminRecipients` names for the API (`packages/db`), in
- * one statement, on the worker's pool or inside the caller's transaction. Returns how many rows were written.
+ * One priority-1 bell row for each super admin `superAdminRecipientsSql` names (`packages/db`,
+ * GAP-MOD02-39): the API's recipients, from the same SQL template on this driver's tag, in one statement, on the worker's
+ * pool or inside the caller's transaction. Returns how many rows were written.
  */
 export const notifySuperAdmins = async (sql: QuerySql, note: SuperAdminNote): Promise<number> => {
   const title = [...note.title].slice(0, 120).join('');
   const rows = await sql<{ admin_id: string }[]>`
     INSERT INTO admin_notifications (admin_id, type, priority, title, link, dedupe_key)
-    SELECT DISTINCT g.admin_id, ${note.type}, 1, ${title}, ${note.link}, ${note.dedupeKey}
-      FROM admin_user_roles g
-      JOIN admin_roles r ON r.id = g.role_id AND r.key = 'super_admin'
-      JOIN admin_users u ON u.id = g.admin_id
-     WHERE u.status = 'active' AND NOT u.is_break_glass AND g.scope_kind = 'global'
-       AND NOT g.is_break_glass AND g.revoked_at IS NULL
-       AND (g.expires_at IS NULL OR g.expires_at > now())
+    SELECT r.admin_id::uuid, ${note.type}, 1, ${title}, ${note.link}, ${note.dedupeKey}
+      FROM (${superAdminRecipientsSql(sql)}) AS r
     ON CONFLICT (admin_id, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING
     RETURNING admin_id`;
   return rows.length;

@@ -188,6 +188,10 @@ export type {
   AbuseVerdict,
 } from './application/abuse-rules';
 export { mountSignupRoutes, type SignupRoutesDeps } from './http/signup-routes';
+// The evaluator and its PostgreSQL ports, for the other modules that check member text
+// (MOD-04-API-01: bio, job title and employer; ruling R9: MOD-04's prompts use it on `prompt_text`).
+export { createAbuseRuleEvaluator } from './application/abuse-rules';
+export { postgresAbuseHitRecorder, postgresAbuseRuleSource } from './infrastructure/signup-store';
 
 // GAP-MOD03-62, GAP-MOD03-63: the account status the member guard reads.
 export { postgresAccountStatus } from './infrastructure/account-status';
@@ -249,6 +253,7 @@ export { mountOnboardingRoutes, type OnboardingRoutesDeps } from './http/onboard
 export { createMemberSetupModule, type MemberSetupModuleDeps } from './signup-module';
 export type { MemberSetup } from './application/member-setup';
 export { mountMemberSetupRoutes, type MemberSetupRoutesDeps } from './http/member-setup-routes';
+export { mountPublicLegalRoutes } from './http/public-legal-routes';
 
 // MOD-03-API-07: phone sign-in (P1; GAP-MOD03-34 to -40).
 export { createPhoneSignInModule, type PhoneSignInModuleDeps } from './phone-module';
@@ -267,3 +272,9 @@ export {
   mountSignInMethodsRoutes,
   type SignInMethodsRoutesDeps,
 } from './http/sign-in-methods-routes';
+
+// The member's entitlement cache key, for modules that change entitlements (MOD-06-API-06).
+export { entitlementCacheKey } from './infrastructure/onboarding-store';
+// MOD-06-API-03: the badge phone step matches a challenge to the number it was sent to.
+export { destinationHash } from './domain/otp';
+export type { OtpService } from './application/otp-service';

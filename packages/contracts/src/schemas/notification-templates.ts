@@ -141,7 +141,7 @@ export const TemplatePartProblemSchema = z
     z.object({ code: z.literal('copy_missing') }),
     /** The copy names an argument the sample values do not give. */
     z.object({ code: z.literal('missing_value'), name: z.string() }),
-    /** Valid ICU that delivery v1 cannot render yet: plural, select (GAP-MOD11-19). */
+    /** Copy delivery cannot render: not valid ICU, or a date or time argument (GAP-MOD11-19). */
     z.object({ code: z.literal('unrenderable') }),
     /** The copy is not valid ICU. */
     z.object({

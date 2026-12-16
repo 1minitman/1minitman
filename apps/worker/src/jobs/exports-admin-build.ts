@@ -20,6 +20,13 @@ import {
   jsonLine,
   type AuditExportRow,
 } from '../exports/audit-file';
+import {
+  MATRIX_KIND,
+  MATRIX_MODULE,
+  matrixCsv,
+  matrixExportKey,
+  type MatrixData,
+} from '../exports/matrix-file';
 import type { ExportStorage } from '../exports/settings';
 import { defineJob } from '../platform/job';
 import { errorLabel, type Logger } from '../platform/logger';
@@ -56,6 +63,9 @@ const FILTER_KEYS = [
 
 export interface Claim {
   id: string;
+  /** What to build: `A07`/`audit_log` or `A05`/`role_matrix`; anything else is refused. */
+  module: string;
+  kind: string;
   format: string;
   filters: Record<string, unknown>;
   claimedAt: Date;
@@ -70,25 +80,31 @@ export interface ExportsBuildDeps {
 
 /**
  * Takes the oldest exportable row in a short transaction: a `queued` one, or a `building` one
- * whose lease has run out. Rows another worker holds are skipped (`SKIP LOCKED`).
+ * whose lease has run out. Rows another worker holds are skipped (`SKIP LOCKED`). Every kind is
+ * claimed, so one the job cannot build fails with a reason instead of waiting for ever.
  */
 export const claimExport = async (database: Database, at: Date): Promise<Claim | null> => {
   const staleBefore = new Date(at.getTime() - EXPORT_LEASE_MS);
   const rows = await withWorkerTx(database, (tx) =>
-    tx.execute<{ id: string; format: string; filters: Record<string, unknown> }>(sql`
+    tx.execute<{
+      id: string;
+      module: string;
+      kind: string;
+      format: string;
+      filters: Record<string, unknown>;
+    }>(sql`
       UPDATE admin_exports SET status = 'building', claimed_at = ${at.toISOString()}::timestamptz
        WHERE id = (
          SELECT id FROM admin_exports
-          WHERE module = ${AUDIT_MODULE} AND kind = ${AUDIT_KIND}
-            AND (status = 'queued'
-                 OR (status = 'building' AND claimed_at < ${staleBefore.toISOString()}::timestamptz))
+          WHERE status = 'queued'
+             OR (status = 'building' AND claimed_at < ${staleBefore.toISOString()}::timestamptz)
           ORDER BY created_at, id
           LIMIT 1
           FOR UPDATE SKIP LOCKED)
-      RETURNING id, format, filters`),
+      RETURNING id, module, kind, format, filters`),
   );
   const row = rows[0];
-  return row ? { id: row.id, format: row.format, filters: row.filters, claimedAt: at } : null;
+  return row ? { ...row, claimedAt: at } : null;
 };
 
 /** The link life in hours, or null when the value is not a whole number within 1–24. */
@@ -118,7 +134,7 @@ const isExportFormat = (value: string): value is 'csv' | 'jsonl' =>
   value === 'csv' || value === 'jsonl';
 
 /** The range and filters the API stored (TRX-117), checked again: the row is data, not code. */
-export const requestOf = (claim: Claim) => {
+export const requestOf = (claim: Pick<Claim, 'format' | 'filters'>) => {
   const format = isExportFormat(claim.format) ? claim.format : null;
   if (!format) throw new ExportRefused('format');
   const { from, to } = claim.filters;
@@ -211,6 +227,45 @@ export const writeAuditFile = async (
   return { rowCount, bytes, sha256: hash.digest('hex') };
 };
 
+/** What a claim builds: an audit export, a matrix export, or a refusal (`ExportRefused`). */
+export type Plan = { kind: 'audit'; request: ReturnType<typeof requestOf> } | { kind: 'matrix' };
+
+export const planOf = (claim: Claim): Plan => {
+  if (claim.module === AUDIT_MODULE && claim.kind === AUDIT_KIND) {
+    return { kind: 'audit', request: requestOf(claim) };
+  }
+  if (claim.module === MATRIX_MODULE && claim.kind === MATRIX_KIND) {
+    if (claim.format !== 'csv') throw new ExportRefused('format');
+    return { kind: 'matrix' };
+  }
+  throw new ExportRefused('kind');
+};
+
+/** The matrix as `/access/matrix` reads it, live roles only; one short statement each. */
+export const readMatrix = async (database: Database): Promise<MatrixData> => {
+  const [permissions, roles, holds] = await Promise.all([
+    database.db.execute<{ key: string; domain: string; allowed_scopes: string[] }>(sql`
+      SELECT key, domain, allowed_scopes::text[] AS allowed_scopes FROM admin_permissions`),
+    database.db.execute<{ id: string; name: string; is_system: boolean }>(sql`
+      SELECT id::text AS id, name, is_system FROM admin_roles WHERE archived_at IS NULL`),
+    database.db.execute<{ role_id: string; permission_key: string }>(sql`
+      SELECT role_id::text AS role_id, permission_key FROM admin_role_permissions`),
+  ]);
+  return { permissions: [...permissions], roles: [...roles], holds: [...holds] };
+};
+
+/** Writes the matrix file; its row count, size and SHA-256. */
+const writeMatrixFile = async (database: Database, path: string) => {
+  const { text, rowCount } = matrixCsv(await readMatrix(database));
+  const body = Buffer.from(text, 'utf8');
+  await Bun.write(path, body);
+  return {
+    rowCount,
+    bytes: body.byteLength,
+    sha256: createHash('sha256').update(body).digest('hex'),
+  };
+};
+
 /** Ends a claim, only while it is still ours: a reclaimed export is never finished twice. */
 const finish = async (
   database: Database,
@@ -244,15 +299,16 @@ const finish = async (
 /** Ends the claim as failed; false when another worker has taken the export over since. */
 const fail = async (database: Database, claim: Claim, error: string, logger: Logger) => {
   const ended = await finish(database, claim, { status: 'failed', error }, false);
-  logger.warn('audit export failed', { export_id: claim.id, error, ended });
+  logger.warn('export failed', { export_id: claim.id, kind: claim.kind, error, ended });
   return ended;
 };
 
 /**
- * `exports.admin.build` (MOD-01-WRK-02, rule 40; TRX-117, TRX-118). Every minute (migration
- * 0011): claims one audit export, writes CSV or JSONL with the hashes to a temporary file, PUTs it
- * to the `exports` bucket and marks it `ready` with `expires_at` = now + the link life, and the
- * requester's `export.ready` notification, in one short transaction.
+ * `exports.admin.build` (MOD-01-WRK-02, rule 40; TRX-117, TRX-118, TRX-184). Every minute
+ * (migration 0011): claims one export, writes it to a temporary file (an audit export as CSV or
+ * JSONL with the hashes; the permission matrix as CSV), PUTs it to the `exports` bucket and marks
+ * it `ready` with `expires_at` = now + the link life, and the requester's `export.ready`
+ * notification, in one short transaction. A kind it cannot build fails as `invalid_request:kind`.
  */
 export const createExportsAdminBuild = (deps: ExportsBuildDeps) =>
   defineJob({
@@ -269,26 +325,31 @@ export const createExportsAdminBuild = (deps: ExportsBuildDeps) =>
       }
       // Read before any work: an unusable key leaves the row to be claimed again (TRX-118).
       const hours = await linkHours(database);
-      let request: ReturnType<typeof requestOf>;
+      let plan: Plan;
       try {
-        request = requestOf(claim);
+        plan = planOf(claim);
       } catch (error) {
         if (!(error instanceof ExportRefused)) throw error;
         await fail(database, claim, `invalid_request:${error.message}`, logger);
         return;
       }
-      const key = auditExportKey(claim.id, request.format);
-      const dir = await mkdtemp(join(tmpdir(), 'audit-export-'));
+      const format = plan.kind === 'audit' ? plan.request.format : 'csv';
+      const key =
+        plan.kind === 'audit' ? auditExportKey(claim.id, format) : matrixExportKey(claim.id);
+      const dir = await mkdtemp(join(tmpdir(), 'admin-export-'));
       try {
-        const path = join(dir, `export.${request.format}`);
-        const file = await writeAuditFile(database, path, request, {
-          batchRows: deps.batchRows ?? EXPORT_BATCH_ROWS,
-          ...(signal ? { signal } : {}),
-        });
+        const path = join(dir, `export.${format}`);
+        const file =
+          plan.kind === 'audit'
+            ? await writeAuditFile(database, path, plan.request, {
+                batchRows: deps.batchRows ?? EXPORT_BATCH_ROWS,
+                ...(signal ? { signal } : {}),
+              })
+            : await writeMatrixFile(database, path);
         await putObject(
           storage.target,
           key,
-          { file: Bun.file(path), sha256: file.sha256, contentType: CONTENT_TYPES[request.format] },
+          { file: Bun.file(path), sha256: file.sha256, contentType: CONTENT_TYPES[format] },
           signal ? { signal } : {},
         );
         const readyAt = now();
@@ -306,11 +367,12 @@ export const createExportsAdminBuild = (deps: ExportsBuildDeps) =>
           true,
         );
         if (!ended) {
-          logger.warn('audit export was claimed again before it finished', { export_id: claim.id });
+          logger.warn('export was claimed again before it finished', { export_id: claim.id });
           return;
         }
-        logger.info('audit export ready', {
+        logger.info('export ready', {
           export_id: claim.id,
+          kind: claim.kind,
           rows: file.rowCount,
           bytes: file.bytes,
         });

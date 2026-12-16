@@ -164,3 +164,20 @@ export const trustedContactMessages = pgTable('trusted_contact_messages', {
   createdAt: timestamp('created_at', TIMESTAMPTZ).notNull().defaultNow(),
   channel: notifChannel(),
 });
+
+/**
+ * D16 rows [SQL `inbox_items`]: one for every push (rule 3), written by `notifications.deliver`.
+ * Row-level security `inbox_own`: a member transaction sees its own rows only. Read by
+ * `GET /v1/me/activity` and marked by `POST /v1/me/activity/read-all` (MOD-11-API-03).
+ */
+export const inboxItems = pgTable('inbox_items', {
+  id: uuid().primaryKey().default(sql`uuid_v7()`),
+  userId: uuid('user_id').notNull(),
+  templateCode: text('template_code').notNull(),
+  params: jsonb().notNull().default({}),
+  actorUserId: uuid('actor_user_id'),
+  deepLink: text('deep_link').notNull(),
+  groupKey: text('group_key'),
+  readAt: timestamp('read_at', TIMESTAMPTZ),
+  createdAt: timestamp('created_at', TIMESTAMPTZ).notNull().defaultNow(),
+});
