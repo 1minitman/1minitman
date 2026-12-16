@@ -129,6 +129,7 @@ export {
   queueReportReviewedNotice,
 } from './infrastructure/case-store';
 export { unavailableRestrictions } from './infrastructure/restrictions';
+export { supportTicketCases } from './infrastructure/support-escalation';
 export type {
   AgeCheckDecideAnswer,
   AgeCheckDocumentView,

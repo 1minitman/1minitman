@@ -165,8 +165,8 @@ export const adminSupportEscalateRoute = createRoute({
   path: '/support/tickets/{id}/escalate',
   summary: 'Escalate to trust and safety',
   description:
-    'Opens a trust-and-safety case for the ticket (rule 10). 503 until the case path is wired ' +
-    '(GAP-MOD14-24).',
+    "Opens or reuses the member's trust-and-safety case for this ticket (rule 10; one case per " +
+    'ticket), reopening a closed one. Each escalation is audited; the ticket is unchanged.',
   request: { headers: IdempotencyHeadersSchema, params: ID },
   responses: {
     ...problemResponses(
