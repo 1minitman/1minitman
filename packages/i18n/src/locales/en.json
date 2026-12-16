@@ -219,7 +219,7 @@
   "error.web_only": "This purchase is made on the web. Open 1minitman in your browser to continue.",
   "error.already_paid": "You have already paid for this. Refresh to see it on your account.",
   "error.subscription_exists": "You already have a plan. Manage it from your account instead.",
-  "error.verification_required": "Get your Black Badge first, then you can choose this plan.",
+  "error.verification_required": "Only verified members can do this. Verify your profile first, then try again.",
   "error.trial_already_used": "Your free trial has already been used. Choose Premium to keep going.",
   "error.not_in_grace": "Your plan is paid up. There is no payment to retry.",
   "error.subscription_ending": "Your plan is set to end. You can choose a new plan once it has ended.",

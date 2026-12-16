@@ -794,6 +794,37 @@
           "expired",
           "revoked"
         ]
+      },
+      "VenueCategory": {
+        "type": "string",
+        "enum": [
+          "cafe",
+          "restaurant",
+          "gallery",
+          "park",
+          "mall",
+          "culture",
+          "other_public"
+        ]
+      },
+      "VenuePoint": {
+        "type": "object",
+        "properties": {
+          "latitude": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90
+          },
+          "longitude": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
+          }
+        },
+        "required": [
+          "latitude",
+          "longitude"
+        ]
       }
     },
     "parameters": {}

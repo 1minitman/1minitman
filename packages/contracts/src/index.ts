@@ -53,6 +53,7 @@ export * from './schemas/badge';
 export * from './schemas/discovery';
 export * from './schemas/messaging';
 export * from './schemas/groups';
+export * from './schemas/meetups';
 export * from './analytics';
 export * from './schemas/events';
 export * from './schemas/abuse-rules';
