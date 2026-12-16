@@ -8,6 +8,7 @@ import { billingSync } from './billing-sync';
 import { badgeAutodecide } from './badge-autodecide';
 import { spotlightSchedule } from './spotlight-schedule';
 import { spotlightStart } from './spotlight-start';
+import { reportsUrgentNotify } from './reports-urgent-notify';
 import { checkinDue, checkinEscalate } from './checkin-jobs';
 import { dmExpire } from './dm-expire';
 import { introExpire } from './intro-expire';
@@ -98,6 +99,8 @@ export const jobs: JobDefinition[] = [
   billingDisputesSync,
   // MOD-06-WRK-01 (P-0418, TRX-230): the Black Badge auto-decision sweep.
   badgeAutodecide,
+  // MOD-09 rule 2 (P-0651, TRX-432): urgent reports ring the safety desk's bell.
+  reportsUrgentNotify,
   // MOD-07-WRK-02 (P-0436, TRX-240): Spotlight planning and turns.
   spotlightSchedule,
   spotlightStart,
