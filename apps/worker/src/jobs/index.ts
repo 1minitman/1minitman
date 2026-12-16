@@ -46,6 +46,7 @@ import { partitionsEnsure } from './partitions-ensure';
 import { partitionsRetain } from './partitions-retain';
 import { createVendorHealth } from './vendor-health';
 import { cooldownsPurge } from './cooldowns-purge';
+import { groupInvitesExpire } from './group-invites-expire';
 import { quotaReset } from './quota-reset';
 
 export { pendingJobs } from './pending';
@@ -69,6 +70,7 @@ export const jobs: JobDefinition[] = [
   }) as JobDefinition,
   // MOD-07-WRK-01 (P-0435): feed.refill waits for the deck's wiring follow-up (pending).
   cooldownsPurge,
+  groupInvitesExpire,
   quotaReset,
   partitionsEnsure,
   partitionsRetain,
