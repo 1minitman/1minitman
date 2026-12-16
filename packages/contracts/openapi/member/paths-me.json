@@ -5590,7 +5590,7 @@
         ],
         "x-rate-limit-policy": null,
         "summary": "Account standing",
-        "description": "H6 and AS1: the live sanction (the most severe when several are live), the appeal of it, whether and until when an appeal is accepted (`appeals.window_days`), the reply promise (`appeals.sla_hours`), paid days credited back at the last lift, and the actions offered. Open to every live account status, suspended and banned included (TRX-005).",
+        "description": "H6 and AS1: the live sanction (the most severe when several are live), the appeal of it, whether and until when an appeal is accepted (`appeals.window_days`), the reply promise (`appeals.sla_hours`), paid days credited back at the last lift, and the actions offered. Open to every live account status, suspended and banned included (TRX-005). `legal` lists the Terms, Privacy and Guidelines versions the member is asked to re-accept (MOD-16-API-01b; GAP-MOD16-02, -22): read-only, `blocking` once the version is in effect.",
         "responses": {
           "200": {
             "description": "The standing.",
@@ -9282,6 +9282,9 @@
                 "sign_out"
               ]
             }
+          },
+          "legal": {
+            "$ref": "#/components/schemas/AccountStatusLegal"
           }
         },
         "required": [
@@ -9292,7 +9295,60 @@
           "appeal_until",
           "appeal_reply_hours",
           "credited_days",
-          "actions"
+          "actions",
+          "legal"
+        ]
+      },
+      "AccountStatusLegal": {
+        "type": "object",
+        "properties": {
+          "pending": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LegalPending"
+            }
+          }
+        },
+        "required": [
+          "pending"
+        ]
+      },
+      "LegalPending": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "terms",
+              "privacy",
+              "guidelines"
+            ]
+          },
+          "version": {
+            "type": "string"
+          },
+          "reaccept_from": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "effective_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "blocking": {
+            "type": "boolean",
+            "description": "True once the version is in effect (`effective_at` passed, or none set): the client shows the blocking re-accept screen. Advisory: the API refuses nothing else because of it, and no account state changes."
+          }
+        },
+        "required": [
+          "kind",
+          "version",
+          "reaccept_from",
+          "effective_at",
+          "blocking"
         ]
       },
       "MemberAnnouncementList": {

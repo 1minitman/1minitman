@@ -8,6 +8,7 @@ import { createAppealService } from './application/appeals';
 import { createStandingService } from './application/standing';
 import type {
   AppealRow,
+  LegalPendingItem,
   RestrictionRow,
   StandingStore,
   StandingTx,
@@ -56,6 +57,9 @@ interface State {
   inserts: { restrictionId: string; text: string; slaHours: number }[];
   /** Simulates a concurrent appeal committing between the check and the insert. */
   raceOnInsert?: boolean;
+  /** What the legal port answers (MOD-16-API-01b), and whom it was asked about. */
+  legalPending: LegalPendingItem[];
+  legalAsked: string[];
 }
 
 const harness = (over: Partial<State> = {}) => {
@@ -67,6 +71,8 @@ const harness = (over: Partial<State> = {}) => {
     appeals: new Map(),
     config: { 'appeals.window_days': 30, 'appeals.sla_hours': 48 },
     inserts: [],
+    legalPending: [],
+    legalAsked: [],
     ...over,
   };
   const tx: StandingTx = {
@@ -90,7 +96,16 @@ const harness = (over: Partial<State> = {}) => {
   const store: StandingStore = { inTransaction: (_member, run) => run(tx) };
   return {
     state,
-    standing: createStandingService({ store, now: () => NOW }),
+    standing: createStandingService({
+      store,
+      legal: {
+        pendingFor: (memberId) => {
+          state.legalAsked.push(memberId);
+          return Promise.resolve({ pending: state.legalPending });
+        },
+      },
+      now: () => NOW,
+    }),
     appeals: createAppealService({ store, now: () => NOW }),
   };
 };
@@ -162,6 +177,7 @@ describe('GET /v1/me/account-status (service)', () => {
       appeal_reply_hours: 72,
       credited_days: 0,
       actions: ['appeal', 'export', 'help', 'sign_out'],
+      legal: { pending: [] },
     });
   });
 
@@ -455,6 +471,43 @@ describe('routes and TRX-005', () => {
     ]) {
       expect((await post(app, body)).status).toBe(422);
     }
+  });
+
+  // MOD-16-API-01b (GAP-MOD16-22; GAP-MOD16-02, TRX-037): the read-only legal block.
+  test('the legal block carries the pending versions, and is empty when none is due', async () => {
+    const pending: LegalPendingItem[] = [
+      {
+        kind: 'terms',
+        version: '2.0',
+        reaccept_from: '2026-12-01T00:00:00.000Z',
+        effective_at: '2026-12-15T00:00:00.000Z',
+        blocking: true,
+      },
+      {
+        kind: 'privacy',
+        version: '1.1',
+        reaccept_from: '2026-12-10T00:00:00.000Z',
+        effective_at: '2026-12-24T00:00:00.000Z',
+        blocking: false,
+      },
+    ];
+    for (const status of ['active', 'banned'] as const) {
+      const services = harness({ status, live: [], legalPending: pending });
+      const res = await get(appWith(status, services));
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { status: string; legal: unknown };
+      expect(body.status).toBe(status);
+      expect(body.legal).toEqual({ pending });
+      expect(services.state.legalAsked).toEqual([MEMBER]);
+    }
+    const none = await get(appWith('active', harness({ status: 'active', live: [] })));
+    expect(((await none.json()) as { legal: unknown }).legal).toEqual({ pending: [] });
+  });
+
+  test('a gone account fails before the legal block is read', async () => {
+    const services = harness({ status: null });
+    expect((await problemOf(services.standing.read(MEMBER))).code).toBe('session_expired');
+    expect(services.state.legalAsked).toEqual([]);
   });
 
   test('without services both routes answer 503', async () => {

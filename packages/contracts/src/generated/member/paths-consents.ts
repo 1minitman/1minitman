@@ -17,7 +17,7 @@ export interface paths {
         put?: never;
         /**
          * Record a consent
-         * @description C5 and C6. Append-only. During sign-up the C5 kinds need step 9 and `location` step 10; the fourth C5 consent granted moves the account to step 10.
+         * @description C5 and C6. Append-only. During sign-up the C5 kinds need step 9 and `location` step 10; the fourth C5 consent granted moves the account to step 10. A document consent accepts the version in effect and, during its re-accept window, the published version members are asked to accept (MOD-16-API-01b); any other version is 422 `version_not_current`.
          */
         post: {
             parameters: {

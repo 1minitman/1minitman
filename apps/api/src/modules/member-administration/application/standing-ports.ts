@@ -43,3 +43,20 @@ export interface StandingTx {
 export interface StandingStore {
   inTransaction<T>(memberId: string, run: (tx: StandingTx) => Promise<T>): Promise<T>;
 }
+
+/**
+ * One legal version the member is asked to accept (`LegalPending`; MOD-16-API-01b, GAP-MOD16-22).
+ * The member set-up module computes it; this module only carries it into the account status.
+ */
+export interface LegalPendingItem {
+  kind: 'terms' | 'privacy' | 'guidelines';
+  version: string;
+  reaccept_from: string;
+  effective_at: string | null;
+  blocking: boolean;
+}
+
+/** The read-only `legal` block of the account status (GAP-MOD16-02, TRX-037). */
+export interface LegalPendingPort {
+  pendingFor(memberId: string): Promise<{ pending: LegalPendingItem[] }>;
+}

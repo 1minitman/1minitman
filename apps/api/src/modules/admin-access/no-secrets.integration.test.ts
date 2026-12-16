@@ -186,7 +186,7 @@ const A16_WRITE =
   'a MOD-09 A16 write: an appeal needs a member’s sanction and appeal, which the scan does not create (404), and a ladder change needs If-Match with the stored version (428); their answers carry appeal, ladder and approval fields only, never session, factor or credential data (MOD-09’s own tests drive each to success)';
 
 const LEGAL_WRITE =
-  'a MOD-16 legal write: a draft needs a valid body (kind, a two-part version, locale, title, Markdown body), a change needs If-Match on the row and a draft, and publishing files an approval request for a draft that passes the publish checks; the scan sends none of these; their answers carry legal-document and approval fields only, never session, factor or credential data (MOD-16-API-01’s own tests drive each to success)';
+  'a MOD-16 legal write: a draft needs a valid body (kind, a two-part version, locale, title, Markdown body), a change needs If-Match on the row and a draft, a native review needs a pcm or fr draft, and publishing files an approval request for a draft that passes the publish checks; the scan sends none of these; their answers carry legal-document and approval fields only, never session, factor or credential data (MOD-16-API-01’s and MOD-16-API-01b’s own tests drive each to success)';
 const HELP_ADMIN_WRITE =
   'a help, macro or workflow write needs a reason and its fields in the body, which the scan’s empty body does not carry (422), and an existing category, article or macro; the help-admin integration test proves the 2xx (MOD-14-API-04)';
 const A28_WRITE =
@@ -328,6 +328,8 @@ export const NO_SUCCESS: Record<string, string> = {
   ...A28_WRITES,
   'PUT /cms/pages/{id}/sections': A28_WRITE,
   'DELETE /cms/blocks/{id}': A28_WRITE,
+  // MOD-16-API-01b (P-0583): the native review of a pcm or fr draft.
+  'POST /legal/{id}/native-review': LEGAL_WRITE,
 };
 
 /** One argon2 hash of the test password for every fixture in this file: each hash costs

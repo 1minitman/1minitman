@@ -10,7 +10,14 @@ import {
   type AccountStatus,
   type StandingAction,
 } from '../domain/standing';
-import type { AppealRow, RestrictionRow, StandingStore, StandingTx } from './standing-ports';
+import type {
+  AppealRow,
+  LegalPendingItem,
+  LegalPendingPort,
+  RestrictionRow,
+  StandingStore,
+  StandingTx,
+} from './standing-ports';
 
 // `GET /v1/me/account-status` (MOD-05-API-07; MOD-05 plan §4.1): H6 and AS1.
 
@@ -30,10 +37,13 @@ export interface AccountStanding {
   appeal_reply_hours: number;
   credited_days: number;
   actions: StandingAction[];
+  legal: { pending: LegalPendingItem[] };
 }
 
 export interface StandingServiceDeps {
   store: StandingStore;
+  /** The re-accept block (MOD-16-API-01b; GAP-MOD16-22), read after the standing. */
+  legal: LegalPendingPort;
   now?: () => Date;
 }
 
@@ -42,9 +52,13 @@ export const appealWindowDays = async (tx: StandingTx) =>
 export const appealSlaHours = async (tx: StandingTx) =>
   positiveInt(await tx.config('appeals.sla_hours'), DEFAULT_APPEAL_SLA_HOURS);
 
-export const createStandingService = ({ store, now = () => new Date() }: StandingServiceDeps) => ({
-  read: (memberId: string): Promise<AccountStanding> =>
-    store.inTransaction(memberId, async (tx) => {
+export const createStandingService = ({
+  store,
+  legal,
+  now = () => new Date(),
+}: StandingServiceDeps) => ({
+  read: async (memberId: string): Promise<AccountStanding> => ({
+    ...(await store.inTransaction(memberId, async (tx) => {
       const status = await tx.status();
       // The guard has read the status already: a missing account here is a race with deletion.
       if (!status) throw new ProblemError('session_expired');
@@ -76,7 +90,10 @@ export const createStandingService = ({ store, now = () => new Date() }: Standin
         credited_days: credited,
         actions: actionsFor(status, canAppeal),
       };
-    }),
+    })),
+    // Its own read, after the standing: a member with no account left has failed above already.
+    legal: await legal.pendingFor(memberId),
+  }),
 });
 
 export type StandingService = ReturnType<typeof createStandingService>;

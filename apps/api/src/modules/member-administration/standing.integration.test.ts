@@ -25,7 +25,11 @@ describe.skipIf(!memberUrl || !adminUrl)(
       database = createDatabase({ url: memberUrl!, surface: 'member', appEnv: 'local' });
       admin = createDatabase({ url: adminUrl!, surface: 'admin', appEnv: 'local' });
       const store = postgresStandingStore(database);
-      standing = createStandingService({ store });
+      // The legal block is member-setup's (member-setup.integration.test.ts); none is due here.
+      standing = createStandingService({
+        store,
+        legal: { pendingFor: () => Promise.resolve({ pending: [] }) },
+      });
       appeals = createAppealService({ store });
     });
     afterAll(async () => {

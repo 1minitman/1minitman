@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ACCOUNT_STATUSES } from './member-me';
+import { AccountStatusLegalSchema } from './member-setup';
 import { APPEAL_STATUSES, RESTRICTION_KINDS, RESTRICTION_SCOPES } from './safety';
 import { boundedText } from './text';
 
@@ -41,6 +42,12 @@ export const AccountStandingSchema = z
     /** Paid days credited back when the latest sanction was lifted (AS1 "Cleared"); 0 when none. */
     credited_days: z.number().int().min(0),
     actions: z.array(z.enum(ACCOUNT_STATUS_ACTIONS)),
+    /**
+     * The legal versions the member is asked to accept (MOD-16-API-01b; GAP-MOD16-02, TRX-037,
+     * GAP-MOD16-22): read-only, it never locks or changes the account; `pending` is empty when
+     * none is due. Accepting is `POST /v1/consents`.
+     */
+    legal: AccountStatusLegalSchema,
   })
   .openapi('AccountStanding');
 
