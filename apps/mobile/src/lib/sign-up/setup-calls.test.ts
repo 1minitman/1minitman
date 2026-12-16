@@ -61,6 +61,10 @@ const legal = (kind: string, version: string) => ({
   status: 'published',
   published_at: null,
   effective_at: null,
+  // MOD-16-API-01 (#567) added these to LegalDocument.
+  is_material_change: false,
+  reaccept_from: null,
+  change_summary: null,
 });
 
 beforeEach(() => useSessionStore.getState().setMember(member));
