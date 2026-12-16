@@ -61,6 +61,22 @@ interface TabBody {
   sections: Record<string, Section>;
 }
 
+/** Every key and scalar value of a parsed JSON answer, as text (P-0597). */
+const jsonLeaves = (value: unknown): string[] => {
+  if (value === null || value === undefined) return [];
+  if (Array.isArray(value)) return value.flatMap(jsonLeaves);
+  if (typeof value === 'object')
+    return Object.entries(value as Record<string, unknown>).flatMap(([key, inner]) => [
+      key,
+      ...jsonLeaves(inner),
+    ]);
+  return [String(value)];
+};
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/;
+/** An id or a timestamp: generated, never a member's text. */
+const isKeyOrTime = (value: string) => UUID.test(value) || ISO_TIME.test(value);
+
 describe.skipIf(!url || !ownerUrl)('Member 360 tabs of MOD-05-API-03b on PostgreSQL', () => {
   let database: Database;
   let access: AdminAccess;
@@ -106,7 +122,9 @@ describe.skipIf(!url || !ownerUrl)('Member 360 tabs of MOD-05-API-03b on Postgre
     customerId: `cus_${run}${letters}WXYZ`,
     cardBrand: `Synthcard${letters}`,
     trustedName: `Trustedname${letters}`,
-    trustedPhone: `+2348099${String(Math.floor(Math.random() * 100_000)).padStart(5, '0')}`,
+    // A fixed sentinel (P-0597): unique per member, so no run collides; the response is checked
+    // value by value for it and for its last four digits.
+    trustedPhone: '+2348099771717',
     checkinForms: [] as string[],
     chatText: `Chat message text ${run} ${letters}`,
     introText: `Intro message text ${run} ${letters}`,
@@ -901,12 +919,23 @@ describe.skipIf(!url || !ownerUrl)('Member 360 tabs of MOD-05-API-03b on Postgre
   });
 
   test('trusted contacts are never present, to any role: a count only', async () => {
-    for (const who of [reader, trust, wide]) {
+    const phone = seeded.trustedPhone;
+    const tail = phone.slice(-4);
+    for (const [role, who] of [
+      ['reader', reader],
+      ['trust', trust],
+      ['wide', wide],
+    ] as const) {
       const { text, body } = await tabBody(who, 'safety');
       expect(body.sections.trusted_contacts!.items).toEqual([{ count: 1 }]);
-      for (const value of [seeded.trustedName, seeded.trustedPhone, seeded.trustedPhone.slice(-4)])
+      for (const value of [seeded.trustedName, phone, phone.slice(1), 'sister'])
         expect(text).not.toContain(value);
-      expect(text).not.toContain('sister');
+      // P-0597: every key and value of the parsed answer, but an id or a timestamp, which four
+      // digits can occur in by chance and which never carry a contact's number.
+      const leaks = jsonLeaves(body).filter(
+        (value) => !isKeyOrTime(value) && (value.includes(phone.slice(1)) || value.includes(tail)),
+      );
+      expect({ role, leaks }).toEqual({ role, leaks: [] });
     }
   });
 
