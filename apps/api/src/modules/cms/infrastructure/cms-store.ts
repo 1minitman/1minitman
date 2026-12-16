@@ -1,0 +1,816 @@
+import type { FieldError } from '@1minitman/contracts';
+import type { CmsWorkflowStep } from '@1minitman/contracts';
+import type { Database, Tx } from '@1minitman/db';
+import { sql, type SQL } from 'drizzle-orm';
+import { withAuditedAdminTx, type AuditContext, type AuditFn } from '../../admin-access';
+import {
+  blockIssues,
+  contentToken,
+  mapDatabaseRefusal,
+  sectionIssues,
+  statusAfterEdit,
+  STEPS,
+  type ContentStatus,
+  type ContentTable,
+  type SectionForCheck,
+  fieldErrorsOf,
+} from '../domain/content';
+import {
+  validatePublish,
+  type MediaFacts,
+  type PublishFacts,
+  type SectionFacts,
+} from '../domain/validator';
+
+/*
+ * The A28 pages, sections and blocks store (MOD-15-API-02, P-0571; TRX-356). Every write runs as
+ * the admin API in one audited transaction (`withAuditedAdminTx`): it locks the row, checks the
+ * caller's `ETag` (version and status), changes the row, writes its revision and its audit row.
+ * The content workflow's rules stay in the database (`content_workflow_guard()`, the publish
+ * snapshot `content_snapshot()`); a refusal there is mapped to a problem, never retried.
+ */
+
+export type Row = Record<string, unknown>;
+
+export type StoreResult<T> =
+  | { ok: true; value: T }
+  | {
+      ok: false;
+      code:
+        | 'not_found'
+        | 'precondition_failed'
+        | 'illegal_state'
+        | 'permission'
+        | 'validation'
+        | 'duplicate';
+      detail?: string;
+      /** As `FieldErrorSchema` declares them (P-0631). */
+      errors?: FieldError[];
+    };
+
+/** The fields an editor may set on a page, and on a block. */
+export const PAGE_FIELDS = [
+  'slug',
+  'page_type',
+  'template',
+  'parent_id',
+  'nav_visibility',
+  'title',
+  'seo_title',
+  'seo_description',
+  'og_image_id',
+  'canonical_override',
+  'noindex',
+  'breadcrumb_label',
+  'legal_kind',
+  'campaign_code',
+  'ref_code',
+  'default_store_behaviour',
+  'expires_at',
+  'translation_group_id',
+  'fallback_to_en',
+] as const;
+export const BLOCK_FIELDS = [
+  'name',
+  'reusable',
+  'content',
+  'translation_group_id',
+  'fallback_to_en',
+] as const;
+
+const FIELDS: Record<ContentTable, readonly string[]> = {
+  site_pages: PAGE_FIELDS,
+  site_blocks: BLOCK_FIELDS,
+};
+/** The audit verb of each table (`cms.page.*`, `cms.block.*`). */
+export const NOUN: Record<ContentTable, 'page' | 'block'> = {
+  site_pages: 'page',
+  site_blocks: 'block',
+};
+/** Columns cast on write. */
+const CASTS: Record<string, (value: unknown) => SQL> = {
+  content: (value) => sql`${JSON.stringify(value)}::jsonb`,
+  legal_kind: (value) => sql`${value}::legal_doc_kind_t`,
+};
+
+/**
+ * The CMS columns that hold an instant, listed on purpose (#562): a field that only ends in `_at`
+ * is never touched, and a new time column is added here knowingly. Raw `SELECT *` reads give
+ * these back as Postgres text, not `Date`, so each is turned into ISO 8601 for the contract.
+ */
+export const CMS_TIME_COLUMNS: ReadonlySet<string> = new Set([
+  'created_at',
+  'updated_at',
+  'submitted_at',
+  'approved_at',
+  'published_at',
+  'publish_at',
+  'unpublish_at',
+  'archived_at',
+  'native_reviewed_at',
+  'expires_at',
+  'visible_from',
+  'visible_until',
+]);
+
+/** Postgres `timestamptz` text (`2026-12-16 12:00:00.1+00`): date, time, fraction, offset. */
+const PG_INSTANT =
+  /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?)([+-]\d{2})(?::?(\d{2}))?$/;
+
+/** An instant as ISO 8601: a `Date`, or Postgres `timestamptz` text; anything else throws. */
+export const isoInstant = (value: unknown): string => {
+  if (value instanceof Date && !Number.isNaN(value.getTime())) return value.toISOString();
+  if (typeof value === 'string') {
+    const match = PG_INSTANT.exec(value);
+    if (match) {
+      const [, day, time, hours, minutes] = match;
+      const parsed = new Date(`${day}T${time}${hours}:${minutes ?? '00'}`);
+      if (!Number.isNaN(parsed.getTime())) return parsed.toISOString();
+    }
+  }
+  throw new Error(`not an instant: ${typeof value === 'string' ? value : typeof value}`);
+};
+
+/**
+ * A list cursor's instant at the column's full precision (#562 review): Postgres text as read
+ * (microseconds), or a `Date` as ISO (it holds no more). `(updated_at, id) < cursor` then skips no
+ * row that shares the boundary row's time.
+ */
+export const cursorInstant = (value: unknown): string => {
+  if (typeof value === 'string' && PG_INSTANT.test(value)) return value;
+  return isoInstant(value);
+};
+
+/** `Date#toISOString()` output. */
+const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+
+/** An instant a cursor may carry: Postgres timestamptz text or ISO 8601 with an offset. */
+export const isCursorInstant = (text: string): boolean => {
+  if (ISO_UTC.test(text)) return !Number.isNaN(new Date(text).getTime());
+  if (!PG_INSTANT.test(text)) return false;
+  try {
+    isoInstant(text);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** The listed time columns as ISO (null kept); every other field as read. */
+const withIsoTimes = (row: Row): Row =>
+  Object.fromEntries(
+    Object.entries(row).map(([key, value]) => [
+      key,
+      CMS_TIME_COLUMNS.has(key) && value !== null && value !== undefined
+        ? isoInstant(value)
+        : value,
+    ]),
+  );
+
+/** A row as the API returns it: ISO times, and its `ETag` token. */
+export const serialise = (row: Row): Row => ({
+  ...withIsoTimes(row),
+  etag: contentToken(row as { version: number; status: string }),
+});
+
+const tableSql = (table: ContentTable) => sql.identifier(table);
+const valueSql = (column: string, value: unknown): SQL => {
+  const cast = CASTS[column];
+  return cast ? cast(value) : sql`${value}`;
+};
+
+/** Locks a content row; null when there is none. */
+const lockRow = async (tx: Tx, table: ContentTable, id: string): Promise<Row | null> => {
+  const rows = (await tx.execute(
+    sql`SELECT * FROM ${tableSql(table)} WHERE id = ${id}::uuid FOR UPDATE`,
+  )) as unknown as Row[];
+  return rows[0] ?? null;
+};
+
+const readRow = async (tx: Tx | Database['db'], table: ContentTable, id: string) => {
+  const rows = (await tx.execute(
+    sql`SELECT * FROM ${tableSql(table)} WHERE id = ${id}::uuid`,
+  )) as unknown as Row[];
+  return rows[0] ?? null;
+};
+
+/** The sections of a page, in position order. */
+const sectionsOf = async (tx: Tx | Database['db'], pageId: string): Promise<Row[]> =>
+  (await tx.execute(sql`
+    SELECT id, position, block_id, inline_content, is_visible, surface, anchor_id,
+           visible_locales, visible_from, visible_until
+      FROM site_page_sections WHERE page_id = ${pageId}::uuid ORDER BY position`)) as unknown as Row[];
+
+/** Writes a revision with the next number of its entity. */
+const writeRevision = async (
+  tx: Tx,
+  table: ContentTable,
+  id: string,
+  kind: 'save' | 'submit' | 'approve' | 'unpublish' | 'restore',
+  status: ContentStatus,
+  data: Row,
+  adminId: string | undefined,
+  comment?: string,
+) => {
+  await tx.execute(sql`
+    INSERT INTO content_revisions (entity_type, entity_id, version, kind, status, data, comment, created_by)
+    SELECT ${table}, ${id}, coalesce(max(r.version), 0) + 1, ${kind}, ${status}::content_status_t,
+           ${JSON.stringify(data)}::jsonb, ${comment ?? null}, ${adminId ?? null}::uuid
+      FROM content_revisions r WHERE r.entity_type = ${table} AND r.entity_id = ${id}`);
+};
+
+/** The fields of a row that an editor may set (what a revision keeps and a restore copies back). */
+const editable = (table: ContentTable, row: Row): Row =>
+  Object.fromEntries(FIELDS[table].filter((f) => f in row).map((f) => [f, row[f]]));
+
+/** Before and after of the fields that changed, for the audit row. */
+const diff = (before: Row, after: Row) => {
+  const changed = Object.keys(after).filter(
+    (key) => JSON.stringify(before[key] ?? null) !== JSON.stringify(after[key] ?? null),
+  );
+  return {
+    before: Object.fromEntries(changed.map((key) => [key, before[key] ?? null])),
+    after: Object.fromEntries(changed.map((key) => [key, after[key] ?? null])),
+  };
+};
+
+/** Fields of the content tables that hold no personal data, audited as they are. */
+const PLAIN = [
+  ...PAGE_FIELDS,
+  'status',
+  'version',
+  'kind',
+  'key',
+  'locale',
+  'sections',
+  'publish_at',
+];
+
+/** The admin making the change (an admin context always has one). */
+const adminOf = (context: AuditContext): string | undefined =>
+  context.actorKind === 'admin' ? context.adminId : undefined;
+
+class Refused extends Error {
+  constructor(readonly result: Extract<StoreResult<never>, { ok: false }>) {
+    super(result.code);
+  }
+}
+const refuse = (result: Extract<StoreResult<never>, { ok: false }>): never => {
+  throw new Refused(result);
+};
+
+export interface CmsStore {
+  list(table: ContentTable, query: ListQuery): Promise<{ items: Row[]; nextCursor: string | null }>;
+  get(table: ContentTable, id: string): Promise<Row | null>;
+  create(context: AuditContext, table: ContentTable, input: Row): Promise<StoreResult<Row>>;
+  patch(
+    context: AuditContext,
+    table: ContentTable,
+    id: string,
+    token: string,
+    fields: Row,
+  ): Promise<StoreResult<Row>>;
+  sections(pageId: string): Promise<{ page: Row; sections: Row[] } | null>;
+  putSections(
+    context: AuditContext,
+    pageId: string,
+    token: string,
+    sections: SectionInput[],
+  ): Promise<StoreResult<{ page: Row; sections: Row[] }>>;
+  step(
+    context: AuditContext,
+    table: ContentTable,
+    id: string,
+    token: string,
+    step: CmsWorkflowStep,
+    options: { comment?: string; publishAt?: string },
+  ): Promise<StoreResult<Row>>;
+  nativeReview(
+    context: AuditContext,
+    table: ContentTable,
+    id: string,
+    token: string,
+  ): Promise<StoreResult<Row>>;
+  revisions(table: ContentTable, id: string): Promise<Row[] | null>;
+  restore(
+    context: AuditContext,
+    table: ContentTable,
+    id: string,
+    token: string,
+    revisionId: string,
+  ): Promise<StoreResult<Row>>;
+  deleteBlock(context: AuditContext, id: string, token: string): Promise<StoreResult<null>>;
+}
+
+export interface ListQuery {
+  limit: number;
+  after?: { updatedAt: string; id: string };
+  status?: string;
+  locale?: string;
+  /** `template` for pages, `kind` for blocks. */
+  type?: string;
+}
+
+export interface SectionInput {
+  block_id?: string | null;
+  inline_content?: { kind: string; content: Record<string, unknown> } | null;
+  is_visible: boolean;
+  surface: string;
+  anchor_id?: string | null;
+  visible_locales?: string[] | null;
+  visible_from?: string | null;
+  visible_until?: string | null;
+}
+
+/** Runs an audited write; a refusal (ours or the database's) comes back as a result. */
+const run = async <T>(
+  database: Database,
+  context: AuditContext,
+  fn: (tx: Tx, audit: AuditFn) => Promise<T>,
+): Promise<StoreResult<T>> => {
+  try {
+    return { ok: true, value: await withAuditedAdminTx(database, context, fn) };
+  } catch (error) {
+    if (error instanceof Refused) return error.result;
+    const mapped = mapDatabaseRefusal(error);
+    if (mapped) return { ok: false, code: mapped.code, detail: mapped.detail };
+    throw error;
+  }
+};
+
+/** Locks the row and checks the caller's `ETag`. */
+const lockCurrent = async (tx: Tx, table: ContentTable, id: string, token: string) => {
+  const row = (await lockRow(tx, table, id)) ?? refuse({ ok: false, code: 'not_found' });
+  if (contentToken(row as { version: number; status: string }) !== token) {
+    refuse({
+      ok: false,
+      code: 'precondition_failed',
+      detail: 'The resource changed since it was read.',
+    });
+  }
+  return row;
+};
+
+/** The sections of a page with the kind each shows, for rule 5. */
+const sectionsForCheck = async (
+  tx: Tx,
+  sections: readonly {
+    block_id?: string | null;
+    inline_content?: { kind: string; content: unknown } | null;
+    surface: string;
+  }[],
+): Promise<SectionForCheck[]> => {
+  const ids = sections.flatMap((s) => (s.block_id ? [s.block_id] : []));
+  const kinds = new Map<string, string>();
+  if (ids.length > 0) {
+    const rows = (await tx.execute(sql`
+      SELECT id::text AS id, kind FROM site_blocks
+       WHERE id = ANY(${`{${ids.join(',')}}`}::uuid[])`)) as unknown as {
+      id: string;
+      kind: string;
+    }[];
+    for (const row of rows) kinds.set(row.id, row.kind);
+  }
+  return sections.map((s) =>
+    s.block_id
+      ? { surface: s.surface, kind: kinds.get(s.block_id) ?? null }
+      : { surface: s.surface, kind: s.inline_content!.kind, inline: s.inline_content!.content },
+  );
+};
+
+/** The content of a row checked again before it publishes (rules 4, 5). */
+/** A uuid in a content value (a media reference, among others). */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const uuidsIn = (value: unknown, out: Set<string> = new Set()): Set<string> => {
+  if (typeof value === 'string' && UUID.test(value)) out.add(value);
+  else if (Array.isArray(value)) for (const v of value) uuidsIn(v, out);
+  else if (value && typeof value === 'object')
+    for (const v of Object.values(value)) uuidsIn(v, out);
+  return out;
+};
+
+/** A remote_config value read as a number, or its fallback [SQL] `config_int`. */
+const configNumber = async (tx: Tx, key: string, fallback: number): Promise<number> => {
+  const rows = (await tx.execute(
+    sql`SELECT value FROM remote_config WHERE key = ${key}`,
+  )) as unknown as { value: unknown }[];
+  const value = Number(rows[0]?.value);
+  return Number.isFinite(value) ? value : fallback;
+};
+
+/** A timestamp from a raw query (a Date or its text, by driver setting) as a Date, or null. */
+const dateOrNull = (value: unknown): Date | null =>
+  value === null || value === undefined ? null : new Date(value as string | Date);
+
+/** The facts the publish validator needs about a row (MOD-15-API-03, rules 3–13, 16). */
+export const publishFacts = async (
+  tx: Tx,
+  table: ContentTable,
+  row: Row,
+): Promise<PublishFacts> => {
+  let sections: SectionFacts[] | undefined;
+  if (table === 'site_pages') {
+    const rows = (await tx.execute(sql`
+      SELECT s.inline_content, s.surface, b.kind, b.content, (b.live_revision_id IS NOT NULL) AS live,
+             (s.block_id IS NOT NULL) AS referenced, (b.id IS NOT NULL) AS found
+        FROM site_page_sections s LEFT JOIN site_blocks b ON b.id = s.block_id
+       WHERE s.page_id = ${String(row.id)}::uuid ORDER BY s.position`)) as unknown as {
+      inline_content: { kind: string; content: unknown } | null;
+      surface: string;
+      kind: string | null;
+      content: unknown;
+      live: boolean;
+      referenced: boolean;
+      found: boolean;
+    }[];
+    sections = rows.map((s) =>
+      s.referenced
+        ? {
+            surface: s.surface,
+            kind: s.found ? s.kind : null,
+            content: s.content,
+            blockLive: s.found ? s.live : false,
+          }
+        : {
+            surface: s.surface,
+            kind: s.inline_content!.kind,
+            content: s.inline_content!.content,
+            blockLive: null,
+          },
+    );
+  }
+  const ids = uuidsIn(
+    table === 'site_blocks' ? row.content : (sections ?? []).map((s) => s.content),
+  );
+  if (typeof row.og_image_id === 'string') ids.add(row.og_image_id);
+  const media = new Map<string, MediaFacts>();
+  if (ids.size > 0) {
+    const rows = (await tx.execute(sql`
+      SELECT id::text AS id, kind, decorative, alt_text_key, consent_ref, is_real_member_or_model,
+             expires_at, archived_at
+        FROM media_library WHERE id = ANY(${`{${[...ids].join(',')}}`}::uuid[])`)) as unknown as Row[];
+    for (const m of rows) {
+      media.set(String(m.id), {
+        id: String(m.id),
+        kind: String(m.kind),
+        decorative: m.decorative === true,
+        altTextKey: (m.alt_text_key as string | null) ?? null,
+        consentRef: (m.consent_ref as string | null) ?? null,
+        isRealMemberOrModel: m.is_real_member_or_model === true,
+        expiresAt: dateOrNull(m.expires_at),
+        archivedAt: dateOrNull(m.archived_at),
+      });
+    }
+  }
+  const approver = (await tx.execute(sql`
+    SELECT coalesce(bool_or(permission_key = 'content.review_legal'), false) AS legal,
+           coalesce(bool_or(permission_key = 'content.review_safety'), false) AS safety
+      FROM v_admin_effective_permissions
+     WHERE admin_id = ${(row.approved_by as string | null) ?? null}::uuid AND scope_kind = 'global'`)) as unknown as {
+    legal: boolean;
+    safety: boolean;
+  }[];
+  // The offers kill switch is a feature flag (OD-01), not a config key.
+  const offers = (await tx.execute(
+    sql`SELECT enabled FROM feature_flags WHERE key = 'offers.enabled'`,
+  )) as unknown as { enabled: boolean }[];
+  let enFallbackPublished = false;
+  if (row.fallback_to_en === true && row.translation_group_id) {
+    const en = (await tx.execute(sql`
+      SELECT 1 FROM ${tableSql(table)}
+       WHERE translation_group_id = ${String(row.translation_group_id)}::uuid AND locale = 'en'
+         AND live_revision_id IS NOT NULL LIMIT 1`)) as unknown as unknown[];
+    enFallbackPublished = en.length > 0;
+  }
+  const prices = (await tx.execute(sql`
+    SELECT DISTINCT amount_usd_cents AS cents FROM v_public_plan_prices`)) as unknown as {
+    cents: number;
+  }[];
+  return {
+    table,
+    row,
+    ...(sections ? { sections } : {}),
+    media,
+    approver: { legal: approver[0]?.legal === true, safety: approver[0]?.safety === true },
+    offersEnabled: offers[0]?.enabled === true,
+    enFallbackPublished,
+    pricesUsdCents: [0, ...prices.map((p) => Number(p.cents))],
+    caps: {
+      basic: await configNumber(tx, 'discovery.daily_cap.basic', 25),
+      verifiedFree: await configNumber(tx, 'discovery.daily_cap.verified_free', 50),
+      introHours: await configNumber(tx, 'intro.window_hours', 24),
+    },
+    now: new Date(),
+  };
+};
+
+const updateSet = (fields: Row): SQL =>
+  sql.join(
+    Object.entries(fields).map(
+      ([column, value]) => sql`${sql.identifier(column)} = ${valueSql(column, value)}`,
+    ),
+    sql`, `,
+  );
+
+export const postgresCmsStore = (database: Database): CmsStore => {
+  const db = database.db;
+
+  /** An edit: the new fields, a new version, back to draft where B2 says, a save revision. */
+  const applyEdit = async (
+    tx: Tx,
+    audit: AuditFn,
+    context: AuditContext,
+    table: ContentTable,
+    row: Row,
+    fields: Row,
+    options: { forceDraft?: boolean; revision: 'save' | 'restore'; extra?: Row } = {
+      revision: 'save',
+    },
+  ): Promise<Row> => {
+    const status = options.forceDraft ? 'draft' : statusAfterEdit(row.status as ContentStatus);
+    const set: Row = {
+      ...fields,
+      version: Number(row.version) + 1,
+      updated_by: adminOf(context) ?? null,
+      // A review of the old text does not cover the new one (rule 3).
+      native_reviewed_by: null,
+      native_reviewed_at: null,
+    };
+    await tx.execute(
+      sql`UPDATE ${tableSql(table)} SET ${updateSet(set)}, status = ${status}::content_status_t WHERE id = ${String(row.id)}::uuid`,
+    );
+    const after = (await readRow(tx, table, String(row.id)))!;
+    await writeRevision(
+      tx,
+      table,
+      String(row.id),
+      options.revision,
+      status,
+      { ...editable(table, after), ...(options.extra ?? {}) },
+      adminOf(context),
+    );
+    const change = diff(row, { ...fields, status, version: after.version });
+    await audit({
+      action:
+        options.revision === 'restore' ? `cms.${NOUN[table]}.restore` : `cms.${NOUN[table]}.update`,
+      targetType: table,
+      targetId: String(row.id),
+      ...change,
+      plain: PLAIN,
+    });
+    return after;
+  };
+
+  return {
+    async list(table, query) {
+      const filters: SQL[] = [sql`true`];
+      if (query.status) filters.push(sql`status = ${query.status}::content_status_t`);
+      if (query.locale) filters.push(sql`locale = ${query.locale}`);
+      if (query.type)
+        filters.push(
+          table === 'site_pages' ? sql`template = ${query.type}` : sql`kind = ${query.type}`,
+        );
+      if (query.after) {
+        filters.push(
+          sql`(updated_at, id) < (${query.after.updatedAt}::timestamptz, ${query.after.id}::uuid)`,
+        );
+      }
+      const rows = (await db.execute(sql`
+        SELECT * FROM ${tableSql(table)} WHERE ${sql.join(filters, sql` AND `)}
+         ORDER BY updated_at DESC, id DESC LIMIT ${query.limit + 1}`)) as unknown as Row[];
+      const page = rows.slice(0, query.limit);
+      const last = page[page.length - 1];
+      const nextCursor =
+        rows.length > query.limit && last
+          ? Buffer.from(
+              JSON.stringify({
+                l: table,
+                v: [cursorInstant(last.updated_at), String(last.id)],
+              }),
+            ).toString('base64url')
+          : null;
+      return { items: page.map(serialise), nextCursor };
+    },
+
+    async get(table, id) {
+      const row = await readRow(db, table, id);
+      return row ? serialise(row) : null;
+    },
+
+    create: (context, table, input) =>
+      run(database, context, async (tx, audit) => {
+        if (table === 'site_blocks') {
+          const issues = blockIssues(String(input.kind), input.content);
+          if (issues.length > 0)
+            refuse({ ok: false, code: 'validation', errors: fieldErrorsOf(issues) });
+        }
+        const columns = Object.keys(input);
+        const rows = (await tx.execute(sql`
+          INSERT INTO ${tableSql(table)} (${sql.join(
+            columns.map((c) => sql.identifier(c)),
+            sql`, `,
+          )}, updated_by)
+          VALUES (${sql.join(
+            columns.map((c) => valueSql(c, input[c])),
+            sql`, `,
+          )}, ${adminOf(context) ?? null}::uuid)
+          RETURNING *`)) as unknown as Row[];
+        const row = rows[0]!;
+        await writeRevision(
+          tx,
+          table,
+          String(row.id),
+          'save',
+          'draft',
+          editable(table, row),
+          adminOf(context),
+        );
+        await audit({
+          action: `cms.${NOUN[table]}.create`,
+          targetType: table,
+          targetId: String(row.id),
+          after: { ...input, status: 'draft', version: 1 },
+          plain: PLAIN,
+        });
+        return serialise(row);
+      }),
+
+    patch: (context, table, id, token, fields) =>
+      run(database, context, async (tx, audit) => {
+        const row = await lockCurrent(tx, table, id, token);
+        if (table === 'site_blocks' && fields.content !== undefined) {
+          const issues = blockIssues(String(row.kind), fields.content);
+          if (issues.length > 0)
+            refuse({ ok: false, code: 'validation', errors: fieldErrorsOf(issues) });
+        }
+        return serialise(await applyEdit(tx, audit, context, table, row, fields));
+      }),
+
+    async sections(pageId) {
+      const page = await readRow(db, 'site_pages', pageId);
+      if (!page) return null;
+      return { page: serialise(page), sections: (await sectionsOf(db, pageId)).map(serialise2) };
+    },
+
+    putSections: (context, pageId, token, sections) =>
+      run(database, context, async (tx, audit) => {
+        const page = await lockCurrent(tx, 'site_pages', pageId, token);
+        const issues = sectionIssues(await sectionsForCheck(tx, sections));
+        if (issues.length > 0)
+          refuse({ ok: false, code: 'validation', errors: fieldErrorsOf(issues) });
+        await tx.execute(sql`DELETE FROM site_page_sections WHERE page_id = ${pageId}::uuid`);
+        for (const [position, s] of sections.entries()) {
+          await tx.execute(sql`
+            INSERT INTO site_page_sections
+              (page_id, position, block_id, inline_content, is_visible, surface, anchor_id,
+               visible_locales, visible_from, visible_until)
+            VALUES (${pageId}::uuid, ${position}, ${s.block_id ?? null}::uuid,
+                    ${s.inline_content ? JSON.stringify(s.inline_content) : null}::jsonb,
+                    ${s.is_visible}, ${s.surface}, ${s.anchor_id ?? null},
+                    ${s.visible_locales ? `{${s.visible_locales.join(',')}}` : null}::app_locale[],
+                    ${s.visible_from ?? null}::timestamptz, ${s.visible_until ?? null}::timestamptz)`);
+        }
+        const saved = await sectionsOf(tx, pageId);
+        const after = await applyEdit(
+          tx,
+          audit,
+          context,
+          'site_pages',
+          page,
+          {},
+          {
+            revision: 'save',
+            extra: { sections: saved.map(serialise2) },
+          },
+        );
+        return { page: serialise(after), sections: saved.map(serialise2) };
+      }),
+
+    step: (context, table, id, token, step, options) =>
+      run(database, context, async (tx, audit) => {
+        const row = await lockCurrent(tx, table, id, token);
+        const rule = STEPS[step];
+        if (!rule.from.includes(row.status as ContentStatus)) {
+          refuse({
+            ok: false,
+            code: 'illegal_state',
+            detail: `${step} is not allowed from ${String(row.status)}`,
+          });
+        }
+        if (step === 'publish') {
+          const issues = validatePublish(await publishFacts(tx, table, row));
+          if (issues.length > 0)
+            refuse({ ok: false, code: 'validation', errors: fieldErrorsOf(issues) });
+        }
+        const set: SQL[] = [sql`status = ${rule.to}::content_status_t`];
+        if (step === 'approve') set.push(sql`approved_by = ${adminOf(context) ?? null}::uuid`);
+        if (step === 'publish') set.push(sql`published_by = ${adminOf(context) ?? null}::uuid`);
+        if (step === 'schedule') set.push(sql`publish_at = ${options.publishAt!}::timestamptz`);
+        if (step === 'return') set.push(sql`review_comment = ${options.comment ?? null}`);
+        await tx.execute(
+          sql`UPDATE ${tableSql(table)} SET ${sql.join(set, sql`, `)} WHERE id = ${id}::uuid`,
+        );
+        const after = (await readRow(tx, table, id))!;
+        if (rule.revision) {
+          await writeRevision(
+            tx,
+            table,
+            id,
+            rule.revision,
+            rule.to,
+            editable(table, after),
+            adminOf(context),
+            options.comment,
+          );
+        }
+        await audit({
+          action: `cms.${NOUN[table]}.${step}`,
+          targetType: table,
+          targetId: id,
+          before: { status: row.status },
+          after: {
+            status: after.status,
+            ...(step === 'schedule' ? { publish_at: options.publishAt } : {}),
+          },
+          plain: PLAIN,
+        });
+        return serialise(after);
+      }),
+
+    nativeReview: (context, table, id, token) =>
+      run(database, context, async (tx, audit) => {
+        const row = await lockCurrent(tx, table, id, token);
+        if (row.locale === 'en') {
+          refuse({
+            ok: false,
+            code: 'validation',
+            detail: 'An en row needs no native-speaker review.',
+          });
+        }
+        await tx.execute(sql`
+          UPDATE ${tableSql(table)} SET native_reviewed_by = ${adminOf(context) ?? null}::uuid,
+                 native_reviewed_at = now() WHERE id = ${id}::uuid`);
+        await audit({
+          action: `cms.${NOUN[table]}.native_review`,
+          targetType: table,
+          targetId: id,
+          after: { locale: row.locale },
+          plain: PLAIN,
+        });
+        return serialise((await readRow(tx, table, id))!);
+      }),
+
+    async revisions(table, id) {
+      if (!(await readRow(db, table, id))) return null;
+      const rows = (await db.execute(sql`
+        SELECT id, version, kind, status, comment, created_by, created_at FROM content_revisions
+         WHERE entity_type = ${table} AND entity_id = ${id} ORDER BY version DESC`)) as unknown as Row[];
+      return rows.map(serialise2);
+    },
+
+    restore: (context, table, id, token, revisionId) =>
+      run(database, context, async (tx, audit) => {
+        const row = await lockCurrent(tx, table, id, token);
+        const revisions = (await tx.execute(sql`
+          SELECT data FROM content_revisions
+           WHERE id = ${revisionId}::uuid AND entity_type = ${table} AND entity_id = ${id}`)) as unknown as {
+          data: Row;
+        }[];
+        const data = revisions[0]?.data ?? refuse({ ok: false, code: 'not_found' });
+        const fields = editable(table, data);
+        if (table === 'site_blocks' && fields.content !== undefined) {
+          const issues = blockIssues(String(row.kind), fields.content);
+          if (issues.length > 0)
+            refuse({ ok: false, code: 'validation', errors: fieldErrorsOf(issues) });
+        }
+        const after = await applyEdit(tx, audit, context, table, row, fields, {
+          forceDraft: true,
+          revision: 'restore',
+        });
+        return serialise(after);
+      }),
+
+    deleteBlock: (context, id, token) =>
+      run(database, context, async (tx, audit) => {
+        const row = await lockCurrent(tx, 'site_blocks', id, token);
+        const used = (await tx.execute(sql`
+          SELECT count(*)::int AS n FROM site_page_sections WHERE block_id = ${id}::uuid`)) as unknown as {
+          n: number;
+        }[];
+        if (used[0]!.n > 0)
+          refuse({ ok: false, code: 'illegal_state', detail: 'The block is used on a page.' });
+        await tx.execute(sql`DELETE FROM site_blocks WHERE id = ${id}::uuid`);
+        await audit({
+          action: 'cms.block.delete',
+          targetType: 'site_blocks',
+          targetId: id,
+          before: { key: row.key, locale: row.locale, kind: row.kind },
+          plain: PLAIN,
+        });
+        return null;
+      }),
+  };
+};
+
+/** A section or revision row as the API returns it (no `ETag`). */
+const serialise2 = withIsoTimes;

@@ -72,9 +72,13 @@ describe('the executor registry', () => {
 });
 
 const url = process.env.ADMIN_DATABASE_URL;
+// The synthetic config key is added and removed as the owner: keys come from migrations and the
+// admin login only updates a value (migration 0095).
+const ownerUrl = process.env.DATABASE_MIGRATION_URL;
 
-describe.skipIf(!url)('the approval engine on PostgreSQL (rules 7, 32–36, 47)', () => {
+describe.skipIf(!url || !ownerUrl)('the approval engine on PostgreSQL (rules 7, 32–36, 47)', () => {
   let database: Database;
+  let owner: Database;
   let access: AdminAccess;
   let app: ReturnType<typeof createApp>;
   const run = crypto.randomUUID().slice(0, 8);
@@ -301,6 +305,7 @@ describe.skipIf(!url)('the approval engine on PostgreSQL (rules 7, 32–36, 47)'
 
   beforeAll(async () => {
     database = createDatabase({ url: url ?? '', surface: 'admin', appEnv: 'local', max: 4 });
+    owner = createDatabase({ url: ownerUrl ?? '', surface: 'admin', appEnv: 'local', max: 1 });
     access = createAdminAccess({ appEnv: 'local', database });
     access.approvalRegistry.register(executor);
     access.approvalRegistry.register(configExecutor);
@@ -324,7 +329,7 @@ describe.skipIf(!url)('the approval engine on PostgreSQL (rules 7, 32–36, 47)'
     reader = await makeAdmin('reader', [{ roleId: reads }]);
     configDecider = await makeAdmin('config-decider', [{ roleId: decidesConfig }]);
     // Written outside production: the trigger only enforces there.
-    await withAdminTx(database, (tx) =>
+    await withAdminTx(owner, (tx) =>
       tx.insert(remoteConfig).values({
         key: configKey,
         value: 1,
@@ -352,13 +357,15 @@ describe.skipIf(!url)('the approval engine on PostgreSQL (rules 7, 32–36, 47)'
       await tx.delete(adminUserRoles).where(inArray(adminUserRoles.roleId, roleIds));
       await tx.delete(adminRolePermissions).where(inArray(adminRolePermissions.roleId, roleIds));
       await tx.delete(adminRoles).where(inArray(adminRoles.id, roleIds));
-      await tx.delete(remoteConfig).where(eq(remoteConfig.key, configKey));
       await tx
         .update(adminSessions)
         .set({ revokedAt: new Date(), revokeReason: 'test_cleanup' })
         .where(and(inArray(adminSessions.adminId, admins), isNull(adminSessions.revokedAt)));
     });
-    await database.close();
+    await withAdminTx(owner, (tx) =>
+      tx.delete(remoteConfig).where(eq(remoteConfig.key, configKey)),
+    );
+    await Promise.all([database.close(), owner.close()]);
   });
 
   /** Role descriptions are 10–500 characters (`ck_admin_roles_desc`). */

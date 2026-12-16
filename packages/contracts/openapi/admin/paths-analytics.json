@@ -1,0 +1,1271 @@
+{
+  "paths": {
+    "/admin/v1/analytics/funnel": {
+      "get": {
+        "tags": [
+          "Admin analytics"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-admin-permission": "analytics.read",
+        "x-rate-limit-policy": null,
+        "summary": "The A34 funnel",
+        "description": "The cohort is the members who signed up on the range’s UTC days. A member reaches a step when it happened within 7, 30 or 90 days of sign-up and the member reached every step before it (an ordered funnel): onboarded (`onboarding_completed_at`), verified (`verified_at`), first match (any `matches` row, either side or kind), first intro (`intro_sessions.started_at`), first chat (a `conversations` row in state `open`), paid (the first succeeded production `purchase` or `trial_conversion` for `premium_monthly` or `gold_monthly`). Conversion = step n ÷ step n−1. Platform is the platform of the member’s first device (earliest `first_seen_at`, ties by id), `unknown` without one. Broken down by country, platform, sign-up path or locale, a total step is withheld (null) where a segment’s cell is suppressed. Scope: members of the admin’s countries (a country grant) or city (a city grant); a queue or own grant covers no member. Counts of members are cells: 1–9 shows \"<10\" (rule 12).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "First UTC day, inclusive."
+            },
+            "required": true,
+            "description": "First UTC day, inclusive.",
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "Last UTC day, inclusive; at most 90 days on."
+            },
+            "required": true,
+            "description": "Last UTC day, inclusive; at most 90 days on.",
+            "name": "to",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "number",
+              "default": 30
+            },
+            "required": false,
+            "name": "within_days",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Z]{2}$"
+            },
+            "required": false,
+            "name": "country",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ios",
+                "android",
+                "web",
+                "unknown"
+              ]
+            },
+            "required": false,
+            "name": "platform",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "email",
+                "google",
+                "apple"
+              ]
+            },
+            "required": false,
+            "name": "signup_path",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "pcm",
+                "fr"
+              ]
+            },
+            "required": false,
+            "name": "locale",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "country",
+                "platform",
+                "signup_path",
+                "locale"
+              ]
+            },
+            "required": false,
+            "name": "breakdown",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The funnel.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminAnalyticsFunnel"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "permission",
+              "reauth_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/analytics/retention": {
+      "get": {
+        "tags": [
+          "Admin analytics"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-admin-permission": "analytics.read",
+        "x-rate-limit-policy": null,
+        "summary": "The A34 retention heatmap",
+        "description": "Cohorts are calendar weeks (ISO) or months of sign-up or verification (`metric`), UTC, starting in the range. Period n is the n-th week or month from the cohort’s start; active = any `analytics_events` row in it (only members who allow analytics have events). At most 13 weeks or 3 months. A share is shown only when the cohort and the period’s count both are. Scope: members of the admin’s countries (a country grant) or city (a city grant); a queue or own grant covers no member. Counts of members are cells: 1–9 shows \"<10\" (rule 12).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "First UTC day, inclusive."
+            },
+            "required": true,
+            "description": "First UTC day, inclusive.",
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "Last UTC day, inclusive; at most 90 days on."
+            },
+            "required": true,
+            "description": "Last UTC day, inclusive; at most 90 days on.",
+            "name": "to",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "week",
+                "month"
+              ],
+              "default": "week"
+            },
+            "required": false,
+            "name": "cohort",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "signup",
+                "verified"
+              ],
+              "default": "signup"
+            },
+            "required": false,
+            "name": "metric",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 13,
+              "default": 8
+            },
+            "required": false,
+            "name": "periods",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Z]{2}$"
+            },
+            "required": false,
+            "name": "country",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The cohort matrix.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminAnalyticsRetention"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "permission",
+              "reauth_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/analytics/matching": {
+      "get": {
+        "tags": [
+          "Admin analytics"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-admin-permission": "analytics.read",
+        "x-rate-limit-policy": null,
+        "summary": "The A34 matching health",
+        "description": "A reaction belongs to its actor, a match and its session to both members (in scope when either is). Match rate = matches created ÷ Like and Somewhat reactions sent, the same range. Maybe share, intro start rate and expired intro rate ÷ matches created; intro completion = started sessions `ended` or `decided` ÷ started; keep-talking = `both_keep` ÷ `decided`. Scope: members of the admin’s countries (a country grant) or city (a city grant); a queue or own grant covers no member. Counts of members are cells: 1–9 shows \"<10\" (rule 12).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "First UTC day, inclusive."
+            },
+            "required": true,
+            "description": "First UTC day, inclusive.",
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "Last UTC day, inclusive; at most 90 days on."
+            },
+            "required": true,
+            "description": "Last UTC day, inclusive; at most 90 days on.",
+            "name": "to",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Z]{2}$"
+            },
+            "required": false,
+            "name": "country",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The rates.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminAnalyticsMatching"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "permission",
+              "reauth_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/analytics/safety": {
+      "get": {
+        "tags": [
+          "Admin analytics"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-admin-permission": "analytics.read",
+        "x-rate-limit-policy": null,
+        "summary": "The A34 safety KPIs",
+        "description": "Counts and rates only: no report text, no member. Active = distinct members with an event in the range; a report is placed by the member reported. Reports, fake-or-scam reports (`fake`, `money`) and blocks per 1,000 active; SLA compliance = resolved before `sla_due_at` ÷ resolved; under-1-hour = `human_within_1h` reports first actioned (earliest `moderation_actions.created_at` for the case) within 60 minutes ÷ such reports; escalation acknowledge time = the median over escalations created in the range and acknowledged, the rest counted as open; restriction rate = members newly restricted ÷ active; appeal overturn = `overturned` ÷ (`upheld` + `overturned`) decided in the range. Scope: members of the admin’s countries (a country grant) or city (a city grant); a queue or own grant covers no member. Counts of members are cells: 1–9 shows \"<10\" (rule 12).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "First UTC day, inclusive."
+            },
+            "required": true,
+            "description": "First UTC day, inclusive.",
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "Last UTC day, inclusive; at most 90 days on."
+            },
+            "required": true,
+            "description": "Last UTC day, inclusive; at most 90 days on.",
+            "name": "to",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Z]{2}$"
+            },
+            "required": false,
+            "name": "country",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The safety KPIs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminAnalyticsSafety"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "permission",
+              "reauth_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/analytics/markets": {
+      "get": {
+        "tags": [
+          "Admin analytics"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-admin-permission": "analytics.read",
+        "x-rate-limit-policy": null,
+        "summary": "The A34 markets table",
+        "description": "Per member country in scope: sign-ups, verified, matches (either side; the total counts a match once), active members, reports per 1,000 active, and members whose first paid instant falls in the range. The total withholds (null) a column where a country’s cell is suppressed. Scope: members of the admin’s countries (a country grant) or city (a city grant); a queue or own grant covers no member. Counts of members are cells: 1–9 shows \"<10\" (rule 12).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "First UTC day, inclusive."
+            },
+            "required": true,
+            "description": "First UTC day, inclusive.",
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "Last UTC day, inclusive; at most 90 days on."
+            },
+            "required": true,
+            "description": "Last UTC day, inclusive; at most 90 days on.",
+            "name": "to",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The markets table.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminAnalyticsMarkets"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "permission",
+              "reauth_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AdminAnalyticsFunnel": {
+        "type": "object",
+        "properties": {
+          "segments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "segment": {
+                  "type": "string"
+                },
+                "steps": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "step": {
+                        "type": "string",
+                        "enum": [
+                          "signup",
+                          "onboarded",
+                          "verified",
+                          "first_match",
+                          "first_intro",
+                          "first_chat",
+                          "paid"
+                        ]
+                      },
+                      "members": {
+                        "$ref": "#/components/schemas/AnalyticsMemberCell"
+                      },
+                      "conversion": {
+                        "type": [
+                          "number",
+                          "null"
+                        ],
+                        "minimum": 0
+                      }
+                    },
+                    "required": [
+                      "step",
+                      "members",
+                      "conversion"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "segment",
+                "steps"
+              ]
+            }
+          },
+          "total": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "step": {
+                  "type": "string",
+                  "enum": [
+                    "signup",
+                    "onboarded",
+                    "verified",
+                    "first_match",
+                    "first_intro",
+                    "first_chat",
+                    "paid"
+                  ]
+                },
+                "members": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/AnalyticsMemberCell"
+                    },
+                    {
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    }
+                  ]
+                },
+                "conversion": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "step",
+                "members",
+                "conversion"
+              ]
+            }
+          }
+        },
+        "required": [
+          "segments",
+          "total"
+        ]
+      },
+      "AnalyticsMemberCell": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "suppressed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "value",
+          "suppressed"
+        ],
+        "description": "A count of members. When it is 1 to 9, `suppressed` is true and `value` is null: the console shows \"<10\" (rule 12). Zero is shown."
+      },
+      "AdminAnalyticsRetention": {
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "cohort": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "size": {
+                  "$ref": "#/components/schemas/AnalyticsMemberCell"
+                },
+                "periods": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "n": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "active": {
+                        "$ref": "#/components/schemas/AnalyticsMemberCell"
+                      },
+                      "share": {
+                        "type": [
+                          "number",
+                          "null"
+                        ],
+                        "minimum": 0,
+                        "maximum": 1
+                      }
+                    },
+                    "required": [
+                      "n",
+                      "active",
+                      "share"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "cohort",
+                "size",
+                "periods"
+              ]
+            }
+          }
+        },
+        "required": [
+          "rows"
+        ]
+      },
+      "AdminAnalyticsMatching": {
+        "type": "object",
+        "properties": {
+          "match_rate": {
+            "$ref": "#/components/schemas/AnalyticsRateCell"
+          },
+          "maybe_share": {
+            "$ref": "#/components/schemas/AnalyticsRateCell"
+          },
+          "intro_start_rate": {
+            "$ref": "#/components/schemas/AnalyticsRateCell"
+          },
+          "intro_completion": {
+            "$ref": "#/components/schemas/AnalyticsRateCell"
+          },
+          "keep_talking_rate": {
+            "$ref": "#/components/schemas/AnalyticsRateCell"
+          },
+          "expired_intro_rate": {
+            "$ref": "#/components/schemas/AnalyticsRateCell"
+          }
+        },
+        "required": [
+          "match_rate",
+          "maybe_share",
+          "intro_start_rate",
+          "intro_completion",
+          "keep_talking_rate",
+          "expired_intro_rate"
+        ]
+      },
+      "AnalyticsRateCell": {
+        "type": "object",
+        "properties": {
+          "numerator": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "denominator": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "rate": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "suppressed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "numerator",
+          "denominator",
+          "rate",
+          "suppressed"
+        ],
+        "description": "A rate, to four decimals. Suppressed, both parts and the rate, when the members behind its denominator number 1 to 9, or when its numerator counts members and is 1 to 9; a numerator counting events (reports, blocks, matches, sessions) follows the denominator rule only (rule 12)."
+      },
+      "AdminAnalyticsSafety": {
+        "type": "object",
+        "properties": {
+          "active_members": {
+            "$ref": "#/components/schemas/AnalyticsMemberCell"
+          },
+          "reports_per_1000_active": {
+            "$ref": "#/components/schemas/AnalyticsRateCell"
+          },
+          "fake_or_scam_reports_per_1000_active": {
+            "$ref": "#/components/schemas/AnalyticsRateCell"
+          },
+          "report_sla_compliance": {
+            "$ref": "#/components/schemas/AnalyticsRateCell"
+          },
+          "under_one_hour_compliance": {
+            "$ref": "#/components/schemas/AnalyticsRateCell"
+          },
+          "escalation_acknowledge": {
+            "type": "object",
+            "properties": {
+              "median_seconds": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "acknowledged": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "open": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "suppressed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "median_seconds",
+              "acknowledged",
+              "open",
+              "suppressed"
+            ]
+          },
+          "blocks_per_1000_active": {
+            "$ref": "#/components/schemas/AnalyticsRateCell"
+          },
+          "restriction_rate": {
+            "$ref": "#/components/schemas/AnalyticsRateCell"
+          },
+          "appeal_overturn_rate": {
+            "$ref": "#/components/schemas/AnalyticsRateCell"
+          }
+        },
+        "required": [
+          "active_members",
+          "reports_per_1000_active",
+          "fake_or_scam_reports_per_1000_active",
+          "report_sla_compliance",
+          "under_one_hour_compliance",
+          "escalation_acknowledge",
+          "blocks_per_1000_active",
+          "restriction_rate",
+          "appeal_overturn_rate"
+        ]
+      },
+      "AdminAnalyticsMarkets": {
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "country": {
+                  "type": "string",
+                  "pattern": "^[A-Z]{2}$"
+                },
+                "signups": {
+                  "$ref": "#/components/schemas/AnalyticsMemberCell"
+                },
+                "verified": {
+                  "$ref": "#/components/schemas/AnalyticsMemberCell"
+                },
+                "matches": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "active": {
+                  "$ref": "#/components/schemas/AnalyticsMemberCell"
+                },
+                "reports_per_1000_active": {
+                  "$ref": "#/components/schemas/AnalyticsRateCell"
+                },
+                "paid": {
+                  "$ref": "#/components/schemas/AnalyticsMemberCell"
+                }
+              },
+              "required": [
+                "country",
+                "signups",
+                "verified",
+                "matches",
+                "active",
+                "reports_per_1000_active",
+                "paid"
+              ]
+            }
+          },
+          "total": {
+            "type": "object",
+            "properties": {
+              "signups": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/AnalyticsMemberCell"
+                  },
+                  {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  }
+                ]
+              },
+              "verified": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/AnalyticsMemberCell"
+                  },
+                  {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  }
+                ]
+              },
+              "matches": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "active": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/AnalyticsMemberCell"
+                  },
+                  {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  }
+                ]
+              },
+              "reports_per_1000_active": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/AnalyticsRateCell"
+                  },
+                  {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  }
+                ]
+              },
+              "paid": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/AnalyticsMemberCell"
+                  },
+                  {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  }
+                ]
+              }
+            },
+            "required": [
+              "signups",
+              "verified",
+              "matches",
+              "active",
+              "reports_per_1000_active",
+              "paid"
+            ]
+          }
+        },
+        "required": [
+          "rows",
+          "total"
+        ]
+      }
+    }
+  }
+}

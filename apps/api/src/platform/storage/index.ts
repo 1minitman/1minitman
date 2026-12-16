@@ -8,6 +8,7 @@ export {
 } from './port';
 export type {
   Bucket,
+  ObjectDigest,
   ObjectRef,
   ObjectStorage,
   PresignedDownload,
@@ -16,5 +17,10 @@ export type {
   UploadCheck,
   UploadDeclaration,
 } from './port';
-export { createR2Storage, DEFAULT_STORAGE_TIMEOUT_MS, r2ConfigFromEnv } from './r2-storage';
+export {
+  createR2Storage,
+  DEFAULT_DIGEST_TIMEOUT_MS,
+  DEFAULT_STORAGE_TIMEOUT_MS,
+  r2ConfigFromEnv,
+} from './r2-storage';
 export type { R2Env, R2StorageConfig } from './r2-storage';

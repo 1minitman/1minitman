@@ -116,7 +116,12 @@ export const ADMIN_LOGIN_POLICY = 'admin.login';
 export const ADMIN_SESSION_SCHEME = 'adminSession';
 export const ADMIN_SESSION_SECURITY: Record<string, string[]>[] = [{ [ADMIN_SESSION_SCHEME]: [] }];
 
-/** The refusals of the session part of the pipeline (rule 1, steps 1, 2 and 5). */
+/**
+ * The refusals of the session part of the pipeline (rule 1, steps 1, 2 and 5), and 503
+ * `dependency_unavailable` when the guard cannot read the session or a pipeline check: the guard
+ * fails closed then, as the member guard does (P-0615, TRX-400), so every guarded admin operation
+ * can answer it.
+ */
 export const ADMIN_SESSION_PROBLEMS = [
   'unauthenticated',
   'session_expired',
@@ -125,6 +130,7 @@ export const ADMIN_SESSION_PROBLEMS = [
   'password_change_required',
   'mfa_enrolment_required',
   'ip_not_allowed',
+  'dependency_unavailable',
 ] as const;
 
 export const adminMeRoute = createRoute({

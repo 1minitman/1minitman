@@ -30,6 +30,10 @@ export const READ_ONLY_EXEMPT_ROUTES: readonly string[] = [
   '/v1/auth/logout-others',
   '/v1/me/sessions',
   '/v1/me/sessions/:id',
+  // MOD-13-API-04 (P-0563): a safety answer is never refused, maintenance or not.
+  '/v1/safety/help',
+  '/v1/meetups/:id/checkin',
+  '/v1/meetups/:id/checkin/snooze',
 ];
 
 /**

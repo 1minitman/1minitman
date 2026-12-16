@@ -3,6 +3,21 @@ output "origin_secret_ruleset_id" {
   value       = one(cloudflare_ruleset.origin_secret[*].id)
 }
 
+output "origin_rules" {
+  description = "The late-transform rules as expression and header operations, values left out (tests)."
+  value = flatten([
+    for ruleset in cloudflare_ruleset.origin_secret : [
+      for rule in ruleset.rules : {
+        expression = rule.expression
+        headers = {
+          for name, header in rule.action_parameters.headers :
+          name => "${header.operation}${header.expression == null ? "" : " ${header.expression}"}"
+        }
+      }
+    ]
+  ])
+}
+
 output "visitor_location_headers_id" {
   description = "Id of the managed transforms resource, one element when visitor_location_headers is on (tests)."
   value       = cloudflare_managed_transforms.this[*].zone_id
