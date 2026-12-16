@@ -51,8 +51,60 @@ export interface components {
         };
         /** @enum {string} */
         Intention: "long_term" | "long_open_short" | "short_term" | "friends" | "figuring_out";
+        MemberTrial: {
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            ends_at: string;
+            /** Format: date-time */
+            converted_at: string | null;
+            /** Format: date-time */
+            cancelled_at: string | null;
+        } | null;
         /** @enum {string} */
         MatchKind: "match" | "maybe";
+        /** @enum {string} */
+        VenueCategory: "cafe" | "restaurant" | "gallery" | "park" | "mall" | "culture" | "other_public";
+        VenuePoint: {
+            latitude: number;
+            longitude: number;
+        };
+        GroupInvite: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            group_id: string;
+            group_name: string;
+            /** Format: uuid */
+            inviter_id: string;
+            /** Format: uuid */
+            invitee_id: string;
+            status: components["schemas"]["GroupInviteStatus"];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            responded_at: string | null;
+            /** Format: date-time */
+            expires_at: string;
+        };
+        /** @enum {string} */
+        GroupInviteStatus: "pending" | "accepted" | "declined" | "expired" | "revoked";
+        GroupMembership: {
+            status: components["schemas"]["GroupMemberStatus"];
+            role: components["schemas"]["GroupRole"];
+            muted: boolean;
+            unread_count: number;
+            /** Format: date-time */
+            last_read_at: string | null;
+            /** Format: date-time */
+            joined_at: string | null;
+            /** Format: date-time */
+            requested_at: string | null;
+        } | null;
+        /** @enum {string} */
+        GroupMemberStatus: "active" | "pending_approval" | "invited" | "left" | "removed" | "banned";
+        /** @enum {string} */
+        GroupRole: "owner" | "admin" | "member";
         MessageReaction: {
             /** Format: uuid */
             message_id: string;
@@ -62,31 +114,13 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
-        /** @description The open application, else the latest one, else null. */
-        BadgeApplication: {
-            /** Format: uuid */
-            id: string;
-            status: components["schemas"]["BadgeStatus"];
-            steps_done: components["schemas"]["BadgeStep"][];
-            current_step: components["schemas"]["BadgeStep"];
-            trigger_surface: components["schemas"]["BadgeTriggerSurface"];
-            fix_step: components["schemas"]["BadgeStep"] & (string | null);
-            /** Format: date-time */
-            submitted_at: string | null;
-            /** Format: date-time */
-            sla_due_at: string | null;
-        } | null;
-        /** @enum {string} */
-        BadgeStatus: "draft" | "submitted" | "in_review" | "needs_fix" | "approved" | "not_approved" | "withdrawn";
-        /** @enum {string} */
-        BadgeStep: "phone" | "consent" | "photo" | "face_check" | "about" | "vibe" | "media" | "pay";
-        /** @enum {string|null} */
-        BadgeTriggerSurface: "like" | "somewhat" | "open_profile" | "chat" | "likes_tab" | "banner" | "daily_limit" | "help_article" | "maybe_match" | "spotlight" | "verification_status" | null;
         /** @description TRX-220: read only when no application is open; that call then creates the draft and its pending action. */
         BadgeContext: {
             trigger_surface: components["schemas"]["BadgeTriggerSurface"];
             pending_action?: components["schemas"]["PendingActionInput"];
         };
+        /** @enum {string} */
+        BadgeTriggerSurface: "like" | "somewhat" | "open_profile" | "chat" | "likes_tab" | "banner" | "daily_limit" | "help_article" | "maybe_match" | "spotlight" | "verification_status";
         PendingActionInput: {
             /** @enum {string} */
             kind: "like" | "somewhat" | "open_profile" | "open_chat" | "keep_talking" | "direct_spec" | "go_international";
@@ -97,20 +131,27 @@ export interface components {
             /** Format: uuid */
             target_ref?: string;
         };
+        BadgeApplication: {
+            /** Format: uuid */
+            id: string;
+            status: components["schemas"]["BadgeStatus"];
+            steps_done: components["schemas"]["BadgeStep"][];
+            current_step: components["schemas"]["BadgeStep"];
+            trigger_surface: components["schemas"]["BadgeTriggerSurface"] & (string | null);
+            fix_step: components["schemas"]["BadgeStep"] & (string | null);
+            /** Format: date-time */
+            submitted_at: string | null;
+            /** Format: date-time */
+            sla_due_at: string | null;
+        } | null;
+        /** @enum {string} */
+        BadgeStatus: "draft" | "submitted" | "in_review" | "needs_fix" | "approved" | "not_approved" | "withdrawn";
+        /** @enum {string} */
+        BadgeStep: "phone" | "consent" | "photo" | "face_check" | "about" | "vibe" | "media" | "pay";
         /** @enum {string} */
         LikesSort: "new" | "near" | "specs";
         /** @enum {string} */
         LikesKind: "like" | "somewhat" | "direct";
-        /** @enum {string} */
-        IntroStatus: "waiting" | "live" | "ended" | "decided" | "expired";
-        FairUseNotice: {
-            /** @enum {string} */
-            key: "chat.fair_use";
-        };
-        /** @enum {string} */
-        DmKind: "direct_spec" | "group_member";
-        /** @enum {string} */
-        DmStatus: "pending" | "accepted" | "declined" | "blocked" | "expired" | "filtered";
         SpecCard: {
             /** Format: uuid */
             user_id: string;
@@ -123,6 +164,16 @@ export interface components {
             shared_specs: string[];
             active_now: boolean;
         };
+        /** @enum {string|null} */
+        IntroStatus: "waiting" | "live" | "ended" | "decided" | "expired" | null;
+        FairUseNotice: {
+            /** @enum {string} */
+            key: "chat.fair_use";
+        };
+        /** @enum {string} */
+        DmKind: "direct_spec" | "group_member";
+        /** @enum {string} */
+        DmStatus: "pending" | "accepted" | "declined" | "blocked" | "expired" | "filtered";
         CallJoin: {
             call: components["schemas"]["Call"];
             room_token: string;
@@ -196,8 +247,11 @@ export interface components {
         };
         AppealCreate: {
             /** Format: uuid */
-            restriction_id: string;
+            restriction_id?: string;
+            /** Format: uuid */
+            moderation_action_id?: string;
             text: string;
+            evidence_media_ids?: string[];
         };
         TokenPair: {
             /** @enum {string} */
@@ -454,7 +508,7 @@ export interface components {
             device?: components["schemas"]["DeviceDetails"];
         };
         BadgeOverview: {
-            application: components["schemas"]["BadgeApplication"];
+            application: components["schemas"]["BadgeApplication"] & unknown;
             price: components["schemas"]["BadgePrice"];
             pending_action: components["schemas"]["PendingActionSummary"];
         };
@@ -471,6 +525,8 @@ export interface components {
             gate: "black_badge" | "premium" | "gold";
             /** Format: uuid */
             target_user_id: string | null;
+            /** Format: uuid */
+            target_ref: string | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -485,6 +541,7 @@ export interface components {
             member_message_key: string | null;
             sla_hours: number;
             refund: components["schemas"]["BadgeRefund"];
+            pending_action: components["schemas"]["PendingActionSummary"] & unknown;
         };
         BadgeRefund: {
             /** @enum {string} */
@@ -493,6 +550,67 @@ export interface components {
             /** @description True when the refund must be asked of Apple (store purchase). */
             apple_guidance: boolean;
         } | null;
+        TrialEligibility: {
+            eligible: boolean;
+            trial_days: number;
+            /** @enum {string|null} */
+            reason: "verification_required" | "subscription_exists" | "identity_unavailable" | "trial_already_used" | "no_trial_price" | null;
+            trial: components["schemas"]["MemberTrial"];
+        };
+        TrialStarted: {
+            /** @enum {string} */
+            trial: "starting" | "active";
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            ends_at: string;
+        };
+        CheckoutStarted: {
+            /** Format: uri */
+            checkout_url: string;
+            tx_ref: string;
+        };
+        FlutterwaveCheckout: {
+            /** @enum {string} */
+            product: "black_badge";
+        };
+        FlutterwaveSubscriptionStart: {
+            /** @enum {string} */
+            plan: "premium" | "gold";
+        };
+        PaymentStatus: {
+            tx_ref: string;
+            /** @enum {string} */
+            status: "pending" | "succeeded" | "failed";
+        };
+        SubscriptionChange: {
+            /** @enum {string} */
+            kind: "upgrade" | "downgrade";
+            /** Format: uri */
+            checkout_url: string | null;
+            tx_ref: string | null;
+            due_usd_cents: number | null;
+            credit_usd_cents: number | null;
+            /** @enum {string|null} */
+            scheduled_plan: "premium" | "gold" | null;
+            /** Format: date-time */
+            effective_at: string | null;
+        };
+        FlutterwaveSubscriptionChange: {
+            /** @enum {string} */
+            plan: "premium" | "gold";
+        };
+        SubscriptionCancel: {
+            /** @enum {boolean} */
+            cancel_at_period_end: true;
+            /** Format: date-time */
+            ends_at: string;
+        };
+        FlutterwaveSubscriptionCancel: {
+            reasons: components["schemas"]["CancelReason"][];
+        };
+        /** @enum {string} */
+        CancelReason: "cost" | "met" | "few" | "break" | "unsafe" | "other";
         Block: {
             /** Format: uuid */
             id: string;
@@ -589,7 +707,7 @@ export interface components {
             action: "granted" | "withdrawn";
             /**
              * Format: uuid
-             * @description The document shown, for `terms`, `privacy` and `guidelines`. `age_18` and `location` name none and take the current Terms and Privacy versions (GAP-MOD03-59, -61).
+             * @description The document shown, for `terms`, `privacy` and `guidelines`: the version in effect, or a published version in its re-accept window (`reaccept_from` passed, `effective_at` not yet; MOD-16-API-01b); any other is 422 `version_not_current`. `age_18` and `location` name none and take the current Terms and Privacy versions (GAP-MOD03-59, -61).
              */
             document_id?: string | null;
             /** @description The version shown; when it is no longer current, 422 `version_not_current`. */
@@ -844,6 +962,273 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        FeedbackCreate: {
+            /** Format: uuid */
+            client_id: string;
+            rating: number;
+            text?: string;
+            screen_code?: string;
+            /** @enum {string} */
+            platform?: "ios" | "android" | "web";
+            app_version?: string;
+        };
+        GroupInviteAnswer: {
+            invite: components["schemas"]["GroupInvite"];
+            membership: components["schemas"]["GroupMembership"];
+        };
+        GroupInviteResult: {
+            created: components["schemas"]["GroupInvite"][];
+            skipped: {
+                /** Format: uuid */
+                user_id: string;
+                reason: components["schemas"]["GroupInviteSkipReason"];
+            }[];
+        };
+        /** @enum {string} */
+        GroupInviteSkipReason: "not_connected" | "already_member" | "already_invited" | "over_batch" | "unavailable" | "declined_recently";
+        GroupInviteRequest: {
+            invitee_ids: string[];
+        };
+        GroupInviteCandidatesPage: {
+            items: components["schemas"]["GroupInviteCandidate"][];
+            next_cursor: string | null;
+            has_more: boolean;
+        };
+        GroupInviteCandidate: {
+            /** Format: uuid */
+            user_id: string;
+            nickname: string | null;
+            /** Format: uri */
+            photo_url: string | null;
+        };
+        GroupMembersPage: {
+            items: components["schemas"]["GroupMember"][];
+            next_cursor: string | null;
+            has_more: boolean;
+        };
+        GroupMember: {
+            /** Format: uuid */
+            user_id: string;
+            nickname: string | null;
+            /** Format: uri */
+            photo_url: string | null;
+            role: components["schemas"]["GroupRole"];
+            status: components["schemas"]["GroupMemberStatus"];
+            /** Format: date-time */
+            joined_at: string | null;
+            /** Format: date-time */
+            requested_at: string | null;
+        };
+        GroupsPage: {
+            items: components["schemas"]["GroupCard"][];
+            next_cursor: string | null;
+            has_more: boolean;
+        };
+        GroupCard: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            description: string | null;
+            topic: components["schemas"]["GroupTopic"];
+            icon_key: string | null;
+            join_rule: components["schemas"]["GroupJoinRule"];
+            post_rule: components["schemas"]["GroupPostRule"];
+            status: components["schemas"]["GroupStatus"];
+            member_count: number;
+            max_members: number;
+            city_id: number | null;
+            slug: string | null;
+            distance_km: number | null;
+            my: components["schemas"]["GroupMembership"];
+        };
+        /** @enum {string} */
+        GroupTopic: "food" | "music" | "books" | "faith" | "fitness" | "travel" | "sport" | "culture" | "other";
+        /** @enum {string} */
+        GroupJoinRule: "public" | "ask" | "invite";
+        /** @enum {string} */
+        GroupPostRule: "premium_plus" | "admins";
+        /** @enum {string} */
+        GroupStatus: "pending_review" | "active" | "paused" | "removed" | "deleted";
+        GroupDetail: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            description: string | null;
+            topic: components["schemas"]["GroupTopic"];
+            icon_key: string | null;
+            join_rule: components["schemas"]["GroupJoinRule"];
+            post_rule: components["schemas"]["GroupPostRule"];
+            status: components["schemas"]["GroupStatus"];
+            member_count: number;
+            max_members: number;
+            city_id: number | null;
+            slug: string | null;
+            distance_km: number | null;
+            my: components["schemas"]["GroupMembership"];
+            /** Format: uuid */
+            owner_id: string;
+            rules: components["schemas"]["GroupRule"][];
+            review_note_key: string | null;
+            /** Format: date-time */
+            rename_requested_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        GroupRule: {
+            position: number;
+            text: string;
+        };
+        PatchGroupRequest: {
+            name?: string;
+            description?: string | null;
+            topic?: components["schemas"]["GroupTopic"];
+            icon_key?: string | null;
+            join_rule?: components["schemas"]["GroupJoinRule"];
+            post_rule?: components["schemas"]["GroupPostRule"];
+            rules?: string[];
+            /** @enum {string} */
+            status?: "active" | "paused";
+        };
+        GroupRoleRequest: {
+            /** @enum {string} */
+            role: "admin" | "member";
+        };
+        GroupTransferRequest: {
+            /** Format: uuid */
+            user_id: string;
+        };
+        GroupPinned: {
+            items: components["schemas"]["GroupMessage"][];
+        };
+        GroupMessage: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            group_id: string;
+            /** Format: uuid */
+            sender_id: string | null;
+            sender_nickname: string | null;
+            /** Format: uri */
+            sender_photo_url: string | null;
+            kind: components["schemas"]["GroupMessageKind"];
+            body: string | null;
+            /** Format: uuid */
+            reply_to_id: string | null;
+            /** Format: uuid */
+            meetup_id: string | null;
+            is_pinned: boolean;
+            reactions: components["schemas"]["GroupReactionSummary"][];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            deleted_at: string | null;
+        };
+        /** @enum {string} */
+        GroupMessageKind: "text" | "voice" | "image" | "system" | "date_invite" | "intro_recap";
+        GroupReactionSummary: {
+            emoji: string;
+            count: number;
+            mine: boolean;
+        };
+        GroupMessagesPage: {
+            items: components["schemas"]["GroupMessage"][];
+            next_cursor: string | null;
+            has_more: boolean;
+        };
+        SendGroupMessageResult: {
+            message: components["schemas"]["GroupMessage"];
+            replayed: boolean;
+        };
+        SendGroupMessageRequest: {
+            /** Format: uuid */
+            client_msg_id: string;
+            body: string;
+            /** Format: uuid */
+            reply_to_id?: string;
+        };
+        GroupReactions: {
+            /** Format: uuid */
+            message_id: string;
+            reactions: components["schemas"]["GroupReactionSummary"][];
+        };
+        GroupReactionRequest: {
+            emoji: string;
+        };
+        GroupReadRequest: {
+            /** Format: uuid */
+            last_read_message_id: string;
+        };
+        GroupMuteRequest: {
+            muted: boolean;
+        };
+        CreateGroupRequest: {
+            name: string;
+            description?: string;
+            topic?: components["schemas"]["GroupTopic"];
+            icon_key?: string;
+            join_rule?: components["schemas"]["GroupJoinRule"];
+            post_rule?: components["schemas"]["GroupPostRule"];
+            /** @default [] */
+            rules: string[];
+            /** @enum {boolean} */
+            guidelines_accepted: true;
+        };
+        HelpCategories: {
+            items: components["schemas"]["HelpCategory"][];
+        };
+        HelpCategory: {
+            key: string;
+            title_key: string;
+            icon: string;
+            deep_link: string | null;
+        };
+        HelpArticlePage: {
+            items: components["schemas"]["HelpArticleSummary"][];
+            next_cursor: string | null;
+        };
+        HelpArticleSummary: {
+            slug: string;
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+            fallback: boolean;
+            category_key: string;
+            title: string;
+            summary: string | null;
+            is_popular: boolean;
+            /** Format: date-time */
+            last_reviewed_at: string | null;
+        };
+        HelpArticle: {
+            slug: string;
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+            fallback: boolean;
+            category_key: string;
+            title: string;
+            summary: string | null;
+            is_popular: boolean;
+            /** Format: date-time */
+            last_reviewed_at: string | null;
+            steps: unknown[];
+            body_md: string | null;
+            cta_label_key: string | null;
+            cta_deep_link: string | null;
+            related: string[];
+            applies_to_plans: ("free" | "premium" | "gold")[];
+            platforms: ("ios" | "android" | "all")[];
+            rating?: {
+                helpful_yes: number;
+                helpful_no: number;
+            };
+        };
+        HelpVote: {
+            helpful: boolean;
+            /** @default false */
+            opened_chat: boolean;
+            visit_id?: string;
+        };
         I18nCatalogue: {
             /** @enum {string} */
             locale: "en" | "pcm" | "fr";
@@ -945,6 +1330,13 @@ export interface components {
             published_at: string | null;
             /** Format: date-time */
             effective_at: string | null;
+            is_material_change: boolean;
+            /**
+             * Format: date-time
+             * @description From this time a member is asked to accept this version (rule 8).
+             */
+            reaccept_from: string | null;
+            change_summary: string | null;
         };
         /** @enum {string} */
         LegalKind: "terms" | "privacy" | "guidelines" | "biometric_notice" | "cookies" | "accessibility" | "offer_terms" | "refund_policy";
@@ -985,21 +1377,6 @@ export interface components {
         };
         /** @enum {string} */
         LikesDirection: "received" | "sent";
-        MatchView: {
-            /** Format: uuid */
-            id: string;
-            kind: components["schemas"]["MatchKind"];
-            status: components["schemas"]["MatchStatus"];
-            /** Format: uuid */
-            intro_session_id: string | null;
-            /** Format: date-time */
-            intro_expires_at: string;
-            /** Format: date-time */
-            created_at: string;
-            other: components["schemas"]["SpecCard"];
-        };
-        /** @enum {string} */
-        MatchStatus: "active" | "intro_expired" | "moved_on" | "unmatched" | "blocked" | "closed";
         MatchesPage: {
             items: components["schemas"]["MatchSummary"][];
             next_cursor: string | null;
@@ -1017,9 +1394,14 @@ export interface components {
             /** Format: date-time */
             created_at: string;
             other: components["schemas"]["SpecCard"];
-            intro_status: components["schemas"]["IntroStatus"] & (string | null);
+            intro_status: components["schemas"]["IntroStatus"];
             /** Format: date-time */
             decide_by: string | null;
+        };
+        /** @enum {string} */
+        MatchStatus: "active" | "intro_expired" | "moved_on" | "unmatched" | "blocked" | "closed";
+        SpotlightOptOut: {
+            opt_out: boolean;
         };
         Me: {
             /** Format: uuid */
@@ -1332,6 +1714,37 @@ export interface components {
             /** @description Sign-up in a beta city while `markets.beta_requires_invite` is on (GAP-MOD03-57). Redeemed once; an unknown, used or expired code is 422 on `invite_code`. */
             invite_code?: string | null;
         };
+        TrustedContacts: {
+            items: components["schemas"]["TrustedContact"][];
+        };
+        TrustedContact: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            phone: string;
+            channel: components["schemas"]["TrustedChannel"];
+            relationship: string | null;
+            status: components["schemas"]["TrustedStatus"];
+            /** Format: date-time */
+            opted_in_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        /** @enum {string} */
+        TrustedChannel: "sms" | "whatsapp";
+        /** @enum {string} */
+        TrustedStatus: "waiting_opt_in" | "active" | "opted_out" | "removed";
+        AddTrustedContactRequest: {
+            name: string;
+            phone: string;
+            channel?: components["schemas"]["TrustedChannel"];
+            relationship?: string;
+        };
+        GroupInvitesPage: {
+            items: components["schemas"]["GroupInvite"][];
+            next_cursor: string | null;
+            has_more: boolean;
+        };
         Vibes: {
             vibe_tag_ids: number[];
             application: components["schemas"]["BadgeApplication"] & unknown;
@@ -1450,16 +1863,6 @@ export interface components {
             exp_month: number | null;
             exp_year: number | null;
         } | null;
-        MemberTrial: {
-            /** Format: date-time */
-            started_at: string;
-            /** Format: date-time */
-            ends_at: string;
-            /** Format: date-time */
-            converted_at: string | null;
-            /** Format: date-time */
-            cancelled_at: string | null;
-        } | null;
         BillingHistoryPage: {
             items: components["schemas"]["BillingHistoryItem"][];
             next_cursor: string | null;
@@ -1495,18 +1898,6 @@ export interface components {
             /** Format: date-time */
             expires_at: string;
         };
-        AgeCheck: {
-            /** @enum {string} */
-            status: "open" | "passed" | "failed" | "expired";
-            /** Format: date-time */
-            due_at: string | null;
-            /** Format: date-time */
-            submitted_at: string | null;
-        };
-        AgeCheckSubmit: {
-            /** Format: uuid */
-            media_id: string;
-        };
         MemberStatusSaved: {
             presence: components["schemas"]["Presence"];
             note: string | null;
@@ -1516,9 +1907,6 @@ export interface components {
         MemberStatus: {
             presence: components["schemas"]["Presence"];
             note?: string | null;
-        };
-        SpotlightOptOut: {
-            opt_out: boolean;
         };
         SignInMethods: {
             methods: components["schemas"]["SignInMethod"][];
@@ -1604,6 +1992,50 @@ export interface components {
             appeal_reply_hours: number;
             credited_days: number;
             actions: ("appeal" | "export" | "help" | "sign_out")[];
+            age_check: components["schemas"]["AgeCheck"];
+            warnings: {
+                /** Format: uuid */
+                id: string;
+                /** Format: date-time */
+                created_at: string;
+                message_key: string | null;
+                appeal: {
+                    public_ref: string;
+                    /** @enum {string} */
+                    status: "submitted" | "in_review" | "upheld" | "overturned" | "withdrawn";
+                } | null;
+                can_appeal: boolean;
+                /** Format: date-time */
+                appeal_until: string;
+            }[];
+            legal: components["schemas"]["AccountStatusLegal"];
+        };
+        AgeCheck: {
+            /** @enum {string} */
+            status: "open" | "passed" | "failed" | "expired";
+            /** Format: date-time */
+            due_at: string | null;
+            /** Format: date-time */
+            submitted_at: string | null;
+        } | null;
+        /** @description The legal versions to accept; null when they could not be checked just now. */
+        AccountStatusLegal: {
+            pending: components["schemas"]["LegalPending"][];
+        } | null;
+        LegalPending: {
+            /** @enum {string} */
+            kind: "terms" | "privacy" | "guidelines";
+            version: string;
+            /** Format: date-time */
+            reaccept_from: string;
+            /** Format: date-time */
+            effective_at: string | null;
+            /** @description True once the version is in effect (`effective_at` passed, or none set): the client shows the blocking re-accept screen. Advisory: the API refuses nothing else because of it, and no account state changes. */
+            blocking: boolean;
+        };
+        AgeCheckSubmit: {
+            /** Format: uuid */
+            media_id: string;
         };
         MemberAnnouncementList: {
             items: components["schemas"]["MemberAnnouncement"][];
@@ -1774,6 +2206,144 @@ export interface components {
             /** Format: uuid */
             case_id: string;
         };
+        Meetup: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["MeetupKind"];
+            title: string;
+            cost_note: string | null;
+            /** Format: uuid */
+            created_by: string;
+            /** Format: uuid */
+            conversation_id: string | null;
+            /** Format: uuid */
+            group_id: string | null;
+            venue: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                area: string | null;
+                category: components["schemas"]["VenueCategory"];
+                busy_hours_note: string | null;
+                location: components["schemas"]["VenuePoint"];
+            };
+            /** Format: date-time */
+            starts_at: string;
+            /** Format: date-time */
+            ends_at: string;
+            capacity: number | null;
+            join_rule: components["schemas"]["MeetupJoinRule"];
+            status: components["schemas"]["MeetupStatus"];
+            share_with_trusted: boolean;
+            /** Format: date-time */
+            invite_expires_at: string | null;
+            /** Format: date-time */
+            cancelled_at: string | null;
+            cancel_reason_code: components["schemas"]["MeetupCancelReason"];
+        };
+        /** @enum {string} */
+        MeetupKind: "date" | "group";
+        /** @enum {string} */
+        MeetupJoinRule: "any_member" | "approve" | "verified_only";
+        /** @enum {string} */
+        MeetupStatus: "draft" | "proposed" | "accepted" | "new_time_suggested" | "scheduled" | "cancelled" | "completed" | "expired";
+        /** @enum {string|null} */
+        MeetupCancelReason: "unsafe_or_not_allowed" | "venue_unavailable" | "group_asked" | "group_removed" | "member_cancelled" | "other" | null;
+        CreateMeetupRequest: {
+            kind: components["schemas"]["MeetupKind"];
+            title: string;
+            cost_note?: string;
+            /** Format: uuid */
+            venue_id: string;
+            /** Format: date-time */
+            starts_at: string;
+            /** Format: date-time */
+            ends_at?: string;
+            /** Format: uuid */
+            conversation_id?: string;
+            /** Format: uuid */
+            group_id?: string;
+            capacity?: number;
+            join_rule?: components["schemas"]["MeetupJoinRule"];
+            /** @default true */
+            share_with_trusted: boolean;
+        };
+        MeetupDetail: components["schemas"]["Meetup"] & {
+            rsvps: components["schemas"]["MeetupRsvp"][];
+            going_count: number;
+            maybe_count: number;
+            my_rsvp: components["schemas"]["MeetupRsvp"] & (Record<string, never> | null);
+            proposals: components["schemas"]["MeetupProposal"][];
+            my_checkin: components["schemas"]["MeetupCheckin"];
+        };
+        MeetupRsvp: {
+            /** Format: uuid */
+            user_id: string;
+            status: components["schemas"]["RsvpStatus"];
+            added_to_calendar: boolean;
+            /** Format: date-time */
+            responded_at: string | null;
+        };
+        /** @enum {string} */
+        RsvpStatus: "invited" | "going" | "maybe" | "declined" | "pending_approval" | "waitlist" | "cancelled";
+        MeetupProposal: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            proposed_by: string;
+            /** Format: date-time */
+            starts_at: string;
+            status: components["schemas"]["MeetupProposalStatus"];
+            /** Format: date-time */
+            created_at: string;
+        };
+        /** @enum {string} */
+        MeetupProposalStatus: "pending" | "accepted" | "declined" | "superseded";
+        MeetupCheckin: {
+            status: components["schemas"]["CheckinStatus"];
+            /** Format: date-time */
+            due_at: string;
+            /** Format: date-time */
+            respond_by: string;
+            snooze_count: number;
+            /** Format: date-time */
+            responded_at: string | null;
+            response: components["schemas"]["CheckinResponse"];
+        } | null;
+        /** @enum {string} */
+        CheckinStatus: "scheduled" | "due" | "ok" | "snoozed" | "alerted" | "escalated" | "cancelled";
+        /** @enum {string|null} */
+        CheckinResponse: "ok" | "need_help" | null;
+        MeetupRsvpResult: {
+            rsvp: components["schemas"]["MeetupRsvp"];
+            meetup_status: components["schemas"]["MeetupStatus"];
+        };
+        MeetupRsvpRequest: {
+            status: components["schemas"]["RsvpAnswer"];
+            /** @default false */
+            added_to_calendar: boolean;
+        };
+        /** @enum {string} */
+        RsvpAnswer: "going" | "maybe" | "declined";
+        MeetupProposalResult: {
+            proposal: components["schemas"]["MeetupProposal"];
+            meetup_status: components["schemas"]["MeetupStatus"];
+        };
+        MeetupProposalRequest: {
+            /** Format: date-time */
+            starts_at: string;
+        };
+        MeetupCancelRequest: {
+            reason?: string;
+        };
+        MeetupCheckinRequest: {
+            response: components["schemas"]["CheckinResponse"];
+        };
+        MeetupFeedbackRequest: {
+            feeling: components["schemas"]["MeetupFeeling"];
+        };
+        /** @enum {string} */
+        MeetupFeeling: "great" | "ok" | "noshow" | "bad";
         MessageReactionRequest: {
             emoji: string;
         };
@@ -1960,6 +2530,21 @@ export interface components {
             conversation_id: string;
             notice?: components["schemas"]["FairUseNotice"];
         };
+        SafetyHelpResult: {
+            public_ref: string;
+            status: components["schemas"]["EscalationStatus"];
+        };
+        /** @enum {string} */
+        EscalationStatus: "open" | "acknowledged" | "contacted_member" | "contacted_authorities" | "resolved" | "false_alarm";
+        SafetyHelpRequest: {
+            kind: components["schemas"]["HelpKind"];
+            /** Format: uuid */
+            meetup_id?: string;
+            /** Format: uuid */
+            client_id: string;
+        };
+        /** @enum {string} */
+        HelpKind: "need_help" | "emergency_call";
         SpecProfile: {
             /** Format: uuid */
             user_id: string;
@@ -1991,6 +2576,78 @@ export interface components {
         } | null;
         /** @enum {string} */
         SpotlightStatus: "scheduled" | "live" | "done" | "skipped" | "cancelled";
+        SupportTicketCreated: {
+            ticket: components["schemas"]["SupportTicket"];
+            message: components["schemas"]["SupportMessage"];
+            reused: boolean;
+        };
+        SupportTicket: {
+            /** Format: uuid */
+            id: string;
+            public_ref: string;
+            /** @enum {string} */
+            channel: "in_app_chat" | "email" | "web_form" | "feedback" | "safety";
+            /** @enum {string} */
+            status: "open" | "pending_member" | "pending_agent" | "solved" | "closed";
+            topic_key: string | null;
+            /** Format: uuid */
+            help_article_id: string | null;
+            unread: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        SupportMessage: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            author_kind: "member" | "agent" | "system";
+            agent_display_name: string | null;
+            body: string;
+            quick_topic: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            read_by_member_at: string | null;
+        };
+        SupportTicketCreate: {
+            /** Format: uuid */
+            client_id: string;
+            body: string;
+            topic_key?: string;
+            /** Format: uuid */
+            help_article_id?: string;
+            quick_topic?: string;
+        };
+        SupportTicketPage: {
+            items: components["schemas"]["SupportTicket"][];
+            next_cursor: string | null;
+        };
+        SupportMessagePage: {
+            items: components["schemas"]["SupportMessage"][];
+            next_cursor: string | null;
+        };
+        SupportMessageCreate: {
+            /** Format: uuid */
+            client_id: string;
+            body: string;
+            quick_topic?: string;
+        };
+        VenuesPage: {
+            items: components["schemas"]["Venue"][];
+            next_cursor: string | null;
+        };
+        Venue: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            area: string | null;
+            category: components["schemas"]["VenueCategory"];
+            busy_hours_note: string | null;
+            location: components["schemas"]["VenuePoint"];
+            distance_km: number | null;
+        };
         BadgePhoneChallenge: {
             /** Format: uuid */
             challenge_id: string;

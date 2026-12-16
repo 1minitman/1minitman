@@ -113,6 +113,20 @@ export const INBOX_CHANGED_EVENT = 'inbox.changed';
 export const InboxChangedDataSchema = z.strictObject({});
 
 /**
+ * An agent replied on a member's support ticket (MOD-14-API-02, P-0544; plan §4.2): sent on
+ * `ch:user:{user_id}` after the reply commits, never for an internal note (rule 5). It carries no
+ * message text: the client fetches the messages. `agent_display_name` is the support-facing name
+ * only (rule 7).
+ */
+export const SUPPORT_MESSAGE_NEW_EVENT = 'support.message.new';
+export const SupportMessageNewDataSchema = z.strictObject({
+  ticket_id: z.uuid(),
+  message_id: z.uuid(),
+  agent_display_name: z.string().nullable(),
+  created_at: z.iso.datetime({ offset: true }),
+});
+
+/**
  * A sanction was created or lifted on the member's account (MOD-05 plan §4.2, [TR §8.3]; TRX-209):
  * sent on `ch:user:{user_id}` so open clients re-read `GET /v1/me/account-status` (H6, AS1). It
  * carries the account status only.
