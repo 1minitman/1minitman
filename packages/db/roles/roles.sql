@@ -341,6 +341,9 @@ GRANT EXECUTE ON FUNCTION send_intro_message(uuid, uuid, prompt_answer_kind_t, t
 -- Migration 0075 (TRX-249): the match read's seen flag (member API only), and the quota spend,
 -- which runs as definer with the same actor guard (member API and worker).
 GRANT EXECUTE ON FUNCTION mark_match_seen(uuid) TO app_api;
+-- Migration 0124 (P-0516, TRX-307): whether a member's own web plan can be acted on at
+-- Flutterwave, for the member API only, which reads no vendor reference (TRX-298).
+GRANT EXECUTE ON FUNCTION flutterwave_subscription_actionable(uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION spend_spec_view(uuid, date) TO app_api, app_worker;
 -- feed_impressions partitions are reached through the parent only (0075): the table-wide grant at
 -- the top of this file gave them back, so take them off again on every run.
@@ -440,6 +443,10 @@ GRANT EXECUTE ON FUNCTION invoice_pdf_key(uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION record_sandbox_badge_purchase(uuid, uuid) TO app_api;
 -- Migration 0120 (TRX-301): the role after a lapse, for BL6 (member API) and billing.grace (worker).
 GRANT EXECUTE ON FUNCTION role_after_lapse(uuid, uuid, timestamptz) TO app_api, app_worker;
+-- Migration 0123 (TRX-306): shared_spec_keys() is the shared-spec readers' one way to another
+-- member's answers in a shared set, consent-gated ones only on a live match under both consents
+-- (definer, 0007 actor guard). Only the member API reads shared specs.
+GRANT EXECUTE ON FUNCTION shared_spec_keys(uuid, uuid, uuid) TO app_api;
 
 -- Analytics: aggregates only.
 GRANT SELECT ON mv_admin_daily_kpis, mv_revenue_daily, mv_moderation_sla, v_research_summary TO app_readonly;

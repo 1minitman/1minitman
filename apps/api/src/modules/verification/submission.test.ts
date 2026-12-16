@@ -78,8 +78,8 @@ describe('submit and fix rules', () => {
     expect(refundStateOf('cancelled')).toBe('failed');
   });
 
-  test('the payment adapter: production refuses until MOD-10; every other environment the sandbox', () => {
-    expect(badgePaymentFor('production').name).toBe('production');
+  test('the payment adapter: production reads real purchases only; every other environment the sandbox', () => {
+    expect(badgePaymentFor('production').name).toBe('reader');
     for (const env of ['local', 'test', 'staging'])
       expect(badgePaymentFor(env).name).toBe('sandbox');
   });
