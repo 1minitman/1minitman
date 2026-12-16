@@ -136,12 +136,19 @@ const answerOf = async (app: ReturnType<typeof createApp>, op: MemberOperation) 
   };
 };
 
+/** The statuses the guard refuses with a status refusal, and those refusals. */
+const REFUSING_STATUSES = ['onboarding', 'suspended', 'banned', 'deletion_pending'] as const;
+const STATUS_REFUSALS = new Set<string>(
+  REFUSING_STATUSES.map((status) => memberStatusRefusal(status)),
+);
+
 /**
- * Routes that admit an account in onboarding yet declare `onboarding_incomplete`, because their
- * own handler answers it, with why. Shrink-only.
+ * A status refusal a route declares although its guard admits every status that maps to it,
+ * because the route's own handler answers it, with why. Shrink-only.
  */
-const HANDLER_ANSWERS_ONBOARDING_INCOMPLETE: Record<string, string> = {
-  'POST /v1/me/onboarding/complete': 'answers 409 until every step is saved (MOD-03-API-03)',
+const HANDLER_ANSWERS: Record<string, string> = {
+  'POST /v1/me/onboarding/complete onboarding_incomplete':
+    'answers 409 until every step is saved (MOD-03-API-03)',
 };
 
 describe('the member guard against every route contract (GAP-MOD19-12, P-0604)', () => {
@@ -166,20 +173,29 @@ describe('the member guard against every route contract (GAP-MOD19-12, P-0604)',
     expect(undeclared).toEqual([]);
   }, 60_000);
 
-  test('a route that admits onboarding does not declare onboarding_incomplete', async () => {
-    const app = appIn({ name: 'onboarding', status: 'onboarding' });
-    const wrong: string[] = [];
-    for (const op of memberOperations()) {
-      const { code } = await answerOf(app, op);
-      const admitted = code !== 'onboarding_incomplete';
-      if (
-        admitted &&
-        op.declared(409).includes('onboarding_incomplete') &&
-        !(op.key in HANDLER_ANSWERS_ONBOARDING_INCOMPLETE)
-      ) {
-        wrong.push(op.key);
+  // The other way for the refusals only the guard decides (#598 review): a route declares one only
+  // when some status it refuses maps to it. `suspended` stays right on a route that admits
+  // suspended members but refuses banned ones, which the guard answers the same way.
+  test('a route declares a status refusal only when its guard can answer it', async () => {
+    const operations = memberOperations();
+    const reached = new Map<string, Set<string>>();
+    for (const status of REFUSING_STATUSES) {
+      const app = appIn({ name: status, status });
+      for (const op of operations) {
+        const { code } = await answerOf(app, op);
+        if (!reached.has(op.key)) reached.set(op.key, new Set());
+        if (STATUS_REFUSALS.has(code)) reached.get(op.key)!.add(code);
       }
     }
+    const wrong = operations.flatMap((op) =>
+      [...STATUS_REFUSALS].flatMap((code) => {
+        const status = code === 'suspended' ? 403 : 409;
+        const declaredOnly = op.declared(status).includes(code) && !reached.get(op.key)!.has(code);
+        return declaredOnly && HANDLER_ANSWERS[`${op.key} ${code}`] === undefined
+          ? [`${op.key}: ${status} ${code}`]
+          : [];
+      }),
+    );
     expect(wrong).toEqual([]);
   }, 60_000);
 

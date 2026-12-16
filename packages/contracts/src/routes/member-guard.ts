@@ -86,9 +86,3 @@ export const memberGuardProblems = (
     ...ACCOUNT_STATUSES.filter((status) => !allow.includes(status)).map(memberStatusRefusal),
   ]),
 ];
-
-/** What `requireRecentAuth()` adds for an `M+` route: outside the window, or it cannot be read. */
-export const RECENT_AUTH_PROBLEMS: readonly ProblemCode[] = [
-  'reauth_required',
-  'dependency_unavailable',
-];
