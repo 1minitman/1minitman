@@ -320,7 +320,13 @@ export const groupReactionDeleteRoute = createRoute({
   description: 'TRX-037; safe to repeat.',
   request: { params: GroupMessageParamsSchema },
   responses: {
-    ...problemResponses(...memberGuardProblems(), 'feature_disabled', 'validation', 'rate_limited', 'not_found'),
+    ...problemResponses(
+      ...memberGuardProblems(),
+      'feature_disabled',
+      'validation',
+      'rate_limited',
+      'not_found',
+    ),
     204: { description: 'Removed.' },
   },
 });
