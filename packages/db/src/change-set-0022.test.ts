@@ -88,8 +88,8 @@ describe.skipIf(!ready)('migration 0022: the onboarding purge keeps consents', (
         INSERT INTO devices (user_id, fingerprint_hash, platform)
         VALUES (${id}, ${digest()}, 'ios') RETURNING id`;
       await tx`
-        INSERT INTO sessions (user_id, device_id, auth_method, absolute_expires_at)
-        VALUES (${id}, ${device!.id}, 'password', now() + interval '90 days')`;
+        INSERT INTO sessions (user_id, device_id, auth_method, absolute_expires_at, client_kind)
+        VALUES (${id}, ${device!.id}, 'password', now() + interval '90 days', 'app')`;
       await tx`
         INSERT INTO login_attempts (user_id, identifier_hash, method, success)
         VALUES (${id}, ${digest()}, 'password', false)`;
@@ -172,10 +172,11 @@ describe.skipIf(!ready)('migration 0022: the onboarding purge keeps consents', (
         attempt(tx, (sp) => sp`DELETE FROM consent_records WHERE user_id = ${id}`),
         '42501',
       );
-      // Deleting the user directly would strip the consents' subject: refused.
+      // Deleting the user directly would strip the consents' subject: refused, since 0108 (P-0500) by
+      // the foreign key itself (RESTRICT, 23503) before the ledger's trigger is reached.
       await refused(
         attempt(tx, (sp) => sp`DELETE FROM users WHERE id = ${id}`),
-        '42501',
+        '23503',
       );
       expect(await tx`SELECT 1 FROM consent_records WHERE user_id = ${id}`).toHaveLength(1);
     });

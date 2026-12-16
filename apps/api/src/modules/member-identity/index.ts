@@ -274,3 +274,6 @@ export {
 
 // The member's entitlement cache key, for modules that change entitlements (MOD-06-API-06).
 export { entitlementCacheKey } from './infrastructure/onboarding-store';
+// MOD-06-API-03: the badge phone step matches a challenge to the number it was sent to.
+export { destinationHash } from './domain/otp';
+export type { OtpService } from './application/otp-service';

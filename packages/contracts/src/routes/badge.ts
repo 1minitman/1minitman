@@ -71,7 +71,14 @@ export const badgePhoneStartRoute = createRoute({
     'One account per number; VoIP numbers are refused (`validation`, field code `voip_blocked`).',
   request: { body: { content: json(PhoneStartSchema), required: true } },
   responses: {
-    ...problemResponses(...SESSION, 'number_in_use', 'validation', 'rate_limited', 'locked'),
+    ...problemResponses(
+      ...SESSION,
+      'number_in_use',
+      'validation',
+      'rate_limited',
+      'locked',
+      'dependency_unavailable',
+    ),
     200: { description: 'The code was sent.', content: json(PhoneChallengeSchema) },
   },
 });
@@ -85,7 +92,15 @@ export const badgePhoneConfirmRoute = createRoute({
   description: 'The number is verified and the `phone` step is done.',
   request: { body: { content: json(PhoneConfirmSchema), required: true } },
   responses: {
-    ...problemResponses(...SESSION, 'validation', 'code_wrong', 'code_expired', 'locked'),
+    ...problemResponses(
+      ...SESSION,
+      'validation',
+      'code_wrong',
+      'code_expired',
+      'locked',
+      'number_in_use',
+      'dependency_unavailable',
+    ),
     200: { description: 'The application after the step.', content: json(BadgeStepResultSchema) },
   },
 });
