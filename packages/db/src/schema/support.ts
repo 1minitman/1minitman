@@ -14,7 +14,6 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import { contentStatus, plan } from './identity';
-import { caseKind, moderationAction } from './moderation';
 import type { AppLocale } from './notifications';
 import { platform } from './platform';
 import { bytea, cidr, citext, inet, sha256Hash, TIMESTAMPTZ } from './types';
@@ -144,8 +143,6 @@ export const HELP_PLATFORMS = ['ios', 'android', 'all'] as const;
 export type HelpPlatform = (typeof HELP_PLATFORMS)[number];
 
 /** `admin_macros.domain` CHECK [SQL]; a `support` macro has a `body` with `en`. */
-export const MACRO_DOMAINS = ['safety', 'support'] as const;
-export type MacroDomain = (typeof MACRO_DOMAINS)[number];
 
 /** H1 and W32 topics (8 seeded rows). */
 export const helpCategories = pgTable('help_categories', {
@@ -267,25 +264,8 @@ export const feedback = pgTable('feedback', {
   createdAt: timestamp('created_at', TIMESTAMPTZ).notNull().defaultNow(),
 });
 
-/** Saved replies: `safety` (with a decision) and `support` (a body with `en`). */
-export const adminMacros = pgTable('admin_macros', {
-  id: uuid().primaryKey().default(uuidV7),
-  domain: text().$type<MacroDomain>().notNull(),
-  name: text().notNull(),
-  caseKinds: caseKind('case_kinds').array().notNull().default(sql`'{}'`),
-  decision: moderationAction(),
-  reasonCode: text('reason_code'),
-  memberMessageKey: text('member_message_key'),
-  body: jsonb().$type<Record<string, string>>(),
-  isActive: boolean('is_active').notNull().default(true),
-  createdBy: uuid('created_by'),
-  createdAt: timestamp('created_at', TIMESTAMPTZ).notNull().defaultNow(),
-  updatedAt: timestamp('updated_at', TIMESTAMPTZ).notNull().defaultNow(),
-  durationHours: integer('duration_hours'),
-  restrictionScope: text('restriction_scope').array(),
-  noteTemplate: text('note_template'),
-  topicKey: text('topic_key'),
-});
+// `admin_macros` (saved replies, `safety` and `support`) is modelled once, in `./safety` (MOD-09,
+// on develop first), and shared by MOD-14.
 
 /** Website forms (`W-n`; `contact_submission_defaults()` sets `SR-n` for safety, and the SLA). */
 export const contactSubmissions = pgTable('contact_submissions', {

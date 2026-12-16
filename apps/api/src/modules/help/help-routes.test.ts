@@ -20,7 +20,7 @@ const guards: MemberGuards = {
       if (c.req.header('authorization') !== 'Bearer good') {
         return problemResponse(c, 'unauthenticated');
       }
-      c.set('member', { memberId: MEMBER, sessionId: 's' });
+      c.set('member', { memberId: MEMBER, sessionId: 's', clientKind: 'app' });
       await next();
     }),
   requireRecentAuth: () => createMiddleware<AppEnv>((_c, next) => next()),
