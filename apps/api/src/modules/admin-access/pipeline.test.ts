@@ -3,6 +3,7 @@ import {
   ADMIN_PERMISSION_EXTENSION,
   ADMIN_PRE_SIGN_IN_OPERATIONS,
   ADMIN_SESSION_SCHEME,
+  RATE_LIMIT_POLICY_EXTENSION,
 } from '@1minitman/contracts/routes';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
 import {
@@ -60,6 +61,8 @@ interface AdminOperation {
   method: string;
   permission: unknown;
   security: unknown;
+  /** The operation declares a rate-limit policy: requests to it share a limiter (P-0605). */
+  rateLimited: boolean;
 }
 
 /** Every operation under `/admin/v1` in an OpenAPI document, declared or not. */
@@ -74,6 +77,8 @@ const adminOperations = (doc: { paths?: Record<string, unknown> }): AdminOperati
         method: method.toUpperCase(),
         permission: op[ADMIN_PERMISSION_EXTENSION],
         security: op.security,
+        rateLimited:
+          op[RATE_LIMIT_POLICY_EXTENSION] !== null && op[RATE_LIMIT_POLICY_EXTENSION] !== undefined,
       })),
     );
 
@@ -550,20 +555,20 @@ describe.skipIf(!url)('the admin pipeline on PostgreSQL (rules 1-3, 6, 49)', () 
     const letters = (text: string) => text.replace(/[0-9]/g, (d) => 'abcdefghij'[Number(d)] ?? 'a');
     // admin_roles.key is ^[a-z_]{3,40}$: the run and the counter spelt in letters.
     const key = `t_enum_${letters(run)}_${letters(String(roleIds.length))}`;
-    const [role] = await withAdminTx(database, (tx) =>
-      tx
+    // The role and its one permission in one transaction (P-0605).
+    const roleId = await withAdminTx(database, async (tx) => {
+      const [role] = await tx
         .insert(adminRoles)
         .values({
           key,
           name: `Enumeration ${roleIds.length}`,
           description: 'P-0598 enumeration role',
         })
-        .returning({ id: adminRoles.id }),
-    );
-    roleIds.push(role!.id);
-    await withAdminTx(database, (tx) =>
-      tx.insert(adminRolePermissions).values({ roleId: role!.id, permissionKey: permission }),
-    );
+        .returning({ id: adminRoles.id });
+      await tx.insert(adminRolePermissions).values({ roleId: role!.id, permissionKey: permission });
+      return role!.id;
+    });
+    roleIds.push(roleId);
     return makeAdmin(`enum${roleIds.length}`, key);
   };
 
@@ -606,34 +611,58 @@ describe.skipIf(!url)('the admin pipeline on PostgreSQL (rules 1-3, 6, 49)', () 
     ].sort();
     expect(keys.length).toBeGreaterThan(0);
     const refused: string[] = [];
+    // P-0605 (TRX-390): the same check, faster. Per permission the holder's factor is read once;
+    // its operations run at most CONCURRENCY at a time, each on its own fresh session, except
+    // those with a rate-limit policy, which share a limiter and run one after another. No request
+    // has a body or an Idempotency-Key, so a write stops at validation: no row changes under
+    // another request.
+    const CONCURRENCY = 8;
+    const check = async (
+      permission: string,
+      adminId: string,
+      factorId: string,
+      op: AdminOperation,
+    ) => {
+      // A fresh session for each request: no operation can end the one another request uses.
+      const issued = await access.sessions.issue({
+        adminId,
+        mfaFactorId: factorId,
+        idleMinutes: 30,
+      });
+      sessions.push(issued.sessionId);
+      const res = await app.request(op.path, {
+        method: op.method,
+        headers: { cookie: `mm_admin=${issued.token}` },
+      });
+      if (res.status === 401 || res.status === 403) {
+        refused.push(
+          `${op.method} ${op.template} (${permission}): ${res.status} ${await res.text()}`,
+        );
+      } else {
+        await res.body?.cancel();
+      }
+    };
     for (const permission of keys) {
       const holderOfOne = await adminHolding(permission);
-      for (const op of operations.filter((o) => o.permission === permission)) {
-        // A fresh session for each request: no operation can end the one the next request uses.
-        // No body and no Idempotency-Key, so a write stops at validation before it changes anything.
-        const [factor] = await database.db
-          .select({ id: adminMfaFactors.id })
-          .from(adminMfaFactors)
-          .where(eq(adminMfaFactors.adminId, holderOfOne.adminId));
-        const issued = await access.sessions.issue({
-          adminId: holderOfOne.adminId,
-          mfaFactorId: factor?.id ?? '',
-          idleMinutes: 30,
-        });
-        sessions.push(issued.sessionId);
-        const res = await app.request(op.path, {
-          method: op.method,
-          headers: { cookie: `mm_admin=${issued.token}` },
-        });
-        if (res.status === 401 || res.status === 403) {
-          refused.push(
-            `${op.method} ${op.template} (${permission}): ${res.status} ${await res.text()}`,
-          );
-        } else {
-          await res.body?.cancel();
-        }
+      const [factor] = await database.db
+        .select({ id: adminMfaFactors.id })
+        .from(adminMfaFactors)
+        .where(eq(adminMfaFactors.adminId, holderOfOne.adminId));
+      const mine = operations.filter((o) => o.permission === permission);
+      for (const op of mine.filter((o) => o.rateLimited)) {
+        await check(permission, holderOfOne.adminId, factor?.id ?? '', op);
+      }
+      const free = mine.filter((o) => !o.rateLimited);
+      for (let i = 0; i < free.length; i += CONCURRENCY) {
+        await Promise.all(
+          free
+            .slice(i, i + CONCURRENCY)
+            .map((op) => check(permission, holderOfOne.adminId, factor?.id ?? '', op)),
+        );
       }
     }
+    refused.sort();
     expect(refused).toEqual([]);
-  });
+    // Headroom over bun's 5 s default on a slow runner; the speed-up above is the fix (P-0605).
+  }, 60_000);
 });
