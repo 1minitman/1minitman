@@ -19,7 +19,8 @@
       "inputs": [
         "src/**",
         "../../packages/contracts/src/routes/**",
-        "../../packages/contracts/src/schemas/**"
+        "../../packages/contracts/src/schemas/**",
+        "../../packages/contracts/scripts/openapi-parts.mjs"
       ],
       "outputs": ["../../packages/contracts/openapi/**"]
     },

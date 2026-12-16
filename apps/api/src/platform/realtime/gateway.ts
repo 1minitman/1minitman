@@ -79,6 +79,11 @@ export interface SocketState {
   pending: number;
   /** When the last accepted heartbeat (or `ready`) happened, in `now()` milliseconds. */
   lastHeartbeatAt?: number;
+  /** The frame cap's current minute (TRX-267): its start, the frames in it, its cap, a warning. */
+  frameWindowStart?: number;
+  frameCount: number;
+  frameCap?: number | null;
+  frameWarned: boolean;
 }
 
 /** The part of Bun's `ServerWebSocket` the gateway uses; a test supplies a fake. */
@@ -124,6 +129,11 @@ export interface WebSocketGatewayDeps {
   logger: Logger;
   /** Needed only when an event names a `rateLimitPolicy`. */
   rateLimits?: RateLimits;
+  /**
+   * The most frames one socket may send in a minute (`realtime.socket_frames_per_minute`, TRX-267),
+   * read once per socket per minute; null or absent means no cap. A read that fails is no cap.
+   */
+  frameCap?: () => Promise<number | null>;
   /** Called on each heartbeat after the checks pass: MOD-07 and MOD-08 write presence here. */
   onHeartbeat?: (principal: MemberPrincipal) => Promise<void>;
   authTimeoutMs?: number;
@@ -154,7 +164,12 @@ export const newSocketState = (): SocketState => ({
   timers: new Set(),
   queue: Promise.resolve(),
   pending: 0,
+  frameCount: 0,
+  frameWarned: false,
 });
+
+/** The frame cap's window (the key is per minute). */
+export const WS_FRAME_WINDOW_MS = 60_000;
 
 export const createWebSocketGateway = (deps: WebSocketGatewayDeps) => {
   const {
@@ -392,6 +407,48 @@ export const createWebSocketGateway = (deps: WebSocketGatewayDeps) => {
     }
   };
 
+  /**
+   * TRX-267: every frame after `ready` counts against the socket's per-minute cap, whatever its
+   * event. The first frame over it is answered with an error frame (`rate_limited`, with the
+   * seconds left in the minute); a second one in the same minute closes the socket.
+   */
+  const capOf = async (): Promise<number | null> => {
+    if (!deps.frameCap) return null;
+    try {
+      return await deps.frameCap();
+    } catch (error) {
+      logger.warn('websocket frame cap not read, no cap this minute', { error: message(error) });
+      return null;
+    }
+  };
+  const overFrameCap = async (ws: GatewaySocket): Promise<boolean> => {
+    if (!deps.frameCap) return false;
+    const at = now();
+    if (
+      ws.data.frameWindowStart === undefined ||
+      at - ws.data.frameWindowStart >= WS_FRAME_WINDOW_MS
+    ) {
+      ws.data.frameWindowStart = at;
+      ws.data.frameCount = 0;
+      ws.data.frameWarned = false;
+      ws.data.frameCap = await capOf();
+    }
+    ws.data.frameCount += 1;
+    const cap = ws.data.frameCap;
+    if (cap === null || cap === undefined || ws.data.frameCount <= cap) return false;
+    if (ws.data.frameWarned) {
+      logger.warn('websocket over its frame cap, closing', { connection_id: ws.data.connectionId });
+      close(ws, 'rate_limited');
+      return true;
+    }
+    ws.data.frameWarned = true;
+    const left = WS_FRAME_WINDOW_MS - (at - ws.data.frameWindowStart);
+    sendError(ws, undefined, 'rate_limited', {
+      retry_after_seconds: Math.max(1, Math.ceil(left / 1000)),
+    });
+    return true;
+  };
+
   const handleFrame = async (ws: GatewaySocket, text: string | Buffer) => {
     if (ws.data.phase === 'closed') return;
     if (typeof text !== 'string') return close(ws, 'invalid_frame');
@@ -402,6 +459,7 @@ export const createWebSocketGateway = (deps: WebSocketGatewayDeps) => {
       return close(ws, 'invalid_frame');
     }
     if (ws.data.phase === 'awaiting_auth') return authenticate(ws, raw);
+    if (await overFrameCap(ws)) return;
 
     const frame = ClientFrameSchema.safeParse(raw);
     if (!frame.success) return sendError(ws, undefined, 'bad_request');
