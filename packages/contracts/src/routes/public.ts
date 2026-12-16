@@ -66,7 +66,9 @@ const EMAIL_UNSUBSCRIBE_STATE = {
  * Two ways in: the website page posts JSON `{ token }`; a mail client's RFC 8058 one-click posts
  * `List-Unsubscribe=One-Click` as a form (multipart or urlencoded) to the link, which carries the
  * token in the query. Any other media type answers 415.
- * An unknown or expired token answers 404 `not_found`, the same for both. A category whose e-mail
+ * An unknown or expired token answers 404 `not_found`, the same for both. Limits (P-0610, TRX-395):
+ * `public.unsubscribe.ip` per caller address, then `public.unsubscribe.token` per link, known or
+ * not; over either, the generic 429 `rate_limited`. A category whose e-mail
  * became required after the link was sent answers 409 `category_locked` and changes nothing.
  */
 export const emailUnsubscribeRoute = createRoute({
@@ -75,7 +77,7 @@ export const emailUnsubscribeRoute = createRoute({
   tags: ['Website'],
   summary: "Switch off one category's e-mail from the link in a member e-mail",
   security: NO_AUTH,
-  [RATE_LIMIT_POLICY_EXTENSION]: 'public.forms',
+  [RATE_LIMIT_POLICY_EXTENSION]: 'public.unsubscribe.token',
   request: {
     query: z.object({ token: EmailUnsubscribeTokenSchema.optional() }),
     // Not `required`: each media type is then validated only when it is the one sent (a required
@@ -115,7 +117,7 @@ export const emailUnsubscribeStatusRoute = createRoute({
   tags: ['Website'],
   summary: 'The category of an unsubscribe link and its e-mail switch, unchanged',
   security: NO_AUTH,
-  [RATE_LIMIT_POLICY_EXTENSION]: 'public.forms',
+  [RATE_LIMIT_POLICY_EXTENSION]: 'public.unsubscribe.token',
   request: {
     body: {
       required: true,

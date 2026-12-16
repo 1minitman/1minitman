@@ -75,6 +75,9 @@ const SEEDED: [string, string, number, number, number | null][] = [
   ['chat.typing', 'account', 20, 10, null],
   // Migration 0092 (P-0472): read marking, the settings patch, intro open and delete.
   ['chat.actions', 'account', 120, 60, null],
+  // Migration 0193 (P-0610): the member e-mail unsubscribe, per link and per address.
+  ['public.unsubscribe.token', 'account', 10, 60, null],
+  ['public.unsubscribe.ip', 'ip', 600, 3600, null],
 ];
 
 describe.skipIf(!ready)('policies from PostgreSQL', () => {
