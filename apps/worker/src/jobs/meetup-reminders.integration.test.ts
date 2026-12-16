@@ -31,6 +31,11 @@ describe.skipIf(!databaseTestsReady)('meetup.reminders', () => {
   let venueId = '';
   let groupId = '';
   let conversationId = '';
+  /** Letters only: a run of digits trips ck_groups_name_contact (a phone number in a name). */
+  const groupName = `Readers ${crypto
+    .randomUUID()
+    .slice(0, 8)
+    .replace(/[0-9]/g, (d) => 'ghijklmnop'[Number(d)]!)}`;
   const ids: Record<string, string> = {};
   const who: Record<string, string> = {};
 
@@ -85,6 +90,11 @@ describe.skipIf(!databaseTestsReady)('meetup.reminders', () => {
     for (const tag of ['host', 'goer', 'leaver', 'blocker', 'blocked', 'invitee', 'later']) {
       await member(tag);
     }
+    // The goer's own zone differs from their market's: `when` follows the profile (TRX-191 (3)).
+    await worker.sql`UPDATE users SET country = 'NG' WHERE id = ${who.goer!}`;
+    await worker.sql`
+      INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention, timezone)
+      VALUES (${who.goer!}, 'Goer', DATE '1995-01-01', 'woman', 'men', 'long_term', 'America/New_York')`;
     const [venue] = await worker.sql<{ id: string }[]>`
       INSERT INTO venues (name, area, category, location)
       VALUES ('Synthetic cafe', 'Lekki', 'cafe', 'SRID=4326;POINT(3.4219 6.4281)')
@@ -92,7 +102,7 @@ describe.skipIf(!databaseTestsReady)('meetup.reminders', () => {
     venueId = venue!.id;
     const [group] = await worker.sql<{ id: string }[]>`
       INSERT INTO groups (owner_id, name, status, guidelines_accepted_at)
-      VALUES (${who.host!}, ${`Readers ${venueId.slice(-6)}`}, 'active', now())
+      VALUES (${who.host!}, ${groupName}, 'active', now())
       RETURNING id::text AS id`;
     groupId = group!.id;
     for (const [tag, status] of [
@@ -126,6 +136,9 @@ describe.skipIf(!databaseTestsReady)('meetup.reminders', () => {
     await groupEvent('E3', '12 hours', { status: 'cancelled' });
     await going(ids.E3!, who.goer!);
     await groupEvent('E4', '6 hours', { reminded: true });
+    // E6: started an hour ago, ends in an hour: neither reminded nor completed.
+    await groupEvent('E6', '-1 hour');
+    await going(ids.E6!, who.goer!);
     await going(ids.E4!, who.goer!);
     await groupEvent('P1', '-3 hours', { endsIn: '-3 hours' });
     await groupEvent('C1', '-3 hours', { status: 'cancelled', endsIn: '-3 hours' });
@@ -194,7 +207,7 @@ describe.skipIf(!databaseTestsReady)('meetup.reminders', () => {
   });
 
   test('one run: N08 to the going, active, unblocked members of E1 only; a date expires; one completes', async () => {
-    const scope = ['E1', 'E2', 'E3', 'E4', 'P1', 'C1', 'D1', 'D2'].map((tag) => ids[tag]!);
+    const scope = ['E1', 'E2', 'E3', 'E4', 'E6', 'P1', 'C1', 'D1', 'D2'].map((tag) => ids[tag]!);
     expect(await sendMeetupReminders(worker, { onlyMeetups: scope })).toEqual({
       eventsReminded: 1,
       membersNotified: 2, // host and goer; not the leaver, the blocker, the blocked, the invitee
@@ -211,9 +224,14 @@ describe.skipIf(!databaseTestsReady)('meetup.reminders', () => {
         user_id: user,
         channel,
         params: {
-          group: `Readers ${venueId.slice(-6)}`,
+          group: groupName,
           event: 'Book club E1',
-          when: eventTime(new Date(starts!.at), 'en', 'UTC'),
+          // The host has no profile and no market: UTC; the goer's profile zone wins over NG's.
+          when: eventTime(
+            new Date(starts!.at),
+            'en',
+            user === who.goer! ? 'America/New_York' : 'UTC',
+          ),
           place: 'Synthetic cafe',
           count: '5',
         },
@@ -231,6 +249,7 @@ describe.skipIf(!databaseTestsReady)('meetup.reminders', () => {
       E1: state('E1'),
       E2: state('E2'),
       E3: state('E3'),
+      E6: state('E6'),
       P1: state('P1')!.status,
       C1: state('C1')!.status,
       D1: state('D1')!.status,
@@ -239,6 +258,7 @@ describe.skipIf(!databaseTestsReady)('meetup.reminders', () => {
       E1: { id: ids.E1!, status: 'scheduled', reminded: true },
       E2: { id: ids.E2!, status: 'scheduled', reminded: false },
       E3: { id: ids.E3!, status: 'cancelled', reminded: false },
+      E6: { id: ids.E6!, status: 'scheduled', reminded: false },
       P1: 'completed',
       C1: 'cancelled',
       D1: 'expired',
@@ -256,6 +276,10 @@ describe.skipIf(!databaseTestsReady)('meetup.reminders', () => {
     // The claim itself refuses an event already reminded (another worker's run got there first).
     expect(await remindGroupEvent(worker, ids.E1!)).toBeNull();
     expect(await remindGroupEvent(worker, ids.E4!)).toBeNull();
+    // Nor does it take a cancelled event, or one already started.
+    expect(await remindGroupEvent(worker, ids.E3!)).toBeNull();
+    expect(await remindGroupEvent(worker, ids.E6!)).toBeNull();
+    expect(await queued(ids.E6!)).toEqual([]);
     expect(await queued(ids.E4!)).toEqual([]);
   });
 });
