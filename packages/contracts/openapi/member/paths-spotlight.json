@@ -13,7 +13,6 @@
         "x-rate-limit-policy": null,
         "summary": "My Spotlight turn (MF6)",
         "description": "The live or next turn and its stats, for paid tiers (403 `entitlement` for Free, with the upsell). 404 `feature_disabled` while `spotlight.enabled` is off.",
-        "x-1mm-status": "not-built",
         "responses": {
           "200": {
             "description": "The turn and the opt-out.",

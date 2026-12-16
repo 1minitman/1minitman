@@ -1,0 +1,125 @@
+import type { MiddlewareHandler } from 'hono';
+import { createMiddleware } from 'hono/factory';
+import { ProblemError } from '../../../platform/errors';
+import type { AppEnv } from '../../../platform/http/context';
+import { idempotent, type IdempotencyStore } from '../../../platform/idempotency';
+import { rateLimit, type RateLimits } from '../../../platform/rate-limit';
+import { websiteFormGuard, type SiteConfig } from '../../platform-config';
+import { stripHtmlDeep } from '../domain/strip-html';
+import type { FormTokens } from '../domain/token';
+
+// The public form pipeline (MOD-14 plan rules 13 and 14; MOD-14-API-05, P-0554, TRX-339; rulings
+// R24, R25). Every website form route runs it before its own work, in this order:
+//   1. the maintenance gate: 503 `maintenance` with Retry-After, unless the form is in
+//      `site_settings.maintenance.exempt_forms` (the safety report) [OD-32];
+//   2. `Content-Type: application/json`, else 415 `unsupported_media_type` [WEB §5.10];
+//   3. the browser's `Origin` among CORS_ALLOWED_ORIGINS, else 403 `csrf_failed` (THR-49);
+//   4. `public.forms`, 10 an hour per caller, counted on the hashed address (429 `rate_limited`);
+//   5. `Idempotency-Key`, required; a replay answers the first result (TRX-012);
+//   6. the honeypot: filled, a 202 that looks accepted and writes nothing (coordinator, 15 Dec 2026);
+//   7. the form token: missing 422, forged or for another form 404 `not_found`, too old 410
+//      `expired`, sent sooner than `forms.min_submit_seconds` after it was issued 409 `cooldown`
+//      with `until` (STD-13's [WEB §5.10] mapping);
+//   8. HTML stripped from every text field before the route reads the body.
+// The body size cap (64 KiB on /public/v1) is the surface's, before any of this (BODY_LIMITS).
+// No CAPTCHA (plan rule 13; RES-01: Turnstile not used).
+
+/** The envelope fields every public form body carries (MOD-14 plan §4.4). */
+export const FORM_TOKEN_FIELD = 'form_token';
+export const HONEYPOT_FIELD = 'honeypot';
+
+export interface FormTimings {
+  minSubmitSeconds: number;
+  tokenTtlSeconds: number;
+}
+
+export interface PublicFormDeps {
+  siteConfig: SiteConfig;
+  rateLimits: RateLimits;
+  idempotency: IdempotencyStore;
+  /** CORS_ALLOWED_ORIGINS: the website's origins. */
+  allowedOrigins: readonly string[];
+  /** Null when PUBLIC_FORM_TOKEN_KEY is not set outside `local`: every form answers 503. */
+  tokens: FormTokens | null;
+  /** `forms.min_submit_seconds` and `forms.token_ttl_seconds`, read on each request. */
+  timings: () => Promise<FormTimings>;
+  now?: () => number;
+}
+
+export interface PublicFormOptions {
+  /** A reference shaped like a real one (`W-…`, `SR-…`), for the honeypot's silent 202. */
+  decoyReference: () => string;
+}
+
+const isJson = (contentType: string | undefined) =>
+  contentType !== undefined &&
+  contentType.split(';')[0]!.trim().toLowerCase() === 'application/json';
+
+/** The form checks after the limits: honeypot, token, timing, then HTML stripped. */
+const formChecks = (deps: PublicFormDeps, form: string, options: PublicFormOptions) =>
+  createMiddleware<AppEnv>(async (c, next) => {
+    if (!deps.tokens) throw new ProblemError('dependency_unavailable');
+    let body: unknown;
+    try {
+      body = JSON.parse(await c.req.text());
+    } catch {
+      throw new ProblemError('bad_request', { detail: 'The body is not JSON.' });
+    }
+    if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+      throw new ProblemError('bad_request', { detail: 'The body is not a JSON object.' });
+    }
+    const fields = body as Record<string, unknown>;
+    const honeypot = fields[HONEYPOT_FIELD];
+    if (typeof honeypot === 'string' && honeypot !== '') {
+      c.header('Cache-Control', 'no-store');
+      return c.json({ reference: options.decoyReference() }, 202);
+    }
+    const token = fields[FORM_TOKEN_FIELD];
+    if (typeof token !== 'string' || token === '') {
+      throw new ProblemError('validation', {
+        errors: [
+          { path: FORM_TOKEN_FIELD, code: 'required', message: 'The form token is missing' },
+        ],
+      });
+    }
+    const now = (deps.now ?? Date.now)();
+    const { minSubmitSeconds, tokenTtlSeconds } = await deps.timings();
+    const check = deps.tokens.check(token, form, tokenTtlSeconds, now);
+    if (!check.ok) throw new ProblemError(check.reason === 'expired' ? 'expired' : 'not_found');
+    const ready = check.issuedAt + minSubmitSeconds * 1000;
+    if (now < ready) {
+      throw new ProblemError('cooldown', {
+        until: new Date(ready).toISOString(),
+        retry_after_seconds: Math.ceil((ready - now) / 1000),
+      });
+    }
+    const clean = stripHtmlDeep(fields, new Set([FORM_TOKEN_FIELD]));
+    // The route's validator reads the cached text: it sees the stripped body.
+    // Hono keeps the body promise in `bodyCache` though its type names the resolved value.
+    c.req.bodyCache = { text: Promise.resolve(JSON.stringify(clean)) as unknown as string };
+    await next();
+  });
+
+/**
+ * The middleware a website form route attaches before its handler:
+ *   router.use('/contact', ...publicFormPipeline(deps, 'contact', { decoyReference }))
+ */
+export const publicFormPipeline = (
+  deps: PublicFormDeps,
+  form: string,
+  options: PublicFormOptions,
+): MiddlewareHandler<AppEnv>[] => [
+  websiteFormGuard(deps.siteConfig, form),
+  createMiddleware<AppEnv>(async (c, next) => {
+    if (!isJson(c.req.header('content-type'))) throw new ProblemError('unsupported_media_type');
+    const origin = c.req.header('origin');
+    if (origin === undefined || !deps.allowedOrigins.includes(origin)) {
+      throw new ProblemError('csrf_failed');
+    }
+    c.header('Cache-Control', 'no-store');
+    await next();
+  }),
+  rateLimit(deps.rateLimits, 'public.forms'),
+  idempotent(deps.idempotency),
+  formChecks(deps, form, options),
+];

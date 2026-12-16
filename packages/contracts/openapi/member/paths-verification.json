@@ -13,7 +13,6 @@
         "x-rate-limit-policy": "otp.send",
         "summary": "Send the phone code (B1)",
         "description": "One account per number; VoIP numbers are refused (`validation`, field code `voip_blocked`).",
-        "x-1mm-status": "not-built",
         "requestBody": {
           "required": true,
           "content": {
@@ -113,6 +112,19 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           }
         }
       }
@@ -130,7 +142,6 @@
         "x-rate-limit-policy": "otp.verify.sms",
         "summary": "Confirm the phone code (B2)",
         "description": "The number is verified and the `phone` step is done.",
-        "x-1mm-status": "not-built",
         "requestBody": {
           "required": true,
           "content": {
@@ -157,6 +168,19 @@
             "x-problem-codes": [
               "unauthenticated",
               "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`number_in_use`: Number in use",
+            "x-problem-codes": [
+              "number_in_use"
             ],
             "content": {
               "application/problem+json": {
@@ -210,6 +234,19 @@
             "description": "`internal`: Internal error",
             "x-problem-codes": [
               "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
             ],
             "content": {
               "application/problem+json": {

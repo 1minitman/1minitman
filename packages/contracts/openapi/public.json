@@ -535,6 +535,38 @@
           "enabled"
         ]
       },
+      "PublicFormToken": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "Sent back as `form_token` with the form; good for one form only."
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "After this the form answers 410 `expired`; ask for a new token."
+          },
+          "not_before": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Sent sooner, the form answers 409 `cooldown` (`forms.min_submit_seconds` after issue)."
+          }
+        },
+        "required": [
+          "token",
+          "expires_at",
+          "not_before"
+        ]
+      },
+      "PublicFormKey": {
+        "type": "string",
+        "enum": [
+          "contact",
+          "safety_report"
+        ],
+        "description": "A website form that runs the public form pipeline."
+      },
       "PublicPlanList": {
         "type": "object",
         "properties": {
@@ -753,6 +785,141 @@
         ],
         "description": "The client shows the copy key’s text when copy_key is set, otherwise the value (unlimited when unlimited is true)."
       },
+      "PublicShare": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "date_shared",
+              "missed_checkin"
+            ]
+          },
+          "meetup": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "starts_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "ends_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "title",
+              "starts_at",
+              "ends_at"
+            ]
+          },
+          "venue": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "area": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "location": {
+                "$ref": "#/components/schemas/VenuePoint"
+              }
+            },
+            "required": [
+              "name",
+              "area",
+              "location"
+            ]
+          },
+          "match": {
+            "type": "object",
+            "properties": {
+              "first_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "verified": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "first_name",
+              "verified"
+            ]
+          },
+          "member_phone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^\\+[1-9][0-9]{6,14}$"
+          },
+          "coarse_area": {
+            "$ref": "#/components/schemas/CoarseArea"
+          }
+        },
+        "required": [
+          "kind",
+          "meetup",
+          "venue",
+          "match",
+          "member_phone",
+          "coarse_area"
+        ]
+      },
+      "VenuePoint": {
+        "type": "object",
+        "properties": {
+          "latitude": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90
+          },
+          "longitude": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
+          }
+        },
+        "required": [
+          "latitude",
+          "longitude"
+        ]
+      },
+      "CoarseArea": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "latitude": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90
+          },
+          "longitude": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
+          }
+        },
+        "required": [
+          "latitude",
+          "longitude"
+        ]
+      },
       "I18nCatalogue": {
         "type": "object",
         "properties": {
@@ -913,6 +1080,79 @@
         }
       }
     },
+    "/public/v1/forms/{form_key}/token": {
+      "get": {
+        "tags": [
+          "Website"
+        ],
+        "summary": "A token to send with a website form",
+        "security": [],
+        "x-rate-limit-policy": null,
+        "parameters": [
+          {
+            "schema": {
+              "$ref": "#/components/schemas/PublicFormKey"
+            },
+            "required": true,
+            "description": "A website form that runs the public form pipeline.",
+            "name": "form_key",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The token. `Cache-Control: no-store`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicFormToken"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`maintenance`: Maintenance; `dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "maintenance",
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/public/v1/plans": {
       "get": {
         "tags": [
@@ -972,6 +1212,80 @@
             "description": "`dependency_unavailable`: Dependency unavailable",
             "x-problem-codes": [
               "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/public/v1/share/{token}": {
+      "get": {
+        "tags": [
+          "Website"
+        ],
+        "summary": "The trusted contact’s page (LG5)",
+        "description": "No login: the token is the key, and only its SHA-256 hash is looked up (rule 16), through `meetup_share_view()` (0142). Exactly what that function returns: the time, the place and the match’s verified card; after a missed check-in also the member’s number and the coarse area (two decimals, about 1 km). One 404 for an unknown, expired or revoked token (rule 19); `Cache-Control: no-store`. A view is counted by `meetup_share_viewed()`. The emergency number waits for GAP-MOD13-14.",
+        "security": [],
+        "x-rate-limit-policy": "share.read",
+        "x-1mm-status": "not-built",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "token",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicShare"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
             ],
             "content": {
               "application/problem+json": {

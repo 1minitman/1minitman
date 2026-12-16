@@ -175,7 +175,9 @@ describe('the media routes before the service is wired', () => {
     tokens: {
       verify: (token) =>
         Promise.resolve(
-          token === 'good' ? { memberId: crypto.randomUUID(), sessionId: 's' } : null,
+          token === 'good'
+            ? { memberId: crypto.randomUUID(), sessionId: 's', clientKind: 'app' }
+            : null,
         ),
     },
     denyList: { isDenied: () => Promise.resolve(false) },

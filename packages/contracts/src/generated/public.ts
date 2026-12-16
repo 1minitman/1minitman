@@ -157,6 +157,72 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/public/v1/forms/{form_key}/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A token to send with a website form */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description A website form that runs the public form pipeline. */
+                    form_key: components["schemas"]["PublicFormKey"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The token. `Cache-Control: no-store`. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PublicFormToken"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `maintenance`: Maintenance; `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/public/v1/plans": {
         parameters: {
             query?: never;
@@ -207,6 +273,74 @@ export interface paths {
                 };
                 /** @description `dependency_unavailable`: Dependency unavailable */
                 503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/public/v1/share/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The trusted contact’s page (LG5)
+         * @description No login: the token is the key, and only its SHA-256 hash is looked up (rule 16), through `meetup_share_view()` (0142). Exactly what that function returns: the time, the place and the match’s verified card; after a missed check-in also the member’s number and the coarse area (two decimals, about 1 km). One 404 for an unknown, expired or revoked token (rule 19); `Cache-Control: no-store`. A view is counted by `meetup_share_viewed()`. The emergency number waits for GAP-MOD13-14.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    token: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The page. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PublicShare"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -429,6 +563,25 @@ export interface components {
             /** @description Offered on the website (DEC-011). */
             enabled: boolean;
         };
+        PublicFormToken: {
+            /** @description Sent back as `form_token` with the form; good for one form only. */
+            token: string;
+            /**
+             * Format: date-time
+             * @description After this the form answers 410 `expired`; ask for a new token.
+             */
+            expires_at: string;
+            /**
+             * Format: date-time
+             * @description Sent sooner, the form answers 409 `cooldown` (`forms.min_submit_seconds` after issue).
+             */
+            not_before: string;
+        };
+        /**
+         * @description A website form that runs the public form pipeline.
+         * @enum {string}
+         */
+        PublicFormKey: "contact" | "safety_report";
         /** @description The plans, plus the active compare rows by `sort`; a row whose feature flag is off is left out. */
         PublicPlanList: {
             plans: components["schemas"]["Plan"][];
@@ -477,6 +630,36 @@ export interface components {
             /** @description True when the matrix holds `null` for the role: no limit. */
             unlimited: boolean;
         };
+        PublicShare: {
+            /** @enum {string} */
+            kind: "date_shared" | "missed_checkin";
+            meetup: {
+                title: string;
+                /** Format: date-time */
+                starts_at: string;
+                /** Format: date-time */
+                ends_at: string;
+            };
+            venue: {
+                name: string;
+                area: string | null;
+                location: components["schemas"]["VenuePoint"];
+            };
+            match: {
+                first_name: string | null;
+                verified: boolean | null;
+            };
+            member_phone: string | null;
+            coarse_area: components["schemas"]["CoarseArea"];
+        };
+        VenuePoint: {
+            latitude: number;
+            longitude: number;
+        };
+        CoarseArea: {
+            latitude: number;
+            longitude: number;
+        } | null;
         I18nCatalogue: {
             /** @enum {string} */
             locale: "en" | "pcm" | "fr";
