@@ -6,6 +6,7 @@ import {
   PreferencesSchema,
 } from '../schemas/member-preferences';
 import { MEMBER_TOKEN_SECURITY, problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operation';
+import { memberGuardProblems } from './member-guard';
 
 // MOD-04-API-02 (P-0385; MOD-04 plan §4.1, §4.3 rules 4–5; TRX-068, TRX-202, GAP-MOD04-09).
 // `GET /v1/discovery/count` is MOD-07's group; this is its first version (ruling R4).
@@ -27,8 +28,7 @@ export const answersPutRoute = createRoute({
   request: { body: { content: json(AnswersPutSchema), required: true } },
   responses: {
     ...problemResponses(
-      'unauthenticated',
-      'session_expired',
+      ...memberGuardProblems(),
       'dependency_unavailable',
       'validation',
       'entitlement',
@@ -53,8 +53,7 @@ export const preferencesPutRoute = createRoute({
   request: { body: { content: json(PreferencesSchema), required: true } },
   responses: {
     ...problemResponses(
-      'unauthenticated',
-      'session_expired',
+      ...memberGuardProblems(),
       'dependency_unavailable',
       'validation',
       'entitlement',
@@ -75,7 +74,7 @@ export const discoveryCountRoute = createRoute({
     'beyond, `{count: 999, more: true}` (GAP-MOD04-09). A member with no saved preferences is ' +
     'counted with the defaults.',
   responses: {
-    ...problemResponses('unauthenticated', 'session_expired', 'dependency_unavailable'),
+    ...problemResponses(...memberGuardProblems(), 'dependency_unavailable'),
     200: { description: 'The count.', content: json(DiscoveryCountSchema) },
   },
 });
