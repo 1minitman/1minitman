@@ -80,6 +80,9 @@ export interface components {
             is_active: boolean;
             etag: string;
         };
+        AdminHelpReason: {
+            reason: string;
+        };
         AdminAgeCheck: {
             /** Format: uuid */
             id: string;
@@ -2363,6 +2366,32 @@ export interface components {
             /** Format: date-time */
             expires_at: string;
         };
+        AdminFeedbackPage: {
+            items: components["schemas"]["AdminFeedbackItem"][];
+            next_cursor: string | null;
+            weekly: components["schemas"]["AdminFeedbackWeek"][];
+        };
+        AdminFeedbackItem: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            member_id: string | null;
+            rating: number;
+            text: string | null;
+            screen_code: string | null;
+            /** @enum {string|null} */
+            platform: "ios" | "android" | "web" | null;
+            app_version: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        AdminFeedbackWeek: {
+            week: string;
+            /** Format: date */
+            week_start: string;
+            count: number;
+            average_rating: number;
+        };
         AdminGrantPage: {
             items: components["schemas"]["AdminGrant"][];
             next_cursor: string | null;
@@ -2415,6 +2444,149 @@ export interface components {
             reason: string;
             /** Format: uuid */
             approver_id?: string;
+        };
+        AdminHelpCategoryList: {
+            items: components["schemas"]["AdminHelpCategory"][];
+        };
+        AdminHelpCategory: {
+            id: number;
+            key: string;
+            title_key: string;
+            icon: string;
+            deep_link: string | null;
+            sort: number;
+            is_active: boolean;
+            etag: string;
+        };
+        AdminHelpCategoryCreate: {
+            key: string;
+            title_key: string;
+            icon: string;
+            deep_link?: string | null;
+            sort?: number;
+            is_active?: boolean;
+            reason: string;
+        };
+        AdminHelpCategoryPatch: {
+            key?: string;
+            title_key?: string;
+            icon?: string;
+            deep_link?: string | null;
+            sort?: number;
+            is_active?: boolean;
+            reason: string;
+        };
+        AdminHelpArticlePage: {
+            items: components["schemas"]["AdminHelpArticleSummary"][];
+            next_cursor: string | null;
+        };
+        AdminHelpArticleSummary: {
+            /** Format: uuid */
+            id: string;
+            category_id: number;
+            category_key: string;
+            slug: string;
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+            title: string;
+            /** @enum {string} */
+            status: "draft" | "in_review" | "approved" | "scheduled" | "published" | "archived";
+            version: number;
+            is_popular: boolean;
+            view_count: number;
+            helpful_yes: number;
+            helpful_no: number;
+            /** Format: uuid */
+            live_revision_id: string | null;
+            /** Format: uuid */
+            updated_by: string | null;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        AdminHelpArticle: {
+            /** Format: uuid */
+            id: string;
+            category_id: number;
+            category_key: string;
+            slug: string;
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+            title: string;
+            /** @enum {string} */
+            status: "draft" | "in_review" | "approved" | "scheduled" | "published" | "archived";
+            version: number;
+            is_popular: boolean;
+            view_count: number;
+            helpful_yes: number;
+            helpful_no: number;
+            /** Format: uuid */
+            live_revision_id: string | null;
+            /** Format: uuid */
+            updated_by: string | null;
+            /** Format: date-time */
+            updated_at: string;
+            summary: string | null;
+            steps: unknown[];
+            body_md: string | null;
+            cta_label_key: string | null;
+            cta_deep_link: string | null;
+            related_ids: string[];
+            applies_to_plans: ("free" | "premium" | "gold")[];
+            platforms: ("ios" | "android" | "all")[];
+            /** Format: date-time */
+            last_reviewed_at: string | null;
+            /** Format: uuid */
+            created_by: string | null;
+            /** Format: date-time */
+            submitted_at: string | null;
+            /** Format: uuid */
+            approved_by: string | null;
+            /** Format: date-time */
+            approved_at: string | null;
+            /** Format: uuid */
+            native_reviewed_by: string | null;
+            /** Format: date-time */
+            native_reviewed_at: string | null;
+            /** Format: uuid */
+            published_by: string | null;
+            /** Format: date-time */
+            published_at: string | null;
+            /** Format: date-time */
+            archived_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        AdminHelpArticleCreate: {
+            category_key: string;
+            slug: string;
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+            title: string;
+            summary?: string | null;
+            steps?: string[];
+            body_md?: string | null;
+            cta_label_key?: string | null;
+            cta_deep_link?: string | null;
+            is_popular?: boolean;
+            related_ids?: string[];
+            applies_to_plans?: ("free" | "premium" | "gold")[];
+            platforms?: ("ios" | "android" | "all")[];
+            reason: string;
+        };
+        AdminHelpArticlePatch: {
+            category_key?: string;
+            slug?: string;
+            title?: string;
+            summary?: string | null;
+            steps?: string[];
+            body_md?: string | null;
+            cta_label_key?: string | null;
+            cta_deep_link?: string | null;
+            is_popular?: boolean;
+            related_ids?: string[];
+            applies_to_plans?: ("free" | "premium" | "gold")[];
+            platforms?: ("ios" | "android" | "all")[];
+            reason: string;
         };
         AdminI18nPage: {
             items: components["schemas"]["AdminI18nString"][];
@@ -5678,6 +5850,44 @@ export interface components {
         };
         AdminSupportEscalation: {
             case_ref: string;
+        };
+        SupportMacroList: {
+            items: components["schemas"]["SupportMacro"][];
+        };
+        SupportMacro: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            body: {
+                en: string;
+                pcm?: string;
+                fr?: string;
+            };
+            topic_key: string | null;
+            is_active: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        SupportMacroCreate: {
+            name: string;
+            body: components["schemas"]["SupportMacroBody"];
+            topic_key?: string | null;
+            is_active?: boolean;
+            reason: string;
+        };
+        SupportMacroBody: {
+            en: string;
+            pcm?: string;
+            fr?: string;
+        };
+        SupportMacroPatch: {
+            name?: string;
+            body?: components["schemas"]["SupportMacroBody"];
+            topic_key?: string | null;
+            is_active?: boolean;
+            reason: string;
         };
         AdminTemplatePage: {
             items: components["schemas"]["AdminTemplate"][];
