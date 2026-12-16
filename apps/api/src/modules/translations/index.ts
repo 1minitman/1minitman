@@ -38,6 +38,8 @@ export { bundleText, importPlan, mergeBundle } from './domain/bundle';
 // The ICU syntax check, for MOD-11's template preview (MOD-11-API-04b).
 export { icuProblem } from './domain/messages';
 export type { Strings } from './domain/catalogue';
+// The conditional-GET check, shared with MOD-10's plans read (P-0506).
+export { matchesIfNoneMatch } from './domain/catalogue';
 export {
   mountCatalogueRoute,
   mountTranslationAdminRoutes,

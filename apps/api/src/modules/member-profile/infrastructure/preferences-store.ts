@@ -92,9 +92,27 @@ export const knownLanguages = async (tx: Tx, codes: readonly string[]) => {
   return new Set(found.map((row) => row.code));
 };
 
-/** Replaces the named sets' answers (an empty list clears the set). */
+/** The same option ids, ignoring order and repeats. */
+const sameIds = (stored: readonly number[], wanted: readonly number[]) => {
+  const held = new Set(stored);
+  const next = new Set(wanted);
+  return held.size === next.size && [...next].every((id) => held.has(id));
+};
+
+/**
+ * Replaces the named sets' answers (an empty list clears the set). A set whose options are
+ * unchanged is left alone, so its rows keep their `created_at`: the match view's shared
+ * consent-gated specs (migration 0123, TRX-306) hold only while the member's answer in the set is
+ * older than the match, and a client that re-sends every answer on each save must not hide them.
+ */
 export const replaceAnswers = async (tx: Tx, memberId: string, writes: readonly SetWrite[]) => {
   for (const write of writes) {
+    const [held] = await rows<{ ids: number[] | null }>(
+      tx,
+      sql`SELECT array_agg(option_id) AS ids FROM profile_answers
+           WHERE user_id = ${memberId}::uuid AND set_key = ${write.setKey}`,
+    );
+    if (sameIds((held?.ids ?? []).map(Number), write.optionIds)) continue;
     await tx.execute(sql`
       DELETE FROM profile_answers WHERE user_id = ${memberId}::uuid AND set_key = ${write.setKey}`);
     for (const optionId of write.optionIds) {

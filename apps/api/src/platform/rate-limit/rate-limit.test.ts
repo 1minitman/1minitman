@@ -70,7 +70,7 @@ const appWith = (rateLimits: RateLimits, key: string, options: AppOptions = {}) 
     app.use(
       '*',
       createMiddleware<AppEnv>(async (c, next) => {
-        c.set('member', { memberId, sessionId: 's' });
+        c.set('member', { memberId, sessionId: 's', clientKind: 'app' });
         await next();
       }),
     );
@@ -270,7 +270,8 @@ describe('resolveSubject', () => {
     const app = createRouter();
     app.use('*', requestContext(createLogger('error')));
     app.get('/', (c) => {
-      if (principal?.member) c.set('member', { memberId: principal.member, sessionId: 's' });
+      if (principal?.member)
+        c.set('member', { memberId: principal.member, sessionId: 's', clientKind: 'app' });
       if (principal?.admin) c.set('admin', { adminId: principal.admin, sessionId: 's' });
       subject = resolveSubject({ scope }, c, identity);
       return c.text('ok');
