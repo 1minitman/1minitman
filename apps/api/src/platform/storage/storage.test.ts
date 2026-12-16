@@ -314,12 +314,41 @@ describe('server-side calls', () => {
 describe('digest (the integrity check on complete, GAP-MOD04-11)', () => {
   const sha = (body: Uint8Array) => createHash('sha256').update(body).digest('hex');
 
-  test('hashes the whole object through a signed GET', async () => {
+  test('hashes the whole object through a signed GET and keeps its first 16 bytes', async () => {
     const body = new Uint8Array(300_000).map((_, i) => i % 251);
     local.seed('media-quarantine', 'h/1', body, 'image/jpeg');
     expect(
       await storage.digest({ bucket: 'quarantine', key: 'h/1' }, { maxBytes: 1_000_000 }),
-    ).toEqual({ outcome: 'hashed', sha256: sha(body), bytes: 300_000 });
+    ).toEqual({ outcome: 'hashed', sha256: sha(body), bytes: 300_000, head: body.slice(0, 16) });
+  });
+
+  test('the head of an object shorter than 16 bytes, or sent in small chunks, is its real start', async () => {
+    const short = Uint8Array.from([0x25, 0x50, 0x44, 0x46, 0x2d]);
+    local.seed('media-quarantine', 'h/short', short, 'application/pdf');
+    const chunked = createR2Storage({
+      endpoint: local.endpoint,
+      ...local.credentials,
+      buckets,
+      fetch: (async () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start: (controller) => {
+              for (let i = 0; i < 20; i += 3) {
+                controller.enqueue(Uint8Array.from({ length: 3 }, (_, j) => i + j));
+              }
+              controller.close();
+            },
+          }),
+        )) as unknown as typeof fetch,
+    });
+    const seen = await chunked.digest({ bucket: 'quarantine', key: 'h/c' }, { maxBytes: 100 });
+    expect({
+      short: await storage.digest({ bucket: 'quarantine', key: 'h/short' }, { maxBytes: 100 }),
+      chunked: seen.outcome === 'hashed' ? [...seen.head] : seen,
+    }).toEqual({
+      short: { outcome: 'hashed', sha256: sha(short), bytes: 5, head: short },
+      chunked: Array.from({ length: 16 }, (_, i) => i),
+    });
   });
 
   test('a missing object is missing; one over the ceiling is too_large', async () => {

@@ -21,8 +21,8 @@ const iso = (value: Date | string | null): string | null =>
 const rows = async <T>(tx: Tx, query: ReturnType<typeof sql>) =>
   (await tx.execute(query)) as unknown as T[];
 
-/** The member event after a role change [TR §8.3]. */
-export const ENTITLEMENTS_CHANGED_EVENT = 'entitlements.changed';
+/** The member event after a role change [TR §8.3]; one definition (P-0507). */
+export { ENTITLEMENTS_CHANGED_EVENT } from '@1minitman/entitlements';
 
 /** The `consent_records.screen_code` of PM4's withdrawal sheet. */
 export const WITHDRAW_SCREEN = 'PM4';
@@ -114,13 +114,10 @@ export const postgresVerificationStore = (database: Database): VerificationStore
       await tx.execute(sql`
         UPDATE face_templates SET deleted_at = now()
          WHERE user_id = ${memberId}::uuid AND deleted_at IS NULL`);
-      await tx.execute(sql`
-        UPDATE entitlement_grants SET revoked_at = now()
-         WHERE user_id = ${memberId}::uuid AND source = 'badge' AND revoked_at IS NULL`);
-      // The role, plan and verified flag are no longer the member API's to write (0076, P-0459):
-      // withdraw_verification() drops a paid or verified-Free role to BASIC with its role_history
-      // row, clears verified, then recomputes the role (refresh_member_role), all under the reason
-      // WITHDRAW_REASON and the 0007 actor guard.
+      // The badge grant, the role, plan and verified flag are no longer the member API's to write
+      // (0076, P-0459; 0115, P-0507): withdraw_verification() revokes the badge grant, drops a paid
+      // or verified-Free role to BASIC with its role_history row, clears verified, then recomputes
+      // the role, all under the reason WITHDRAW_REASON and the 0007 actor guard.
       await tx.execute(sql`SELECT withdraw_verification(${memberId}::uuid)`);
     }),
 });

@@ -20,7 +20,9 @@ const CLIENT = '01936f8e-0000-4000-8000-000000000004';
 const ports: MemberAuthPorts = {
   tokens: {
     verify: (token) =>
-      Promise.resolve(token === 'good' ? { memberId: MEMBER, sessionId: SESSION } : null),
+      Promise.resolve(
+        token === 'good' ? { memberId: MEMBER, sessionId: SESSION, clientKind: 'app' } : null,
+      ),
   },
   denyList: { isDenied: () => Promise.resolve(false) },
   recentAuth: { isRecent: () => Promise.resolve(false) },

@@ -173,14 +173,34 @@ describe('placeholderProviders (GAP-MOD04-04)', () => {
 
 describe('mediaStorageFromEnv', () => {
   test('names what is missing, never values', () => {
-    expect(mediaStorageFromEnv({ R2_ACCESS_KEY_ID: 'id' })).toEqual({
+    expect(mediaStorageFromEnv({ APP_ENV: 'local', R2_ACCESS_KEY_ID: 'id' })).toEqual({
       ok: false,
       missing: ['R2_ACCOUNT_ID', 'R2_SECRET_ACCESS_KEY'],
     });
   });
 
-  test('the three buckets, with the .env.example names by default', () => {
+  test('outside local a missing bucket name is missing, never a default (P-0532)', () => {
+    const keys = { R2_ACCOUNT_ID: 'acc', R2_ACCESS_KEY_ID: 'id', R2_SECRET_ACCESS_KEY: 's' };
+    for (const APP_ENV of [undefined, 'dev', 'demo', 'staging', 'production'] as const) {
+      expect(mediaStorageFromEnv({ APP_ENV, ...keys, R2_BUCKET_VARIANTS: 'v' })).toEqual({
+        ok: false,
+        missing: ['R2_BUCKET_QUARANTINE', 'R2_BUCKET_ORIGINALS'],
+      });
+    }
+    const set = mediaStorageFromEnv({
+      APP_ENV: 'staging',
+      ...keys,
+      R2_BUCKET_QUARANTINE: 'staging-media-quarantine',
+      R2_BUCKET_ORIGINALS: 'staging-media-originals',
+      R2_BUCKET_VARIANTS: 'staging-media-variants',
+    });
+    if (!set.ok) throw new Error('expected storage');
+    expect(set.targets.originals.bucket).toBe('staging-media-originals');
+  });
+
+  test('the three buckets, with the .env.example names by default on a local machine', () => {
     const storage = mediaStorageFromEnv({
+      APP_ENV: 'local',
       R2_ACCOUNT_ID: 'acc',
       R2_ACCESS_KEY_ID: 'id',
       R2_SECRET_ACCESS_KEY: 's',
@@ -193,6 +213,7 @@ describe('mediaStorageFromEnv', () => {
       storage.targets.variants.bucket,
     ]).toEqual(['media-quarantine', 'media-originals', 'media-variants']);
     const named = mediaStorageFromEnv({
+      APP_ENV: 'local',
       R2_ENDPOINT: 'http://x',
       R2_ACCESS_KEY_ID: 'id',
       R2_SECRET_ACCESS_KEY: 's',
