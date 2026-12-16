@@ -98,6 +98,7 @@ export {
   registerBillingExecutors,
   type RefundReads,
 } from './infrastructure/refunds';
+export { postgresDisputeStore, type DisputeStore } from './infrastructure/disputes';
 export { mountAdminBillingRoutes, type AdminBillingRoutesDeps } from './http/admin-routes';
 export {
   invoiceStorageFromEnv,

@@ -1257,6 +1257,80 @@ export interface components {
             /** Format: date-time */
             completed_at: string | null;
         };
+        AdminDisputeList: {
+            items: components["schemas"]["AdminDispute"][];
+        };
+        AdminDispute: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            transaction_id: string;
+            /** Format: uuid */
+            user_id: string;
+            provider_dispute_id: string;
+            reason: string;
+            amount_usd_cents: number;
+            /** @enum {string} */
+            status: "needs_response" | "under_review" | "won" | "lost" | "closed";
+            /** Format: date-time */
+            evidence_due_by: string | null;
+            overdue: boolean;
+            /** Format: date-time */
+            evidence_submitted_at: string | null;
+            /** Format: date-time */
+            closed_at: string | null;
+            /** @enum {string|null} */
+            decision: "accepted" | "declined" | null;
+            /** Format: uuid */
+            decided_by: string | null;
+            /** Format: date-time */
+            decided_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        AdminDisputeDetail: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            transaction_id: string;
+            /** Format: uuid */
+            user_id: string;
+            provider_dispute_id: string;
+            reason: string;
+            amount_usd_cents: number;
+            /** @enum {string} */
+            status: "needs_response" | "under_review" | "won" | "lost" | "closed";
+            /** Format: date-time */
+            evidence_due_by: string | null;
+            overdue: boolean;
+            /** Format: date-time */
+            evidence_submitted_at: string | null;
+            /** Format: date-time */
+            closed_at: string | null;
+            /** @enum {string|null} */
+            decision: "accepted" | "declined" | null;
+            /** Format: uuid */
+            decided_by: string | null;
+            /** Format: date-time */
+            decided_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+            transaction: {
+                kind: string;
+                status: string;
+                amount_usd_cents: number;
+                product_code: string;
+                /** Format: date-time */
+                occurred_at: string | null;
+            };
+        };
+        AdminDisputeAccept: {
+            reason: string;
+        };
+        AdminDisputeSubmit: {
+            comment: string;
+            reason: string;
+        };
         AdminBreakGlassClosed: {
             /** Format: uuid */
             admin_id: string;
