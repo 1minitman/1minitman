@@ -1,4 +1,5 @@
 import { ProblemError } from '../../../platform/errors';
+import type { Logger } from '../../../platform/logger';
 import {
   actionsFor,
   appealUntil,
@@ -10,7 +11,14 @@ import {
   type AccountStatus,
   type StandingAction,
 } from '../domain/standing';
-import type { AppealRow, RestrictionRow, StandingStore, StandingTx } from './standing-ports';
+import type {
+  AppealRow,
+  LegalPendingItem,
+  LegalPendingPort,
+  RestrictionRow,
+  StandingStore,
+  StandingTx,
+} from './standing-ports';
 
 // `GET /v1/me/account-status` (MOD-05-API-07; MOD-05 plan §4.1): H6 and AS1.
 
@@ -30,10 +38,15 @@ export interface AccountStanding {
   appeal_reply_hours: number;
   credited_days: number;
   actions: StandingAction[];
+  /** Null when the re-accept block could not be read just now (coordinator, 16 Dec 2026). */
+  legal: { pending: LegalPendingItem[] } | null;
 }
 
 export interface StandingServiceDeps {
   store: StandingStore;
+  /** The re-accept block (MOD-16-API-01b; GAP-MOD16-22), read after the standing. */
+  legal: LegalPendingPort;
+  logger: Logger;
   now?: () => Date;
 }
 
@@ -42,41 +55,66 @@ export const appealWindowDays = async (tx: StandingTx) =>
 export const appealSlaHours = async (tx: StandingTx) =>
   positiveInt(await tx.config('appeals.sla_hours'), DEFAULT_APPEAL_SLA_HOURS);
 
-export const createStandingService = ({ store, now = () => new Date() }: StandingServiceDeps) => ({
-  read: (memberId: string): Promise<AccountStanding> =>
-    store.inTransaction(memberId, async (tx) => {
-      const status = await tx.status();
-      // The guard has read the status already: a missing account here is a race with deletion.
-      if (!status) throw new ProblemError('session_expired');
-      const at = now();
-      const windowDays = await appealWindowDays(tx);
-      const live = mostSevere(await tx.liveRestrictions());
-      const appeal = live ? await tx.appealOf(live.id) : null;
-      const canAppeal = !!live && !appeal && appealWindowOpen(live.created_at, windowDays, at);
-      // AS1 "Cleared": paid days credited back at the last lift, while that lift is recent.
-      const lifted = await tx.lastLifted();
-      const credited =
-        lifted?.lifted_at && appealWindowOpen(lifted.lifted_at, windowDays, at)
-          ? lifted.paid_days_credited
-          : 0;
-      return {
-        status,
-        restriction: live && {
-          id: live.id,
-          kind: live.kind,
-          scope: live.scope,
-          ends_at: live.ends_at,
-          message_key: live.member_message_key,
-          reason_category: live.reason_category,
-        },
-        appeal,
-        can_appeal: canAppeal,
-        appeal_until: live ? appealUntil(live.created_at, windowDays).toISOString() : null,
-        appeal_reply_hours: await appealSlaHours(tx),
-        credited_days: credited,
-        actions: actionsFor(status, canAppeal),
-      };
+export const createStandingService = ({
+  store,
+  legal,
+  logger,
+  now = () => new Date(),
+}: StandingServiceDeps) => {
+  /**
+   * The only screen a suspended or banned member can open must not fail because the legal read
+   * did: `legal` is null, "could not be read", never an empty list that would say nothing is due
+   * (coordinator, 16 Dec 2026). Acceptance is still enforced where it gates an action.
+   */
+  const legalBlock = async (memberId: string) => {
+    try {
+      return await legal.pendingFor(memberId);
+    } catch (error) {
+      logger.error('account status legal block unavailable, answering legal: null', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return null;
+    }
+  };
+  return {
+    read: async (memberId: string): Promise<AccountStanding> => ({
+      ...(await store.inTransaction(memberId, async (tx) => {
+        const status = await tx.status();
+        // The guard has read the status already: a missing account here is a race with deletion.
+        if (!status) throw new ProblemError('session_expired');
+        const at = now();
+        const windowDays = await appealWindowDays(tx);
+        const live = mostSevere(await tx.liveRestrictions());
+        const appeal = live ? await tx.appealOf(live.id) : null;
+        const canAppeal = !!live && !appeal && appealWindowOpen(live.created_at, windowDays, at);
+        // AS1 "Cleared": paid days credited back at the last lift, while that lift is recent.
+        const lifted = await tx.lastLifted();
+        const credited =
+          lifted?.lifted_at && appealWindowOpen(lifted.lifted_at, windowDays, at)
+            ? lifted.paid_days_credited
+            : 0;
+        return {
+          status,
+          restriction: live && {
+            id: live.id,
+            kind: live.kind,
+            scope: live.scope,
+            ends_at: live.ends_at,
+            message_key: live.member_message_key,
+            reason_category: live.reason_category,
+          },
+          appeal,
+          can_appeal: canAppeal,
+          appeal_until: live ? appealUntil(live.created_at, windowDays).toISOString() : null,
+          appeal_reply_hours: await appealSlaHours(tx),
+          credited_days: credited,
+          actions: actionsFor(status, canAppeal),
+        };
+      })),
+      // Its own read, after the standing: a member with no account left has failed above already.
+      legal: await legalBlock(memberId),
     }),
-});
+  };
+};
 
 export type StandingService = ReturnType<typeof createStandingService>;

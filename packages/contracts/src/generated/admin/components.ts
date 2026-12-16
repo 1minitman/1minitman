@@ -3132,6 +3132,8 @@ export interface components {
             change_summary: string | null;
             counsel_review_ref: string | null;
             fallback_to_en: boolean;
+            /** Format: uuid */
+            native_reviewed_by: string | null;
             /** Format: date-time */
             native_reviewed_at: string | null;
             /** Format: uuid */
@@ -3183,6 +3185,9 @@ export interface components {
             change_summary?: string | null;
             counsel_review_ref?: string | null;
             fallback_to_en?: boolean;
+            reason: string;
+        };
+        AdminLegalNativeReview: {
             reason: string;
         };
         AdminLegalDiff: {

@@ -704,7 +704,7 @@ export interface components {
             action: "granted" | "withdrawn";
             /**
              * Format: uuid
-             * @description The document shown, for `terms`, `privacy` and `guidelines`. `age_18` and `location` name none and take the current Terms and Privacy versions (GAP-MOD03-59, -61).
+             * @description The document shown, for `terms`, `privacy` and `guidelines`: the version in effect, or a published version in its re-accept window (`reaccept_from` passed, `effective_at` not yet; MOD-16-API-01b); any other is 422 `version_not_current`. `age_18` and `location` name none and take the current Terms and Privacy versions (GAP-MOD03-59, -61).
              */
             document_id?: string | null;
             /** @description The version shown; when it is no longer current, 422 `version_not_current`. */
@@ -2001,6 +2001,22 @@ export interface components {
             appeal_reply_hours: number;
             credited_days: number;
             actions: ("appeal" | "export" | "help" | "sign_out")[];
+            legal: components["schemas"]["AccountStatusLegal"];
+        };
+        /** @description The legal versions to accept; null when they could not be checked just now. */
+        AccountStatusLegal: {
+            pending: components["schemas"]["LegalPending"][];
+        } | null;
+        LegalPending: {
+            /** @enum {string} */
+            kind: "terms" | "privacy" | "guidelines";
+            version: string;
+            /** Format: date-time */
+            reaccept_from: string;
+            /** Format: date-time */
+            effective_at: string | null;
+            /** @description True once the version is in effect (`effective_at` passed, or none set): the client shows the blocking re-accept screen. Advisory: the API refuses nothing else because of it, and no account state changes. */
+            blocking: boolean;
         };
         MemberAnnouncementList: {
             items: components["schemas"]["MemberAnnouncement"][];

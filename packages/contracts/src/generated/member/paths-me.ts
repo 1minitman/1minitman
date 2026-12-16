@@ -4537,7 +4537,7 @@ export interface paths {
         };
         /**
          * Account standing
-         * @description H6 and AS1: the live sanction (the most severe when several are live), the appeal of it, whether and until when an appeal is accepted (`appeals.window_days`), the reply promise (`appeals.sla_hours`), paid days credited back at the last lift, and the actions offered. Open to every live account status, suspended and banned included (TRX-005).
+         * @description H6 and AS1: the live sanction (the most severe when several are live), the appeal of it, whether and until when an appeal is accepted (`appeals.window_days`), the reply promise (`appeals.sla_hours`), paid days credited back at the last lift, and the actions offered. Open to every live account status, suspended and banned included (TRX-005). `legal` lists the Terms, Privacy and Guidelines versions the member is asked to re-accept (MOD-16-API-01b; GAP-MOD16-02, -22): read-only, `blocking` once the version is in effect.
          */
         get: {
             parameters: {
