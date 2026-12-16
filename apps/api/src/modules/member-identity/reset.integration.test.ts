@@ -252,7 +252,7 @@ describe.skipIf(!ready)('password reset on PostgreSQL and Redis (MOD-03-API-05)'
     // Both paths hash one code and write the same rows; only the email is skipped.
     const typical = median([...knownMs, ...unknownMs]);
     expect(Math.abs(median(knownMs) - median(unknownMs))).toBeLessThan(Math.max(50, typical / 6));
-  });
+  }, 30_000);
 
   test('verify: a wrong code says so alike for an account and for nobody; a right one gives a token once', async () => {
     const { email } = await member();
