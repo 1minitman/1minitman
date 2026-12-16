@@ -1946,6 +1946,13 @@
             ],
             "format": "uuid"
           },
+          "target_ref": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -1959,6 +1966,7 @@
           "kind",
           "gate",
           "target_user_id",
+          "target_ref",
           "created_at",
           "expires_at"
         ]

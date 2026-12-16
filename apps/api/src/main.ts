@@ -199,6 +199,7 @@ import {
   markStepDone,
   placeholderNumberLookup,
   postgresBadgeStore,
+  postgresPendingReplay,
   postgresPhoneStepStore,
   postgresSubmissionStore,
   postgresVerificationStore,
@@ -237,6 +238,14 @@ const database = createDatabase({
   applicationName: 'api',
   instrument: telemetry.instrumentSql,
 });
+// MOD-06-API-08 (TRX-229): replays a verified member's gated Like or Somewhat once. MOD-07
+// registers its replayer here; until then none is registered and those actions wait.
+const pendingReplay = postgresPendingReplay(database, [], (error, actionId) =>
+  logger.warn('pending action replay failed', {
+    action_id: actionId,
+    error: error instanceof Error ? error.name : 'unknown',
+  }),
+);
 // The admin surface has its own pool and login; admin modules take it through withAdminTx.
 const adminDatabase = createDatabase({
   url: env.ADMIN_DATABASE_URL,
@@ -876,10 +885,14 @@ const app = createApp({
     memberOnboarding,
     memberSetup,
     // MOD-06-API-02: B0 and B7.
-    memberBadge: postgresBadgeStore(database),
+    memberBadge: postgresBadgeStore(database, pendingReplay),
     // MOD-06-API-05: submit, status and fix; payment is the sandbox fake outside production and
     // 503 in production until MOD-10.
-    memberBadgeSubmission: postgresSubmissionStore(database, badgePaymentFor(env.APP_ENV)),
+    memberBadgeSubmission: postgresSubmissionStore(
+      database,
+      badgePaymentFor(env.APP_ENV),
+      pendingReplay,
+    ),
     // MOD-06-API-06: PM4; after a withdrawal, the entitlement cache goes and the sockets hear it.
     memberVerification: postgresVerificationStore(database),
     // MOD-10-API-05a: BL1 and BL2; sandbox rows never show in production (GAP-MOD10-35). Receipt

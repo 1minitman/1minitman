@@ -159,6 +159,42 @@ export interface components {
         CallKind: "audio" | "video";
         /** @enum {string} */
         CallStatus: "ringing" | "active" | "missed" | "declined" | "ended" | "failed";
+        GroupMembership: {
+            status: components["schemas"]["GroupMemberStatus"];
+            role: components["schemas"]["GroupRole"];
+            muted: boolean;
+            unread_count: number;
+            /** Format: date-time */
+            last_read_at: string | null;
+            /** Format: date-time */
+            joined_at: string | null;
+            /** Format: date-time */
+            requested_at: string | null;
+        } | null;
+        /** @enum {string} */
+        GroupMemberStatus: "active" | "pending_approval" | "invited" | "left" | "removed" | "banned";
+        /** @enum {string} */
+        GroupRole: "owner" | "admin" | "member";
+        GroupInvite: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            group_id: string;
+            group_name: string;
+            /** Format: uuid */
+            inviter_id: string;
+            /** Format: uuid */
+            invitee_id: string;
+            status: components["schemas"]["GroupInviteStatus"];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            responded_at: string | null;
+            /** Format: date-time */
+            expires_at: string;
+        };
+        /** @enum {string} */
+        GroupInviteStatus: "pending" | "accepted" | "declined" | "expired" | "revoked";
         Health: {
             /** @enum {string} */
             status: "ok";
@@ -480,6 +516,8 @@ export interface components {
             gate: "black_badge" | "premium" | "gold";
             /** Format: uuid */
             target_user_id: string | null;
+            /** Format: uuid */
+            target_ref: string | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -494,6 +532,7 @@ export interface components {
             member_message_key: string | null;
             sla_hours: number;
             refund: components["schemas"]["BadgeRefund"];
+            pending_action: components["schemas"]["PendingActionSummary"] & unknown;
         };
         BadgeRefund: {
             /** @enum {string} */
@@ -913,6 +952,206 @@ export interface components {
             properties?: {
                 [key: string]: unknown;
             };
+        };
+        GroupInviteAnswer: {
+            invite: components["schemas"]["GroupInvite"];
+            membership: components["schemas"]["GroupMembership"];
+        };
+        GroupsPage: {
+            items: components["schemas"]["GroupCard"][];
+            next_cursor: string | null;
+            has_more: boolean;
+        };
+        GroupCard: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            description: string | null;
+            topic: components["schemas"]["GroupTopic"];
+            icon_key: string | null;
+            join_rule: components["schemas"]["GroupJoinRule"];
+            post_rule: components["schemas"]["GroupPostRule"];
+            status: components["schemas"]["GroupStatus"];
+            member_count: number;
+            max_members: number;
+            city_id: number | null;
+            slug: string | null;
+            distance_km: number | null;
+            my: components["schemas"]["GroupMembership"];
+        };
+        /** @enum {string} */
+        GroupTopic: "food" | "music" | "books" | "faith" | "fitness" | "travel" | "sport" | "culture" | "other";
+        /** @enum {string} */
+        GroupJoinRule: "public" | "ask" | "invite";
+        /** @enum {string} */
+        GroupPostRule: "premium_plus" | "admins";
+        /** @enum {string} */
+        GroupStatus: "pending_review" | "active" | "paused" | "removed" | "deleted";
+        GroupDetail: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            description: string | null;
+            topic: components["schemas"]["GroupTopic"];
+            icon_key: string | null;
+            join_rule: components["schemas"]["GroupJoinRule"];
+            post_rule: components["schemas"]["GroupPostRule"];
+            status: components["schemas"]["GroupStatus"];
+            member_count: number;
+            max_members: number;
+            city_id: number | null;
+            slug: string | null;
+            distance_km: number | null;
+            my: components["schemas"]["GroupMembership"];
+            /** Format: uuid */
+            owner_id: string;
+            rules: components["schemas"]["GroupRule"][];
+            review_note_key: string | null;
+            /** Format: date-time */
+            rename_requested_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        GroupRule: {
+            position: number;
+            text: string;
+        };
+        CreateGroupRequest: {
+            name: string;
+            description?: string;
+            topic?: components["schemas"]["GroupTopic"];
+            icon_key?: string;
+            join_rule?: components["schemas"]["GroupJoinRule"];
+            post_rule?: components["schemas"]["GroupPostRule"];
+            /** @default [] */
+            rules: string[];
+            /** @enum {boolean} */
+            guidelines_accepted: true;
+        };
+        PatchGroupRequest: {
+            name?: string;
+            description?: string | null;
+            topic?: components["schemas"]["GroupTopic"];
+            icon_key?: string | null;
+            join_rule?: components["schemas"]["GroupJoinRule"];
+            post_rule?: components["schemas"]["GroupPostRule"];
+            rules?: string[];
+            /** @enum {string} */
+            status?: "active" | "paused";
+        };
+        GroupMuteRequest: {
+            muted: boolean;
+        };
+        GroupMessagesPage: {
+            items: components["schemas"]["GroupMessage"][];
+            next_cursor: string | null;
+            has_more: boolean;
+        };
+        GroupMessage: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            group_id: string;
+            /** Format: uuid */
+            sender_id: string | null;
+            sender_nickname: string | null;
+            /** Format: uri */
+            sender_photo_url: string | null;
+            kind: components["schemas"]["GroupMessageKind"];
+            body: string | null;
+            /** Format: uuid */
+            reply_to_id: string | null;
+            /** Format: uuid */
+            meetup_id: string | null;
+            is_pinned: boolean;
+            reactions: components["schemas"]["GroupReactionSummary"][];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            deleted_at: string | null;
+        };
+        /** @enum {string} */
+        GroupMessageKind: "text" | "voice" | "image" | "system" | "date_invite" | "intro_recap";
+        GroupReactionSummary: {
+            emoji: string;
+            count: number;
+            mine: boolean;
+        };
+        SendGroupMessageResult: {
+            message: components["schemas"]["GroupMessage"];
+            replayed: boolean;
+        };
+        SendGroupMessageRequest: {
+            /** Format: uuid */
+            client_msg_id: string;
+            body: string;
+            /** Format: uuid */
+            reply_to_id?: string;
+        };
+        GroupReactions: {
+            /** Format: uuid */
+            message_id: string;
+            reactions: components["schemas"]["GroupReactionSummary"][];
+        };
+        GroupReactionRequest: {
+            emoji: string;
+        };
+        GroupReadRequest: {
+            /** Format: uuid */
+            last_read_message_id: string;
+        };
+        GroupMembersPage: {
+            items: components["schemas"]["GroupMember"][];
+            next_cursor: string | null;
+            has_more: boolean;
+        };
+        GroupMember: {
+            /** Format: uuid */
+            user_id: string;
+            nickname: string | null;
+            /** Format: uri */
+            photo_url: string | null;
+            role: components["schemas"]["GroupRole"];
+            status: components["schemas"]["GroupMemberStatus"];
+            /** Format: date-time */
+            joined_at: string | null;
+            /** Format: date-time */
+            requested_at: string | null;
+        };
+        GroupRoleRequest: {
+            /** @enum {string} */
+            role: "admin" | "member";
+        };
+        GroupTransferRequest: {
+            /** Format: uuid */
+            user_id: string;
+        };
+        GroupInviteResult: {
+            created: components["schemas"]["GroupInvite"][];
+            skipped: {
+                /** Format: uuid */
+                user_id: string;
+                reason: components["schemas"]["GroupInviteSkipReason"];
+            }[];
+        };
+        /** @enum {string} */
+        GroupInviteSkipReason: "not_connected" | "already_member" | "already_invited" | "over_batch" | "unavailable";
+        GroupInviteRequest: {
+            invitee_ids: string[];
+        };
+        GroupInviteCandidatesPage: {
+            items: components["schemas"]["GroupInviteCandidate"][];
+            next_cursor: string | null;
+            has_more: boolean;
+        };
+        GroupInviteCandidate: {
+            /** Format: uuid */
+            user_id: string;
+            nickname: string | null;
+            /** Format: uri */
+            photo_url: string | null;
         };
         I18nCatalogue: {
             /** @enum {string} */
@@ -1579,6 +1818,11 @@ export interface components {
         };
         SpotlightOptOut: {
             opt_out: boolean;
+        };
+        GroupInvitesPage: {
+            items: components["schemas"]["GroupInvite"][];
+            next_cursor: string | null;
+            has_more: boolean;
         };
         SignInMethods: {
             methods: components["schemas"]["SignInMethod"][];
