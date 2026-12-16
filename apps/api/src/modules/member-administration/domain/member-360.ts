@@ -60,6 +60,74 @@ export const TAB_SOURCES = {
   ],
   consents: ['consent_records', 'v_current_consents', 'legal_documents'],
   audit: ['admin_audit_log'],
+  // MOD-05-API-03b (TRX-218).
+  billing: [
+    'subscriptions',
+    'subscription_events',
+    'transactions',
+    'invoices',
+    'refunds',
+    'disputes',
+    'entitlement_grants',
+    'trials',
+    'billing_credits',
+    'lapse_choices',
+    'billing_customers',
+    'role_history',
+    'usage_counters',
+  ],
+  safety: [
+    'reports',
+    'blocks',
+    'hidden_profiles',
+    'moderation_cases',
+    'moderation_actions',
+    'account_restrictions',
+    'appeals',
+    'abuse_rule_hits',
+    'trust_signals',
+    'identity_links',
+    'trusted_contacts',
+    'safety_checkins',
+    'safety_escalations',
+  ],
+  connections: [
+    'matches',
+    'intro_sessions',
+    'conversations',
+    'conversation_participants',
+    'dm_requests',
+    'groups',
+    'group_members',
+    'meetups',
+    'meetup_rsvps',
+    'calls',
+    'reactions',
+    'spotlight_rotations',
+  ],
+  notifications: [
+    'notification_preferences',
+    'notification_categories',
+    'push_tokens',
+    'user_settings',
+    'notifications',
+    'inbox_items',
+    'email_suppressions',
+  ],
+  support: ['support_tickets', 'feedback', 'help_article_votes'],
+  'data-requests': ['data_export_requests', 'account_deletions', 'privacy_requests'],
+  // §3.2 lists "the tables above" for the timeline: these are the ones it reads, each a table
+  // another row lists (the contract test checks that).
+  timeline: [
+    'users',
+    'account_restrictions',
+    'appeals',
+    'reports',
+    'media_assets',
+    'subscriptions',
+    'consent_records',
+    'admin_audit_log',
+  ],
 } as const satisfies Record<Member360Tab | 'header' | 'overview', readonly string[]>;
 
 export type Member360Part = keyof typeof TAB_SOURCES;
@@ -75,13 +143,78 @@ export const PLAN_ROWS: Record<Member360Part, string> = {
   devices: 'Devices & sessions',
   consents: 'Consents',
   audit: 'Audit',
+  billing: 'Billing',
+  safety: 'Safety',
+  connections: 'Connections',
+  notifications: 'Notifications',
+  support: 'Support',
+  'data-requests': 'Data requests',
+  timeline: 'Timeline',
 };
+
+/**
+ * Read-only reference catalogues any part may read on top of its §3.2 tables (coordinator,
+ * 12 Dec 2026; TRX-218, after TRX-215's rule 6 note): they hold no member data, only the lookup a
+ * mask or a label needs. `countries` gives the dial code of a masked phone.
+ */
+export const REFERENCE_CATALOGUES = ['countries'] as const;
+
+/**
+ * Tables a part may use as a join key only (coordinator, 12 Dec 2026; TRX-218 rule 6 note): in a
+ * FROM or JOIN to reach the part's own tables, matched on id or email, never selected or
+ * returned. `users` lets the notifications tab find the suppressions of the member's address.
+ */
+export const JOIN_KEY_ONLY = ['users'] as const;
+
+/**
+ * What a read may show beyond its tab's permission, from permissions the admin also holds in a
+ * scope covering the member (rule 2): `cases.read` shows the members behind blocks and identity
+ * links (rule 5: never to support roles); `privacy.requests` shows the data requests whole;
+ * `billing.read` and `audit.read` let the timeline carry billing and admin-action items, as the
+ * billing and audit tabs would.
+ */
+export interface TabView {
+  casesRead: boolean;
+  privacyRequests: boolean;
+  billingRead: boolean;
+  auditRead: boolean;
+}
+
+/** The permission behind each `TabView` flag. */
+export const VIEW_PERMISSIONS: Record<keyof TabView, string> = {
+  casesRead: 'cases.read',
+  privacyRequests: 'privacy.requests',
+  billingRead: 'billing.read',
+  auditRead: 'audit.read',
+};
+
+/** The flags each part reads; the others stay false and cost no lookup. */
+export const VIEW_FLAGS: Partial<Record<Member360Part, readonly (keyof TabView)[]>> = {
+  overview: ['billingRead', 'auditRead'],
+  safety: ['casesRead'],
+  'data-requests': ['privacyRequests'],
+  timeline: ['billingRead', 'auditRead'],
+};
+
+/** A view with nothing beyond the tab's own permission. */
+export const NARROW_VIEW: TabView = {
+  casesRead: false,
+  privacyRequests: false,
+  billingRead: false,
+  auditRead: false,
+};
+
+/**
+ * The timeline's audit rows: an admin action on the member, not a look at it. Opening a member
+ * or a tab writes a row every time and would bury the actions.
+ */
+export const TIMELINE_SKIPPED_ACTIONS = ['member.view', 'member.tab.view'] as const;
 
 /** The audit action of opening a tab that §4.1 audits (billing, safety, devices). */
 export const MEMBER_TAB_VIEW_ACTION = 'member.tab.view';
 
-/** The 03a tabs whose opening writes `member.tab.view`; billing and safety are MOD-05-API-03b's. */
-export const AUDITED_TABS: readonly Member360Tab[] = ['devices'];
+/** The tabs whose opening writes `member.tab.view` (§4.1): devices (03a), billing and safety (03b). */
+export const AUDITED_TABS: readonly Member360Tab[] = ['devices', 'billing', 'safety'];
 
 /** How many timeline items the overview carries (GAP-MOD05-11, migration 0057). */
 export const OVERVIEW_ITEMS_KEY = 'admin.member360_overview_items';

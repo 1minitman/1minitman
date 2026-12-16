@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, withMemberTx, writeStrength, type Database } from '@1minitman/db';
-import { withSharedTablesLock } from '@1minitman/db/test-support';
+import { setMemberRoleForTest, withSharedTablesLock } from '@1minitman/db/test-support';
 import { sql, type SQL } from 'drizzle-orm';
 
 // P-0459 (TRX-251; access review P-0443 H5, H7, H2) on PostgreSQL, as the member API login
@@ -242,9 +242,7 @@ describe.skipIf(!memberUrl || !adminUrl)('member identity and profile grants (P-
 
   test('MOD-06: withdraw_verification takes the member’s own badge and paid role back, once recorded', async () => {
     const verified = await newMember();
-    await admin.db.execute(
-      sql`UPDATE users SET role = 'CLASSIC', is_verified = true, verified_at = now() WHERE id = ${verified}::uuid`,
-    );
+    await setMemberRoleForTest(verified, { role: 'CLASSIC', plan: 'free', verified: true });
     expect(await codeOf(asMember(a, sql`SELECT withdraw_verification(${verified}::uuid)`))).toBe(
       '42501',
     );
@@ -267,9 +265,7 @@ describe.skipIf(!memberUrl || !adminUrl)('member identity and profile grants (P-
   test('refresh_member_role: the member recomputes only its own role, recorded as its own', async () => {
     const paid = await newMember();
     // Gold without a subscription: a role the facts do not support, so the recompute takes it back.
-    await admin.db.execute(
-      sql`UPDATE users SET role = 'SUPER', plan = 'gold', is_verified = true, verified_at = now() WHERE id = ${paid}::uuid`,
-    );
+    await setMemberRoleForTest(paid, { role: 'SUPER', plan: 'gold', verified: true });
     expect(
       await codeOf(asMember(a, sql`SELECT refresh_member_role(${paid}::uuid, 'test', 'admin')`)),
     ).toBe('42501');
