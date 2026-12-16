@@ -26,6 +26,7 @@
     "paths-matches.json",
     "paths-me.json",
     "paths-media.json",
+    "paths-meetups.json",
     "paths-messages.json",
     "paths-options.json",
     "paths-plans.json",
@@ -33,9 +34,11 @@
     "paths-reactions.json",
     "paths-reports.json",
     "paths-requests.json",
+    "paths-safety.json",
     "paths-specs.json",
     "paths-spotlight.json",
     "paths-support.json",
+    "paths-venues.json",
     "paths-verification.json"
   ]
 }

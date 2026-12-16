@@ -195,6 +195,12 @@ export interface components {
         };
         /** @enum {string} */
         GroupInviteStatus: "pending" | "accepted" | "declined" | "expired" | "revoked";
+        /** @enum {string} */
+        VenueCategory: "cafe" | "restaurant" | "gallery" | "park" | "mall" | "culture" | "other_public";
+        VenuePoint: {
+            latitude: number;
+            longitude: number;
+        };
         Health: {
             /** @enum {string} */
             status: "ok";
@@ -1875,6 +1881,32 @@ export interface components {
             next_cursor: string | null;
             has_more: boolean;
         };
+        TrustedContacts: {
+            items: components["schemas"]["TrustedContact"][];
+        };
+        TrustedContact: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            phone: string;
+            channel: components["schemas"]["TrustedChannel"];
+            relationship: string | null;
+            status: components["schemas"]["TrustedStatus"];
+            /** Format: date-time */
+            opted_in_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        /** @enum {string} */
+        TrustedChannel: "sms" | "whatsapp";
+        /** @enum {string} */
+        TrustedStatus: "waiting_opt_in" | "active" | "opted_out" | "removed";
+        AddTrustedContactRequest: {
+            name: string;
+            phone: string;
+            channel?: components["schemas"]["TrustedChannel"];
+            relationship?: string;
+        };
         SignInMethods: {
             methods: components["schemas"]["SignInMethod"][];
         };
@@ -2129,6 +2161,144 @@ export interface components {
             /** Format: uuid */
             case_id: string;
         };
+        Meetup: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["MeetupKind"];
+            title: string;
+            cost_note: string | null;
+            /** Format: uuid */
+            created_by: string;
+            /** Format: uuid */
+            conversation_id: string | null;
+            /** Format: uuid */
+            group_id: string | null;
+            venue: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                area: string | null;
+                category: components["schemas"]["VenueCategory"];
+                busy_hours_note: string | null;
+                location: components["schemas"]["VenuePoint"];
+            };
+            /** Format: date-time */
+            starts_at: string;
+            /** Format: date-time */
+            ends_at: string;
+            capacity: number | null;
+            join_rule: components["schemas"]["MeetupJoinRule"];
+            status: components["schemas"]["MeetupStatus"];
+            share_with_trusted: boolean;
+            /** Format: date-time */
+            invite_expires_at: string | null;
+            /** Format: date-time */
+            cancelled_at: string | null;
+            cancel_reason_code: components["schemas"]["MeetupCancelReason"];
+        };
+        /** @enum {string} */
+        MeetupKind: "date" | "group";
+        /** @enum {string} */
+        MeetupJoinRule: "any_member" | "approve" | "verified_only";
+        /** @enum {string} */
+        MeetupStatus: "draft" | "proposed" | "accepted" | "new_time_suggested" | "scheduled" | "cancelled" | "completed" | "expired";
+        /** @enum {string|null} */
+        MeetupCancelReason: "unsafe_or_not_allowed" | "venue_unavailable" | "group_asked" | "group_removed" | "member_cancelled" | "other" | null;
+        CreateMeetupRequest: {
+            kind: components["schemas"]["MeetupKind"];
+            title: string;
+            cost_note?: string;
+            /** Format: uuid */
+            venue_id: string;
+            /** Format: date-time */
+            starts_at: string;
+            /** Format: date-time */
+            ends_at?: string;
+            /** Format: uuid */
+            conversation_id?: string;
+            /** Format: uuid */
+            group_id?: string;
+            capacity?: number;
+            join_rule?: components["schemas"]["MeetupJoinRule"];
+            /** @default true */
+            share_with_trusted: boolean;
+        };
+        MeetupDetail: components["schemas"]["Meetup"] & {
+            rsvps: components["schemas"]["MeetupRsvp"][];
+            going_count: number;
+            maybe_count: number;
+            my_rsvp: components["schemas"]["MeetupRsvp"] & (Record<string, never> | null);
+            proposals: components["schemas"]["MeetupProposal"][];
+            my_checkin: components["schemas"]["MeetupCheckin"];
+        };
+        MeetupRsvp: {
+            /** Format: uuid */
+            user_id: string;
+            status: components["schemas"]["RsvpStatus"];
+            added_to_calendar: boolean;
+            /** Format: date-time */
+            responded_at: string | null;
+        };
+        /** @enum {string} */
+        RsvpStatus: "invited" | "going" | "maybe" | "declined" | "pending_approval" | "waitlist" | "cancelled";
+        MeetupProposal: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            proposed_by: string;
+            /** Format: date-time */
+            starts_at: string;
+            status: components["schemas"]["MeetupProposalStatus"];
+            /** Format: date-time */
+            created_at: string;
+        };
+        /** @enum {string} */
+        MeetupProposalStatus: "pending" | "accepted" | "declined" | "superseded";
+        MeetupCheckin: {
+            status: components["schemas"]["CheckinStatus"];
+            /** Format: date-time */
+            due_at: string;
+            /** Format: date-time */
+            respond_by: string;
+            snooze_count: number;
+            /** Format: date-time */
+            responded_at: string | null;
+            response: components["schemas"]["CheckinResponse"];
+        } | null;
+        /** @enum {string} */
+        CheckinStatus: "scheduled" | "due" | "ok" | "snoozed" | "alerted" | "escalated" | "cancelled";
+        /** @enum {string|null} */
+        CheckinResponse: "ok" | "need_help" | null;
+        MeetupRsvpResult: {
+            rsvp: components["schemas"]["MeetupRsvp"];
+            meetup_status: components["schemas"]["MeetupStatus"];
+        };
+        MeetupRsvpRequest: {
+            status: components["schemas"]["RsvpAnswer"];
+            /** @default false */
+            added_to_calendar: boolean;
+        };
+        /** @enum {string} */
+        RsvpAnswer: "going" | "maybe" | "declined";
+        MeetupProposalResult: {
+            proposal: components["schemas"]["MeetupProposal"];
+            meetup_status: components["schemas"]["MeetupStatus"];
+        };
+        MeetupProposalRequest: {
+            /** Format: date-time */
+            starts_at: string;
+        };
+        MeetupCancelRequest: {
+            reason?: string;
+        };
+        MeetupCheckinRequest: {
+            response: components["schemas"]["CheckinResponse"];
+        };
+        MeetupFeedbackRequest: {
+            feeling: components["schemas"]["MeetupFeeling"];
+        };
+        /** @enum {string} */
+        MeetupFeeling: "great" | "ok" | "noshow" | "bad";
         MessageReactionRequest: {
             emoji: string;
         };
@@ -2315,6 +2485,21 @@ export interface components {
             conversation_id: string;
             notice?: components["schemas"]["FairUseNotice"];
         };
+        SafetyHelpResult: {
+            public_ref: string;
+            status: components["schemas"]["EscalationStatus"];
+        };
+        /** @enum {string} */
+        EscalationStatus: "open" | "acknowledged" | "contacted_member" | "contacted_authorities" | "resolved" | "false_alarm";
+        SafetyHelpRequest: {
+            kind: components["schemas"]["HelpKind"];
+            /** Format: uuid */
+            meetup_id?: string;
+            /** Format: uuid */
+            client_id: string;
+        };
+        /** @enum {string} */
+        HelpKind: "need_help" | "emergency_call";
         SpecProfile: {
             /** Format: uuid */
             user_id: string;
@@ -2403,6 +2588,20 @@ export interface components {
             client_id: string;
             body: string;
             quick_topic?: string;
+        };
+        VenuesPage: {
+            items: components["schemas"]["Venue"][];
+            next_cursor: string | null;
+        };
+        Venue: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            area: string | null;
+            category: components["schemas"]["VenueCategory"];
+            busy_hours_note: string | null;
+            location: components["schemas"]["VenuePoint"];
+            distance_km: number | null;
         };
         BadgePhoneChallenge: {
             /** Format: uuid */
