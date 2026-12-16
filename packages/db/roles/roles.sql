@@ -616,6 +616,10 @@ BEGIN
   END IF;
 END $$;
 
+-- Migration 0203 (TRX-435): the worker refreshes the six analytics views through this definer
+-- (only the owner may REFRESH in PostgreSQL 16); no other login may.
+GRANT EXECUTE ON FUNCTION refresh_stats_view(text) TO app_worker;
+
 -- Analytics: aggregates only.
 GRANT SELECT ON mv_admin_daily_kpis, mv_revenue_daily, mv_moderation_sla, v_research_summary TO app_readonly;
 GRANT SELECT ON mv_admin_daily_kpis_by_country, mv_active_users_daily, store_installs_daily, api_request_ip_rollups TO app_readonly;
