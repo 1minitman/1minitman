@@ -1294,26 +1294,6 @@ export interface components {
         };
         /** @enum {string} */
         LikesDirection: "received" | "sent";
-        MatchView: {
-            /** Format: uuid */
-            id: string;
-            kind: components["schemas"]["MatchKind"];
-            status: components["schemas"]["MatchStatus"];
-            /** Format: uuid */
-            intro_session_id: string | null;
-            /** Format: date-time */
-            intro_expires_at: string;
-            /** Format: date-time */
-            created_at: string;
-            other: components["schemas"]["SpecCard"];
-        };
-        /** @enum {string} */
-        MatchStatus: "active" | "intro_expired" | "moved_on" | "unmatched" | "blocked" | "closed";
-        MatchesPage: {
-            items: components["schemas"]["MatchSummary"][];
-            next_cursor: string | null;
-            has_more: boolean;
-        };
         MatchSummary: {
             /** Format: uuid */
             id: string;
@@ -1329,6 +1309,13 @@ export interface components {
             intro_status: components["schemas"]["IntroStatus"] & (string | null);
             /** Format: date-time */
             decide_by: string | null;
+        };
+        /** @enum {string} */
+        MatchStatus: "active" | "intro_expired" | "moved_on" | "unmatched" | "blocked" | "closed";
+        MatchesPage: {
+            items: components["schemas"]["MatchSummary"][];
+            next_cursor: string | null;
+            has_more: boolean;
         };
         Me: {
             /** Format: uuid */
