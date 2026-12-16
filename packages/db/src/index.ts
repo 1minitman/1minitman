@@ -283,7 +283,39 @@ export {
   assertRange,
   memberCell,
   type MemberCell,
+  rateCell,
+  round4,
+  totalUnlessRevealing,
+  type RateCell,
+  type RateParts,
 } from './analytics-cells';
+export {
+  memberScopeSql,
+  scopedMembersSql,
+  type AnalyticsScope,
+  type MemberFilter,
+} from './analytics-scope';
+export {
+  FUNNEL_STEPS,
+  funnel,
+  type FunnelBreakdown,
+  type FunnelQuery,
+  type FunnelResult,
+  type FunnelStep,
+  type FunnelStepCell,
+  type FunnelTotalCell,
+} from './analytics-funnel';
+export {
+  MAX_RETENTION_PERIODS,
+  retention,
+  type RetentionQuery,
+  type RetentionRow,
+} from './analytics-retention';
+export { matchingHealth, type MatchingHealth, type MatchingQuery } from './analytics-matching';
+export { safetyKpis, type SafetyKpis, type SafetyQuery } from './analytics-safety';
+export { badgeMeasures, type BadgeMeasures, type BadgeQuery } from './analytics-badge';
+export { paidMeasures, type PaidMeasures, type PaidQuery } from './analytics-paid';
+export { markets, type MarketRow, type MarketsQuery, type MarketsTotal } from './analytics-markets';
 export {
   dailyActiveByPlatform,
   dailyActiveMembers,
@@ -295,6 +327,7 @@ export {
   revenueForCountry,
   usabilityScorecard,
   webRedirects,
+  type CountryRevenue,
   type CountryTotals,
   type DayRange,
   type OverviewTotals,
