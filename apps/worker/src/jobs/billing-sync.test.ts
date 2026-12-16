@@ -25,7 +25,7 @@ describe('flutterwaveFromProcess', () => {
     for (const key of [undefined, '', '   ']) {
       expect(
         withEnv({ FLUTTERWAVE_SECRET_KEY: key, APP_ENV: 'staging' }, flutterwaveFromProcess),
-      ).toEqual({ flutterwave: null, subscriptionControl: null, deployment: 'sandbox' });
+      ).toEqual({ flutterwave: null, deployment: 'sandbox' });
     }
   });
 
@@ -36,8 +36,6 @@ describe('flutterwaveFromProcess', () => {
       flutterwaveFromProcess,
     );
     expect(prod.deployment).toBe('production');
-    // P-0522: the suspension resume's re-activation comes with the same key.
-    expect(typeof prod.subscriptionControl?.activateSubscription).toBe('function');
     expect(prod.flutterwave?.environment).toBe('sandbox');
     for (const appEnv of ['local', 'staging', undefined]) {
       const other = withEnv(

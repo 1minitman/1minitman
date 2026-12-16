@@ -3,11 +3,9 @@ import type { EntitlementSignalRedis } from '@1minitman/entitlements';
 import {
   createFlutterwaveClient,
   createFlutterwaveRefunds,
-  createFlutterwaveSubscriptionControl,
   createRevenueCatClient,
   createRevenueCatRefunds,
   type FlutterwaveClient,
-  type FlutterwaveSubscriptionControl,
   type FlutterwaveEnvironment,
   type RevenueCatClient,
 } from '@1minitman/billing';
@@ -31,12 +29,7 @@ export const createBillingSync = (options: {
   revenueCat: () => RevenueCatClient;
   redis: () => SignalRedis | null;
   /** The Flutterwave client and the environment this deployment accepts (P-0512). */
-  flutterwave?: () => {
-    flutterwave: FlutterwaveClient | null;
-    deployment: FlutterwaveEnvironment;
-    /** P-0522: re-activation for a suspension's resume. */
-    subscriptionControl?: FlutterwaveSubscriptionControl | null;
-  };
+  flutterwave?: () => { flutterwave: FlutterwaveClient | null; deployment: FlutterwaveEnvironment };
   /** The refund calls (P-0519). */
   refunds?: () => NonNullable<Parameters<typeof syncRevenueCatEvents>[0]['refunds']>;
 }) =>
@@ -89,7 +82,6 @@ export const flutterwaveFromProcess = () => {
   const secretKey = process.env.FLUTTERWAVE_SECRET_KEY?.trim() ?? '';
   return {
     flutterwave: secretKey ? createFlutterwaveClient({ secretKey }) : null,
-    subscriptionControl: secretKey ? createFlutterwaveSubscriptionControl({ secretKey }) : null,
     deployment: (process.env.APP_ENV === 'production'
       ? 'production'
       : 'sandbox') as FlutterwaveEnvironment,
