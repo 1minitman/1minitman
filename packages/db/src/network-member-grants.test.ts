@@ -276,6 +276,7 @@ describe.skipIf(!ready)('the member API on the IP rules and request rollups (P-0
       const live = `${base}.10`;
       const expired = `${base}.20`;
       const adminOnly = `${base}.30`;
+      const removed = `${base}.50`;
       await tx`
         INSERT INTO ip_access_rules (cidr, list, scope, reason, label, expires_at, created_at)
         VALUES (${`${live}/32`}::cidr, 'deny', 'api', 'Synthetic rule', 'Synthetic',
@@ -284,6 +285,12 @@ describe.skipIf(!ready)('the member API on the IP rules and request rollups (P-0
                 now() - interval '1 day', now() - interval '2 days'),
                (${`${adminOnly}/32`}::cidr, 'deny', 'admin', 'Synthetic rule', 'Synthetic',
                 now() + interval '1 hour', now())`;
+      // A removed rule that would otherwise apply to member traffic: scope `api`, not expired.
+      await tx`
+        INSERT INTO ip_access_rules (cidr, list, scope, reason, label, expires_at, created_at,
+                                     removed_at)
+        VALUES (${`${removed}/32`}::cidr, 'deny', 'api', 'Synthetic rule', 'Synthetic',
+                now() + interval '1 hour', now() - interval '1 hour', now())`;
       // The member-side check (MOD-17-API-02): live rules of the scopes `api`, `webhooks`, `all`.
       const denied = (ip: string) =>
         asApi(tx, async (sp) => {
@@ -300,6 +307,7 @@ describe.skipIf(!ready)('the member API on the IP rules and request rollups (P-0
         live: await denied(live),
         expired: await denied(expired),
         adminOnly: await denied(adminOnly),
+        removed: await denied(removed),
       };
       const hidden = [
         'id',
@@ -341,7 +349,7 @@ describe.skipIf(!ready)('the member API on the IP rules and request rollups (P-0
       return { checks, reads, writes };
     });
     expect(outcome).toEqual({
-      checks: { live: true, expired: false, adminOnly: false },
+      checks: { live: true, expired: false, adminOnly: false, removed: false },
       reads: {
         id: '42501',
         reason: '42501',
