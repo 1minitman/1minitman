@@ -135,6 +135,8 @@ describe.skipIf(!memberUrl || !adminUrl)('the badge lifecycle on PostgreSQL', ()
     for (const ids of [
       [tagIds[0]!, tagIds[1]!, tagIds[10]!],
       [tagIds[0]!, tagIds[1]!, 32000],
+      // Beyond a smallint: refused as unknown, not a server error.
+      [tagIds[0]!, tagIds[1]!, 40000],
     ]) {
       expect(store().putVibes(userId, { vibe_tag_ids: ids })).rejects.toMatchObject({
         code: 'validation',
@@ -182,6 +184,37 @@ describe.skipIf(!memberUrl || !adminUrl)('the badge lifecycle on PostgreSQL', ()
     const actions = await admin.db.execute<{ kind: string }>(sql`
       SELECT kind FROM pending_actions WHERE user_id = ${userId}::uuid AND completed_at IS NULL`);
     expect(actions.map((a) => a.kind)).toEqual(['open_chat']);
+  });
+
+  test('a pending action sent with an open application is ignored: the first one stays', async () => {
+    const userId = await member();
+    await withMemberTx(database, userId, (tx) => ensureDraft(tx, userId, context));
+    await withMemberTx(database, userId, (tx) =>
+      ensureDraft(tx, userId, {
+        trigger_surface: 'banner',
+        pending_action: { kind: 'open_chat', gate: 'black_badge' },
+      }),
+    );
+    const actions = await admin.db.execute<{ kind: string }>(sql`
+      SELECT kind FROM pending_actions WHERE user_id = ${userId}::uuid`);
+    expect(actions.map((a) => a.kind)).toEqual(['like']);
+    expect((await store().overview(userId)).application).toMatchObject({ trigger_surface: 'like' });
+  });
+
+  test('an expired pending action is not shown on B0', async () => {
+    const userId = await member();
+    await withMemberTx(database, userId, (tx) => ensureDraft(tx, userId, context));
+    await admin.db.execute(sql`
+      UPDATE pending_actions SET created_at = now() - interval '31 days',
+             expires_at = now() - interval '1 day' WHERE user_id = ${userId}::uuid`);
+    expect((await store().overview(userId)).pending_action).toBeNull();
+  });
+
+  test('a bio of spaces only is no bio: about is not done', async () => {
+    const userId = await member('   ');
+    await withMemberTx(database, userId, (tx) => ensureDraft(tx, userId, context));
+    const view = await withMemberTx(database, userId, (tx) => readApplicationView(tx, userId));
+    expect(view!.steps_done).not.toContain('about');
   });
 
   test('resume after any step: recorded steps stored, derived ones read from state (rule 4)', async () => {

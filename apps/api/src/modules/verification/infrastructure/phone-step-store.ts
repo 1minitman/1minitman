@@ -69,9 +69,10 @@ export const phoneStepTx = (tx: Tx, memberId: string): PhoneStepTx => ({
     }
   },
   async recordVerification(applicationId) {
+    // Migration 0088 (TRX-263): the member API records a verification only through this definer.
     await tx.execute(sql`
-      INSERT INTO verification_records (user_id, kind, vendor, result, badge_application_id)
-      VALUES (${memberId}::uuid, 'phone', 'otp', 'pass', ${applicationId}::uuid)`);
+      SELECT record_verification(${memberId}::uuid, 'phone', 'otp', NULL, NULL, 'pass', NULL,
+                                 ${applicationId}::uuid)`);
   },
 });
 
