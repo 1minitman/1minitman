@@ -73,7 +73,11 @@ describe.skipIf(!adminUrl || !memberUrl)(
         if (permissions.length > 0) {
           const [role] = await tx
             .insert(adminRoles)
-            .values({ key: `cc_${label}_${letters}`, name: `Test ${label}`, description: 'catalogue contract test role' })
+            .values({
+              key: `cc_${label}_${letters}`,
+              name: `Test ${label}`,
+              description: 'catalogue contract test role',
+            })
             .returning({ id: adminRoles.id });
           roleIds.push(role?.id ?? '');
           for (const permissionKey of permissions) {
