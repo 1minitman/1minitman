@@ -62,31 +62,13 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
-        /** @description The open application, else the latest one, else null. */
-        BadgeApplication: {
-            /** Format: uuid */
-            id: string;
-            status: components["schemas"]["BadgeStatus"];
-            steps_done: components["schemas"]["BadgeStep"][];
-            current_step: components["schemas"]["BadgeStep"];
-            trigger_surface: components["schemas"]["BadgeTriggerSurface"];
-            fix_step: components["schemas"]["BadgeStep"] & (string | null);
-            /** Format: date-time */
-            submitted_at: string | null;
-            /** Format: date-time */
-            sla_due_at: string | null;
-        } | null;
-        /** @enum {string} */
-        BadgeStatus: "draft" | "submitted" | "in_review" | "needs_fix" | "approved" | "not_approved" | "withdrawn";
-        /** @enum {string} */
-        BadgeStep: "phone" | "consent" | "photo" | "face_check" | "about" | "vibe" | "media" | "pay";
-        /** @enum {string|null} */
-        BadgeTriggerSurface: "like" | "somewhat" | "open_profile" | "chat" | "likes_tab" | "banner" | "daily_limit" | "help_article" | "maybe_match" | "spotlight" | "verification_status" | null;
         /** @description TRX-220: read only when no application is open; that call then creates the draft and its pending action. */
         BadgeContext: {
             trigger_surface: components["schemas"]["BadgeTriggerSurface"];
             pending_action?: components["schemas"]["PendingActionInput"];
         };
+        /** @enum {string} */
+        BadgeTriggerSurface: "like" | "somewhat" | "open_profile" | "chat" | "likes_tab" | "banner" | "daily_limit" | "help_article" | "maybe_match" | "spotlight" | "verification_status";
         PendingActionInput: {
             /** @enum {string} */
             kind: "like" | "somewhat" | "open_profile" | "open_chat" | "keep_talking" | "direct_spec" | "go_international";
@@ -97,6 +79,23 @@ export interface components {
             /** Format: uuid */
             target_ref?: string;
         };
+        BadgeApplication: {
+            /** Format: uuid */
+            id: string;
+            status: components["schemas"]["BadgeStatus"];
+            steps_done: components["schemas"]["BadgeStep"][];
+            current_step: components["schemas"]["BadgeStep"];
+            trigger_surface: components["schemas"]["BadgeTriggerSurface"] & (string | null);
+            fix_step: components["schemas"]["BadgeStep"] & (string | null);
+            /** Format: date-time */
+            submitted_at: string | null;
+            /** Format: date-time */
+            sla_due_at: string | null;
+        } | null;
+        /** @enum {string} */
+        BadgeStatus: "draft" | "submitted" | "in_review" | "needs_fix" | "approved" | "not_approved" | "withdrawn";
+        /** @enum {string} */
+        BadgeStep: "phone" | "consent" | "photo" | "face_check" | "about" | "vibe" | "media" | "pay";
         /** @enum {string} */
         LikesSort: "new" | "near" | "specs";
         /** @enum {string} */
@@ -444,7 +443,7 @@ export interface components {
             device?: components["schemas"]["DeviceDetails"];
         };
         BadgeOverview: {
-            application: components["schemas"]["BadgeApplication"];
+            application: components["schemas"]["BadgeApplication"] & unknown;
             price: components["schemas"]["BadgePrice"];
             pending_action: components["schemas"]["PendingActionSummary"];
         };
@@ -461,8 +460,6 @@ export interface components {
             gate: "black_badge" | "premium" | "gold";
             /** Format: uuid */
             target_user_id: string | null;
-            /** Format: uuid */
-            target_ref: string | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -477,7 +474,6 @@ export interface components {
             member_message_key: string | null;
             sla_hours: number;
             refund: components["schemas"]["BadgeRefund"];
-            pending_action: components["schemas"]["PendingActionSummary"] & unknown;
         };
         BadgeRefund: {
             /** @enum {string} */
@@ -486,6 +482,52 @@ export interface components {
             /** @description True when the refund must be asked of Apple (store purchase). */
             apple_guidance: boolean;
         } | null;
+        CheckoutStarted: {
+            /** Format: uri */
+            checkout_url: string;
+            tx_ref: string;
+        };
+        FlutterwaveCheckout: {
+            /** @enum {string} */
+            product: "black_badge";
+        };
+        FlutterwaveSubscriptionStart: {
+            /** @enum {string} */
+            plan: "premium" | "gold";
+        };
+        PaymentStatus: {
+            tx_ref: string;
+            /** @enum {string} */
+            status: "pending" | "succeeded" | "failed";
+        };
+        SubscriptionChange: {
+            /** @enum {string} */
+            kind: "upgrade" | "downgrade";
+            /** Format: uri */
+            checkout_url: string | null;
+            tx_ref: string | null;
+            due_usd_cents: number | null;
+            credit_usd_cents: number | null;
+            /** @enum {string|null} */
+            scheduled_plan: "premium" | "gold" | null;
+            /** Format: date-time */
+            effective_at: string | null;
+        };
+        FlutterwaveSubscriptionChange: {
+            /** @enum {string} */
+            plan: "premium" | "gold";
+        };
+        SubscriptionCancel: {
+            /** @enum {boolean} */
+            cancel_at_period_end: true;
+            /** Format: date-time */
+            ends_at: string;
+        };
+        FlutterwaveSubscriptionCancel: {
+            reasons: components["schemas"]["CancelReason"][];
+        };
+        /** @enum {string} */
+        CancelReason: "cost" | "met" | "few" | "break" | "unsafe" | "other";
         Block: {
             /** Format: uuid */
             id: string;

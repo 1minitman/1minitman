@@ -6,7 +6,7 @@ import {
   ensureDraft,
   markStepDone,
   postgresSubmissionStore,
-  productionBadgePayment,
+  badgePaymentFor,
   readerBadgePayment,
   sandboxBadgePayment,
   type BadgePayment,
@@ -271,11 +271,15 @@ describe.skipIf(!memberUrl || !adminUrl)('badge submit, status and fix on Postgr
     expect((await applicationOf(userId)).status).toBe('draft');
   });
 
-  test('production: no billing yet, so submit is 503 and nothing is written', async () => {
+  test('production reads real purchases only: no purchase is 402, and no sandbox purchase is minted', async () => {
     const userId = await ready();
-    const store = postgresSubmissionStore(database, productionBadgePayment());
-    expect(await refusal(store.submit(userId))).toBe('dependency_unavailable');
+    const store = postgresSubmissionStore(database, badgePaymentFor('production'));
+    expect(await refusal(store.submit(userId))).toBe('payment_required');
     expect((await applicationOf(userId)).status).toBe('draft');
+    // record_sandbox_badge_purchase() is never called: no transaction exists for the member.
+    const [count] = await admin.db.execute<{ n: number }>(sql`
+      SELECT count(*)::int AS n FROM transactions WHERE user_id = ${userId}::uuid`);
+    expect(count?.n).toBe(0);
   });
 
   test('fix a recorded step: refused until redone, then submitted again, case re-queued, no charge', async () => {
@@ -352,7 +356,6 @@ describe.skipIf(!memberUrl || !adminUrl)('badge submit, status and fix on Postgr
       member_message_key: null,
       sla_hours: slaHours,
       refund: null,
-      pending_action: null,
     });
     await sandbox().submit(userId);
     expect((await sandbox().status(userId)).status).toBe('submitted');

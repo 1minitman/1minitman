@@ -29,7 +29,6 @@ export {
 } from './application/badge-payment';
 export {
   badgePaymentFor,
-  productionBadgePayment,
   readerBadgePayment,
   sandboxBadgePayment,
 } from './infrastructure/badge-payment';
@@ -39,16 +38,6 @@ export {
   type BadgeSubmitted,
   type SubmissionStore,
 } from './infrastructure/submission-store';
-
-// MOD-06-API-08 (P-0417, TRX-229): the pending-action replay after approval. MOD-07 implements
-// `PendingActionReplayer`; MOD-06-API-07's decide calls `PendingReplay.replay` after its commit.
-export {
-  type PendingActionReplayer,
-  type PendingActionToReplay,
-  type ReplayOutcome,
-} from './application/pending-replay';
-export { isClientKind, SERVER_REPLAY_KINDS } from './domain/pending-replay';
-export { postgresPendingReplay, type PendingReplay } from './infrastructure/pending-replay';
 
 // MOD-06-API-06 (P-0416, TRX-225): PM4 and biometric consent withdrawal (rule 21).
 export {
@@ -85,3 +74,17 @@ export {
   BADGE_PERMISSION,
   postgresBadgeReviewStore,
 } from './infrastructure/review-store';
+
+// MOD-06-API-03: the phone step (B1, B2).
+export { createPhoneStep, type PhoneStep, type PhoneStepDeps } from './application/phone-step';
+export type {
+  BadgeCodeSender,
+  BadgeTracking,
+  NumberTypeLookup,
+  PendingPhones,
+  PhoneStepStore,
+} from './application/phone-step-ports';
+export { placeholderNumberLookup } from './infrastructure/number-lookup';
+export { redisPendingPhones } from './infrastructure/pending-phones';
+export { postgresPhoneStepStore } from './infrastructure/phone-step-store';
+export { mountPhoneStepRoutes, type PhoneStepRoutesDeps } from './http/phone-step-routes';
