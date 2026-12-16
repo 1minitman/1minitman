@@ -29,7 +29,7 @@ import type { LivePlan, PlanChange } from './application/web-checkout';
 const MEMBER = '00000000-0000-7000-8000-0000000000a1';
 const OTHER = '00000000-0000-7000-8000-0000000000b2';
 const SESSION = '00000000-0000-7000-8000-0000000000c3';
-const caller = { memberId: MEMBER, sessionId: SESSION };
+const caller = { memberId: MEMBER, sessionId: SESSION, clientKind: 'web' as const };
 
 type Facts = Awaited<ReturnType<WebCheckoutStore['facts']>>;
 
@@ -390,7 +390,11 @@ describe('routes', () => {
   const ports: MemberAuthPorts = {
     tokens: {
       verify: (token) =>
-        Promise.resolve(token === 'good' ? { memberId: MEMBER, sessionId: SESSION } : null),
+        Promise.resolve(
+          token === 'good'
+            ? { memberId: MEMBER, sessionId: SESSION, clientKind: 'web' as const }
+            : null,
+        ),
     },
     denyList: { isDenied: () => Promise.resolve(false) },
     recentAuth: { isRecent: () => Promise.resolve(false) },

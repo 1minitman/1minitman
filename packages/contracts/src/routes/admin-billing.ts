@@ -2,12 +2,6 @@ import { createRoute, z } from '@hono/zod-openapi';
 
 import { AdminApprovalAcceptedSchema } from '../schemas/admin';
 import {
-  AdminDisputeAcceptSchema,
-  AdminDisputeDetailSchema,
-  AdminDisputeListSchema,
-  AdminDisputeQuerySchema,
-  AdminDisputeSchema,
-  AdminDisputeSubmitSchema,
   AdminRefundCreateSchema,
   AdminRefundListSchema,
   AdminRefundQuerySchema,
@@ -92,94 +86,8 @@ export const adminRefundGetRoute = createRoute({
   },
 });
 
-// `/admin/v1/billing/disputes` (MOD-10-API-08b, P-0520; ADM A20; rule 23; TRX-308).
-
-const DISPUTES_TAG = 'Admin billing: disputes';
-const disputes = (permission: string) => ({ ...common(permission), tags: [DISPUTES_TAG] });
-
-export const adminDisputeListRoute = createRoute({
-  ...disputes('billing.read'),
-  method: 'get',
-  path: '/billing/disputes',
-  summary: 'Disputes',
-  description:
-    "Flutterwave's chargebacks, copied every hour; soonest due first, at most 100; by status or " +
-    'transaction. Stores handle their own.',
-  request: { query: AdminDisputeQuerySchema },
-  responses: {
-    ...problemResponses(...READ_PROBLEMS, 'validation'),
-    200: { description: 'The disputes.', content: body(AdminDisputeListSchema) },
-  },
-});
-
-export const adminDisputeGetRoute = createRoute({
-  ...disputes('billing.read'),
-  method: 'get',
-  path: '/billing/disputes/{id}',
-  summary: 'A dispute',
-  request: { params: z.object({ id: z.uuid() }) },
-  responses: {
-    ...problemResponses(...READ_PROBLEMS, 'validation', 'not_found'),
-    200: { description: 'The dispute and its payment.', content: body(AdminDisputeDetailSchema) },
-  },
-});
-
-const decision = (what: string) => ({
-  ...problemResponses(
-    ...READ_PROBLEMS,
-    'validation',
-    'not_found',
-    'already_decided',
-    'not_pending',
-    'idempotency_key_required',
-    'idempotency_key_reused',
-    'idempotency_in_progress',
-  ),
-  202: {
-    description: `${what} recorded; sent to Flutterwave within about a minute.`,
-    content: body(AdminDisputeSchema),
-  },
-});
-
-export const adminDisputeAcceptRoute = createRoute({
-  ...disputes('billing.disputes'),
-  method: 'post',
-  path: '/billing/disputes/{id}/accept',
-  summary: 'Accept a chargeback',
-  description:
-    'The amount stays with the member and the dispute closes. A decision is final: a second ' +
-    'answers 409 `already_decided`; a dispute no longer open answers 409 `not_pending`.',
-  request: {
-    headers: IdempotencyHeadersSchema,
-    params: z.object({ id: z.uuid() }),
-    body: { content: body(AdminDisputeAcceptSchema), required: true },
-  },
-  responses: decision('The acceptance'),
-});
-
-export const adminDisputeSubmitRoute = createRoute({
-  ...disputes('billing.disputes'),
-  method: 'post',
-  path: '/billing/disputes/{id}/submit',
-  summary: 'Decline a chargeback',
-  description:
-    'Declines the chargeback at Flutterwave with the comment; the card issuer then reviews it. A ' +
-    'decision is final: a second answers 409 `already_decided`; a dispute no longer open answers ' +
-    '409 `not_pending`. The evidence pack sent with it is P-0525 (MOD-10-API-08c).',
-  request: {
-    headers: IdempotencyHeadersSchema,
-    params: z.object({ id: z.uuid() }),
-    body: { content: body(AdminDisputeSubmitSchema), required: true },
-  },
-  responses: decision('The decline'),
-});
-
 export const ADMIN_BILLING_ROUTES = [
   adminRefundCreateRoute,
   adminRefundListRoute,
   adminRefundGetRoute,
-  adminDisputeListRoute,
-  adminDisputeGetRoute,
-  adminDisputeAcceptRoute,
-  adminDisputeSubmitRoute,
 ] as const;
