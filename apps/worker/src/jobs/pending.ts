@@ -32,6 +32,7 @@ export const pendingJobs: readonly PendingJob[] = [
   { name: 'contact.retention', owner: 'MOD-14' },
   { name: 'help.stale_review', owner: 'MOD-14' },
   { name: 'web_uploads.purge', owner: 'MOD-14' },
+  { name: 'web_uploads.scan', owner: 'MOD-14', task: 'GAP-MOD14-15' },
   { name: 'applications.purge', owner: 'MOD-15' },
   { name: 'beta_invites.expire', owner: 'MOD-15' },
   { name: 'careers.close', owner: 'MOD-15' },

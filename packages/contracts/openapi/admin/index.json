@@ -14,6 +14,7 @@
     "paths-audit.json",
     "paths-auth.json",
     "paths-badges.json",
+    "paths-billing.json",
     "paths-break-glass.json",
     "paths-broadcasts.json",
     "paths-cases.json",
@@ -21,7 +22,9 @@
     "paths-config.json",
     "paths-email-suppressions.json",
     "paths-exports.json",
+    "paths-feedback.json",
     "paths-grants.json",
+    "paths-help.json",
     "paths-i18n.json",
     "paths-invites.json",
     "paths-jobs.json",
@@ -41,7 +44,9 @@
     "paths-search.json",
     "paths-security.json",
     "paths-security-alerts.json",
+    "paths-spotlight.json",
     "paths-stream.json",
+    "paths-support.json",
     "paths-templates.json"
   ]
 }

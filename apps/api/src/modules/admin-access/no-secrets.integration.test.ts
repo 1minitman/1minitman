@@ -1,4 +1,11 @@
+import { postgresDisputeStore, postgresRefundReads } from '../billing';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { postgresAdminSupportStore } from '../support';
+import {
+  postgresAdminHelpStore,
+  postgresFeedbackStore,
+  postgresSupportMacroStore,
+} from '../help-admin';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
 import { insertFaceTemplateFixture, withSharedTablesLock } from '@1minitman/db/test-support';
 import {
@@ -31,6 +38,7 @@ import {
   staticPolicySource,
 } from '../../platform/rate-limit';
 import { createCatalogueRepository, registerCatalogueExecutors } from '../catalogues';
+import { postgresSpotlightAdmin, SPOTLIGHT_PERMISSION } from '../spotlight';
 import { createRecordingSenders } from '@1minitman/messaging';
 import { createConsoleRepository } from '../console';
 import {
@@ -174,12 +182,45 @@ const CATALOGUE_WRITE =
 const A16_WRITE =
   'a MOD-09 A16 write: an appeal needs a member’s sanction and appeal, which the scan does not create (404), and a ladder change needs If-Match with the stored version (428); their answers carry appeal, ladder and approval fields only, never session, factor or credential data (MOD-09’s own tests drive each to success)';
 
+const HELP_ADMIN_WRITE =
+  'a help, macro or workflow write needs a reason and its fields in the body, which the scan’s empty body does not carry (422), and an existing category, article or macro; the help-admin integration test proves the 2xx (MOD-14-API-04)';
+
 /**
  * The write operations the scan does not drive to a 2xx, each with the reason. The gate checks
  * that exactly these, and no other write, never answered 2xx: a new operation, or a write that
  * stops succeeding, fails the gate until it is driven to success or named here.
  */
 export const NO_SUCCESS: Record<string, string> = {
+  'POST /support/tickets/{id}/messages':
+    'needs a support ticket within scope, which the scan does not make; the support integration test proves the 2xx (MOD-14-API-03)',
+  'POST /support/tickets/{id}/notes':
+    'needs a support ticket within scope, which the scan does not make; the support integration test proves the 2xx (MOD-14-API-03)',
+  'PATCH /support/tickets/{id}':
+    'needs a support ticket within scope, which the scan does not make; the support integration test proves the 2xx (MOD-14-API-03)',
+  'POST /support/tickets/{id}/merge':
+    'needs a support ticket within scope, which the scan does not make; the support integration test proves the 2xx (MOD-14-API-03)',
+  'POST /support/tickets/{id}/escalate':
+    'needs a support ticket within scope, which the scan does not make; the support integration test proves the 2xx (MOD-14-API-03)',
+  'POST /help/categories': HELP_ADMIN_WRITE,
+  'PATCH /help/categories/{id}': HELP_ADMIN_WRITE,
+  'POST /help/articles': HELP_ADMIN_WRITE,
+  'PATCH /help/articles/{id}': HELP_ADMIN_WRITE,
+  'POST /help/articles/{id}/submit': HELP_ADMIN_WRITE,
+  'POST /help/articles/{id}/native-review': HELP_ADMIN_WRITE,
+  'POST /help/articles/{id}/approve': HELP_ADMIN_WRITE,
+  'POST /help/articles/{id}/publish': HELP_ADMIN_WRITE,
+  'POST /help/articles/{id}/archive': HELP_ADMIN_WRITE,
+  'POST /support/macros': HELP_ADMIN_WRITE,
+  'PATCH /support/macros/{id}': HELP_ADMIN_WRITE,
+  'DELETE /support/macros/{id}': HELP_ADMIN_WRITE,
+  'POST /billing/refunds':
+    'needs a paid transaction of a member the scan made, which it does not make; the refunds integration test proves the 202 (MOD-10-API-08a)',
+  'POST /billing/disputes/{id}/accept':
+    'needs an open dispute, which only billing.disputes_sync writes from Flutterwave; the disputes integration test proves the 202 (MOD-10-API-08b)',
+  'POST /billing/disputes/{id}/evidence-pack':
+    'needs an open dispute, which only billing.disputes_sync writes from Flutterwave; the disputes integration test proves the 200 (MOD-10-API-08c)',
+  'POST /billing/disputes/{id}/submit':
+    'needs an open dispute, which only billing.disputes_sync writes from Flutterwave; the disputes integration test proves the 202 (MOD-10-API-08b)',
   'POST /break-glass/close':
     'needs an open break-glass grant on the single break-glass account of the shared database; opening one ends that account’s sessions and opens an incident',
   'POST /exports/{id}/download-link':
@@ -582,6 +623,8 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
     if (path === '/saved-views') return '?module=A98';
     // A17 related accounts are read per member; an unknown member answers 404.
     if (path === '/risk/identity-links') return `?user_id=${crypto.randomUUID()}`;
+    // A rotation week's Monday and a city id; with no turns there the list is empty or a 404.
+    if (path === '/spotlight') return '?week=2026-12-14&city_id=1';
     if (path === '/config/app-versions/preview') {
       return '?platform=ios&min_supported=1.0.0&latest=1.0.0';
     }
@@ -737,6 +780,30 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       },
       platformAdmin: { repository: createPlatformAdminRepository(database) },
       catalogues: { repository: createCatalogueRepository(database) },
+      // MOD-14-API-03: the support inbox on the real store; the member is never told here.
+      adminSupport: {
+        store: postgresAdminSupportStore(database, {
+          announcer: {
+            inTransaction: () => Promise.resolve(),
+            afterCommit: () => Promise.resolve(),
+          },
+        }),
+        scopesOf: () => Promise.resolve([{ kind: 'global' as const, value: null }]),
+      },
+      // MOD-14-API-04: help centre, support macros and feedback on the real stores.
+      adminHelp: {
+        help: postgresAdminHelpStore(database),
+        macros: postgresSupportMacroStore(database),
+        feedback: postgresFeedbackStore(database),
+        scopesOf: (adminId: string, permission: string) =>
+          adminScopes(database, adminId, permission),
+      },
+      adminRefunds: postgresRefundReads(database),
+      adminDisputes: postgresDisputeStore(database),
+      spotlight: {
+        admin: postgresSpotlightAdmin(database),
+        scopesOf: (adminId: string) => adminScopes(database, adminId, SPOTLIGHT_PERMISSION),
+      },
       console: { repository: createConsoleRepository(database) },
       // MOD-04-API-05: A13 on the real store; config at its fallbacks, no stream, no storage.
       mediaModeration: {
@@ -1923,6 +1990,39 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
               )
             ).status,
           ).toBe(200);
+
+          // MOD-07-API-08: Spotlight's skip and cancel, each on its own scheduled turn of a
+          // synthetic member (no city: a global scope matches it); the member goes at the end.
+          const [spotMember] = await database.db.execute<{ id: string }>(sql`
+            INSERT INTO users (email, first_name, status, onboarding_step)
+            VALUES (${`spot-scan-${run}@example.invalid`}, 'Scan', 'active', 10)
+            RETURNING id::text AS id`);
+          const turnIds: string[] = [];
+          for (const turnNo of [1, 2]) {
+            const [turn] = await database.db.execute<{ id: string }>(sql`
+              INSERT INTO spotlight_rotations (user_id, week_start, turn_no, starts_at, ends_at)
+              VALUES (${spotMember!.id}::uuid, DATE '2026-12-14', ${turnNo},
+                      now() + interval '1 day', now() + interval '1 day 30 minutes')
+              RETURNING id::text AS id`);
+            turnIds.push(turn!.id);
+          }
+          try {
+            for (const [verb, id] of [
+              ['skip', turnIds[0]],
+              ['cancel', turnIds[1]],
+            ] as const) {
+              const changed = await call(
+                `POST /spotlight/{id}/${verb}`,
+                'POST',
+                `/spotlight/${id}/${verb}`,
+                session,
+                { reason: `Scan ${verb}` },
+              );
+              expect(changed.status).toBe(200);
+            }
+          } finally {
+            await database.db.execute(sql`DELETE FROM users WHERE id = ${spotMember!.id}::uuid`);
+          }
 
           await storedSecrets([
             a.adminId,

@@ -81,6 +81,12 @@ const SEEDED: [string, string, number, number, number | null][] = [
   ['chat.actions', 'account', 120, 60, null],
   // 0107 (GAP-MOD09-62): the A17 test panel.
   ['admin.abuse_rule_test', 'account', 30, 60, null],
+  // Migration 0134 (GAP-MOD12-04, TRX-315): a member's group messages.
+  ['group_messages.user', 'account', 30, 60, null],
+  // Migration 0141 (P-0541, GAP-MOD13-07): the LG5 link reads, trusted-contact opt-ins, help.
+  ['share.read', 'ip', 30, 3600, null],
+  ['trusted_contacts.add', 'account', 5, 86400, null],
+  ['safety.help', 'account', 5, 3600, null],
 ];
 
 describe.skipIf(!ready)('policies from PostgreSQL', () => {
