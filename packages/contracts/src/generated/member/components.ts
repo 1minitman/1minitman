@@ -51,6 +51,16 @@ export interface components {
         };
         /** @enum {string} */
         Intention: "long_term" | "long_open_short" | "short_term" | "friends" | "figuring_out";
+        MemberTrial: {
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            ends_at: string;
+            /** Format: date-time */
+            converted_at: string | null;
+            /** Format: date-time */
+            cancelled_at: string | null;
+        } | null;
         /** @enum {string} */
         MatchKind: "match" | "maybe";
         MessageReaction: {
@@ -187,6 +197,16 @@ export interface components {
             pattern: string;
             applies_to: ("nickname" | "first_name" | "bio" | "job_title" | "message_early" | "message" | "group_name" | "group_rule" | "dm_note" | "prompt_text" | "status_note" | "report" | "email")[];
             locales: ("en" | "pcm" | "fr")[];
+        };
+        Appeal: {
+            public_ref: string;
+            /** @enum {string} */
+            status: "submitted" | "in_review" | "upheld" | "overturned" | "withdrawn";
+        };
+        AppealCreate: {
+            /** Format: uuid */
+            restriction_id: string;
+            text: string;
         };
         TokenPair: {
             /** @enum {string} */
@@ -482,6 +502,21 @@ export interface components {
             /** @description True when the refund must be asked of Apple (store purchase). */
             apple_guidance: boolean;
         } | null;
+        TrialEligibility: {
+            eligible: boolean;
+            trial_days: number;
+            /** @enum {string|null} */
+            reason: "verification_required" | "subscription_exists" | "identity_unavailable" | "trial_already_used" | "no_trial_price" | null;
+            trial: components["schemas"]["MemberTrial"];
+        };
+        TrialStarted: {
+            /** @enum {string} */
+            trial: "starting" | "active";
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            ends_at: string;
+        };
         CheckoutStarted: {
             /** Format: uri */
             checkout_url: string;
@@ -1485,16 +1520,6 @@ export interface components {
             exp_month: number | null;
             exp_year: number | null;
         } | null;
-        MemberTrial: {
-            /** Format: date-time */
-            started_at: string;
-            /** Format: date-time */
-            ends_at: string;
-            /** Format: date-time */
-            converted_at: string | null;
-            /** Format: date-time */
-            cancelled_at: string | null;
-        } | null;
         BillingHistoryPage: {
             items: components["schemas"]["BillingHistoryItem"][];
             next_cursor: string | null;
@@ -1613,6 +1638,32 @@ export interface components {
         PromptRemoved: {
             /** Format: date-time */
             undo_until: string;
+        };
+        AccountStanding: {
+            /** @enum {string} */
+            status: "onboarding" | "active" | "restricted" | "suspended" | "banned" | "deletion_pending" | "deleted";
+            restriction: {
+                /** Format: uuid */
+                id: string;
+                /** @enum {string} */
+                kind: "restricted" | "suspended" | "banned";
+                scope: ("new_conversations" | "direct_specs" | "group_posts" | "discovery" | "spotlight")[];
+                /** Format: date-time */
+                ends_at: string | null;
+                message_key: string | null;
+                reason_category: string | null;
+            } | null;
+            appeal: {
+                public_ref: string;
+                /** @enum {string} */
+                status: "submitted" | "in_review" | "upheld" | "overturned" | "withdrawn";
+            } | null;
+            can_appeal: boolean;
+            /** Format: date-time */
+            appeal_until: string | null;
+            appeal_reply_hours: number;
+            credited_days: number;
+            actions: ("appeal" | "export" | "help" | "sign_out")[];
         };
         MemberAnnouncementList: {
             items: components["schemas"]["MemberAnnouncement"][];

@@ -4,8 +4,10 @@ import {
   type FlutterwaveEnvironment,
   type VerifiedPayment,
 } from '@1minitman/billing';
+import type { FlutterwaveSubscriptionControl } from '@1minitman/billing';
 import type postgres from 'postgres';
 import { BillingSyncRefusal, memberOf } from './sync-common';
+import { applyPause, applyResume, markErasureCancelled } from './web-billing-handoffs';
 
 // `billing.sync` for Flutterwave (MOD-10-API-04a, P-0512; plan §4.1, rules 1, 3, 4, 19; TRX-302;
 // GAP-MOD10-48). A stored Flutterwave event (the webhook, or the verify route's hand-off) names
@@ -90,9 +92,23 @@ export const applyFlutterwave = async (
   deployment: FlutterwaveEnvironment,
   payload: StoredFlutterwaveEvent,
   now: Date,
+  /** Re-activation for a suspension's resume (P-0522); absent, a resume waits for it. */
+  control: FlutterwaveSubscriptionControl | null = null,
 ): Promise<string> => {
   if (payload.source === 'cancel' || payload.source === 'downgrade') {
     return applyPlanChange(tx, client, payload.source, payload.data ?? {});
+  }
+  // P-0522 (TRX-310): MOD-05's suspension pause and resume, and MOD-16's erasure cancel, handed off
+  // by request_web_billing_handoff() (0127). An erasure cancels as a member's cancel does.
+  if (payload.source === 'pause') return applyPause(tx, client, payload.data ?? {});
+  if (payload.source === 'resume') return applyResume(tx, control, payload.data ?? {});
+  if (payload.source === 'erasure_cancel') {
+    const member = await applyPlanChange(tx, client, 'cancel', {
+      ...(payload.data ?? {}),
+      reasons: ['other'],
+    });
+    await markErasureCancelled(tx, member);
+    return member;
   }
   if (payload.source === 'stop') return applyStop(tx, client, payload.data ?? {});
   const txRef = payload.data?.tx_ref;
@@ -220,6 +236,12 @@ export const applyFlutterwave = async (
     INSERT INTO subscription_events (subscription_id, event, to_plan, occurred_at, details)
     VALUES (${sub.id}::uuid, 'created', ${price.plan_code}, now(),
             ${JSON.stringify({ store: 'flutterwave', environment })}::jsonb)`;
+  // P-0513 (TRX-300): a web trial converts when its member subscribes on the web while it runs
+  // (cancelled or not); a trial that already ended is not a conversion (review, 15 Dec 2026).
+  await tx`
+    UPDATE trials SET converted_at = now(), subscription_id = ${sub.id}::uuid
+     WHERE user_id = ${member}::uuid AND provider = 'flutterwave' AND converted_at IS NULL
+       AND ends_at > now()`;
   if (card) await saveCard(tx, member, card);
   // Rule 4: through the entitlement service.
   await tx`
