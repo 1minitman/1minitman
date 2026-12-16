@@ -60,6 +60,8 @@ interface State {
   /** What the legal port answers (MOD-16-API-01b), and whom it was asked about. */
   legalPending: LegalPendingItem[];
   legalAsked: string[];
+  legalFails: boolean;
+  logged: string[];
 }
 
 const harness = (over: Partial<State> = {}) => {
@@ -73,6 +75,8 @@ const harness = (over: Partial<State> = {}) => {
     inserts: [],
     legalPending: [],
     legalAsked: [],
+    legalFails: false,
+    logged: [],
     ...over,
   };
   const tx: StandingTx = {
@@ -101,7 +105,14 @@ const harness = (over: Partial<State> = {}) => {
       legal: {
         pendingFor: (memberId) => {
           state.legalAsked.push(memberId);
+          if (state.legalFails) return Promise.reject(new Error('legal store down'));
           return Promise.resolve({ pending: state.legalPending });
+        },
+      },
+      logger: {
+        ...createLogger('error'),
+        error: (message: string) => {
+          state.logged.push(message);
         },
       },
       now: () => NOW,
@@ -502,6 +513,21 @@ describe('routes and TRX-005', () => {
     }
     const none = await get(appWith('active', harness({ status: 'active', live: [] })));
     expect(((await none.json()) as { legal: unknown }).legal).toEqual({ pending: [] });
+  });
+
+  test('a legal read that fails answers the standing with legal null, logged at error level', async () => {
+    for (const status of ['active', 'banned'] as const) {
+      const services = harness({ status, live: [], legalFails: true });
+      const res = await get(appWith(status, services));
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { status: string; legal: unknown; actions: unknown };
+      expect(body.status).toBe(status);
+      expect(body.actions).toBeDefined();
+      expect(body.legal).toBeNull();
+      expect(services.state.logged).toEqual([
+        'account status legal block unavailable, answering legal: null',
+      ]);
+    }
   });
 
   test('a gone account fails before the legal block is read', async () => {

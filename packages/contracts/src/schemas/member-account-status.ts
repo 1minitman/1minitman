@@ -47,7 +47,11 @@ export const AccountStandingSchema = z
      * GAP-MOD16-22): read-only, it never locks or changes the account; `pending` is empty when
      * none is due. Accepting is `POST /v1/consents`.
      */
-    legal: AccountStatusLegalSchema,
+    // Null when the re-accept block could not be read just now; never an empty list in its place
+    // (coordinator, 16 Dec 2026).
+    legal: AccountStatusLegalSchema.nullable().describe(
+      'The legal versions to accept; null when they could not be checked just now.',
+    ),
   })
   .openapi('AccountStanding');
 

@@ -2003,9 +2003,10 @@ export interface components {
             actions: ("appeal" | "export" | "help" | "sign_out")[];
             legal: components["schemas"]["AccountStatusLegal"];
         };
+        /** @description The legal versions to accept; null when they could not be checked just now. */
         AccountStatusLegal: {
             pending: components["schemas"]["LegalPending"][];
-        };
+        } | null;
         LegalPending: {
             /** @enum {string} */
             kind: "terms" | "privacy" | "guidelines";

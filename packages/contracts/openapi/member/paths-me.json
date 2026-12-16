@@ -9300,7 +9300,10 @@
         ]
       },
       "AccountStatusLegal": {
-        "type": "object",
+        "type": [
+          "object",
+          "null"
+        ],
         "properties": {
           "pending": {
             "type": "array",
@@ -9311,7 +9314,8 @@
         },
         "required": [
           "pending"
-        ]
+        ],
+        "description": "The legal versions to accept; null when they could not be checked just now."
       },
       "LegalPending": {
         "type": "object",

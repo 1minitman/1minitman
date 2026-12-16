@@ -1279,6 +1279,7 @@ const app = createApp({
         store: postgresStandingStore(database),
         // MOD-16-API-01b (GAP-MOD16-22): the re-accept block, from the member set-up module.
         legal: { pendingFor: (memberId) => memberSetup.legalPending({ memberId }) },
+        logger,
       }),
       appeals: createAppealService({ store: postgresStandingStore(database) }),
     },

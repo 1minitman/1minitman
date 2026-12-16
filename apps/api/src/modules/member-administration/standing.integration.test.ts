@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import { ProblemError } from '../../platform/errors';
+import { createLogger } from '../../platform/logger';
 import { createAppealService, type AppealService } from './application/appeals';
 import { createStandingService, type StandingService } from './application/standing';
 import { postgresStandingStore } from './infrastructure/standing-store';
@@ -29,6 +30,7 @@ describe.skipIf(!memberUrl || !adminUrl)(
       standing = createStandingService({
         store,
         legal: { pendingFor: () => Promise.resolve({ pending: [] }) },
+        logger: createLogger('error'),
       });
       appeals = createAppealService({ store });
     });
