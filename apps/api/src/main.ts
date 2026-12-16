@@ -57,6 +57,12 @@ import {
 } from './modules/billing';
 import { createTrials } from './modules/billing-trials';
 import {
+  createSpotlightMember,
+  postgresSpotlightAdmin,
+  postgresSpotlightMember,
+  SPOTLIGHT_PERMISSION,
+} from './modules/spotlight';
+import {
   createAnnouncementRepository,
   createMemberAnnouncements,
   createMemberPushTokens,
@@ -1071,6 +1077,12 @@ const app = createApp({
     catalogues: {
       repository: createCatalogueRepository(adminDatabase),
       memberOptions: createMemberOptionsSource(database),
+    },
+    // MOD-07-API-08: Spotlight (member reads in the member's transaction; admin changes audited).
+    spotlight: {
+      member: createSpotlightMember(postgresSpotlightMember(database)),
+      admin: postgresSpotlightAdmin(adminDatabase),
+      scopesOf: (adminId) => adminScopes(adminDatabase, adminId, SPOTLIGHT_PERMISSION),
     },
   },
 });
