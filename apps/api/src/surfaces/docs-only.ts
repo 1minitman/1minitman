@@ -1,6 +1,6 @@
 import {
+  type MEETUP_PUBLIC_ROUTES,
   MEETUP_MEMBER_ROUTES,
-  MEETUP_PUBLIC_ROUTES,
   venuesSearchRoute,
   meetupCancelRoute,
   meetupCheckinRoute,
@@ -122,10 +122,9 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
 ] as const;
 
 /** The public routes registered docs-only (`/public/v1`), by the task that builds each handler. */
-export const DOCS_ONLY_PUBLIC_ROUTES = [
-  // MOD-13-API-06 (MOD-13-API-01, P-0548): LG5, the trusted contact's page
-  ...MEETUP_PUBLIC_ROUTES,
-] as const;
+// MOD-13-API-06 (P-0577) mounted LG5, the trusted contact's page (MEETUP_PUBLIC_ROUTES): nothing
+// public is docs-only now; a public contract added before its handler goes here.
+export const DOCS_ONLY_PUBLIC_ROUTES: readonly (typeof MEETUP_PUBLIC_ROUTES)[number][] = [];
 
 /** Registers the docs-only public routes in `router`'s OpenAPI registry; mounts no handler. */
 export const registerDocsOnlyPublicRoutes = (router: Router): Router => {

@@ -35,7 +35,8 @@ const EXPECTED = [
 ];
 
 /** The docs-only public routes (MOD-13-API-01, P-0548). */
-const EXPECTED_PUBLIC = ['GET /public/v1/share/{token}'];
+// MOD-13-API-06 (P-0577) mounted the share page; nothing public is docs-only now.
+const EXPECTED_PUBLIC: string[] = [];
 
 type Operation = Record<string, unknown>;
 const operations = (surface: 'member' | 'admin' | 'public') => {
