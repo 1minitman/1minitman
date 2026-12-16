@@ -148,6 +148,7 @@ import { mountCatalogueRoutes, type SafetyCatalogue } from '../modules/safety-ca
 import { mountSafetyCaseRoutes, type CaseExtras, type SafetyCases } from '../modules/safety-cases';
 import { mountRuleRoutes, type SafetyRules } from '../modules/safety-rules';
 import { mountRiskRoutes, type SafetyRisk } from '../modules/safety-risk';
+import { mountAdminAnalyticsRoutes, type AdminAnalytics } from '../modules/analytics-admin';
 import { mountLadderRoutes } from '../modules/safety-ladder';
 import { mountAppealRoutes, type SafetyAppeals } from '../modules/safety-appeals';
 import type { Database } from '@1minitman/db';
@@ -347,6 +348,14 @@ export interface SurfaceDeps {
    */
   safetyRisk?: {
     risk: SafetyRisk;
+    scopesOf: ModerationRoutesDeps['scopesOf'];
+  };
+  /**
+   * MOD-18-API-04b (P-0607): the A34 analytics tabs. Left out, the routes answer 503. `scopesOf`
+   * reads an admin's scopes for `analytics.read`.
+   */
+  adminAnalytics?: {
+    analytics: AdminAnalytics;
     scopesOf: ModerationRoutesDeps['scopesOf'];
   };
   /**
@@ -986,6 +995,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       scopesOf: deps.safetyRisk?.scopesOf ?? noScopes,
       ...(deps.safetyRisk ? { risk: deps.safetyRisk.risk } : {}),
       ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+    });
+    // MOD-18-API-04b (P-0607): the A34 analytics tabs, read-only and scoped.
+    mountAdminAnalyticsRoutes(router, {
+      guards: deps.auth.admin,
+      scopesOf: deps.adminAnalytics?.scopesOf ?? noScopes,
+      ...(deps.adminAnalytics ? { analytics: deps.adminAnalytics.analytics } : {}),
     });
     // MOD-09-API-07 (P-0491): A14 reports, its own registrar beside the case routes.
     mountReportRoutes(router, {

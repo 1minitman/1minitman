@@ -75,6 +75,7 @@ import { createSafetyCatalogueModule } from '../safety-catalogue';
 import { createCaseExtras, createSafetyCasesModule } from '../safety-cases';
 import { createSafetyRulesModule } from '../safety-rules';
 import { postgresSafetyRisk, registerRiskExecutors } from '../safety-risk';
+import { postgresAdminAnalytics } from '../analytics-admin';
 import { postgresSafetyReports } from '../safety-reports';
 import { createBadgeReviewModule } from '../verification';
 import { createSafetyAppealsModule } from '../safety-appeals';
@@ -632,6 +633,10 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
     if (path === '/risk/identity-links') return `?user_id=${crypto.randomUUID()}`;
     // A rotation week's Monday and a city id; with no turns there the list is empty or a 404.
     if (path === '/spotlight') return '?week=2026-12-14&city_id=1';
+    // The A34 analytics tabs (MOD-18-API-04b, P-0607) read a range of UTC days (rule 15: at most 90).
+    if (path.startsWith('/analytics/')) {
+      return `?from=${day.toISOString().slice(0, 10)}&to=${now.toISOString().slice(0, 10)}`;
+    }
     if (path === '/config/app-versions/preview') {
       return '?platform=ios&min_supported=1.0.0&latest=1.0.0';
     }
@@ -867,6 +872,12 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
             getOr: (_key: string, fallback: unknown) => Promise.resolve(fallback),
           } as never,
         }),
+        scopesOf: (adminId: string, permission: string) =>
+          adminScopes(database, adminId, permission),
+      },
+      // MOD-18-API-04b (P-0607): the A34 analytics tabs on the real reads.
+      adminAnalytics: {
+        analytics: postgresAdminAnalytics(database),
         scopesOf: (adminId: string, permission: string) =>
           adminScopes(database, adminId, permission),
       },
