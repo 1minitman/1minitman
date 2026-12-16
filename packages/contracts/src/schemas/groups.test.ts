@@ -111,12 +111,11 @@ describe('Groups request schemas', () => {
         'already_invited',
         'over_batch',
         'unavailable',
-        'declined_recently',
         'blocked',
       ].map((reason) =>
         ok(GroupInviteResultSchema, { created: [], skipped: [{ user_id, reason }] }),
       ),
-    ).toEqual([true, true, true, true, true, true, false]);
+    ).toEqual([true, true, true, true, true, false]);
   });
 });
 

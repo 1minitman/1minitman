@@ -23,14 +23,3 @@ export {
   type GroupsMembershipRoutesDeps,
 } from './http/groups-membership-routes';
 export { postgresGroupsMembershipWriter } from './infrastructure/groups-store';
-export {
-  createGroupsInvites,
-  epochMicros,
-  type GroupsInvites,
-  type GroupsInvitesStore,
-} from './application/groups-invites';
-export {
-  mountGroupsInvitesRoutes,
-  type GroupsInvitesRoutesDeps,
-} from './http/groups-invites-routes';
-export { groupsInvitesCodecs, postgresGroupsInvitesStore } from './infrastructure/groups-store';

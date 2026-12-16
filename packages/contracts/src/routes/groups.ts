@@ -510,7 +510,7 @@ export const groupInviteAcceptRoute = createRoute({
   path: '/group-invites/{id}/accept',
   summary: 'Accept a group invite',
   description:
-    'The invitee only (404 otherwise); 409 `not_pending` when expired or answered (rule 16); 409 `group_full`. Accepting needs what joining needs: the Black Badge (403 `entitlement`, upsell B0; GAP-MOD12-31), a group not paused (409 `group_paused`) and no ban (403 `group_banned`); the join and ask rules do not apply.',
+    'The invitee only (404 otherwise); 409 `not_pending` when expired or answered (rule 16); 409 `group_full`.',
   request: { params: GroupInviteIdParamsSchema },
   responses: {
     ...problemResponses(
@@ -521,9 +521,6 @@ export const groupInviteAcceptRoute = createRoute({
       'not_found',
       'not_pending',
       'group_full',
-      'entitlement',
-      'group_paused',
-      'group_banned',
     ),
     200: { description: 'The invite and the membership.', content: body(GroupInviteAnswerSchema) },
   },
