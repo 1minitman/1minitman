@@ -366,6 +366,11 @@ GRANT EXECUTE ON FUNCTION mark_match_seen(uuid) TO app_api;
 -- Migration 0124 (P-0516, TRX-307): whether a member's own web plan can be acted on at
 -- Flutterwave, for the member API only, which reads no vendor reference (TRX-298).
 GRANT EXECUTE ON FUNCTION flutterwave_subscription_actionable(uuid) TO app_api;
+-- Migration 0139 (TRX-324, P-0539): a member changes only the answer of their own help vote (row
+-- policy help_article_votes_own_change picks the row); the article, the member and the visitor
+-- hash never move.
+REVOKE UPDATE ON help_article_votes FROM app_api;
+GRANT UPDATE (helpful, opened_chat) ON help_article_votes TO app_api;
 GRANT EXECUTE ON FUNCTION spend_spec_view(uuid, date) TO app_api, app_worker;
 -- feed_impressions partitions are reached through the parent only (0075): the table-wide grant at
 -- the top of this file gave them back, so take them off again on every run.
