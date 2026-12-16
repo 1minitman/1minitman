@@ -4375,6 +4375,180 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/deletion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Delete my account (AS2–AS3)
+         * @description Rules 13–16. Needs a re-authentication within the window, by password or e-mail code (403 `reauth_required` otherwise, also for a window opened before the method was recorded), and an `Idempotency-Key`. In one transaction: the deletion is scheduled for the request time + 14 days with the method recorded, the account becomes `deletion_pending`, the profile is hidden, every session is revoked and put on the deny list (if the deny list cannot be written nothing changes: 503), and N20 is queued with the date. `store_cancel_warned` is set when an App Store or Google Play subscription is live. A resend with the same key, also after the account became `deletion_pending`, answers the first result. Active and restricted members only: a scheduled deletion, a suspended or a banned account is 409 `deletion_state`; such members ask through a privacy request instead, which respects legal holds (their erasure right is routed, not denied).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "idempotency-key": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["DeletionRequest"];
+                };
+            };
+            responses: {
+                /** @description Scheduled. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DeletionScheduled"];
+                    };
+                };
+                /** @description `idempotency_key_required`: Idempotency-Key required */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `reauth_required`: Re-authentication required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `deletion_state`: Deletion state; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        /**
+         * Keep my account (AS5)
+         * @description Rule 17: cancels the scheduled deletion, restores the status the account had before and shows the profile again unless it is hidden for another reason. 409 `deletion_state` when nothing is scheduled, the deletion already ran, or the console scheduled it.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Kept. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `deletion_state`: Deletion state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/reactions": {
         parameters: {
             query?: never;
@@ -11685,6 +11859,23 @@ export interface components {
             genotype?: boolean;
             faith?: boolean;
         };
+        DeletionScheduled: {
+            /**
+             * Format: date-time
+             * @description When erasure runs: the request time + 14 days. Keep before then cancels it.
+             */
+            scheduled_for: string;
+        };
+        /** @description AS2 reasons (the member set: `duplicate` is the console’s), an optional note and the story opt-in. The typed confirmation of AS3 is checked by the client and not sent. */
+        DeletionRequest: {
+            /** @default [] */
+            reasons: components["schemas"]["MemberDeletionReason"][];
+            reason_note?: string | null;
+            /** @default false */
+            story_opt_in: boolean;
+        };
+        /** @enum {string} */
+        MemberDeletionReason: "cost" | "met" | "few" | "break" | "unsafe" | "other";
         ReactionResult: {
             /** Format: uuid */
             reaction_id: string;
