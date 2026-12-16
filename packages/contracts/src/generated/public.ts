@@ -157,6 +157,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/public/v1/legal/{kind}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the published versions of a legal document
+         * @description Every published version in the locale asked, else in English, newest publication first, including one published but not yet in effect. No drafts. Nothing published in either is 404. One version is read with `GET /v1/legal/{kind}?version=`. `Cache-Control: public, max-age=60`.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Defaults to `en`; a locale without the document falls back to `en` (GAP-MOD03-60). */
+                    locale?: "en" | "pcm" | "fr";
+                };
+                header?: never;
+                path: {
+                    kind: components["schemas"]["LegalKind"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The versions. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LegalVersions"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/public/v1/forms/{form_key}/token": {
         parameters: {
             query?: never;
@@ -562,6 +642,30 @@ export interface components {
             native_name: string;
             /** @description Offered on the website (DEC-011). */
             enabled: boolean;
+        };
+        LegalVersions: {
+            kind: components["schemas"]["LegalKind"];
+            /**
+             * @description The locale actually served.
+             * @enum {string}
+             */
+            locale: "en" | "pcm" | "fr";
+            /** @description Every published version, the newest publication first. */
+            versions: components["schemas"]["LegalVersionItem"][];
+        };
+        /** @enum {string} */
+        LegalKind: "terms" | "privacy" | "guidelines" | "biometric_notice" | "cookies" | "accessibility" | "offer_terms" | "refund_policy";
+        LegalVersionItem: {
+            /** Format: uuid */
+            id: string;
+            version: string;
+            title: string;
+            /** Format: date-time */
+            published_at: string;
+            /** Format: date-time */
+            effective_at: string | null;
+            is_material_change: boolean;
+            change_summary: string | null;
         };
         PublicFormToken: {
             /** @description Sent back as `form_token` with the form; good for one form only. */

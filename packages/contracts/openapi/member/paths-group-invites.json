@@ -50,8 +50,9 @@
             }
           },
           "403": {
-            "description": "`entitlement`: Entitlement required; `group_banned`: Group banned",
+            "description": "`suspended`: Account suspended; `entitlement`: Entitlement required; `group_banned`: Group banned",
             "x-problem-codes": [
+              "suspended",
               "entitlement",
               "group_banned"
             ],
@@ -78,8 +79,10 @@
             }
           },
           "409": {
-            "description": "`not_pending`: Not pending; `group_full`: Group full; `group_paused`: Group paused",
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `not_pending`: Not pending; `group_full`: Group full; `group_paused`: Group paused",
             "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state",
               "not_pending",
               "group_full",
               "group_paused"
@@ -122,6 +125,19 @@
             "description": "`internal`: Internal error",
             "x-problem-codes": [
               "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
             ],
             "content": {
               "application/problem+json": {
@@ -183,6 +199,19 @@
               }
             }
           },
+          "403": {
+            "description": "`suspended`: Account suspended",
+            "x-problem-codes": [
+              "suspended"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "404": {
             "description": "`feature_disabled`: Feature disabled; `not_found`: Not found",
             "x-problem-codes": [
@@ -198,8 +227,10 @@
             }
           },
           "409": {
-            "description": "`not_pending`: Not pending",
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `not_pending`: Not pending",
             "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state",
               "not_pending"
             ],
             "content": {
@@ -240,6 +271,19 @@
             "description": "`internal`: Internal error",
             "x-problem-codes": [
               "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
             ],
             "content": {
               "application/problem+json": {

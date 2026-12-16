@@ -2,6 +2,7 @@
 // they depend on @hono/zod-openapi, which clients must not bundle.
 export * from './system';
 export * from './operation';
+export * from './member-guard';
 export * from './admin';
 export * from './admin-search';
 export * from './catalogues';
@@ -55,4 +56,5 @@ export * from './events';
 export * from './admin-billing';
 export * from './member-safety';
 export * from './admin-safety';
+export * from './legal-admin';
 export * from './plans';

@@ -333,3 +333,19 @@ export {
   type OverviewTotals,
   type UsabilityScorecard,
 } from './analytics-reads';
+export {
+  cancelMeetup,
+  cancelMeetupsForPair,
+  createMeetup,
+  MeetupGuardError,
+  meetupRefusalOf,
+  proposeMeetupTime,
+  respondMeetup,
+} from './meetup-writes';
+export type {
+  CreateMeetupInput,
+  MeetupRefusal,
+  MeetupWrite,
+  RespondMeetupResult,
+  RsvpAnswer,
+} from './meetup-writes';

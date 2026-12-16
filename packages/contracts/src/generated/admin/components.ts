@@ -2791,6 +2791,150 @@ export interface components {
         AdminJobRunBody: {
             reason: string;
         };
+        AdminLegalPage: {
+            items: components["schemas"]["AdminLegalDocument"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminLegalDocument: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["LegalKind"];
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+            version: string;
+            title: string;
+            short_version_md: string;
+            body_md: string;
+            is_material_change: boolean;
+            /** @enum {string} */
+            status: "draft" | "in_review" | "approved" | "scheduled" | "published" | "archived";
+            /** Format: date-time */
+            published_at: string | null;
+            /** Format: date-time */
+            effective_at: string | null;
+            /** Format: date-time */
+            reaccept_from: string | null;
+            /** Format: uuid */
+            approved_by: string | null;
+            /** Format: date-time */
+            approved_at: string | null;
+            /** Format: uuid */
+            published_by: string | null;
+            change_summary: string | null;
+            counsel_review_ref: string | null;
+            fallback_to_en: boolean;
+            /** Format: date-time */
+            native_reviewed_at: string | null;
+            /** Format: uuid */
+            updated_by: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            etag: string;
+        };
+        /** @enum {string} */
+        LegalKind: "terms" | "privacy" | "guidelines" | "biometric_notice" | "cookies" | "accessibility" | "offer_terms" | "refund_policy";
+        AdminLegalCreate: {
+            kind: components["schemas"]["LegalKind"];
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+            /** @example 1.0 */
+            version: string;
+            title: string;
+            short_version_md: string;
+            body_md: string;
+            is_material_change?: boolean;
+            /** Format: date-time */
+            effective_at?: string | null;
+            /**
+             * Format: date-time
+             * @description For a material change, at least 14 days after publish (rule 7); checked when publishing is asked and again when it is approved.
+             */
+            reaccept_from?: string | null;
+            change_summary?: string | null;
+            counsel_review_ref?: string | null;
+            fallback_to_en?: boolean;
+            reason: string;
+        };
+        AdminLegalPatch: {
+            /** @example 1.0 */
+            version?: string;
+            title?: string;
+            short_version_md?: string;
+            body_md?: string;
+            is_material_change?: boolean;
+            /** Format: date-time */
+            effective_at?: string | null;
+            /**
+             * Format: date-time
+             * @description For a material change, at least 14 days after publish (rule 7); checked when publishing is asked and again when it is approved.
+             */
+            reaccept_from?: string | null;
+            change_summary?: string | null;
+            counsel_review_ref?: string | null;
+            fallback_to_en?: boolean;
+            reason: string;
+        };
+        AdminLegalDiff: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            against: string | null;
+            fields: {
+                /** @enum {string} */
+                field: "title" | "short_version_md" | "body_md";
+                changed: boolean;
+                added: number;
+                removed: number;
+                lines: {
+                    /** @enum {string} */
+                    op: "equal" | "add" | "remove";
+                    text: string;
+                }[];
+            }[];
+            settings: {
+                /** @enum {string} */
+                field: "version" | "is_material_change" | "effective_at" | "reaccept_from" | "change_summary" | "counsel_review_ref" | "fallback_to_en";
+                before: string | boolean | null;
+                after: string | boolean | null;
+            }[];
+            summary: string;
+        };
+        AdminLegalPublish: {
+            reason: string;
+            /** Format: uuid */
+            approver_id?: string;
+        };
+        AdminLegalAcceptance: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["LegalKind"];
+            version: string;
+            must_accept: number;
+            accepted: number;
+            not_yet: number;
+            by_country: {
+                country: string | null;
+                must_accept: number;
+                accepted: number;
+                not_yet: number;
+            }[];
+            /** @description Approximate (user agent): the platform is read from the user agent of the accepting consent record (Android; iPhone, iPad, iOS or Darwin; other browsers `web`; none `unknown`), not from a device record (GAP-MOD16-17). */
+            by_platform: {
+                /** @enum {string} */
+                platform: "ios" | "android" | "web" | "other" | "unknown";
+                accepted: number;
+            }[];
+            daily: {
+                /** Format: date */
+                date: string;
+                accepted: number;
+            }[];
+        };
         AdminMacroList: {
             items: components["schemas"]["AdminMacro"][];
         };

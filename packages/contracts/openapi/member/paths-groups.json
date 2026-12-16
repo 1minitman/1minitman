@@ -60,8 +60,9 @@
             }
           },
           "403": {
-            "description": "`group_role_required`: Group role required",
+            "description": "`suspended`: Account suspended; `group_role_required`: Group role required",
             "x-problem-codes": [
+              "suspended",
               "group_role_required"
             ],
             "content": {
@@ -87,8 +88,10 @@
             }
           },
           "409": {
-            "description": "`group_paused`: Group paused",
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `group_paused`: Group paused",
             "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state",
               "group_paused"
             ],
             "content": {
@@ -129,6 +132,19 @@
             "description": "`internal`: Internal error",
             "x-problem-codes": [
               "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
             ],
             "content": {
               "application/problem+json": {
@@ -200,10 +216,37 @@
               }
             }
           },
+          "403": {
+            "description": "`suspended`: Account suspended",
+            "x-problem-codes": [
+              "suspended"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "404": {
             "description": "`feature_disabled`: Feature disabled",
             "x-problem-codes": [
               "feature_disabled"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state",
+            "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state"
             ],
             "content": {
               "application/problem+json": {
@@ -243,6 +286,19 @@
             "description": "`internal`: Internal error",
             "x-problem-codes": [
               "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
             ],
             "content": {
               "application/problem+json": {
@@ -326,8 +382,9 @@
             }
           },
           "403": {
-            "description": "`group_role_required`: Group role required",
+            "description": "`suspended`: Account suspended; `group_role_required`: Group role required",
             "x-problem-codes": [
+              "suspended",
               "group_role_required"
             ],
             "content": {
@@ -343,6 +400,20 @@
             "x-problem-codes": [
               "feature_disabled",
               "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state",
+            "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state"
             ],
             "content": {
               "application/problem+json": {
@@ -382,6 +453,19 @@
             "description": "`internal`: Internal error",
             "x-problem-codes": [
               "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
             ],
             "content": {
               "application/problem+json": {
@@ -485,10 +569,37 @@
               }
             }
           },
+          "403": {
+            "description": "`suspended`: Account suspended",
+            "x-problem-codes": [
+              "suspended"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "404": {
             "description": "`feature_disabled`: Feature disabled",
             "x-problem-codes": [
               "feature_disabled"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state",
+            "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state"
             ],
             "content": {
               "application/problem+json": {
@@ -528,6 +639,19 @@
             "description": "`internal`: Internal error",
             "x-problem-codes": [
               "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
             ],
             "content": {
               "application/problem+json": {
@@ -611,8 +735,9 @@
             }
           },
           "403": {
-            "description": "`entitlement`: Entitlement required",
+            "description": "`suspended`: Account suspended; `entitlement`: Entitlement required",
             "x-problem-codes": [
+              "suspended",
               "entitlement"
             ],
             "content": {
@@ -637,8 +762,10 @@
             }
           },
           "409": {
-            "description": "`own_limit_reached`: Own limit reached; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `own_limit_reached`: Own limit reached; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
             "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state",
               "own_limit_reached",
               "idempotency_key_reused",
               "idempotency_in_progress"
@@ -681,6 +808,19 @@
             "description": "`internal`: Internal error",
             "x-problem-codes": [
               "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
             ],
             "content": {
               "application/problem+json": {
@@ -742,11 +882,38 @@
               }
             }
           },
+          "403": {
+            "description": "`suspended`: Account suspended",
+            "x-problem-codes": [
+              "suspended"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "404": {
             "description": "`feature_disabled`: Feature disabled; `not_found`: Not found",
             "x-problem-codes": [
               "feature_disabled",
               "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state",
+            "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state"
             ],
             "content": {
               "application/problem+json": {
@@ -786,6 +953,19 @@
             "description": "`internal`: Internal error",
             "x-problem-codes": [
               "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
             ],
             "content": {
               "application/problem+json": {
@@ -1107,8 +1287,9 @@
             }
           },
           "403": {
-            "description": "`entitlement`: Entitlement required; `group_role_required`: Group role required; `group_banned`: Group banned",
+            "description": "`suspended`: Account suspended; `entitlement`: Entitlement required; `group_role_required`: Group role required; `group_banned`: Group banned",
             "x-problem-codes": [
+              "suspended",
               "entitlement",
               "group_role_required",
               "group_banned"
@@ -1136,8 +1317,10 @@
             }
           },
           "409": {
-            "description": "`group_full`: Group full; `group_paused`: Group paused",
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `group_full`: Group full; `group_paused`: Group paused",
             "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state",
               "group_full",
               "group_paused"
             ],
@@ -1179,6 +1362,19 @@
             "description": "`internal`: Internal error",
             "x-problem-codes": [
               "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
             ],
             "content": {
               "application/problem+json": {
@@ -1233,6 +1429,19 @@
               }
             }
           },
+          "403": {
+            "description": "`suspended`: Account suspended",
+            "x-problem-codes": [
+              "suspended"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "404": {
             "description": "`feature_disabled`: Feature disabled; `not_found`: Not found",
             "x-problem-codes": [
@@ -1248,8 +1457,10 @@
             }
           },
           "409": {
-            "description": "`owner_cannot_leave`: Owner cannot leave",
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `owner_cannot_leave`: Owner cannot leave",
             "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state",
               "owner_cannot_leave"
             ],
             "content": {
@@ -1290,6 +1501,19 @@
             "description": "`internal`: Internal error",
             "x-problem-codes": [
               "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
             ],
             "content": {
               "application/problem+json": {
@@ -1361,11 +1585,38 @@
               }
             }
           },
+          "403": {
+            "description": "`suspended`: Account suspended",
+            "x-problem-codes": [
+              "suspended"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "404": {
             "description": "`feature_disabled`: Feature disabled; `not_found`: Not found",
             "x-problem-codes": [
               "feature_disabled",
               "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state",
+            "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state"
             ],
             "content": {
               "application/problem+json": {
@@ -1405,6 +1656,19 @@
             "description": "`internal`: Internal error",
             "x-problem-codes": [
               "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
             ],
             "content": {
               "application/problem+json": {
@@ -1476,8 +1740,9 @@
             }
           },
           "403": {
-            "description": "`group_role_required`: Group role required",
+            "description": "`suspended`: Account suspended; `group_role_required`: Group role required",
             "x-problem-codes": [
+              "suspended",
               "group_role_required"
             ],
             "content": {
@@ -1503,8 +1768,10 @@
             }
           },
           "409": {
-            "description": "`not_pending`: Not pending; `group_full`: Group full",
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `not_pending`: Not pending; `group_full`: Group full",
             "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state",
               "not_pending",
               "group_full"
             ],
@@ -1546,6 +1813,19 @@
             "description": "`internal`: Internal error",
             "x-problem-codes": [
               "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
             ],
             "content": {
               "application/problem+json": {
@@ -1617,8 +1897,9 @@
             }
           },
           "403": {
-            "description": "`group_role_required`: Group role required",
+            "description": "`suspended`: Account suspended; `group_role_required`: Group role required",
             "x-problem-codes": [
+              "suspended",
               "group_role_required"
             ],
             "content": {
@@ -1644,8 +1925,10 @@
             }
           },
           "409": {
-            "description": "`not_pending`: Not pending",
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `not_pending`: Not pending",
             "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state",
               "not_pending"
             ],
             "content": {
@@ -1686,6 +1969,19 @@
             "description": "`internal`: Internal error",
             "x-problem-codes": [
               "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
             ],
             "content": {
               "application/problem+json": {
@@ -1757,8 +2053,9 @@
             }
           },
           "403": {
-            "description": "`group_role_required`: Group role required",
+            "description": "`suspended`: Account suspended; `group_role_required`: Group role required",
             "x-problem-codes": [
+              "suspended",
               "group_role_required"
             ],
             "content": {
@@ -1784,8 +2081,10 @@
             }
           },
           "409": {
-            "description": "`owner_cannot_leave`: Owner cannot leave",
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `owner_cannot_leave`: Owner cannot leave",
             "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state",
               "owner_cannot_leave"
             ],
             "content": {
@@ -1826,6 +2125,19 @@
             "description": "`internal`: Internal error",
             "x-problem-codes": [
               "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
             ],
             "content": {
               "application/problem+json": {

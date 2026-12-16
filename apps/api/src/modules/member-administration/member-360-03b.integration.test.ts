@@ -61,6 +61,28 @@ interface TabBody {
   sections: Record<string, Section>;
 }
 
+/**
+ * Every string value of a parsed JSON answer with the key it sits under (P-0597). A contact's
+ * phone is text, so a leak is a string; numbers (counts, confidences) and key names are not
+ * member text.
+ */
+const jsonStrings = (value: unknown, key = ''): [string, string][] => {
+  if (typeof value === 'string') return [[key, value]];
+  if (Array.isArray(value)) return value.flatMap((inner) => jsonStrings(inner, key));
+  if (value !== null && typeof value === 'object')
+    return Object.entries(value as Record<string, unknown>).flatMap(([name, inner]) =>
+      jsonStrings(inner, name),
+    );
+  return [];
+};
+// Generated text that four random digits can turn up in by chance: ids and timestamps are cut
+// out of each value (a space, so the halves cannot join into new digits) before the tail check,
+// and generated references and cursors are skipped by key.
+const UUID_IN = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+const ISO_TIME_IN = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})?/g;
+const GENERATED_KEYS = new Set(['public_ref', 'next_cursor']);
+const withoutGenerated = (value: string) => value.replace(UUID_IN, ' ').replace(ISO_TIME_IN, ' ');
+
 describe.skipIf(!url || !ownerUrl)('Member 360 tabs of MOD-05-API-03b on PostgreSQL', () => {
   let database: Database;
   let access: AdminAccess;
@@ -106,7 +128,9 @@ describe.skipIf(!url || !ownerUrl)('Member 360 tabs of MOD-05-API-03b on Postgre
     customerId: `cus_${run}${letters}WXYZ`,
     cardBrand: `Synthcard${letters}`,
     trustedName: `Trustedname${letters}`,
-    trustedPhone: `+2348099${String(Math.floor(Math.random() * 100_000)).padStart(5, '0')}`,
+    // A fixed sentinel (P-0597): unique per member, so no run collides; the response is checked
+    // value by value for it and for its last four digits.
+    trustedPhone: '+2348099771717',
     checkinForms: [] as string[],
     chatText: `Chat message text ${run} ${letters}`,
     introText: `Intro message text ${run} ${letters}`,
@@ -901,12 +925,25 @@ describe.skipIf(!url || !ownerUrl)('Member 360 tabs of MOD-05-API-03b on Postgre
   });
 
   test('trusted contacts are never present, to any role: a count only', async () => {
-    for (const who of [reader, trust, wide]) {
+    const phone = seeded.trustedPhone;
+    const tail = phone.slice(-4);
+    for (const [role, who] of [
+      ['reader', reader],
+      ['trust', trust],
+      ['wide', wide],
+    ] as const) {
       const { text, body } = await tabBody(who, 'safety');
       expect(body.sections.trusted_contacts!.items).toEqual([{ count: 1 }]);
-      for (const value of [seeded.trustedName, seeded.trustedPhone, seeded.trustedPhone.slice(-4)])
+      for (const value of [seeded.trustedName, phone, phone.slice(1), 'sister'])
         expect(text).not.toContain(value);
-      expect(text).not.toContain('sister');
+      // P-0597: every string of the parsed answer; the full phone anywhere, the last four digits
+      // once ids and timestamps are cut out, and never in a generated reference or cursor.
+      const leaks = jsonStrings(body).filter(
+        ([key, value]) =>
+          value.includes(phone.slice(1)) ||
+          (!GENERATED_KEYS.has(key) && withoutGenerated(value).includes(tail)),
+      );
+      expect({ role, leaks }).toEqual({ role, leaks: [] });
     }
   });
 
