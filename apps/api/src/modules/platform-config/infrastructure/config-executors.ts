@@ -1,3 +1,4 @@
+import { ProblemError } from '../../../platform/errors';
 import type { Tx } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -173,6 +174,16 @@ const adminRuleFacts = async (tx: Tx, key: string) => {
   };
 };
 
+/**
+ * Keys the generic route never writes: each has its own route, executor and validator. The
+ * sanctions ladder is changed only through `PUT /admin/v1/sanctions/ladder` (MOD-09-API-08,
+ * P-0494; rule 27 and its version), never as a bare JSON value. GAP-MOD02-144: other JSON keys
+ * with their own schema may need the same, through a per-key validator registry.
+ */
+export const OWN_ROUTE_REMOTE_KEYS: Readonly<Record<string, string>> = {
+  'safety.sanctions_ladder': 'Change the ladder through PUT /admin/v1/sanctions/ladder',
+};
+
 /** The remote-config permissions that have an executor; a row naming another one is refused. */
 export const REMOTE_CONFIG_PERMISSIONS = ['config.remote', 'sanctions.manage'] as const;
 
@@ -196,6 +207,8 @@ export const remoteUpdateExecutor = (permissionKey: string): ApprovalExecutor<Re
     return row ? { value: row.value } : null;
   },
   async check(tx, key, change) {
+    const ownRoute = OWN_ROUTE_REMOTE_KEYS[key ?? ''];
+    if (ownRoute) return { code: 'illegal_state', details: { detail: ownRoute } };
     const row = await lockRemote(tx, key);
     if (!row) return null;
     // Rule 6: the row's own key decides; a row whose key changed since needs a new request.
@@ -215,6 +228,9 @@ export const remoteUpdateExecutor = (permissionKey: string): ApprovalExecutor<Re
     return problem ? fieldError('value', problem) : null;
   },
   async execute(tx, { approvalId, targetId, change, requestedBy }) {
+    // A request filed before the key had its own route must not write it either.
+    const ownRoute = OWN_ROUTE_REMOTE_KEYS[targetId ?? ''];
+    if (ownRoute) throw new ProblemError('illegal_state', { detail: ownRoute });
     const before = await lockRemote(tx, targetId);
     await tx.execute(sql`
       UPDATE remote_config

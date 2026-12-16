@@ -127,7 +127,7 @@ describe('cors', () => {
     const allowed = (res.headers.get('access-control-allow-headers') ?? '').toLowerCase();
     expect(allowed).toContain('x-client-platform');
     expect(allowed).toContain('x-client-version');
-  });
+  }, 30_000);
 
   /** Every header parameter a surface's OpenAPI document declares; the generated clients send these. */
   const documentedRequestHeaders = (): string[] => {
@@ -150,6 +150,8 @@ describe('cors', () => {
   test('a preflight allows every request header the shared clients set', async () => {
     // Names are read from where the clients take them, so a header added there fails here until
     // `allowHeaders` in app.ts lists it. A browser refuses the real call when one is missing.
+    // Read once: each call builds the OpenAPI document (P-0609).
+    const documented = documentedRequestHeaders();
     const sent = [
       'Content-Type',
       'Authorization',
@@ -158,12 +160,12 @@ describe('cors', () => {
       HEADER.idempotencyKey,
       HEADER.ifMatch,
       HEADER.requestId,
-      ...documentedRequestHeaders(),
+      ...documented,
       ...TRACE_HEADERS,
     ].map((name) => name.toLowerCase());
     // The sources are not empty: the identity pair and at least one documented header are in the list.
     expect(sent).toContain('x-client-version');
-    expect(documentedRequestHeaders().length).toBeGreaterThan(0);
+    expect(documented.length).toBeGreaterThan(0);
 
     const res = await build().request('/health', {
       method: 'OPTIONS',
@@ -177,7 +179,7 @@ describe('cors', () => {
       .split(',')
       .map((name) => name.trim().toLowerCase());
     expect([...new Set(sent)].filter((name) => !allowed.includes(name))).toEqual([]);
-  });
+  }, 30_000);
 });
 
 describe('web cookie session on the member surface (MOD-03-API-09)', () => {

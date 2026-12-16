@@ -18,6 +18,8 @@ import {
   ReactionTargetSchema,
   SpotlightOptOutSchema,
 } from './discovery';
+import { discoveryDeckRoute, reactionCreateRoute } from '../routes/discovery';
+import { ProblemSchema } from './problem';
 import { EVENT_TYPE_PATTERN } from './realtime';
 
 const ok = (schema: z.ZodType, value: unknown) => schema.safeParse(value).success;
@@ -79,6 +81,24 @@ describe('reactions', () => {
   test('undo and rewind take only target_id', () => {
     expect(ok(ReactionTargetSchema, { target_id: ID })).toBe(true);
     expect(ok(ReactionTargetSchema, { target_id: ID, via: 'rewind' })).toBe(false);
+  });
+  test('a reaction at the daily cap is a documented 402, as on the deck (MOD-07-API-03)', () => {
+    const responses = reactionCreateRoute.responses as Record<number, unknown>;
+    expect(responses[402]).toBeDefined();
+    expect(responses[402]).toEqual((discoveryDeckRoute.responses as Record<number, unknown>)[402]);
+    expect(reactionCreateRoute.description).toContain('402 `quota_exhausted`');
+    const body = {
+      type: 'https://errors.1minitman.com/quota_exhausted',
+      title: 'Quota exhausted',
+      status: 402,
+      instance: '/v1/reactions',
+      request_id: ID,
+      reason: 'quota_exhausted',
+      upsell: 'B0',
+      limit: 25,
+      used: 25,
+    };
+    expect(ok(ProblemSchema, body)).toBe(true);
   });
 });
 

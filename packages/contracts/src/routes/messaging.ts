@@ -40,6 +40,7 @@ import {
   ThreadQuerySchema,
 } from '../schemas/messaging';
 import { MEMBER_TOKEN_SECURITY, problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operation';
+import { memberGuardProblems } from './member-guard';
 
 // The 1-Minute Intro, chat, Direct Specs and calls (MOD-08-API-01, P-0439; MOD-08 plan §4.1;
 // TRX-241). Every route is registered in the API's OpenAPI document before its handler exists
@@ -72,7 +73,7 @@ export const matchesListRoute = createRoute({
     'Active matches with no intro decision yet, newest first, with the other member’s card, the intro session’s state, `intro_expires_at` (hours left: `intro.window_hours`) and `decide_by`. Needs `intro.one_minute` (403 `entitlement`, upsell `B0`). Only the caller’s matches.',
   request: { query: CursorOnlyQuerySchema },
   responses: {
-    ...problemResponses(...SESSION, 'validation', 'entitlement'),
+    ...problemResponses(...memberGuardProblems(), 'validation', 'entitlement'),
     200: { description: 'One page.', content: json(MatchesPageSchema) },
   },
 });
@@ -86,7 +87,7 @@ export const matchUnmatchRoute = createRoute({
     'Through `unmatch()`: closes the chat for both members (`conversation.closed`, reason `unmatched`), cannot be undone, and hides the pair for `unmatch.cooldown_days` (rule 19). Returns silently when the match is no longer active. 404 when the caller is not a participant.',
   request: { params: MatchIdParamsSchema },
   responses: {
-    ...problemResponses(...SESSION, 'not_found'),
+    ...problemResponses(...memberGuardProblems(), 'not_found'),
     204: { description: 'Unmatched.' },
   },
 });
@@ -103,7 +104,7 @@ export const introOpenRoute = createRoute({
   request: { params: IntroIdParamsSchema },
   responses: {
     ...problemResponses(
-      ...SESSION,
+      ...memberGuardProblems(),
       'entitlement',
       'expired',
       'already_decided',
@@ -127,7 +128,7 @@ export const introMessageRoute = createRoute({
   },
   responses: {
     ...problemResponses(
-      ...SESSION,
+      ...memberGuardProblems(),
       'validation',
       'entitlement',
       'already_sent',
@@ -152,7 +153,13 @@ export const introDecisionRoute = createRoute({
     body: { content: json(IntroDecisionRequestSchema), required: true },
   },
   responses: {
-    ...problemResponses(...SESSION, 'validation', 'entitlement', 'intro_not_ended', 'not_found'),
+    ...problemResponses(
+      ...memberGuardProblems(),
+      'validation',
+      'entitlement',
+      'intro_not_ended',
+      'not_found',
+    ),
     200: { description: 'The outcome so far.', content: json(IntroDecisionResultSchema) },
   },
 });
@@ -167,7 +174,7 @@ export const introSkipRoute = createRoute({
   request: { params: IntroIdParamsSchema },
   responses: {
     ...problemResponses(
-      ...SESSION,
+      ...memberGuardProblems(),
       'entitlement',
       'conversation_limit',
       'already_decided',
@@ -188,7 +195,7 @@ export const conversationsListRoute = createRoute({
     '`v_chat_list` rows, by `last_message_at` newest first, keyset paginated. Closed, hidden and archived conversations are not listed.',
   request: { query: CursorOnlyQuerySchema },
   responses: {
-    ...problemResponses(...SESSION, 'validation'),
+    ...problemResponses(...memberGuardProblems(), 'validation'),
     200: { description: 'One page.', content: json(ConversationsPageSchema) },
   },
 });
@@ -202,7 +209,7 @@ export const conversationsSearchRoute = createRoute({
     'Nicknames and message bodies in the caller’s own conversations; `conversation_id` limits it to one thread (D10 search in chat). `q` is at least 2 characters (422 `validation`). Scope per GAP-MOD08-12 (Recommendation).',
   request: { query: ConversationSearchQuerySchema },
   responses: {
-    ...problemResponses(...SESSION, 'validation', 'not_found'),
+    ...problemResponses(...memberGuardProblems(), 'validation', 'not_found'),
     200: { description: 'Matching conversations.', content: json(ConversationSearchPageSchema) },
   },
 });
@@ -234,7 +241,7 @@ export const messageSendRoute = createRoute({
   },
   responses: {
     ...problemResponses(
-      ...SESSION,
+      ...memberGuardProblems(),
       'validation',
       'entitlement',
       'conversation_limit',
@@ -260,7 +267,7 @@ export const conversationReadRoute = createRoute({
     body: { content: json(ReadMarkRequestSchema), required: true },
   },
   responses: {
-    ...problemResponses(...SESSION, 'validation', 'not_found'),
+    ...problemResponses(...memberGuardProblems(), 'validation', 'not_found'),
     204: { description: 'Marked.' },
   },
 });
@@ -277,7 +284,7 @@ export const conversationPatchRoute = createRoute({
     body: { content: json(ConversationPatchSchema), required: true },
   },
   responses: {
-    ...problemResponses(...SESSION, 'validation', 'not_found'),
+    ...problemResponses(...memberGuardProblems(), 'validation', 'not_found'),
     200: { description: 'The caller’s state.', content: json(ParticipantStateSchema) },
   },
 });
@@ -308,7 +315,7 @@ export const messageReactionSetRoute = createRoute({
     body: { content: json(ReactionSetRequestSchema), required: true },
   },
   responses: {
-    ...problemResponses(...SESSION, 'validation', 'not_found', 'rate_limited'),
+    ...problemResponses(...memberGuardProblems(), 'validation', 'not_found', 'rate_limited'),
     200: { description: 'The reaction.', content: json(MessageReactionSchema) },
   },
 });
@@ -321,7 +328,7 @@ export const messageReactionDeleteRoute = createRoute({
   description: 'Naturally idempotent. Sends `message.reaction` with `emoji` null.',
   request: { params: MessageIdParamsSchema },
   responses: {
-    ...problemResponses(...SESSION, 'not_found', 'rate_limited'),
+    ...problemResponses(...memberGuardProblems(), 'not_found', 'rate_limited'),
     204: { description: 'Removed.' },
   },
 });
@@ -335,7 +342,7 @@ export const messageDeleteRoute = createRoute({
     'Sets `deleted_at`; a repeat is a no-op. 404 also when the caller is not the sender. Sends `message.deleted`.',
   request: { params: MessageIdParamsSchema },
   responses: {
-    ...problemResponses(...SESSION, 'not_found'),
+    ...problemResponses(...memberGuardProblems(), 'not_found'),
     204: { description: 'Deleted.' },
   },
 });
@@ -348,19 +355,18 @@ export const directSpecCreateRoute = createRoute({
   path: '/direct-specs',
   summary: 'Send a Direct Spec (D11)',
   description:
-    'Gold only (403 `entitlement`, upsell `D15` Gold); `direct_specs.per_week` (20 a week) and at most `gold.new_account_abroad_ds_7d` abroad in the first 7 days of Gold: 402 `quota_exhausted` with `limit` and `used` (rule 16). `note` is 1 to `direct_spec.note_max` characters; the contact-detail filter refuses it with 422 `safety_filter`. 403 `restricted`, 403 `blocked`; 409 `conversation_exists` for a pending request or a live thread (`uq_dm_pending_pair`, `uq_conv_live_pair`; rule 17). The answer’s `status` is `pending` or `filtered`. Idempotent by `uq_dm_pending_pair`; an `Idempotency-Key` is also accepted (Recommendation, §4.1).',
+    'Gold only (403 `entitlement`, upsell `D15` Gold); `direct_specs.per_week` (20 a week) and at most `gold.new_account_abroad_ds_7d` abroad in the first 7 days of Gold: 402 `quota_exhausted` with `limit` and `used` (rule 16). `note` is 1 to `direct_spec.note_max` characters; the contact-detail filter refuses it with 422 `safety_filter`. 403 `restricted`; a member who cannot be reached (hidden, gone, or a block either way) is 404 `not_found`, so a block is never told; 409 `conversation_exists` for a pending request or a live thread (`uq_dm_pending_pair`, `uq_conv_live_pair`; rule 17). The answer’s `status` is `pending` or `filtered`. Idempotent by `uq_dm_pending_pair`; an `Idempotency-Key` is also accepted (Recommendation, §4.1).',
   request: {
     headers: z.object({ 'idempotency-key': IdempotencyKeySchema.optional() }),
     body: { content: json(DirectSpecRequestSchema), required: true },
   },
   responses: {
     ...problemResponses(
-      ...SESSION,
+      ...memberGuardProblems(),
       'validation',
       'entitlement',
       'quota_exhausted',
       'restricted',
-      'blocked',
       'safety_filter',
       'conversation_exists',
       'not_found',
@@ -380,7 +386,7 @@ export const requestsListRoute = createRoute({
     '`list` `pending` (default) or `filtered` (likely spam; rule 18), with the sender’s card. The sender never sees read status before acceptance (rule 12).',
   request: { query: RequestsQuerySchema },
   responses: {
-    ...problemResponses(...SESSION, 'validation'),
+    ...problemResponses(...memberGuardProblems(), 'validation'),
     200: { description: 'One page.', content: json(RequestsPageSchema) },
   },
 });
@@ -395,7 +401,7 @@ export const requestAcceptRoute = createRoute({
   request: { params: RequestIdParamsSchema },
   responses: {
     ...problemResponses(
-      ...SESSION,
+      ...memberGuardProblems(),
       'conversation_limit',
       'entitlement',
       'not_pending',
@@ -414,7 +420,7 @@ export const requestDeclineRoute = createRoute({
     'The conversation closes with `closed_reason` `declined`; sends `request.updated` and `conversation.closed`. 409 `not_pending` when the request was already answered or expired.',
   request: { params: RequestIdParamsSchema },
   responses: {
-    ...problemResponses(...SESSION, 'not_pending', 'not_found'),
+    ...problemResponses(...memberGuardProblems(), 'not_pending', 'not_found'),
     204: { description: 'Declined.' },
   },
 });
@@ -436,7 +442,7 @@ export const callStartRoute = createRoute({
   },
   responses: {
     ...problemResponses(
-      ...SESSION,
+      ...memberGuardProblems(),
       'validation',
       'feature_disabled',
       'entitlement',
@@ -458,7 +464,7 @@ const callAction = (action: 'answer' | 'decline' | 'end', summary: string) =>
   }) as const;
 
 const CALL_ACTION_PROBLEMS = problemResponses(
-  ...SESSION,
+  ...memberGuardProblems(),
   'feature_disabled',
   'illegal_state',
   'not_found',
@@ -499,7 +505,13 @@ export const callFeedbackRoute = createRoute({
     body: { content: json(CallFeedbackRequestSchema), required: true },
   },
   responses: {
-    ...problemResponses(...SESSION, 'validation', 'feature_disabled', 'illegal_state', 'not_found'),
+    ...problemResponses(
+      ...memberGuardProblems(),
+      'validation',
+      'feature_disabled',
+      'illegal_state',
+      'not_found',
+    ),
     204: { description: 'Recorded.' },
   },
 });

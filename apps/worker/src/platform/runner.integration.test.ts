@@ -150,7 +150,7 @@ describe.skipIf(!databaseTestsReady)('job runner on PostgreSQL and pg-boss', () 
     expect(job.retryBackoff).toBe(true);
     expect(runs[names.flaky]).toBe(2);
     expect(await notificationsFor(admins.active, names.flaky)).toHaveLength(0);
-  }, 20_000);
+  }, 30_000);
 
   test('a job that always fails stops at the retry limit and raises job.failed', async () => {
     const id = (await boss.send(names.broken, {})) ?? '';

@@ -163,9 +163,11 @@ describe('the chat rules', () => {
     expect(previewOf(null)).toBeNull();
   });
 
-  test('the watermark is asked only for a Gold viewer outside a request', () => {
+  test('the watermark is asked only for a Gold viewer outside a request or a closed chat', () => {
     expect(watermarkAsked(true, 'open')).toBe(true);
+    expect(watermarkAsked(true, 'read_only')).toBe(true);
     expect(watermarkAsked(true, 'request')).toBe(false);
+    expect(watermarkAsked(true, 'closed')).toBe(false);
     expect(watermarkAsked(false, 'open')).toBe(false);
   });
 });
@@ -277,7 +279,7 @@ describe('the chat routes', () => {
   const guards: MemberGuards = {
     requireMember: () =>
       createMiddleware<AppEnv>(async (c, next) => {
-        c.set('member', { memberId: ME, sessionId: 's' });
+        c.set('member', { memberId: ME, sessionId: 's', clientKind: 'app' });
         await next();
       }),
     requireRecentAuth: () => createMiddleware<AppEnv>(async (_c, next) => next()),
