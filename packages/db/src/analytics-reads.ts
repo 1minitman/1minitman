@@ -56,10 +56,14 @@ export const overviewTotals = async (tx: Tx, range: DayRange): Promise<OverviewT
   };
 };
 
-/** The overview for one member country (`mv_admin_daily_kpis_by_country`; the admin's scope). */
+/**
+ * The overview for one member country (`mv_admin_daily_kpis_by_country`; the admin's scope).
+ * Sign-ups and verified count members, so they are member cells (rule 12; P-0606); the rest count
+ * events (matches, messages, intros, reports, cents) and are shown as counted.
+ */
 export interface CountryTotals {
-  signups: number;
-  verified: number;
+  signups: MemberCell;
+  verified: MemberCell;
   matches: number;
   messagesSent: number;
   introsCompleted: number;
@@ -82,8 +86,8 @@ export const overviewForCountry = async (
     unknown
   >[];
   return {
-    signups: n(row?.signups),
-    verified: n(row?.verified),
+    signups: memberCell(n(row?.signups)),
+    verified: memberCell(n(row?.verified)),
     matches: n(row?.matches),
     messagesSent: n(row?.messages_sent),
     introsCompleted: n(row?.intros_completed),
@@ -187,17 +191,28 @@ export const moderationQueues = async (
   return rows.map((r) => ({ kind: r.kind, openCases: n(r.open_cases), overdue: n(r.overdue) }));
 };
 
-/** Metric `revenue`: production revenue over a range for one member country (`mv_revenue_daily`). */
+/** The revenue of one member country over a range: either shown whole or suppressed whole. */
+export type CountryRevenue =
+  | {
+      paidCount: MemberCell;
+      grossUsdCents: number;
+      refundsUsdCents: number;
+      netUsdCents: number;
+    }
+  | { paidCount: MemberCell; grossUsdCents: null; refundsUsdCents: null; netUsdCents: null };
+
+/**
+ * Metric `revenue`: production revenue over a range for one member country (`mv_revenue_daily`).
+ * `paidCount` is the view's `paid_count` (succeeded purchase, renewal, upgrade and trial-conversion
+ * transactions). Transactions in a country map nearly one to one onto members, so it is treated as
+ * a count of members (coordinator, 16 Dec 2026, P-0606): 1–9 is suppressed, and with it the cell's
+ * amounts, which would otherwise show one member's spend.
+ */
 export const revenueForCountry = async (
   tx: Tx,
   range: DayRange,
   country: string,
-): Promise<{
-  paidCount: number;
-  grossUsdCents: number;
-  refundsUsdCents: number;
-  netUsdCents: number;
-}> => {
+): Promise<CountryRevenue> => {
   const [row] = (await tx.execute(sql`
     SELECT sum(paid_count) AS paid, sum(gross_usd_cents) AS gross, sum(refunds_usd_cents) AS refunds
       FROM mv_revenue_daily
@@ -207,8 +222,12 @@ export const revenueForCountry = async (
   >[];
   const gross = n(row?.gross);
   const refunds = n(row?.refunds);
+  const paidCount = memberCell(n(row?.paid));
+  if (paidCount.suppressed) {
+    return { paidCount, grossUsdCents: null, refundsUsdCents: null, netUsdCents: null };
+  }
   return {
-    paidCount: n(row?.paid),
+    paidCount,
     grossUsdCents: gross,
     refundsUsdCents: refunds,
     netUsdCents: gross - refunds,
