@@ -22,8 +22,6 @@ export const pendingJobs: readonly PendingJob[] = [
   { name: 'offers.pool_watch', owner: 'MOD-10', task: 'GAP-EXE00-04' },
   { name: 'offers.purge_identifiers', owner: 'MOD-10', task: 'GAP-EXE00-04' },
   { name: 'webhooks.retry', owner: 'MOD-10' },
-  { name: 'checkin.due', owner: 'MOD-13' },
-  { name: 'checkin.escalate', owner: 'MOD-13' },
   { name: 'safety.location.purge', owner: 'MOD-13' },
   { name: 'share_links.expire', owner: 'MOD-13' },
   { name: 'contact.retention', owner: 'MOD-14' },
