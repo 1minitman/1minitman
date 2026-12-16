@@ -81,18 +81,22 @@ const world = async (tx: Tx) => {
     return row!.id;
   };
   const [ta, tb] = [await ticket(A), await ticket(B)];
+  // The whole world is one transaction, where now() (the column default) is the same for every
+  // row: the messages take clock_timestamp(), their real insert time, so `ORDER BY created_at, id`
+  // reads them in the order they were written rather than by a random id (P-0611).
   await tx`
-    INSERT INTO support_messages (ticket_id, author_kind, author_user_id, body)
-    VALUES (${ta}, 'member', ${A}, 'Hello')`;
+    INSERT INTO support_messages (ticket_id, author_kind, author_user_id, body, created_at)
+    VALUES (${ta}, 'member', ${A}, 'Hello', clock_timestamp())`;
   await tx`
-    INSERT INTO support_messages (ticket_id, author_kind, author_admin_id, body)
-    VALUES (${ta}, 'agent', ${agent!.id}, 'How can I help?')`;
+    INSERT INTO support_messages (ticket_id, author_kind, author_admin_id, body, created_at)
+    VALUES (${ta}, 'agent', ${agent!.id}, 'How can I help?', clock_timestamp())`;
   await tx`
-    INSERT INTO support_messages (ticket_id, author_kind, author_admin_id, body, is_internal_note)
-    VALUES (${ta}, 'agent', ${agent!.id}, 'Staff only', true)`;
+    INSERT INTO support_messages
+           (ticket_id, author_kind, author_admin_id, body, is_internal_note, created_at)
+    VALUES (${ta}, 'agent', ${agent!.id}, 'Staff only', true, clock_timestamp())`;
   await tx`
-    INSERT INTO support_messages (ticket_id, author_kind, author_user_id, body)
-    VALUES (${tb}, 'member', ${B}, 'Other member')`;
+    INSERT INTO support_messages (ticket_id, author_kind, author_user_id, body, created_at)
+    VALUES (${tb}, 'member', ${B}, 'Other member', clock_timestamp())`;
   await tx`INSERT INTO feedback (user_id, rating) VALUES (${A}, 4), (${B}, 2)`;
   await tx`
     INSERT INTO help_article_votes (article_id, user_id, helpful)
