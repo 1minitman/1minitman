@@ -47,12 +47,18 @@ BEGIN
       web_redirects_daily, v_content_queue
     FROM app_api;
     GRANT SELECT ON content_revisions TO app_api;
+    -- The policy names the role, so it is made only where the role exists; on a fresh cluster
+    -- roles.sql makes the same policy once it has made the role (CI migrates before roles).
+    DROP POLICY IF EXISTS content_revisions_public_read ON content_revisions;
+    EXECUTE $policy$
+      CREATE POLICY content_revisions_public_read ON content_revisions FOR SELECT TO app_api
+        USING (kind = 'publish' AND status = 'published' AND entity_type IN ('help_articles'))
+    $policy$;
+    EXECUTE $comment$
+      COMMENT ON POLICY content_revisions_public_read ON content_revisions IS
+        'The member and public API reads publish snapshots of published items whose publication is public, by entity type: help_articles (MOD-14 member help, #530). Each later public route adds its type in its own migration. TRX-341, migration 0155.'
+    $comment$;
   END IF;
 END $$;
 
 ALTER TABLE content_revisions ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS content_revisions_public_read ON content_revisions;
-CREATE POLICY content_revisions_public_read ON content_revisions FOR SELECT TO app_api
-  USING (kind = 'publish' AND status = 'published' AND entity_type IN ('help_articles'));
-COMMENT ON POLICY content_revisions_public_read ON content_revisions IS
-  'The member and public API reads publish snapshots of published items whose publication is public, by entity type: help_articles (MOD-14 member help, #530). Each later public route adds its type in its own migration. TRX-341, migration 0155.';
