@@ -4,6 +4,7 @@ import {
   legalDocumentRoute,
   locationRoute,
   nicknameRoute,
+  ONBOARDING_MEMBER_STATUSES,
 } from '@1minitman/contracts/routes';
 import type { z } from '@hono/zod-openapi';
 import { currentMember, type MemberGuards } from '../../../platform/auth';
@@ -40,18 +41,14 @@ export const mountMemberSetupRoutes = (router: Router, deps: MemberSetupRoutesDe
   router.on(
     'PUT',
     '/me/nickname',
-    deps.guards.requireMember({ allow: ['onboarding', 'active', 'restricted'] }),
+    deps.guards.requireMember({ allow: ONBOARDING_MEMBER_STATUSES }),
   );
   router.on(
     'PUT',
     '/me/location',
-    deps.guards.requireMember({ allow: ['onboarding', 'active', 'restricted'] }),
+    deps.guards.requireMember({ allow: ONBOARDING_MEMBER_STATUSES }),
   );
-  router.on(
-    'POST',
-    '/consents',
-    deps.guards.requireMember({ allow: ['onboarding', 'active', 'restricted'] }),
-  );
+  router.on('POST', '/consents', deps.guards.requireMember({ allow: ONBOARDING_MEMBER_STATUSES }));
 
   router.openapi(nicknameRoute, async (c) => {
     const setup = need();
@@ -91,8 +88,7 @@ export const mountMemberSetupRoutes = (router: Router, deps: MemberSetupRoutesDe
   router.openapi(legalDocumentRoute, async (c) => {
     const setup = need();
     const { kind } = c.req.valid('param');
-    const { locale, version } = c.req.valid('query');
-    const document = await setup.readLegal(kind, locale ?? 'en', version);
+    const document = await setup.readLegal(kind, c.req.valid('query').locale ?? 'en');
     return c.json(
       {
         id: document.id,
@@ -105,9 +101,6 @@ export const mountMemberSetupRoutes = (router: Router, deps: MemberSetupRoutesDe
         status: document.status,
         published_at: document.publishedAt?.toISOString() ?? null,
         effective_at: document.effectiveAt?.toISOString() ?? null,
-        is_material_change: document.isMaterialChange,
-        reaccept_from: document.reacceptFrom?.toISOString() ?? null,
-        change_summary: document.changeSummary,
       },
       200,
     );

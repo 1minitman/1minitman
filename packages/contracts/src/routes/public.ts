@@ -1,10 +1,6 @@
-import { createRoute } from '@hono/zod-openapi';
-import {
-  LegalParamsSchema,
-  LegalVersionsQuerySchema,
-  LegalVersionsSchema,
-} from '../schemas/member-setup';
+import { createRoute, z } from '@hono/zod-openapi';
 import { PublicSiteConfigSchema } from '../schemas/public-config';
+import { PublicFormKeySchema, PublicFormTokenSchema } from '../schemas/public-forms';
 import { NO_AUTH, problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operation';
 
 // The public website surface (/public/v1): no credential.
@@ -30,28 +26,24 @@ export const publicConfigRoute = createRoute({
 });
 
 /**
- * W35 "Previous versions" (MOD-16-API-01; GAP-MOD16-03, GAP-MOD16-19): on the public surface as
- * TRX-021 lists it ("legal versions"), which outranks the module plan's `/v1` path. Served for
- * 60 s from the edge, so no rate-limit policy applies, as `/config` and `/i18n`.
+ * A per-form token (MOD-14-API-05, P-0554; TRX-339; GAP-MOD14-27). A website form asks for one when
+ * it is shown and sends it back as `form_token`. Stateless and cheap, so no rate-limit policy
+ * applies; the form post itself counts under `public.forms`. Paused with its form in maintenance
+ * (503 with Retry-After), except an exempt form (the safety report).
  */
-export const publicLegalVersionsRoute = createRoute({
+export const publicFormTokenRoute = createRoute({
   method: 'get',
-  path: '/legal/{kind}/versions',
+  path: '/forms/{form_key}/token',
   tags: ['Website'],
-  summary: 'List the published versions of a legal document',
-  description:
-    'Every published version in the locale asked, else in English, newest publication first, ' +
-    'including one published but not yet in effect. No drafts. Nothing published in either is ' +
-    '404. One version is read with `GET /v1/legal/{kind}?version=`. `Cache-Control: public, ' +
-    'max-age=60`.',
+  summary: 'A token to send with a website form',
   security: NO_AUTH,
   [RATE_LIMIT_POLICY_EXTENSION]: null,
-  request: { params: LegalParamsSchema, query: LegalVersionsQuerySchema },
+  request: { params: z.object({ form_key: PublicFormKeySchema }) },
   responses: {
-    ...problemResponses('validation', 'not_found', 'dependency_unavailable'),
+    ...problemResponses('validation', 'maintenance', 'dependency_unavailable'),
     200: {
-      description: 'The versions.',
-      content: { 'application/json': { schema: LegalVersionsSchema } },
+      description: 'The token. `Cache-Control: no-store`.',
+      content: { 'application/json': { schema: PublicFormTokenSchema } },
     },
   },
 });

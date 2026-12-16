@@ -125,11 +125,31 @@ const guard = (
 ) =>
   createMiddleware<AppEnv>(async (c, next) => {
     const request = adminRequest(c);
-    const session = await ports.session(request);
+    // Fail closed on a dependency that cannot be read (P-0615, TRX-400), as the member guard does
+    // (member.ts): the session lookup or a pipeline check that throws answers 503
+    // `dependency_unavailable`, logged at error level so an outage alerts, and the request never
+    // reaches the handler. Only these reads are caught; anything else still throws (500).
+    const unavailable = (what: string, error: unknown) => {
+      c.get('logger').error(`admin ${what} unavailable, refusing request`, {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return problemResponse(c, 'dependency_unavailable');
+    };
+    let session: AdminSessionResult;
+    try {
+      session = await ports.session(request);
+    } catch (error) {
+      return unavailable('session', error);
+    }
     if (!session.allow) return problemResponse(c, session.code, session.details);
     const input: AdminCheckInput = { principal: session.principal, permission, scoped, request };
     for (const step of steps) {
-      const result = await (ports[step] as AdminCheck)(input);
+      let result: AdminCheckResult;
+      try {
+        result = await (ports[step] as AdminCheck)(input);
+      } catch (error) {
+        return unavailable(`${step} check`, error);
+      }
       if (!result.allow) return problemResponse(c, result.code, result.details);
     }
     c.set('admin', session.principal);
@@ -143,30 +163,6 @@ export const createAdminGuards = (ports: AdminAuthPorts): AdminGuards => ({
   },
   requireAdminSession: () => guard(ports, '', false, ADMIN_SESSION_PIPELINE),
 });
-/**
- * A route open to the holders of any one of `permissions` (e.g. A30 acceptance: `privacy.requests`
- * or `analytics.read`, MOD-16 plan §4.1). Each permission's full pipeline runs in turn, step-up
- * included for a permission that needs it; the first that passes lets the request through. When
- * none does, the answer is the last one's refusal: list the permission the route documents in
- * `x-admin-permission` last, so a caller with none of them is told that one.
- */
-export const requireAnyAdmin = (guards: AdminGuards, permissions: readonly string[]) => {
-  if (permissions.length === 0) throw new Error('requireAnyAdmin needs a permission key');
-  const each = permissions.map((permission) => guards.requireAdmin(permission));
-  return createMiddleware<AppEnv>(async (c, next) => {
-    let refusal: Response | void = undefined;
-    for (const guard of each) {
-      let passed = false;
-      refusal = await guard(c, () => {
-        passed = true;
-        return Promise.resolve();
-      });
-      if (passed) return next();
-    }
-    return refusal;
-  });
-};
-
 /** The admin `requireAdmin()` put in context. Throws 401 on a route without the guard. */
 export const currentAdmin = (c: Context<AppEnv>): AdminPrincipal => {
   const principal = c.get('admin');

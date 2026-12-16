@@ -157,47 +157,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/public/v1/legal/{kind}/versions": {
+    "/public/v1/forms/{form_key}/token": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /**
-         * List the published versions of a legal document
-         * @description Every published version in the locale asked, else in English, newest publication first, including one published but not yet in effect. No drafts. Nothing published in either is 404. One version is read with `GET /v1/legal/{kind}?version=`. `Cache-Control: public, max-age=60`.
-         */
+        /** A token to send with a website form */
         get: {
             parameters: {
-                query?: {
-                    /** @description Defaults to `en`; a locale without the document falls back to `en` (GAP-MOD03-60). */
-                    locale?: "en" | "pcm" | "fr";
-                };
+                query?: never;
                 header?: never;
                 path: {
-                    kind: components["schemas"]["LegalKind"];
+                    /** @description A website form that runs the public form pipeline. */
+                    form_key: components["schemas"]["PublicFormKey"];
                 };
                 cookie?: never;
             };
             requestBody?: never;
             responses: {
-                /** @description The versions. */
+                /** @description The token. `Cache-Control: no-store`. */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["LegalVersions"];
-                    };
-                };
-                /** @description `not_found`: Not found */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
+                        "application/json": components["schemas"]["PublicFormToken"];
                     };
                 };
                 /** @description `validation`: Validation failed */
@@ -218,8 +204,143 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
+                /** @description `maintenance`: Maintenance; `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/public/v1/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The plans, their prices and the compare table (W12, W22)
+         * @description No sign-in. Prices come from `v_public_plan_prices`; a price whose store product is still a `TBD:` placeholder is never shown, so a plan with no chargeable price has `prices: null` (GAP-MOD10-30). No product id or store product id is returned. `Cache-Control: public, max-age=` `plans.cache_max_age_seconds`; send the `ETag` back as `If-None-Match` for a 304. Adds the active compare rows; each cell carries the copy key the row holds and the value resolved from the entitlement matrix (Free from role ACTIVE, owner decision 14 Dec 2026) or the row’s remote config key.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: {
+                    "if-none-match"?: string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The active plans and compare rows. */
+                200: {
+                    headers: {
+                        ETag: string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PublicPlanList"];
+                    };
+                };
+                /** @description Unchanged since the `If-None-Match` version. */
+                304: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `dependency_unavailable`: Dependency unavailable */
                 503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/public/v1/share/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The trusted contact’s page (LG5)
+         * @description No login: the token is the key, and only its SHA-256 hash is looked up (rule 16), through `meetup_share_view()` (0142). Exactly what that function returns: the time, the place and the match’s verified card; after a missed check-in also the member’s number and the coarse area (two decimals, about 1 km). One 404 for an unknown, expired or revoked token (rule 19); `Cache-Control: no-store`. A view is counted by `meetup_share_viewed()`. The emergency number waits for GAP-MOD13-14.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    token: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The page. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PublicShare"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -442,30 +563,103 @@ export interface components {
             /** @description Offered on the website (DEC-011). */
             enabled: boolean;
         };
-        LegalVersions: {
-            kind: components["schemas"]["LegalKind"];
+        PublicFormToken: {
+            /** @description Sent back as `form_token` with the form; good for one form only. */
+            token: string;
             /**
-             * @description The locale actually served.
-             * @enum {string}
+             * Format: date-time
+             * @description After this the form answers 410 `expired`; ask for a new token.
              */
-            locale: "en" | "pcm" | "fr";
-            /** @description Every published version, the newest publication first. */
-            versions: components["schemas"]["LegalVersionItem"][];
+            expires_at: string;
+            /**
+             * Format: date-time
+             * @description Sent sooner, the form answers 409 `cooldown` (`forms.min_submit_seconds` after issue).
+             */
+            not_before: string;
         };
-        /** @enum {string} */
-        LegalKind: "terms" | "privacy" | "guidelines" | "biometric_notice" | "cookies" | "accessibility" | "offer_terms" | "refund_policy";
-        LegalVersionItem: {
-            /** Format: uuid */
-            id: string;
-            version: string;
-            title: string;
-            /** Format: date-time */
-            published_at: string;
-            /** Format: date-time */
-            effective_at: string | null;
-            is_material_change: boolean;
-            change_summary: string | null;
+        /**
+         * @description A website form that runs the public form pipeline.
+         * @enum {string}
+         */
+        PublicFormKey: "contact" | "safety_report";
+        /** @description The plans, plus the active compare rows by `sort`; a row whose feature flag is off is left out. */
+        PublicPlanList: {
+            plans: components["schemas"]["Plan"][];
+            compare_rows: components["schemas"]["PlanCompareRow"][];
         };
+        Plan: {
+            /** @enum {string} */
+            code: "free" | "premium" | "gold";
+            rank: number;
+            name_key: string;
+            tagline_key: string | null;
+            key_perk_keys: string[];
+            tier_colour: {
+                light: string;
+                dark: string;
+            };
+            /** @description `[]`: the plan is sold by no product (Free). `null`: the plan is sold, but no price can be charged yet ("price not set": every price is still a store placeholder or none is active; GAP-MOD10-30). */
+            prices: components["schemas"]["PlanPrice"][] | null;
+        };
+        /** @description A current list price a store can charge: active, not ended, and with a real store product (a `TBD:` placeholder id is never shown; GAP-MOD10-30). */
+        PlanPrice: {
+            /** @enum {string} */
+            provider: "app_store" | "google_play" | "stripe" | "flutterwave";
+            amount_usd_cents: number;
+            currency: string;
+            /** @enum {string} */
+            interval: "none" | "month";
+            trial_days: number;
+        };
+        PlanCompareRow: {
+            key: string;
+            label_key: string;
+            note_key: string | null;
+            values: {
+                free: components["schemas"]["PlanCompareCell"];
+                premium: components["schemas"]["PlanCompareCell"];
+                gold: components["schemas"]["PlanCompareCell"];
+            };
+        };
+        /** @description The client shows the copy key’s text when copy_key is set, otherwise the value (unlimited when unlimited is true). */
+        PlanCompareCell: {
+            /** @description The cell’s copy key as `plan_compare_rows` holds it; `null` where none is set. */
+            copy_key: string | null;
+            /** @description From the entitlement matrix when the row has an entitlement key, else from its public config key. The matrix is read for the plan’s role (Free is role ACTIVE, verified free; Premium and Gold `plans.grants_role`); a config value is the same for every plan. `null` when the row has no source, the value is not set or not public, or it is unlimited (see `unlimited`). */
+            value: boolean | number | string | null;
+            /** @description True when the matrix holds `null` for the role: no limit. */
+            unlimited: boolean;
+        };
+        PublicShare: {
+            /** @enum {string} */
+            kind: "date_shared" | "missed_checkin";
+            meetup: {
+                title: string;
+                /** Format: date-time */
+                starts_at: string;
+                /** Format: date-time */
+                ends_at: string;
+            };
+            venue: {
+                name: string;
+                area: string | null;
+                location: components["schemas"]["VenuePoint"];
+            };
+            match: {
+                first_name: string | null;
+                verified: boolean | null;
+            };
+            member_phone: string | null;
+            coarse_area: components["schemas"]["CoarseArea"];
+        };
+        VenuePoint: {
+            latitude: number;
+            longitude: number;
+        };
+        CoarseArea: {
+            latitude: number;
+            longitude: number;
+        } | null;
         I18nCatalogue: {
             /** @enum {string} */
             locale: "en" | "pcm" | "fr";
