@@ -104,7 +104,7 @@ const harness = (
     },
     signal,
     billing: options.billingFails
-      ? { ...noopBillingPort, applyCredit: () => Promise.reject(new Error('down')) }
+      ? { applyCredit: () => Promise.reject(new Error('down')) }
       : noopBillingPort,
     logger: { warn: (message) => void warnings.push(message) },
     now: () => NOW,
@@ -302,25 +302,31 @@ describe('routes', () => {
 
   test('each action answers with its result', async () => {
     const app = appWith();
-    const cases: [string, string, unknown, number][] = [
-      ['PATCH', `/members/${M1}`, { reason, locale: 'fr' }, 200],
-      ['POST', `/members/${M1}/nickname/reset`, { reason }, 200],
-      [
-        'POST',
-        `/members/${M1}/content/clear`,
-        { reason, fields: ['bio'], reason_code: 'harassment' },
-        200,
-      ],
-      ['POST', `/members/${M1}/profile/hide`, { reason }, 200],
-      ['POST', `/members/${M1}/sessions/revoke`, { reason }, 200],
-      ['POST', '/members/sessions/revoke', { reason, member_ids: [M1] }, 200],
-    ];
-    for (const [method, path, body, status] of cases) {
-      expect({ path, status: (await send(app, method, path, body)).status }).toEqual({
-        path,
-        status,
-      });
-    }
+    // One plain call per route, so the contract freeze's scan sees each operation requested.
+    const statuses = {
+      rectify: (await send(app, 'PATCH', `/members/${M1}`, { reason, locale: 'fr' })).status,
+      nickname: (await send(app, 'POST', `/members/${M1}/nickname/reset`, { reason })).status,
+      clear: (
+        await send(app, 'POST', `/members/${M1}/content/clear`, {
+          reason,
+          fields: ['bio'],
+          reason_code: 'harassment',
+        })
+      ).status,
+      hide: (await send(app, 'POST', `/members/${M1}/profile/hide`, { reason })).status,
+      revoke: (await send(app, 'POST', `/members/${M1}/sessions/revoke`, { reason })).status,
+      bulkRevoke: (
+        await send(app, 'POST', '/members/sessions/revoke', { reason, member_ids: [M1] })
+      ).status,
+    };
+    expect(statuses).toEqual({
+      rectify: 200,
+      nickname: 200,
+      clear: 200,
+      hide: 200,
+      revoke: 200,
+      bulkRevoke: 200,
+    });
   });
 
   test('rule 8: no birth date, no member text, and an empty rectify are refused', async () => {
