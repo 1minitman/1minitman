@@ -617,4 +617,36 @@ describe.skipIf(!url)('MOD-15-API-02: A28 pages, sections and blocks', () => {
       200,
     );
   });
+
+  // #562 review: rows that share the boundary row's updated_at (one transaction's now(), or the
+  // same millisecond) are each listed once across pages; a cursor keeps the microseconds.
+  test('a cursor skips no row tied with the page boundary, and repeats none', async () => {
+    const tied = [await newPage(), await newPage(), await newPage()].map((p) => String(p.id));
+    const ids = sql`${`{${tied.join(',')}}`}::uuid[]`;
+    // Far in the future, so these three are the newest rows: two equal, one in the same ms.
+    await withAdminTx(database, (tx) =>
+      tx.execute(sql`
+        UPDATE site_pages SET updated_at = CASE id
+            WHEN ${tied[2]}::uuid THEN '2999-01-01 00:00:00.123789+00'::timestamptz
+            ELSE '2999-01-01 00:00:00.123456+00'::timestamptz END
+         WHERE id = ANY(${ids})`),
+    );
+    const store = postgresCmsStore(database);
+    const seen: string[] = [];
+    let after: { updatedAt: string; id: string } | undefined;
+    for (let page = 0; page < 3; page += 1) {
+      const result = await store.list('site_pages', { limit: 1, ...(after ? { after } : {}) });
+      seen.push(...result.items.map((row) => String(row.id)));
+      const cursor = JSON.parse(Buffer.from(result.nextCursor!, 'base64url').toString('utf8')) as {
+        v: [string, string];
+      };
+      after = { updatedAt: cursor.v[0], id: cursor.v[1] };
+    }
+    expect(seen.sort()).toEqual([...tied].sort());
+    // A forged cursor is a validation problem, never a 500 from the timestamptz cast.
+    const forged = Buffer.from(JSON.stringify({ l: 'site_pages', v: ['soon', tied[0]] })).toString(
+      'base64url',
+    );
+    expect((await call(editor, 'GET', `/cms/pages?cursor=${forged}`)).status).toBe(422);
+  });
 });

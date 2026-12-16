@@ -123,6 +123,31 @@ export const isoInstant = (value: unknown): string => {
   throw new Error(`not an instant: ${typeof value === 'string' ? value : typeof value}`);
 };
 
+/**
+ * A list cursor's instant at the column's full precision (#562 review): Postgres text as read
+ * (microseconds), or a `Date` as ISO (it holds no more). `(updated_at, id) < cursor` then skips no
+ * row that shares the boundary row's time.
+ */
+export const cursorInstant = (value: unknown): string => {
+  if (typeof value === 'string' && PG_INSTANT.test(value)) return value;
+  return isoInstant(value);
+};
+
+/** `Date#toISOString()` output. */
+const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+
+/** An instant a cursor may carry: Postgres timestamptz text or ISO 8601 with an offset. */
+export const isCursorInstant = (text: string): boolean => {
+  if (ISO_UTC.test(text)) return !Number.isNaN(new Date(text).getTime());
+  if (!PG_INSTANT.test(text)) return false;
+  try {
+    isoInstant(text);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 /** The listed time columns as ISO (null kept); every other field as read. */
 const withIsoTimes = (row: Row): Row =>
   Object.fromEntries(
@@ -433,7 +458,7 @@ export const postgresCmsStore = (database: Database): CmsStore => {
           ? Buffer.from(
               JSON.stringify({
                 l: table,
-                v: [isoInstant(last.updated_at), String(last.id)],
+                v: [cursorInstant(last.updated_at), String(last.id)],
               }),
             ).toString('base64url')
           : null;
