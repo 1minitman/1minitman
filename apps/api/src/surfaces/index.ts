@@ -140,6 +140,7 @@ import {
 } from '../modules/translations';
 import { mountPlanRoutes, unwiredPlans, type Plans } from '../modules/billing-plans';
 import type { AdminGuards, MemberGuards } from '../platform/auth';
+import type { DeriveContext } from '../platform/http/derive-responses';
 import { createRouter, type Router } from '../platform/http/router';
 import {
   mountModerationRoutes,
@@ -1155,8 +1156,17 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
   },
 };
 
+/** Where a surface's routes serve, for the answers the platform adds to them (P-0630). */
+export const surfaceContext = (name: SurfaceName): DeriveContext => ({
+  surface: name,
+  ...(name === 'member' ? { readOnlyExempt: READ_ONLY_EXEMPT_ROUTES } : {}),
+});
+
 export const createSurfaceRouter = (name: SurfaceName, deps: SurfaceDeps): Router =>
-  builders[name](createRouter().basePath(SURFACES[name].basePath) as Router, deps);
+  builders[name](
+    createRouter(surfaceContext(name)).basePath(SURFACES[name].basePath) as Router,
+    deps,
+  );
 
 /** Vendor webhooks: signature verified, stored once, never part of a client SDK. */
 export const createWebhooksRouter = (deps: SurfaceDeps): Router =>
