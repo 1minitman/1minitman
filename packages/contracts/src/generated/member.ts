@@ -18,6 +18,7 @@ import type { paths as paths_conversations } from './member/paths-conversations'
 import type { paths as paths_direct_specs } from './member/paths-direct-specs';
 import type { paths as paths_discovery } from './member/paths-discovery';
 import type { paths as paths_events } from './member/paths-events';
+import type { paths as paths_feedback } from './member/paths-feedback';
 import type { paths as paths_group_invites } from './member/paths-group-invites';
 import type { paths as paths_groups } from './member/paths-groups';
 import type { paths as paths_help } from './member/paths-help';
@@ -37,6 +38,7 @@ import type { paths as paths_reports } from './member/paths-reports';
 import type { paths as paths_requests } from './member/paths-requests';
 import type { paths as paths_specs } from './member/paths-specs';
 import type { paths as paths_spotlight } from './member/paths-spotlight';
+import type { paths as paths_support } from './member/paths-support';
 import type { paths as paths_verification } from './member/paths-verification';
 
 export interface paths
@@ -54,6 +56,7 @@ export interface paths
     paths_direct_specs,
     paths_discovery,
     paths_events,
+    paths_feedback,
     paths_group_invites,
     paths_groups,
     paths_help,
@@ -73,6 +76,7 @@ export interface paths
     paths_requests,
     paths_specs,
     paths_spotlight,
+    paths_support,
     paths_verification {}
 export type { components };
 export type webhooks = Record<string, never>;

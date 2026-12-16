@@ -18,7 +18,7 @@ const guards: MemberGuards = {
   requireMember: () =>
     createMiddleware<AppEnv>(async (c, next) => {
       if (!c.req.header('authorization')) return problemResponse(c, 'unauthenticated');
-      c.set('member', { memberId: MEMBER, sessionId: 's' });
+      c.set('member', { memberId: MEMBER, sessionId: 's', clientKind: 'app' });
       await next();
     }),
   requireRecentAuth: () => createMiddleware<AppEnv>((_c, next) => next()),

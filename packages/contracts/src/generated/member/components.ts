@@ -953,6 +953,16 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        FeedbackCreate: {
+            /** Format: uuid */
+            client_id: string;
+            rating: number;
+            text?: string;
+            screen_code?: string;
+            /** @enum {string} */
+            platform?: "ios" | "android" | "web";
+            app_version?: string;
+        };
         GroupInviteAnswer: {
             invite: components["schemas"]["GroupInvite"];
             membership: components["schemas"]["GroupMembership"];
@@ -2336,6 +2346,64 @@ export interface components {
         } | null;
         /** @enum {string} */
         SpotlightStatus: "scheduled" | "live" | "done" | "skipped" | "cancelled";
+        SupportTicketCreated: {
+            ticket: components["schemas"]["SupportTicket"];
+            message: components["schemas"]["SupportMessage"];
+            reused: boolean;
+        };
+        SupportTicket: {
+            /** Format: uuid */
+            id: string;
+            public_ref: string;
+            /** @enum {string} */
+            channel: "in_app_chat" | "email" | "web_form" | "feedback" | "safety";
+            /** @enum {string} */
+            status: "open" | "pending_member" | "pending_agent" | "solved" | "closed";
+            topic_key: string | null;
+            /** Format: uuid */
+            help_article_id: string | null;
+            unread: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        SupportMessage: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            author_kind: "member" | "agent" | "system";
+            agent_display_name: string | null;
+            body: string;
+            quick_topic: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            read_by_member_at: string | null;
+        };
+        SupportTicketCreate: {
+            /** Format: uuid */
+            client_id: string;
+            body: string;
+            topic_key?: string;
+            /** Format: uuid */
+            help_article_id?: string;
+            quick_topic?: string;
+        };
+        SupportTicketPage: {
+            items: components["schemas"]["SupportTicket"][];
+            next_cursor: string | null;
+        };
+        SupportMessagePage: {
+            items: components["schemas"]["SupportMessage"][];
+            next_cursor: string | null;
+        };
+        SupportMessageCreate: {
+            /** Format: uuid */
+            client_id: string;
+            body: string;
+            quick_topic?: string;
+        };
         BadgePhoneChallenge: {
             /** Format: uuid */
             challenge_id: string;

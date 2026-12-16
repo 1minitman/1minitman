@@ -24,6 +24,7 @@ export * from './schemas/member-me';
 export * from './schemas/member-billing';
 export * from './schemas/member-prompts';
 export * from './schemas/help';
+export * from './schemas/support';
 export * from './schemas/member-profile';
 export * from './schemas/member-preferences';
 export * from './schemas/member-plan-choices';
