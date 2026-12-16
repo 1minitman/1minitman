@@ -1028,6 +1028,22 @@ export interface components {
             position: number;
             text: string;
         };
+        GroupMuteRequest: {
+            muted: boolean;
+        };
+        GroupMember: {
+            /** Format: uuid */
+            user_id: string;
+            nickname: string | null;
+            /** Format: uri */
+            photo_url: string | null;
+            role: components["schemas"]["GroupRole"];
+            status: components["schemas"]["GroupMemberStatus"];
+            /** Format: date-time */
+            joined_at: string | null;
+            /** Format: date-time */
+            requested_at: string | null;
+        };
         CreateGroupRequest: {
             name: string;
             description?: string;
@@ -1050,9 +1066,6 @@ export interface components {
             rules?: string[];
             /** @enum {string} */
             status?: "active" | "paused";
-        };
-        GroupMuteRequest: {
-            muted: boolean;
         };
         GroupMessagesPage: {
             items: components["schemas"]["GroupMessage"][];
@@ -1116,19 +1129,6 @@ export interface components {
             items: components["schemas"]["GroupMember"][];
             next_cursor: string | null;
             has_more: boolean;
-        };
-        GroupMember: {
-            /** Format: uuid */
-            user_id: string;
-            nickname: string | null;
-            /** Format: uri */
-            photo_url: string | null;
-            role: components["schemas"]["GroupRole"];
-            status: components["schemas"]["GroupMemberStatus"];
-            /** Format: date-time */
-            joined_at: string | null;
-            /** Format: date-time */
-            requested_at: string | null;
         };
         GroupRoleRequest: {
             /** @enum {string} */

@@ -9,8 +9,10 @@ import {
 } from '../modules/verification';
 import {
   mountGroupsCreateRoutes,
+  mountGroupsMembershipRoutes,
   mountGroupsReadRoutes,
   type GroupsCreate,
+  type GroupsMembership,
   type GroupsReads,
 } from '../modules/groups';
 import { registerDocsOnlyMemberRoutes } from './docs-only';
@@ -417,6 +419,8 @@ export interface SurfaceDeps {
   memberGroups?: GroupsReads;
   /** MOD-12-API-03: create a group. */
   memberGroupsCreate?: GroupsCreate;
+  /** MOD-12-API-04: join, leave, mute, approve, decline, remove. */
+  memberGroupsMembership?: GroupsMembership;
   /** MOD-08-API-06: the chat send. */
   memberSend?: MessageSender;
   /** MOD-06-API-02: the badge overview and the member's vibes. Absent, the routes answer 503. */
@@ -575,6 +579,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountGroupsReadRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberGroups ? { groups: deps.memberGroups } : {}),
+    });
+    // MOD-12-API-04: membership.
+    mountGroupsMembershipRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberGroupsMembership ? { groups: deps.memberGroupsMembership } : {}),
     });
     // MOD-12-API-03: create (Idempotency-Key).
     mountGroupsCreateRoutes(router, {
