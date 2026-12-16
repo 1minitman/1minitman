@@ -32,7 +32,9 @@
 --     cooldown, above); an Incognito candidate without a live Like or Somewhat to the viewer;
 --     a live restriction with the 'discovery' scope.
 --   * spotlight: a live Spotlight rotation (status 'live', now within its window).
---   * shared_specs: shared_spec_keys(viewer, candidate) (0123, TRX-252), never a match's keys.
+--   * shared_specs: the keys shared_spec_keys(viewer, candidate) returns without a match (0123,
+--     TRX-252), computed set-based over the pool (one join, not a call per candidate; a test
+--     keeps the two equal), never a match's keys.
 --   * last_active: 'today' (within a day), 'this_week' (within 7 days) or 'older' (or never): a
 --     bucket, so the deck cannot be used to follow someone's activity.
 --   * distance_band: the smallest of discovery.distance_bands_km (0066) holding the distance on
@@ -149,12 +151,33 @@ BEGIN
                           AND r.kind IN ('like', 'somewhat') AND r.undone_at IS NULL))
        AND NOT account_restriction_live(c.user_id, 'discovery')
   ),
+  -- The viewer's answers that can be shared without a match: shared_spec_keys()'s predicate for
+  -- p_match NULL (0123), set-based over the pool instead of a call per candidate (TRX-252: only
+  -- sets that need no consent and are shown on the profile, never prefer-not-to-say; a set that
+  -- needs consent is shared only on a match, which the deck never names).
+  mine AS (
+    SELECT a.option_id, a.set_key, o.sort, o.key AS option_key
+      FROM profile_answers a
+      JOIN options o ON o.id = a.option_id
+      JOIN option_sets s ON s.key = a.set_key
+     WHERE a.user_id = p_viewer AND NOT o.is_prefer_not_to_say
+       AND s.needs_consent IS NULL AND s.show_on_profile
+  ),
+  shared AS (
+    SELECT t.user_id,
+           array_agg(m.set_key || ':' || m.option_key ORDER BY m.set_key, m.sort, m.option_key) AS keys
+      FROM pool JOIN profile_answers t ON t.user_id = pool.user_id
+      JOIN mine m ON m.option_id = t.option_id
+     GROUP BY t.user_id
+  ),
+  live_spotlight AS (
+    SELECT DISTINCT s.user_id FROM spotlight_rotations s
+     WHERE s.status = 'live' AND s.starts_at <= now() AND s.ends_at > now()
+  ),
   facts AS (
     SELECT pool.user_id,
-           EXISTS (SELECT 1 FROM spotlight_rotations s
-                    WHERE s.user_id = pool.user_id AND s.status = 'live'
-                      AND s.starts_at <= now() AND s.ends_at > now()) AS spotlight,
-           shared_spec_keys(p_viewer, pool.user_id) AS shared_specs,
+           ls.user_id IS NOT NULL AS spotlight,
+           COALESCE(sh.keys, '{}'::text[]) AS shared_specs,
            CASE WHEN pool.last_active_at >= now() - interval '1 day' THEN 0
                 WHEN pool.last_active_at >= now() - interval '7 days' THEN 1
                 ELSE 2 END AS active_rank,
@@ -163,6 +186,8 @@ BEGIN
                        WHERE pool.km <= v_bands[i]) END AS band_index,
            pool.km IS NOT NULL AS has_distance
       FROM pool
+      LEFT JOIN shared sh ON sh.user_id = pool.user_id
+      LEFT JOIN live_spotlight ls ON ls.user_id = pool.user_id
   ),
   ranked AS (
     SELECT f.*,
