@@ -600,6 +600,23 @@ BEGIN
 END $$;
 RESET ROLE;
 
+-- MOD-18 (P-0601, TRX-385, closes GAP-MOD18-22; api-coordinator 16 Dec 2026): the member API gets
+-- nothing on the analytics rollups, the store and website aggregates, the A34 saved reports and
+-- schedules, or the A35 research tables: the blanket grant above reaches them, none has row
+-- security, and only the admin API (app_admin_api) and the worker read or write them.
+-- `analytics_events` keeps the member API's INSERT (POST /v1/events, the billing-trials event) and
+-- SELECT on `id` alone, which the ingest's `INSERT ... RETURNING id` needs; nothing else of a row is
+-- readable, and it neither updates nor deletes (erasure deletes run as app_worker, MOD-16's
+-- `erasure.run`). Before the partition step below, which copies the parent's privileges.
+REVOKE ALL ON mv_admin_daily_kpis, mv_admin_daily_kpis_by_country, mv_active_users_daily,
+              mv_moderation_sla, mv_revenue_daily, mv_city_weekly_joins, store_installs_daily,
+              web_redirects_daily, analytics_saved_reports, scheduled_exports, research_studies,
+              research_tasks, research_participants, research_sessions, research_task_results,
+              research_findings, v_research_summary
+  FROM app_api;
+REVOKE SELECT, UPDATE, DELETE ON analytics_events FROM app_api;
+GRANT SELECT (id) ON analytics_events TO app_api;
+
 -- L2 (migration 0080, TRX-253) · Every partition carries exactly its parent's table privileges for
 -- the app roles: the blanket grant above reaches partitions too, so this runs last, on every run.
 -- New partitions get the same from ensure_monthly_partitions(). Only `public`: pg-boss partitions
