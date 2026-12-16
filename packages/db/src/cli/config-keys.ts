@@ -4,9 +4,10 @@ import { readRemoteConfigKeys, renderRemoteConfigKeys } from '../remote-config-k
 // `pnpm db:config-keys`: writes src/generated/remote-config-keys.ts from the remote_config rows
 // of a migrated database (MOD-02-DB-01). Run it after `pnpm db:migrate` whenever a migration adds,
 // removes or retypes a key; a test fails while the file and the database differ.
-const url = process.env.DATABASE_URL;
+// It reads every column of every key, which only the admin login may (migration 0095).
+const url = process.env.ADMIN_DATABASE_URL;
 if (!url) {
-  console.error('DATABASE_URL is not set. Copy .env.example to .env.development first.');
+  console.error('ADMIN_DATABASE_URL is not set. Copy .env.example to .env.development first.');
   process.exit(1);
 }
 

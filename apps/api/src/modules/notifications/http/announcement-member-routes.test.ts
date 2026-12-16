@@ -36,6 +36,7 @@ const ANNOUNCEMENT = '01936f8e-0000-7000-8000-0000000000a1';
 const token = access.issue({
   memberId: MEMBER,
   sessionId: '01936f8e-0000-7000-8000-000000000003',
+  clientKind: 'app',
 }).token;
 
 const ITEM = {

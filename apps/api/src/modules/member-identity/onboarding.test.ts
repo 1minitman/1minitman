@@ -38,7 +38,7 @@ import { entitlementCacheKey } from './infrastructure/onboarding-store';
 const NOW = new Date('2026-12-09T12:00:00.000Z');
 const MEMBER = '01936f8e-0000-7000-8000-0000000000c1';
 const SESSION = '01936f8e-0000-7000-8000-0000000000c2';
-const CALLER = { memberId: MEMBER, sessionId: SESSION };
+const CALLER = { memberId: MEMBER, sessionId: SESSION, clientKind: 'app' };
 
 const problemOf = async (promise: Promise<unknown>): Promise<ProblemError> => {
   try {
@@ -595,7 +595,9 @@ describe('routes', () => {
     tokens: {
       verify: (token) =>
         Promise.resolve(
-          signedIn && token === 'good' ? { memberId: MEMBER, sessionId: SESSION } : null,
+          signedIn && token === 'good'
+            ? { memberId: MEMBER, sessionId: SESSION, clientKind: 'app' }
+            : null,
         ),
     },
     denyList: { isDenied: () => Promise.resolve(false) },
