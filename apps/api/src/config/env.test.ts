@@ -279,3 +279,16 @@ describe('TRUST_EDGE_CITY_HEADER (TRX-182)', () => {
     }
   });
 });
+
+describe('PUBLIC_FORM_TOKEN_KEY (P-0554, TRX-339)', () => {
+  test('empty or 32 bytes in base64 are taken; any other length is refused', () => {
+    expect(loadEnv(base).PUBLIC_FORM_TOKEN_KEY).toBe('');
+    const key = Buffer.alloc(32, 5).toString('base64');
+    expect(loadEnv({ ...base, PUBLIC_FORM_TOKEN_KEY: key }).PUBLIC_FORM_TOKEN_KEY).toBe(key);
+    for (const bytes of [16, 31, 33]) {
+      expect(() =>
+        loadEnv({ ...base, PUBLIC_FORM_TOKEN_KEY: Buffer.alloc(bytes, 5).toString('base64') }),
+      ).toThrow(/PUBLIC_FORM_TOKEN_KEY/);
+    }
+  });
+});

@@ -47,7 +47,9 @@ const app = async (options: { reports?: Reports; status?: string; perDay?: numbe
   const guards = createMemberGuards({
     tokens: {
       verify: (token) =>
-        Promise.resolve(token === 'me' ? { memberId: ME, sessionId: SESSION } : null),
+        Promise.resolve(
+          token === 'me' ? { memberId: ME, sessionId: SESSION, clientKind: 'app' } : null,
+        ),
     },
     denyList: { isDenied: () => Promise.resolve(false) },
     recentAuth: { isRecent: () => Promise.resolve(true) },

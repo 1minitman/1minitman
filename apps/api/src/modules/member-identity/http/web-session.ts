@@ -1,6 +1,7 @@
 import { HEADER, type Environment, type ProblemCode } from '@1minitman/contracts';
 import type { Context } from 'hono';
 import { createMiddleware } from 'hono/factory';
+import type { ClientKind } from '../../../platform/auth';
 import { ProblemError } from '../../../platform/errors';
 import type { AppEnv } from '../../../platform/http/context';
 import { problemResponse } from '../../../platform/http/problem';
@@ -37,6 +38,13 @@ export const webMode = (
   if (!options) throw new ProblemError('dependency_unavailable');
   return options;
 };
+
+/**
+ * The client a new session records (P-0517, TRX-303): `web` for a request in web mode, else
+ * `app`. Read only where a session starts; a refresh keeps the session's own kind.
+ */
+export const clientKindOf = (web: WebSessionOptions | undefined): ClientKind =>
+  web ? 'web' : 'app';
 
 /** The refresh token from the cookie, read in web mode only. */
 export const presentedCookie = (c: Context<AppEnv>, web: WebSessionOptions | undefined) =>

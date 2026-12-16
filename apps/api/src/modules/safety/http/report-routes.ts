@@ -1,4 +1,8 @@
-import { myReportsRoute, reportCreateRoute } from '@1minitman/contracts/routes';
+import {
+  myReportsRoute,
+  reportCreateRoute,
+  REPORT_MEMBER_STATUSES,
+} from '@1minitman/contracts/routes';
 import { currentMember, type MemberGuards } from '../../../platform/auth/member';
 import { ProblemError } from '../../../platform/errors';
 import type { Router } from '../../../platform/http/router';
@@ -24,7 +28,7 @@ export const mountReportRoutes = (router: Router, deps: ReportRoutesDeps): Route
     if (!deps.reports) throw new ProblemError('dependency_unavailable');
     return deps.reports;
   };
-  const member = deps.guards.requireMember({ allow: ['active', 'restricted', 'suspended'] });
+  const member = deps.guards.requireMember({ allow: REPORT_MEMBER_STATUSES });
 
   router.on(
     'POST',
