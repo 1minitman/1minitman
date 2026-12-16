@@ -2,6 +2,11 @@ import {
   MEETUP_MEMBER_ROUTES,
   MEETUP_PUBLIC_ROUTES,
   venuesSearchRoute,
+  meetupCancelRoute,
+  meetupCreateRoute,
+  meetupDetailRoute,
+  meetupProposalRoute,
+  meetupRsvpRoute,
   ageCheckSubmitRoute,
   badgeLivenessResultRoute,
   badgeLivenessSessionRoute,
@@ -96,8 +101,21 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   callFeedbackRoute,
   // MOD-12-API-05 to -08 (MOD-12-API-01, P-0533); MOD-12-API-02 to -04 mounted theirs
   ...GROUP_MEMBER_ROUTES.filter((route) => !GROUP_ROUTES_MOUNTED.includes(route as never)),
-  // MOD-13-API-03 to -07 (MOD-13-API-01, P-0548); MOD-13-API-02 mounted the venue search
-  ...MEETUP_MEMBER_ROUTES.filter((route) => route !== venuesSearchRoute),
+  // MOD-13-API-04 to -07 (MOD-13-API-01, P-0548); MOD-13-API-02 mounted the venue search and
+  // MOD-13-API-03 the meet-up create, read, answer, proposal and cancel
+  ...MEETUP_MEMBER_ROUTES.filter(
+    (route) =>
+      !(
+        [
+          venuesSearchRoute,
+          meetupCreateRoute,
+          meetupDetailRoute,
+          meetupRsvpRoute,
+          meetupProposalRoute,
+          meetupCancelRoute,
+        ] as readonly unknown[]
+      ).includes(route),
+  ),
 ] as const;
 
 /** The public routes registered docs-only (`/public/v1`), by the task that builds each handler. */
