@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { BUILD_STATUS_EXTENSION } from '@1minitman/contracts/routes';
 import { buildOpenApiDocument, createApp } from '../app';
 import { testAppDeps } from '../platform/observability/test-support';
-import { DOCS_ONLY_MEMBER_ROUTES } from './docs-only';
+import { DOCS_ONLY_MEMBER_ROUTES, DOCS_ONLY_PUBLIC_ROUTES } from './docs-only';
 
 // The docs-only member routes (coordinator, 12 Dec 2026; MOD-06-API-01, P-0409; MOD-07-API-01,
 // P-0425; MOD-08-API-01, P-0439). A handler task that mounts one of these removes it here and in
@@ -49,7 +49,24 @@ const EXPECTED = [
   'POST /v1/groups/{id}/read',
   'PUT /v1/groups/{id}/members/{userId}/role',
   'POST /v1/groups/{id}/transfer',
+  // MOD-13-API-02 to -07 (MOD-13-API-01, P-0548)
+  'GET /v1/venues',
+  'POST /v1/meetups',
+  'GET /v1/meetups/{id}',
+  'POST /v1/meetups/{id}/rsvp',
+  'POST /v1/meetups/{id}/proposals',
+  'POST /v1/meetups/{id}/cancel',
+  'POST /v1/meetups/{id}/checkin',
+  'POST /v1/meetups/{id}/checkin/snooze',
+  'POST /v1/meetups/{id}/feedback',
+  'GET /v1/me/trusted-contacts',
+  'POST /v1/me/trusted-contacts',
+  'DELETE /v1/me/trusted-contacts/{id}',
+  'POST /v1/safety/help',
 ];
+
+/** The docs-only public routes (MOD-13-API-01, P-0548). */
+const EXPECTED_PUBLIC = ['GET /public/v1/share/{token}'];
 
 type Operation = Record<string, unknown>;
 const operations = (surface: 'member' | 'admin' | 'public') => {
@@ -77,14 +94,25 @@ describe('docs-only member routes', () => {
       .map(({ name }) => name)
       .sort();
     expect(marked).toEqual([...EXPECTED].sort());
-    for (const surface of ['admin', 'public'] as const) {
-      expect(operations(surface).filter(({ op }) => BUILD_STATUS_EXTENSION in op)).toEqual([]);
-    }
+    expect(operations('admin').filter(({ op }) => BUILD_STATUS_EXTENSION in op)).toEqual([]);
+  });
+
+  test('the public list and document agree, each marked not-built', () => {
+    expect(
+      DOCS_ONLY_PUBLIC_ROUTES.map(
+        (route) => `${route.method.toUpperCase()} /public/v1${route.path}`,
+      ),
+    ).toEqual(EXPECTED_PUBLIC);
+    const marked = operations('public')
+      .filter(({ op }) => op[BUILD_STATUS_EXTENSION] === 'not-built')
+      .map(({ name }) => name)
+      .sort();
+    expect(marked).toEqual([...EXPECTED_PUBLIC].sort());
   });
 
   test('none of them has a handler: each answers 404', async () => {
     const app = createApp(testAppDeps());
-    for (const name of EXPECTED) {
+    for (const name of [...EXPECTED, ...EXPECTED_PUBLIC]) {
       const [method, template] = name.split(' ') as [string, string];
       // A path parameter gets a well-formed id, so a 404 means no handler, not a bad path.
       const path = template.replace(/\{[^}]+\}/g, '0190a5a0-0000-7000-8000-000000000000');
