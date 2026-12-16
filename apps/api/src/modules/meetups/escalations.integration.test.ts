@@ -29,6 +29,13 @@ import {
 
 const url = process.env.ADMIN_DATABASE_URL;
 
+/**
+ * A member's number for this run (`uq_phone_one_account`: a fixed number fails a second run on the
+ * same database): five random digits per run, then the four the test reads back.
+ */
+const PHONE_RUN = String(Math.floor(Math.random() * 100_000)).padStart(5, '0');
+const phone = (last4: string) => `+23480${PHONE_RUN}${last4}`;
+
 type Who = { adminId: string; cookie: string };
 type Json = Record<string, unknown>;
 
@@ -357,7 +364,7 @@ describe.skipIf(!url)('A15 safety desk on PostgreSQL', () => {
   });
 
   test('the row and the detail: the queue columns without a name, number or place; the cards with the last four digits only', async () => {
-    const a = await member('NG', lagos, '+2348031110001');
+    const a = await member('NG', lagos, phone('0001'));
     const { meetupId, checkinId, other } = await missedDate(a);
     // Nigeria's emergency number is seeded (112, OD-09).
     const [contact] = await database.db.execute<{ id: string }>(sql`
@@ -385,7 +392,7 @@ describe.skipIf(!url)('A15 safety desk on PostgreSQL', () => {
     });
     // No contact name, no number, no place in the queue row (coordinator, 15 Dec 2026).
     const text = JSON.stringify(row);
-    for (const secret of ['Kemi', 'sister', '0042', '0001', '6.43', '3.42']) {
+    for (const secret of ['Kemi', 'sister', '0042', '0001', 'latitude', 'longitude']) {
       expect(text.includes(secret)).toBe(false);
     }
 
@@ -410,12 +417,12 @@ describe.skipIf(!url)('A15 safety desk on PostgreSQL', () => {
     });
     expect((detail.emergency as Json | null)?.number).toBeTruthy();
     const detailText = JSON.stringify(detail);
-    for (const secret of ['+2348039990042', '+2348031110001', '6.43', '3.42']) {
+    for (const secret of ['+2348039990042', phone('0001'), 'latitude', 'longitude']) {
       expect(detailText.includes(secret)).toBe(false);
     }
 
     // A help escalation without a check-in: no last four digits, no location (0142's rule).
-    const help = await escalation(await member('NG', null, '+2348031110002'), 'need_help', 1);
+    const help = await escalation(await member('NG', null, phone('0002')), 'need_help', 1);
     expect(await json(await call(global, 'GET', `/escalations/${help}`))).toMatchObject({
       meetup: null,
       checkin: null,
@@ -511,16 +518,29 @@ describe.skipIf(!url)('A15 safety desk on PostgreSQL', () => {
     expect(await auditOf(other)).toEqual(['escalation.status.update']);
   });
 
-  test('assign: writes escalation.assign; only an active holder of safety.escalations', async () => {
+  test('assign: writes escalation.assign; only an active holder of safety.escalations whose scope covers the escalation', async () => {
     const id = await escalation(await member('NG', lagos), 'need_help', 4);
     const assign = (adminId: string) =>
       call(global, 'POST', `/escalations/${id}/assign`, { reason, admin_id: adminId });
-    expect((await assign(noDesk.adminId)).status).toBe(422);
-    expect((await assign(suspended)).status).toBe(422);
+    const refusal = async (adminId: string) => {
+      const res = await assign(adminId);
+      const body = (await res.json()) as { errors?: { path: string; code: string }[] };
+      return [res.status, body.errors?.map((e) => `${e.path}/${e.code}`)];
+    };
+    expect(await refusal(noDesk.adminId)).toEqual([422, ['admin_id/not_allowed']]);
+    expect(await refusal(suspended)).toEqual([422, ['admin_id/not_allowed']]);
+    // Out of scope (coordinator, 16 Dec 2026): a Ghana-only desk admin cannot take a Lagos case.
+    expect(await refusal(ghana.adminId)).toEqual([422, ['admin_id/not_allowed']]);
+    // A city, a country and the safety_desk queue that cover it can.
+    for (const who of [lagosOnly, queueDesk]) expect((await assign(who.adminId)).status).toBe(200);
     const res = await assign(nigeria.adminId);
     expect(res.status).toBe(200);
     expect(await json(res)).toMatchObject({ id, assigned_admin_id: nigeria.adminId });
-    expect(await auditOf(id)).toEqual(['escalation.assign']);
+    expect(await auditOf(id)).toEqual([
+      'escalation.assign',
+      'escalation.assign',
+      'escalation.assign',
+    ]);
     expect(await timelineOf(id)).toEqual([]);
   });
 

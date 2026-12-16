@@ -39,6 +39,7 @@ export type {
 export {
   ESCALATION_PERMISSION,
   SAFETY_DESK_QUEUE,
+  escalationCoveredBy,
   escalationScopeCondition,
 } from './domain/escalations';
 export { mountEscalationRoutes, type EscalationRoutesDeps } from './http/escalation-routes';

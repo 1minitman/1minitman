@@ -473,7 +473,7 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     ['escalation.status.update'],
   ),
   'POST /admin/v1/escalations/{id}/assign': mod13(
-    'assign: writes escalation.assign; only an active holder of safety.escalations',
+    'assign: writes escalation.assign; only an active holder of safety.escalations whose scope covers the escalation',
     ['escalation.assign'],
   ),
   'POST /admin/v1/media/{id}/claim': mod04(['media.claim']),
