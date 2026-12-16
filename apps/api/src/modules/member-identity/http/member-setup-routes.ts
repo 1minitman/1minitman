@@ -4,6 +4,7 @@ import {
   legalDocumentRoute,
   locationRoute,
   nicknameRoute,
+  ONBOARDING_MEMBER_STATUSES,
 } from '@1minitman/contracts/routes';
 import type { z } from '@hono/zod-openapi';
 import { currentMember, type MemberGuards } from '../../../platform/auth';
@@ -40,18 +41,14 @@ export const mountMemberSetupRoutes = (router: Router, deps: MemberSetupRoutesDe
   router.on(
     'PUT',
     '/me/nickname',
-    deps.guards.requireMember({ allow: ['onboarding', 'active', 'restricted'] }),
+    deps.guards.requireMember({ allow: ONBOARDING_MEMBER_STATUSES }),
   );
   router.on(
     'PUT',
     '/me/location',
-    deps.guards.requireMember({ allow: ['onboarding', 'active', 'restricted'] }),
+    deps.guards.requireMember({ allow: ONBOARDING_MEMBER_STATUSES }),
   );
-  router.on(
-    'POST',
-    '/consents',
-    deps.guards.requireMember({ allow: ['onboarding', 'active', 'restricted'] }),
-  );
+  router.on('POST', '/consents', deps.guards.requireMember({ allow: ONBOARDING_MEMBER_STATUSES }));
 
   router.openapi(nicknameRoute, async (c) => {
     const setup = need();
