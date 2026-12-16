@@ -19,7 +19,10 @@ const TICKET = `/admin/v1/support/tickets/${ID}`;
 const guards: AdminGuards = {
   requireAdmin: (permission, options) =>
     createMiddleware<AppEnv>(async (c, next) => {
-      if (c.req.header('x-test-deny') === permission) return problemResponse(c, 'permission');
+      // `x-test-deny`: the permissions the admin lacks, comma-separated.
+      if ((c.req.header('x-test-deny') ?? '').split(',').includes(permission)) {
+        return problemResponse(c, 'permission', { permission });
+      }
       // As the real guard: a country-scoped admin holds the permission only on a route that
       // matches its target against the scopes itself (`{ scoped: true }`).
       if (c.req.header('x-test-country-admin') === '1' && options?.scoped !== true) {
@@ -104,6 +107,8 @@ const recording = () => {
   return { store, calls };
 };
 
+/** The permissions whose scopes the routes read, in order. */
+const scoped: string[] = [];
 const appWith = (store?: AdminSupportStore, withScopes = true) => {
   const app = createRouter();
   app.use('*', requestContext(createLogger('error')));
@@ -113,7 +118,16 @@ const appWith = (store?: AdminSupportStore, withScopes = true) => {
     guards,
     idempotency: createMemoryIdempotencyStore(),
     ...(withScopes
-      ? { scopesOf: () => Promise.resolve([{ kind: 'country' as const, value: 'NG' }]) }
+      ? {
+          scopesOf: (_adminId: string, permission: string) => {
+            scoped.push(permission);
+            return Promise.resolve(
+              permission === 'cases.read'
+                ? [{ kind: 'global' as const, value: null }]
+                : [{ kind: 'country' as const, value: 'NG' }],
+            );
+          },
+        }
       : {}),
     ...(store ? { store } : {}),
   });
@@ -149,7 +163,11 @@ describe('admin support routes', () => {
     expect(page.items[0]).not.toHaveProperty('position');
     expect(calls[0]).toEqual([
       'queue',
-      { adminId: ADMIN, scopes: [{ kind: 'country', value: 'NG' }] },
+      {
+        adminId: ADMIN,
+        scopes: [{ kind: 'country', value: 'NG' }],
+        caseScopes: [{ kind: 'global', value: null }],
+      },
       { status: 'pending_agent', assigned: 'me', priority: 3 },
       ADMIN_SUPPORT_PAGE,
     ]);
@@ -213,10 +231,95 @@ describe('admin support routes', () => {
           'POST',
           `${TICKET}/messages`,
           { body: 'x' },
-          { 'x-test-deny': 'support.tickets' },
+          { 'x-test-deny': 'cases.read,support.tickets' },
         )
       ).status,
     ).toBe(403);
+  });
+
+  test('every route reads support.tickets and cases.read; the store gets both, the write actor too', async () => {
+    const { store, calls } = recording();
+    const app = appWith(store);
+    scoped.length = 0;
+    await app.request(`/admin/v1/support/tickets/${ID}`);
+    expect([...scoped].sort()).toEqual(['cases.read', 'support.tickets']);
+    expect((await send(app, 'POST', `${TICKET}/notes`, { body: 'Note' })).status).toBe(201);
+    expect(calls.at(-1)?.[1]).toMatchObject({
+      adminId: ADMIN,
+      scopes: [{ kind: 'country', value: 'NG' }],
+      caseScopes: [{ kind: 'global', value: null }],
+      context: { permissionKey: 'support.tickets' },
+    });
+  });
+
+  test('the gate: support.tickets or cases.read lets every route through; neither is 403 naming support.tickets', async () => {
+    const { store } = recording();
+    const app = appWith(store);
+    const routes = (headers: Record<string, string>) => [
+      app.request('/admin/v1/support/tickets', { headers }),
+      app.request(`/admin/v1/support/tickets/${ID}`, { headers }),
+      send(app, 'POST', `${TICKET}/messages`, { body: 'Hi' }, headers),
+      send(app, 'POST', `${TICKET}/notes`, { body: 'Note' }, headers),
+      send(app, 'PATCH', `${TICKET}`, { priority: 4 }, { ...headers, 'If-Match': '"17"' }),
+      send(app, 'POST', `${TICKET}/merge`, { target_id: ID }, headers),
+      send(app, 'POST', `${TICKET}/escalate`, undefined, headers),
+    ];
+    const statuses = async (headers: Record<string, string>) =>
+      (await Promise.all(routes(headers))).map((res) => res.status);
+    const ok = [200, 200, 201, 201, 200, 200, 201];
+    // Trust and safety (no support.tickets), a support agent (no cases.read), both: let through;
+    // a country-scoped one too (the gate is scoped for each permission).
+    expect(await statuses({ 'x-test-deny': 'support.tickets' })).toEqual(ok);
+    expect(await statuses({ 'x-test-deny': 'cases.read' })).toEqual(ok);
+    expect(await statuses({})).toEqual(ok);
+    expect(
+      await statuses({ 'x-test-deny': 'support.tickets', 'x-test-country-admin': '1' }),
+    ).toEqual(ok);
+    // Neither: the refusal of today, 403 `permission` naming support.tickets, on every route.
+    for (const res of await Promise.all(routes({ 'x-test-deny': 'cases.read,support.tickets' }))) {
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({
+        reason: 'permission',
+        permission: 'support.tickets',
+      });
+    }
+  });
+
+  test('the audit context names a permission the admin holds: cases.read for trust and safety alone', async () => {
+    const { store, calls } = recording();
+    const contextOf = async (scopes: { kind: 'country'; value: string }[]) => {
+      const app = createRouter();
+      app.use('*', requestContext(createLogger('error')));
+      app.onError(errorHandler);
+      const admin = createRouter().basePath('/admin/v1') as Router;
+      mountAdminSupportRoutes(admin, {
+        guards,
+        idempotency: createMemoryIdempotencyStore(),
+        scopesOf: (_id, permission) =>
+          Promise.resolve(
+            permission === 'support.tickets' ? scopes : [{ kind: 'global', value: null }],
+          ),
+        store,
+      });
+      app.route('/', admin);
+      await send(app as unknown as Router, 'POST', `${TICKET}/notes`, { body: 'Note' });
+      return (calls.at(-1)?.[1] as { context: { permissionKey: string } }).context.permissionKey;
+    };
+    expect(await contextOf([])).toBe('cases.read');
+    expect(await contextOf([{ kind: 'country', value: 'NG' }])).toBe('support.tickets');
+  });
+
+  test('a safety ticket the store hides answers 404 on detail, as a missing one', async () => {
+    const { store } = recording();
+    const app = appWith({ ...store, detail: () => Promise.resolve(null) });
+    const hidden = await app.request(`/admin/v1/support/tickets/${ID}`);
+    const missing = await app.request(`/admin/v1/support/tickets/${crypto.randomUUID()}`);
+    expect([hidden.status, missing.status]).toEqual([404, 404]);
+    const strip = (body: unknown) => {
+      const { instance: _i, request_id: _r, ...rest } = body as Record<string, unknown>;
+      return rest;
+    };
+    expect(strip(await hidden.json())).toEqual(strip(await missing.json()));
   });
 
   test('without a store every route answers 503', async () => {
@@ -282,7 +385,11 @@ describe('admin support routes', () => {
     // The store got the country scope to filter by.
     expect(calls[0]).toEqual([
       'queue',
-      { adminId: ADMIN, scopes: [{ kind: 'country', value: 'NG' }] },
+      {
+        adminId: ADMIN,
+        scopes: [{ kind: 'country', value: 'NG' }],
+        caseScopes: [{ kind: 'global', value: null }],
+      },
       {},
       ADMIN_SUPPORT_PAGE,
     ]);
