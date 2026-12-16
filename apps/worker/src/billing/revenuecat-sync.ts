@@ -2,6 +2,7 @@ import type { Database } from '@1minitman/db';
 import type postgres from 'postgres';
 import type { Logger } from '../platform/logger';
 import { applyFlutterwave, type StoredFlutterwaveEvent } from './flutterwave-sync';
+import { applyDisputeDecision, isDisputeEvent } from './dispute-decision';
 import { applyRefund, isRefundEvent, type RefundDeps } from './refund-sync';
 import { applyTrialStart, isTrialStart } from './trial-sync';
 import { BillingSyncRefusal, memberOf } from './sync-common';
@@ -17,6 +18,7 @@ import {
   type FlutterwaveSubscriptionControl,
   type ProviderSubscriber,
   type RevenueCatClient,
+  type FlutterwaveChargebacks,
   trialIdentityKey,
   type TrialIdentitySettings,
 } from '@1minitman/billing';
@@ -44,6 +46,8 @@ export interface BillingSyncDeps {
   deployment?: FlutterwaveEnvironment;
   /** The refund calls (P-0519); absent or null while their secret key is unset. */
   refunds?: Omit<RefundDeps, 'flutterwave' | 'database'>;
+  /** Flutterwave's chargebacks, for an admin's dispute decision (P-0520); null without the key. */
+  chargebacks?: FlutterwaveChargebacks | null;
   logger: Logger;
   /** After the commit: clears `ent:{member}` and publishes `entitlements.changed`. */
   notify(memberId: string): Promise<void>;
@@ -425,6 +429,14 @@ const processOne = async (
           },
           claimed.payload,
         );
+        await tx`
+          UPDATE webhook_events SET status = 'processed', processed_at = now(),
+                 attempts = attempts + 1
+           WHERE id = ${claimed.id}::uuid`;
+        return 'done' as const;
+      }
+      if (isDisputeEvent(claimed.payload)) {
+        member = await applyDisputeDecision(tx, deps.chargebacks ?? null, claimed.payload);
         await tx`
           UPDATE webhook_events SET status = 'processed', processed_at = now(),
                  attempts = attempts + 1

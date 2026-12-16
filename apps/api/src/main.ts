@@ -48,6 +48,7 @@ import {
 } from './modules/catalogues';
 import {
   createWebCheckoutModule,
+  postgresDisputeStore,
   postgresRefundReads,
   registerBillingExecutors,
   registerBillingWebhooks,
@@ -1033,6 +1034,7 @@ const app = createApp({
     platformAdmin: { repository: createPlatformAdminRepository(adminDatabase) },
     translations,
     adminRefunds: postgresRefundReads(adminDatabase),
+    adminDisputes: postgresDisputeStore(adminDatabase),
     // MOD-10-API-01 (P-0506): the plans read; the max-age and the compare-row flags are read at
     // each request.
     plans: createPlans({
