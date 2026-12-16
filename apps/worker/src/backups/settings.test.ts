@@ -24,6 +24,8 @@ test('names every missing setting, never a value', () => {
     ok: false,
     missing: [
       'BACKUP_DATABASE_URL',
+      // No APP_ENV: not a local machine, so no default bucket name (P-0532).
+      'R2_BUCKET_BACKUPS',
       'R2_ACCOUNT_ID',
       'R2_BACKUPS_ACCESS_KEY_ID',
       'AWS_REGION',
@@ -35,8 +37,8 @@ test('names every missing setting, never a value', () => {
   expect(JSON.stringify(settings)).not.toContain('only-this');
 });
 
-test('uses the backups credentials, the account endpoint and the default bucket', () => {
-  const settings = backupSettingsFromEnv(full);
+test('uses the backups credentials, the account endpoint and the default bucket on a local machine', () => {
+  const settings = backupSettingsFromEnv({ ...full, APP_ENV: 'local' });
   if (!settings.ok) throw new Error('expected settings');
   expect(settings.runtime.pgDump).toBe('pg_dump');
   expect(settings.runtime.target).toEqual({
@@ -75,12 +77,30 @@ test('reads the validated process environment (here an explicit one)', () => {
 });
 
 const keyPair = generateKeyPairText();
+const named = { R2_BUCKET_BACKUPS: 'staging-backups' };
 const storage = {
   BACKUP_DATABASE_URL: full.BACKUP_DATABASE_URL,
   R2_ACCOUNT_ID: full.R2_ACCOUNT_ID,
   R2_BACKUPS_ACCESS_KEY_ID: full.R2_BACKUPS_ACCESS_KEY_ID,
   R2_BACKUPS_SECRET_ACCESS_KEY: full.R2_BACKUPS_SECRET_ACCESS_KEY,
+  ...named,
 };
+
+test('outside local a missing bucket name is missing, never a default (P-0532)', () => {
+  const { R2_BUCKET_BACKUPS: _named, ...unnamed } = storage;
+  for (const APP_ENV of ['dev', 'demo', 'staging'] as const) {
+    expect(
+      backupSettingsFromEnv({ APP_ENV, ...unnamed, BACKUP_PUBLIC_KEY: keyPair.publicKey }),
+    ).toEqual({ ok: false, missing: ['R2_BUCKET_BACKUPS'] });
+  }
+  const local = backupSettingsFromEnv({
+    APP_ENV: 'local',
+    ...unnamed,
+    BACKUP_PUBLIC_KEY: keyPair.publicKey,
+  });
+  if (!local.ok) throw new Error('expected settings');
+  expect(local.runtime.target.bucket).toBe('backups');
+});
 
 test('outside production the key pair is the default and needs no AWS setting', async () => {
   for (const APP_ENV of [undefined, 'local', 'staging'] as const) {
@@ -99,7 +119,7 @@ test('outside production the key pair is the default and needs no AWS setting', 
     const { wrapped } = await settings.runtime.dataKeys.generate();
     await expect(settings.runtime.dataKeys.unwrap(wrapped)).rejects.toThrow('BACKUP_PRIVATE_KEY');
   }
-  const kms = backupSettingsFromEnv({ ...full, APP_ENV: 'staging' });
+  const kms = backupSettingsFromEnv({ ...full, ...named, APP_ENV: 'staging' });
   if (!kms.ok) throw new Error('expected settings');
   expect(kms.runtime.dataKeys.mode).toBe('kms');
 });
@@ -131,7 +151,7 @@ test('production accepts kms only, and kms is its default', () => {
     ok: false,
     missing: ['AWS_REGION', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_KMS_KEY_ID'],
   });
-  const accepted = backupSettingsFromEnv({ ...full, APP_ENV: 'production' });
+  const accepted = backupSettingsFromEnv({ ...full, ...named, APP_ENV: 'production' });
   if (!accepted.ok) throw new Error('expected settings');
   expect(accepted.runtime.dataKeys.mode).toBe('kms');
 });

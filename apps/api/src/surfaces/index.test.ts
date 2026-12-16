@@ -54,7 +54,8 @@ describe('the member surface', () => {
   // `maintenance`. The refresh token is optional in the body since the web app's cookie mode
   // (MOD-03-API-09), so its probe sends an empty one, which its body check refuses.
   test.each([
-    ['/reports', 'the in-app safety report (owner)', 200],
+    // Mounted by MOD-09-API-04: past the read-only guard, its member guard answers 401.
+    ['/reports', 'the in-app safety report (owner; the member guard answers 401)', 401],
     ['/auth/logout', 'sign-out (owner; the member guard answers 401)', 401],
     ['/auth/refresh', 'token refresh (coordinator)', 422],
     ['/auth/password/login', 'sign-in (coordinator)', 422],

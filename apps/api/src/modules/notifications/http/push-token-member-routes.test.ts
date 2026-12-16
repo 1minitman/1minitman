@@ -40,7 +40,7 @@ const guardsFor = (status: AccountStatus) =>
 
 const MEMBER = '01936f8e-0000-7000-8000-000000000001';
 const SESSION = '01936f8e-0000-7000-8000-000000000003';
-const bearer = `Bearer ${access.issue({ memberId: MEMBER, sessionId: SESSION }).token}`;
+const bearer = `Bearer ${access.issue({ memberId: MEMBER, sessionId: SESSION, clientKind: 'app' }).token}`;
 const EXPO = 'ExponentPushToken[abcDEF_123-x]';
 
 const RECORD: PushToken = {

@@ -6,6 +6,7 @@ import {
   locked,
   locking,
   LOCK_WAIT_MS,
+  migrationUrl,
   workerUrl,
 } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
@@ -46,11 +47,13 @@ const recordingRedis = (fail = false) => {
 
 describe.skipIf(!databaseTestsReady)('Spotlight jobs', () => {
   let db: Database;
+  /** Config is changed as the owner: the worker only reads it (migration 0095). */
+  let configOwner: Database;
   let n = 0;
   let cityId = 0;
 
   const setConfig = (key: string, value: unknown) =>
-    db.db.execute(sql`
+    configOwner.db.execute(sql`
       UPDATE remote_config SET value = ${JSON.stringify(value)}::jsonb WHERE key = ${key}`);
   /** Spotlight on for the body (19:00–21:00 local, 30-minute turns), off again after. */
   const withSpotlightOn = async (body: () => Promise<void>) => {
@@ -66,6 +69,12 @@ describe.skipIf(!databaseTestsReady)('Spotlight jobs', () => {
 
   beforeAll(async () => {
     db = createDatabase({ url: workerUrl ?? '', surface: 'worker', appEnv: 'local', max: 3 });
+    configOwner = createDatabase({
+      url: migrationUrl ?? '',
+      surface: 'worker',
+      appEnv: 'local',
+      max: 1,
+    });
     const [city] = await db.db.execute<{ id: number }>(sql`
       INSERT INTO cities (country, name, ascii_name, admin_area, centroid, timezone)
       VALUES ('NG', ${`Spl ${run}`}, ${`Spl ${run}`}, ${`t-spl-${run}`},
@@ -79,6 +88,7 @@ describe.skipIf(!databaseTestsReady)('Spotlight jobs', () => {
       await db.db.execute(sql`DELETE FROM cities WHERE id = ${cityId}`);
     });
     await db.close();
+    await configOwner.close();
   });
 
   const member = async (
