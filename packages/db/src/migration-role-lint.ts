@@ -17,7 +17,7 @@ export const APP_ROLES = [
   'app_backup',
 ] as const;
 
-const ROLE = new RegExp(`\\b(?:${APP_ROLES.join('|')})\\b`, 'g');
+const ROLE = new RegExp(`\\b(?:${APP_ROLES.join('|')})\\b`, 'gi');
 
 export interface RoleFinding {
   line: number;
@@ -51,10 +51,13 @@ export const executableText = (sql: string): string => {
       out = blank(out, i, stop);
       i = stop;
     } else if (c === "'") {
-      // A string literal; '' inside is an escaped quote.
+      // A string literal; '' inside is an escaped quote, and in an E'…' string so is \'.
+      const escapes =
+        i > 0 && /[Ee]/.test(sql[i - 1]!) && (i < 2 || !/[A-Za-z0-9_]/.test(sql[i - 2]!));
       let j = i + 1;
       while (j < n) {
-        if (sql[j] === "'" && sql[j + 1] === "'") j += 2;
+        if (escapes && sql[j] === '\\') j += 2;
+        else if (sql[j] === "'" && sql[j + 1] === "'") j += 2;
         else if (sql[j] === "'") break;
         else j += 1;
       }
@@ -74,14 +77,14 @@ export const executableText = (sql: string): string => {
       const body = sql.slice(j + 1, end === -1 ? n : end);
       // What the body belongs to: the statement text since the last semicolon.
       const before = out.slice(Math.max(0, out.lastIndexOf(';', i) + 1), i);
-      const isDo = /^\s*DO\s*$/i.test(before);
+      const isDo = /^\s*DO(?:\s+LANGUAGE\s+[A-Za-z_]+)?\s*$/i.test(before);
       // A DO block runs now: kept unless it consults pg_roles. Anything else (a function or
       // procedure body) runs only when called: blanked.
-      if (!isDo || /\bpg_roles\b/.test(body)) {
+      // The DO body's own comments and strings are not statements, nor a guard.
+      const inner = isDo ? executableText(body) : '';
+      if (!isDo || /\bpg_roles\b/i.test(inner)) {
         out = blank(out, i, stop);
       } else {
-        // The DO body itself is scanned for its own comments and strings.
-        const inner = executableText(body);
         out = out.slice(0, j + 1) + inner + out.slice(j + 1 + inner.length);
       }
       i = stop;
@@ -98,7 +101,7 @@ export const roleFindings = (sql: string): RoleFinding[] => {
   const findings: RoleFinding[] = [];
   for (const match of text.matchAll(ROLE)) {
     const line = text.slice(0, match.index).split('\n').length;
-    findings.push({ line, role: match[0] });
+    findings.push({ line, role: match[0].toLowerCase() });
   }
   return findings;
 };

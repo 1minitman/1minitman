@@ -71,6 +71,46 @@ END $$;`;
     expect(roleFindings(bare)).toEqual([{ line: 5, role: 'app_queue' }]);
   });
 
+  // The review of 81328472 (reviewer-agent): four ways a statement slipped through.
+  test('DO LANGUAGE plpgsql $$ … $$ is a DO block, not a function body', () => {
+    expect(
+      roleFindings('DO LANGUAGE plpgsql $$\nBEGIN\n  GRANT SELECT ON t TO app_api;\nEND $$;'),
+    ).toEqual([{ line: 3, role: 'app_api' }]);
+  });
+
+  test('pg_roles only in a comment or a string inside the DO is no guard', () => {
+    const commented = `DO $$
+BEGIN
+  -- would check pg_roles here
+  GRANT SELECT ON t TO app_worker;
+END $$;`;
+    expect(roleFindings(commented)).toEqual([{ line: 4, role: 'app_worker' }]);
+    const quoted = "DO $$ BEGIN RAISE NOTICE 'pg_roles'; GRANT SELECT ON t TO app_backup; END $$;";
+    expect(roleFindings(quoted)).toEqual([{ line: 1, role: 'app_backup' }]);
+  });
+
+  test('an app role in upper or mixed case is still a role', () => {
+    expect(roleFindings('GRANT SELECT ON t TO APP_API;\nGRANT SELECT ON t TO App_Worker;')).toEqual(
+      [
+        { line: 1, role: 'app_api' },
+        { line: 2, role: 'app_worker' },
+      ],
+    );
+  });
+
+  test("an E'…' string ends at its own quote, not at a backslash-escaped one", () => {
+    expect(roleFindings("SELECT E'it\\'s app_api'; GRANT SELECT ON t TO app_queue;")).toEqual([
+      { line: 1, role: 'app_queue' },
+    ]);
+    // A plain string keeps backslashes literal: 'a\' ends after the backslash.
+    expect(roleFindings("SELECT 'a\\'; GRANT SELECT ON t TO app_readonly;")).toEqual([
+      { line: 1, role: 'app_readonly' },
+    ]);
+  });
+
+  // Not caught, by design (a note of the review): a grant after the guarded IF in the same DO block
+  // counts as guarded. The block consults pg_roles, which is the form the migrations use.
+
   test('a role name inside a longer word is not a role', () => {
     expect(roleFindings('CREATE TABLE app_api_tokens (id int);')).toEqual([]);
   });
