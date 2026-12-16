@@ -642,10 +642,10 @@ describe.skipIf(!url)('A12 badge review on PostgreSQL', () => {
   });
 
   test('decide never refunds: refunds are the worker job badge.refund (rule 15)', async () => {
-    // At the module boundary: the module offers no refund or payment dependency at all.
-    expect(
-      Object.keys(await import('./index')).filter((name) => /refund|payment/i.test(name)),
-    ).toEqual([]);
+    // At the module boundary: nothing the module exports can refund. MOD-06-API-05 (P-0415) adds
+    // the read-only `BadgePayment` port its plan requires (a paid purchase and a refund's state);
+    // it refunds nothing, so only refund names are checked (coordinator, 15 Dec 2026).
+    expect(Object.keys(await import('./index')).filter((name) => /refund/i.test(name))).toEqual([]);
     const { appId, txId } = await application();
     const res = await call(global, 'POST', `/badges/${appId}/decide`, refusal);
     expect(res.status).toBe(200);

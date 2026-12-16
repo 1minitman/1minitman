@@ -1,0 +1,220 @@
+{
+  "paths": {
+    "/v1/legal/{kind}": {
+      "get": {
+        "tags": [
+          "Member setup"
+        ],
+        "summary": "Read a legal document",
+        "description": "C5 and A5. The current version in the locale asked, else English (GAP-MOD03-60). Outside production the latest draft stands in while nothing is published. With `version`, that published version instead, in effect or not (GAP-MOD16-03, TRX-021; MOD-16-API-01); an unknown or unpublished version is 404.",
+        "security": [],
+        "x-rate-limit-policy": null,
+        "parameters": [
+          {
+            "schema": {
+              "$ref": "#/components/schemas/LegalKind"
+            },
+            "required": true,
+            "name": "kind",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "pcm",
+                "fr"
+              ],
+              "description": "Defaults to `en`; a locale without the document falls back to `en` (GAP-MOD03-60)."
+            },
+            "required": false,
+            "description": "Defaults to `en`; a locale without the document falls back to `en` (GAP-MOD03-60).",
+            "name": "locale",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 20,
+              "pattern": "^[0-9]+\\.[0-9]+$",
+              "description": "One named published version instead of the one in effect (GAP-MOD16-03, TRX-021; MOD-16-API-01). The same locale fallback applies."
+            },
+            "required": false,
+            "description": "One named published version instead of the one in effect (GAP-MOD16-03, TRX-021; MOD-16-API-01). The same locale fallback applies.",
+            "name": "version",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The document.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegalDocument"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "LegalDocument": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/LegalKind"
+          },
+          "locale": {
+            "type": "string",
+            "enum": [
+              "en",
+              "pcm",
+              "fr"
+            ],
+            "description": "The locale actually served."
+          },
+          "version": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "short_version_md": {
+            "type": "string"
+          },
+          "body_md": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "published",
+              "draft"
+            ],
+            "description": "Always `published` in production; elsewhere the latest draft stands in."
+          },
+          "published_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "effective_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "is_material_change": {
+            "type": "boolean"
+          },
+          "reaccept_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "From this time a member is asked to accept this version (rule 8)."
+          },
+          "change_summary": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "locale",
+          "version",
+          "title",
+          "short_version_md",
+          "body_md",
+          "status",
+          "published_at",
+          "effective_at",
+          "is_material_change",
+          "reaccept_from",
+          "change_summary"
+        ]
+      },
+      "LegalKind": {
+        "type": "string",
+        "enum": [
+          "terms",
+          "privacy",
+          "guidelines",
+          "biometric_notice",
+          "cookies",
+          "accessibility",
+          "offer_terms",
+          "refund_policy"
+        ]
+      }
+    }
+  }
+}
