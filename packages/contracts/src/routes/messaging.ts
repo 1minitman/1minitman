@@ -348,7 +348,7 @@ export const directSpecCreateRoute = createRoute({
   path: '/direct-specs',
   summary: 'Send a Direct Spec (D11)',
   description:
-    'Gold only (403 `entitlement`, upsell `D15` Gold); `direct_specs.per_week` (20 a week) and at most `gold.new_account_abroad_ds_7d` abroad in the first 7 days of Gold: 402 `quota_exhausted` with `limit` and `used` (rule 16). `note` is 1 to `direct_spec.note_max` characters; the contact-detail filter refuses it with 422 `safety_filter`. 403 `restricted`, 403 `blocked`; 409 `conversation_exists` for a pending request or a live thread (`uq_dm_pending_pair`, `uq_conv_live_pair`; rule 17). The answer’s `status` is `pending` or `filtered`. Idempotent by `uq_dm_pending_pair`; an `Idempotency-Key` is also accepted (Recommendation, §4.1).',
+    'Gold only (403 `entitlement`, upsell `D15` Gold); `direct_specs.per_week` (20 a week) and at most `gold.new_account_abroad_ds_7d` abroad in the first 7 days of Gold: 402 `quota_exhausted` with `limit` and `used` (rule 16). `note` is 1 to `direct_spec.note_max` characters; the contact-detail filter refuses it with 422 `safety_filter`. 403 `restricted`; a member who cannot be reached (hidden, gone, or a block either way) is 404 `not_found`, so a block is never told; 409 `conversation_exists` for a pending request or a live thread (`uq_dm_pending_pair`, `uq_conv_live_pair`; rule 17). The answer’s `status` is `pending` or `filtered`. Idempotent by `uq_dm_pending_pair`; an `Idempotency-Key` is also accepted (Recommendation, §4.1).',
   request: {
     headers: z.object({ 'idempotency-key': IdempotencyKeySchema.optional() }),
     body: { content: json(DirectSpecRequestSchema), required: true },
@@ -360,7 +360,6 @@ export const directSpecCreateRoute = createRoute({
       'entitlement',
       'quota_exhausted',
       'restricted',
-      'blocked',
       'safety_filter',
       'conversation_exists',
       'not_found',

@@ -55,12 +55,9 @@ export const postgresMatchReader = (database: Database): MatchReader => {
                    LIMIT 1) AS main_photo,
                  CASE WHEN p.show_distance AND p.location IS NOT NULL AND v.location IS NOT NULL
                       THEN ST_Distance(p.location, v.location) / 1000 END AS distance_km,
-                 ARRAY(SELECT mine.set_key || ':' || o.key FROM profile_answers mine
-                         JOIN profile_answers theirs ON theirs.option_id = mine.option_id
-                         JOIN options o ON o.id = mine.option_id
-                        WHERE mine.user_id = ${memberId}::uuid AND theirs.user_id = m.other
-                          AND NOT o.is_prefer_not_to_say
-                        ORDER BY mine.set_key, o.sort, o.key) AS shared,
+                 -- Migration 0123 (TRX-306): consent-gated keys only on this live full match, under
+                 -- both consents, while my answer is older than the match.
+                 shared_spec_keys(${memberId}::uuid, m.other, m.id) AS shared,
                  p.presence_pref = 'invisible' AS invisible
             FROM m
             JOIN profiles p ON p.user_id = m.other

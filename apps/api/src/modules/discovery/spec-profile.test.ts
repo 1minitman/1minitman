@@ -181,7 +181,7 @@ describe('the D4 routes', () => {
   const guards: MemberGuards = {
     requireMember: () =>
       createMiddleware<AppEnv>(async (c, next) => {
-        c.set('member', { memberId: VIEWER, sessionId: 's' });
+        c.set('member', { memberId: VIEWER, sessionId: 's', clientKind: 'app' });
         await next();
       }),
     requireRecentAuth: () => createMiddleware<AppEnv>(async (_c, next) => next()),
