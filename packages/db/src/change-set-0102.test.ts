@@ -197,13 +197,23 @@ describe.skipIf(!ready)('0102 · the age-check visibility guard (GAP-MOD09-49)',
     expect(seen).toEqual({ hidden: true, reason: 'age_check' });
   });
 
-  test("the member's own unhide during an open check keeps their profile hidden", async () => {
+  // Since P-0478 (#473) the member login holds no write on is_hidden at all, so the member's own
+  // unhide is refused by the grant before the guard runs; the profile stays hidden either way.
+  test("the member's own unhide during an open check is refused; their profile stays hidden", async () => {
     const seen = await rolledBack(async (tx) => {
       const member = await hiddenMember(tx, 'member_break');
       await ageCheck(tx, member, 'open');
-      return unhideAs(tx, member, 'app_api');
+      await tx`SAVEPOINT own_unhide`;
+      const refused = await unhideAs(tx, member, 'app_api').then(
+        () => 'ok',
+        (error: { code?: string }) => error.code ?? 'error',
+      );
+      await tx`ROLLBACK TO SAVEPOINT own_unhide`;
+      const [row] = await tx<{ hidden: boolean; reason: string | null }[]>`
+        SELECT is_hidden AS hidden, hidden_reason AS reason FROM profiles WHERE user_id = ${member}::uuid`;
+      return { refused, ...row! };
     });
-    expect(seen).toEqual({ hidden: true, reason: 'age_check' });
+    expect(seen).toEqual({ refused: '42501', hidden: true, reason: 'member_break' });
   });
 
   test('a newest check passed (after an earlier failed one) lets the profile show', async () => {

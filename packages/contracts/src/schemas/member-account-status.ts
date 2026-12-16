@@ -1,15 +1,13 @@
 import { z } from 'zod';
 import { ACCOUNT_STATUSES } from './member-me';
-import { AgeCheckSchema, APPEAL_STATUSES, RESTRICTION_KINDS, RESTRICTION_SCOPES } from './safety';
+import { APPEAL_STATUSES, RESTRICTION_KINDS, RESTRICTION_SCOPES } from './safety';
 import { boundedText } from './text';
 
 // MOD-05-API-07 (P-0394, TRX-209): the member's own standing (H6, AS1) and their appeal (MOD-05
 // plan §4.1, rule 19; TRX-005: suspended and banned accounts reach these routes in a limited
-// session). Value lists mirror the database ([SQL] restriction_kind_t, appeal_status_t, ck_restr_scope).
+// session). The value lists (restriction kinds and scopes, appeal statuses) are `safety.ts`'s, which
+// mirror the database ([SQL] restriction_kind_t, appeal_status_t, ck_restr_scope).
 
-// The same lists as MOD-09's member contracts (schemas/safety.ts, P-0481): one definition,
-// re-exported here so this file's names stay as they were (P-0502, agreed with MOD-05-API-07).
-export { APPEAL_STATUSES, RESTRICTION_KINDS, RESTRICTION_SCOPES };
 /** What H6 and AS1 offer, from the account's state. */
 export const ACCOUNT_STATUS_ACTIONS = ['appeal', 'export', 'help', 'sign_out'] as const;
 
@@ -43,45 +41,12 @@ export const AccountStandingSchema = z
     /** Paid days credited back when the latest sanction was lifted (AS1 "Cleared"); 0 when none. */
     credited_days: z.number().int().min(0),
     actions: z.array(z.enum(ACCOUNT_STATUS_ACTIONS)),
-    // MOD-09-API-05 (P-0502, TRX-291; GAP-MOD09-02, GAP-MOD09-03): added, nothing changed above.
-    /** The member's newest age check (rule 19), or null when none was ever asked for. */
-    age_check: AgeCheckSchema.nullable(),
-    /** Warnings not reversed, inside `appeals.window_days`, newest first: each may be appealed once. */
-    warnings: z.array(
-      z.object({
-        id: z.uuid(),
-        created_at: z.iso.datetime(),
-        /** The member-facing text's i18n key (the reason's `member_message_key`). */
-        message_key: z.string().nullable(),
-        appeal: z.object({ public_ref: z.string(), status: z.enum(APPEAL_STATUSES) }).nullable(),
-        can_appeal: z.boolean(),
-        appeal_until: z.iso.datetime(),
-      }),
-    ),
   })
   .openapi('AccountStanding');
 
-/**
- * An appeal names exactly one target (`ck_appeal_target`): a restriction, as before, or a warning
- * action (MOD-09-API-05, P-0502, GAP-MOD09-03). Evidence is optional: the member's own processed
- * `evidence` uploads, at most `appeals.evidence_max` (GAP-MOD04-27).
- */
 export const AppealCreateSchema = z
-  .object({
-    restriction_id: z.uuid().optional(),
-    moderation_action_id: z.uuid().optional(),
-    text: AppealTextSchema,
-    evidence_media_ids: z.array(z.uuid()).max(50).optional(),
-  })
+  .object({ restriction_id: z.uuid(), text: AppealTextSchema })
   .strict()
-  .refine(
-    (value) => (value.restriction_id === undefined) !== (value.moderation_action_id === undefined),
-    {
-      path: ['restriction_id'],
-      message: 'Name exactly one of restriction_id and moderation_action_id',
-      params: { field_code: 'required' },
-    },
-  )
   .openapi('AppealCreate');
 
 export const AppealSchema = z

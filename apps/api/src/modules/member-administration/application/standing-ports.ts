@@ -38,34 +38,6 @@ export interface StandingTx {
   config(key: string): Promise<unknown>;
   /** The appeal and its `appeal` case; null when the sanction already has an appeal. */
   insertAppeal(restrictionId: string, text: string, slaHours: number): Promise<AppealRow | null>;
-  // MOD-09-API-05 (P-0502, TRX-291): the age check, warnings and appeal evidence. Appended only.
-  /** The member's newest age check, or null when none was ever asked for. */
-  ageCheck(): Promise<AgeCheckRow | null>;
-  /** The member's `warn` actions not reversed, newest first, from `since` on. */
-  warnings(since: Date): Promise<WarningRow[]>;
-  /** One of the member's own unreversed warnings; null for anything else. */
-  warning(actionId: string): Promise<WarningRow | null>;
-  appealOfAction(actionId: string): Promise<AppealRow | null>;
-  /** An appeal of a warning and its `appeal` case; null when the warning already has one. */
-  insertActionAppeal(actionId: string, text: string, slaHours: number): Promise<AppealRow | null>;
-  /** Which of `mediaIds` are the member's own live `evidence`, with their status. */
-  ownEvidence(mediaIds: readonly string[]): Promise<{ id: string; status: string }[]>;
-  /** Attaches the member's evidence to their appeal (`appeal_evidence`). */
-  attachEvidence(publicRef: string, mediaIds: readonly string[]): Promise<void>;
-}
-
-/** The member's newest `age_verification_requests` row, as `GET /v1/me/account-status` shows it. */
-export interface AgeCheckRow {
-  status: 'open' | 'passed' | 'failed' | 'expired';
-  due_at: string | null;
-  submitted_at: string | null;
-}
-
-/** A `warn` action on the member, with its reason's member text. */
-export interface WarningRow {
-  id: string;
-  created_at: string;
-  message_key: string | null;
 }
 
 export interface StandingStore {

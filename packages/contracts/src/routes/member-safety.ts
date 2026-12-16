@@ -14,6 +14,7 @@ import {
   ReportCreateSchema,
 } from '../schemas/safety';
 import { MEMBER_TOKEN_SECURITY, problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operation';
+import { memberGuardProblems, REPORT_MEMBER_STATUSES } from './member-guard';
 
 // Trust and safety on `/v1` (MOD-09-API-01a, P-0481; MOD-09 plan §4.1, §4.3 rules 1–12;
 // TRX-035, TRX-037, TRX-274). `GET /v1/me/account-status` and `POST /v1/appeals` are MOD-05's
@@ -57,7 +58,7 @@ export const reportCreateRoute = createRoute({
   responses: {
     ...problemResponses(
       'validation',
-      ...MEMBER_GUARD,
+      ...memberGuardProblems(REPORT_MEMBER_STATUSES),
       'not_found',
       'media_not_ready',
       'rate_limited',
@@ -81,7 +82,7 @@ export const myReportsRoute = createRoute({
     'names the member it was about here.',
   request: { query: CursorQuerySchema },
   responses: {
-    ...problemResponses('validation', ...MEMBER_GUARD),
+    ...problemResponses('validation', ...memberGuardProblems(REPORT_MEMBER_STATUSES)),
     200: { description: 'One page of reports.', content: json(MyReportPageSchema) },
   },
 });
@@ -99,7 +100,7 @@ export const blockCreateRoute = createRoute({
     '(200).',
   request: { body: { content: json(BlockCreateSchema), required: true } },
   responses: {
-    ...problemResponses('validation', ...MEMBER_GUARD, 'not_found'),
+    ...problemResponses('validation', ...memberGuardProblems(), 'not_found'),
     200: { description: 'Already blocked: the live block.', content: json(BlockSchema) },
     201: { description: 'Blocked; Undo until `undo_until`.', content: json(BlockSchema) },
   },
@@ -116,7 +117,7 @@ export const blockDeleteRoute = createRoute({
     'can meet again in discovery after `block.rematch_hours` (rule 11). A repeat is a no-op.',
   request: { params: BlockIdParamsSchema },
   responses: {
-    ...problemResponses('validation', ...MEMBER_GUARD, 'not_found'),
+    ...problemResponses('validation', ...memberGuardProblems(), 'not_found'),
     204: { description: 'Unblocked.' },
   },
 });
@@ -130,7 +131,7 @@ export const myBlockedRoute = createRoute({
     "Live blocks the caller made, newest first. The hidden list is MOD-07's `GET /v1/me/hidden`.",
   request: { query: CursorQuerySchema },
   responses: {
-    ...problemResponses('validation', ...MEMBER_GUARD),
+    ...problemResponses('validation', ...memberGuardProblems()),
     200: { description: 'One page of blocked members.', content: json(BlockedMemberPageSchema) },
   },
 });
@@ -147,7 +148,7 @@ export const abuseRulePackRoute = createRoute({
     '`If-None-Match` is 304.',
   request: { headers: z.object({ 'if-none-match': ETagSchema.optional() }) },
   responses: {
-    ...problemResponses(...MEMBER_GUARD),
+    ...problemResponses(...memberGuardProblems()),
     200: {
       description: 'The pack.',
       headers: z.object({ ETag: ETagSchema }),
@@ -166,8 +167,7 @@ export const ageCheckSubmitRoute = createRoute({
     "Rule 19: answers an open age-check request on the caller's account with an ID image, the " +
     "caller's own completed `evidence` upload (404 otherwise; 409 `media_not_ready` while it is " +
     'processing). No open request is 409 `illegal_state`; an ID already sent and waiting for ' +
-    'review is 409 `already_requested`. The case goes back to the reviewer who asked when they ' +
-    'still can take it, else to the queue, and that reviewer is told (MOD-09-API-05, TRX-291).',
+    'review is 409 `already_requested`. The case goes back to the queue for a reviewer.',
   request: { body: { content: json(AgeCheckSubmitSchema), required: true } },
   responses: {
     ...problemResponses(
