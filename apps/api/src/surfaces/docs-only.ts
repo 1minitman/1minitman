@@ -3,6 +3,9 @@ import {
   MEETUP_PUBLIC_ROUTES,
   venuesSearchRoute,
   meetupCancelRoute,
+  meetupCheckinRoute,
+  meetupCheckinSnoozeRoute,
+  safetyHelpRoute,
   meetupCreateRoute,
   meetupDetailRoute,
   meetupProposalRoute,
@@ -91,8 +94,9 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   // MOD-08-API-09
   // MOD-12-API-07 and -08 (MOD-12-API-01, P-0533); MOD-12-API-02 to -06 mounted theirs
   ...GROUP_MEMBER_ROUTES.filter((route) => !GROUP_ROUTES_MOUNTED.includes(route as never)),
-  // MOD-13-API-04 to -07 (MOD-13-API-01, P-0548); MOD-13-API-02 mounted the venue search and
-  // MOD-13-API-03 the meet-up create, read, answer, proposal and cancel
+  // MOD-13-API-05 to -07 (MOD-13-API-01, P-0548); MOD-13-API-02 mounted the venue search,
+  // MOD-13-API-03 the meet-up create, read, answer, proposal and cancel, MOD-13-API-04 the
+  // check-in, snooze and help
   ...MEETUP_MEMBER_ROUTES.filter(
     (route) =>
       !(
@@ -103,6 +107,9 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
           meetupRsvpRoute,
           meetupProposalRoute,
           meetupCancelRoute,
+          meetupCheckinRoute,
+          meetupCheckinSnoozeRoute,
+          safetyHelpRoute,
         ] as readonly unknown[]
       ).includes(route),
   ),
