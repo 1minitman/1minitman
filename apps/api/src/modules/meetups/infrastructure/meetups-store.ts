@@ -1,7 +1,4 @@
 import {
-  answerCheckin,
-  raiseEscalation,
-  snoozeCheckin,
   cancelMeetup,
   cancelMeetupsForPair,
   createMeetup,
@@ -135,39 +132,6 @@ const toProposal = (p: RawProposal): ProposalRow => ({
 const proposalColumns = sql`p.id::text AS id, p.proposed_by::text AS proposed_by,
   ${iso(sql`p.starts_at`)} AS starts_at, p.status, ${iso(sql`p.created_at`)} AS created_at`;
 
-/** The member's own check-in (0142: their own rows only), never its coarse location. */
-const ownCheckin = async (
-  tx: Tx,
-  memberId: string,
-  meetupId: string,
-): Promise<CheckinRow | null> => {
-  const [checkin] = await rows<{
-    status: string;
-    due_at: string;
-    respond_by: string;
-    snooze_count: number;
-    responded_at: string | null;
-    response: string | null;
-  }>(
-    tx,
-    sql`SELECT c.status::text AS status, ${iso(sql`c.due_at`)} AS due_at,
-               ${iso(sql`c.respond_by`)} AS respond_by, c.snooze_count,
-               ${iso(sql`c.responded_at`)} AS responded_at, c.response
-          FROM safety_checkins c
-         WHERE c.meetup_id = ${meetupId}::uuid AND c.user_id = ${memberId}::uuid`,
-  );
-  return checkin
-    ? {
-        status: checkin.status,
-        dueAt: checkin.due_at,
-        respondBy: checkin.respond_by,
-        snoozeCount: Number(checkin.snooze_count),
-        respondedAt: checkin.responded_at,
-        response: checkin.response,
-      }
-    : null;
-};
-
 export const postgresMeetupsStore = (database: Database): MeetupsStore => {
   const as = <T>(memberId: string, run: (tx: Tx) => Promise<T>) =>
     withMemberTx(database, memberId, run);
@@ -201,7 +165,31 @@ export const postgresMeetupsStore = (database: Database): MeetupsStore => {
           sql`SELECT ${proposalColumns} FROM meetup_time_proposals p
                WHERE p.meetup_id = ${meetupId}::uuid ORDER BY p.created_at DESC, p.id DESC`,
         );
-        const myCheckin = await ownCheckin(tx, memberId, meetupId);
+        const [checkin] = await rows<{
+          status: string;
+          due_at: string;
+          respond_by: string;
+          snooze_count: number;
+          responded_at: string | null;
+          response: string | null;
+        }>(
+          tx,
+          sql`SELECT c.status::text AS status, ${iso(sql`c.due_at`)} AS due_at,
+                     ${iso(sql`c.respond_by`)} AS respond_by, c.snooze_count,
+                     ${iso(sql`c.responded_at`)} AS responded_at, c.response
+                FROM safety_checkins c
+               WHERE c.meetup_id = ${meetupId}::uuid AND c.user_id = ${memberId}::uuid`,
+        );
+        const myCheckin: CheckinRow | null = checkin
+          ? {
+              status: checkin.status,
+              dueAt: checkin.due_at,
+              respondBy: checkin.respond_by,
+              snoozeCount: Number(checkin.snooze_count),
+              respondedAt: checkin.responded_at,
+              response: checkin.response,
+            }
+          : null;
         return {
           ...meetup,
           rsvps: rsvps.map(toRsvp),
@@ -230,12 +218,6 @@ export const postgresMeetupsStore = (database: Database): MeetupsStore => {
         );
         return raw ? toRsvp(raw) : null;
       }),
-    answerCheckin: (memberId, meetupId, response) =>
-      as(memberId, (tx) => answerCheckin(tx, { actorId: memberId, meetupId, response })),
-    snoozeCheckin: (memberId, meetupId) =>
-      as(memberId, (tx) => snoozeCheckin(tx, { actorId: memberId, meetupId })),
-    checkin: (memberId, meetupId) => as(memberId, (tx) => ownCheckin(tx, memberId, meetupId)),
-    raise: (input) => as(input.userId, (tx) => raiseEscalation(tx, input)),
     proposal: (memberId, proposalId) =>
       as(memberId, async (tx) => {
         const [raw] = await rows<RawProposal>(

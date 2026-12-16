@@ -7,7 +7,6 @@ import { requestContext } from '../../platform/http/middleware';
 import { errorHandler } from '../../platform/http/problem';
 import { createRouter } from '../../platform/http/router';
 import { createMemoryIdempotencyStore } from '../../platform/idempotency';
-import { READ_ONLY_EXEMPT_ROUTES, readOnlyGuard } from '../platform-config';
 import type { Logger } from '../../platform/logger';
 import type {
   CreateMeetupRequest,
@@ -104,21 +103,6 @@ const fake = (over: Partial<MeetupsStore> = {}) => {
         status: 'pending',
         createdAt: at,
       }),
-    answerCheckin: () => Promise.resolve(ok('c1')),
-    snoozeCheckin: () => Promise.resolve(ok('c1')),
-    checkin: () =>
-      Promise.resolve({
-        status: 'ok',
-        dueAt: at,
-        respondBy: at,
-        snoozeCount: 0,
-        respondedAt: at,
-        response: 'ok',
-      }),
-    raise: (input) =>
-      Promise.resolve(
-        ok({ id: 'e1', publicRef: 'SE-41', status: 'open', created: input.clientId !== 'replay' }),
-      ),
     ...over,
   };
   return { store, created };
@@ -127,7 +111,7 @@ const fake = (over: Partial<MeetupsStore> = {}) => {
 const guards: MemberGuards = {
   requireMember: () =>
     createMiddleware<AppEnv>(async (c, next) => {
-      c.set('member', { memberId: ME, sessionId: 's' });
+      c.set('member', { memberId: ME, sessionId: 's', clientKind: 'app' });
       await next();
     }),
   requireRecentAuth: () => createMiddleware<AppEnv>(async (_c, next) => next()),
@@ -140,19 +124,9 @@ const logger = {
   child: () => logger,
 } as unknown as Logger;
 
-const appWith = (meetups: Meetups | undefined, readOnly = false) => {
+const appWith = (meetups: Meetups | undefined) => {
   const app = createRouter().basePath('/v1');
   app.use('*', requestContext(logger));
-  if (readOnly) {
-    // Read-only maintenance for every client, as the member surface mounts it.
-    app.use(
-      '*',
-      readOnlyGuard(
-        () => Promise.resolve({ readOnly: true, retryAfterSeconds: 60 }) as never,
-        READ_ONLY_EXEMPT_ROUTES,
-      ),
-    );
-  }
   app.onError(errorHandler);
   mountMeetupsRoutes(app, {
     guards,
@@ -257,8 +231,6 @@ describe('the meet-up routes', () => {
       ['conversation_limit', 409, 'illegal_state'],
       ['not_open', 409, 'illegal_state'],
       ['not_blocked', 409, 'illegal_state'],
-      ['snooze_limit', 409, 'illegal_state'],
-      ['not_due', 409, 'illegal_state'],
     ];
     expect(cases.map(([r]) => [r, problemFor(r).status, String(problemFor(r).code)])).toEqual(
       cases.map(([r, status, code]) => [r, status, code] as (string | number)[]),
@@ -407,91 +379,5 @@ describe('the meet-up routes', () => {
       (await post(app, `/v1/meetups/${ID}/cancel`, {})).status,
     ];
     expect(statuses).toEqual([503, 503, 503, 503, 503]);
-  });
-});
-
-describe('EV5: the check-in and "I need help" (MOD-13-API-04)', () => {
-  const HELP = { kind: 'need_help', client_id: '0190a5a0-0000-7000-8000-0000000000ee' };
-
-  test('an answer and a snooze answer with the member’s own check-in; each refusal is its problem', async () => {
-    const app = appWith(service(fake().store));
-    const answered = await json(await post(app, `/v1/meetups/${ID}/checkin`, { response: 'ok' }));
-    const snoozed = await json(await post(app, `/v1/meetups/${ID}/checkin/snooze`, {}));
-    expect(answered).toMatchObject({ status: 200, body: { status: 'ok', response: 'ok' } });
-    expect(snoozed.status).toBe(200);
-    const refused = appWith(
-      service(
-        fake({
-          answerCheckin: () => Promise.resolve(no('not_open')),
-          snoozeCheckin: () => Promise.resolve(no('snooze_limit')),
-        }).store,
-      ),
-    );
-    const statuses = [
-      (await post(refused, `/v1/meetups/${ID}/checkin`, { response: 'need_help' })).status,
-      (await post(refused, `/v1/meetups/${ID}/checkin/snooze`, {})).status,
-      (await post(refused, `/v1/meetups/${ID}/checkin`, { response: 'maybe' })).status,
-    ];
-    expect(statuses).toEqual([409, 409, 422]);
-    const gone = appWith(service(fake({ checkin: () => Promise.resolve(null) }).store));
-    expect((await post(gone, `/v1/meetups/${ID}/checkin`, { response: 'ok' })).status).toBe(404);
-  });
-
-  test('help: 201 with the reference; the member is always the caller; a repeat returns the same escalation', async () => {
-    const raised: unknown[] = [];
-    const { store } = fake({
-      raise: (input) => {
-        raised.push(input);
-        return Promise.resolve(
-          ok({ id: 'e1', publicRef: 'SE-41', status: 'open', created: raised.length === 1 }),
-        );
-      },
-    });
-    const app = appWith(service(store));
-    const first = await json(await post(app, '/v1/safety/help', { ...HELP, meetup_id: ID }));
-    const again = await json(await post(app, '/v1/safety/help', { ...HELP, meetup_id: ID }));
-    expect([first, again]).toEqual([
-      { status: 201, body: { public_ref: 'SE-41', status: 'open' } },
-      { status: 201, body: { public_ref: 'SE-41', status: 'open' } },
-    ]);
-    expect(raised[0]).toEqual({
-      userId: ME,
-      kind: 'need_help',
-      meetupId: ID,
-      clientId: HELP.client_id,
-    });
-    const bad = await post(app, '/v1/safety/help', {
-      ...HELP,
-      location: { latitude: 6.4, longitude: 3.4 },
-    });
-    expect(bad.status).toBe(422);
-  });
-
-  test('a safety answer is never refused by read-only maintenance: help, check-in and snooze go through, other writes are 503', async () => {
-    const app = appWith(service(fake().store), true);
-    const statuses = [
-      (await post(app, '/v1/safety/help', HELP)).status,
-      (await post(app, `/v1/meetups/${ID}/checkin`, { response: 'need_help' })).status,
-      (await post(app, `/v1/meetups/${ID}/checkin/snooze`, {})).status,
-      (await post(app, `/v1/meetups/${ID}/cancel`, {})).status,
-    ];
-    expect(statuses).toEqual([201, 200, 200, 503]);
-  });
-
-  test('raiseEscalation for MOD-09 and MOD-14 passes the call through and gives the escalation; a refusal is its problem', async () => {
-    const s = service(fake().store);
-    expect(
-      await s.raiseEscalation({ userId: ME, kind: 'urgent_report', reportId: ID }),
-    ).toMatchObject({
-      publicRef: 'SE-41',
-      created: true,
-    });
-    const refused = service(fake({ raise: () => Promise.resolve(no('not_found')) }).store);
-    await expect(refused.raiseEscalation({ userId: ME, kind: 'need_help' })).rejects.toMatchObject({
-      code: 'not_found',
-    });
-    await expect(refused.help(ME, { kind: 'need_help', client_id: ID })).rejects.toMatchObject({
-      code: 'not_found',
-    });
   });
 });

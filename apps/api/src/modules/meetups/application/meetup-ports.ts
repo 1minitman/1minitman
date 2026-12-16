@@ -1,11 +1,4 @@
-import type {
-  MeetupRefusal,
-  MeetupWrite,
-  RaisedEscalation,
-  RaiseEscalationInput,
-  RespondMeetupResult,
-  RsvpAnswer,
-} from '@1minitman/db';
+import type { MeetupRefusal, MeetupWrite, RespondMeetupResult, RsvpAnswer } from '@1minitman/db';
 
 export interface MeetupVenueRow {
   id: string;
@@ -105,17 +98,6 @@ export interface MeetupsStore {
   /** The member's own RSVP row and the proposal written, after a write (null when not readable). */
   rsvp(memberId: string, meetupId: string): Promise<RsvpRow | null>;
   proposal(memberId: string, proposalId: string): Promise<ProposalRow | null>;
-  /** 0161: the member's own check-in (rules 10, 12). */
-  answerCheckin(
-    memberId: string,
-    meetupId: string,
-    response: 'ok' | 'need_help',
-  ): Promise<MeetupWrite<string>>;
-  snoozeCheckin(memberId: string, meetupId: string): Promise<MeetupWrite<string>>;
-  /** The member's own check-in for a meet-up, read under row security. */
-  checkin(memberId: string, meetupId: string): Promise<CheckinRow | null>;
-  /** 0161 `raise_escalation()`, in the member's transaction: their own only. */
-  raise(input: RaiseEscalationInput): Promise<MeetupWrite<RaisedEscalation>>;
 }
 
 export type { MeetupRefusal };

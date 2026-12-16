@@ -1,7 +1,4 @@
 import {
-  meetupCheckinRoute,
-  meetupCheckinSnoozeRoute,
-  safetyHelpRoute,
   meetupCancelRoute,
   meetupCreateRoute,
   meetupDetailRoute,
@@ -14,10 +11,8 @@ import type { Router } from '../../../platform/http/router';
 import { idempotent, type IdempotencyStore } from '../../../platform/idempotency';
 import type { Meetups } from '../application/meetups';
 
-// EV3, EV4 and GC5's meet-up routes (MOD-13-API-03, P-0555), EV5's check-in and "I need help"
-// (MOD-13-API-04, P-0563). Feedback, trusted contacts and the share read stay docs-only until
-// MOD-13-API-05 to -08 mount them. The check-in, snooze and help routes are exempt from read-only
-// mode (READ_ONLY_EXEMPT_ROUTES) and have no rate limit: a safety answer is never refused for load.
+// EV3, EV4 and GC5's meet-up routes (MOD-13-API-03, P-0555). Check-ins, feedback, trusted contacts,
+// help and the share read stay docs-only until MOD-13-API-04 to -08 mount them.
 
 export interface MeetupsRoutesDeps {
   guards: MemberGuards;
@@ -36,12 +31,7 @@ export const mountMeetupsRoutes = (router: Router, deps: MeetupsRoutesDeps): Rou
   const member = deps.guards.requireMember();
   router.on('POST', '/meetups', member, idempotent(deps.idempotency, { required: true }));
   router.on('GET', ID, member);
-  router.on(
-    'POST',
-    [`${ID}/rsvp`, `${ID}/proposals`, `${ID}/cancel`, `${ID}/checkin`, `${ID}/checkin/snooze`],
-    member,
-  );
-  router.on('POST', '/safety/help', member);
+  router.on('POST', [`${ID}/rsvp`, `${ID}/proposals`, `${ID}/cancel`], member);
 
   router.openapi(meetupCreateRoute, async (c) =>
     c.json((await need().create(currentMember(c).memberId, c.req.valid('json'))) as never, 201),
@@ -78,25 +68,6 @@ export const mountMeetupsRoutes = (router: Router, deps: MeetupsRoutesDeps): Rou
       )) as never,
       200,
     ),
-  );
-  router.openapi(meetupCheckinRoute, async (c) =>
-    c.json(
-      (await need().answerCheckin(
-        currentMember(c).memberId,
-        c.req.valid('param').id,
-        c.req.valid('json'),
-      )) as never,
-      200,
-    ),
-  );
-  router.openapi(meetupCheckinSnoozeRoute, async (c) =>
-    c.json(
-      (await need().snoozeCheckin(currentMember(c).memberId, c.req.valid('param').id)) as never,
-      200,
-    ),
-  );
-  router.openapi(safetyHelpRoute, async (c) =>
-    c.json((await need().help(currentMember(c).memberId, c.req.valid('json'))) as never, 201),
   );
   return router;
 };
