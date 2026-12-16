@@ -1,8 +1,9 @@
 import type { FieldCode, ProblemCode } from '@1minitman/contracts';
+import { translate, type MessageKey } from '@1minitman/i18n';
 import { FieldEncryptionError, type FieldCipher } from '../../../platform/crypto';
 import type { BreachCheck } from '../../../platform/passwords';
 import { hashPassword, normalisePassword, verifyPassword } from '../../../platform/passwords';
-import { passwordProblem } from '../domain/password-policy';
+import { ADMIN_PASSWORD_MAX_LENGTH, passwordProblem } from '../domain/password-policy';
 import { newRecoveryCodes } from '../domain/recovery-codes';
 import { base32Encode, generateTotpSecret, matchTotp, totpUri } from '../domain/totp';
 import type { PasskeyEnrolmentRepository } from './passkey-enrolment';
@@ -69,10 +70,25 @@ export interface OwnAccountDeps {
 type Refusal = { ok: false; code: ProblemCode; details?: Record<string, unknown> };
 type Done<T = object> = ({ ok: true } & T) | Refusal;
 
-const fieldRefusal = (path: string, code: FieldCode): Refusal => ({
+/**
+ * The en catalogue's `error.field.<code>` with its placeholders filled (P-0631): `FieldErrorSchema`
+ * needs a message, and clients show their own catalogue text for the code.
+ */
+const fieldMessage = (code: FieldCode, values: Readonly<Record<string, string | number>>) =>
+  translate('en', `error.field.${code}` as MessageKey).replace(/\{(\w+)\}/g, (all, name: string) =>
+    values[name] === undefined ? all : String(values[name]),
+  );
+
+const fieldRefusal = (
+  path: string,
+  code: FieldCode,
+  values: Readonly<Record<string, string | number>> = {},
+): Refusal => ({
   ok: false,
   code: 'validation',
-  details: { errors: [{ path, code }] },
+  details: {
+    errors: [{ path, code, message: fieldMessage(code, { label: 'Password', ...values }) }],
+  },
 });
 
 export const createOwnAccount = (deps: OwnAccountDeps) => {
@@ -103,7 +119,12 @@ export const createOwnAccount = (deps: OwnAccountDeps) => {
     if (minLength === null) return { ok: false, code: 'dependency_unavailable' };
     const password = normalisePassword(raw);
     const problem = passwordProblem(password, { minLength, email: found.admin.email });
-    if (problem) return fieldRefusal('password', problem);
+    if (problem) {
+      return fieldRefusal('password', problem, {
+        min: minLength,
+        max: ADMIN_PASSWORD_MAX_LENGTH,
+      });
+    }
     const current = found.admin.passwordHash;
     if (current && (await verifyPassword(password, current))) {
       return fieldRefusal('password', 'not_allowed');
