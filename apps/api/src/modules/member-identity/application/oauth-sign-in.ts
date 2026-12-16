@@ -1,3 +1,4 @@
+import type { ClientKind } from '../../../platform/auth';
 import { withMemberTx, type Database, type Tx } from '@1minitman/db';
 import { createHash } from 'node:crypto';
 import { ProblemError } from '../../../platform/errors';
@@ -131,6 +132,8 @@ export interface OAuthSignInInput {
   locale: 'en' | 'pcm' | 'fr' | null;
   name: { first?: string; last?: string } | null;
   ip: string | null;
+  /** `web` in web mode (`X-Client-Mode: web`), else `app`; fixed on the session (P-0517). */
+  clientKind: ClientKind;
   /** Display only, cleaned (TRX-182). */
   details?: DeviceDetails;
 }
@@ -274,6 +277,8 @@ export const createOAuthSignIn = (deps: OAuthSignInDeps) => {
         platform: device.platform,
         integrity: device.integrity,
         ip: device.ip,
+        // The kind of the request that asked for the link: the session the link opens has it.
+        clientKind: device.clientKind,
         // The linked device gets what the client and the edge sent (TRX-182, P-0316).
         model: device.model ?? null,
         osVersion: device.osVersion ?? null,
@@ -359,6 +364,7 @@ export const createOAuthSignIn = (deps: OAuthSignInDeps) => {
         deviceId: account.deviceId,
         ip: device.ip,
         city: null,
+        clientKind: device.clientKind,
       });
       await deps.attempts.recordAttempt(tx, {
         memberId,
@@ -440,6 +446,7 @@ export const createOAuthSignIn = (deps: OAuthSignInDeps) => {
       platform: input.platform,
       integrity,
       ip: input.ip,
+      clientKind: input.clientKind,
       model: input.details?.model ?? null,
       osVersion: input.details?.osVersion ?? null,
       city: input.details?.city ?? null,
@@ -549,7 +556,8 @@ export const createOAuthSignIn = (deps: OAuthSignInDeps) => {
         member: account,
         method: pending.provider,
         identifierHash: subjectHash(pending.sub),
-        device: pending.device,
+        // A link stored before P-0517 has no kind: app, the safe side.
+        device: { ...pending.device, clientKind: pending.device.clientKind ?? 'app' },
       });
     });
     await outcome.afterCommit();
