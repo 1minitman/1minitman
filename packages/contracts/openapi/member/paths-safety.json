@@ -13,7 +13,6 @@
         "x-rate-limit-policy": "safety.help",
         "summary": "\"I need help\" (EV5, H2)",
         "description": "Raises a `need_help` or `emergency_call` escalation at once (rule 12; GAP-MOD13-04 as ruled). The same `client_id` raises one escalation. Over `safety.help` the request is still accepted and merged into the open escalation (0141). No location is taken (GAP-MOD13-03 open).",
-        "x-1mm-status": "not-built",
         "requestBody": {
           "required": true,
           "content": {
@@ -49,10 +48,37 @@
               }
             }
           },
+          "403": {
+            "description": "`suspended`: Account suspended",
+            "x-problem-codes": [
+              "suspended"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "404": {
             "description": "`not_found`: Not found",
             "x-problem-codes": [
               "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state",
+            "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state"
             ],
             "content": {
               "application/problem+json": {
@@ -92,6 +118,19 @@
             "description": "`internal`: Internal error",
             "x-problem-codes": [
               "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
             ],
             "content": {
               "application/problem+json": {

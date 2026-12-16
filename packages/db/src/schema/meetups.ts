@@ -243,6 +243,8 @@ export const safetyEscalations = pgTable('safety_escalations', {
     .notNull()
     .default(sql`('SE-'::text || nextval('safety_escalation_ref_seq'::regclass))`),
   outcome: text(),
+  /** POST /v1/safety/help's idempotency key (0161, P-0563): unique per member. */
+  clientId: uuid('client_id'),
 });
 
 /** A15 append-only escalation timeline (`forbid_mutation`). PII: sensitive. */

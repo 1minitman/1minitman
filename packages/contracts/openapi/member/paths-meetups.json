@@ -798,7 +798,6 @@
         "x-rate-limit-policy": null,
         "summary": "Answer the safety check-in (EV5)",
         "description": "`ok` closes the check-in (rule 10); `need_help` raises a `need_help` escalation at once (rule 12). Once only: 409 `illegal_state` when already answered or cancelled.",
-        "x-1mm-status": "not-built",
         "parameters": [
           {
             "schema": {
@@ -845,6 +844,19 @@
               }
             }
           },
+          "403": {
+            "description": "`suspended`: Account suspended",
+            "x-problem-codes": [
+              "suspended"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "404": {
             "description": "`not_found`: Not found",
             "x-problem-codes": [
@@ -859,8 +871,10 @@
             }
           },
           "409": {
-            "description": "`illegal_state`: Illegal state",
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `illegal_state`: Illegal state",
             "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state",
               "illegal_state"
             ],
             "content": {
@@ -909,6 +923,19 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           }
         }
       }
@@ -926,7 +953,6 @@
         "x-rate-limit-policy": null,
         "summary": "\"Add 1 hour\" (EV5)",
         "description": "Moves `due_at` and `respond_by` by `checkin.snooze_minutes` and counts one snooze, up to `checkin.max_snoozes` (rule 10). 409 `illegal_state` at the limit or once alerted.",
-        "x-1mm-status": "not-built",
         "parameters": [
           {
             "schema": {
@@ -963,6 +989,19 @@
               }
             }
           },
+          "403": {
+            "description": "`suspended`: Account suspended",
+            "x-problem-codes": [
+              "suspended"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "404": {
             "description": "`not_found`: Not found",
             "x-problem-codes": [
@@ -977,8 +1016,10 @@
             }
           },
           "409": {
-            "description": "`illegal_state`: Illegal state",
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `illegal_state`: Illegal state",
             "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state",
               "illegal_state"
             ],
             "content": {
@@ -1006,6 +1047,19 @@
             "description": "`internal`: Internal error",
             "x-problem-codes": [
               "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
             ],
             "content": {
               "application/problem+json": {

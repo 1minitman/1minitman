@@ -59,6 +59,7 @@ describe.skipIf(!memberUrl || !ownerUrl)('meet-ups on PostgreSQL', () => {
   });
   afterAll(async () => {
     if (users.length > 0) {
+      await owner`DELETE FROM safety_escalations WHERE user_id = ANY(${users}::uuid[])`;
       await owner`DELETE FROM meetups WHERE created_by = ANY(${users}::uuid[])`;
       await owner`DELETE FROM messages WHERE sender_id = ANY(${users}::uuid[])`;
       await owner`DELETE FROM conversations WHERE user_a = ANY(${users}::uuid[]) OR user_b = ANY(${users}::uuid[])`;
@@ -238,5 +239,48 @@ describe.skipIf(!memberUrl || !ownerUrl)('meet-ups on PostgreSQL', () => {
       'cancelled',
       'proposed',
     ]);
+  });
+
+  test('EV5 through the member login: an accepted date’s check-in is the member’s own; ok, a snooze, and help that returns one escalation per client id', async () => {
+    const [a, b] = [await person(), await person()];
+    const conversation = await chat(a, b);
+    const m = meetups();
+    const created = await m.create(a, {
+      kind: 'date',
+      title: 'Coffee',
+      venue_id: venue,
+      starts_at: inHours(24),
+      conversation_id: conversation,
+      share_with_trusted: true,
+    });
+    await expect(m.snoozeCheckin(a, created.id)).rejects.toMatchObject({ code: 'not_found' });
+    await m.respond(b, created.id, { status: 'going', added_to_calendar: false });
+    const mine = (await m.detail(a, created.id)).my_checkin;
+    expect(mine).toMatchObject({ status: 'scheduled', snooze_count: 0, response: null });
+    expect(mine!.due_at).toBe((await m.detail(a, created.id)).ends_at);
+    const snoozed = await m.snoozeCheckin(a, created.id);
+    expect([snoozed.status, snoozed.snooze_count]).toEqual(['snoozed', 1]);
+    await expect(m.answerCheckin(b, created.id, { response: 'ok' })).rejects.toMatchObject({
+      code: 'illegal_state',
+    });
+    await owner`UPDATE safety_checkins SET due_at = now() - interval '5 minutes',
+                       respond_by = now() + interval '10 minutes'
+                 WHERE meetup_id = ${created.id}::uuid AND user_id = ${b}::uuid`;
+    const ok = await m.answerCheckin(b, created.id, { response: 'ok' });
+    expect([ok.status, ok.response]).toEqual(['ok', 'ok']);
+    await expect(m.answerCheckin(b, created.id, { response: 'ok' })).rejects.toMatchObject({
+      code: 'illegal_state',
+    });
+    const key = crypto.randomUUID();
+    const help = await m.help(a, { kind: 'need_help', meetup_id: created.id, client_id: key });
+    const again = await m.help(a, { kind: 'need_help', meetup_id: created.id, client_id: key });
+    expect(help.public_ref).toMatch(/^SE-\d+$/);
+    expect(again).toEqual(help);
+    const [count] = await owner<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM safety_escalations WHERE user_id = ${a}::uuid`;
+    expect(count!.n).toBe(1);
+    await expect(
+      m.raiseEscalation({ userId: b, kind: 'need_help', meetupId: created.id, clientId: key }),
+    ).resolves.toMatchObject({ created: true });
   });
 });
