@@ -177,7 +177,13 @@ describe('admin support routes', () => {
       (calls.at(-1)?.[1] as { context: { permissionKey: string } }).context.permissionKey,
     ).toBe('support.tickets');
     expect((await send(app, 'POST', `/${ID}/notes`, { body: 'Note' })).status).toBe(201);
-    expect((await send(app, 'PATCH', `/${ID}`, { priority: 5 })).status).toBe(428);
+    // The full path, so the contract freeze (MOD-19-QA-01b) sees the PATCH requested.
+    const unconditional = await app.request(`/admin/v1/support/tickets/${ID}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+      body: JSON.stringify({ priority: 5 }),
+    });
+    expect(unconditional.status).toBe(428);
     const patched = await send(
       app,
       'PATCH',

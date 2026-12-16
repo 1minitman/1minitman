@@ -21,7 +21,12 @@ import { RedisClient } from 'bun';
 import { createApp } from './app';
 import { loadEnv } from './config/env';
 import { postgresHelpStore } from './modules/help';
-import { postgresSupportStore } from './modules/support';
+import {
+  createSupportReplyAnnouncer,
+  postgresAdminSupportStore,
+  postgresSupportStore,
+  supportTicketReassigner,
+} from './modules/support';
 import { createPromptsModule } from './modules/profile-prompts';
 import {
   createAdminAccess,
@@ -632,6 +637,8 @@ if (!memberMedia) {
 // Profile strength is recomputed in each decision's transaction.
 const reviewQueues = createQueueRegistry();
 adminAccess.queueReassigners.register(moderationCaseReassigner);
+// MOD-14-API-03 (P-0546): a deactivated admin's open support tickets.
+adminAccess.queueReassigners.register(supportTicketReassigner);
 const mediaModeration = createModerationModule({
   database: adminDatabase,
   config: platformConfig.remoteConfig,
@@ -995,6 +1002,21 @@ const app = createApp({
     memberPrompts,
     memberHelp: postgresHelpStore(database),
     memberSupport: postgresSupportStore(database),
+    adminSupport: {
+      store: postgresAdminSupportStore(adminDatabase, {
+        announcer: createSupportReplyAnnouncer({
+          outbox: notifications.outbox,
+          publish: (memberId, frame) =>
+            withTimeout(
+              gateway.publishToUser(memberId, frame as never),
+              REALTIME_REDIS_TIMEOUT_MS,
+              'publish',
+            ),
+          logger,
+        }),
+      }),
+      scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
+    },
     // MOD-09-API-02b (TRX-281): the client abuse-rule pack.
     memberRulePack: postgresRulePackSource(database),
     memberStanding: {
