@@ -112,6 +112,7 @@ export const PendingActionSummarySchema = z
     kind: z.enum(PENDING_ACTION_KINDS),
     gate: z.enum(PENDING_ACTION_GATES),
     target_user_id: z.uuid().nullable(),
+    target_ref: z.uuid().nullable(),
     created_at: z.iso.datetime(),
     expires_at: z.iso.datetime(),
   })
@@ -154,7 +155,8 @@ export const PhoneConfirmSchema = z
 
 /** The application after a step call. */
 export const BadgeStepResultSchema = z
-  .object({ application: BadgeApplicationSchema })
+  // Null when the step ran outside an application (no open one and no `badge_context`; P-0413).
+  .object({ application: BadgeApplicationSchema.nullable() })
   .openapi('BadgeStepResult');
 
 export const LivenessSessionRequestSchema = z
@@ -237,6 +239,10 @@ export const BadgeStatusViewSchema = z
     member_message_key: z.string().nullable(),
     sla_hours: z.number().int().positive(),
     refund: BadgeRefundSchema.nullable(),
+    pending_action: PendingActionSummarySchema.nullable().openapi({
+      description:
+        'After approval, the action the app was stopped at (open_profile, open_chat and the other client kinds), delivered once: this read completes it, and the app performs it (TRX-229). A Like or Somewhat is replayed by the server instead.',
+    }),
   })
   .openapi('BadgeStatusView');
 

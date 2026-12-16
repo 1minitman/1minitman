@@ -79,7 +79,9 @@ describe.skipIf(!memberUrl || !workerUrl)('blocks on PostgreSQL (MOD-09-API-03)'
       tokens: {
         verify: (token) =>
           Promise.resolve(
-            members.includes(token) ? { memberId: token, sessionId: randomUUID() } : null,
+            members.includes(token)
+              ? { memberId: token, sessionId: randomUUID(), clientKind: 'app' }
+              : null,
           ),
       },
       denyList: { isDenied: () => Promise.resolve(false) },

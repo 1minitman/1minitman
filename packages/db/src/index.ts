@@ -99,6 +99,16 @@ export type {
   BadgeApproved,
   BadgeDecider,
 } from './badge-approval';
+export { grantEntitlement, revokeEntitlement } from './entitlement-grants';
+export {
+  applyBillingCredit,
+  claimBadgePayment,
+  paidDaysBetween,
+  recordBillingCredit,
+  requestWebBillingHandoff,
+} from './billing-ports';
+export type { BillingEnvironment, WebBillingHandoff } from './billing-ports';
+export type { GrantActor, GrantInput, GrantSource } from './entitlement-grants';
 export type { RemoteConfigKey, RemoteConfigValue } from './generated/remote-config-keys';
 export type {
   RemoteConfigKeySpec,
@@ -241,6 +251,7 @@ export type {
 // MOD-09-API-03 (P-0484, TRX-277): blocks (migration 0099); blockMember runs in the caller's
 // transaction, so "Block and report" (MOD-09-API-04) blocks in the report's transaction.
 export { blockMember, finalizeBlock, listMyBlocks, unblockMember } from './blocks';
+export type { FinalizedBlock } from './blocks';
 export type {
   BlockedListCursor,
   BlockedMemberRow,
@@ -265,3 +276,43 @@ export type {
 // MOD-09-API-02 (P-0482, TRX-275): the trust-signal writer (migration 0098).
 export { recordTrustSignal, TRUST_SIGNAL_KINDS, TrustSignalWeightMissing } from './trust-signals';
 export type { TrustSignalInput, TrustSignalKind } from './trust-signals';
+// MOD-18-DB-02 (P-0596): the view- and table-backed metric reads, for the admin API.
+export {
+  MAX_RANGE_DAYS,
+  SMALL_CELL,
+  assertRange,
+  memberCell,
+  type MemberCell,
+} from './analytics-cells';
+export {
+  dailyActiveByPlatform,
+  dailyActiveMembers,
+  installs,
+  moderationQueues,
+  monthlyActiveMembers,
+  overviewForCountry,
+  overviewTotals,
+  revenueForCountry,
+  usabilityScorecard,
+  webRedirects,
+  type CountryTotals,
+  type DayRange,
+  type OverviewTotals,
+  type UsabilityScorecard,
+} from './analytics-reads';
+export {
+  cancelMeetup,
+  cancelMeetupsForPair,
+  createMeetup,
+  MeetupGuardError,
+  meetupRefusalOf,
+  proposeMeetupTime,
+  respondMeetup,
+} from './meetup-writes';
+export type {
+  CreateMeetupInput,
+  MeetupRefusal,
+  MeetupWrite,
+  RespondMeetupResult,
+  RsvpAnswer,
+} from './meetup-writes';
