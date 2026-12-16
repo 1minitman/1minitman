@@ -14,7 +14,9 @@ import { and, desc, eq, inArray, like } from 'drizzle-orm';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { publicI18nCatalogueRoute } from '@1minitman/contracts/routes';
 import { createApp } from '../../app';
+import { expectContract } from '../../surfaces/contract-response.test-support';
 import {
   BUNDLE_DIR,
   directoryBundleFiles,
@@ -454,6 +456,18 @@ describe.skipIf(!adminUrl || !memberUrl)('translations on PostgreSQL (MOD-02-API
       expect(again.status).toBe(304);
     }
     expect((await app.request('/v1/i18n/de')).status).toBe(422);
+    // MOD-19-QA-followup-route-coverage-1 (P-0603, TRX-388): the public catalogue against its
+    // contract: 200 (the body parses as the declared catalogue), 304 with the tag, 422 for a locale
+    // the site does not serve.
+    const published = await app.request('/public/v1/i18n/fr');
+    const tag = published.headers.get('etag') ?? '';
+    await expectContract(publicI18nCatalogueRoute, published, 200);
+    await expectContract(
+      publicI18nCatalogueRoute,
+      await app.request('/public/v1/i18n/fr', { headers: { 'if-none-match': tag } }),
+      304,
+    );
+    await expectContract(publicI18nCatalogueRoute, await app.request('/public/v1/i18n/de'), 422);
   });
 
   test('an edit after publishing changes nothing live until the next publish', async () => {
@@ -760,5 +774,12 @@ describe.skipIf(!adminUrl || !memberUrl)('translations on PostgreSQL (MOD-02-API
     await expect(unwiredTranslations.versions()).rejects.toMatchObject({
       code: 'dependency_unavailable',
     });
+  });
+});
+
+describe('GET /public/v1/i18n/{locale} without the module (P-0603)', () => {
+  test('answers 503 dependency_unavailable, as declared', async () => {
+    const app = createApp(testAppDeps());
+    await expectContract(publicI18nCatalogueRoute, await app.request('/public/v1/i18n/fr'), 503);
   });
 });

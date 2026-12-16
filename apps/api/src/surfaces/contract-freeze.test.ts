@@ -3,6 +3,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SURFACE_NAMES, SURFACES } from '@1minitman/contracts';
+import * as contractRoutes from '@1minitman/contracts/routes';
 import { BUILD_STATUS_EXTENSION } from '@1minitman/contracts/routes';
 import { SPLIT_DOCUMENTS, writeOpenApiDocument } from '@1minitman/contracts/openapi-parts';
 import { createApp } from '../app';
@@ -12,6 +13,7 @@ import {
   HTTP_METHODS,
   requestedPathsIn,
   requestedPathsUnder,
+  type RequestedPath,
 } from './contract-freeze.test-support';
 import { UNCOVERED_OPERATIONS } from './contract-freeze.uncovered';
 
@@ -32,6 +34,13 @@ type Operation = Record<string, unknown>;
 type Document = { paths?: Record<string, Record<string, Operation>> };
 
 const documents = openApiDocuments(VERSION);
+
+/** `someRoute.path` of a contracts route constant, as a test writes `${someRoute.path}`. */
+const routePath = (constant: string): string | null => {
+  const route = (contractRoutes as Record<string, unknown>)[constant];
+  const path = (route as { path?: unknown } | undefined)?.path;
+  return typeof path === 'string' ? path : null;
+};
 
 /** Every operation of every surface document: `METHOD /path{template}`, the base path, the status. */
 const operations = SURFACE_NAMES.flatMap((surface) =>
@@ -142,7 +151,7 @@ describe('the contract freeze (MOD-19 §4.1, MOD-19-QA-01b)', () => {
   });
 
   test('(c) every built operation is requested by a test, but the listed ones (shrink-only)', () => {
-    const requested = requestedPathsUnder(API_SRC);
+    const requested = requestedPathsUnder(API_SRC, routePath);
     expect(requested.length).toBeGreaterThan(0);
     const uncovered = operations
       .filter((op) => op.built)
@@ -159,6 +168,98 @@ describe('the contract freeze (MOD-19 §4.1, MOD-19-QA-01b)', () => {
     // It parses every API test file: well under a second here, a few on a slow runner (P-0599).
   }, 30_000);
 
+  test('(c) names resolve: a const path, a method union, a route constant, a trailing suffix', () => {
+    const source = `
+      const PREFS = '/me/notification-preferences';
+      const call = (method: 'POST' | 'DELETE', body: unknown) =>
+        app.request('/v1/me/push-tokens', { method, body: JSON.stringify(body) });
+      await send(member, 'PUT', PREFS);
+      await app.request(\`/v1\${registerPushTokenRoute.path}\`, { method: 'POST' });
+      await app.request(\`/v1/me/onboarding\${path}\`, { method: 'PATCH' });
+      const label = PREFS;
+    `;
+    const found = requestedPathsIn('x.test.ts', source, routePath).map(
+      (r) => `${r.methods?.join('|') ?? '*'} /${r.segments.join('/').split('\u0000').join('{}')}`,
+    );
+    expect(found).toEqual([
+      'POST|DELETE /v1/me/push-tokens',
+      'PUT /me/notification-preferences',
+      'POST /v1/me/push-tokens',
+      'PATCH /v1/me/onboarding{}',
+    ]);
+    const [, , , suffix] = requestedPathsIn('x.test.ts', source, routePath);
+    expect(calls(suffix!, 'PATCH', '/v1/me/onboarding', '/v1')).toBe(true);
+    // Only the template equal to the prefix: a deeper one needs its own full path (#596 review).
+    expect(calls(suffix!, 'PATCH', '/v1/me/onboarding/step/{id}', '/v1')).toBe(false);
+    expect(calls(suffix!, 'PATCH', '/v1/me/other', '/v1')).toBe(false);
+    // A loop variable shadows an outer const of the same name: it stays a hole.
+    const shadowed = requestedPathsIn(
+      'x.test.ts',
+      `const path = '/v1/outer';
+       for (const path of list) await app.request(path);
+       await app.request(\`/v1/a/\${path}\`);`,
+    ).map((r) => `/${r.segments.join('/')}`);
+    // Inside the loop `path` is the loop's (no entry); after it, the outer const again.
+    expect(shadowed).toEqual(['/v1/a//v1/outer']);
+    // An unresolvable method keeps the default; it never widens to "any".
+    const [unknown] = requestedPathsIn(
+      'x.test.ts',
+      `await app.request('/v1/x', { method: pick() })`,
+    );
+    expect(unknown!.methods).toEqual(['GET']);
+  });
+
+  // P-0603: each change to the scan reads more requests, never a mention that is not one.
+  test('(c) stricter, not looser: what each P-0603 change still refuses', () => {
+    const shape = (r: RequestedPath) =>
+      `${r.methods?.join('|') ?? '*'} /${r.segments.join('/').split('\u0000').join('{}')}`;
+    // 1. A const that holds a path counts only where a request call uses it; a `let` holds nothing.
+    const held = requestedPathsIn(
+      'x.test.ts',
+      `const P = '/v1/me/push-tokens';
+       expect(label).toBe(P);
+       log(P);
+       let Q = '/v1/me/sessions';
+       await app.request(Q, { method: 'DELETE' });`,
+      routePath,
+    );
+    expect(held.map(shape)).toEqual([]);
+    // 2. A route constant's path counts only inside a request call; an unknown name stays a hole.
+    const routed = requestedPathsIn(
+      'x.test.ts',
+      `log(\`/v1\${registerPushTokenRoute.path}\`);
+       const d = registerPushTokenRoute.path;
+       await app.request(\`/v1\${notARoute.path}\`, { method: 'POST' });`,
+      routePath,
+    );
+    expect(routed.map(shape)).toEqual(['POST /v1{}']);
+    expect(calls(routed[0]!, 'POST', '/v1/me/push-tokens', '/v1')).toBe(false);
+    // 3. A trailing suffix needs two segments past the base, and a request call.
+    const [short, admin, ...rest] = requestedPathsIn(
+      'x.test.ts',
+      `await app.request(\`/v1/me\${path}\`, { method: 'PATCH' });
+       await app.request(\`/admin/v1\${path}\`, { method: 'POST' });
+       log(\`/v1/me/onboarding\${path}\`);`,
+    );
+    expect(rest).toEqual([]);
+    expect(calls(short!, 'PATCH', '/v1/me/onboarding', '/v1')).toBe(false);
+    // One segment past the base is never enough, even for the template equal to the prefix.
+    expect(calls(short!, 'PATCH', '/v1/me', '/v1')).toBe(false);
+    expect(calls(admin!, 'POST', '/admin/v1/support/tickets/{id}/escalate', '/admin/v1')).toBe(
+      false,
+    );
+    // 4. A leading hole no longer stands for any prefix: `${base}/escalate` names no operation.
+    const [leading] = requestedPathsIn(
+      'x.test.ts',
+      `await send(app, 'POST', \`\${base}/\${id}/escalate\`);`,
+    );
+    // The leading hole stands where the root would be; the rest is matched segment for segment.
+    expect(shape(leading!)).toBe('POST /{}/escalate');
+    expect(calls(leading!, 'POST', '/admin/v1/support/tickets/{id}/escalate', '/admin/v1')).toBe(
+      false,
+    );
+  });
+
   test('(c) a path counts only inside a request call, never in a comment or a plain string', () => {
     const source = `
       // GET /v1/only-in-a-comment
@@ -171,7 +272,7 @@ describe('the contract freeze (MOD-19 §4.1, MOD-19-QA-01b)', () => {
       await log('/v1/not-a-request');
     `;
     const found = requestedPathsIn('x.test.ts', source).map(
-      (r) => `${r.method ?? '*'} /${r.segments.join('/').split('\u0000').join('{}')}`,
+      (r) => `${r.methods?.join('|') ?? '*'} /${r.segments.join('/').split('\u0000').join('{}')}`,
     );
     expect(found).toEqual([
       'GET /v1/by-app-request',
