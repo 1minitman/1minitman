@@ -53,7 +53,7 @@ const rich = (body: string) => ({
   content: { body, width: 'wide' },
   blockLive: null,
 });
-const codes = (facts: PublishFacts) => validatePublish(facts).map((i) => `${i.rule}:${i.code}`);
+const codes = (facts: PublishFacts) => validatePublish(facts).map((i) => `${i.rule}:${i.reason}`);
 
 describe('the publish validator', () => {
   test('a clean page passes', () => {
@@ -241,7 +241,7 @@ describe('the publish validator: each branch of each rule (reviewer mutants, P-0
     expect(one('a <1 b')).toEqual([]);
     expect(
       validatePublish(base({ row: { ...base().row, seo_description: 'x <i>y</i>' } })),
-    ).toEqual([expect.objectContaining({ rule: 4, path: 'seo_description', code: 'raw_html' })]);
+    ).toEqual([expect.objectContaining({ rule: 4, path: 'seo_description', reason: 'raw_html' })]);
   });
 
   test('rule 6: archived, expiring now, decorative without alt text, and the og image', () => {
@@ -254,7 +254,7 @@ describe('the publish validator: each branch of each rule (reviewer mutants, P-0
     expect(at({ kind: 'video', altTextKey: null })).toEqual([]);
     const og = (id: string) => base({ row: { ...base().row, og_image_id: id } });
     expect(validatePublish(og('0190a000-0000-7000-8000-000000000009'))).toEqual([
-      expect.objectContaining({ rule: 6, path: 'og_image_id', code: 'media_missing' }),
+      expect.objectContaining({ rule: 6, path: 'og_image_id', reason: 'media_missing' }),
     ]);
     expect(codes(og(M1))).toEqual([]);
   });

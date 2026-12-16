@@ -1,5 +1,11 @@
 import { bannedTermsIn } from '@1minitman/contracts';
-import { blockIssues, sectionIssues, type ContentIssue, type SectionForCheck } from './content';
+import {
+  blockIssues,
+  contentIssue,
+  sectionIssues,
+  type ContentIssue,
+  type SectionForCheck,
+} from './content';
 
 /*
  * The publish validator (MOD-15-API-03, P-0574; TRX-359; plan §4.3 rules 3–13 and 16). Pure: the
@@ -54,11 +60,9 @@ export interface PublishFacts {
   now: Date;
 }
 
-const issue = (rule: number, path: string, code: string, message: string): ValidatorIssue => ({
+const issue = (rule: number, path: string, reason: string, message: string): ValidatorIssue => ({
+  ...contentIssue(path, reason, message),
   rule,
-  path,
-  code,
-  message,
 });
 
 /** Every string in a value, with its path. */

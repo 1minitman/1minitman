@@ -12,6 +12,7 @@ import {
   type StandingAction,
 } from '../domain/standing';
 import type {
+  AgeCheckRow,
   AppealRow,
   LegalPendingItem,
   LegalPendingPort,
@@ -38,6 +39,16 @@ export interface AccountStanding {
   appeal_reply_hours: number;
   credited_days: number;
   actions: StandingAction[];
+  // MOD-09-API-05 (P-0502, TRX-291): added.
+  age_check: AgeCheckRow | null;
+  warnings: {
+    id: string;
+    created_at: string;
+    message_key: string | null;
+    appeal: AppealRow | null;
+    can_appeal: boolean;
+    appeal_until: string;
+  }[];
   /** Null when the re-accept block could not be read just now (coordinator, 16 Dec 2026). */
   legal: { pending: LegalPendingItem[] } | null;
 }
@@ -109,6 +120,21 @@ export const createStandingService = ({
           appeal_reply_hours: await appealSlaHours(tx),
           credited_days: credited,
           actions: actionsFor(status, canAppeal),
+          // MOD-09-API-05 (P-0502): the age check and the warnings still inside the window.
+          age_check: await tx.ageCheck(),
+          warnings: await Promise.all(
+            (await tx.warnings(new Date(at.getTime() - windowDays * 86_400_000))).map(
+              async (warning) => {
+                const appealed = await tx.appealOfAction(warning.id);
+                return {
+                  ...warning,
+                  appeal: appealed,
+                  can_appeal: !appealed && appealWindowOpen(warning.created_at, windowDays, at),
+                  appeal_until: appealUntil(warning.created_at, windowDays).toISOString(),
+                };
+              },
+            ),
+          ),
         };
       })),
       // Its own read, after the standing: a member with no account left has failed above already.

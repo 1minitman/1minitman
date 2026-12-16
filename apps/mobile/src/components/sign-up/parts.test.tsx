@@ -2,7 +2,7 @@ import { createTranslator } from '@1minitman/i18n';
 import { Text } from '@1minitman/ui-native';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { AccessibilityInfo, Platform } from 'react-native';
-import { AlertBox, errorMessage, SignUpProgress, TextLink } from './parts';
+import { AlertBox, errorMessage, progressSegments, SignUpProgress, TextLink } from './parts';
 import { refused } from './test-errors';
 
 const mockRouter = { back: jest.fn(), canGoBack: jest.fn(() => true) };
@@ -20,6 +20,26 @@ describe('SignUpProgress', () => {
     expect(back.props.className).toContain('min-w-touch');
     await fireEvent.press(back);
     expect(mockRouter.back).toHaveBeenCalled();
+  });
+});
+
+describe('SignUpProgress segments (M-E and M-C boards)', () => {
+  it('fills three segments, 4 + 4 + 2 steps, drawn 5 : 4 : 3', async () => {
+    expect(progressSegments(1)).toEqual([0.25, 0, 0]);
+    expect(progressSegments(4)).toEqual([1, 0, 0]);
+    expect(progressSegments(6)).toEqual([1, 0.5, 0]);
+    expect(progressSegments(9)).toEqual([1, 1, 0.5]);
+    expect(progressSegments(10)).toEqual([1, 1, 1]);
+    await render(<SignUpProgress step={6} />);
+    const widths = [1, 2, 3].map((n) => {
+      const segment = screen.getByTestId(`signUp.progress.segment${n}`);
+      return [segment.props.style.flex, segment.props.children.props.style.width];
+    });
+    expect(widths).toEqual([
+      [5, '100%'],
+      [4, '50%'],
+      [3, '0%'],
+    ]);
   });
 });
 
