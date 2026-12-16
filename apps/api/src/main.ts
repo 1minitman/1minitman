@@ -1,3 +1,4 @@
+import { createGroupsReads, groupsCodecs, postgresGroupsReader } from './modules/groups';
 import { createAnalyticsModule } from './modules/analytics';
 import {
   createDiscoveryModule,
@@ -905,6 +906,11 @@ const app = createApp({
     // MOD-08-API-03 (TRX-247): intro open and message (one service, shared with the chat socket).
     memberIntros,
     // MOD-08-API-05 (TRX-255): the chat list and search, mounted; photos wait for #400's signer.
+    memberGroups: createGroupsReads({
+      reader: postgresGroupsReader(database),
+      flags: platformConfig.flags,
+      codecs: groupsCodecs(),
+    }),
     memberChat: createChatReads({
       reader: postgresChatReader(database),
       signer: nullChatSigner,
