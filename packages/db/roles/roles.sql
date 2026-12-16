@@ -371,6 +371,9 @@ GRANT EXECUTE ON FUNCTION flutterwave_subscription_actionable(uuid) TO app_api;
 -- hash never move.
 REVOKE UPDATE ON help_article_votes FROM app_api;
 GRANT UPDATE (helpful, opened_chat) ON help_article_votes TO app_api;
+-- Migration 0140 (TRX-325, P-0540): every help vote goes through cast_help_vote(), which keeps one
+-- vote per member or visit and moves the article's counters (rule 3); only the member API casts.
+GRANT EXECUTE ON FUNCTION cast_help_vote(uuid, boolean, boolean, bytea) TO app_api;
 GRANT EXECUTE ON FUNCTION spend_spec_view(uuid, date) TO app_api, app_worker;
 -- feed_impressions partitions are reached through the parent only (0075): the table-wide grant at
 -- the top of this file gave them back, so take them off again on every run.

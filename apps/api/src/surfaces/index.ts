@@ -153,6 +153,7 @@ import type { RateLimits } from '../platform/rate-limit';
 import type { AdminStreamHub, WebSocketGateway } from '../platform/realtime';
 import { emptyAdminSearch, mountAdminSearchRoute, type AdminSearch } from '../platform/search';
 import { mountConsoleRoutes, type ConsoleRepository } from '../modules/console';
+import { mountHelpRoutes, type HelpStore } from '../modules/help';
 import {
   mountStandingRoutes,
   type AppealService,
@@ -426,6 +427,8 @@ export interface SurfaceDeps {
   memberSignInMethods?: SignInMethods;
   /** PM8 prompts (MOD-04-API-03). */
   memberPrompts?: Prompts;
+  /** MOD-14-API-01 (P-0540): the help centre. */
+  memberHelp?: HelpStore;
   /** MOD-09-API-02b: the client abuse-rule pack. Absent, the route answers 503. */
   memberRulePack?: RulePackSource;
   /** MOD-05-API-07: standing (H6, AS1) and appeals. Absent, the routes answer 503. */
@@ -642,6 +645,10 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountPromptRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberPrompts ? { prompts: deps.memberPrompts } : {}),
+    });
+    mountHelpRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberHelp ? { store: deps.memberHelp } : {}),
     });
     mountStandingRoutes(router, { ...deps.memberStanding, guards: deps.auth.member });
     mountAnnouncementMemberRoutes(router, {
