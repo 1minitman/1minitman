@@ -29,6 +29,7 @@ import type { paths as paths_email_suppressions } from './admin/paths-email-supp
 import type { paths as paths_exports } from './admin/paths-exports';
 import type { paths as paths_feedback } from './admin/paths-feedback';
 import type { paths as paths_grants } from './admin/paths-grants';
+import type { paths as paths_groups } from './admin/paths-groups';
 import type { paths as paths_help } from './admin/paths-help';
 import type { paths as paths_i18n } from './admin/paths-i18n';
 import type { paths as paths_invites } from './admin/paths-invites';
@@ -81,6 +82,7 @@ export interface paths
     paths_exports,
     paths_feedback,
     paths_grants,
+    paths_groups,
     paths_help,
     paths_i18n,
     paths_invites,

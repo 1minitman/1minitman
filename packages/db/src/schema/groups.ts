@@ -102,6 +102,8 @@ export const groups = pgTable('groups', {
   slug: text(),
   reviewNoteKey: text('review_note_key'),
   renameRequestedAt: timestamp('rename_requested_at', TIMESTAMPTZ),
+  /** 0179: the admin whose A18 pause holds the group; only staff lift it. */
+  pausedByAdmin: uuid('paused_by_admin'),
 });
 
 /** The owner's own rules (GC2): `position` 1–5, unique per group; `text` 3–80. */

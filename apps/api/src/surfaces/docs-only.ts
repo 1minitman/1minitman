@@ -13,7 +13,6 @@ import {
   meetupDetailRoute,
   meetupProposalRoute,
   meetupRsvpRoute,
-  ageCheckSubmitRoute,
   badgeLivenessResultRoute,
   badgeLivenessSessionRoute,
   BUILD_STATUS_EXTENSION,
@@ -37,8 +36,6 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   // MOD-06-API-04
   badgeLivenessSessionRoute,
   badgeLivenessResultRoute,
-  // MOD-09-API-05 (the age-check upload, GAP-MOD09-02)
-  ageCheckSubmitRoute,
   // MOD-07-API-02
   discoveryDeckRoute,
   // MOD-08-API-04
