@@ -67,7 +67,6 @@
         "x-rate-limit-policy": null,
         "summary": "Submit the application (B9)",
         "description": "Needs a paid Black Badge transaction and every step done. A replay with the same `Idempotency-Key` returns the first answer.",
-        "x-1mm-status": "not-built",
         "parameters": [
           {
             "schema": {
@@ -188,7 +187,6 @@
         ],
         "x-rate-limit-policy": null,
         "summary": "The application status (B10)",
-        "x-1mm-status": "not-built",
         "responses": {
           "200": {
             "description": "The status.",
@@ -256,7 +254,6 @@
         "x-rate-limit-policy": null,
         "summary": "Resubmit after a needed fix (B10)",
         "description": "After the one step named by `fix_step` is redone; no new charge.",
-        "x-1mm-status": "not-built",
         "parameters": [
           {
             "schema": {
