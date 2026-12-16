@@ -349,8 +349,9 @@ export const calls = (
   const shapes = relative ? [full, relative] : [full];
   const segments = requested.segments;
   if (shapes.some((shape) => sameShape(segments, shape))) return true;
-  // A trailing `${suffix}` after a literal prefix (`/v1/me/onboarding${path}`): the prefix, then
-  // nothing or more segments.
+  // A trailing `${suffix}` after a literal prefix (`/v1/me/onboarding${query}`): the operation whose
+  // template is the prefix itself, so a query string still reads. Never a deeper template: a helper
+  // that adds a path names each operation at its call sites (reviewer, #596).
   const last = segments[segments.length - 1] ?? '';
   if (last.endsWith(HOLE) && !last.slice(0, -1).includes(HOLE) && last.length > 1) {
     const prefix = [...segments.slice(0, -1), last.slice(0, -1)];
@@ -362,12 +363,7 @@ export const calls = (
         ? prefix.length - baseSegments.length
         : prefix.length;
     if (pastBase < 2) return false;
-    if (
-      shapes.some(
-        (shape) =>
-          shape.length >= prefix.length && sameShape(prefix, shape.slice(0, prefix.length)),
-      )
-    ) {
+    if (shapes.some((shape) => sameShape(prefix, shape))) {
       return true;
     }
   }

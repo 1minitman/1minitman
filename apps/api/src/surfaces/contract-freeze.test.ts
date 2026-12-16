@@ -189,7 +189,8 @@ describe('the contract freeze (MOD-19 §4.1, MOD-19-QA-01b)', () => {
     ]);
     const [, , , suffix] = requestedPathsIn('x.test.ts', source, routePath);
     expect(calls(suffix!, 'PATCH', '/v1/me/onboarding', '/v1')).toBe(true);
-    expect(calls(suffix!, 'PATCH', '/v1/me/onboarding/step/{id}', '/v1')).toBe(true);
+    // Only the template equal to the prefix: a deeper one needs its own full path (#596 review).
+    expect(calls(suffix!, 'PATCH', '/v1/me/onboarding/step/{id}', '/v1')).toBe(false);
     expect(calls(suffix!, 'PATCH', '/v1/me/other', '/v1')).toBe(false);
     // A loop variable shadows an outer const of the same name: it stays a hole.
     const shadowed = requestedPathsIn(
