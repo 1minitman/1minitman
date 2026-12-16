@@ -5,8 +5,11 @@ import {
   type VerificationStore,
 } from '../modules/verification';
 import {
+  mountEscalationRoutes,
   mountMeetupsRoutes,
   mountShareRoutes,
+  type EscalationRoutesDeps,
+  type Escalations,
   type SharePage,
   mountTrustedContactsRoutes,
   type TrustedContacts,
@@ -155,6 +158,9 @@ import { mountWebhookRoutes, type WebhookIntake } from '../platform/webhooks';
  * Register module routers inside the matching function below.
  */
 /** What modules receive. It grows as modules are added (database, use cases, ...). */
+/** A scoped admin route mounted without its module: no scope (its handler answers 503 first). */
+const NO_SCOPES = (): Promise<never[]> => Promise.resolve([]);
+
 export interface SurfaceDeps {
   /**
    * Policies from `rate_limit_policies` and the Redis limiter. Attach with
@@ -238,6 +244,14 @@ export interface SurfaceDeps {
   mediaModeration?: {
     moderation: Moderation;
     scopesOf: ModerationRoutesDeps['scopesOf'];
+  };
+  /**
+   * MOD-13-API-09: A15, the safety desk. Left out, the routes exist and answer 503; `scopesOf`
+   * reads an admin's scopes for a permission (`adminScopes`).
+   */
+  safetyDesk?: {
+    escalations: Escalations;
+    scopesOf: EscalationRoutesDeps['scopesOf'];
   };
   /**
    * MOD-06-API-07: A12, the Black Badge review. Left out, the routes exist and answer 503;
@@ -606,8 +620,15 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountModerationRoutes(router, {
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
-      scopesOf: deps.mediaModeration?.scopesOf ?? (() => Promise.resolve([])),
+      scopesOf: deps.mediaModeration?.scopesOf ?? NO_SCOPES,
       ...(deps.mediaModeration ? { moderation: deps.mediaModeration.moderation } : {}),
+    });
+    // MOD-13-API-09: A15, the safety desk (queue, detail, acknowledge, a timeline step, assign).
+    mountEscalationRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      scopesOf: deps.safetyDesk?.scopesOf ?? NO_SCOPES,
+      ...(deps.safetyDesk ? { escalations: deps.safetyDesk.escalations } : {}),
     });
     mountBadgeAdminRoutes(router, {
       guards: deps.auth.admin,

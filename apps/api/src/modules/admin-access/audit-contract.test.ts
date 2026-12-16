@@ -20,7 +20,7 @@ import { createAdminAccess } from './index';
  *   do, as paths from this folder, and so do MOD-05's and MOD-06's (MOD-06-API-07).
  */
 interface Row {
-  module: 'MOD-00' | 'MOD-01' | 'MOD-02' | 'MOD-04' | 'MOD-05' | 'MOD-06' | 'MOD-11';
+  module: 'MOD-00' | 'MOD-01' | 'MOD-02' | 'MOD-04' | 'MOD-05' | 'MOD-06' | 'MOD-11' | 'MOD-13';
   writes: string[][];
   executes?: string;
   proof: string | string[];
@@ -41,6 +41,12 @@ const mod04 = (...writes: string[][]): Row => ({
   module: 'MOD-04',
   writes,
   proof: "MOD-04's own tests (media-moderation/moderation.integration.test.ts)",
+});
+const DESK = '../meetups/escalations.integration.test.ts';
+const mod13 = (title: string, ...writes: string[][]): Row => ({
+  module: 'MOD-13',
+  writes,
+  proof: `${DESK} › ${title}`,
 });
 const catalogue = (resource: string, ...more: string[][]) => ({
   create: mod02([`catalogue.${resource}.create`]),
@@ -455,6 +461,21 @@ const AUDIT_CONTRACT: Record<string, Row> = {
 
   // MOD-04 A13 (MOD-04-API-05, TRX-206): each write one audit action; a bulk decision one row for
   // the request (each item has its `moderation_actions` row instead).
+  // MOD-13 A15 (MOD-13-API-09, P-0587, TRX-026): each desk write one audit action; the reveal is
+  // P-0588's.
+  'POST /admin/v1/escalations/{id}/acknowledge': mod13(
+    'acknowledge: sets acknowledged_at, appends acknowledged and writes escalation.acknowledge',
+    ['escalation.acknowledge'],
+  ),
+  'PATCH /admin/v1/escalations/{id}': mod13(
+    'a timeline step: a note writes escalation.note.add; a status step escalation.status.update',
+    ['escalation.note.add'],
+    ['escalation.status.update'],
+  ),
+  'POST /admin/v1/escalations/{id}/assign': mod13(
+    'assign: writes escalation.assign; only an active holder of safety.escalations',
+    ['escalation.assign'],
+  ),
   'POST /admin/v1/media/{id}/claim': mod04(['media.claim']),
   'POST /admin/v1/media/{id}/release': mod04(['media.release']),
   'POST /admin/v1/media/{id}/decide': mod04(
@@ -665,7 +686,7 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
   test('every admin write in the OpenAPI document has a row, and every row a write', () => {
     const doc = buildOpenApiDocument(testAppDeps(), 'admin');
     const writes = adminWrites(doc);
-    expect(writes.length).toBe(114);
+    expect(writes.length).toBe(117);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
@@ -707,7 +728,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
         row.module !== 'MOD-01' &&
         row.module !== 'MOD-00' &&
         row.module !== 'MOD-05' &&
-        row.module !== 'MOD-06'
+        row.module !== 'MOD-06' &&
+        row.module !== 'MOD-13'
       )
         continue;
       for (const proof of [row.proof].flat()) {

@@ -470,6 +470,37 @@ describe('EV5: the check-in and "I need help" (MOD-13-API-04)', () => {
     expect(bad.status).toBe(422);
   });
 
+  test('a new escalation reaches the desk after it commits, once; a merged one does not; a failed announce never fails the member (P-0587)', async () => {
+    const announced: string[] = [];
+    let n = 0;
+    const { store } = fake({
+      raise: () => {
+        n += 1;
+        return Promise.resolve(
+          ok({ id: `e${n}`, publicRef: `SE-${n}`, status: 'open', created: n !== 2 && n !== 5 }),
+        );
+      },
+    });
+    const s = createMeetups({
+      store,
+      entitlements: slots(3) as never,
+      escalationRaised: (id) => {
+        announced.push(id);
+        return id === 'e3' ? Promise.reject(new Error('hub down')) : Promise.resolve();
+      },
+    });
+    await s.help(ME, { kind: 'need_help', client_id: ID });
+    await s.help(ME, { kind: 'need_help', client_id: ID });
+    expect(await s.help(ME, { kind: 'emergency_call', client_id: ID })).toEqual({
+      public_ref: 'SE-3',
+      status: 'open',
+    });
+    await s.raiseEscalation({ userId: ME, kind: 'urgent_report', reportId: ID });
+    // A report merged into the member's open escalation: nothing new to announce.
+    await s.raiseEscalation({ userId: ME, kind: 'urgent_report', reportId: ID });
+    expect(announced).toEqual(['e1', 'e3', 'e4']);
+  });
+
   test('a safety answer is never refused by read-only maintenance: help, check-in and snooze go through, other writes are 503', async () => {
     const app = appWith(service(fake().store), true);
     const statuses = [

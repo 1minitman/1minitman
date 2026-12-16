@@ -62,6 +62,7 @@ import {
   icuProblem,
 } from '../translations';
 import { createModerationModule } from '../media-moderation';
+import { createEscalations, postgresEscalationsStore } from '../meetups';
 import { createBadgeReviewModule } from '../verification';
 import { newRecoveryCodes } from './domain/recovery-codes';
 import { base32Decode, base32Encode, generateTotpSecret, totpCode, totpStep } from './domain/totp';
@@ -153,6 +154,9 @@ const CONFIG_WRITE =
 const A13_WRITE =
   'a MOD-04 A13 decision: it needs a member’s media or prompt answer waiting in a review queue, which the scan does not create; its answer carries media, case and answer fields only, never admin, session or factor data (MOD-04’s own tests drive each to success); it answers here with 404';
 
+const A15_WRITE =
+  'a MOD-13 A15 desk write: it needs a member’s open safety escalation, which the scan does not create; its answer is the queue row (no name, number, place, admin, session or factor data), and MOD-13’s own tests drive each to success (meetups/escalations.integration.test.ts); it answers here with 404';
+
 /**
  * The write operations the scan does not drive to a 2xx, each with the reason. The gate checks
  * that exactly these, and no other write, never answered 2xx: a new operation, or a write that
@@ -204,6 +208,9 @@ export const NO_SUCCESS: Record<string, string> = {
   'POST /media/{id}/decide': A13_WRITE,
   'POST /media/bulk-decide': A13_WRITE,
   'POST /prompts/{id}/decide': A13_WRITE,
+  'POST /escalations/{id}/acknowledge': A15_WRITE,
+  'PATCH /escalations/{id}': A15_WRITE,
+  'POST /escalations/{id}/assign': A15_WRITE,
 };
 
 /** One argon2 hash of the test password for every fixture in this file: each hash costs
@@ -687,6 +694,16 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
             getOr: (_key: string, fallback: unknown) => Promise.resolve(fallback),
           } as never,
           appEnv: 'local',
+          logger: base.logger,
+        }),
+        scopesOf: (adminId: string, permission: string) =>
+          adminScopes(database, adminId, permission),
+      },
+      // MOD-13-API-09: A15 on the real store; events go nowhere.
+      safetyDesk: {
+        escalations: createEscalations({
+          store: postgresEscalationsStore(database),
+          events: { created: () => Promise.resolve(), updated: () => Promise.resolve() },
           logger: base.logger,
         }),
         scopesOf: (adminId: string, permission: string) =>

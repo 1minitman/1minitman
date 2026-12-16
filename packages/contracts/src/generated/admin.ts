@@ -15843,6 +15843,532 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/escalations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The A15 queue
+         * @description Open and acknowledged first, oldest first (plan §3.2), within the admin’s scope.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    status?: components["schemas"]["EscalationStatus"];
+                    kind?: components["schemas"]["EscalationKind"];
+                    country?: string;
+                    cursor?: string;
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description One page. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminEscalationsPage"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/escalations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * An escalation with its timeline (TRX-026)
+         * @description No phone number and no location: those are reveals.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The escalation. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminEscalationDetail"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * One timeline step (A15)
+         * @description Contacted the member, contacted authorities (who and when), a note, resolve (outcome and note) or false alarm (note); each appends one immutable update row (rule 23; audit `escalation.status.update` or `escalation.note.add`). `safety_escalations.notes` is not written (TRX-026). 409 `illegal_state` once resolved or a false alarm.
+         */
+        patch: {
+            parameters: {
+                query?: never;
+                header: {
+                    "idempotency-key": string;
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AdminEscalationStep"];
+                };
+            };
+            responses: {
+                /** @description The escalation. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminEscalation"];
+                    };
+                };
+                /** @description `idempotency_key_required`: Idempotency-Key required */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `illegal_state`: Illegal state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        trace?: never;
+    };
+    "/admin/v1/escalations/{id}/acknowledge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Acknowledge
+         * @description Sets `acknowledged_at` and appends `acknowledged` (audit `escalation.acknowledge`). 409 `illegal_state` once resolved.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "idempotency-key": string;
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AdminEscalationAcknowledge"];
+                };
+            };
+            responses: {
+                /** @description The escalation. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminEscalation"];
+                    };
+                };
+                /** @description `idempotency_key_required`: Idempotency-Key required */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `illegal_state`: Illegal state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/escalations/{id}/assign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Assign to an admin
+         * @description Sets `assigned_admin_id` (audit `escalation.assign`).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "idempotency-key": string;
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AdminEscalationAssign"];
+                };
+            };
+            responses: {
+                /** @description The escalation. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminEscalation"];
+                    };
+                };
+                /** @description `idempotency_key_required`: Idempotency-Key required */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `illegal_state`: Illegal state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/badges/queue": {
         parameters: {
             query?: never;
@@ -23354,6 +23880,149 @@ export interface components {
             /** @enum {string} */
             decision: "approve" | "remove";
             reason_code?: string;
+            reason: string;
+        };
+        AdminEscalationsPage: {
+            items: components["schemas"]["AdminEscalation"][];
+            next_cursor: string | null;
+        };
+        AdminEscalation: {
+            /** Format: uuid */
+            id: string;
+            public_ref: string;
+            /** Format: uuid */
+            user_id: string;
+            kind: components["schemas"]["EscalationKind"];
+            status: components["schemas"]["EscalationStatus"];
+            /** Format: uuid */
+            meetup_id: string | null;
+            /** Format: uuid */
+            checkin_id: string | null;
+            /** Format: uuid */
+            report_id: string | null;
+            /** Format: uuid */
+            assigned_admin_id: string | null;
+            /** Format: date-time */
+            contacts_notified_at: string | null;
+            /** Format: date-time */
+            acknowledged_at: string | null;
+            /** Format: date-time */
+            resolved_at: string | null;
+            outcome: components["schemas"]["EscalationOutcome"];
+            /** Format: date-time */
+            created_at: string;
+            member: {
+                nickname: string | null;
+                city: string | null;
+            };
+            meetup: {
+                venue_name: string | null;
+                area: string | null;
+                /** Format: date-time */
+                starts_at: string;
+                /** Format: date-time */
+                ends_at: string;
+            } | null;
+            checkin: {
+                /** Format: date-time */
+                due_at: string;
+                /** Format: date-time */
+                respond_by: string;
+                snooze_count: number;
+            } | null;
+            contacts: {
+                active: number;
+                /** Format: date-time */
+                notified_at: string | null;
+            };
+        };
+        /** @enum {string} */
+        EscalationKind: "missed_checkin" | "need_help" | "emergency_call" | "urgent_report" | "money_scam_pattern";
+        /** @enum {string} */
+        EscalationStatus: "open" | "acknowledged" | "contacted_member" | "contacted_authorities" | "resolved" | "false_alarm";
+        /** @enum {string|null} */
+        EscalationOutcome: "member_safe" | "member_unreachable" | "handed_to_authorities" | "false_alarm" | "other" | null;
+        AdminEscalationDetail: components["schemas"]["AdminEscalation"] & {
+            timeline: components["schemas"]["AdminEscalationUpdate"][];
+            other_member: {
+                /** Format: uuid */
+                id: string;
+                first_name: string | null;
+                verified: boolean;
+            } | null;
+            emergency: {
+                number: string;
+                verified: boolean;
+            } | null;
+            trusted_contacts: components["schemas"]["AdminEscalationContact"][];
+            member_phone_last4: string | null;
+            location_available: boolean;
+        };
+        AdminEscalationUpdate: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            admin_id: string | null;
+            kind: components["schemas"]["EscalationUpdateKind"];
+            contact_method: components["schemas"]["EscalationContactMethod"];
+            authority_name: string | null;
+            /** Format: date-time */
+            contacted_at: string | null;
+            authority_reference: string | null;
+            outcome: components["schemas"]["EscalationStepOutcome"];
+            note: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        /** @enum {string} */
+        EscalationUpdateKind: "acknowledged" | "contacted_member" | "contacted_authorities" | "note" | "reveal_phone" | "reveal_contact" | "reveal_location" | "resolved" | "false_alarm";
+        /** @enum {string|null} */
+        EscalationContactMethod: "phone_call" | "sms" | "whatsapp" | "in_app" | "other" | null;
+        /** @enum {string|null} */
+        EscalationStepOutcome: "member_safe" | "member_unreachable" | "handed_to_authorities" | "other" | null;
+        AdminEscalationContact: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            relationship: string | null;
+            channel: components["schemas"]["TrustedChannel"];
+            status: components["schemas"]["TrustedStatus"];
+            phone_last4: string;
+            last_message: {
+                /** @enum {string} */
+                kind: "opt_in_request" | "date_shared" | "missed_checkin" | "stop_confirmation" | "reply_yes" | "reply_stop" | "reply_other";
+                /** @enum {string} */
+                direction: "outbound" | "inbound";
+                /** @enum {string} */
+                status: "queued" | "batched" | "throttled" | "sent" | "delivered" | "opened" | "failed" | "suppressed";
+                /** Format: date-time */
+                at: string;
+            } | null;
+        };
+        /** @enum {string} */
+        TrustedChannel: "sms" | "whatsapp";
+        /** @enum {string} */
+        TrustedStatus: "waiting_opt_in" | "active" | "opted_out" | "removed";
+        AdminEscalationAcknowledge: {
+            note?: string;
+            reason: string;
+        };
+        AdminEscalationStep: {
+            kind: components["schemas"]["EscalationStepKind"];
+            note?: string;
+            contact_method?: components["schemas"]["EscalationContactMethod"];
+            authority_name?: string;
+            /** Format: date-time */
+            contacted_at?: string;
+            authority_reference?: string;
+            outcome?: components["schemas"]["EscalationStepOutcome"];
+            reason: string;
+        };
+        /** @enum {string} */
+        EscalationStepKind: "contacted_member" | "contacted_authorities" | "note" | "resolved" | "false_alarm";
+        AdminEscalationAssign: {
+            /** Format: uuid */
+            admin_id: string;
             reason: string;
         };
         BadgeQueuePage: {

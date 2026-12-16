@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  ADMIN_ALL_CHANNEL,
   adminChannel,
+  escalationCreatedMessage,
   adminEventsFromEnv,
   approvalDecidedMessage,
   createAdminEvents,
@@ -81,5 +83,56 @@ describe('adminEventsFromEnv', () => {
     });
     expect(events).not.toBeNull();
     expect(urls).toEqual(['redis://localhost:6379']);
+  });
+});
+
+describe('escalation.created (MOD-13-API-09, P-0587)', () => {
+  const row = {
+    id: ID,
+    public_ref: 'SE-7',
+    user_id: ADMIN,
+    kind: 'missed_checkin',
+    status: 'open',
+    meetup_id: null,
+    checkin_id: null,
+    report_id: null,
+    assigned_admin_id: null,
+    contacts_notified_at: null,
+    acknowledged_at: null,
+    resolved_at: null,
+    outcome: null,
+    created_at: AT.toISOString(),
+    member: { nickname: 'Ada', city: 'Lagos' },
+    meetup: null,
+    checkin: null,
+    contacts: { active: 0, notified_at: null },
+  };
+
+  test('the hub’s all-admin message: the row, safety.escalations, the country scope, at', () => {
+    expect(JSON.parse(escalationCreatedMessage(row, 'NG', AT))).toEqual({
+      type: 'escalation.created',
+      data: row,
+      permission: 'safety.escalations',
+      scope: { country: 'NG' },
+      at: AT.toISOString(),
+    });
+    expect(JSON.parse(escalationCreatedMessage(row, null, AT)).scope).toEqual({});
+  });
+
+  test('published on ch:admin:all, every API instance relays it to the desk', async () => {
+    const sent: [string, string][] = [];
+    const events = createAdminEvents(
+      {
+        publish: (channel, message) => {
+          sent.push([channel, message]);
+          return Promise.resolve(1);
+        },
+        close: () => {},
+      },
+      { now: () => AT },
+    );
+    await events.escalationCreated(row, 'NG');
+    expect(sent).toEqual([[ADMIN_ALL_CHANNEL, escalationCreatedMessage(row, 'NG', AT)]]);
+    expect(ADMIN_ALL_CHANNEL).toBe('ch:admin:all');
   });
 });
