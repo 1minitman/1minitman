@@ -107,9 +107,16 @@ describe.skipIf(!ready)('reports.urgent_notify on PostgreSQL (P-0651)', () => {
   const bellsOf = async (reportId: string) =>
     (
       await owner<
-        { admin_id: string; type: string; title: string; body: string | null; link: string }[]
+        {
+          admin_id: string;
+          type: string;
+          priority: number;
+          title: string;
+          body: string | null;
+          link: string;
+        }[]
       >`
-        SELECT admin_id::text AS admin_id, type, title, body, link FROM admin_notifications
+        SELECT admin_id::text AS admin_id, type, priority, title, body, link FROM admin_notifications
          WHERE dedupe_key = ${urgentReportDedupeKey(reportId)}`
     ).map((r) => ({ ...r }));
 
@@ -150,6 +157,104 @@ describe.skipIf(!ready)('reports.urgent_notify on PostgreSQL (P-0651)', () => {
       false,
       true,
     ]);
+  });
+
+  test('a report with no case reaches the global holders, and no scoped admin', async () => {
+    const urgent = await report('harass', 'GH');
+    await owner`UPDATE reports SET case_id = NULL WHERE id = ${urgent.id}`;
+    const global = await admin('global', null);
+    const ghana = await admin('country', 'GH');
+    await notifyUrgentReports(worker, null, {
+      logger: recordingLogger(),
+      onlyReports: [urgent.id],
+    });
+    const told = (await bellsOf(urgent.id)).filter((b) => [global, ghana].includes(b.admin_id));
+    expect(told.map((b) => [b.admin_id, b.link])).toEqual([[global, '/safety/reports']]);
+  });
+
+  test('queue and own scopes: the report queue while unclaimed, not once another admin claims it; another queue never; an own scope only for their claim', async () => {
+    const free = await report('harass', 'GH');
+    const takenByOther = await report('harass', 'GH');
+    const mine = await report('harass', 'GH');
+    const reportQueue = await admin('queue', 'report');
+    const mediaQueue = await admin('queue', 'media_review');
+    const ownScoped = await admin('own', null);
+    const otherAdmin = await admin('own', null);
+    await owner`UPDATE moderation_cases SET status = 'claimed', claimed_by = ${otherAdmin}
+                 WHERE id = ${takenByOther.caseId}`;
+    await owner`UPDATE moderation_cases SET status = 'claimed', claimed_by = ${ownScoped}
+                 WHERE id = ${mine.caseId}`;
+    await notifyUrgentReports(worker, null, {
+      logger: recordingLogger(),
+      onlyReports: [free.id, takenByOther.id, mine.id],
+    });
+    const toldOn = async (r: { id: string }) =>
+      new Set((await bellsOf(r.id)).map((b) => b.admin_id));
+    const onFree = await toldOn(free);
+    const onTaken = await toldOn(takenByOther);
+    const onMine = await toldOn(mine);
+    expect({
+      queueFree: onFree.has(reportQueue),
+      queueTakenByOther: onTaken.has(reportQueue),
+      queueOwnClaim: onMine.has(reportQueue),
+      otherQueue: [onFree, onTaken, onMine].some((s) => s.has(mediaQueue)),
+      ownOnTheirClaim: onMine.has(ownScoped),
+      ownOnFree: onFree.has(ownScoped),
+      claimerOnTheirClaim: onTaken.has(otherAdmin),
+    }).toEqual({
+      queueFree: true,
+      queueTakenByOther: false,
+      queueOwnClaim: false,
+      otherQueue: false,
+      ownOnTheirClaim: true,
+      ownOnFree: false,
+      claimerOnTheirClaim: true,
+    });
+  });
+
+  test('a batch of one still takes every report in one run, oldest first', async () => {
+    const older = await report('harass', 'GH');
+    const newer = await report('minor', 'GH');
+    const ghana = await admin('country', 'GH');
+    const outcome = await notifyUrgentReports(worker, null, {
+      logger: recordingLogger(),
+      onlyReports: [older.id, newer.id],
+      batchSize: 1,
+    });
+    expect(outcome.reports).toBe(2);
+    for (const r of [older, newer]) {
+      expect((await bellsOf(r.id)).some((b) => b.admin_id === ghana)).toBe(true);
+    }
+  });
+
+  test('a report locked by another transaction is skipped (SKIP LOCKED), then rung once it is free', async () => {
+    const urgent = await report('harass', 'GH');
+    const ghana = await admin('country', 'GH');
+    const holder = postgres(migrationUrl ?? '', { max: 1, onnotice: () => {} });
+    try {
+      await holder.begin(async (tx) => {
+        await tx`SELECT id FROM reports WHERE id = ${urgent.id} FOR UPDATE`;
+        const whileLocked = await notifyUrgentReports(worker, null, {
+          logger: recordingLogger(),
+          onlyReports: [urgent.id],
+        });
+        expect(whileLocked.reports).toBe(0);
+      });
+    } finally {
+      await holder.end();
+    }
+    expect(await bellsOf(urgent.id)).toEqual([]);
+    await notifyUrgentReports(worker, null, {
+      logger: recordingLogger(),
+      onlyReports: [urgent.id],
+    });
+    expect((await bellsOf(urgent.id)).some((b) => b.admin_id === ghana)).toBe(true);
+  });
+
+  test('migration 0202: reports.urgent_notify runs every minute and is not destructive', async () => {
+    const [row] = await owner<{ cron: string | null; destructive: boolean }[]>`
+      SELECT cron, is_destructive AS destructive FROM worker_jobs WHERE name = 'reports.urgent_notify'`;
+    expect(row).toEqual({ cron: '* * * * *', destructive: false });
   });
 
   test('once per admin and report: a second run rings no one again and sends no frame', async () => {
@@ -195,6 +300,7 @@ describe.skipIf(!ready)('reports.urgent_notify on PostgreSQL (P-0651)', () => {
     expect(bell).toEqual({
       admin_id: ghana,
       type: 'report.urgent',
+      priority: 1,
       title: `Urgent report ${urgent.ref}`,
       body: null,
       link: `/safety/cases/${urgent.caseId}`,

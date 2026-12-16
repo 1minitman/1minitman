@@ -4,8 +4,9 @@
 -- .human_within_1h: harassment, a minor) notifies the safety desk on creation. The report row is
 -- the outbox (coordinator, 17 Dec 2026): the worker job reports.urgent_notify, every minute,
 -- takes the urgent, unresolved reports with no bell yet, oldest first in bounded batches, and
--- rings the bell of every active admin whose cases.read scope covers the report's case (else the
--- global holders), then publishes the admin stream frame after its commit. This file adds the job
+-- rings the bell of every active admin whose cases.read scope covers the report's case (a global
+-- holder covers every case, and a report with no case reaches the global holders only), then
+-- publishes the admin stream frame after its commit. This file adds the job
 -- to the catalogue with its cron; it names no role and changes no table.
 --
 -- Safe to run a second time.

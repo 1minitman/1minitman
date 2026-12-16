@@ -124,7 +124,8 @@ export const notifyUrgentReports = async (
         const admins = await tx.execute<{ admin_id: string }>(sql`
           SELECT DISTINCT p.admin_id::text AS admin_id
             FROM v_admin_effective_permissions p
-            JOIN moderation_cases c ON c.id = ${row.case_id}::uuid
+            -- A report with no case reaches the global holders only.
+            LEFT JOIN moderation_cases c ON c.id = ${row.case_id}::uuid
            WHERE p.permission_key = ${permission}
              AND (p.scope_kind = 'global'
                   OR (p.scope_kind = 'country' AND p.scope_value = c.country::text)
