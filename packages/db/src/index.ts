@@ -99,6 +99,16 @@ export type {
   BadgeApproved,
   BadgeDecider,
 } from './badge-approval';
+export { grantEntitlement, revokeEntitlement } from './entitlement-grants';
+export {
+  applyBillingCredit,
+  claimBadgePayment,
+  paidDaysBetween,
+  recordBillingCredit,
+  requestWebBillingHandoff,
+} from './billing-ports';
+export type { BillingEnvironment, WebBillingHandoff } from './billing-ports';
+export type { GrantActor, GrantInput, GrantSource } from './entitlement-grants';
 export type { RemoteConfigKey, RemoteConfigValue } from './generated/remote-config-keys';
 export type {
   RemoteConfigKeySpec,
@@ -116,6 +126,18 @@ export {
 } from './analytics';
 export type { PartitionCoverage, PartitionMonth } from './analytics';
 export { dealBreakerCount, dealbreakerMatchCountSql } from './dealbreakers';
+export {
+  recordLivenessResult,
+  recordVerification,
+  requestLivenessManualReview,
+  VerificationWriteRefused,
+  verificationWriteRefusal,
+} from './verification-writes';
+export type {
+  LivenessResult,
+  VerificationRecordInput,
+  VerificationWriteRefusal,
+} from './verification-writes';
 export {
   dailySpecCap,
   DiscoveryGuardError,
@@ -137,6 +159,8 @@ export {
   decideIntro,
   isBlockedPair,
   MessagingGuardError,
+  deleteMessage,
+  markRead,
   recordMessageFailure,
   sendIntroMessage,
   sendMessage,
@@ -144,6 +168,8 @@ export {
 } from './messaging';
 export type {
   ChatSendKind,
+  DeleteMessageResult,
+  MarkReadResult,
   MessageFailureReason,
   RecordMessageFailureInput,
   SendMessageInput,
@@ -206,3 +232,120 @@ export type { EndedIntro, ExpiredDmRequest, ExpiredIntro } from './messaging-exp
 // MOD-08-API-03 (P-0446, TRX-247): opening the intro through `open_intro()` (migration 0079).
 export { openIntro } from './messaging';
 export type { OpenIntroInput, OpenIntroResult } from './messaging';
+// MOD-08-API-04 (P-0448, TRX-258): the intro skip through `skip_intro()` (migration 0085).
+export { skipIntro } from './messaging';
+export type { SkipIntroInput, SkipIntroResult } from './messaging';
+// MOD-08-API-09 (P-0453, TRX-266): the one close path for a conversation (migration 0091).
+export {
+  closeConversation,
+  conversationsClosedByUnmatch,
+  unhideConversation,
+} from './close-conversation';
+export type {
+  CloseConversationInput,
+  CloseConversationRefusal,
+  CloseConversationResult,
+  ClosedConversation,
+  UnhideConversationResult,
+} from './close-conversation';
+// MOD-09-API-03 (P-0484, TRX-277): blocks (migration 0099); blockMember runs in the caller's
+// transaction, so "Block and report" (MOD-09-API-04) blocks in the report's transaction.
+export { blockMember, finalizeBlock, listMyBlocks, unblockMember } from './blocks';
+export type { FinalizedBlock } from './blocks';
+export type {
+  BlockedListCursor,
+  BlockedMemberRow,
+  BlockMemberInput,
+  BlockMemberRefusal,
+  BlockMemberResult,
+  BlockSurface,
+  UnblockMemberInput,
+  UnblockMemberResult,
+  UnblockVia,
+} from './blocks';
+// MOD-08-API-08 (P-0452, TRX-264): Direct Specs and DM request answers (migration 0089).
+export { acceptDmRequest, declineDmRequest, sendDirectSpec } from './direct-specs';
+export type {
+  DirectSpecRow,
+  DmAnswerRefusal,
+  DmAnswerResult,
+  SendDirectSpecInput,
+  SendDirectSpecRefusal,
+  SendDirectSpecResult,
+} from './direct-specs';
+// MOD-09-API-02 (P-0482, TRX-275): the trust-signal writer (migration 0098).
+export { recordTrustSignal, TRUST_SIGNAL_KINDS, TrustSignalWeightMissing } from './trust-signals';
+export type { TrustSignalInput, TrustSignalKind } from './trust-signals';
+// MOD-18-DB-02 (P-0596): the view- and table-backed metric reads, for the admin API.
+export {
+  MAX_RANGE_DAYS,
+  SMALL_CELL,
+  assertRange,
+  memberCell,
+  type MemberCell,
+  rateCell,
+  round4,
+  totalUnlessRevealing,
+  type RateCell,
+  type RateParts,
+} from './analytics-cells';
+export {
+  memberScopeSql,
+  scopedMembersSql,
+  type AnalyticsScope,
+  type MemberFilter,
+} from './analytics-scope';
+export {
+  FUNNEL_STEPS,
+  funnel,
+  type FunnelBreakdown,
+  type FunnelQuery,
+  type FunnelResult,
+  type FunnelStep,
+  type FunnelStepCell,
+  type FunnelTotalCell,
+} from './analytics-funnel';
+export {
+  MAX_RETENTION_PERIODS,
+  retention,
+  type RetentionQuery,
+  type RetentionRow,
+} from './analytics-retention';
+export { matchingHealth, type MatchingHealth, type MatchingQuery } from './analytics-matching';
+export { safetyKpis, type SafetyKpis, type SafetyQuery } from './analytics-safety';
+export { badgeMeasures, type BadgeMeasures, type BadgeQuery } from './analytics-badge';
+export { paidMeasures, type PaidMeasures, type PaidQuery } from './analytics-paid';
+export { markets, type MarketRow, type MarketsQuery, type MarketsTotal } from './analytics-markets';
+export {
+  dailyActiveByPlatform,
+  dailyActiveMembers,
+  installs,
+  moderationQueues,
+  monthlyActiveMembers,
+  overviewForCountry,
+  overviewTotals,
+  revenueForCountry,
+  usabilityScorecard,
+  webRedirects,
+  type CountryRevenue,
+  type CountryTotals,
+  type DayRange,
+  type OverviewTotals,
+  type UsabilityScorecard,
+} from './analytics-reads';
+export {
+  cancelMeetup,
+  cancelMeetupsForPair,
+  createMeetup,
+  MeetupGuardError,
+  meetupRefusalOf,
+  proposeMeetupTime,
+  respondMeetup,
+} from './meetup-writes';
+export type {
+  CreateMeetupInput,
+  MeetupRefusal,
+  MeetupWrite,
+  RespondMeetupResult,
+  RsvpAnswer,
+} from './meetup-writes';

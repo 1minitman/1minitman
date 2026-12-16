@@ -1,5 +1,9 @@
 import type { OnboardingStepRequestSchema } from '@1minitman/contracts';
-import { onboardingCompleteRoute, onboardingStepRoute } from '@1minitman/contracts/routes';
+import {
+  onboardingCompleteRoute,
+  onboardingStepRoute,
+  ONBOARDING_MEMBER_STATUSES,
+} from '@1minitman/contracts/routes';
 import type { z } from '@hono/zod-openapi';
 import { currentMember, type MemberGuards } from '../../../platform/auth';
 import { ProblemError } from '../../../platform/errors';
@@ -36,12 +40,12 @@ export const mountOnboardingRoutes = (router: Router, deps: OnboardingRoutesDeps
   router.on(
     'PATCH',
     '/me/onboarding',
-    deps.guards.requireMember({ allow: ['onboarding', 'active', 'restricted'] }),
+    deps.guards.requireMember({ allow: ONBOARDING_MEMBER_STATUSES }),
   );
   router.on(
     'POST',
     '/me/onboarding/complete',
-    deps.guards.requireMember({ allow: ['onboarding', 'active', 'restricted'] }),
+    deps.guards.requireMember({ allow: ONBOARDING_MEMBER_STATUSES }),
   );
 
   router.openapi(onboardingStepRoute, async (c) => {

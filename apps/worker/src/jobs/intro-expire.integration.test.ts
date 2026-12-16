@@ -6,6 +6,7 @@ import {
   locked,
   locking,
   LOCK_WAIT_MS,
+  migrationUrl,
   workerUrl,
 } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
@@ -38,16 +39,25 @@ const recordingEvents = (fail = false) => {
 
 describe.skipIf(!databaseTestsReady)('intro expiry job', () => {
   let db: Database;
+  /** Config is changed as the owner: the worker only reads it (migration 0095). */
+  let configOwner: Database;
   let n = 0;
 
   beforeAll(() => {
     db = createDatabase({ url: workerUrl ?? '', surface: 'worker', appEnv: 'local', max: 3 });
+    configOwner = createDatabase({
+      url: migrationUrl ?? '',
+      surface: 'worker',
+      appEnv: 'local',
+      max: 1,
+    });
   });
   afterAll(async () => {
     await locked(async () => {
       await db.db.execute(sql`DELETE FROM users WHERE email LIKE ${`mxw.${run}.%`}`);
     });
     await db.close();
+    await configOwner.close();
   });
 
   const user = async () => {
@@ -189,7 +199,7 @@ describe.skipIf(!databaseTestsReady)('intro expiry job', () => {
     'decide_by follows intro.decision_window_hours; an unusable value falls back to 24',
     locking(async () => {
       const setHours = (value: unknown) =>
-        db.db.execute(sql`
+        configOwner.db.execute(sql`
           UPDATE remote_config SET value = ${JSON.stringify(value)}::jsonb
            WHERE key = 'intro.decision_window_hours'`);
       try {

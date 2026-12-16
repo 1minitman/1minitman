@@ -1,12 +1,14 @@
 import { describe, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { readOpenApiDocument } from '@1minitman/contracts/openapi-parts';
+import { fileURLToPath } from 'node:url';
 import { buildOpenApiDocument, createApp } from '../app';
 import { testAppDeps } from '../platform/observability/test-support';
 import { ADMIN_PLANNED_ROUTES, buildAdminPlannedDocument } from './admin-planned';
 
 // The planned admin routes (coordinator, 13 Dec 2026; MOD-09-API-01b, P-0483): in
 // `openapi/admin-planned.json` only. None may be in the served admin document, in the committed
-// `openapi/admin.json`, or answer anything but 404 in the app.
+// admin document (`openapi/admin/`, assembled from its parts), or answer anything but 404 in the
+// app.
 
 const METHODS = ['get', 'put', 'post', 'delete', 'patch'];
 type Paths = Record<string, Record<string, unknown>>;
@@ -16,13 +18,12 @@ const operationsOf = (paths: Paths) =>
       .filter((method) => METHODS.includes(method))
       .map((method) => `${method.toUpperCase()} ${path}`),
   );
-const committed = (name: string) =>
-  JSON.parse(
-    readFileSync(
-      new URL(`../../../../packages/contracts/openapi/${name}.json`, import.meta.url),
-      'utf8',
-    ),
-  ) as { paths: Paths };
+const committed = (name: string) => {
+  const dir = fileURLToPath(new URL('../../../../packages/contracts/openapi', import.meta.url));
+  const doc = readOpenApiDocument(dir, name) as { paths: Paths } | null;
+  if (!doc) throw new Error(`No committed OpenAPI document ${name}`);
+  return doc;
+};
 
 const planned = ADMIN_PLANNED_ROUTES.map((r) => `${r.method.toUpperCase()} /admin/v1${r.path}`);
 
@@ -33,7 +34,7 @@ describe('planned admin routes', () => {
     expect(operationsOf(committed('admin-planned').paths).sort()).toEqual([...planned].sort());
   });
 
-  test('none is in the served admin document or the committed admin.json', () => {
+  test('none is in the served admin document or the committed admin document', () => {
     const served = new Set(
       operationsOf(
         (buildOpenApiDocument(testAppDeps(), 'admin') as unknown as { paths: Paths }).paths,
