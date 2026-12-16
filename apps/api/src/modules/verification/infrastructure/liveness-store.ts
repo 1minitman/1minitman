@@ -45,32 +45,32 @@ export const livenessTx = (tx: Tx, memberId: string): LivenessTx => {
     async session(vendorSessionId) {
       const [r] = await tx.execute<Record<string, unknown>>(sql`
         SELECT ${COLUMNS} FROM liveness_sessions
-         WHERE vendor_session_id = ${vendorSessionId} AND user_id = ${memberId}::uuid FOR UPDATE`);
+         WHERE vendor_session_id = ${vendorSessionId} AND user_id = ${memberId}::uuid`);
       return r ? row(r) : null;
     },
     async latestSession(applicationId) {
       const [r] = await tx.execute<Record<string, unknown>>(sql`
         SELECT ${COLUMNS} FROM liveness_sessions
          WHERE user_id = ${memberId}::uuid AND ${scope(applicationId)}
-         ORDER BY attempt_no DESC, created_at DESC LIMIT 1 FOR UPDATE`);
+         ORDER BY attempt_no DESC, created_at DESC LIMIT 1`);
       return r ? row(r) : null;
     },
     async complete(sessionId, status) {
+      // Migration 0088 (TRX-263): the member API sets a result only through this definer (pending only).
       await tx.execute(sql`
-        UPDATE liveness_sessions SET status = ${status}::verification_result_t, completed_at = now()
-         WHERE id = ${sessionId}::uuid AND status = 'pending'`);
+        SELECT record_liveness_result(${memberId}::uuid, ${sessionId}::uuid,
+                                      ${status}::verification_result_t)`);
     },
     async sendToManualReview(sessionId) {
       await tx.execute(
-        sql`UPDATE liveness_sessions SET sent_to_manual_review = true WHERE id = ${sessionId}::uuid`,
+        sql`SELECT request_liveness_manual_review(${memberId}::uuid, ${sessionId}::uuid)`,
       );
     },
     async record({ kind, result, vendor, vendorRef, attemptNo, score, applicationId }) {
       await tx.execute(sql`
-        INSERT INTO verification_records (user_id, kind, vendor, vendor_ref, attempt_no, result, score,
-                                          badge_application_id)
-        VALUES (${memberId}::uuid, ${kind}::verification_kind_t, ${vendor}, ${vendorRef}, ${attemptNo},
-                ${result}::verification_result_t, ${score}, ${applicationId}::uuid)`);
+        SELECT record_verification(${memberId}::uuid, ${kind}::verification_kind_t, ${vendor},
+                                   ${vendorRef}, ${attemptNo}, ${result}::verification_result_t,
+                                   ${score}, ${applicationId}::uuid)`);
     },
     async config(key) {
       const [r] = await tx.execute<{ value: unknown }>(
@@ -82,6 +82,15 @@ export const livenessTx = (tx: Tx, memberId: string): LivenessTx => {
 };
 
 export const postgresLivenessStore = (database: Database): LivenessStore => ({
+  // One face-check transaction per member at a time. Migration 0088 took UPDATE on
+  // liveness_sessions from the member API, so its rows cannot be locked FOR UPDATE; this lock
+  // serialises the tries count and the result instead (record_liveness_result also refuses a second
+  // result).
   inTransaction: (memberId, run) =>
-    withMemberTx(database, memberId, (tx) => run(livenessTx(tx, memberId))),
+    withMemberTx(database, memberId, async (tx) => {
+      await tx.execute(
+        sql`SELECT pg_advisory_xact_lock(hashtextextended(${`liveness:${memberId}`}, 0))`,
+      );
+      return run(livenessTx(tx, memberId));
+    }),
 });
