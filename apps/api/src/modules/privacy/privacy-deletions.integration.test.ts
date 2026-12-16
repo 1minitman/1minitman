@@ -732,5 +732,21 @@ describe.skipIf(!ready)('member deletion, Keep and Erase now on PostgreSQL (MOD-
     const full = await find(holdsOfficer);
     expect(full).toMatchObject({ has_legal_hold: true, legal_hold_ref: ref });
     expect((await call(bare, 'GET', '/privacy/deletions')).status).toBe(403);
+
+    // A hold still awaiting approval holds as much as a live one (has_legal_hold): the list shows
+    // it, and its reference, when it is the member's only hold.
+    const pendingOnly = await reauthed();
+    expect((await ask(pendingOnly.pair)).status).toBe(201);
+    const pendingRef = await hold(pendingOnly.id, 'pending_approval');
+    const findPending = async (who: Who) => {
+      const res = await call(who, 'GET', '/privacy/deletions?status=scheduled&limit=100');
+      const page = (await res.json()) as { items: Record<string, unknown>[] };
+      return page.items.find((item) => item.user_id === pendingOnly.id);
+    };
+    expect(await findPending(officer)).toMatchObject({ has_legal_hold: true });
+    expect(await findPending(holdsOfficer)).toMatchObject({
+      has_legal_hold: true,
+      legal_hold_ref: pendingRef,
+    });
   });
 });
