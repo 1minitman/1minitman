@@ -811,6 +811,12 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   'PUT /admin/v1/cms/pages/{id}/sections': mod15('cms.page.update'),
   ...cmsResource('/cms/blocks', 'block'),
   'DELETE /admin/v1/cms/blocks/{id}': mod15('cms.block.delete'),
+  // MOD-16-API-01b (P-0583, TRX-368; GAP-MOD16-18): the native review of a pcm or fr draft.
+  'POST /admin/v1/legal/{id}/native-review': {
+    module: 'MOD-16',
+    writes: [['legal.version.native_review']],
+    proof: LEGAL_PROOF,
+  },
 
   // MOD-11 templates (MOD-11-API-04a, TRX-152): a create, and a PATCH that is either a direct
   // edit or, for `required_channels` alone, an approval request (GAP-MOD11-17).
@@ -1023,7 +1029,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus MOD-14-API-04's twelve help-centre and support-macro writes (P-0572).
     // Plus MOD-16-API-01's three legal writes (P-0575).
     // Plus MOD-15-API-02's 24 page, section and block writes (P-0571).
-    expect(writes.length).toBe(194);
+    // Plus MOD-16-API-01b's legal native review (P-0583).
+    expect(writes.length).toBe(195);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
