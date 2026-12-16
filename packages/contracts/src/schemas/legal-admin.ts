@@ -68,6 +68,7 @@ export const AdminLegalDocumentSchema = z
     change_summary: z.string().nullable(),
     counsel_review_ref: z.string().nullable(),
     fallback_to_en: z.boolean(),
+    native_reviewed_by: z.uuid().nullable(),
     native_reviewed_at: z.iso.datetime({ offset: true }).nullable(),
     updated_by: z.uuid().nullable(),
     created_at: z.iso.datetime({ offset: true }),
@@ -149,6 +150,12 @@ export const AdminLegalPatchSchema = z
   })
   .strict()
   .openapi('AdminLegalPatch');
+
+/** `POST /legal/{id}/native-review`: the reason only (MOD-16-API-01b; GAP-MOD16-18). */
+export const AdminLegalNativeReviewSchema = z
+  .object({ reason: AdminReasonSchema })
+  .strict()
+  .openapi('AdminLegalNativeReview');
 
 /** `POST /legal/{id}/publish`: the reason, and optionally the admin asked to approve. */
 export const AdminLegalPublishSchema = z
