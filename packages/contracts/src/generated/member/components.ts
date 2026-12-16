@@ -63,6 +63,22 @@ export interface components {
         } | null;
         /** @enum {string} */
         MatchKind: "match" | "maybe";
+        GroupMembership: {
+            status: components["schemas"]["GroupMemberStatus"];
+            role: components["schemas"]["GroupRole"];
+            muted: boolean;
+            unread_count: number;
+            /** Format: date-time */
+            last_read_at: string | null;
+            /** Format: date-time */
+            joined_at: string | null;
+            /** Format: date-time */
+            requested_at: string | null;
+        } | null;
+        /** @enum {string} */
+        GroupMemberStatus: "active" | "pending_approval" | "invited" | "left" | "removed" | "banned";
+        /** @enum {string} */
+        GroupRole: "owner" | "admin" | "member";
         MessageReaction: {
             /** Format: uuid */
             message_id: string;
@@ -159,22 +175,6 @@ export interface components {
         CallKind: "audio" | "video";
         /** @enum {string} */
         CallStatus: "ringing" | "active" | "missed" | "declined" | "ended" | "failed";
-        GroupMembership: {
-            status: components["schemas"]["GroupMemberStatus"];
-            role: components["schemas"]["GroupRole"];
-            muted: boolean;
-            unread_count: number;
-            /** Format: date-time */
-            last_read_at: string | null;
-            /** Format: date-time */
-            joined_at: string | null;
-            /** Format: date-time */
-            requested_at: string | null;
-        } | null;
-        /** @enum {string} */
-        GroupMemberStatus: "active" | "pending_approval" | "invited" | "left" | "removed" | "banned";
-        /** @enum {string} */
-        GroupRole: "owner" | "admin" | "member";
         GroupInvite: {
             /** Format: uuid */
             id: string;

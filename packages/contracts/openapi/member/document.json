@@ -258,6 +258,76 @@
           "maybe"
         ]
       },
+      "GroupMembership": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/GroupMemberStatus"
+          },
+          "role": {
+            "$ref": "#/components/schemas/GroupRole"
+          },
+          "muted": {
+            "type": "boolean"
+          },
+          "unread_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "last_read_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "joined_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "requested_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "status",
+          "role",
+          "muted",
+          "unread_count",
+          "last_read_at",
+          "joined_at",
+          "requested_at"
+        ]
+      },
+      "GroupMemberStatus": {
+        "type": "string",
+        "enum": [
+          "active",
+          "pending_approval",
+          "invited",
+          "left",
+          "removed",
+          "banned"
+        ]
+      },
+      "GroupRole": {
+        "type": "string",
+        "enum": [
+          "owner",
+          "admin",
+          "member"
+        ]
+      },
       "MessageReaction": {
         "type": "object",
         "properties": {
@@ -660,76 +730,6 @@
           "declined",
           "ended",
           "failed"
-        ]
-      },
-      "GroupMembership": {
-        "type": [
-          "object",
-          "null"
-        ],
-        "properties": {
-          "status": {
-            "$ref": "#/components/schemas/GroupMemberStatus"
-          },
-          "role": {
-            "$ref": "#/components/schemas/GroupRole"
-          },
-          "muted": {
-            "type": "boolean"
-          },
-          "unread_count": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "last_read_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "joined_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "requested_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "status",
-          "role",
-          "muted",
-          "unread_count",
-          "last_read_at",
-          "joined_at",
-          "requested_at"
-        ]
-      },
-      "GroupMemberStatus": {
-        "type": "string",
-        "enum": [
-          "active",
-          "pending_approval",
-          "invited",
-          "left",
-          "removed",
-          "banned"
-        ]
-      },
-      "GroupRole": {
-        "type": "string",
-        "enum": [
-          "owner",
-          "admin",
-          "member"
         ]
       },
       "GroupInvite": {
