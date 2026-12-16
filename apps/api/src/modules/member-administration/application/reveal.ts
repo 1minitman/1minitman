@@ -10,6 +10,17 @@ import type { AuditContext } from '../../admin-access';
 
 /** The audit action of a reveal (plan §4.1). */
 export const MEMBER_PII_REVEAL_ACTION = 'member.pii.reveal';
+/**
+ * MOD-05-API-03b (TRX-218): a reveal refused because the member is out of scope, unknown or
+ * erased, or the row named is not the member's, writes this in its own transaction once the
+ * refusal is decided: the fields asked for and the cause, never a value. The answer stays the
+ * same 404, so the cause cannot be probed.
+ */
+export const MEMBER_PII_REVEAL_DENIED_ACTION = 'member.pii.reveal.denied';
+
+/** Why a reveal was refused, as the denied row records it. */
+export type RevealDeniedCause = 'out_of_scope' | 'not_found';
+
 /** The permission the reveal needs; `requires_reason` and `requires_reauth` in the seed. */
 export const PII_READ_PERMISSION = 'users.pii.read';
 /** How long a revealed field shows (GAP-MOD05-05, migration 0055). */
