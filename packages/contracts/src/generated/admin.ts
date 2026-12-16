@@ -45,6 +45,7 @@ import type { paths as paths_saved_views } from './admin/paths-saved-views';
 import type { paths as paths_search } from './admin/paths-search';
 import type { paths as paths_security } from './admin/paths-security';
 import type { paths as paths_security_alerts } from './admin/paths-security-alerts';
+import type { paths as paths_spotlight } from './admin/paths-spotlight';
 import type { paths as paths_stream } from './admin/paths-stream';
 import type { paths as paths_templates } from './admin/paths-templates';
 
@@ -90,6 +91,7 @@ export interface paths
     paths_search,
     paths_security,
     paths_security_alerts,
+    paths_spotlight,
     paths_stream,
     paths_templates {}
 export type { components };

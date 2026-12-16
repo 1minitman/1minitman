@@ -1,5 +1,108 @@
 {
   "paths": {
+    "/v1/me/spotlight": {
+      "put": {
+        "tags": [
+          "Discovery"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Opt out of Spotlight (MF6)",
+        "description": "`profiles.spotlight_opt_out`. 404 `feature_disabled` while `spotlight.enabled` is off. Naturally idempotent.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpotlightOptOut"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpotlightOptOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`entitlement`: Entitlement required",
+            "x-problem-codes": [
+              "entitlement"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`feature_disabled`: Feature disabled",
+            "x-problem-codes": [
+              "feature_disabled"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/me": {
       "get": {
         "tags": [
@@ -3428,110 +3531,6 @@
         }
       }
     },
-    "/v1/me/spotlight": {
-      "put": {
-        "tags": [
-          "Discovery"
-        ],
-        "security": [
-          {
-            "memberToken": []
-          }
-        ],
-        "x-rate-limit-policy": null,
-        "summary": "Opt out of Spotlight (MF6)",
-        "description": "`profiles.spotlight_opt_out`. 404 `feature_disabled` while `spotlight.enabled` is off. Naturally idempotent.",
-        "x-1mm-status": "not-built",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SpotlightOptOut"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Saved.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SpotlightOptOut"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
-            "x-problem-codes": [
-              "unauthenticated",
-              "session_expired"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`entitlement`: Entitlement required",
-            "x-problem-codes": [
-              "entitlement"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "`feature_disabled`: Feature disabled",
-            "x-problem-codes": [
-              "feature_disabled"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "`validation`: Validation failed",
-            "x-problem-codes": [
-              "validation"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "`internal`: Internal error",
-            "x-problem-codes": [
-              "internal"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/v1/me/group-invites": {
       "get": {
         "tags": [
@@ -5295,6 +5294,18 @@
   },
   "components": {
     "schemas": {
+      "SpotlightOptOut": {
+        "type": "object",
+        "properties": {
+          "opt_out": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "opt_out"
+        ],
+        "additionalProperties": false
+      },
       "Me": {
         "type": "object",
         "properties": {
@@ -7503,18 +7514,6 @@
         },
         "required": [
           "presence"
-        ],
-        "additionalProperties": false
-      },
-      "SpotlightOptOut": {
-        "type": "object",
-        "properties": {
-          "opt_out": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "opt_out"
         ],
         "additionalProperties": false
       },

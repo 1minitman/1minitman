@@ -1153,6 +1153,60 @@ export interface components {
             /** Format: uri */
             photo_url: string | null;
         };
+        HelpCategories: {
+            items: components["schemas"]["HelpCategory"][];
+        };
+        HelpCategory: {
+            key: string;
+            title_key: string;
+            icon: string;
+            deep_link: string | null;
+        };
+        HelpArticlePage: {
+            items: components["schemas"]["HelpArticleSummary"][];
+            next_cursor: string | null;
+        };
+        HelpArticleSummary: {
+            slug: string;
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+            fallback: boolean;
+            category_key: string;
+            title: string;
+            summary: string | null;
+            is_popular: boolean;
+            /** Format: date-time */
+            last_reviewed_at: string | null;
+        };
+        HelpArticle: {
+            slug: string;
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+            fallback: boolean;
+            category_key: string;
+            title: string;
+            summary: string | null;
+            is_popular: boolean;
+            /** Format: date-time */
+            last_reviewed_at: string | null;
+            steps: unknown[];
+            body_md: string | null;
+            cta_label_key: string | null;
+            cta_deep_link: string | null;
+            related: string[];
+            applies_to_plans: ("free" | "premium" | "gold")[];
+            platforms: ("ios" | "android" | "all")[];
+            rating?: {
+                helpful_yes: number;
+                helpful_no: number;
+            };
+        };
+        HelpVote: {
+            helpful: boolean;
+            /** @default false */
+            opened_chat: boolean;
+            visit_id?: string;
+        };
         I18nCatalogue: {
             /** @enum {string} */
             locale: "en" | "pcm" | "fr";
@@ -1294,26 +1348,6 @@ export interface components {
         };
         /** @enum {string} */
         LikesDirection: "received" | "sent";
-        MatchView: {
-            /** Format: uuid */
-            id: string;
-            kind: components["schemas"]["MatchKind"];
-            status: components["schemas"]["MatchStatus"];
-            /** Format: uuid */
-            intro_session_id: string | null;
-            /** Format: date-time */
-            intro_expires_at: string;
-            /** Format: date-time */
-            created_at: string;
-            other: components["schemas"]["SpecCard"];
-        };
-        /** @enum {string} */
-        MatchStatus: "active" | "intro_expired" | "moved_on" | "unmatched" | "blocked" | "closed";
-        MatchesPage: {
-            items: components["schemas"]["MatchSummary"][];
-            next_cursor: string | null;
-            has_more: boolean;
-        };
         MatchSummary: {
             /** Format: uuid */
             id: string;
@@ -1329,6 +1363,16 @@ export interface components {
             intro_status: components["schemas"]["IntroStatus"] & (string | null);
             /** Format: date-time */
             decide_by: string | null;
+        };
+        /** @enum {string} */
+        MatchStatus: "active" | "intro_expired" | "moved_on" | "unmatched" | "blocked" | "closed";
+        MatchesPage: {
+            items: components["schemas"]["MatchSummary"][];
+            next_cursor: string | null;
+            has_more: boolean;
+        };
+        SpotlightOptOut: {
+            opt_out: boolean;
         };
         Me: {
             /** Format: uuid */
@@ -1815,9 +1859,6 @@ export interface components {
         MemberStatus: {
             presence: components["schemas"]["Presence"];
             note?: string | null;
-        };
-        SpotlightOptOut: {
-            opt_out: boolean;
         };
         GroupInvitesPage: {
             items: components["schemas"]["GroupInvite"][];

@@ -29,6 +29,11 @@ export interface PaymentLinkInput {
   memberId: string;
   priceId: string;
   /**
+   * The device of the member's session at checkout (P-0535; TRX-319), kept as purchase evidence
+   * (`transactions.device_id`); our own random id, absent when the session holds none.
+   */
+  deviceId?: string;
+  /**
    * A change to a live web subscription (MOD-10-API-04b, P-0516): an upgrade, whose first payment
    * is the prorated amount due, or a renewal retried in grace. The subscription it changes and the
    * amount we asked for travel in `meta`, so the worker checks the payment against them.
@@ -54,6 +59,8 @@ export interface VerifiedPayment {
   priceId: string | null;
   /** The e-mail address the checkout was made out to (absent on links made before P-0512's fix). */
   metaEmail?: string | null;
+  /** The checkout session's device, from our `meta` (P-0535); absent on older links. */
+  deviceId?: string | null;
   /** Set for an upgrade or a renewal retry (P-0516), from our `meta`. */
   change?: { kind: PaymentChangeKind; fromSubscription: string; amountDueUsdCents: number } | null;
   createdAt: string | null;
@@ -142,6 +149,7 @@ export const parseVerified = (body: unknown): VerifiedPayment | null => {
     memberId: str(meta?.member_id),
     priceId: str(meta?.price_id),
     metaEmail: str(meta?.customer_email),
+    deviceId: str(meta?.device_id),
     change: changeOf(meta),
     createdAt: str(data.created_at),
   };
@@ -214,6 +222,7 @@ export const createFlutterwaveClient = (options: ClientOptions): FlutterwaveClie
             member_id: input.memberId,
             price_id: input.priceId,
             customer_email: input.customerEmail,
+            ...(input.deviceId ? { device_id: input.deviceId } : {}),
             ...(input.change
               ? {
                   change: input.change.kind,

@@ -5551,6 +5551,33 @@ export interface components {
             answer: "expected" | "not_me";
             reason?: string;
         };
+        AdminSpotlightList: {
+            items: components["schemas"]["AdminSpotlightTurn"][];
+        };
+        AdminSpotlightTurn: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            user_id: string;
+            city_id: number | null;
+            /** Format: date */
+            week_start: string;
+            turn_no: number;
+            position: number | null;
+            is_priority: boolean;
+            /** Format: date-time */
+            starts_at: string;
+            /** Format: date-time */
+            ends_at: string;
+            status: components["schemas"]["SpotlightStatus"];
+            impressions: number;
+            likes_received: number;
+        };
+        /** @enum {string} */
+        SpotlightStatus: "scheduled" | "live" | "done" | "skipped" | "cancelled";
+        AdminSpotlightAction: {
+            reason: string;
+        };
         AdminTemplatePage: {
             items: components["schemas"]["AdminTemplate"][];
             next_cursor: string | null;

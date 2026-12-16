@@ -14,6 +14,7 @@ import { INBOX_CHANGED_EVENT } from '@1minitman/contracts';
 import { RedisClient } from 'bun';
 import { createApp } from './app';
 import { loadEnv } from './config/env';
+import { postgresHelpStore } from './modules/help';
 import { createPromptsModule } from './modules/profile-prompts';
 import {
   createAdminAccess,
@@ -55,6 +56,12 @@ import {
   registerBillingWebhooks,
 } from './modules/billing';
 import { createTrials } from './modules/billing-trials';
+import {
+  createSpotlightMember,
+  postgresSpotlightAdmin,
+  postgresSpotlightMember,
+  SPOTLIGHT_PERMISSION,
+} from './modules/spotlight';
 import {
   createAnnouncementRepository,
   createMemberAnnouncements,
@@ -970,6 +977,7 @@ const app = createApp({
     ...(memberPhone ? { memberPhone } : {}),
     ...(memberSignInMethods ? { memberSignInMethods } : {}),
     memberPrompts,
+    memberHelp: postgresHelpStore(database),
     // MOD-09-API-02b (TRX-281): the client abuse-rule pack.
     memberRulePack: postgresRulePackSource(database),
     memberStanding: {
@@ -1069,6 +1077,12 @@ const app = createApp({
     catalogues: {
       repository: createCatalogueRepository(adminDatabase),
       memberOptions: createMemberOptionsSource(database),
+    },
+    // MOD-07-API-08: Spotlight (member reads in the member's transaction; admin changes audited).
+    spotlight: {
+      member: createSpotlightMember(postgresSpotlightMember(database)),
+      admin: postgresSpotlightAdmin(adminDatabase),
+      scopesOf: (adminId) => adminScopes(adminDatabase, adminId, SPOTLIGHT_PERMISSION),
     },
   },
 });
