@@ -49,6 +49,31 @@ const appId = (name: 'APP_IOS_BUNDLE_ID' | 'APP_ANDROID_PACKAGE'): string => {
 // one the native build must not call Sentry at all, or it fails.
 const SENTRY_UPLOAD = Boolean(process.env.SENTRY_AUTH_TOKEN);
 
+/**
+ * The iOS URL scheme Google sign-in returns to: the iOS client id with its parts reversed
+ * (`123-abc.apps.googleusercontent.com` → `com.googleusercontent.apps.123-abc`). Null when no
+ * iOS client id is set: the scheme is then not registered and the Google buttons stay hidden
+ * (GAP-MOD03-105, PLACEHOLDER). Client ids are not secret, but they are never committed: they come
+ * from the build's environment.
+ */
+export const googleIosUrlScheme = (clientId: string | undefined): string | null => {
+  const id = clientId?.trim();
+  if (!id) return null;
+  const suffix = '.apps.googleusercontent.com';
+  return id.endsWith(suffix) ? `com.googleusercontent.apps.${id.slice(0, -suffix.length)}` : null;
+};
+const GOOGLE_IOS_URL_SCHEME = googleIosUrlScheme(
+  process.env.EXPO_PUBLIC_GOOGLE_OAUTH_IOS_CLIENT_ID,
+);
+
+/**
+ * The system prompt's reason for location, iOS NSLocationWhenInUseUsageDescription (C6, OB3).
+ * Native config, not the catalogue, by necessity; provisional wording from board C6's primer
+ * until the owner's copy review (GAP-MOD03-103, PLACEHOLDER).
+ */
+export const LOCATION_PURPOSE =
+  '1minitman uses your location to show people nearby. Others only ever see a rounded distance, never your exact spot.';
+
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: '1minitman',
@@ -56,7 +81,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   owner: 'minitnetwork',
   version: '0.1.0',
   // URL schemes must start with a letter, so the scheme spells the name out.
-  scheme: 'oneminitman',
+  // Google's iOS sign-in returns to the reversed iOS client id (GAP-MOD03-105: only when set).
+  scheme: GOOGLE_IOS_URL_SCHEME ? ['oneminitman', GOOGLE_IOS_URL_SCHEME] : 'oneminitman',
   orientation: 'portrait',
   userInterfaceStyle: 'automatic',
   icon: './assets/images/icon.png',
@@ -87,6 +113,20 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     'expo-router',
     'expo-font',
     'expo-secure-store',
+    // Foreground location only (C6): no background or "always" permission, on either platform.
+    [
+      'expo-location',
+      {
+        locationWhenInUsePermission: LOCATION_PURPOSE,
+        isIosBackgroundLocationEnabled: false,
+        isAndroidBackgroundLocationEnabled: false,
+        isAndroidForegroundServiceEnabled: false,
+      },
+    ],
+    // C7's permission prompt and the Expo push token (MOD-03-MOB-05).
+    'expo-notifications',
+    // Sign in with Apple (AP1, MOD-03-MOB-04): adds the iOS capability.
+    'expo-apple-authentication',
     [
       '@sentry/react-native/expo',
       {

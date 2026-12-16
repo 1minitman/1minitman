@@ -138,13 +138,15 @@ describe.skipIf(!ready)('phone sign-in through the routes (MOD-03-API-07)', () =
   };
   let current: ReturnType<typeof appWith>;
 
-  const post = async (path: string, body: unknown) => {
-    const res = await current.app.request(`/v1${path}`, {
+  // `target` defaults to the shared `current`; a test that must not follow a later test's
+  // reassignment of `current` (one still running after its timeout) passes its own app.
+  const post = async (path: string, body: unknown, target = current) => {
+    const res = await target.app.request(`/v1${path}`, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
         'x-client-platform': 'android',
-        'cf-connecting-ip': current.ip,
+        'cf-connecting-ip': target.ip,
       },
       body: JSON.stringify(body),
     });
@@ -186,8 +188,8 @@ describe.skipIf(!ready)('phone sign-in through the routes (MOD-03-API-07)', () =
     return { id, e164 };
   };
 
-  const start = (e164: string, extra: Body = {}) =>
-    post('/auth/phone/start', { e164, device_id: fresh('device'), ...extra });
+  const start = (e164: string, extra: Body = {}, target = current) =>
+    post('/auth/phone/start', { e164, device_id: fresh('device'), ...extra }, target);
 
   const verify = (challengeId: unknown, code: string, extra: Body = {}) =>
     post('/auth/phone/verify', {
@@ -468,18 +470,25 @@ describe.skipIf(!ready)('phone sign-in through the routes (MOD-03-API-07)', () =
     redisKeys.add(reauthKey(sessionId)).add(sessionDenyKey(sessionId));
   });
 
-  test('20 starts an hour from one address; the 21st is 429 (GAP-MOD03-37)', async () => {
-    const ip = `198.19.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
-    redisKeys.add(`rl:otp.phone_start.ip:${ip}`).add(`lock:otp.phone_start.ip:${ip}`);
-    current = appWith(true, ip);
-    try {
-      for (let i = 0; i < 20; i += 1) expect((await start(number())).status).toBe(202);
-      const limited = await start(number());
+  // P-0566 (merge-group run 49540261056): 21 real starts (limiter, challenge write, code send) ran
+  // past bun's 5 s default on a CI runner; the loop went on after the timeout, the next test
+  // reassigned `current` to its own fresh address, and the 21st start answered 202 there. The
+  // limiter was right. So every call here goes to this test's own app, and the test has a budget
+  // that fits 21 sequential starts on a slow runner. The 20 and the 21st stay real requests.
+  test(
+    '20 starts an hour from one address; the 21st is 429 (GAP-MOD03-37)',
+    async () => {
+      const ip = `198.19.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
+      redisKeys.add(`rl:otp.phone_start.ip:${ip}`).add(`lock:otp.phone_start.ip:${ip}`);
+      const here = appWith(true, ip);
+      for (let i = 0; i < 20; i += 1) {
+        expect((await start(number(), {}, here)).status).toBe(202);
+      }
+      const limited = await start(number(), {}, here);
       expect([limited.status, limited.body.reason]).toEqual([429, 'rate_limited']);
-    } finally {
-      current = appWith(true);
-    }
-  });
+    },
+    { timeout: 30_000 },
+  );
 
   // MOD-03-API-followup-web-cookie-mode-remaining (P-0211; rule 28, TRX-145, closes GAP-MOD03-80):
   // phone verify answers the web app in cookie mode, as L1 and L3 do.

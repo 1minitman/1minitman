@@ -145,6 +145,9 @@ export const PROBLEM_CODES = {
   store_billed: def('domain', 409, 'never', 'Store billed'),
   trial_already_used: def('domain', 409, 'never', 'Trial already used'),
   verification_required: def('domain', 403, 'upgrade', 'Verification required'),
+  web_only: def('domain', 403, 'never', 'Web checkout only'),
+  not_in_grace: def('domain', 409, 'never', 'Not in grace'),
+  subscription_ending: def('domain', 409, 'refresh', 'Subscription ending'),
   offers_disabled: def('domain', 409, 'never', 'Offers disabled'),
   not_rendered: def('domain', 409, 'backoff', 'Not rendered'),
   category_locked: def('domain', 409, 'never', 'Category locked'),
@@ -170,6 +173,9 @@ export const PROBLEM_CODES = {
   // MOD-01 rules 11 and 15: no confirmed factor at sign-in, or a recovery-code session that must
   // enrol a new factor before anything else.
   mfa_enrolment_required: def('admin', 403, 'never', 'Second factor required'),
+  // GAP-MOD01-34 / GAP-MOD01-59 (TRX-186): while trusted-device enforcement is on, a holder of a
+  // listed role not signed in with an approved device's passkey reaches only device registration.
+  device_required: def('admin', 403, 'never', 'Trusted device required'),
 
   // ---- 4.7 Webhooks
   webhook_signature_invalid: def('webhook', 401, 'never', 'Webhook signature invalid'),

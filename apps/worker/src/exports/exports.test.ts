@@ -4,8 +4,10 @@ import {
   EXPORT_BUILD_EXPIRE_SECONDS,
   EXPORT_LEASE_MS,
   parseLinkHours,
+  planOf,
   requestOf,
 } from '../jobs/exports-admin-build';
+import { matrixCsv, matrixExportKey } from './matrix-file';
 import {
   AUDIT_EXPORT_COLUMNS,
   auditExportKey,
@@ -77,6 +79,8 @@ describe('the build checks', () => {
 
   const claim = (filters: Record<string, unknown>, format = 'csv') => ({
     id: 'x',
+    module: 'A07',
+    kind: 'audit_log',
     format,
     filters: { from: '2026-01-01T00:00:00Z', to: '2026-02-01T00:00:00Z', ...filters },
     claimedAt: new Date(),
@@ -95,14 +99,28 @@ describe('the build checks', () => {
 
 describe('export storage settings', () => {
   test('names what is missing, never values', () => {
-    expect(exportStorageFromEnv({})).toEqual({
+    expect(exportStorageFromEnv({ APP_ENV: 'local' })).toEqual({
       ok: false,
       missing: ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY'],
     });
   });
 
+  test('outside local a missing bucket name is missing, never a default (P-0532)', () => {
+    const keys = { R2_ACCOUNT_ID: 'acct', R2_ACCESS_KEY_ID: 'id', R2_SECRET_ACCESS_KEY: 'secret' };
+    for (const APP_ENV of [undefined, 'dev', 'demo', 'staging', 'production'] as const) {
+      expect(exportStorageFromEnv({ APP_ENV, ...keys })).toEqual({
+        ok: false,
+        missing: ['R2_BUCKET_EXPORTS'],
+      });
+    }
+    expect(
+      exportStorageFromEnv({ APP_ENV: 'staging', ...keys, R2_BUCKET_EXPORTS: 'staging-exports' }),
+    ).toMatchObject({ ok: true, target: { bucket: 'staging-exports' } });
+  });
+
   test('the account endpoint and the exports bucket by default; an endpoint overrides', () => {
     const settings = exportStorageFromEnv({
+      APP_ENV: 'local',
       R2_ACCOUNT_ID: 'acct',
       R2_ACCESS_KEY_ID: 'id',
       R2_SECRET_ACCESS_KEY: 'secret',
@@ -145,5 +163,78 @@ describe('export storage settings', () => {
       ok: true,
       target: { endpoint: 'https://acct.r2.cloudflarestorage.com', bucket: 'exports' },
     });
+  });
+});
+
+describe('the permission matrix file (GAP-MOD01-42)', () => {
+  const data = {
+    permissions: [
+      { key: 'users.read', domain: 'members', allowed_scopes: ['global', 'country', 'city'] },
+      { key: 'audit.read', domain: 'access', allowed_scopes: ['global'] },
+      { key: 'admins.read', domain: 'access', allowed_scopes: ['global'] },
+    ],
+    roles: [
+      { id: 'r-custom', name: '=HYPERLINK("x")', is_system: false },
+      { id: 'r-viewer', name: 'Viewer, read only', is_system: true },
+      { id: 'r-admin', name: 'Admin', is_system: true },
+    ],
+    holds: [
+      { role_id: 'r-admin', permission_key: 'users.read' },
+      { role_id: 'r-admin', permission_key: 'audit.read' },
+      { role_id: 'r-custom', permission_key: 'users.read' },
+      { role_id: 'r-viewer', permission_key: 'admins.read' },
+    ],
+  };
+
+  test('rows are permissions by domain, columns live roles system-first by name', () => {
+    const { text, rowCount } = matrixCsv(data);
+    expect(rowCount).toBe(3);
+    expect(text.split('\r\n')).toEqual([
+      // A role name is guarded against formulas and quoted when it holds a comma or a quote.
+      `domain,permission,Admin,"Viewer, read only","'=HYPERLINK(""x"")"`,
+      'access,admins.read,,global,',
+      'access,audit.read,global,,',
+      'members,users.read,global country city,,global country city',
+      '',
+    ]);
+  });
+
+  test('no roles gives the permission rows with empty cells; nothing at all, the header', () => {
+    expect(matrixCsv({ ...data, roles: [], holds: [] }).text.split('\r\n')[1]).toBe(
+      'access,admins.read',
+    );
+    expect(matrixCsv({ permissions: [], roles: [], holds: [] })).toEqual({
+      text: 'domain,permission\r\n',
+      rowCount: 0,
+    });
+  });
+
+  test('one object key per export', () => {
+    expect(matrixExportKey('abc')).toBe('roles/abc.csv');
+  });
+});
+
+describe('what a claim builds', () => {
+  const claim = (module: string, kind: string, format = 'csv') => ({
+    id: 'x',
+    module,
+    kind,
+    format,
+    filters: { from: '2026-01-01T00:00:00Z', to: '2026-02-01T00:00:00Z' },
+    claimedAt: new Date(),
+  });
+
+  test('an audit export and a matrix export by module and kind', () => {
+    expect(planOf(claim('A07', 'audit_log', 'jsonl'))).toMatchObject({
+      kind: 'audit',
+      request: { format: 'jsonl' },
+    });
+    expect(planOf(claim('A05', 'role_matrix'))).toEqual({ kind: 'matrix' });
+  });
+
+  test('a matrix in another format, or a kind the job does not know, is refused', () => {
+    expect(() => planOf(claim('A05', 'role_matrix', 'jsonl'))).toThrow('format');
+    expect(() => planOf(claim('A07', 'role_matrix'))).toThrow('kind');
+    expect(() => planOf(claim('A09', 'members'))).toThrow('kind');
   });
 });

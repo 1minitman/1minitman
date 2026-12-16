@@ -1,5 +1,6 @@
 import type { Tx } from '@1minitman/db';
 import type { SessionAuthMethod } from '@1minitman/db/schema';
+import type { ClientKind } from '../../../platform/auth';
 import type { IntegrityVerdict } from '../domain/device';
 import type { OtpChannel } from '../domain/otp';
 
@@ -60,6 +61,8 @@ export interface SignInDevice {
   model?: string | null;
   ip: string | null;
   city?: string | null;
+  /** The request's client: `web` in web mode (`X-Client-Mode: web`), else `app` (P-0517). */
+  clientKind: ClientKind;
 }
 
 export interface SignInInput {
@@ -85,8 +88,16 @@ export interface PendingSignIn {
   fingerprintHash: string;
   ip: string | null;
   city: string | null;
+  /** The L1 request's client (P-0517); absent on a pending sign-in stored before it, read as app. */
+  clientKind?: ClientKind;
   /** The code sent by `device/start`, once one is. */
   otp?: { channel: CodeChannel; challengeId: string };
+}
+
+/** The confirmed device as L4 shows it (TRX-197): its model and last city, null when unknown. */
+export interface ConfirmedDevice {
+  name: string | null;
+  city: string | null;
 }
 
 export type SignInOutcome =
@@ -137,7 +148,7 @@ export interface SignInStore {
   confirmDevice(
     tx: Tx,
     input: { memberId: string; deviceId: string; challengeId: string; otpChallengeId: string },
-  ): Promise<void>;
+  ): Promise<ConfirmedDevice>;
   /** The code channels open to this member: e-mail, and phone channels with a verified number. */
   channels(tx: Tx, memberId: string): Promise<CodeChannel[]>;
 }
@@ -162,6 +173,7 @@ export interface SessionStarter {
       deviceId: string;
       ip: string | null;
       city: string | null;
+      clientKind: ClientKind;
     },
   ): Promise<TokenPair>;
 }
@@ -186,6 +198,7 @@ const openSession = async (
     deviceId: string;
     ip: string | null;
     city: string | null;
+    clientKind: ClientKind;
     newDevice: boolean;
   },
 ): Promise<Extract<SignInOutcome, { kind: 'signed_in' }>> => {
@@ -195,6 +208,7 @@ const openSession = async (
     deviceId: input.deviceId,
     ip: input.ip,
     city: input.city,
+    clientKind: input.clientKind,
   });
   await deps.store.recordAttempt(tx, {
     memberId: input.member.id,
@@ -233,6 +247,7 @@ export const signInMember = async (
     deviceId: known.id,
     ip: device.ip,
     city: device.city ?? null,
+    clientKind: device.clientKind,
   };
   if (known.trusted) return openSession(deps, tx, { ...session, newDevice: false });
 
@@ -259,6 +274,7 @@ export const signInMember = async (
     fingerprintHash: device.fingerprintHash,
     ip: device.ip,
     city: device.city ?? null,
+    clientKind: device.clientKind,
   });
   return {
     kind: 'device_confirmation_required',
@@ -277,15 +293,15 @@ export const confirmPendingSignIn = async (
   deps: SignInDeps,
   tx: Tx,
   input: { pending: PendingSignIn; member: SignInMember; otpChallengeId: string },
-): Promise<Extract<SignInOutcome, { kind: 'signed_in' }>> => {
+): Promise<Extract<SignInOutcome, { kind: 'signed_in' }> & { device: ConfirmedDevice }> => {
   const { pending } = input;
-  await deps.store.confirmDevice(tx, {
+  const device = await deps.store.confirmDevice(tx, {
     memberId: pending.memberId,
     deviceId: pending.deviceId,
     challengeId: pending.challengeId,
     otpChallengeId: input.otpChallengeId,
   });
-  return openSession(deps, tx, {
+  const opened = await openSession(deps, tx, {
     member: input.member,
     method: pending.method,
     identifierHash: pending.identifierHash,
@@ -293,6 +309,9 @@ export const confirmPendingSignIn = async (
     deviceId: pending.deviceId,
     ip: pending.ip,
     city: pending.city,
+    // The kind of the L1 request, kept with the pending sign-in; one stored before P-0517 is app.
+    clientKind: pending.clientKind ?? 'app',
     newDevice: true,
   });
+  return { ...opened, device };
 };

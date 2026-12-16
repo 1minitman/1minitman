@@ -1,0 +1,815 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
+import {
+  adminMfaFactors,
+  adminRolePermissions,
+  adminRoles,
+  adminSessions,
+  adminUserRoles,
+  adminUsers,
+  CASE_PRIORITY,
+} from '@1minitman/db/schema';
+import { withRemoteConfigForTest, withSharedTablesLock } from '@1minitman/db/test-support';
+import { SANCTION_CATEGORIES } from '@1minitman/contracts';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { createApp } from '../../app';
+import { createAdminGuards } from '../../platform/auth';
+import { testAppDeps } from '../../platform/observability/test-support';
+import { adminScopes, createAdminAccess, type AdminAccess } from '../admin-access';
+import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
+import { createQueueRegistry } from '../review-queue';
+import { caseScopeSql, createSafetyCasesModule, type RestrictionPort } from './index';
+
+// MOD-09-API-06 (P-0487) on PostgreSQL: A14 cases, rules 13–15 and 18–21 (TRX-279). Every row is
+// synthetic and this run's own (its members, reports and cases), removed after. Ordering tests run
+// in a country no other suite uses, so other suites' cases never take part.
+// HM is reserved for safety-cases (AQ, BV and TF are the worker broadcast suite's).
+
+const url = process.env.ADMIN_DATABASE_URL;
+
+type Who = { adminId: string; cookie: string };
+type Json = Record<string, unknown>;
+
+describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
+  let database: Database;
+  let access: AdminAccess;
+  let app: ReturnType<typeof createApp>;
+  /** The same routes with a RestrictionPort that applies (or sends a ban for approval). */
+  let sanctionApp: ReturnType<typeof createApp>;
+  /** A RestrictionPort that sends a ban for a second admin, with a real approval row. */
+  let banApp: ReturnType<typeof createApp>;
+  const run = crypto.randomUUID().slice(0, 8);
+  const letters = run.replace(/[0-9]/g, (digit) => 'abcdefghij'[Number(digit)] ?? 'a');
+  const admins: string[] = [];
+  const roleIds: string[] = [];
+  const members: string[] = [];
+  const published: { type: string; data: Json; permission: string }[] = [];
+  const decidedHook: { caseId: string; decision: string }[] = [];
+  const applied: {
+    action: string;
+    memberId: string;
+    suggested?: string;
+    offLadderReason?: string;
+  }[] = [];
+  let global: Who;
+  let other: Who;
+  let heardIsland: Who;
+  let heardIsland2: Who;
+  let reportQueue: Who;
+  let lagos: Who;
+  let resting: Who;
+  let mediaQueue: Who;
+  let n = 0;
+
+  const makeAdmin = async (
+    label: string,
+    scope: { kind: string; value?: string },
+    permissions = ['cases.read', 'cases.claim', 'cases.assign'],
+  ): Promise<Who> => {
+    const adminId = await withAdminTx(database, async (tx) => {
+      const [role] = await tx
+        .insert(adminRoles)
+        .values({
+          key: `t_cas_${label}_${letters}`,
+          name: `Test ${label}`,
+          description: 'A14 cases test role',
+        })
+        .returning({ id: adminRoles.id });
+      roleIds.push(role!.id);
+      await tx
+        .insert(adminRolePermissions)
+        .values(permissions.map((permissionKey) => ({ roleId: role!.id, permissionKey })));
+      const [user] = await tx
+        .insert(adminUsers)
+        .values({
+          email: `${label}.${run}@1minit.com`,
+          fullName: 'Synthetic Reviewer',
+          displayName: label,
+          status: 'active',
+          passwordHash: 'synthetic-not-a-real-hash',
+          passwordSetAt: new Date(),
+        })
+        .returning({ id: adminUsers.id });
+      await tx.insert(adminUserRoles).values({
+        adminId: user!.id,
+        roleId: role!.id,
+        scopeKind: scope.kind as 'global',
+        ...(scope.value ? { scopeValue: scope.value } : {}),
+      });
+      await tx.insert(adminMfaFactors).values({
+        adminId: user!.id,
+        kind: 'totp',
+        label: 'test',
+        totpSecretEnc: new Uint8Array([1]),
+        confirmedAt: new Date(),
+      });
+      return user!.id;
+    });
+    const [factor] = await database.db
+      .select({ id: adminMfaFactors.id })
+      .from(adminMfaFactors)
+      .where(eq(adminMfaFactors.adminId, adminId));
+    const issued = await access.sessions.issue({
+      adminId,
+      mfaFactorId: factor!.id,
+      idleMinutes: 30,
+    });
+    admins.push(adminId);
+    return {
+      adminId,
+      cookie: sessionCookie('local', issued.token, new Date(Date.now() + 3_600_000)).split(';')[0]!,
+    };
+  };
+
+  const member = async (country = 'NG') => {
+    n += 1;
+    const [row] = await database.db.execute<{ id: string }>(sql`
+      INSERT INTO users (email, country) VALUES (${`cas.${run}.${n}@example.test`}, ${country})
+      RETURNING id::text AS id`);
+    await database.db.execute(sql`
+      INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention)
+      VALUES (${row!.id}::uuid, ${`Cas${n}`}, DATE '1995-01-01', 'woman', 'men', 'long_term')`);
+    members.push(row!.id);
+    return row!.id;
+  };
+
+  /** A report and its case, as MOD-09-API-04 will file them. */
+  const reportCase = async (
+    options: {
+      reason?: 'harass' | 'minor' | 'fake' | 'other';
+      country?: string;
+      dueMinutes?: number;
+      priority?: number;
+      claimedBy?: string;
+      claimedMinutesAgo?: number;
+    } = {},
+  ) => {
+    const country = options.country ?? 'NG';
+    const reporter = await member(country);
+    const reported = await member(country);
+    const reason = options.reason ?? 'fake';
+    const due = options.dueMinutes ?? 60;
+    const [report] = await database.db.execute<{ id: string; severity: number }>(sql`
+      INSERT INTO reports (reporter_id, reported_user_id, subject_type, subject_id, context,
+                           reason_key, severity, sla_due_at)
+      SELECT ${reporter}::uuid, ${reported}::uuid, 'user', ${reported}::uuid, 'spec_profile',
+             key, severity, now() + make_interval(mins => ${due})
+        FROM report_reasons WHERE key = ${reason}
+      RETURNING id::text AS id, severity`);
+    const claimed = options.claimedBy
+      ? sql`'claimed', ${options.claimedBy}::uuid,
+            now() - make_interval(mins => ${options.claimedMinutesAgo ?? 0})`
+      : sql`'queued', NULL, NULL`;
+    const [kase] = await database.db.execute<{ id: string }>(sql`
+      INSERT INTO moderation_cases (kind, subject_user_id, source_table, source_id, priority,
+                                    country, sla_due_at, status, claimed_by, claimed_at)
+      VALUES ('report', ${reported}::uuid, 'reports', ${report!.id}::uuid,
+              ${options.priority ?? report!.severity}, ${country},
+              now() + make_interval(mins => ${due}), ${claimed})
+      RETURNING id::text AS id`);
+    await database.db.execute(sql`
+      UPDATE reports SET case_id = ${kase!.id}::uuid WHERE id = ${report!.id}::uuid`);
+    return { caseId: kase!.id, reportId: report!.id, reporter, reported };
+  };
+
+  beforeAll(async () => {
+    database = createDatabase({ url: url ?? '', surface: 'admin', appEnv: 'local', max: 6 });
+    access = createAdminAccess({ appEnv: 'local', database });
+    global = await makeAdmin('global', { kind: 'global' });
+    other = await makeAdmin('other', { kind: 'global' });
+    heardIsland = await makeAdmin('hm', { kind: 'country', value: 'HM' });
+    heardIsland2 = await makeAdmin('hmtwo', { kind: 'country', value: 'HM' });
+    reportQueue = await makeAdmin('reports', { kind: 'queue', value: 'report' });
+    lagos = await makeAdmin('lagos', { kind: 'city', value: 'Lagos' });
+    resting = await makeAdmin('resting', { kind: 'global' });
+    await database.db.execute(sql`
+      UPDATE admin_users SET status = 'suspended' WHERE id = ${resting.adminId}::uuid`);
+    mediaQueue = await makeAdmin('media', { kind: 'queue', value: 'media_review' });
+    const base = testAppDeps();
+    const config = { getOr: (_key: string, fallback: unknown) => Promise.resolve(fallback) };
+    const hub = {
+      publishToAll: (event: { type: string; data: Json; permission: string }) => {
+        published.push({ type: event.type, data: event.data, permission: event.permission });
+        return Promise.resolve(1);
+      },
+    };
+    const scopesOf = (adminId: string, permission: string) =>
+      adminScopes(database, adminId, permission);
+    const restrictions: RestrictionPort = {
+      apply: (_tx, _actor, request) => {
+        applied.push({
+          action: request.action,
+          memberId: request.memberId,
+          ...(request.ladderSuggestion
+            ? { suggested: (request.ladderSuggestion as { step: { action: string } }).step.action }
+            : {}),
+          ...(request.offLadderReason ? { offLadderReason: request.offLadderReason } : {}),
+        });
+        return Promise.resolve({ kind: 'applied', actionId: crypto.randomUUID() });
+      },
+    };
+    const build = (port?: RestrictionPort) =>
+      createApp({
+        ...base,
+        surfaces: {
+          ...base.surfaces,
+          auth: { ...base.surfaces.auth, admin: createAdminGuards(access.ports) },
+          adminAccess: { readMe: access.readMe },
+          safetyCases: {
+            cases: createSafetyCasesModule({
+              database,
+              config: config as never,
+              scopesOf,
+              registry: createQueueRegistry(),
+              adminStream: hub as never,
+              ...(port ? { restrictions: port } : {}),
+              onDecided: (_tx, event) => {
+                decidedHook.push({ caseId: event.caseId, decision: event.decision });
+                return Promise.resolve();
+              },
+              logger: base.logger,
+            }),
+            scopesOf,
+          },
+        },
+      });
+    app = build();
+    sanctionApp = build(restrictions);
+    banApp = build({
+      apply: async (tx, actor) => {
+        const [approval] = await tx.execute<{ id: string; expires_at: string }>(sql`
+          INSERT INTO admin_approvals (permission_key, action, target_type, reason, requested_by)
+          VALUES ('users.ban', 'member.ban', 'users', 'a ban from a case, for a second admin',
+                  ${actor.adminId}::uuid)
+          RETURNING id::text AS id,
+                    to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+                      AS expires_at`);
+        return {
+          kind: 'pending_approval',
+          approvalId: approval!.id,
+          expiresAt: approval!.expires_at,
+        };
+      },
+    });
+  });
+
+  afterAll(async () => {
+    await withSharedTablesLock(
+      () =>
+        withAdminTx(database, async (tx) => {
+          const ids = sql`${`{${members.join(',')}}`}::uuid[]`;
+          const adminIds = sql`${`{${admins.join(',')}}`}::uuid[]`;
+          await tx.execute(sql`DELETE FROM notifications WHERE user_id = ANY(${ids})`);
+          await tx.execute(sql`DELETE FROM admin_notifications WHERE admin_id = ANY(${adminIds})`);
+          // `moderation_actions` is append-only (its trigger refuses even the ON DELETE SET NULL
+          // of a deleted case or member), so rows the ledger points at stay, synthetic and unread.
+          await tx.execute(sql`
+            DELETE FROM moderation_cases c WHERE c.subject_user_id = ANY(${ids})
+               AND NOT EXISTS (SELECT 1 FROM moderation_actions a WHERE a.case_id = c.id)`);
+          await tx.execute(sql`
+            DELETE FROM reports r WHERE r.reporter_id = ANY(${ids})
+               AND NOT EXISTS (SELECT 1 FROM moderation_cases c
+                                WHERE c.source_table = 'reports' AND c.source_id = r.id)`);
+          await tx.execute(sql`
+            DELETE FROM users u WHERE u.id = ANY(${ids})
+               AND NOT EXISTS (SELECT 1 FROM moderation_actions a WHERE a.target_user_id = u.id)
+               AND NOT EXISTS (SELECT 1 FROM moderation_cases c WHERE c.subject_user_id = u.id)
+               AND NOT EXISTS (SELECT 1 FROM reports r
+                                WHERE r.reporter_id = u.id OR r.reported_user_id = u.id)`);
+          await tx.execute(sql`DELETE FROM admin_approvals WHERE requested_by = ANY(${adminIds})`);
+          await tx.delete(adminUserRoles).where(inArray(adminUserRoles.adminId, admins));
+          await tx
+            .delete(adminRolePermissions)
+            .where(inArray(adminRolePermissions.roleId, roleIds));
+          await tx.delete(adminRoles).where(inArray(adminRoles.id, roleIds));
+          await tx
+            .update(adminSessions)
+            .set({ revokedAt: new Date(), revokeReason: 'test_cleanup' })
+            .where(and(inArray(adminSessions.adminId, admins), isNull(adminSessions.revokedAt)));
+        }),
+      url,
+    );
+    await database.close();
+  });
+
+  const call = (who: Who, method: string, path: string, body?: unknown, on = app) =>
+    on.request(`/admin/v1${path}`, {
+      method,
+      headers: {
+        cookie: who.cookie,
+        'cf-connecting-ip': '203.0.113.9',
+        ...(method === 'GET' ? {} : { 'idempotency-key': crypto.randomUUID() }),
+        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+  const json = async (res: Response) => (await res.json()) as Json;
+  const reason = 'reviewed against the safety rules';
+  const auditOf = async (targetId: string) =>
+    (
+      await database.db.execute<{ action: string }>(sql`
+        SELECT action FROM admin_audit_log WHERE target_id = ${targetId} ORDER BY id`)
+    ).map((row) => row.action);
+  const caseOf = async (caseId: string) => {
+    const [row] = await database.db.execute<Json>(sql`
+      SELECT status::text AS status, priority, claimed_by::text AS claimed_by,
+             decision::text AS decision, assigned_by::text AS assigned_by,
+             escalated_at IS NOT NULL AS escalated
+        FROM moderation_cases WHERE id = ${caseId}::uuid`);
+    return row!;
+  };
+  const reportOf = async (reportId: string) => {
+    const [row] = await database.db.execute<Json>(sql`
+      SELECT status::text AS status, resolution_code, resolved_at IS NOT NULL AS resolved,
+             reporter_notified_at IS NOT NULL AS notified
+        FROM reports WHERE id = ${reportId}::uuid`);
+    return row!;
+  };
+  const n22Of = async (userId: string) =>
+    (
+      await database.db.execute<{ n: number }>(sql`
+        SELECT count(*)::int AS n FROM notifications
+         WHERE user_id = ${userId}::uuid AND template_code = 'N22'`)
+    )[0]!.n;
+  const listIds = async (who: Who, query = '') => {
+    const res = await call(who, 'GET', `/cases?limit=100${query}`);
+    expect(res.status).toBe(200);
+    return ((await json(res)).items as Json[]).map((item) => item.id);
+  };
+  const claim = (who: Who, caseId: string, on = app) =>
+    call(who, 'POST', `/cases/${caseId}/claim`, { reason }, on);
+  const decide = (who: Who, caseId: string, body: Json, on = app) =>
+    call(
+      who,
+      'POST',
+      `/cases/${caseId}/decide`,
+      { reason, reason_code: 'harassment', ...body },
+      on,
+    );
+
+  test('rule 13: claim-next takes harass and escalated cases before an older, lower-priority case', async () => {
+    const older = await reportCase({ country: 'HM', reason: 'fake', dueMinutes: 5 });
+    const harass = await reportCase({ country: 'HM', reason: 'harass', dueMinutes: 30 });
+    const escalated = await reportCase({ country: 'HM', reason: 'other', dueMinutes: 90 });
+    expect((await claim(heardIsland, escalated.caseId)).status).toBe(200);
+    expect((await decide(heardIsland, escalated.caseId, { decision: 'escalate' })).status).toBe(
+      200,
+    );
+    expect(await caseOf(escalated.caseId)).toMatchObject({
+      status: 'queued',
+      priority: CASE_PRIORITY.highest,
+      escalated: true,
+    });
+    const next = async () => {
+      const res = await call(heardIsland, 'POST', '/cases/claim-next', { kind: 'report', reason });
+      expect(res.status).toBe(200);
+      return (await json(res)).id;
+    };
+    // Priority first (harass 5, escalated 5, fake 3), then the earlier SLA.
+    expect([await next(), await next(), await next()]).toEqual([
+      harass.caseId,
+      escalated.caseId,
+      older.caseId,
+    ]);
+    // None left in scope: 404. Another kind is never an A14 queue.
+    expect(
+      (await call(heardIsland, 'POST', '/cases/claim-next', { kind: 'report', reason })).status,
+    ).toBe(404);
+    expect(
+      (await call(heardIsland, 'POST', '/cases/claim-next', { kind: 'media_review', reason }))
+        .status,
+    ).toBe(404);
+    expect(await auditOf(harass.caseId)).toEqual(['case.claim']);
+  });
+
+  test('rule 13: two reviewers claiming next at once never get the same case', async () => {
+    const one = await reportCase({ country: 'HM', reason: 'minor', dueMinutes: 10 });
+    const two = await reportCase({ country: 'HM', reason: 'minor', dueMinutes: 20 });
+    const [a, b] = await Promise.all([
+      call(heardIsland, 'POST', '/cases/claim-next', { kind: 'report', reason }),
+      call(heardIsland2, 'POST', '/cases/claim-next', { kind: 'report', reason }),
+    ]);
+    expect([a.status, b.status]).toEqual([200, 200]);
+    const ids = [(await json(a)).id, (await json(b)).id];
+    expect(new Set(ids).size).toBe(2);
+    expect(ids.sort()).toEqual([one.caseId, two.caseId].sort());
+  });
+
+  test('rule 13: claim-next skips a case another transaction holds, without waiting for it', async () => {
+    const first = await reportCase({ country: 'HM', reason: 'minor', dueMinutes: 1 });
+    const second = await reportCase({ country: 'HM', reason: 'minor', dueMinutes: 2 });
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let locked!: () => void;
+    const lockTaken = new Promise<void>((resolve) => (locked = resolve));
+    // Another transaction holds the first case's row until released.
+    const holder = database.db.transaction(async (tx) => {
+      await tx.execute(
+        sql`SELECT id FROM moderation_cases WHERE id = ${first.caseId}::uuid FOR UPDATE`,
+      );
+      locked();
+      await held;
+    });
+    await lockTaken;
+    try {
+      const answer = await Promise.race([
+        call(heardIsland, 'POST', '/cases/claim-next', { kind: 'report', reason }),
+        Bun.sleep(3_000).then(() => null),
+      ]);
+      // It answered at once, with the next case, while the first stayed locked.
+      expect(answer?.status).toBe(200);
+      expect((await json(answer!)).id).toBe(second.caseId);
+    } finally {
+      release();
+      await holder;
+    }
+    expect(await caseOf(first.caseId)).toMatchObject({ status: 'queued' });
+  });
+
+  test('rule 15: a city scope sees no case and claims none', async () => {
+    const kase = await reportCase();
+    expect(await listIds(lagos)).toEqual([]);
+    expect((await call(lagos, 'GET', `/cases/${kase.caseId}`)).status).toBe(404);
+    expect(
+      (await call(lagos, 'POST', '/cases/claim-next', { kind: 'report', reason })).status,
+    ).toBe(404);
+  });
+
+  test("rule 15: an own scope (as SQL) sees only the admin's own claims", async () => {
+    const mine = await reportCase({ claimedBy: other.adminId, claimedMinutesAgo: 1 });
+    const theirs = await reportCase({ claimedBy: global.adminId, claimedMinutesAgo: 1 });
+    const open = await reportCase();
+    const seen = await database.db.execute<{ id: string }>(sql`
+      SELECT id FROM moderation_cases
+       WHERE id IN (${mine.caseId}::uuid, ${theirs.caseId}::uuid, ${open.caseId}::uuid)
+         AND ${caseScopeSql([{ kind: 'own', value: null }], other.adminId)}`);
+    expect(seen.map((row) => row.id)).toEqual([mine.caseId]);
+    expect(
+      (
+        await database.db.execute<{ id: string }>(sql`
+          SELECT id FROM moderation_cases WHERE id = ${open.caseId}::uuid
+             AND ${caseScopeSql([{ kind: 'city', value: 'Lagos' }], other.adminId)}`)
+      ).length,
+    ).toBe(0);
+  });
+
+  test('rule 14: a live claim is 409; one idle past the timeout may be taken', async () => {
+    const live = await reportCase({ claimedBy: other.adminId, claimedMinutesAgo: 5 });
+    const res = await claim(global, live.caseId);
+    expect(res.status).toBe(409);
+    expect((await json(res)).type).toContain('already_claimed');
+    const stale = await reportCase({ claimedBy: other.adminId, claimedMinutesAgo: 120 });
+    expect((await claim(global, stale.caseId)).status).toBe(200);
+    expect(await caseOf(stale.caseId)).toMatchObject({
+      status: 'claimed',
+      claimed_by: global.adminId,
+    });
+  });
+
+  test('rule 15: a queue scope sees its unclaimed cases and own claims; others are 404', async () => {
+    const open = await reportCase();
+    const theirs = await reportCase({ claimedBy: other.adminId, claimedMinutesAgo: 1 });
+    const mine = await reportCase();
+    expect((await claim(reportQueue, mine.caseId)).status).toBe(200);
+    const seen = await listIds(reportQueue);
+    expect(seen).toEqual(expect.arrayContaining([open.caseId, mine.caseId]));
+    expect(seen).not.toContain(theirs.caseId);
+    expect((await call(reportQueue, 'GET', `/cases/${theirs.caseId}`)).status).toBe(404);
+    // Another queue's reviewer sees no report case; a country scope only its country.
+    expect(await listIds(mediaQueue)).not.toContain(open.caseId);
+    expect((await call(mediaQueue, 'GET', `/cases/${open.caseId}`)).status).toBe(404);
+    expect(await listIds(heardIsland)).not.toContain(open.caseId);
+    expect(
+      (await call(heardIsland, 'POST', `/cases/${open.caseId}/claim`, { reason })).status,
+    ).toBe(404);
+  });
+
+  test('A13 cases never show here (other queues are 404)', async () => {
+    const userId = await member();
+    const [media] = await database.db.execute<{ id: string }>(sql`
+      INSERT INTO moderation_cases (kind, subject_user_id, source_table, source_id, sla_due_at)
+      VALUES ('media_review', ${userId}::uuid, 'media_assets', uuid_v7(), now())
+      RETURNING id::text AS id`);
+    expect(await listIds(global)).not.toContain(media!.id);
+    expect((await call(global, 'GET', `/cases/${media!.id}`)).status).toBe(404);
+  });
+
+  test('the list filters and the detail: member.view is written for the subject', async () => {
+    const harass = await reportCase({ reason: 'harass', country: 'GH' });
+    expect(await listIds(global, '&country=GH&reason_key=harass')).toContain(harass.caseId);
+    expect(await listIds(global, '&reason_key=fake&country=GH')).not.toContain(harass.caseId);
+    expect(await listIds(global, '&human_within_1h=true&country=GH')).toContain(harass.caseId);
+    expect(await listIds(global, '&claimed_by=me')).not.toContain(harass.caseId);
+    const res = await call(global, 'GET', `/cases/${harass.caseId}`);
+    expect(res.status).toBe(200);
+    const detail = await json(res);
+    expect(detail).toMatchObject({
+      id: harass.caseId,
+      kind: 'report',
+      status: 'queued',
+      priority: 5,
+      subject: { user_id: harass.reported, erased: false },
+      report: { reason_key: 'harass', severity: 5 },
+      claimed_by: null,
+      history: [],
+      watchers: [],
+      watching: false,
+      age_check: null,
+      qa: null,
+    });
+    const views = await database.db.execute<{ n: number }>(sql`
+      SELECT count(*)::int AS n FROM admin_audit_log
+       WHERE action = 'member.view' AND target_id = ${harass.reported}
+         AND admin_id = ${global.adminId}::uuid`);
+    expect(views[0]!.n).toBe(1);
+  });
+
+  test('release: own claim back to the queue; someone else’s is 409', async () => {
+    const kase = await reportCase();
+    expect((await claim(global, kase.caseId)).status).toBe(200);
+    expect((await call(other, 'POST', `/cases/${kase.caseId}/release`, { reason })).status).toBe(
+      409,
+    );
+    const res = await call(global, 'POST', `/cases/${kase.caseId}/release`, { reason });
+    expect(res.status).toBe(200);
+    expect(await caseOf(kase.caseId)).toMatchObject({ status: 'queued', claimed_by: null });
+    expect((await call(global, 'POST', `/cases/${kase.caseId}/release`, { reason })).status).toBe(
+      409,
+    );
+    expect(await auditOf(kase.caseId)).toEqual(['case.claim', 'case.release']);
+  });
+
+  test('assign: to a reviewer whose scope covers the case, with a bell; else 422', async () => {
+    const kase = await reportCase();
+    expect(
+      (
+        await call(global, 'POST', `/cases/${kase.caseId}/assign`, {
+          admin_id: mediaQueue.adminId,
+          reason,
+        })
+      ).status,
+    ).toBe(422);
+    const res = await call(global, 'POST', `/cases/${kase.caseId}/assign`, {
+      admin_id: reportQueue.adminId,
+      reason,
+    });
+    expect(res.status).toBe(200);
+    expect(await caseOf(kase.caseId)).toMatchObject({
+      status: 'claimed',
+      claimed_by: reportQueue.adminId,
+      assigned_by: global.adminId,
+    });
+    const bells = await database.db.execute<{ n: number }>(sql`
+      SELECT count(*)::int AS n FROM admin_notifications
+       WHERE admin_id = ${reportQueue.adminId}::uuid AND type = 'case.assigned'
+         AND link = ${`/safety/cases/${kase.caseId}`}`);
+    expect(bells[0]!.n).toBeGreaterThanOrEqual(1);
+    expect(await auditOf(kase.caseId)).toEqual(['case.assign']);
+    // The assignee now holds it: another reviewer cannot decide it.
+    expect((await decide(global, kase.caseId, { decision: 'dismiss' })).status).toBe(409);
+  });
+
+  test('assign: never to an admin who is not active (422 not_allowed)', async () => {
+    const kase = await reportCase();
+    const res = await call(global, 'POST', `/cases/${kase.caseId}/assign`, {
+      admin_id: resting.adminId,
+      reason,
+    });
+    expect(res.status).toBe(422);
+    expect(JSON.stringify(await json(res))).toContain('not_allowed');
+    expect(await caseOf(kase.caseId)).toMatchObject({ status: 'queued', claimed_by: null });
+  });
+
+  test('rule 20: a ban sent for approval answers 202 and keeps the case claimed', async () => {
+    const kase = await reportCase();
+    expect((await claim(global, kase.caseId, banApp)).status).toBe(200);
+    const res = await decide(
+      global,
+      kase.caseId,
+      { decision: 'ban', member_message_key: 'sanction.harassment' },
+      banApp,
+    );
+    expect(res.status).toBe(202);
+    const body = await json(res);
+    expect(body.status).toBe('pending');
+    const [row] = await database.db.execute<{ status: string; pending: string | null }>(sql`
+      SELECT status::text AS status, pending_approval_id::text AS pending
+        FROM moderation_cases WHERE id = ${kase.caseId}::uuid`);
+    expect(row).toEqual({ status: 'claimed', pending: body.approval_id as string });
+    expect(await reportOf(kase.reportId)).toMatchObject({ status: 'open', notified: false });
+    expect(await auditOf(kase.caseId)).toEqual(['case.claim', 'case.decide']);
+  });
+
+  test('rules 18 and 21: dismiss closes the case and the report, writes the ledger, sends no N22', async () => {
+    const kase = await reportCase();
+    expect((await claim(global, kase.caseId)).status).toBe(200);
+    const res = await decide(global, kase.caseId, { decision: 'dismiss', note: 'no breach' });
+    expect(res.status).toBe(200);
+    expect(await json(res)).toMatchObject({
+      id: kase.caseId,
+      status: 'decided',
+      decision: 'dismiss',
+    });
+    expect(await reportOf(kase.reportId)).toEqual({
+      status: 'dismissed',
+      resolution_code: 'harassment',
+      resolved: true,
+      notified: false,
+    });
+    const ledger = await database.db.execute<Json>(sql`
+      SELECT action::text AS action, reason_code, note FROM moderation_actions
+       WHERE case_id = ${kase.caseId}::uuid`);
+    expect([...ledger]).toEqual([
+      { action: 'dismiss', reason_code: 'harassment', note: 'no breach' },
+    ]);
+    expect(await n22Of(kase.reporter)).toBe(0);
+    expect(await auditOf(kase.caseId)).toEqual(['case.claim', 'case.decide']);
+    expect(decidedHook).toContainEqual({ caseId: kase.caseId, decision: 'dismiss' });
+    // Decided: no second decision, no claim.
+    expect((await decide(global, kase.caseId, { decision: 'dismiss' })).status).toBe(409);
+    expect((await claim(global, kase.caseId)).status).toBe(409);
+  });
+
+  test('GAP-MOD09-76: a macro_id must be an active safety macro of the same decision', async () => {
+    const tag = crypto.randomUUID().slice(0, 8);
+    const macro = async (name: string, decision: string, active: boolean) =>
+      (
+        await database.db.execute<{ id: string }>(sql`
+          INSERT INTO admin_macros (domain, name, decision, reason_code, is_active)
+          VALUES ('safety', ${`${name} ${tag}`}, ${decision}::moderation_action_t, 'harassment',
+                  ${active})
+          RETURNING id::text AS id`)
+      )[0]!.id;
+    const dismissMacro = await macro('Dismiss', 'dismiss', true);
+    const warnMacro = await macro('Warn', 'warn', true);
+    const retired = await macro('Retired dismiss', 'dismiss', false);
+    // A support macro of the same decision, active: not a safety macro.
+    const [support] = await database.db.execute<{ id: string }>(sql`
+      INSERT INTO admin_macros (domain, name, decision, reason_code, body, is_active)
+      VALUES ('support', ${`Support dismiss ${tag}`}, 'dismiss'::moderation_action_t, 'harassment',
+              '{"en": "Thanks"}'::jsonb, true)
+      RETURNING id::text AS id`);
+    const kase = await reportCase();
+    expect((await claim(global, kase.caseId)).status).toBe(200);
+    for (const macroId of [warnMacro, retired, support!.id, crypto.randomUUID()]) {
+      const refused = await decide(global, kase.caseId, { decision: 'dismiss', macro_id: macroId });
+      expect(refused.status).toBe(422);
+      expect(JSON.stringify(await json(refused))).toContain('macro_id');
+    }
+    expect(await caseOf(kase.caseId)).toMatchObject({ status: 'claimed' });
+    const res = await decide(global, kase.caseId, { decision: 'dismiss', macro_id: dismissMacro });
+    expect(res.status).toBe(200);
+    const [ledger] = await database.db.execute<{ macro_id: string }>(sql`
+      SELECT macro_id::text AS macro_id FROM moderation_actions
+       WHERE case_id = ${kase.caseId}::uuid`);
+    expect(ledger).toEqual({ macro_id: dismissMacro });
+    // The ledger keeps the used macro; the three never used go.
+    await database.db.execute(sql`
+      DELETE FROM admin_macros
+       WHERE id IN (${warnMacro}::uuid, ${retired}::uuid, ${support!.id}::uuid)`);
+  });
+
+  test('GAP-MOD09-40: a sanction answers 503 without MOD-05 and changes nothing', async () => {
+    const kase = await reportCase();
+    expect((await claim(global, kase.caseId)).status).toBe(200);
+    const res = await decide(global, kase.caseId, {
+      decision: 'restrict',
+      member_message_key: 'sanction.harassment',
+    });
+    expect(res.status).toBe(503);
+    expect((await json(res)).type).toContain('dependency_unavailable');
+    expect(await caseOf(kase.caseId)).toMatchObject({ status: 'claimed', decision: null });
+    expect(await reportOf(kase.reportId)).toMatchObject({ status: 'open' });
+  });
+
+  test('rule 18: an applied sanction actions the report and queues N22 to the reporter', async () => {
+    const kase = await reportCase();
+    expect((await claim(global, kase.caseId, sanctionApp)).status).toBe(200);
+    // A sanction needs the member's message key.
+    expect((await decide(global, kase.caseId, { decision: 'restrict' }, sanctionApp)).status).toBe(
+      422,
+    );
+    const res = await decide(
+      global,
+      kase.caseId,
+      { decision: 'restrict', member_message_key: 'sanction.harassment', duration_hours: 24 },
+      sanctionApp,
+    );
+    expect(res.status).toBe(200);
+    expect(applied).toContainEqual({ action: 'restrict', memberId: kase.reported });
+    expect(await caseOf(kase.caseId)).toMatchObject({ status: 'decided', decision: 'restrict' });
+    expect(await reportOf(kase.reportId)).toEqual({
+      status: 'actioned',
+      resolution_code: 'harassment',
+      resolved: true,
+      notified: true,
+    });
+    expect(await n22Of(kase.reporter)).toBeGreaterThanOrEqual(1);
+    expect(await n22Of(kase.reported)).toBe(0);
+  });
+
+  test('rule 26: a sanction off the ladder needs a reason; a stale ladder version is refused', async () => {
+    const ladder = {
+      version: 9,
+      categories: Object.fromEntries(
+        SANCTION_CATEGORIES.map((category) => [
+          category,
+          {
+            lookback_days: null,
+            steps:
+              category === 'minor'
+                ? [{ action: 'ban' }]
+                : [{ action: 'warn' }, { action: 'restrict', duration_hours: 24 }],
+          },
+        ]),
+      ),
+    };
+    await withRemoteConfigForTest({ 'safety.sanctions_ladder': ladder }, async () => {
+      const kase = await reportCase();
+      expect((await claim(global, kase.caseId, sanctionApp)).status).toBe(200);
+      const restrict = {
+        decision: 'restrict',
+        member_message_key: 'sanction.harassment',
+        duration_hours: 24,
+      };
+      // No earlier sanction: the ladder suggests a warning, so a restriction needs a reason.
+      const refused = await decide(global, kase.caseId, restrict, sanctionApp);
+      expect(refused.status).toBe(422);
+      expect(JSON.stringify(await json(refused))).toContain('off_ladder_reason');
+      // A ladder that moved on since the reviewer read it.
+      expect(
+        (await decide(global, kase.caseId, { ...restrict, ladder_version: 8 }, sanctionApp)).status,
+      ).toBe(409);
+      expect(await caseOf(kase.caseId)).toMatchObject({ status: 'claimed' });
+      const ok = await decide(
+        global,
+        kase.caseId,
+        { ...restrict, ladder_version: 9, off_ladder_reason: 'threats in three chats' },
+        sanctionApp,
+      );
+      expect(ok.status).toBe(200);
+      expect(applied.at(-1)).toEqual({
+        action: 'restrict',
+        memberId: kase.reported,
+        suggested: 'warn',
+        offLadderReason: 'threats in three chats',
+      });
+      // On the ladder, no reason is asked.
+      const next = await reportCase();
+      expect((await claim(global, next.caseId, sanctionApp)).status).toBe(200);
+      expect(
+        (
+          await decide(
+            global,
+            next.caseId,
+            { decision: 'warn', member_message_key: 'sanction.harassment' },
+            sanctionApp,
+          )
+        ).status,
+      ).toBe(200);
+      expect(applied.at(-1)).toEqual({
+        action: 'warn',
+        memberId: next.reported,
+        suggested: 'warn',
+      });
+    });
+  });
+
+  test('GAP-MOD09-41: decisions with no owning command, and unknown reasons, are 422', async () => {
+    const kase = await reportCase();
+    expect((await claim(global, kase.caseId)).status).toBe(200);
+    const refund = await decide(global, kase.caseId, { decision: 'refund' });
+    expect(refund.status).toBe(422);
+    expect(JSON.stringify(await json(refund))).toContain('not_allowed');
+    expect(
+      (await decide(global, kase.caseId, { decision: 'dismiss', reason_code: 'not_a_reason' }))
+        .status,
+    ).toBe(422);
+    expect(await caseOf(kase.caseId)).toMatchObject({ status: 'claimed' });
+  });
+
+  test('events go to cases.read, scoped: case.claimed, case.updated and queue.counts', async () => {
+    const kase = await reportCase();
+    published.length = 0;
+    expect((await claim(global, kase.caseId)).status).toBe(200);
+    expect((await decide(global, kase.caseId, { decision: 'dismiss' })).status).toBe(200);
+    expect(published.map((e) => e.type)).toEqual([
+      'case.claimed',
+      'queue.counts',
+      'case.updated',
+      'queue.counts',
+    ]);
+    expect(new Set(published.map((e) => e.permission))).toEqual(new Set(['cases.read']));
+    expect(published[0]!.data).toEqual({
+      queue: 'report',
+      case_ids: [kase.caseId],
+      media_id: null,
+      claimed_by: global.adminId,
+    });
+    expect(published[2]!.data).toEqual({
+      queue: 'report',
+      case_ids: [kase.caseId],
+      status: 'decided',
+    });
+  });
+});

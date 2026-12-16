@@ -16,7 +16,7 @@ import { clientIp, rateLimit, type RateLimits } from '../../../platform/rate-lim
 import type { CodeSent, MemberSignIn } from '../application/member-sign-in';
 import type { SignInOutcome } from '../application/sign-in';
 import { deviceDetails } from '../domain/device';
-import { answerTokens, webMode, type WebSessionOptions } from './web-session';
+import { answerTokens, clientKindOf, webMode, type WebSessionOptions } from './web-session';
 
 /** Without the sign-in service (no signing key, database or Redis), every route answers 503. */
 export interface SignInRoutesDeps {
@@ -119,6 +119,7 @@ export const mountSignInRoutes = (router: Router, deps: SignInRoutesDeps): Route
       platform: platformOf(c),
       appVersion: null,
       ip: ipOf(c),
+      clientKind: clientKindOf(web),
       details: detailsOf(c, body.device),
     });
     // Tokens are never logged (rule 27) and the answer is not cached on the way.
@@ -152,7 +153,8 @@ export const mountSignInRoutes = (router: Router, deps: SignInRoutesDeps): Route
       pendingToken: body.pending_token,
       code: body.code,
     });
-    return c.json(answerSignedIn(c, web, outcome), 200);
+    // The device just confirmed (TRX-197), on this answer only: L4 names it.
+    return c.json({ ...answerSignedIn(c, web, outcome), device: outcome.device }, 200);
   });
 
   router.on('POST', '/auth/reauth/start', member);
