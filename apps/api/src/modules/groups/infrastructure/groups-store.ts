@@ -39,7 +39,7 @@ import type {
 
 const rows = async <T>(tx: Tx, query: SQL) => (await tx.execute(query)) as unknown as T[];
 
-const iso = (column: SQL) =>
+export const iso = (column: SQL) =>
   sql`to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 
 /** One cursor codec per mode: a cursor from one mode is refused by another (422). */
@@ -260,7 +260,7 @@ export const postgresGroupsWriter = (database: Database): GroupsWriter => {
 };
 
 /** The PostgreSQL error behind a driver error (the cause chain). */
-const pgError = (
+export const pgError = (
   error: unknown,
 ): { code?: string; message?: string; constraint?: string } | null => {
   let current: unknown = error;
@@ -306,7 +306,7 @@ const refusalOf = (error: unknown): MembershipRefusal | null => {
 };
 
 /** The caller's own membership row, read back after a write. */
-const own = async (tx: Tx, memberId: string, groupId: string): Promise<MembershipRow> => {
+export const own = async (tx: Tx, memberId: string, groupId: string): Promise<MembershipRow> => {
   const [row] = await rows<Raw>(
     tx,
     sql`SELECT gm.status::text AS my_status, gm.role::text AS my_role, gm.muted AS my_muted,

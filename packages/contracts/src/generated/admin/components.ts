@@ -532,6 +532,90 @@ export interface components {
             /** Format: date-time */
             expires_at: string;
         };
+        AdminAnalyticsFunnel: {
+            segments: {
+                segment: string;
+                steps: {
+                    /** @enum {string} */
+                    step: "signup" | "onboarded" | "verified" | "first_match" | "first_intro" | "first_chat" | "paid";
+                    members: components["schemas"]["AnalyticsMemberCell"];
+                    conversion: number | null;
+                }[];
+            }[];
+            total: {
+                /** @enum {string} */
+                step: "signup" | "onboarded" | "verified" | "first_match" | "first_intro" | "first_chat" | "paid";
+                members: components["schemas"]["AnalyticsMemberCell"] & (Record<string, never> | null);
+                conversion: number | null;
+            }[];
+        };
+        /** @description A count of members. When it is 1 to 9, `suppressed` is true and `value` is null: the console shows "<10" (rule 12). Zero is shown. */
+        AnalyticsMemberCell: {
+            value: number | null;
+            suppressed: boolean;
+        };
+        AdminAnalyticsRetention: {
+            rows: {
+                /** Format: date */
+                cohort: string;
+                size: components["schemas"]["AnalyticsMemberCell"];
+                periods: {
+                    n: number;
+                    active: components["schemas"]["AnalyticsMemberCell"];
+                    share: number | null;
+                }[];
+            }[];
+        };
+        AdminAnalyticsMatching: {
+            match_rate: components["schemas"]["AnalyticsRateCell"];
+            maybe_share: components["schemas"]["AnalyticsRateCell"];
+            intro_start_rate: components["schemas"]["AnalyticsRateCell"];
+            intro_completion: components["schemas"]["AnalyticsRateCell"];
+            keep_talking_rate: components["schemas"]["AnalyticsRateCell"];
+            expired_intro_rate: components["schemas"]["AnalyticsRateCell"];
+        };
+        /** @description A rate, to four decimals. Suppressed, both parts and the rate, when the members behind its denominator number 1 to 9, or when its numerator counts members and is 1 to 9; a numerator counting events (reports, blocks, matches, sessions) follows the denominator rule only (rule 12). */
+        AnalyticsRateCell: {
+            numerator: number | null;
+            denominator: number | null;
+            rate: number | null;
+            suppressed: boolean;
+        };
+        AdminAnalyticsSafety: {
+            active_members: components["schemas"]["AnalyticsMemberCell"];
+            reports_per_1000_active: components["schemas"]["AnalyticsRateCell"];
+            fake_or_scam_reports_per_1000_active: components["schemas"]["AnalyticsRateCell"];
+            report_sla_compliance: components["schemas"]["AnalyticsRateCell"];
+            under_one_hour_compliance: components["schemas"]["AnalyticsRateCell"];
+            escalation_acknowledge: {
+                median_seconds: number | null;
+                acknowledged: number;
+                open: number;
+                suppressed: boolean;
+            };
+            blocks_per_1000_active: components["schemas"]["AnalyticsRateCell"];
+            restriction_rate: components["schemas"]["AnalyticsRateCell"];
+            appeal_overturn_rate: components["schemas"]["AnalyticsRateCell"];
+        };
+        AdminAnalyticsMarkets: {
+            rows: {
+                country: string;
+                signups: components["schemas"]["AnalyticsMemberCell"];
+                verified: components["schemas"]["AnalyticsMemberCell"];
+                matches: number;
+                active: components["schemas"]["AnalyticsMemberCell"];
+                reports_per_1000_active: components["schemas"]["AnalyticsRateCell"];
+                paid: components["schemas"]["AnalyticsMemberCell"];
+            }[];
+            total: {
+                signups: components["schemas"]["AnalyticsMemberCell"] & (Record<string, never> | null);
+                verified: components["schemas"]["AnalyticsMemberCell"] & (Record<string, never> | null);
+                matches: number;
+                active: components["schemas"]["AnalyticsMemberCell"] & (Record<string, never> | null);
+                reports_per_1000_active: components["schemas"]["AnalyticsRateCell"] & (Record<string, never> | null);
+                paid: components["schemas"]["AnalyticsMemberCell"] & (Record<string, never> | null);
+            };
+        };
         AdminAnnouncementPage: {
             items: components["schemas"]["AdminAnnouncement"][];
             next_cursor: string | null;

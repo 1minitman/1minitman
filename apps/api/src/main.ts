@@ -9,10 +9,13 @@ import {
   createGroupsCreate,
   createGroupsInvites,
   createGroupsMembership,
+  createGroupsMessages,
   createGroupsReads,
+  groupMessagesCodec,
   groupsCodecs,
   groupsInvitesCodecs,
   postgresGroupsInvitesStore,
+  postgresGroupsMessagesStore,
   postgresGroupsReader,
   postgresGroupsMembershipWriter,
   postgresGroupsWriter,
@@ -20,12 +23,21 @@ import {
 import { createAnalyticsModule } from './modules/analytics';
 import {
   createDiscoveryModule,
+  databaseAppliedSpecConsent,
   createHideList,
+  createLikes,
   createLikesSettings,
+  createMatchViews,
+  createSpecProfiles,
   postgresLikesReader,
   postgresHiddenProfiles,
+  postgresMatchReader,
+  postgresSpecProfileReader,
   noPendingActionCapture,
   postgresRestrictionCheck,
+  redisPresence,
+  redisUnreadBadge,
+  variantCardPhotoSigner,
 } from './modules/discovery';
 import { assertAppEnv, createDatabase } from '@1minitman/db';
 import { INBOX_CHANGED_EVENT } from '@1minitman/contracts';
@@ -65,6 +77,7 @@ import {
   watchersOnDecide,
 } from './modules/safety-cases';
 import { postgresSafetyRisk, registerRiskExecutors } from './modules/safety-risk';
+import { postgresAdminAnalytics } from './modules/analytics-admin';
 import { postgresSafetyReports } from './modules/safety-reports';
 import { banRequesterFrom, createBadgeReviewModule } from './modules/verification';
 import { registerLadderExecutor } from './modules/safety-ladder';
@@ -751,6 +764,41 @@ const discovery = createDiscoveryModule({
   restrictionCheckFor: postgresRestrictionCheck,
 });
 
+// P-0618 (TRX-403), the deck's wiring follow-up: the cards' photo signer (MOD-04's variant
+// signer, null without storage) and the consent port (applied by `shared_spec_keys()` in the
+// database, TRX-252), shared by the spec profile, the likes list and
+// the match views. Presence counts `online` only (TRX-238).
+const cardPhotoSigner = variantCardPhotoSigner(database, variantSigner);
+const specConsent = databaseAppliedSpecConsent();
+const unreadBadge = redisUnreadBadge(redis);
+// The badge is a cached count: a failure to update it never fails the read (rule 23: no member data).
+const onBadgeError = (error: unknown) =>
+  logger.warn('unread badge update failed', {
+    error: error instanceof Error ? error.message : String(error),
+  });
+const discoverySpecProfiles = createSpecProfiles({
+  reader: postgresSpecProfileReader(database),
+  signer: cardPhotoSigner,
+  consent: specConsent,
+  restrictions: postgresRestrictionCheck(database),
+});
+const discoveryLikes = createLikes({
+  reader: postgresLikesReader(database),
+  signer: cardPhotoSigner,
+  entitlements: memberEntitlements,
+  badge: unreadBadge,
+  onBadgeError,
+});
+const discoveryMatchViews = createMatchViews({
+  reader: postgresMatchReader(database),
+  signer: cardPhotoSigner,
+  consent: specConsent,
+  presence: redisPresence(redis),
+  badge: unreadBadge,
+  entitlements: memberEntitlements,
+  onBadgeError,
+});
+
 // Google and Apple sign-in (MOD-03-API-06a) on the same core and sign-in step. The S2 code e-mail
 // waits for MOD-11's template (GAP-MOD03-31): `oauth/link/start` answers 503 until it is wired.
 const memberOAuth =
@@ -949,6 +997,11 @@ const app = createApp({
       risk: postgresSafetyRisk({ database: adminDatabase, config: platformConfig.remoteConfig }),
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
     },
+    // MOD-18-API-04b (P-0607): the A34 analytics tabs; aggregates and cells only.
+    adminAnalytics: {
+      analytics: postgresAdminAnalytics(adminDatabase),
+      scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
+    },
     safetyReports: {
       reports: safetyReports,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
@@ -1019,6 +1072,17 @@ const app = createApp({
       store: postgresGroupsInvitesStore(database),
       flags: platformConfig.flags,
       codecs: groupsInvitesCodecs(),
+    }),
+    // MOD-12-API-06 (TRX-345): group messages through 0158's definers.
+    memberGroupsMessages: createGroupsMessages({
+      store: postgresGroupsMessagesStore(database),
+      flags: platformConfig.flags,
+      entitlements: memberEntitlements,
+      abuse: postgresAbuseRuleEvaluator({ database, logger, limiter: rateLimits.limiter }),
+      limit: (policy, memberId) => checkRateLimit(rateLimits, policy, memberId, logger),
+      publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
+      codec: groupMessagesCodec(),
+      logger,
     }),
     memberGroupsCreate: createGroupsCreate({
       writer: postgresGroupsWriter(database),
@@ -1177,12 +1241,15 @@ const app = createApp({
     discoveryReactions: discovery.reactions,
     // MOD-07-API-05: the hide list (H5).
     discoveryHideList: createHideList(postgresHiddenProfiles(database)),
-    // MOD-07-API-06: the likes summary and filter (the list and the match read come with the
-    // deck's follow-up, which wires the photo signer and the consent adapter).
+    // MOD-07-API-06: the likes summary and filter.
     discoveryLikesSettings: createLikesSettings({
       reader: postgresLikesReader(database),
       entitlements: memberEntitlements,
     }),
+    // P-0618: the spec profile, the likes list and the match views.
+    discoverySpecProfiles,
+    discoveryLikes,
+    discoveryMatchViews,
     adminAccess: {
       readMe: adminAccess.readMe,
       ...(adminAccess.signIn ? { signIn: adminAccess.signIn } : {}),

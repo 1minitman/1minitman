@@ -12,10 +12,12 @@ import {
   mountGroupsCreateRoutes,
   mountGroupsInvitesRoutes,
   mountGroupsMembershipRoutes,
+  mountGroupsMessagesRoutes,
   mountGroupsReadRoutes,
   type GroupsCreate,
   type GroupsInvites,
   type GroupsMembership,
+  type GroupsMessages,
   type GroupsReads,
 } from '../modules/groups';
 import {
@@ -44,11 +46,17 @@ import { mountEventRoutes, type EventIngest } from '../modules/analytics';
 import { mountCallRoutes, type CallRoutesDeps } from '../modules/calls';
 import {
   mountHideRoutes,
+  mountLikesListRoute,
   mountLikesRoutes,
+  mountMatchViewRoute,
   mountReactionRoutes,
+  mountSpecProfileRoute,
   type HideList,
+  type Likes,
   type LikesSettings,
+  type MatchViews,
   type Reactions,
+  type SpecProfiles,
 } from '../modules/discovery';
 import { mountMemberAdminRoutes, type MemberReveals } from '../modules/member-administration';
 import {
@@ -141,6 +149,7 @@ import { mountCatalogueRoutes, type SafetyCatalogue } from '../modules/safety-ca
 import { mountSafetyCaseRoutes, type CaseExtras, type SafetyCases } from '../modules/safety-cases';
 import { mountRuleRoutes, type SafetyRules } from '../modules/safety-rules';
 import { mountRiskRoutes, type SafetyRisk } from '../modules/safety-risk';
+import { mountAdminAnalyticsRoutes, type AdminAnalytics } from '../modules/analytics-admin';
 import { mountLadderRoutes } from '../modules/safety-ladder';
 import { mountAppealRoutes, type SafetyAppeals } from '../modules/safety-appeals';
 import type { Database } from '@1minitman/db';
@@ -343,6 +352,14 @@ export interface SurfaceDeps {
     scopesOf: ModerationRoutesDeps['scopesOf'];
   };
   /**
+   * MOD-18-API-04b (P-0607): the A34 analytics tabs. Left out, the routes answer 503. `scopesOf`
+   * reads an admin's scopes for `analytics.read`.
+   */
+  adminAnalytics?: {
+    analytics: AdminAnalytics;
+    scopesOf: ModerationRoutesDeps['scopesOf'];
+  };
+  /**
    * MOD-09-API-07 (P-0491): A14 reports and their frozen evidence. Left out, the routes exist and
    * answer 503; `scopesOf` reads an admin's scopes for a permission (`adminScopes`).
    */
@@ -461,6 +478,8 @@ export interface SurfaceDeps {
   memberGroupsMembership?: GroupsMembership;
   /** MOD-12-API-05: invites, invite candidates and members. */
   memberGroupsInvites?: GroupsInvites;
+  /** MOD-12-API-06: group messages, read position and reactions. */
+  memberGroupsMessages?: GroupsMessages;
   /** MOD-08-API-06: the chat send. */
   memberSend?: MessageSender;
   /** MOD-13-API-02: EV2's venue search. Absent, it answers 503 after its guard. */
@@ -547,10 +566,18 @@ export interface SurfaceDeps {
    * reveal naming a row.
    */
   member360?: { reads?: Member360Reads; rowReveals?: RowReveals };
-  /** MOD-07-API-05: the hide list (H5); the spec profile read is mounted by the follow-up. */
+  /** MOD-07-API-05: the hide list (H5). */
   discoveryHideList?: HideList;
   /** MOD-07-API-06: the likes summary and filter. */
   discoveryLikesSettings?: LikesSettings;
+  /**
+   * P-0618 (TRX-403), the deck's wiring follow-up: the spec profile (`GET /v1/specs/{userId}`,
+   * MOD-07-API-05), the likes list (`GET /v1/likes`, MOD-07-API-06) and the match views
+   * (`GET /v1/matches`, `/v1/matches/{id}`, MOD-08-API-02). Absent, each answers 503.
+   */
+  discoverySpecProfiles?: SpecProfiles;
+  discoveryLikes?: Likes;
+  discoveryMatchViews?: MatchViews;
 }
 
 /** Without a flag reader, calls read as off (MOD-08-API-11). */
@@ -657,6 +684,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.member,
       ...(deps.memberGroups ? { groups: deps.memberGroups } : {}),
     });
+    // MOD-12-API-06: group messages, read position and reactions.
+    mountGroupsMessagesRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberGroupsMessages ? { messages: deps.memberGroupsMessages } : {}),
+    });
     // MOD-12-API-04: membership.
     mountGroupsMembershipRoutes(router, {
       guards: deps.auth.member,
@@ -703,6 +735,19 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountLikesRoutes(router, {
       guards: deps.auth.member,
       ...(deps.discoveryLikesSettings ? { settings: deps.discoveryLikesSettings } : {}),
+    });
+    // P-0618: the spec profile, the likes list and the match views (the deck's wiring follow-up).
+    mountSpecProfileRoute(router, {
+      guards: deps.auth.member,
+      ...(deps.discoverySpecProfiles ? { specs: deps.discoverySpecProfiles } : {}),
+    });
+    mountLikesListRoute(router, {
+      guards: deps.auth.member,
+      ...(deps.discoveryLikes ? { likes: deps.discoveryLikes } : {}),
+    });
+    mountMatchViewRoute(router, {
+      guards: deps.auth.member,
+      ...(deps.discoveryMatchViews ? { matches: deps.discoveryMatchViews } : {}),
     });
     // MOD-08-API-03: intro open and message.
     mountIntroRoutes(router, {
@@ -959,6 +1004,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       scopesOf: deps.safetyRisk?.scopesOf ?? noScopes,
       ...(deps.safetyRisk ? { risk: deps.safetyRisk.risk } : {}),
       ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+    });
+    // MOD-18-API-04b (P-0607): the A34 analytics tabs, read-only and scoped.
+    mountAdminAnalyticsRoutes(router, {
+      guards: deps.auth.admin,
+      scopesOf: deps.adminAnalytics?.scopesOf ?? noScopes,
+      ...(deps.adminAnalytics ? { analytics: deps.adminAnalytics.analytics } : {}),
     });
     // MOD-09-API-07 (P-0491): A14 reports, its own registrar beside the case routes.
     mountReportRoutes(router, {

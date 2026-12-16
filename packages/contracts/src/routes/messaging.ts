@@ -73,7 +73,7 @@ export const matchesListRoute = createRoute({
     'Active matches with no intro decision yet, newest first, with the other member’s card, the intro session’s state, `intro_expires_at` (hours left: `intro.window_hours`) and `decide_by`. Needs `intro.one_minute` (403 `entitlement`, upsell `B0`). Only the caller’s matches.',
   request: { query: CursorOnlyQuerySchema },
   responses: {
-    ...problemResponses(...SESSION, 'validation', 'entitlement'),
+    ...problemResponses(...memberGuardProblems(), 'validation', 'entitlement'),
     200: { description: 'One page.', content: json(MatchesPageSchema) },
   },
 });

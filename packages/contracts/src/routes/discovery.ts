@@ -73,7 +73,7 @@ export const specProfileRoute = createRoute({
     'The profile shaped by the viewer’s role (rule 18). Without the Black Badge: 403 `entitlement` (upsell `B0`; the pending action `open_profile` is stored). 404 for a blocked, hidden, restricted or unknown member.',
   request: { params: UserIdParamsSchema },
   responses: {
-    ...problemResponses(...SESSION, 'entitlement', 'not_found'),
+    ...problemResponses(...memberGuardProblems(), 'validation', 'entitlement', 'not_found'),
     200: { description: 'The profile.', content: json(SpecProfileSchema) },
   },
 });
@@ -171,7 +171,7 @@ export const likesListRoute = createRoute({
     'Received likes without `likes.see_who` come as a count and blurred items only, never an identity or a sharp image (rule 19). `sort` and `kinds` need `likes.sort_filter` (403 `entitlement`, upsell `D15` Premium). Reading a received page sets `seen_by_target_at` (rule 21).',
   request: { query: LikesQuerySchema },
   responses: {
-    ...problemResponses(...SESSION, 'validation', 'entitlement'),
+    ...problemResponses(...memberGuardProblems(), 'validation', 'entitlement'),
     200: { description: 'One page.', content: json(LikesPageSchema) },
   },
 });
@@ -250,7 +250,7 @@ export const matchViewRoute = createRoute({
     'The match, the other member’s card, `intro_expires_at`, the intro session id, and (MOD-08-API-02, GAP-MOD07-16) the session’s `intro_status` and `decide_by`, null before a session exists. Reading it sets the reader’s `seen_by_*_at` (rule 21). 404 when the reader is not a participant.',
   request: { params: MatchIdParamsSchema },
   responses: {
-    ...problemResponses(...SESSION, 'entitlement', 'not_found'),
+    ...problemResponses(...memberGuardProblems(), 'validation', 'entitlement', 'not_found'),
     200: { description: 'The match.', content: json(MatchSummarySchema) },
   },
 });

@@ -14,10 +14,6 @@ import {
   conversationMediaRoute,
   conversationThreadRoute,
   discoveryDeckRoute,
-  matchesListRoute,
-  likesListRoute,
-  matchViewRoute,
-  specProfileRoute,
   GROUP_MEMBER_ROUTES,
   groupCreateRoute,
   groupDetailRoute,
@@ -32,6 +28,12 @@ import {
   groupMemberRemoveRoute,
   groupMembersRoute,
   groupMuteRoute,
+  groupMessageDeleteRoute,
+  groupMessageSendRoute,
+  groupMessagesRoute,
+  groupReactionDeleteRoute,
+  groupReactionSetRoute,
+  groupReadRoute,
   groupsListRoute,
   myGroupInvitesRoute,
 } from '@1minitman/contracts/routes';
@@ -46,7 +48,7 @@ import type { Router } from '../platform/http/router';
 // and from `docs-only.test.ts` in the same change. The test fails while a path is both listed
 // and mounted, and while the list and the document disagree.
 
-/** The Groups routes already mounted (MOD-12-API-02 to -04). */
+/** The Groups routes already mounted (MOD-12-API-02 to -06). */
 const GROUP_ROUTES_MOUNTED = [
   groupsListRoute,
   groupDetailRoute,
@@ -54,6 +56,12 @@ const GROUP_ROUTES_MOUNTED = [
   groupJoinRoute,
   groupLeaveRoute,
   groupMuteRoute,
+  groupMessageDeleteRoute,
+  groupMessageSendRoute,
+  groupMessagesRoute,
+  groupReactionDeleteRoute,
+  groupReactionSetRoute,
+  groupReadRoute,
   groupMemberApproveRoute,
   groupMemberDeclineRoute,
   groupMemberRemoveRoute,
@@ -74,13 +82,6 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   ageCheckSubmitRoute,
   // MOD-07-API-02
   discoveryDeckRoute,
-  // MOD-07-API-05
-  specProfileRoute,
-  // MOD-07-API-06
-  likesListRoute,
-  matchViewRoute,
-  // MOD-08-API-02
-  matchesListRoute,
   // MOD-08-API-04
   // MOD-08-API-05
   conversationThreadRoute,
@@ -88,7 +89,7 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   // MOD-08-API-06
   // MOD-08-API-07
   // MOD-08-API-09
-  // MOD-12-API-05 to -08 (MOD-12-API-01, P-0533); MOD-12-API-02 to -04 mounted theirs
+  // MOD-12-API-07 and -08 (MOD-12-API-01, P-0533); MOD-12-API-02 to -06 mounted theirs
   ...GROUP_MEMBER_ROUTES.filter((route) => !GROUP_ROUTES_MOUNTED.includes(route as never)),
   // MOD-13-API-04 to -07 (MOD-13-API-01, P-0548); MOD-13-API-02 mounted the venue search and
   // MOD-13-API-03 the meet-up create, read, answer, proposal and cancel
