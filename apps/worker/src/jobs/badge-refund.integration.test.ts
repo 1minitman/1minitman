@@ -299,7 +299,7 @@ describe.skipIf(!databaseTestsReady)('badge.refund', () => {
     await job.handle({}, { database: worker, logger });
     expect(logger.lines.at(-1)?.message).toBe('badge.refund finished');
     await job.handle({}, { database: worker, logger, signal: aborted.signal });
-    expect(badgeRefundsFromProcess(worker).name).toBe('placeholder');
+    expect(badgeRefundsFromProcess(worker).name).toBe('billing');
   });
 });
 

@@ -1,0 +1,88 @@
+import type { ProblemCode } from '../errors/registry';
+import { ACCOUNT_STATUSES } from '../schemas/member-me';
+
+/*
+ * What the member guard can answer (GAP-MOD19-12, P-0604). The API's `requireMember()` reads its
+ * defaults and its refusal for each account status from here, and each member route declares
+ * `memberGuardProblems(allow)` with the same `allow` its guard gets, so a route's contract names
+ * every answer the guard can give it and the two cannot drift apart.
+ */
+
+/** `account_status_t` [SQL]. */
+export type AccountStatus = (typeof ACCOUNT_STATUSES)[number];
+
+/** What every member route accepts unless it widens the list (GAP-MOD03-62). */
+export const DEFAULT_MEMBER_STATUSES: readonly AccountStatus[] = ['active', 'restricted'];
+
+/** The statuses of the routes that serve an account still in sign-up (onboarding, setup). */
+export const ONBOARDING_MEMBER_STATUSES: readonly AccountStatus[] = [
+  'onboarding',
+  'active',
+  'restricted',
+];
+
+/** Every status but `deleted`: `GET /v1/me`, sessions, sign-out, standing and appeals (GAP-MOD03-75). */
+export const LIVE_MEMBER_STATUSES: readonly AccountStatus[] = [
+  'onboarding',
+  'active',
+  'restricted',
+  'suspended',
+  'banned',
+  'deletion_pending',
+];
+
+/** `POST /v1/reports`: a suspended member can still report (GAP-MOD03-62). */
+export const REPORT_MEMBER_STATUSES: readonly AccountStatus[] = [
+  'active',
+  'restricted',
+  'suspended',
+];
+
+/** The sign-in routes a signed-in member of any live status uses (sign-in-routes.ts). */
+export const SIGNED_IN_MEMBER_STATUSES: readonly AccountStatus[] = [
+  'active',
+  'restricted',
+  'suspended',
+  'banned',
+  'deletion_pending',
+];
+
+/**
+ * The answer for a status a route does not accept (GAP-MOD03-62, rule 26): `onboarding` resumes
+ * sign-up, `suspended` and `banned` go to H6, `deletion_pending` to AS5, and a deleted or missing
+ * account ends the session. An `active` or `restricted` member outside a narrower list gets 409
+ * `illegal_state`: the session is valid, so it must not be answered with a 401 that signs the
+ * member out (P-0203).
+ */
+export const memberStatusRefusal = (status: AccountStatus | null) => {
+  switch (status) {
+    case 'active':
+    case 'restricted':
+      return 'illegal_state' as const;
+    case 'onboarding':
+      return 'onboarding_incomplete' as const;
+    case 'suspended':
+    case 'banned':
+      return 'suspended' as const;
+    case 'deletion_pending':
+      return 'deletion_state' as const;
+    default:
+      return 'session_expired' as const;
+  }
+};
+
+/**
+ * Every problem `requireMember({ allow })` can answer: 401 without a valid token or for a revoked
+ * session, 503 when the denylist or the account status cannot be read (fail closed), and the
+ * refusal of each status `allow` leaves out.
+ */
+export const memberGuardProblems = (
+  allow: readonly AccountStatus[] = DEFAULT_MEMBER_STATUSES,
+): ProblemCode[] => [
+  ...new Set<ProblemCode>([
+    'unauthenticated',
+    'session_expired',
+    'dependency_unavailable',
+    ...ACCOUNT_STATUSES.filter((status) => !allow.includes(status)).map(memberStatusRefusal),
+  ]),
+];
