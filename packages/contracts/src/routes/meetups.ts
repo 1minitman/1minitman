@@ -31,6 +31,7 @@ import {
   problemResponses,
   RATE_LIMIT_POLICY_EXTENSION,
 } from './operation';
+import { memberGuardProblems } from './member-guard';
 
 // Meet-ups and personal safety on the member surface `/v1` and the trusted contact's page on
 // `/public/v1` (MOD-13-API-01, P-0548; MOD-13 plan §4.1; TR §8.2 with TRX-034, TRX-037; TRX-333).
@@ -64,7 +65,7 @@ export const venuesSearchRoute = createRoute({
     "Active venues only (rule 1): name, area, category, busy-hours note and the place's point (a public place, never a member's). `q` searches names, `category` filters, `near=true` orders by the distance from the caller's stored location and gives it in whole kilometres; no location is sent (GAP-MOD13-03 open).",
   request: { query: VenuesQuerySchema },
   responses: {
-    ...problemResponses(...SESSION, 'validation', 'rate_limited'),
+    ...problemResponses(...memberGuardProblems(), 'validation', 'rate_limited'),
     200: { description: 'One page.', content: body(VenuesPageSchema) },
   },
 });
@@ -79,7 +80,7 @@ export const meetupCreateRoute = createRoute({
   request: { headers: IdempotencyHeadersSchema, body: json(CreateMeetupRequestSchema) },
   responses: {
     ...problemResponses(
-      ...SESSION,
+      ...memberGuardProblems(),
       'validation',
       'rate_limited',
       'not_found',
@@ -102,7 +103,7 @@ export const meetupDetailRoute = createRoute({
     'For a participant or a member of the group (0142): the meet-up, its venue, the RSVPs of a date or the counts and the caller’s RSVP of a group event (never a member blocked with the caller, rule 19), the proposals, and the caller’s own check-in, never anyone’s location. 404 otherwise.',
   request: { params: MeetupIdParamsSchema },
   responses: {
-    ...problemResponses(...SESSION, 'not_found', 'rate_limited'),
+    ...problemResponses(...memberGuardProblems(), 'not_found', 'rate_limited'),
     200: { description: 'The meet-up.', content: body(MeetupDetailSchema) },
   },
 });
@@ -117,7 +118,7 @@ export const meetupRsvpRoute = createRoute({
   request: { params: MeetupIdParamsSchema, body: json(MeetupRsvpRequestSchema) },
   responses: {
     ...problemResponses(
-      ...SESSION,
+      ...memberGuardProblems(),
       'validation',
       'not_found',
       'rate_limited',
@@ -139,7 +140,13 @@ export const meetupProposalRoute = createRoute({
     'Either participant of a date; the meet-up becomes `new_time_suggested` (rule 6). 409 `illegal_state` when it is not open; 422 `validation` for a past time.',
   request: { params: MeetupIdParamsSchema, body: json(MeetupProposalRequestSchema) },
   responses: {
-    ...problemResponses(...SESSION, 'validation', 'not_found', 'rate_limited', 'illegal_state'),
+    ...problemResponses(
+      ...memberGuardProblems(),
+      'validation',
+      'not_found',
+      'rate_limited',
+      'illegal_state',
+    ),
     201: { description: 'The proposal.', content: body(MeetupProposalResultSchema) },
   },
 });
@@ -154,7 +161,7 @@ export const meetupCancelRoute = createRoute({
   request: { params: MeetupIdParamsSchema, body: json(MeetupCancelRequestSchema) },
   responses: {
     ...problemResponses(
-      ...SESSION,
+      ...memberGuardProblems(),
       'validation',
       'not_found',
       'rate_limited',

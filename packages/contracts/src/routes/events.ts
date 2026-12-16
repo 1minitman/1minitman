@@ -1,6 +1,7 @@
 import { createRoute } from '@hono/zod-openapi';
 import { EventBatchRequestSchema, EventBatchResponseSchema } from '../schemas/events';
 import { MEMBER_TOKEN_SECURITY, problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operation';
+import { memberGuardProblems, ONBOARDING_MEMBER_STATUSES } from './member-guard';
 
 // MOD-18-API-02 (MOD-18 plan §4.1, rules 1–10; TRX-173). Member only: an anonymous batch is
 // refused until GAP-MOD18-01 is decided (rule 3).
@@ -24,8 +25,7 @@ export const eventBatchRoute = createRoute({
   },
   responses: {
     ...problemResponses(
-      'unauthenticated',
-      'session_expired',
+      ...memberGuardProblems(ONBOARDING_MEMBER_STATUSES),
       'validation',
       'rate_limited',
       'dependency_unavailable',

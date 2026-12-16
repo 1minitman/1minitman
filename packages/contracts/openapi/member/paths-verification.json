@@ -48,9 +48,24 @@
               }
             }
           },
-          "409": {
-            "description": "`number_in_use`: Number in use",
+          "403": {
+            "description": "`suspended`: Account suspended",
             "x-problem-codes": [
+              "suspended"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `number_in_use`: Number in use",
+            "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state",
               "number_in_use"
             ],
             "content": {
@@ -177,9 +192,24 @@
               }
             }
           },
-          "409": {
-            "description": "`number_in_use`: Number in use",
+          "403": {
+            "description": "`suspended`: Account suspended",
             "x-problem-codes": [
+              "suspended"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `number_in_use`: Number in use",
+            "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state",
               "number_in_use"
             ],
             "content": {
