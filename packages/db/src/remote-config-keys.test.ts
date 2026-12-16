@@ -88,10 +88,8 @@ describe('the generated registry', () => {
     // appeals.restricted_text_max (GAP-MOD05-05); 0057's admin.member360_overview_items is not
     // public (GAP-MOD05-11); 0066 adds the public
     // discovery.distance_bands_km (TRX-233); 0084 adds chat.voice_max_seconds and
-    // chat.images_per_message_max (P-0450); 0158 adds groups.reaction_set (GAP-MOD12-36); 0175 adds
-    // groups.pinned_max (GAP-MOD12-45).
-    expect(PUBLIC_REMOTE_CONFIG_KEYS).toHaveLength(56);
-    expect(PUBLIC_REMOTE_CONFIG_KEYS).toContain('groups.pinned_max');
+    // chat.images_per_message_max (P-0450); 0111 (P-0503) adds appeals.evidence_max, public. 0113 adds the three public store links (GAP-MOD10-08, TRX-293). 0158 adds groups.reaction_set (GAP-MOD12-36).
+    expect(PUBLIC_REMOTE_CONFIG_KEYS).toHaveLength(59);
     expect(PUBLIC_REMOTE_CONFIG_KEYS).toContain('groups.reaction_set');
     expect(PUBLIC_REMOTE_CONFIG_KEYS).toContain('prompts.remove_undo_seconds');
     expect(PUBLIC_REMOTE_CONFIG_KEYS).not.toContain('admin.member360_overview_items');
@@ -104,8 +102,9 @@ describe('the generated registry', () => {
   });
 });
 
-const url = process.env.DATABASE_URL;
-const sql = databaseReady({ DATABASE_URL: url }) ? postgres(url ?? '', { max: 1 }) : null;
+// The registry reads every column, which only the admin login may (migration 0095).
+const url = process.env.ADMIN_DATABASE_URL;
+const sql = databaseReady({ ADMIN_DATABASE_URL: url }) ? postgres(url ?? '', { max: 1 }) : null;
 afterAll(() => sql?.end());
 
 describe.skipIf(!sql)('the registry on PostgreSQL', () => {
