@@ -1324,6 +1324,13 @@ export interface components {
             published_at: string | null;
             /** Format: date-time */
             effective_at: string | null;
+            is_material_change: boolean;
+            /**
+             * Format: date-time
+             * @description From this time a member is asked to accept this version (rule 8).
+             */
+            reaccept_from: string | null;
+            change_summary: string | null;
         };
         /** @enum {string} */
         LegalKind: "terms" | "privacy" | "guidelines" | "biometric_notice" | "cookies" | "accessibility" | "offer_terms" | "refund_policy";

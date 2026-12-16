@@ -1,5 +1,8 @@
 import { z } from '@hono/zod-openapi';
 import { AdminReasonSchema } from './admin';
+// `content_status_t` [SQL], shared with the help centre (MOD-14-API-04). A legal row goes
+// draft → published in one approved step.
+import { CONTENT_STATUSES } from './admin-help';
 import { LegalKindSchema } from './member-setup';
 import { cursorPage, listQuerySchema } from './pagination';
 import { AppLocaleSchema } from './primitives';
@@ -38,16 +41,6 @@ export const LEGAL_COUNSEL_KINDS = [
 export const LEGAL_TITLE_MAX = 200;
 export const LEGAL_BODY_MAX = 100_000;
 export const LEGAL_COUNSEL_REF_MAX = 200;
-
-/** `content_status_t` [SQL]. A legal row goes draft → published in one approved step. */
-export const CONTENT_STATUSES = [
-  'draft',
-  'in_review',
-  'approved',
-  'scheduled',
-  'published',
-  'archived',
-] as const;
 
 export const LegalVersionSchema = z
   .string()

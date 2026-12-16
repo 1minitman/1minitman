@@ -4,6 +4,7 @@ export {
   createAdminGuards,
   currentAdmin,
   denyAllAdminAuthPorts,
+  requireAnyAdmin,
 } from './admin';
 export type {
   AdminAuthPorts,
