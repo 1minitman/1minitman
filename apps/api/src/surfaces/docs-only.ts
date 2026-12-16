@@ -1,18 +1,9 @@
 import {
   MEETUP_MEMBER_ROUTES,
   MEETUP_PUBLIC_ROUTES,
-  venuesSearchRoute,
-  abuseRulePackRoute,
   ageCheckSubmitRoute,
-  badgeFixRoute,
   badgeLivenessResultRoute,
   badgeLivenessSessionRoute,
-  badgePhoneConfirmRoute,
-  badgePhoneStartRoute,
-  badgeStatusRoute,
-  badgeSubmitRoute,
-  blockCreateRoute,
-  blockDeleteRoute,
   BUILD_STATUS_EXTENSION,
   callAnswerRoute,
   callDeclineRoute,
@@ -25,13 +16,23 @@ import {
   matchesListRoute,
   likesListRoute,
   matchViewRoute,
-  memberStatusRoute,
-  myBlockedRoute,
-  myReportsRoute,
-  reportCreateRoute,
   specProfileRoute,
-  spotlightOptOutRoute,
-  spotlightViewRoute,
+  GROUP_MEMBER_ROUTES,
+  groupCreateRoute,
+  groupDetailRoute,
+  groupInviteAcceptRoute,
+  groupInviteCandidatesRoute,
+  groupInviteDeclineRoute,
+  groupInvitesSendRoute,
+  groupJoinRoute,
+  groupLeaveRoute,
+  groupMemberApproveRoute,
+  groupMemberDeclineRoute,
+  groupMemberRemoveRoute,
+  groupMembersRoute,
+  groupMuteRoute,
+  groupsListRoute,
+  myGroupInvitesRoute,
 } from '@1minitman/contracts/routes';
 import type { Router } from '../platform/http/router';
 
@@ -44,27 +45,30 @@ import type { Router } from '../platform/http/router';
 // and from `docs-only.test.ts` in the same change. The test fails while a path is both listed
 // and mounted, and while the list and the document disagree.
 
+/** The Groups routes already mounted (MOD-12-API-02 to -04). */
+const GROUP_ROUTES_MOUNTED = [
+  groupsListRoute,
+  groupDetailRoute,
+  groupCreateRoute,
+  groupJoinRoute,
+  groupLeaveRoute,
+  groupMuteRoute,
+  groupMemberApproveRoute,
+  groupMemberDeclineRoute,
+  groupMemberRemoveRoute,
+  groupInvitesSendRoute,
+  myGroupInvitesRoute,
+  groupInviteCandidatesRoute,
+  groupInviteAcceptRoute,
+  groupInviteDeclineRoute,
+  groupMembersRoute,
+] as const;
+
 /** The routes registered docs-only, by the task that builds each handler. */
 export const DOCS_ONLY_MEMBER_ROUTES = [
-  // MOD-06-API-03
-  badgePhoneStartRoute,
-  badgePhoneConfirmRoute,
   // MOD-06-API-04
   badgeLivenessSessionRoute,
   badgeLivenessResultRoute,
-  // MOD-06-API-05
-  badgeSubmitRoute,
-  badgeStatusRoute,
-  badgeFixRoute,
-  // MOD-09-API-02 (the client rule pack, GAP-MOD09-12)
-  abuseRulePackRoute,
-  // MOD-09-API-03
-  blockCreateRoute,
-  blockDeleteRoute,
-  myBlockedRoute,
-  // MOD-09-API-04
-  reportCreateRoute,
-  myReportsRoute,
   // MOD-09-API-05 (the age-check upload, GAP-MOD09-02)
   ageCheckSubmitRoute,
   // MOD-07-API-02
@@ -74,11 +78,6 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   // MOD-07-API-06
   likesListRoute,
   matchViewRoute,
-  // MOD-07-API-07
-  memberStatusRoute,
-  // MOD-07-API-08
-  spotlightViewRoute,
-  spotlightOptOutRoute,
   // MOD-08-API-02
   matchesListRoute,
   // MOD-08-API-04
@@ -94,8 +93,10 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   callDeclineRoute,
   callEndRoute,
   callFeedbackRoute,
-  // MOD-13-API-03 to -07 (MOD-13-API-01, P-0548); MOD-13-API-02 mounted the venue search
-  ...MEETUP_MEMBER_ROUTES.filter((route) => route !== venuesSearchRoute),
+  // MOD-12-API-05 to -08 (MOD-12-API-01, P-0533); MOD-12-API-02 to -04 mounted theirs
+  ...GROUP_MEMBER_ROUTES.filter((route) => !GROUP_ROUTES_MOUNTED.includes(route as never)),
+  // MOD-13-API-02 to -07 (MOD-13-API-01, P-0548)
+  ...MEETUP_MEMBER_ROUTES,
 ] as const;
 
 /** The public routes registered docs-only (`/public/v1`), by the task that builds each handler. */
