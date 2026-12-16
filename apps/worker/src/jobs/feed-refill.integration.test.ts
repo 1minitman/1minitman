@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
-import { databaseTestsReady, locked, workerUrl } from '../platform/test-database';
+import postgres from 'postgres';
+import { databaseTestsReady, locked, migrationUrl, workerUrl } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
 import {
   FEED_CACHE_TTL_SECONDS,
@@ -22,7 +23,7 @@ import {
 // Southern Ocean, so the viewer's 10 km hold only this file's members.
 
 /** SPOP, SADD and SET (EX, NX) as Redis answers them. */
-const memoryRedis = () => {
+const memoryRedis = (failSet: ReadonlySet<string> = new Set()) => {
   const sets = new Map<string, Set<string>>();
   const values = new Map<string, { value: string; seconds: number }>();
   let closed = false;
@@ -42,6 +43,7 @@ const memoryRedis = () => {
         return Promise.resolve(rest.length);
       }
       if (command === 'SET') {
+        if (failSet.has(key!)) return Promise.reject(new Error('redis write failed'));
         if (rest.includes('NX') && values.has(key!)) return Promise.resolve(null);
         values.set(key!, { value: rest[0]!, seconds: Number(rest[rest.indexOf('EX') + 1]) });
         return Promise.resolve('OK');
@@ -121,7 +123,9 @@ describe.skipIf(!databaseTestsReady)('feed.refill on PostgreSQL (P-0622)', () =>
     expect(outcome).toEqual({ rebuilt: 1, recent: 1, dropped: 1 });
     expect(sets.get(FEED_REFILL_SET)?.size).toBe(0);
     const list = values.get(feedCacheKey(viewer, 'for_you'))!;
-    expect(list.seconds).toBe(FEED_CACHE_TTL_SECONDS);
+    // The deck's own 15 minutes (DECK_CACHE_TTL_SECONDS), as a literal so a changed constant shows.
+    expect(list.seconds).toBe(900);
+    expect(FEED_CACHE_TTL_SECONDS).toBe(900);
     const cached = JSON.parse(list.value) as Record<string, unknown>[];
     expect(cached.filter((c) => c.userId === near)).toEqual([
       { userId: near, spotlight: false, sharedSpecs: [], lastActive: 'today', distanceBand: '2' },
@@ -153,6 +157,56 @@ describe.skipIf(!databaseTestsReady)('feed.refill on PostgreSQL (P-0622)', () =>
       dropped: 0,
     });
     expect(sets.get(FEED_REFILL_SET)?.size).toBe(1);
+  });
+
+  test('a request that fails does not cost the rest of the pop: the next one is rebuilt, the failure counted', async () => {
+    const failing = await member('woman', 'men', 0);
+    const good = await member('woman', 'men', 0);
+    const { redis, sets, values } = memoryRedis(new Set([feedCacheKey(failing, 'for_you')]));
+    // A set keeps no order: both are popped in one batch, whichever comes first.
+    sets.set(FEED_REFILL_SET, new Set([`${failing}:for_you:0`, `${good}:for_you:0`]));
+    expect(await refillFeeds(worker, redis)).toEqual({ rebuilt: 1, recent: 0, dropped: 1 });
+    expect(values.has(feedCacheKey(good, 'for_you'))).toBe(true);
+    expect(values.has(feedCacheKey(failing, 'for_you'))).toBe(false);
+  });
+
+  test('the deal-breaker flag is the request’s: :1 leaves out a candidate who misses a saved deal-breaker, :0 keeps them', async () => {
+    const set = `test_${run.replace(/[0-9]/g, (d) => 'abcdefghij'[Number(d)]!)}_refill`;
+    const viewer = await member('woman', 'men', 0);
+    const misses = await member('man', 'women', 0.5);
+    // Catalogue and preference rows as the owner: the worker login does not write the catalogue.
+    const owner = postgres(migrationUrl ?? '', { max: 1, onnotice: () => {} });
+    await owner`INSERT INTO option_sets (key, label_key, needs_consent, show_on_profile)
+                     VALUES (${set}, 'test.refill', NULL, true)`;
+    try {
+      await owner`INSERT INTO options (set_key, key, label_key, sort, is_prefer_not_to_say)
+                       VALUES (${set}, 'yes', 'test.yes', 1, false)`;
+      await owner`INSERT INTO partner_preference_sections (user_id, set_key, is_dealbreaker)
+                       VALUES (${viewer}, ${set}, true)`;
+      await owner`INSERT INTO partner_preference_options (user_id, option_id, set_key)
+                       SELECT ${viewer}, id, set_key FROM options WHERE set_key = ${set}`;
+      const listFor = async (flag: '0' | '1') => {
+        const { redis, sets, values } = memoryRedis();
+        sets.set(FEED_REFILL_SET, new Set([`${viewer}:for_you:${flag}`]));
+        await refillFeeds(worker, redis);
+        return (
+          JSON.parse(values.get(feedCacheKey(viewer, 'for_you'))!.value) as { userId: string }[]
+        ).map((c) => c.userId);
+      };
+      expect((await listFor('0')).includes(misses)).toBe(true);
+      expect((await listFor('1')).includes(misses)).toBe(false);
+    } finally {
+      await owner`DELETE FROM partner_preference_options WHERE set_key = ${set}`;
+      await owner`DELETE FROM partner_preference_sections WHERE set_key = ${set}`;
+      await owner`DELETE FROM option_sets WHERE key = ${set}`;
+      await owner.end();
+    }
+  });
+
+  test('migration 0195: feed.refill runs every minute', async () => {
+    const [row] = await worker.sql<{ cron: string | null }[]>`
+      SELECT cron FROM worker_jobs WHERE name = 'feed.refill'`;
+    expect(row?.cron).toBe('* * * * *');
   });
 
   test('the job closes its Redis, and without one it does nothing', async () => {
