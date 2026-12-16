@@ -506,7 +506,7 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('support inbox on PostgreS
     expect(await qa()).toEqual({ followupCaseId: null });
   });
 
-  test('escalate on A14: a failure after the case is written leaves no case and no audit row; no ack target is 503', async () => {
+  test('escalate on A14: a failure after the case is written leaves no case and no audit row; no ack target, or zero, is 503', async () => {
     const agent = await newAdmin();
     const ticket = await memberTicket(await newMember());
     const failing: SupportEscalation = {
@@ -524,6 +524,10 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('support inbox on PostgreS
       await codeOf(
         withAck(() => store(supportTicketCases).escalate(actor(agent), ticket.id), null),
       ),
+    ).toBe('dependency_unavailable');
+    // Zero minutes would make the case overdue the moment it opens: not a usable target either.
+    expect(
+      await codeOf(withAck(() => store(supportTicketCases).escalate(actor(agent), ticket.id), 0)),
     ).toBe('dependency_unavailable');
     expect(await casesOf(ticket.id)).toEqual([]);
     expect(await audits(ticket.id)).toEqual([]);
