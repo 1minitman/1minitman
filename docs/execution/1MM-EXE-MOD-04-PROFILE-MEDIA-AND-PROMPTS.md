@@ -490,8 +490,9 @@ Dispositions are recorded in [1MM-LOG-03](../1MM-LOG-03-TECHNICAL-REFERENCE-EXTE
 
 ## Change log
 
-| Version | Date        | Change                                                                                                                                                              |
-| ------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| v1.0    | 24 Nov 2026 | First version                                                                                                                                                       |
-| v1.1    | 26 Nov 2026 | GAP-MOD04-03 seed carries the profile-strength weights decided in TRX-069.                                                                                          |
-| v1.2    | 16 Dec 2026 | Rule 18: a main-photo hide sets `hidden_reason = 'main_photo'`, not `'restricted'`, and only a new main photo that passes lifts it (TRX-212, GAP-MOD04-16; P-0633). |
+| Version | Date        | Change                                                                                                                                                                                                                                                                                          |
+| ------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| v1.0    | 24 Nov 2026 | First version                                                                                                                                                                                                                                                                                   |
+| v1.1    | 26 Nov 2026 | GAP-MOD04-03 seed carries the profile-strength weights decided in TRX-069.                                                                                                                                                                                                                      |
+| v1.2    | 16 Dec 2026 | Rule 18: a main-photo hide sets `hidden_reason = 'main_photo'`, not `'restricted'`, and only a new main photo that passes lifts it (TRX-212, GAP-MOD04-16; P-0633).                                                                                                                             |
+| v1.3    | 17 Dec 2026 | Rule 4: another member sees a sensitive answer (faith, genotype) only on a live full match, while both members' latest consent of its kind is a grant and the viewer's answer predates the match (TRX-306, building on TRX-252); otherwise never. Confirmed by the owner, 16 Dec 2026 (P-0633). |
