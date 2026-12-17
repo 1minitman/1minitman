@@ -67,7 +67,10 @@ const VALUE: Record<SettingsField, (value: unknown) => SQL> = {
   theme: (value) => sql`${value}::theme_t`,
 };
 
-export type MemberSettings = Record<SettingsField, unknown> & { locale: string };
+export type MemberSettings = Record<SettingsField, unknown> & {
+  locale: string;
+  coach_tips_done_at: string | null;
+};
 
 export interface MemberSessionRow {
   id: string;
@@ -95,21 +98,25 @@ export const createAccountRepository = (database: Database): AccountRepository =
       SELECT u.locale::text AS locale, s.user_id IS NOT NULL AS has_row,
              s.theme::text AS theme, s.data_saver, s.haptics_enabled, s.sounds_enabled,
              s.reduce_motion, s.show_active_status, s.discreet_mode, s.show_plan_ring,
-             s.send_read_receipts
+             s.send_read_receipts, s.coach_tips_done_at::text AS coach_tips_done_at
         FROM users u LEFT JOIN user_settings s ON s.user_id = u.id
        WHERE u.id = ${memberId}::uuid`);
     if (!row) return null;
     const values = row.has_row
       ? Object.fromEntries(SETTINGS_FIELDS.map((field) => [field, row[field]]))
       : { ...SETTINGS_DEFAULTS };
-    return { ...values, locale: row.locale as string } as MemberSettings;
+    return {
+      ...values,
+      locale: row.locale as string,
+      coach_tips_done_at: iso((row.coach_tips_done_at as string | null) ?? null),
+    } as MemberSettings;
   };
 
   return {
     async me(memberId) {
       return withMemberTx(database, memberId, async (tx) => {
         const [row] = await tx.execute<Record<string, unknown>>(sql`
-          SELECT id::text AS id, email::text AS email,
+          SELECT id::text AS id, member_email(id)::text AS email,
                  email_verified_at::text AS email_verified_at, first_name, last_name,
                  status::text AS status, role::text AS role, plan::text AS plan, is_verified,
                  onboarding_step, onboarding_completed_at::text AS onboarding_completed_at,
@@ -158,6 +165,15 @@ export const createAccountRepository = (database: Database): AccountRepository =
             SELECT id, ${values} FROM users WHERE id = ${memberId}::uuid
             ON CONFLICT (user_id) DO UPDATE SET ${sets}, updated_at = now()`);
         }
+        // C8's coach (TRX-196): the first time is kept. A repeat updates no row, so the
+        // `trg_settings_upd` trigger leaves `updated_at` as it was.
+        if (change.coach_tips_done === true) {
+          await tx.execute(sql`
+            INSERT INTO user_settings (user_id, coach_tips_done_at)
+            SELECT id, now() FROM users WHERE id = ${memberId}::uuid
+            ON CONFLICT (user_id) DO UPDATE SET coach_tips_done_at = EXCLUDED.coach_tips_done_at
+             WHERE user_settings.coach_tips_done_at IS NULL`);
+        }
         return readSettings(tx, memberId);
       });
     },
@@ -204,18 +220,31 @@ export const postgresEntitlementSource = (database: Database): EntitlementSource
         is_verified: boolean;
         is_restricted: boolean;
         entitlements: unknown;
+        matrix_version: string;
       }>(sql`
-        SELECT role::text AS role, plan::text AS plan, is_verified, is_restricted, entitlements
-          FROM v_member_entitlements WHERE user_id = ${memberId}::uuid`);
+        SELECT e.role::text AS role, e.plan::text AS plan, e.is_verified, e.is_restricted,
+               e.entitlements, v.version::text AS matrix_version
+          FROM v_member_entitlements e CROSS JOIN entitlement_matrix_version v
+         WHERE e.user_id = ${memberId}::uuid`);
       if (!row) return null;
-      return parseMemberEntitlements({
-        role: row.role,
-        plan: row.plan,
-        isVerified: row.is_verified,
-        isRestricted: row.is_restricted,
-        entitlements: row.entitlements,
-      });
+      return {
+        ...parseMemberEntitlements({
+          role: row.role,
+          plan: row.plan,
+          isVerified: row.is_verified,
+          isRestricted: row.is_restricted,
+          entitlements: row.entitlements,
+        }),
+        matrixVersion: Number(row.matrix_version),
+      };
     }),
+  // MOD-10 rule 18 (migration 0115): one primary-key read per cached answer.
+  matrixVersion: async () => {
+    const [row] = await database.db.execute<{ version: string }>(
+      sql`SELECT version::text AS version FROM entitlement_matrix_version`,
+    );
+    return Number(row?.version ?? 0);
+  },
 });
 
 /** Every Redis command on a request has a timeout (1MM-STD-16 §6). */

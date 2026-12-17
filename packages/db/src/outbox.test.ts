@@ -103,7 +103,7 @@ describe.skipIf(!ready)('writeOutbox() on PostgreSQL', () => {
       );
     }
     await Promise.all([worker.close(), member.close()]);
-  });
+  }, 120_000);
 
   test('the row commits with the change that caused it, with the table defaults', async () => {
     const userId = await withWorkerTx(worker, async (tx) => {

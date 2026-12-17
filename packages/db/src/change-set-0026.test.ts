@@ -38,7 +38,7 @@ afterAll(async () => {
     await withSharedTablesLock(() => worker`DELETE FROM users WHERE id = ANY(${made})`);
   }
   await Promise.all([api.end(), worker.end()]);
-});
+}, 120_000);
 
 describe.skipIf(!ready)('migration 0026: profiles_insert', () => {
   test('is the only INSERT policy on profiles, limited to the member', async () => {

@@ -50,6 +50,8 @@ import {
   AdminPermissionListSchema,
   AdminRoleListSchema,
   AdminRoleDetailSchema,
+  AdminRoleHistoryPageSchema,
+  AdminRoleHistoryQuerySchema,
   AdminRoleMatrixSchema,
   AdminGrantPageSchema,
   AdminGrantListQuerySchema,
@@ -79,6 +81,7 @@ import {
   AuditEntryPageSchema,
   AuditExportRequestSchema,
   AuditListQuerySchema,
+  RoleMatrixExportRequestSchema,
 } from '../schemas/admin';
 import { IdempotencyHeadersSchema } from '../schemas/headers';
 import { AdminStreamEventSchema } from '../schemas/realtime';
@@ -113,7 +116,12 @@ export const ADMIN_LOGIN_POLICY = 'admin.login';
 export const ADMIN_SESSION_SCHEME = 'adminSession';
 export const ADMIN_SESSION_SECURITY: Record<string, string[]>[] = [{ [ADMIN_SESSION_SCHEME]: [] }];
 
-/** The refusals of the session part of the pipeline (rule 1, steps 1, 2 and 5). */
+/**
+ * The refusals of the session part of the pipeline (rule 1, steps 1, 2 and 5), and 503
+ * `dependency_unavailable` when the guard cannot read the session or a pipeline check: the guard
+ * fails closed then, as the member guard does (P-0615, TRX-400), so every guarded admin operation
+ * can answer it.
+ */
 export const ADMIN_SESSION_PROBLEMS = [
   'unauthenticated',
   'session_expired',
@@ -122,6 +130,9 @@ export const ADMIN_SESSION_PROBLEMS = [
   'password_change_required',
   'mfa_enrolment_required',
   'ip_not_allowed',
+  // The trusted-device rule every guarded admin operation runs (P-0630; GAP-MOD19-11 finding C1).
+  'device_required',
+  'dependency_unavailable',
 ] as const;
 
 export const adminMeRoute = createRoute({
@@ -185,7 +196,15 @@ export const adminTotpSignInRoute = createRoute({
   [RATE_LIMIT_POLICY_EXTENSION]: ADMIN_LOGIN_POLICY,
   request: { body: json(AdminTotpSignInSchema) },
   responses: {
-    ...problemResponses(...SIGN_IN_PROBLEMS, 'unauthenticated', 'code_wrong'),
+    ...problemResponses(
+      ...SIGN_IN_PROBLEMS,
+      'unauthenticated',
+      'code_wrong',
+      // A second step refuses a suspended or invited admin and a disallowed address (P-0630, C2).
+      'suspended',
+      'ip_not_allowed',
+      'mfa_enrolment_required',
+    ),
     204: { description: 'Signed in; the session cookie is set.' },
   },
 });
@@ -203,7 +222,15 @@ export const adminRecoverySignInRoute = createRoute({
   [RATE_LIMIT_POLICY_EXTENSION]: ADMIN_LOGIN_POLICY,
   request: { body: json(AdminRecoverySignInSchema) },
   responses: {
-    ...problemResponses(...SIGN_IN_PROBLEMS, 'unauthenticated', 'code_wrong'),
+    ...problemResponses(
+      ...SIGN_IN_PROBLEMS,
+      'unauthenticated',
+      'code_wrong',
+      // A second step refuses a suspended or invited admin and a disallowed address (P-0630, C2).
+      'suspended',
+      'ip_not_allowed',
+      'mfa_enrolment_required',
+    ),
     204: { description: 'Signed in for factor enrolment; the session cookie is set.' },
   },
 });
@@ -255,7 +282,15 @@ export const adminWebAuthnSignInVerifyRoute = createRoute({
   [RATE_LIMIT_POLICY_EXTENSION]: ADMIN_LOGIN_POLICY,
   request: { body: json(AdminWebAuthnAssertionSchema) },
   responses: {
-    ...problemResponses(...SIGN_IN_PROBLEMS, 'unauthenticated', 'code_wrong'),
+    ...problemResponses(
+      ...SIGN_IN_PROBLEMS,
+      'unauthenticated',
+      'code_wrong',
+      // A second step refuses a suspended or invited admin and a disallowed address (P-0630, C2).
+      'suspended',
+      'ip_not_allowed',
+      'mfa_enrolment_required',
+    ),
     204: { description: 'Signed in; the session cookie is set.' },
   },
 });
@@ -836,6 +871,29 @@ export const auditChainRunRequestRoute = createRoute({
   },
 });
 
+export const roleMatrixExportRoute = createRoute({
+  method: 'post',
+  path: '/matrix/exports',
+  tags: ['Admin access'],
+  summary: 'Ask for a permission matrix export',
+  description:
+    '[ADM A05] "Export CSV" (GAP-MOD01-42, TRX-184): a reason and step-up under `audit.export`. ' +
+    'Queues a CSV of every permission against every live role for `exports.admin.build` ' +
+    '(module `A05`, kind `role_matrix`); a granted cell holds the allowed scope kinds. Writes ' +
+    '`role.matrix.export` (GAP-MOD01-57).',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: 'audit.export',
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: { headers: IdempotencyHeadersSchema, body: json(RoleMatrixExportRequestSchema) },
+  responses: {
+    ...problemResponses(...PERMISSION_PROBLEMS, ...IDEMPOTENT_WRITE_PROBLEMS),
+    202: {
+      description: 'The queued export.',
+      content: { 'application/json': { schema: AdminExportSchema } },
+    },
+  },
+});
+
 // Console exports (GAP-MOD01-05 (d), rule 40, TRX-118): the caller's own files.
 
 const ExportIdParamsSchema = z.object({ id: z.uuid() });
@@ -1197,6 +1255,19 @@ export const adminRoleRoute = createRoute({
   summary: 'One role and its permissions',
   request: { params: roleParams },
   responses: readResponses('The role.', AdminRoleDetailSchema),
+});
+
+export const adminRoleHistoryRoute = createRoute({
+  ...readBase,
+  path: '/roles/{role_id}/history',
+  summary: "The role's audit rows, newest first",
+  description:
+    "The role's own changes, its grants' revokes and extensions, and the grants that gave it " +
+    '(TRX-183). `sort=created_at:desc` (default) or `created_at:asc`; keyset pages of 25, 50 or ' +
+    '100. No session, IP or user agent: the full row is `GET /audit/{created_at}/{id}` under ' +
+    '`audit.read`.',
+  request: { params: roleParams, query: AdminRoleHistoryQuerySchema },
+  responses: readResponses('One page of audit rows.', AdminRoleHistoryPageSchema),
 });
 
 export const adminRoleMatrixRoute = createRoute({

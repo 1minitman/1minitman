@@ -35,8 +35,8 @@ const signedIn = async () => {
     VALUES (${userId}, ${`push-api-${userId}@example.test`}, 'Test')`;
   await owner!`INSERT INTO devices (id, user_id, fingerprint_hash, platform)
     VALUES (${deviceId}, ${userId}, sha256(${deviceId}::text::bytea), 'android')`;
-  await owner!`INSERT INTO sessions (id, user_id, device_id, auth_method, absolute_expires_at)
-    VALUES (${sessionId}, ${userId}, ${deviceId}, 'phone_otp', now() + interval '1 day')`;
+  await owner!`INSERT INTO sessions (id, user_id, device_id, auth_method, absolute_expires_at, client_kind)
+    VALUES (${sessionId}, ${userId}, ${deviceId}, 'phone_otp', now() + interval '1 day', 'app')`;
   return { userId, deviceId, sessionId };
 };
 const token = () => `ExpoPushToken[api${randomUUID().replaceAll('-', '')}]`;

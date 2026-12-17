@@ -7,6 +7,7 @@ import {
   withAdminTx,
   type Database,
 } from '@1minitman/db';
+import { acquireSharedTablesLock } from '@1minitman/db/test-support';
 import {
   adminMfaFactors,
   adminRoles,
@@ -178,7 +179,12 @@ describe.skipIf(!url)('break-glass on PostgreSQL (MOD-01-API-09 (c), rule 24)', 
   let approver: Who;
   let bystander: Who;
 
+  let releaseLock: (() => Promise<void>) | undefined;
+
   beforeAll(async () => {
+    // There is one break-glass account per database, and the worker's expiry suite and this one
+    // both drive it: each holds the shared lock for its whole run (MOD-00-QA-followup-shared-db-sweep).
+    releaseLock = await acquireSharedTablesLock(url);
     database = createDatabase({ url: url ?? '', surface: 'admin', appEnv: 'local', max: 4 });
     access = createAdminAccess({
       appEnv: 'local',
@@ -262,7 +268,7 @@ describe.skipIf(!url)('break-glass on PostgreSQL (MOD-01-API-09 (c), rule 24)', 
         },
       },
     });
-  });
+  }, 120_000);
 
   afterAll(async () => {
     await seal();
@@ -274,6 +280,7 @@ describe.skipIf(!url)('break-glass on PostgreSQL (MOD-01-API-09 (c), rule 24)', 
         .where(and(inArray(adminSessions.adminId, admins), isNull(adminSessions.revokedAt)));
     });
     await database.close();
+    await releaseLock?.();
   });
 
   const post = (who: Who, path: string, body: unknown) =>

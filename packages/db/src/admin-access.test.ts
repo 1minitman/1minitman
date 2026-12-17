@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { createDatabase, type Database } from './client';
 import { enqueueNotification } from './notification-outbox';
 import * as schema from './schema';
 import { adminPermissions, adminRoles, adminUsers, remoteConfig } from './schema';
-import { databaseReady } from './test-env';
+import { databaseReady, withSharedTablesLock } from './test-env';
 import { type Tx, withAdminTx } from './transactions';
 
 // MOD-01-DB-01: migration 0009 (GAP-MOD01-02, -03, -07) and the admin-access seed checked against
@@ -38,17 +38,23 @@ describe.skipIf(!ready)('admin access schema (migration 0009) and seed', () => {
   });
 
   test('GAP-MOD01-02: the console rules are config keys with the decided values and ceilings', async () => {
-    const rows = await admin.db
-      .select({
-        key: remoteConfig.key,
-        value: remoteConfig.value,
-        min: remoteConfig.minValue,
-        max: remoteConfig.maxValue,
-        unit: remoteConfig.unit,
-        group: remoteConfig.groupKey,
-      })
-      .from(remoteConfig)
-      .where(sql`${remoteConfig.key} LIKE 'admin.%'`);
+    // API suites set some of these keys for a moment under the shared lock (approvals rule 47,
+    // config rule 46); read under it, so the values are the seeded ones.
+    const rows = await withSharedTablesLock(
+      async () =>
+        admin.db
+          .select({
+            key: remoteConfig.key,
+            value: remoteConfig.value,
+            min: remoteConfig.minValue,
+            max: remoteConfig.maxValue,
+            unit: remoteConfig.unit,
+            group: remoteConfig.groupKey,
+          })
+          .from(remoteConfig)
+          .where(sql`${remoteConfig.key} LIKE 'admin.%'`),
+      url,
+    );
     const byKey = Object.fromEntries(rows.map((r) => [r.key, r]));
     const expected: Record<string, unknown> = {
       'admin.password_min_length': 12,
@@ -76,6 +82,13 @@ describe.skipIf(!ready)('admin access schema (migration 0009) and seed', () => {
       'admin.audit_query_max_days': 31,
       'admin.export_link_valid_hours': 24,
       'admin.recovery_codes_low_water': 2,
+      // Trusted-device enforcement, off until set (migration 0041, GAP-MOD01-59).
+      'admin.trusted_device_enforcement': false,
+      // The member-administration constants of migration 0055 (MOD-05-DB-01, GAP-MOD05-05).
+      'admin.bulk_action_max': 50,
+      'admin.pii_reveal_seconds': 300,
+      // The Member 360 overview length of migration 0057 (MOD-05-API-03a, GAP-MOD05-11).
+      'admin.member360_overview_items': 10,
     };
     expect(Object.keys(byKey).sort()).toEqual(Object.keys(expected).sort());
     for (const [key, value] of Object.entries(expected)) expect(byKey[key]?.value).toEqual(value);
@@ -95,12 +108,16 @@ describe.skipIf(!ready)('admin access schema (migration 0009) and seed', () => {
     expect(bounds('admin.invite_valid_hours')).toEqual([1, 72, 'hours']);
     expect(bounds('admin.security_alert_lock_hours')).toEqual([24, 168, 'hours']);
     expect(bounds('admin.alerts.travel_kmh')).toEqual([100, 2000, 'km/h']);
+    expect(bounds('admin.bulk_action_max')).toEqual([1, 50, 'members']);
+    expect(bounds('admin.pii_reveal_seconds')).toEqual([60, 1800, 'seconds']);
+    expect(bounds('admin.member360_overview_items')).toEqual([1, 25, 'items']);
     const ints = rows.filter((r) => typeof r.value === 'number');
     for (const r of ints) {
       expect(Number(r.value)).toBeGreaterThanOrEqual(Number(r.min));
       expect(Number(r.value)).toBeLessThanOrEqual(Number(r.max));
     }
-  });
+    // The wait for the lock can outlast the default 5 s while a worker suite holds it.
+  }, 120_000);
 
   test('GAP-MOD01-03: a new admin has no password change due', async () => {
     const row = await rolledBack(async (tx) => {
@@ -203,14 +220,17 @@ describe.skipIf(!ready)('admin access schema (migration 0009) and seed', () => {
   // The full role-permission matrix of [TR §7.3] (89 keys, and `audit.verify_chain` from migration
   // 0040, TRX-181) is checked here by count and, for the 12 keys MOD-01 owns, row by row; each later module's DB task checks the flags and holders of
   // its own keys (MOD-01 plan section 8, row 1).
-  test('[TR §7.3] seed: ten system roles, super_admin capped at two holders, 90 permissions', async () => {
+  test('[TR §7.3] seed: ten system roles, super_admin capped at two holders, 91 permissions', async () => {
     const roles = await admin.db
       .select({
         key: adminRoles.key,
         isSystem: adminRoles.isSystem,
         maxHolders: adminRoles.maxHolders,
       })
-      .from(adminRoles);
+      .from(adminRoles)
+      // Other suites add roles of their own on the same database, never system ones. `key` is
+      // UNIQUE, so no other role can hold one of these ten keys.
+      .where(eq(adminRoles.isSystem, true));
     expect(roles.map((r) => r.key).sort()).toEqual([
       'admin',
       'analyst',
@@ -223,10 +243,10 @@ describe.skipIf(!ready)('admin access schema (migration 0009) and seed', () => {
       'support',
       'trust_safety_lead',
     ]);
-    expect(roles.every((r) => r.isSystem)).toBe(true);
     expect(roles.find((r) => r.key === 'super_admin')?.maxHolders).toBe(2);
     const [count] = await admin.db.select({ n: sql<number>`count(*)::int` }).from(adminPermissions);
-    expect(count?.n).toBe(90);
+    // 91: 0102 (P-0490, GAP-MOD09-45) adds age_checks.view_document.
+    expect(count?.n).toBe(91);
   });
 
   test('MOD-01 section 3.1: the admin-access permissions carry their flags and seeded holders', async () => {
@@ -270,7 +290,13 @@ describe.skipIf(!ready)('admin access schema (migration 0009) and seed', () => {
       .select({ key: schema.adminRolePermissions.permissionKey, role: adminRoles.key })
       .from(schema.adminRolePermissions)
       .innerJoin(adminRoles, eq(adminRoles.id, schema.adminRolePermissions.roleId))
-      .where(inArray(schema.adminRolePermissions.permissionKey, keys));
+      // Only the seeded system roles: other suites grant these keys to roles of their own.
+      .where(
+        and(
+          inArray(schema.adminRolePermissions.permissionKey, keys),
+          eq(adminRoles.isSystem, true),
+        ),
+      );
     expect(flags).toHaveLength(keys.length);
     for (const row of flags) {
       const entry = table[row.key];

@@ -39,7 +39,8 @@ A client can never get ahead of the API, because clients only call what the gene
 ## 2. First run
 
 You need: **Node 24** (run `nvm install` in the repo; it reads `.nvmrc`), **pnpm 10**, **Docker Desktop** (running). For the phone app: Xcode
-(iOS simulator) or Android Studio, or the Expo Go app on a real phone.
+(iOS simulator) or Android Studio, and a development build of the app (section 7; Expo Go cannot
+run it).
 
 ```bash
 pnpm install
@@ -65,10 +66,12 @@ applies the database schema, then starts all six programs side by side.
 The terminal shows a list of tasks on the left. Arrow keys pick one; its log shows on the right.
 
 - Pick **`@1minitman/mobile#dev`** and press **`i`** to enter it. Now Metro's keys work:
-  `i` opens the iOS simulator, `a` opens Android, `r` reloads. Press **Ctrl+Z** to leave the task.
+  `i` opens the app in the iOS simulator, `a` on Android, `r` reloads. Metro starts with
+  `--dev-client`, so `i` and `a` open the installed development build; they never install Expo
+  Go. Press **Ctrl+Z** to leave the task.
 - **Ctrl+C** stops everything.
 
-On a real phone: install Expo Go, scan the QR code in the mobile task, and set
+On a real phone: install a development build on it, scan the QR code in the mobile task, and set
 `EXPO_PUBLIC_API_URL` in `.env.development` to your computer's Wi-Fi address (see the note in that
 file), because `localhost` on a phone means the phone.
 
@@ -274,7 +277,9 @@ recorded, and fail nothing. Run it with the repository's Node (`.nvmrc`):
 the figure depends on the zlib library inside Node, so another Node can read differently on the
 same build (one build read 16.0 MB and 16.5 MB on 8 Dec 2026). The script prints the Node and
 zlib versions with the figure and says when the Node is not the repository's. The CI job `app-size` (workflow `Mobile health`)
-makes the build and runs it when the app changes.
+makes the build and runs it when the app changes. It restores Gradle's downloads from a cache
+that only develop's own runs write, and tries a build that cannot resolve a dependency again, at
+most three times in all; any other failure fails the job at once.
 
 The website has a service worker (production builds only). It keeps the offline page, the legal
 pages and the help articles a visitor has read, and nothing else.

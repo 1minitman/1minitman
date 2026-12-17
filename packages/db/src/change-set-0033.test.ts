@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import postgres from 'postgres';
-import { databaseReady } from './test-env';
+import { databaseReady, type TestTemplateCode } from './test-env';
 
 // Proves migration 0033_notifications_schema_gaps.sql (MOD-11-DB-01b; TRX-081; GAP-MOD11-01, -02,
 // -08, -63, -64) on a real database: every seeded template's throttle, the throttle check, the
@@ -13,6 +13,8 @@ const connect = (url: string | undefined) => postgres(url ?? '', { max: 1, onnot
 const api = connect(urls.api);
 const admin = connect(urls.admin);
 const madeAdmins: string[] = [];
+/** The template the throttle checks add, rolled back: a test code no other suite uses. */
+const CODE: TestTemplateCode = 'N80';
 
 type Tx = postgres.TransactionSql;
 /** Runs `run` in a transaction that is always rolled back; assertion failures still surface. */
@@ -97,7 +99,7 @@ describe.skipIf(!ready)('change set 0033: MOD-11 schema gaps', () => {
       const [row] = await tx<{ throttle: object }[]>`
         INSERT INTO notification_templates (code, category_key, channels, trigger_desc, title_key,
                                             body_key, deep_link, throttle_rule)
-        VALUES ('N99', 'account', '{email}', 'sc0033', 'n39.title', 'n39.body', 'none', 'instant')
+        VALUES (${CODE}, 'account', '{email}', 'sc0033', 'n39.title', 'n39.body', 'none', 'instant')
         RETURNING throttle`;
       expect(row!.throttle).toEqual({ kind: 'instant' });
       await tx`SAVEPOINT s`;
@@ -108,7 +110,7 @@ describe.skipIf(!ready)('change set 0033: MOD-11 schema gaps', () => {
         expect(
           await refused(
             tx`UPDATE notification_templates SET throttle = ${tx.json(value as postgres.JSONValue)}
-                WHERE code = 'N99'`,
+                WHERE code = ${CODE}`,
           ),
         ).toBe('23514');
         await tx`ROLLBACK TO SAVEPOINT s`;

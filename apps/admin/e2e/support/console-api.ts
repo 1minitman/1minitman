@@ -564,6 +564,14 @@ const DEFAULTS: Record<string, Handler> = {
 
 const PATTERNS: [RegExp, string][] = [
   [
+    /^\/admin\/v1\/i18n\/[a-zA-Z0-9_.-]+\/(en|pcm|fr)\/review$/,
+    '/admin/v1/i18n/{key}/{locale}/review',
+  ],
+  [
+    /^\/admin\/v1\/i18n\/(?!publish$)[a-zA-Z0-9_.-]+\/(en|pcm|fr)$/,
+    '/admin/v1/i18n/{key}/{locale}',
+  ],
+  [
     /^\/admin\/v1\/notifications\/[0-9a-f-]{36}\/read$/,
     '/admin/v1/notifications/{notification_id}/read',
   ],
@@ -598,6 +606,7 @@ const PATTERNS: [RegExp, string][] = [
   [/^\/admin\/v1\/roles\/[0-9a-f-]{36}\/retire$/, '/admin/v1/roles/{role_id}/retire'],
   [/^\/admin\/v1\/roles\/[0-9a-f-]{36}\/restore$/, '/admin/v1/roles/{role_id}/restore'],
   [/^\/admin\/v1\/roles\/[0-9a-f-]{36}\/permissions$/, '/admin/v1/roles/{role_id}/permissions'],
+  [/^\/admin\/v1\/roles\/[0-9a-f-]{36}\/history$/, '/admin/v1/roles/{role_id}/history'],
   [/^\/admin\/v1\/grants\/[0-9a-f-]{36}\/revoke$/, '/admin/v1/grants/{grant_id}/revoke'],
   [/^\/admin\/v1\/grants\/[0-9a-f-]{36}\/extend$/, '/admin/v1/grants/{grant_id}/extend'],
   [

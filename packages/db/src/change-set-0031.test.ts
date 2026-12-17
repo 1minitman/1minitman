@@ -62,7 +62,7 @@ afterAll(async () => {
     }
   }
   await Promise.all([api.end(), worker.end()]);
-});
+}, 120_000);
 
 describe.skipIf(!ready)('migration 0031: announcement_dismissals', () => {
   test('has row-level security with one own-rows policy for every command', async () => {
@@ -151,5 +151,5 @@ describe.skipIf(!ready)('migration 0031: announcement_dismissals', () => {
                  VALUES (${gone}, ${kept})`;
     await withSharedTablesLock(() => worker`DELETE FROM users WHERE id = ${gone}`);
     expect(await count({ announcement: kept })).toBe(0);
-  });
+  }, 120_000);
 });
