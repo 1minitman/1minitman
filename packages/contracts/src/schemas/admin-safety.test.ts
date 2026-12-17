@@ -40,6 +40,7 @@ describe('admin safety routes', () => {
       'POST /age-checks/{id}/document': 'age_checks.view_document',
       'POST /cases/{id}/qa': 'cases.assign',
       'GET /reports': 'reports.read',
+      'GET /reports/{id}': 'reports.read',
       'PATCH /reports/{id}': 'reports.action',
       'POST /reports/{id}/resolve': 'reports.action',
       'POST /reports/{id}/duplicate': 'reports.action',
