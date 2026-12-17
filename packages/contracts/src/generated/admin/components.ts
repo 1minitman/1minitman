@@ -2962,6 +2962,23 @@ export interface components {
             admin_id: string;
             reason: string;
         };
+        AdminEscalationReveal: {
+            kind: components["schemas"]["EscalationRevealKind"];
+            phone: string | null;
+            coarse_area: components["schemas"]["CoarseArea"];
+        };
+        /** @enum {string} */
+        EscalationRevealKind: "member_phone" | "contact_phone" | "coarse_area";
+        CoarseArea: {
+            latitude: number;
+            longitude: number;
+        } | null;
+        AdminEscalationRevealRequest: {
+            kind: components["schemas"]["EscalationRevealKind"];
+            /** Format: uuid */
+            trusted_contact_id?: string;
+            reason: string;
+        };
         AdminExportPage: {
             items: components["schemas"]["AdminExport"][];
             next_cursor: string | null;
