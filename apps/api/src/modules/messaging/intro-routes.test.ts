@@ -19,7 +19,7 @@ const SESSION = '0190a8a4-0000-7000-8000-0000000000aa';
 const guards: MemberGuards = {
   requireMember: () =>
     createMiddleware<AppEnv>(async (c, next) => {
-      c.set('member', { memberId: MEMBER, sessionId: 's' });
+      c.set('member', { memberId: MEMBER, sessionId: 's', clientKind: 'app' });
       await next();
     }),
   requireRecentAuth: () => createMiddleware<AppEnv>(async (_c, next) => next()),
@@ -39,6 +39,15 @@ const appWith = (intros?: IntroService, maxMessages = 30) => {
         staticPolicySource([
           {
             key: 'messages.user',
+            scope: 'account',
+            maxRequests: maxMessages,
+            windowSeconds: 60,
+            lockoutSeconds: null,
+            algorithm: 'sliding_window',
+            isActive: true,
+          },
+          {
+            key: 'chat.actions',
             scope: 'account',
             maxRequests: maxMessages,
             windowSeconds: 60,
@@ -155,6 +164,22 @@ describe('the intro routes', () => {
       });
     expect((await send()).status).toBe(200);
     expect((await send()).status).toBe(429);
+  });
+
+  test('TRX-267: open is rate limited per member (chat.actions), 429 with Retry-After', async () => {
+    const intros: IntroService = {
+      open: () => Promise.resolve(session),
+      message: () => Promise.resolve(message),
+      decide: () => Promise.reject(new Error('not called')),
+      skip: () => Promise.reject(new Error('not called')),
+    };
+    const app = appWith(intros, 1);
+    await policies.reload();
+    const open = () => app.request(`/v1/intros/${SESSION}/open`, { method: 'POST' });
+    expect((await open()).status).toBe(200);
+    const refused = await open();
+    expect(refused.status).toBe(429);
+    expect(Number(refused.headers.get('retry-after'))).toBeGreaterThan(0);
   });
 
   test('without a service both routes answer 503', async () => {

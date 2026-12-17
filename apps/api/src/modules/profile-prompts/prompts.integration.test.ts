@@ -71,6 +71,7 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       const id = row!.id;
       const pair = await withMemberTx(database, id, (tx) =>
         tokens.startSession(tx, {
+          clientKind: 'app',
           memberId: id,
           authMethod: 'password',
           deviceId: null,

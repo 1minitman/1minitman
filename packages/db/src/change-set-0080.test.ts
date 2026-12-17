@@ -213,6 +213,38 @@ describe.skipIf(!ready)('migration 0080: member and admin access', () => {
     ).toBe('ok');
   });
 
+  test('M6: the admin API reads every column of these tables except the secret ones (P-0591)', async () => {
+    const secrets: Record<string, readonly string[]> = {
+      password_credentials: ['password_hash'],
+      refresh_tokens: ['token_hash'],
+      otp_challenges: ['code_hash'],
+      push_tokens: ['token'],
+      payment_methods: ['provider_token_ref'],
+    };
+    const rows = await owner<{ table: string; column: string; readable: boolean }[]>`
+      SELECT c.table_name AS table, c.column_name AS column,
+             has_column_privilege('app_admin_api', c.table_name::regclass, c.column_name, 'SELECT')
+               AS readable
+        FROM information_schema.columns c
+       WHERE c.table_schema = 'public' AND c.table_name = ANY(${Object.keys(secrets)})
+       ORDER BY 1, 2`;
+    const wrong = rows
+      .filter((r) => r.readable === (secrets[r.table] ?? []).includes(r.column))
+      .map((r) => `${r.table}.${r.column}: ${r.readable ? 'readable' : 'not readable'}`);
+    expect(wrong).toEqual([]);
+    // The card's last four digits, for the A19 billing views, and never the provider token.
+    expect(
+      await attempt(admin, null, (tx) => tx`SELECT card_last4 FROM payment_methods LIMIT 1`),
+    ).toBe('ok');
+    expect(
+      await attempt(
+        admin,
+        null,
+        (tx) => tx`SELECT provider_token_ref FROM payment_methods LIMIT 1`,
+      ),
+    ).toBe('42501');
+  });
+
   test('M6: the admin API reads a push token’s last four characters, kept by the table', async () => {
     const member = me;
     const token = `ExponentPushToken[${crypto.randomUUID()}]`;

@@ -3,6 +3,9 @@
 
 export type ProcessedKind = 'photo' | 'clip' | 'voice_prompt';
 
+/** What the transcoder cleans: the processed kinds and `evidence` (metadata stripped only; P-0503). */
+export type CleanedKind = ProcessedKind | 'evidence';
+
 export interface Rendition {
   /** File name within the asset's folder in the variants bucket, e.g. `original.jpg`. */
   name: string;
@@ -15,6 +18,13 @@ export interface TranscodeResult {
   renditions: Rendition[];
   /** Measured duration of a clip or voice recording; null when not measured. */
   durationMs: number | null;
+  /**
+   * Photos only: the blurred rendition the likes list shows (P-0445, TRX-248). Provider rule: a
+   * JPEG rendered from the photo scaled down to at most 32 px on its long side, then blurred, so
+   * no feature survives. `media.process` refuses the attempt when it is missing, not a JPEG, or
+   * larger. Clips and voice recordings leave it out.
+   */
+  blurred?: Rendition | null;
   /** A photo with a colour filter never becomes active ([SQL] CHECK). */
   colourFilterDetected: boolean;
   width: number | null;
@@ -23,11 +33,7 @@ export interface TranscodeResult {
 
 /** Re-encodes an upload: strips EXIF and GPS, makes the renditions, measures durations. */
 export interface Transcoder {
-  process(input: {
-    kind: ProcessedKind;
-    mime: string;
-    bytes: Uint8Array;
-  }): Promise<TranscodeResult>;
+  process(input: { kind: CleanedKind; mime: string; bytes: Uint8Array }): Promise<TranscodeResult>;
 }
 
 export type FaceMatchResult = 'match' | 'no_match' | 'manual_review' | 'not_required';
