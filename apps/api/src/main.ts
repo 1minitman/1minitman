@@ -127,6 +127,12 @@ import {
 } from './modules/notifications';
 import { createLegalRepository, registerLegalExecutors } from './modules/legal-documents';
 import {
+  createAdminConsentReads,
+  createMemberConsents,
+  postgresMemberConsentStore,
+  privacyVersionFrom,
+} from './modules/privacy';
+import {
   createConfigAdminRepository,
   createConfigBootstrapModule,
   createPlatformConfigModule,
@@ -1148,6 +1154,12 @@ const app = createApp({
     ...(memberOAuth ? { memberOAuth } : {}),
     memberOnboarding,
     memberSetup,
+    // MOD-16-API-02 (P-0592): the consent history and the genotype and faith switches; a switch's
+    // row records the Privacy Policy version MOD-03's legal read serves (GAP-MOD16-25).
+    memberConsents: createMemberConsents({
+      store: postgresMemberConsentStore(database),
+      privacyVersion: privacyVersionFrom((kind, locale) => memberSetup.readLegal(kind, locale)),
+    }),
     // MOD-06-API-02: B0 and B7.
     memberBadge: postgresBadgeStore(database, pendingReplay),
     // MOD-06-API-05: submit, status and fix; payment is the sandbox fake outside production and
@@ -1391,6 +1403,8 @@ const app = createApp({
       breakGlass: adminAccess.breakGlass,
     },
     legalDocuments: createLegalRepository(adminDatabase),
+    // MOD-16-API-02 (P-0592): A36 Consents, consent state only.
+    privacyConsents: createAdminConsentReads(adminDatabase),
     notificationTemplates: {
       repository: createTemplateRepository(adminDatabase),
       // MOD-11-API-04b: preview and the e-mail test send, through the API's e-mail sender. Both
