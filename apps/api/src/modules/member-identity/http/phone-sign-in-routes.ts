@@ -4,7 +4,7 @@ import type { Router } from '../../../platform/http/router';
 import { rateLimit, type RateLimits } from '../../../platform/rate-limit';
 import type { PhoneSignIn } from '../application/phone-sign-in';
 import { answerSignedIn, codeSent, detailsOf, ipOf, platformOf } from './sign-in-routes';
-import { webMode, type WebSessionOptions } from './web-session';
+import { clientKindOf, webMode, type WebSessionOptions } from './web-session';
 
 /** Without the service, or until SMS codes can be sent (GAP-MOD03-36), both routes answer 503. */
 export interface PhoneSignInRoutesDeps {
@@ -46,6 +46,7 @@ export const mountPhoneSignInRoutes = (router: Router, deps: PhoneSignInRoutesDe
       platform: platformOf(c),
       appVersion: null,
       ip: ipOf(c),
+      clientKind: clientKindOf(web),
       details: detailsOf(c, body.device),
     });
     // The code proved the device (GAP-MOD03-38): `signInMember` never asks again.

@@ -70,3 +70,56 @@ export const consentStep = (kind: MemberSetupConsentKind): number => (kind === '
 
 /** Legal documents fall back to English (GAP-MOD03-60). */
 export const LEGAL_FALLBACK_LOCALE = 'en';
+
+// ---- Re-acceptance (MOD-16-API-01b; MOD-16 plan rule 8; GAP-MOD16-02, GAP-MOD16-14) ----------
+
+/** What the re-accept rules read of a legal version. */
+export interface ReacceptDates {
+  status: string;
+  reacceptFrom: Date | null;
+  effectiveAt: Date | null;
+}
+
+/**
+ * The re-accept window of a published version: from `reaccept_from` ("from `reaccept_from` the
+ * member is asked to accept the new version", rule 8) until `effective_at`, when it becomes the
+ * version in effect. Inside it `POST /v1/consents` takes this version as well as the one in
+ * effect (coordinator, 15 Dec 2026). No window without both dates (GAP-MOD16-23).
+ */
+export const inReacceptWindow = (doc: ReacceptDates, now: Date): boolean =>
+  doc.status === 'published' &&
+  doc.reacceptFrom !== null &&
+  doc.effectiveAt !== null &&
+  doc.reacceptFrom.getTime() <= now.getTime() &&
+  now.getTime() < doc.effectiveAt.getTime();
+
+/**
+ * Orders two legal versions (`^[0-9]+\.[0-9]+$`, `legal_documents.version`) by number: 1.10 is
+ * after 1.9. Negative when `a` is earlier.
+ */
+export const compareLegalVersions = (a: string, b: string): number => {
+  const [aMajor = 0, aMinor = 0] = a.split('.').map(Number);
+  const [bMajor = 0, bMinor = 0] = b.split('.').map(Number);
+  return aMajor === bMajor ? aMinor - bMinor : aMajor - bMajor;
+};
+
+/** A member's current consent of a kind: its newest `consent_records` row. */
+export interface CurrentConsent {
+  kind: string;
+  action: 'granted' | 'withdrawn';
+  version: string;
+}
+
+/**
+ * Whether a version the member is asked to accept is still due: unless their current consent of
+ * the kind grants this version or a later one (GAP-MOD16-23).
+ */
+export const reacceptDue = (version: string, consent: CurrentConsent | undefined): boolean =>
+  !(consent?.action === 'granted' && compareLegalVersions(consent.version, version) >= 0);
+
+/**
+ * Blocking once the version is in effect: `effective_at` passed, or none set (in effect since
+ * publication). Advisory only: nothing about the account changes (rule 8; coordinator ruling).
+ */
+export const reacceptBlocking = (effectiveAt: Date | null, now: Date): boolean =>
+  effectiveAt === null || effectiveAt.getTime() <= now.getTime();

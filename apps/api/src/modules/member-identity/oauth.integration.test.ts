@@ -488,11 +488,16 @@ describe.skipIf(!ready)('Google and Apple sign-in through the routes (MOD-03-API
       INSERT INTO devices (user_id, fingerprint_hash, platform, trusted_at)
       VALUES (${linking.id}::uuid, ${Buffer.from(fingerprintHash(browser)!, 'hex')}, 'web', now())`);
     const linker = person(linking.email);
-    // The link signs in the device of the sign-in that asked for it: here, the trusted browser.
-    const required = await viaOwn(
-      { sub: linker.sub, email: linking.email, email_verified: true },
-      { device_id: browser },
-    );
+    // The link signs in the device of the sign-in that asked for it: here, the trusted browser,
+    // asked in web mode, so the session it opens is a web one (P-0517).
+    const asked = await webPost('/auth/oauth/google', {
+      ...token('google', { sub: linker.sub, email: linking.email, email_verified: true }),
+      intent: 'sign_in',
+      device_id: browser,
+    });
+    const required = { body: (await asked.json()) as Record<string, unknown> };
+    expect(required.body.status).toBe('link_required');
+    redisKeys.add(linkTokenKey(required.body.link_token as string));
     const linked = await inCookieMode(
       await webPost('/auth/oauth/link', {
         link_token: required.body.link_token as string,
@@ -500,6 +505,10 @@ describe.skipIf(!ready)('Google and Apple sign-in through the routes (MOD-03-API
       }),
     );
     expect(linked.body.status).toBe('signed_in');
+    // P-0517: the link was asked for in web mode, so its session is a web session.
+    expect(await access.verify(linked.body.access_token as string)).toMatchObject({
+      clientKind: 'web',
+    });
     expect([...(await identities(linking.id))]).toEqual([
       { provider: 'google', linked_via: 'link_password', unlinked: false },
     ]);
@@ -684,6 +693,56 @@ describe.skipIf(!ready)('Google and Apple sign-in through the routes (MOD-03-API
     } finally {
       app = saved;
     }
+  });
+
+  // P-0517: a link stored before the change has no device kind; the session it opens is app, the
+  // safe side, in its row and its token.
+  test('P-0517: a link token stored without a kind signs in as an app session', async () => {
+    // An address of its own, so these calls stay out of the file's `login.ip` budget.
+    const ip = `198.19.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
+    redisKeys.add(`rl:login.ip:${ip}`).add(`lock:login.ip:${ip}`);
+    const own = { 'cf-connecting-ip': ip };
+    const member = await signedUpMember();
+    const who = person(member.email);
+    const deviceId = device();
+    await admin.db.execute(sql`
+      INSERT INTO devices (user_id, fingerprint_hash, platform, trusted_at)
+      VALUES (${member.id}::uuid, ${Buffer.from(fingerprintHash(deviceId)!, 'hex')}, 'android', now())`);
+    const res = await post(
+      '/auth/oauth/google',
+      {
+        ...token('google', { sub: who.sub, email: member.email, email_verified: true }),
+        intent: 'sign_in',
+        device_id: deviceId,
+      },
+      'android',
+      own,
+    );
+    const linkToken = ((await res.json()) as { link_token: string }).link_token;
+    redisKeys.add(linkTokenKey(linkToken));
+    const key = linkTokenKey(linkToken);
+    const held = JSON.parse(String(await redis.send('GET', [key]))) as {
+      device: Record<string, unknown>;
+    };
+    expect(held.device.clientKind).toBe('app');
+    delete held.device.clientKind;
+    await redis.send('SET', [key, JSON.stringify(held), 'KEEPTTL']);
+
+    const linked = await post(
+      '/auth/oauth/link',
+      { link_token: linkToken, password: PASSWORD },
+      'android',
+      own,
+    );
+    expect(linked.status).toBe(200);
+    const body = (await linked.json()) as { status: string; access_token: string };
+    expect(body.status).toBe('signed_in');
+    const principal = (await access.verify(body.access_token))!;
+    expect(principal.clientKind).toBe('app');
+    const [row] = await admin.db.execute<{ kind: string }>(
+      sql`SELECT client_kind AS kind FROM sessions WHERE id = ${principal.sessionId}::uuid`,
+    );
+    expect(row?.kind).toBe('app');
   });
 
   test('S2 by e-mail code: link/start sends it, a wrong code counts, the right one links', async () => {

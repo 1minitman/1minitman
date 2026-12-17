@@ -44,6 +44,8 @@ export const WS_CLOSE_CODES = {
   invalid_frame: 4005,
   slow_consumer: 4006,
   dependency_unavailable: 4007,
+  /** The socket kept sending over its per-minute frame cap after an error frame (TRX-267). */
+  rate_limited: 4008,
 } as const;
 export type WsCloseReason = keyof typeof WS_CLOSE_CODES;
 
@@ -109,6 +111,45 @@ export const EchoDataSchema = z.strictObject({ text: z.string().max(256) });
  */
 export const INBOX_CHANGED_EVENT = 'inbox.changed';
 export const InboxChangedDataSchema = z.strictObject({});
+
+/**
+ * An agent replied on a member's support ticket (MOD-14-API-02, P-0544; plan §4.2): sent on
+ * `ch:user:{user_id}` after the reply commits, never for an internal note (rule 5). It carries no
+ * message text: the client fetches the messages. `agent_display_name` is the support-facing name
+ * only (rule 7).
+ */
+export const SUPPORT_MESSAGE_NEW_EVENT = 'support.message.new';
+export const SupportMessageNewDataSchema = z.strictObject({
+  ticket_id: z.uuid(),
+  message_id: z.uuid(),
+  agent_display_name: z.string().nullable(),
+  created_at: z.iso.datetime({ offset: true }),
+});
+
+/**
+ * A sanction was created or lifted on the member's account (MOD-05 plan §4.2, [TR §8.3]; TRX-209):
+ * sent on `ch:user:{user_id}` so open clients re-read `GET /v1/me/account-status` (H6, AS1). It
+ * carries the account status only.
+ */
+export const ACCOUNT_RESTRICTED_EVENT = 'account.restricted';
+export const AccountRestrictedDataSchema = z.strictObject({
+  status: z.enum([
+    'onboarding',
+    'active',
+    'restricted',
+    'suspended',
+    'banned',
+    'deletion_pending',
+    'deleted',
+  ]),
+});
+
+/**
+ * The member's entitlements changed (a sanction or a role change; MOD-05 plan §4.2): sent after
+ * `ent:{user_id}` is cleared, so a client that refetches `GET /v1/me/entitlements` reads the new set.
+ */
+export const ENTITLEMENTS_CHANGED_EVENT = 'entitlements.changed';
+export const EntitlementsChangedDataSchema = z.strictObject({});
 
 /**
  * One admin Server-Sent Event [ADM §1.6]: the SSE `event` field is `type`; the `data` field is
@@ -197,6 +238,18 @@ export const AdminCaseClaimedDataSchema = z.strictObject({
  */
 export const ADMIN_QUEUE_COUNTS = 'queue.counts';
 export const AdminQueueCountsDataSchema = z.strictObject({ queue: z.string().min(1).max(60) });
+
+/**
+ * MOD-09 `case.updated` (MOD-09-API-06, P-0487, TRX-279, [ADM §1.6]; GAP-MOD09-42): an A14 case
+ * was decided, escalated or assigned, so open queues and detail views refetch it. Ids and states
+ * only, never member data. Sent to holders of `cases.read`, scoped by the case's country and queue.
+ */
+export const ADMIN_CASE_UPDATED = 'case.updated';
+export const AdminCaseUpdatedDataSchema = z.strictObject({
+  queue: z.string().min(1).max(60),
+  case_ids: z.array(z.uuid()).min(1),
+  status: z.string().min(1).max(40),
+});
 
 /** The client falls back to polling this often while the stream is down [ADM §1.6]. */
 export const ADMIN_STREAM_POLL_SECONDS = 30;
