@@ -1,11 +1,6 @@
 import { z } from '@hono/zod-openapi';
 import { AdminReasonSchema } from './admin';
 import { FEELINGS } from './messaging';
-import {
-  DeliveryStatusSchema,
-  TRUSTED_MESSAGE_DIRECTIONS,
-  TRUSTED_MESSAGE_KINDS,
-} from './notification-logs';
 import { CursorSchema, E164Schema } from './primitives';
 import { boundedText } from './text';
 
@@ -536,23 +531,6 @@ export const AdminEscalationSchema = z
     resolved_at: at.nullable(),
     outcome: EscalationOutcomeSchema.nullable(),
     created_at: at,
-    /** The member (plan §3.2 queue columns, coordinator 15 Dec 2026): never a number or a place. */
-    member: z.object({ nickname: z.string().nullable(), city: z.string().nullable() }),
-    /** The meet-up, when the escalation names one: the venue (a public place) and the times. */
-    meetup: z
-      .object({
-        venue_name: z.string().nullable(),
-        area: z.string().nullable(),
-        starts_at: at,
-        ends_at: at,
-      })
-      .nullable(),
-    /** The check-in, when the escalation names one. */
-    checkin: z
-      .object({ due_at: at, respond_by: at, snooze_count: z.number().int().min(0) })
-      .nullable(),
-    /** The member's trusted contacts: how many are active, and when they were alerted. No names. */
-    contacts: z.object({ active: z.number().int().min(0), notified_at: at.nullable() }),
   })
   .openapi('AdminEscalation');
 
@@ -573,47 +551,9 @@ export const AdminEscalationUpdateSchema = z
   })
   .openapi('AdminEscalationUpdate');
 
-/** A trusted contact on the desk (coordinator, 15 Dec 2026): the last four digits only. */
-export const AdminEscalationContactSchema = z
-  .object({
-    id: z.uuid(),
-    name: z.string(),
-    relationship: z.string().nullable(),
-    channel: TrustedChannelSchema,
-    status: TrustedStatusSchema,
-    phone_last4: z.string().regex(/^[0-9]{4}$/),
-    /** The newest message to or from the contact: "contact delivery failed" reads from it. */
-    last_message: z
-      .object({
-        kind: z.enum(TRUSTED_MESSAGE_KINDS),
-        direction: z.enum(TRUSTED_MESSAGE_DIRECTIONS),
-        status: DeliveryStatusSchema,
-        at,
-      })
-      .nullable(),
-  })
-  .openapi('AdminEscalationContact');
-
-/**
- * `GET /escalations/:id` (TRX-026; coordinator, 15 Dec 2026): the escalation, its timeline and the
- * desk's cards. No full number and no location: those are reveals (rule 24). The member's last
- * four digits only once their check-in is alerted or escalated (0142's rule for the share page).
- */
+/** `GET /escalations/:id` (TRX-026): the escalation and its timeline. No phone, no location. */
 export const AdminEscalationDetailSchema = AdminEscalationSchema.extend({
   timeline: z.array(AdminEscalationUpdateSchema),
-  /** The other person on a date (profile link and verified state); null for a group event. */
-  other_member: z
-    .object({ id: z.uuid(), first_name: z.string().nullable(), verified: z.boolean() })
-    .nullable(),
-  /** The member's country's emergency number; null where none is set ("market not open"). */
-  emergency: z.object({ number: z.string(), verified: z.boolean() }).nullable(),
-  trusted_contacts: z.array(AdminEscalationContactSchema),
-  member_phone_last4: z
-    .string()
-    .regex(/^[0-9]{4}$/)
-    .nullable(),
-  /** Whether a coarse area exists to reveal ("location not available" when false). */
-  location_available: z.boolean(),
 }).openapi('AdminEscalationDetail');
 
 export const AdminEscalationIdParamsSchema = z

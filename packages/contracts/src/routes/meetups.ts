@@ -31,6 +31,7 @@ import {
   problemResponses,
   RATE_LIMIT_POLICY_EXTENSION,
 } from './operation';
+import { memberGuardProblems } from './member-guard';
 
 // Meet-ups and personal safety on the member surface `/v1` and the trusted contact's page on
 // `/public/v1` (MOD-13-API-01, P-0548; MOD-13 plan §4.1; TR §8.2 with TRX-034, TRX-037; TRX-333).
@@ -64,7 +65,7 @@ export const venuesSearchRoute = createRoute({
     "Active venues only (rule 1): name, area, category, busy-hours note and the place's point (a public place, never a member's). `q` searches names, `category` filters, `near=true` orders by the distance from the caller's stored location and gives it in whole kilometres; no location is sent (GAP-MOD13-03 open).",
   request: { query: VenuesQuerySchema },
   responses: {
-    ...problemResponses(...SESSION, 'validation', 'rate_limited'),
+    ...problemResponses(...memberGuardProblems(), 'validation', 'rate_limited'),
     200: { description: 'One page.', content: body(VenuesPageSchema) },
   },
 });
@@ -79,7 +80,7 @@ export const meetupCreateRoute = createRoute({
   request: { headers: IdempotencyHeadersSchema, body: json(CreateMeetupRequestSchema) },
   responses: {
     ...problemResponses(
-      ...SESSION,
+      ...memberGuardProblems(),
       'validation',
       'rate_limited',
       'not_found',
@@ -102,7 +103,7 @@ export const meetupDetailRoute = createRoute({
     'For a participant or a member of the group (0142): the meet-up, its venue, the RSVPs of a date or the counts and the caller’s RSVP of a group event (never a member blocked with the caller, rule 19), the proposals, and the caller’s own check-in, never anyone’s location. 404 otherwise.',
   request: { params: MeetupIdParamsSchema },
   responses: {
-    ...problemResponses(...SESSION, 'not_found', 'rate_limited'),
+    ...problemResponses(...memberGuardProblems(), 'not_found', 'rate_limited'),
     200: { description: 'The meet-up.', content: body(MeetupDetailSchema) },
   },
 });
@@ -117,7 +118,7 @@ export const meetupRsvpRoute = createRoute({
   request: { params: MeetupIdParamsSchema, body: json(MeetupRsvpRequestSchema) },
   responses: {
     ...problemResponses(
-      ...SESSION,
+      ...memberGuardProblems(),
       'validation',
       'not_found',
       'rate_limited',
@@ -139,7 +140,13 @@ export const meetupProposalRoute = createRoute({
     'Either participant of a date; the meet-up becomes `new_time_suggested` (rule 6). 409 `illegal_state` when it is not open; 422 `validation` for a past time.',
   request: { params: MeetupIdParamsSchema, body: json(MeetupProposalRequestSchema) },
   responses: {
-    ...problemResponses(...SESSION, 'validation', 'not_found', 'rate_limited', 'illegal_state'),
+    ...problemResponses(
+      ...memberGuardProblems(),
+      'validation',
+      'not_found',
+      'rate_limited',
+      'illegal_state',
+    ),
     201: { description: 'The proposal.', content: body(MeetupProposalResultSchema) },
   },
 });
@@ -154,7 +161,7 @@ export const meetupCancelRoute = createRoute({
   request: { params: MeetupIdParamsSchema, body: json(MeetupCancelRequestSchema) },
   responses: {
     ...problemResponses(
-      ...SESSION,
+      ...memberGuardProblems(),
       'validation',
       'not_found',
       'rate_limited',
@@ -174,7 +181,13 @@ export const meetupCheckinRoute = createRoute({
     '`ok` closes the check-in (rule 10); `need_help` raises a `need_help` escalation at once (rule 12). Once only: 409 `illegal_state` when already answered or cancelled.',
   request: { params: MeetupIdParamsSchema, body: json(MeetupCheckinRequestSchema) },
   responses: {
-    ...problemResponses(...SESSION, 'validation', 'not_found', 'rate_limited', 'illegal_state'),
+    ...problemResponses(
+      ...memberGuardProblems(),
+      'validation',
+      'not_found',
+      'rate_limited',
+      'illegal_state',
+    ),
     200: { description: 'The check-in.', content: body(MeetupCheckinSchema) },
   },
 });
@@ -188,7 +201,7 @@ export const meetupCheckinSnoozeRoute = createRoute({
     'Moves `due_at` and `respond_by` by `checkin.snooze_minutes` and counts one snooze, up to `checkin.max_snoozes` (rule 10). 409 `illegal_state` at the limit or once alerted.',
   request: { params: MeetupIdParamsSchema },
   responses: {
-    ...problemResponses(...SESSION, 'not_found', 'rate_limited', 'illegal_state'),
+    ...problemResponses(...memberGuardProblems(), 'not_found', 'rate_limited', 'illegal_state'),
     200: { description: 'The moved check-in.', content: body(MeetupCheckinSchema) },
   },
 });
@@ -214,7 +227,7 @@ export const trustedContactsListRoute = createRoute({
   summary: 'Trusted contacts (LG4)',
   description: 'The caller’s live contacts with their status (Active, or Waiting for yes).',
   responses: {
-    ...problemResponses(...SESSION, 'rate_limited'),
+    ...problemResponses(...memberGuardProblems(), 'rate_limited'),
     200: { description: 'The contacts.', content: body(TrustedContactsSchema) },
   },
 });
@@ -228,7 +241,7 @@ export const trustedContactAddRoute = createRoute({
     'Starts `waiting_opt_in` and queues exactly one opt-in message (rule 14). At most `trusted_contacts.max` live contacts and no duplicate number (rule 13): 409 `illegal_state`; 422 `validation` for an invalid number or the member’s own.',
   request: { body: json(AddTrustedContactRequestSchema) },
   responses: {
-    ...problemResponses(...SESSION, 'validation', 'rate_limited', 'illegal_state'),
+    ...problemResponses(...memberGuardProblems(), 'validation', 'rate_limited', 'illegal_state'),
     201: { description: 'The new contact.', content: body(TrustedContactSchema) },
   },
 });
@@ -242,7 +255,7 @@ export const trustedContactRemoveRoute = createRoute({
     'TRX-037 replaces the id-less route. The contact’s live share links are revoked. Safe to repeat; 404 for another member’s contact.',
   request: { params: TrustedContactIdParamsSchema },
   responses: {
-    ...problemResponses(...SESSION, 'not_found', 'rate_limited'),
+    ...problemResponses(...memberGuardProblems(), 'not_found', 'rate_limited'),
     204: { description: 'Removed.' },
   },
 });
@@ -256,7 +269,7 @@ export const safetyHelpRoute = createRoute({
     'Raises a `need_help` or `emergency_call` escalation at once (rule 12; GAP-MOD13-04 as ruled). The same `client_id` raises one escalation. Over `safety.help` the request is still accepted and merged into the open escalation (0141). No location is taken (GAP-MOD13-03 open).',
   request: { body: json(SafetyHelpRequestSchema) },
   responses: {
-    ...problemResponses(...SESSION, 'validation', 'not_found', 'rate_limited'),
+    ...problemResponses(...memberGuardProblems(), 'validation', 'not_found', 'rate_limited'),
     201: { description: 'The escalation’s reference.', content: body(SafetyHelpResultSchema) },
   },
 });

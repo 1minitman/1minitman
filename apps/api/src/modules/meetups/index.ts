@@ -27,21 +27,3 @@ export { postgresTrustedContactsStore } from './infrastructure/trusted-contacts-
 export { createSharePage, type SharePage, type ShareStore } from './application/share-page';
 export { mountShareRoutes, type ShareRoutesDeps } from './http/share-routes';
 export { postgresShareStore } from './infrastructure/share-store';
-
-// MOD-13-API-09 (P-0587, TRX-372): A15, the safety desk.
-export { createEscalations, type Escalations } from './application/escalations';
-export type {
-  EscalationActor,
-  EscalationEvents,
-  EscalationsStore,
-  EscalationWritten,
-} from './application/escalation-ports';
-export {
-  ESCALATION_PERMISSION,
-  SAFETY_DESK_QUEUE,
-  escalationCoveredBy,
-  escalationScopeCondition,
-} from './domain/escalations';
-export { mountEscalationRoutes, type EscalationRoutesDeps } from './http/escalation-routes';
-export { postgresEscalationsStore } from './infrastructure/escalations-store';
-export { escalationEvents } from './infrastructure/escalation-events';
