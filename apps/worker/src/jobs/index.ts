@@ -8,7 +8,7 @@ import { billingSync } from './billing-sync';
 import { badgeAutodecide } from './badge-autodecide';
 import { spotlightSchedule } from './spotlight-schedule';
 import { spotlightStart } from './spotlight-start';
-import { feedRefill } from './feed-refill';
+import { checkinDue, checkinEscalate } from './checkin-jobs';
 import { dmExpire } from './dm-expire';
 import { introExpire } from './intro-expire';
 import { auditVerifyChain } from './audit-verify-chain';
@@ -77,9 +77,8 @@ export const jobs: JobDefinition[] = [
     storage: mediaStorageFromProcess,
     faceMatcher: placeholderFaceMatcherFromProcess,
   }) as JobDefinition,
-  // MOD-07-WRK-01 (P-0435; feed.refill P-0622, TRX-405).
+  // MOD-07-WRK-01 (P-0435): feed.refill waits for the deck's wiring follow-up (pending).
   cooldownsPurge,
-  feedRefill,
   groupInvitesExpire,
   // MOD-11-API-07 (P-0559): the website newsletter's 7- and 30-day deletions.
   newsletterPurge,
@@ -105,6 +104,9 @@ export const jobs: JobDefinition[] = [
   // MOD-08-WRK-01 and -03 (P-0440, P-0441, TRX-242, TRX-245): intro and DM request expiry.
   introExpire,
   dmExpire,
+  // MOD-13-WRK-02 (P-0564, TRX-349): the safety check-in at its time, and the missed check-in.
+  checkinDue,
+  checkinEscalate,
   // Member auth (MOD-03-WRK-01).
   authDeviceChallengesExpire,
   authOnboardingPurge,

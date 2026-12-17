@@ -10,6 +10,7 @@ import type { PendingJob } from '../platform/catalogue';
 export const pendingJobs: readonly PendingJob[] = [
   { name: 'restrictions.expire', owner: 'MOD-05' },
   { name: 'carrier.recheck', owner: 'MOD-06', task: 'MOD-06-API-09 (deferred)' },
+  { name: 'feed.refill', owner: 'MOD-07' },
   { name: 'billing.grace', owner: 'MOD-10' },
   { name: 'billing.reconcile', owner: 'MOD-10' },
   { name: 'billing.trial_reminder', owner: 'MOD-10' },
@@ -21,8 +22,6 @@ export const pendingJobs: readonly PendingJob[] = [
   { name: 'offers.pool_watch', owner: 'MOD-10', task: 'GAP-EXE00-04' },
   { name: 'offers.purge_identifiers', owner: 'MOD-10', task: 'GAP-EXE00-04' },
   { name: 'webhooks.retry', owner: 'MOD-10' },
-  { name: 'checkin.due', owner: 'MOD-13' },
-  { name: 'checkin.escalate', owner: 'MOD-13' },
   { name: 'safety.location.purge', owner: 'MOD-13' },
   { name: 'share_links.expire', owner: 'MOD-13' },
   { name: 'applications.purge', owner: 'MOD-15' },
