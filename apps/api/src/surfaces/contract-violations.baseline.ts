@@ -7,10 +7,6 @@
  * `api-coordinator` before a fix (P-0616 part b onwards).
  */
 export const CONTRACT_VIOLATIONS: Record<string, string> = {
-  'admin GET /approvals 200 schema:items.*.payload.after':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: 200/201 body differs from its schema: route or fixture',
-  'admin GET /approvals 200 schema:items.*.payload.before':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: 200/201 body differs from its schema: route or fixture',
   'admin GET /billing/disputes 403 schema:instance':
     'measured 16 Dec 2026 (P-0616 part a); triage pending: problem body from a test router without the request context (no request_id): likely harness',
   'admin GET /billing/disputes 403 schema:request_id':
