@@ -51,16 +51,19 @@ afterEach(() => {
 });
 
 describe('AUTH_LINKS (GAP-MOD03-91)', () => {
-  it('shows no link to a screen this build does not have', () => {
-    expect(AUTH_LINKS).toEqual({});
-    expect(linkFor('signIn')).toBeNull();
-    expect(linkFor('signIn', ALL)).toBe('/sign-in');
+  it('links only the screens this build has (P-0658: sign-in and e-mail sign-up)', () => {
+    expect(AUTH_LINKS).toEqual({ signIn: '/sign-in', emailSignUp: '/email' });
+    expect(linkFor('signIn')).toBe('/sign-in');
+    expect(linkFor('google')).toBeNull();
+    expect(linkFor('terms')).toBeNull();
+    expect(linkFor('google', ALL)).not.toBeNull();
   });
 
   it('routes a device with no session to the welcome flow only once A5 has a way in', () => {
     expect(welcomeLeadsIn(NONE)).toBe(false);
     expect(routeFor(destinationFor(null), NONE)).toBeNull();
-    expect(routeFor(destinationFor(null))).toBeNull();
+    // As shipped (P-0658), a device with no session opens A1.
+    expect(routeFor(destinationFor(null))).toBe('/welcome/1');
     for (const link of ['emailSignUp', 'google', 'apple', 'signIn'] as const) {
       expect(welcomeLeadsIn({ [link]: '/x' })).toBe(true);
       expect(routeFor(destinationFor(null), { [link]: '/x' })).toBe('/welcome/1');
@@ -194,7 +197,7 @@ describe('A3 intro sample', () => {
 
 describe('A5 sign-up choice', () => {
   it('shows only the choices whose screens are built, and no sign-in line without sign-in', async () => {
-    await render(<SignUp />);
+    await render(<SignUpStart links={{}} />);
     expect(screen.getByText('Create your account')).toBeOnTheScreen();
     for (const id of ['signUp.email', 'signUp.google', 'signUp.apple', 'signUp.signIn']) {
       expect(screen.queryByTestId(id)).toBeNull();
@@ -203,6 +206,17 @@ describe('A5 sign-up choice', () => {
       'By continuing you agree to our Terms and Privacy Policy.',
     );
     expect(screen.queryAllByRole('link')).toHaveLength(0);
+  });
+
+  it('as shipped (P-0658), offers e-mail and sign-in; Google, Apple and the legal pages wait', async () => {
+    await render(<SignUp />);
+    expect(screen.getByTestId('signUp.email')).toBeOnTheScreen();
+    expect(screen.getByTestId('signUp.signIn')).toBeOnTheScreen();
+    expect(screen.queryByTestId('signUp.google')).toBeNull();
+    expect(screen.queryByTestId('signUp.apple')).toBeNull();
+    await fireEvent.press(screen.getByTestId('signUp.email'));
+    await fireEvent.press(screen.getByTestId('signUp.signIn'));
+    expect(mockPush.mock.calls.flat()).toEqual(['/email', '/sign-in']);
   });
 
   it('opens each choice, the legal pages and sign-in once they are built', async () => {

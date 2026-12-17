@@ -29,6 +29,12 @@ const network = (isConnected: boolean) =>
 const refresh = jest.mocked(NetInfo.refresh);
 
 const startedOn = Platform.OS;
+/** The links as shipped; a test that changes them gets them back. */
+const SHIPPED_LINKS = { ...AUTH_LINKS };
+const setLinks = (links: typeof AUTH_LINKS) => {
+  for (const key of Object.keys(AUTH_LINKS) as (keyof typeof AUTH_LINKS)[]) delete AUTH_LINKS[key];
+  Object.assign(AUTH_LINKS, links);
+};
 beforeEach(() => {
   Platform.OS = startedOn;
   jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
@@ -36,7 +42,7 @@ beforeEach(() => {
 afterEach(() => {
   mockSteps.length = 0;
   useSessionStore.getState().clear();
-  delete AUTH_LINKS.emailSignUp;
+  setLinks(SHIPPED_LINKS);
   jest.restoreAllMocks();
 });
 
@@ -51,13 +57,13 @@ describe('A0 entry', () => {
   });
 
   it('keeps the tabs for a device with no session while the welcome flow leads nowhere', async () => {
+    setLinks({});
     refresh.mockResolvedValue(network(true));
     await render(<Entry />);
     await waitFor(() => expect(screen.getByTestId('redirect')).toHaveTextContent('/specs'));
   });
 
-  it('goes on to the welcome flow once A5 has a way in', async () => {
-    AUTH_LINKS.emailSignUp = '/email';
+  it('a signed-out start opens the welcome flow at A1, with the links as shipped (P-0658)', async () => {
     refresh.mockResolvedValue(network(true));
     await render(<Entry />);
     await waitFor(() => expect(screen.getByTestId('redirect')).toHaveTextContent('/welcome/1'));
