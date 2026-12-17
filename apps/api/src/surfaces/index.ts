@@ -71,7 +71,12 @@ import {
   type Reactions,
   type SpecProfiles,
 } from '../modules/discovery';
-import { mountMemberAdminRoutes, type MemberReveals } from '../modules/member-administration';
+import {
+  mountMemberAdminRoutes,
+  mountMemberDirectoryRoutes,
+  type MemberDirectory,
+  type MemberReveals,
+} from '../modules/member-administration';
 import {
   mountMember360Routes,
   type Member360Reads,
@@ -122,6 +127,12 @@ import {
 } from '../modules/notifications';
 import { mountLegalAdminRoutes, type LegalRepository } from '../modules/legal-documents';
 import {
+  mountAdminConsentRoutes,
+  mountMemberConsentRoutes,
+  type AdminConsentReads,
+  type MemberConsents,
+} from '../modules/privacy';
+import {
   mountConfigAdminRoutes,
   mountConfigRoute,
   mountPlatformAdminRoutes,
@@ -145,6 +156,7 @@ import {
 } from '../modules/translations';
 import { mountPlanRoutes, unwiredPlans, type Plans } from '../modules/billing-plans';
 import type { AdminGuards, MemberGuards } from '../platform/auth';
+import type { DeriveContext } from '../platform/http/derive-responses';
 import { createRouter, type Router } from '../platform/http/router';
 import {
   mountModerationRoutes,
@@ -439,6 +451,8 @@ export interface SurfaceDeps {
   configAdmin?: { repository?: ConfigAdminRepository; dropFlagCache?: () => Promise<void> };
   /** MOD-16-API-01: A30 legal documents; absent, the routes answer 503. */
   legalDocuments?: LegalRepository;
+  /** MOD-16-API-02: A36 Consents (`GET /admin/v1/privacy/consents`); absent, it answers 503. */
+  privacyConsents?: AdminConsentReads;
   /** MOD-11 admin templates; absent, the routes answer 503. */
   notificationTemplates?: { repository?: TemplateRepository; preview?: TemplatePreview };
   /** MOD-11-API-06: the A26 logs and e-mail suppressions; absent, the routes answer 503. */
@@ -499,6 +513,11 @@ export interface SurfaceDeps {
   /** MOD-03-API-03b: `PATCH /v1/me/onboarding`, `POST /v1/me/onboarding/complete`. Absent, 503. */
   memberOnboarding?: Onboarding;
   memberSetup?: MemberSetup;
+  /**
+   * MOD-16-API-02: `GET /v1/me/consents` and `PUT /v1/me/privacy/sensitive`. Absent, both answer
+   * 503 after their guard.
+   */
+  memberConsents?: MemberConsents;
   /** MOD-08-API-05: the chat reads (list and search mounted). */
   memberChat?: ChatReads;
   /** MOD-12-API-02: the Groups list and read. */
@@ -598,7 +617,7 @@ export interface SurfaceDeps {
    * MOD-05 member administration on the admin login. API-01: the PII reveal
    * (`POST /admin/v1/members/{id}/pii/reveal`). Absent, it answers 503 after its guard.
    */
-  memberAdmin?: { reveals?: MemberReveals };
+  memberAdmin?: { reveals?: MemberReveals; directory?: MemberDirectory };
   /**
    * MOD-05-API-03a: Member 360 (`GET /admin/v1/members/{id}` and its 03a tabs) and the row-level
    * reveal on the reveal route. Absent, the reads answer 503 after their guard, and so does a
@@ -695,6 +714,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountMemberSetupRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberSetup ? { setup: deps.memberSetup } : {}),
+    });
+    // MOD-16-API-02 (P-0592): the consent history and the sensitive-data switches.
+    mountMemberConsentRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberConsents ? { consents: deps.memberConsents } : {}),
     });
     mountReactionRoutes(router, {
       guards: deps.auth.member,
@@ -1042,6 +1066,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       ...(deps.legalDocuments ? { repository: deps.legalDocuments } : {}),
       ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
     });
+    // MOD-16-API-02 (P-0592): A36 Consents, consent state only.
+    mountAdminConsentRoutes(router, {
+      guards: deps.auth.admin,
+      ...(deps.privacyConsents ? { reads: deps.privacyConsents } : {}),
+    });
     mountLogAdminRoutes(router, {
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
@@ -1153,6 +1182,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.admin,
       ...(deps.member360?.reads ? { reads: deps.member360.reads } : {}),
     });
+    mountMemberDirectoryRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.memberAdmin?.directory ? { directory: deps.memberAdmin.directory } : {}),
+      ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+    });
     mountPlatformAdminRoutes(router, {
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
@@ -1167,8 +1202,17 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
   },
 };
 
+/** Where a surface's routes serve, for the answers the platform adds to them (P-0630). */
+export const surfaceContext = (name: SurfaceName): DeriveContext => ({
+  surface: name,
+  ...(name === 'member' ? { readOnlyExempt: READ_ONLY_EXEMPT_ROUTES } : {}),
+});
+
 export const createSurfaceRouter = (name: SurfaceName, deps: SurfaceDeps): Router =>
-  builders[name](createRouter().basePath(SURFACES[name].basePath) as Router, deps);
+  builders[name](
+    createRouter(surfaceContext(name)).basePath(SURFACES[name].basePath) as Router,
+    deps,
+  );
 
 /** Vendor webhooks: signature verified, stored once, never part of a client SDK. */
 export const createWebhooksRouter = (deps: SurfaceDeps): Router =>

@@ -34,6 +34,19 @@
               }
             }
           },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
             "x-problem-codes": [
@@ -116,9 +129,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -414,6 +428,19 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MemberSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -751,6 +778,19 @@
           "204": {
             "description": "Password changed."
           },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired; `invalid_credentials`: Invalid credentials",
             "x-problem-codes": [
@@ -835,9 +875,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -891,6 +932,19 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Profile"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -1002,9 +1056,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -1047,6 +1102,19 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Answers"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -1134,9 +1202,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -1179,6 +1248,19 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Preferences"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -1252,9 +1334,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -1297,6 +1380,19 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/LapseChoices"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -1383,9 +1479,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -1432,6 +1529,19 @@
               }
             }
           },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
             "x-problem-codes": [
@@ -1501,9 +1611,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -1550,6 +1661,19 @@
               }
             }
           },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
             "x-problem-codes": [
@@ -1619,9 +1743,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -1664,6 +1789,19 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MediaSlots"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -1737,9 +1875,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -1782,6 +1921,19 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MediaSlots"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -1868,9 +2020,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -2000,9 +2153,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -2145,9 +2299,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -2197,6 +2352,19 @@
         "responses": {
           "204": {
             "description": "Answered."
+          },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "401": {
             "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
@@ -2266,9 +2434,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -2311,6 +2480,19 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/OnboardingStepResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -2384,9 +2566,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -2479,9 +2662,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -2520,6 +2704,19 @@
         "responses": {
           "204": {
             "description": "Saved."
+          },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "401": {
             "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
@@ -2591,9 +2788,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -2636,6 +2834,19 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/LocationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -2710,9 +2921,268 @@
             }
           },
           "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
+            "x-problem-codes": [
+              "dependency_unavailable",
+              "maintenance"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/consents": {
+      "get": {
+        "tags": [
+          "Member privacy"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "My consent history (LG6)",
+        "description": "The current state per kind (the newest row of each, `v_current_consents`) and one page of the append-only history, newest first (rule 9: every acceptance and withdrawal is its own row). Genotype and faith carry `erase_by` while a withdrawal’s erasure is open.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "number",
+              "default": 50
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "cursor",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The state and one page of history.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyConsents"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended",
+            "x-problem-codes": [
+              "suspended"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state",
+            "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
             "description": "`dependency_unavailable`: Dependency unavailable",
             "x-problem-codes": [
               "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/privacy/sensitive": {
+      "put": {
+        "tags": [
+          "Member privacy"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Grant or withdraw genotype and faith consent (LG6)",
+        "description": "Rule 10: a withdrawal writes a `withdrawn` consent row and opens a privacy request of kind `erase_sensitive` (`source` `app`, one open request per kind) due `privacy.sla_days.erase_sensitive` days later; `sensitive.erase` erases the answers by then. A grant writes a `granted` row. The row takes the Privacy Policy version served to the member (GAP-MOD16-25). A switch already in the state asked writes nothing. Answers with the state of both kinds.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SensitiveConsentsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The state of both kinds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SensitiveConsents"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended",
+            "x-problem-codes": [
+              "suspended"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state",
+            "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
+            "x-problem-codes": [
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -2864,6 +3334,19 @@
               }
             }
           },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
             "x-problem-codes": [
@@ -2946,9 +3429,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -3043,6 +3527,19 @@
               }
             }
           },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "429": {
             "description": "`rate_limited`: Too many requests",
             "x-problem-codes": [
@@ -3070,9 +3567,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -3263,6 +3761,19 @@
               }
             }
           },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
             "x-problem-codes": [
@@ -3331,9 +3842,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -3607,9 +4119,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -3704,6 +4217,19 @@
               }
             }
           },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "500": {
             "description": "`internal`: Internal error",
             "x-problem-codes": [
@@ -3718,9 +4244,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -3763,6 +4290,19 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/LikesFilter"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -3836,9 +4376,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -4171,6 +4712,19 @@
               }
             }
           },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "500": {
             "description": "`internal`: Internal error",
             "x-problem-codes": [
@@ -4289,6 +4843,19 @@
             "description": "`validation`: Validation failed",
             "x-problem-codes": [
               "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
             ],
             "content": {
               "application/problem+json": {
@@ -4430,6 +4997,19 @@
               }
             }
           },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "500": {
             "description": "`internal`: Internal error",
             "x-problem-codes": [
@@ -4489,6 +5069,19 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MemberStatusSaved"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -4562,9 +5155,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -4703,6 +5297,19 @@
               }
             }
           },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired; `provider_token_invalid`: Provider token invalid",
             "x-problem-codes": [
@@ -4801,9 +5408,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -4926,9 +5534,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -5082,6 +5691,19 @@
               }
             }
           },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
             "x-problem-codes": [
@@ -5165,9 +5787,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -5296,9 +5919,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -5444,9 +6068,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -5560,6 +6185,19 @@
               }
             }
           },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
             "x-problem-codes": [
@@ -5644,9 +6282,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -5890,9 +6529,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -5939,6 +6579,19 @@
               }
             }
           },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
             "x-problem-codes": [
@@ -6006,9 +6659,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -6046,6 +6700,19 @@
           "204": {
             "description": "Removed, or not held."
           },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
             "x-problem-codes": [
@@ -6113,9 +6780,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -6254,6 +6922,19 @@
               }
             }
           },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
             "x-problem-codes": [
@@ -6324,9 +7005,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -6538,9 +7220,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -7986,6 +8669,247 @@
           }
         ],
         "description": "C6 and OB3. The point is snapped to 0.01° (about 1 km) before it is stored (GAP-MOD03-55); a GPS point takes the nearest city within 50 km (GAP-MOD03-56)."
+      },
+      "MyConsents": {
+        "type": "object",
+        "properties": {
+          "current": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CurrentConsent"
+            }
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConsentHistoryItem"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "prev_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "count_estimate": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "current",
+          "items",
+          "next_cursor",
+          "prev_cursor",
+          "has_more"
+        ],
+        "additionalProperties": false
+      },
+      "CurrentConsent": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/ConsentRecordKind"
+          },
+          "action": {
+            "$ref": "#/components/schemas/ConsentAction"
+          },
+          "version": {
+            "type": "string"
+          },
+          "document": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              },
+              "locale": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "version",
+              "locale"
+            ],
+            "additionalProperties": false,
+            "description": "The legal document the consent names, when it names one."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "erase_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Genotype and faith only: while an `erase_sensitive` request opened by a withdrawal is open, the date by which `sensitive.erase` erases the answers given before it (its `due_at`, from `privacy.sla_days.erase_sensitive`); otherwise null."
+          }
+        },
+        "required": [
+          "kind",
+          "action",
+          "version",
+          "document",
+          "created_at",
+          "erase_by"
+        ],
+        "additionalProperties": false
+      },
+      "ConsentRecordKind": {
+        "type": "string",
+        "enum": [
+          "age_18",
+          "terms",
+          "privacy",
+          "guidelines",
+          "biometric",
+          "genotype",
+          "faith",
+          "marketing",
+          "research",
+          "location",
+          "push",
+          "analytics",
+          "cross_border_safety",
+          "trusted_contact"
+        ]
+      },
+      "ConsentAction": {
+        "type": "string",
+        "enum": [
+          "granted",
+          "withdrawn"
+        ]
+      },
+      "ConsentHistoryItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ConsentRecordKind"
+          },
+          "action": {
+            "$ref": "#/components/schemas/ConsentAction"
+          },
+          "version": {
+            "type": "string"
+          },
+          "document": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              },
+              "locale": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "version",
+              "locale"
+            ],
+            "additionalProperties": false,
+            "description": "The legal document the consent names, when it names one."
+          },
+          "screen_code": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "action",
+          "version",
+          "document",
+          "screen_code",
+          "created_at"
+        ],
+        "additionalProperties": false
+      },
+      "SensitiveConsents": {
+        "type": "object",
+        "properties": {
+          "genotype": {
+            "$ref": "#/components/schemas/SensitiveConsentState"
+          },
+          "faith": {
+            "$ref": "#/components/schemas/SensitiveConsentState"
+          }
+        },
+        "required": [
+          "genotype",
+          "faith"
+        ],
+        "additionalProperties": false
+      },
+      "SensitiveConsentState": {
+        "type": "object",
+        "properties": {
+          "granted": {
+            "type": "boolean",
+            "description": "The newest row of the kind is a grant."
+          },
+          "erase_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Genotype and faith only: while an `erase_sensitive` request opened by a withdrawal is open, the date by which `sensitive.erase` erases the answers given before it (its `due_at`, from `privacy.sla_days.erase_sensitive`); otherwise null."
+          }
+        },
+        "required": [
+          "granted",
+          "erase_by"
+        ],
+        "additionalProperties": false
+      },
+      "SensitiveConsentsRequest": {
+        "type": "object",
+        "properties": {
+          "genotype": {
+            "type": "boolean"
+          },
+          "faith": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "description": "LG6 switches: `true` grants the consent, `false` withdraws it. A switch already in the state asked writes nothing. Answers are never sent here."
       },
       "TrustedContacts": {
         "type": "object",

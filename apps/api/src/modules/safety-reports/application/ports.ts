@@ -32,6 +32,8 @@ export interface VersionedReport {
 /** The A14 report service the routes call. */
 export interface SafetyReports {
   list(actor: ReportActor, query: ReportListQuery): Promise<ReportPage>;
+  /** One report as the list shows it, with its version (P-0653); 404 outside the actor's scope. */
+  get(actor: ReportActor, reportId: string): Promise<VersionedReport>;
   /** Triage under `If-Match`: `expected` is the version the admin read. */
   triage(
     actor: ReportActor,

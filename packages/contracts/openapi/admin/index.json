@@ -39,6 +39,7 @@
     "paths-members.json",
     "paths-notifications.json",
     "paths-permissions.json",
+    "paths-privacy.json",
     "paths-prompts.json",
     "paths-reports.json",
     "paths-risk.json",

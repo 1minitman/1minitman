@@ -433,4 +433,44 @@ describe.skipIf(!url || !ownerUrl)('disputes on PostgreSQL', () => {
       store.decide(context('no such dispute'), crypto.randomUUID(), { action: 'accept' }),
     ).rejects.toMatchObject({ code: 'not_found' });
   });
+
+  // GAP-MOD14-55 (P-0641; coordinator, 16 Dec 2026): the pack never lists a safety-channel ticket,
+  // whoever builds it, global `cases.read` included: nothing trust and safety's leaves the platform
+  // for a payment processor. The member's other tickets are listed as before.
+  test('the evidence pack: never a safety ticket, even for a builder holding global cases.read', async () => {
+    const store = postgresDisputeStore(database);
+    const refsOf = async (id: string) => {
+      const pack = await store.buildEvidence(context('reviewing the chargeback'), id);
+      const communications = pack.evidence.find((s) => s.key === 'communications')!;
+      return ((communications.facts.tickets ?? []) as { ref: string }[]).map((t) => t.ref);
+    };
+    const d = await disputed();
+    const kept: string[] = [];
+    for (const channel of ['web_form', 'in_app_chat']) {
+      const [row] = await owner<{ ref: string }[]>`
+        INSERT INTO support_tickets (user_id, channel, subject)
+        VALUES (${d.user}::uuid, ${channel}::ticket_channel_t, 'About my charge')
+        RETURNING public_ref AS ref`;
+      kept.push(row!.ref);
+    }
+    const [safety] = await owner<{ ref: string }[]>`
+      INSERT INTO support_tickets (user_id, channel, subject, status)
+      VALUES (${d.user}::uuid, 'safety', 'Safety report', 'pending_agent')
+      RETURNING public_ref AS ref`;
+    // The test admin holds no role: no cases.read.
+    expect(await refsOf(d.id)).toEqual(kept);
+    const [grant] = await owner<{ id: string }[]>`
+      INSERT INTO admin_user_roles (admin_id, role_id, scope_kind, scope_value)
+      SELECT ${admin}::uuid, id, 'global', NULL FROM admin_roles WHERE key = 'reviewer'
+      RETURNING id::text AS id`;
+    try {
+      const refs = await refsOf(d.id);
+      expect(refs).toEqual(kept);
+      expect(refs).not.toContain(safety!.ref);
+      const stored = JSON.stringify((await store.get(d.id))!.evidence);
+      expect(stored).not.toContain(safety!.ref);
+    } finally {
+      await owner`DELETE FROM admin_user_roles WHERE id = ${grant!.id}::uuid`;
+    }
+  });
 });

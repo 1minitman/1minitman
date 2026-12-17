@@ -127,6 +127,12 @@ import {
 } from './modules/notifications';
 import { createLegalRepository, registerLegalExecutors } from './modules/legal-documents';
 import {
+  createAdminConsentReads,
+  createMemberConsents,
+  postgresMemberConsentStore,
+  privacyVersionFrom,
+} from './modules/privacy';
+import {
   createConfigAdminRepository,
   createConfigBootstrapModule,
   createPlatformConfigModule,
@@ -287,7 +293,12 @@ import {
   redisPendingPhones,
 } from './modules/verification';
 import { createMemberBillingStore, invoiceStorageFromEnv } from './modules/billing';
-import { createMemberReveals, createRevealStore } from './modules/member-administration';
+import {
+  createMemberDirectory,
+  createMemberReveals,
+  createRevealStore,
+  registerMemberExportExecutors,
+} from './modules/member-administration';
 import {
   createMember360Store,
   createRowReveals,
@@ -566,6 +577,7 @@ registerTemplateExecutors(adminAccess.approvalRegistry);
 // MOD-16-API-01 (P-0575): publishing a legal version, four eyes under legal.publish.
 registerLegalExecutors(adminAccess.approvalRegistry);
 registerBroadcastExecutors(adminAccess.approvalRegistry);
+registerMemberExportExecutors(adminAccess.approvalRegistry);
 registerAnnouncementExecutors(adminAccess.approvalRegistry);
 // MOD-09-API-09: abuse rules change only by approval (rule 28).
 registerRuleExecutors(adminAccess.approvalRegistry);
@@ -1130,6 +1142,12 @@ const app = createApp({
     ...(memberOAuth ? { memberOAuth } : {}),
     memberOnboarding,
     memberSetup,
+    // MOD-16-API-02 (P-0592): the consent history and the genotype and faith switches; a switch's
+    // row records the Privacy Policy version MOD-03's legal read serves (GAP-MOD16-25).
+    memberConsents: createMemberConsents({
+      store: postgresMemberConsentStore(database),
+      privacyVersion: privacyVersionFrom((kind, locale) => memberSetup.readLegal(kind, locale)),
+    }),
     // MOD-06-API-02: B0 and B7.
     memberBadge: postgresBadgeStore(database, pendingReplay),
     // MOD-06-API-05: submit, status and fix; payment is the sandbox fake outside production and
@@ -1371,6 +1389,8 @@ const app = createApp({
       breakGlass: adminAccess.breakGlass,
     },
     legalDocuments: createLegalRepository(adminDatabase),
+    // MOD-16-API-02 (P-0592): A36 Consents, consent state only.
+    privacyConsents: createAdminConsentReads(adminDatabase),
     notificationTemplates: {
       repository: createTemplateRepository(adminDatabase),
       // MOD-11-API-04b: preview and the e-mail test send, through the API's e-mail sender. Both
@@ -1392,7 +1412,10 @@ const app = createApp({
     notificationLogs: createDeliveryLogs({ database: adminDatabase }),
     console: { repository: createConsoleRepository(adminDatabase) },
     // MOD-05-API-01: the PII reveal on the admin pool.
-    memberAdmin: { reveals: createMemberReveals({ store: createRevealStore(adminDatabase) }) },
+    memberAdmin: {
+      reveals: createMemberReveals({ store: createRevealStore(adminDatabase) }),
+      directory: createMemberDirectory(adminDatabase),
+    },
     // MOD-05-API-03a: Member 360 and the row-level reveal on the admin pool.
     member360: {
       reads: createMember360Store(adminDatabase),

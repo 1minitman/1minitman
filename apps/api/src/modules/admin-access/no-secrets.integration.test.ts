@@ -58,6 +58,7 @@ import {
 } from '../platform-config';
 import {
   createMember360Store,
+  createMemberDirectory,
   createMemberReveals,
   createRevealStore,
   createRowReveals,
@@ -81,6 +82,7 @@ import { postgresCmsSettingsStore, postgresCmsStore } from '../cms';
 import { createBadgeReviewModule } from '../verification';
 import { createSafetyAppealsModule } from '../safety-appeals';
 import { createLegalRepository } from '../legal-documents';
+import { createAdminConsentReads } from '../privacy';
 import { newRecoveryCodes } from './domain/recovery-codes';
 import { base32Decode, base32Encode, generateTotpSecret, totpCode, totpStep } from './domain/totp';
 import {
@@ -253,6 +255,8 @@ export const NO_SUCCESS: Record<string, string> = {
     'needs an open dispute, which only billing.disputes_sync writes from Flutterwave; the disputes integration test proves the 202 (MOD-10-API-08b)',
   'POST /break-glass/close':
     'needs an open break-glass grant on the single break-glass account of the shared database; opening one ends that account’s sessions and opens an incident',
+  'POST /members/exports':
+    'needs members in the shared database inside the scan admin’s scope, and answers only 202 for an approval request; its own test proves the request and the export (member-directory.integration.test.ts)',
   'POST /exports/{id}/download-link':
     'needs a finished export file, which the export worker builds in object storage; the scan runs no worker',
   'POST /catalogues/prompts': CONFIG_WRITE,
@@ -673,6 +677,9 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
     if (path === '/saved-views') return '?module=A98';
     // A17 related accounts are read per member; an unknown member answers 404.
     if (path === '/risk/identity-links') return `?user_id=${crypto.randomUUID()}`;
+    // MOD-16-API-02 (P-0592): A36 Consents of the scan member, whose consent record carries an
+    // address and a user agent that are needles (masked in the answer).
+    if (path === '/privacy/consents') return memberId ? `?user_id=${memberId}` : '';
     // A rotation week's Monday and a city id; with no turns there the list is empty or a 404.
     if (path === '/spotlight') return '?week=2026-12-14&city_id=1';
     // The A34 analytics tabs (MOD-18-API-04b, P-0607) read a range of UTC days (rule 15: at most 90).
@@ -821,7 +828,10 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
         }),
       },
       notificationLogs: createDeliveryLogs({ database }),
-      memberAdmin: { reveals: createMemberReveals({ store: createRevealStore(database) }) },
+      memberAdmin: {
+        reveals: createMemberReveals({ store: createRevealStore(database) }),
+        directory: createMemberDirectory(database),
+      },
       member360: {
         reads: createMember360Store(database),
         rowReveals: createRowReveals({ store: createRowRevealStore(database) }),
@@ -948,6 +958,8 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       },
       // MOD-16-API-01 (P-0575): legal authoring on the real store.
       legalDocuments: createLegalRepository(database),
+      // MOD-16-API-02 (P-0592): A36 Consents on the real store.
+      privacyConsents: createAdminConsentReads(database),
       // MOD-06-API-07: A12 on the real store.
       badgeReview: {
         review: createBadgeReviewModule({

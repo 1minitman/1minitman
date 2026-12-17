@@ -1,6 +1,7 @@
 import { expect } from 'bun:test';
 import { PROBLEM_TYPE_PREFIX } from '@1minitman/contracts';
 import { PROBLEM_CODES_EXTENSION } from '@1minitman/contracts/routes';
+import { type DeriveContext, deriveResponses } from '../platform/http/derive-responses';
 import type { ZodType } from 'zod';
 
 // A response against its operation's contract (MOD-19-QA-followup-route-coverage-1, P-0603;
@@ -24,10 +25,13 @@ export interface ContractRoute {
  * `expected` is the status the case means to reach.
  */
 export const expectContract = async (
-  route: ContractRoute,
+  authored: ContractRoute,
   res: Response,
   expected: number,
+  ctx: DeriveContext = {},
 ): Promise<unknown> => {
+  // Judged against what the router registers: the route plus the platform's answers (P-0630).
+  const route = deriveResponses(authored, ctx);
   const where = `${route.method.toUpperCase()} ${route.path}`;
   expect({ where, status: res.status }).toEqual({ where, status: expected });
   const declared = route.responses[res.status] as Declared | undefined;
