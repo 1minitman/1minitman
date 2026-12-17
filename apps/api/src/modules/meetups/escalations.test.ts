@@ -29,6 +29,7 @@ const store = (over: Partial<EscalationsStore> = {}): EscalationsStore => ({
   step: () => Promise.resolve(written),
   assign: () => Promise.resolve(written),
   raised: () => Promise.resolve(written),
+  reveal: (_a, _i, input) => Promise.resolve({ kind: input.kind, phone: null, coarse_area: null }),
   ...over,
 });
 
