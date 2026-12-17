@@ -54,6 +54,7 @@ export const createModeration = (deps: ModerationDeps) => {
               kind: effects.notify.kind,
               memberId: effects.memberId,
               reasonCode: effects.notify.reasonCode,
+              memberMessageKey: effects.notify.memberMessageKey,
             })
           : undefined,
       ],

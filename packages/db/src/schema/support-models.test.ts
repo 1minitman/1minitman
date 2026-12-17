@@ -289,18 +289,20 @@ describe.skipIf(!ready)('MOD-14 support models on PostgreSQL', () => {
     expect(read.request!.publicRef).toMatch(/^PR-\d+$/);
   });
 
-  test('0138: web_uploads.scan is catalogued, on upload complete, not runnable from the Jobs page', async () => {
+  // 0138 seeds the row; 0164 (P-0567, TRX-352) makes it a 5-minute sweep that may be run from the
+  // Jobs page. The row after every migration is 0164's.
+  test('0138 then 0164: web_uploads.scan is catalogued as a 5-minute sweep, runnable from the Jobs page', async () => {
     const rows = await worker.db.execute<Record<string, unknown>>(sql`
       SELECT schedule, module, run_now_allowed, is_destructive, is_active, cron
         FROM worker_jobs WHERE name = 'web_uploads.scan'`);
     expect([...rows]).toEqual([
       {
-        schedule: 'on upload complete',
+        schedule: 'every 5 minutes',
         module: 'A29',
-        run_now_allowed: false,
+        run_now_allowed: true,
         is_destructive: false,
         is_active: true,
-        cron: null,
+        cron: '*/5 * * * *',
       },
     ]);
   });

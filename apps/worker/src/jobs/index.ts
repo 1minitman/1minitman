@@ -8,11 +8,13 @@ import { billingSync } from './billing-sync';
 import { badgeAutodecide } from './badge-autodecide';
 import { spotlightSchedule } from './spotlight-schedule';
 import { spotlightStart } from './spotlight-start';
+import { checkinDue, checkinEscalate } from './checkin-jobs';
 import { dmExpire } from './dm-expire';
 import { introExpire } from './intro-expire';
 import { auditVerifyChain } from './audit-verify-chain';
 import { blocksFinalize } from './blocks-finalize';
 import { badgeReminders } from './badge-reminders';
+import { meetupReminders } from './meetup-reminders';
 import { badgeRefundsFromProcess, createBadgeRefund } from './badge-refund';
 import { casesReleaseStale } from './cases-release-stale';
 import { createLivenessPurge, livenessVendorFromProcess } from './liveness-purge';
@@ -49,6 +51,12 @@ import { cooldownsPurge } from './cooldowns-purge';
 import { groupInvitesExpire } from './group-invites-expire';
 import { newsletterPurge } from './newsletter-purge';
 import { quotaReset } from './quota-reset';
+import { createContactRetention } from './contact-retention';
+import { helpStaleReview } from './help-stale-review';
+import { createWebUploadsPurge } from './web-uploads-purge';
+import { createWebUploadsScan } from './web-uploads-scan';
+import { placeholderUploadScanner } from '../web-uploads/scanner';
+import { webUploadStorageFromProcess } from '../web-uploads/storage';
 
 export { pendingJobs } from './pending';
 
@@ -96,6 +104,9 @@ export const jobs: JobDefinition[] = [
   // MOD-08-WRK-01 and -03 (P-0440, P-0441, TRX-242, TRX-245): intro and DM request expiry.
   introExpire,
   dmExpire,
+  // MOD-13-WRK-02 (P-0564, TRX-349): the safety check-in at its time, and the missed check-in.
+  checkinDue,
+  checkinEscalate,
   // Member auth (MOD-03-WRK-01).
   authDeviceChallengesExpire,
   authOnboardingPurge,
@@ -126,6 +137,9 @@ export const jobs: JobDefinition[] = [
   badgeReminders,
   createBadgeRefund({ refunds: badgeRefundsFromProcess }),
   createLivenessPurge({ vendor: livenessVendorFromProcess }),
+  // MOD-13-WRK-01 (P-0623, TRX-406): group event reminders (N08), date invite expiry and meet-up
+  // completion.
+  meetupReminders,
   // MOD-08-WRK-04 (TRX-268): the message purge; held messages kept (migration 0093).
   messagesPurge,
   // MOD-08-WRK-02 (TRX-269): the intro purge; the media buckets are read when each run starts, so
@@ -149,4 +163,21 @@ export const jobs: JobDefinition[] = [
   ]),
   // Deferred block effects after the undo window (MOD-09-WRK-02, TRX-286).
   blocksFinalize,
+  // MOD-14-WRK-01 (P-0567, TRX-352): website uploads and submissions. The scan runs the
+  // PLACEHOLDER scanner (GAP-MOD14-37) until the owner-reserved ClamAV PR (DEC-036); the quarantine
+  // bucket is read when each run starts.
+  createWebUploadsScan({
+    storage: webUploadStorageFromProcess,
+    scanner: placeholderUploadScanner(process.env.APP_ENV ?? 'local'),
+    appEnv: process.env.APP_ENV ?? 'local',
+  }),
+  createWebUploadsPurge({
+    storage: webUploadStorageFromProcess,
+    appEnv: process.env.APP_ENV ?? 'local',
+  }),
+  createContactRetention({
+    storage: webUploadStorageFromProcess,
+    appEnv: process.env.APP_ENV ?? 'local',
+  }),
+  helpStaleReview,
 ];

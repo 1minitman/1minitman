@@ -6,15 +6,19 @@ import {
   redisLivePresence,
 } from './modules/discovery';
 import {
+  createGroupsAdmin,
   createGroupsCreate,
   createGroupsInvites,
+  createGroupsManage,
   createGroupsMembership,
   createGroupsMessages,
   createGroupsReads,
   groupMessagesCodec,
   groupsCodecs,
   groupsInvitesCodecs,
+  postgresGroupsAdminStore,
   postgresGroupsInvitesStore,
+  postgresGroupsManageStore,
   postgresGroupsMessagesStore,
   postgresGroupsReader,
   postgresGroupsMembershipWriter,
@@ -91,6 +95,7 @@ import {
   createMemberOptionsSource,
   registerCatalogueExecutors,
 } from './modules/catalogues';
+import { postgresCmsStore } from './modules/cms';
 import {
   createWebCheckoutModule,
   postgresDisputeStore,
@@ -134,6 +139,13 @@ import {
 import { FORM_TIMING_KEYS, formTokensFor } from './modules/public-forms';
 import { parseLimits, postgresWebUploadStore, WEB_UPLOAD_KEYS } from './modules/web-uploads';
 import { NEWSLETTER_SETTING_KEYS, postgresNewsletterStore } from './modules/newsletter';
+import {
+  CONTACT_KEYS,
+  parseContactLimits,
+  placeholderCaseOpener,
+  placeholderTicketOpener,
+  postgresContactStore,
+} from './modules/contact';
 import {
   accessTokenIssuer,
   accessTokenKeysFromEnv,
@@ -206,6 +218,11 @@ import {
 import { blockedListCodec, createBlockService, postgresBlockStore } from './modules/safety-blocks';
 import {
   createMeetups,
+  createTwilioSmsWebhookVendor,
+  createTrustedContacts,
+  createSharePage,
+  postgresShareStore,
+  postgresTrustedContactsStore,
   createVenuesSearch,
   postgresMeetupsStore,
   postgresVenuesReader,
@@ -249,6 +266,7 @@ import {
 } from './platform/rate-limit';
 import { createAdminSearch, createAdminSearchRegistry } from './platform/search';
 import { createConsoleRepository } from './modules/console';
+import { postgresAgeCheckSubmitter } from './modules/safety-age-check';
 import {
   createAppealService,
   createStandingService,
@@ -448,6 +466,25 @@ const notifications = createNotifications({ env, webhooks, logger });
 
 // MOD-10-API-03: the RevenueCat webhook on the same intake; 503 until its secret is set.
 registerBillingWebhooks({ env, webhooks, logger });
+
+// A trusted contact's YES / STOP reply by SMS (MOD-13-API-07, P-0586): `/webhooks/twilio-sms`, on
+// only with Twilio's auth token and the API's public URL (the signature covers the full URL);
+// otherwise 404, so nothing unsigned is ever taken. The worker applies the stored replies.
+if (env.TWILIO_AUTH_TOKEN && env.PUBLIC_API_URL) {
+  webhooks.register(
+    createTwilioSmsWebhookVendor({
+      authToken: env.TWILIO_AUTH_TOKEN,
+      publicApiUrl: env.PUBLIC_API_URL,
+    }),
+  );
+} else if (env.APP_ENV !== 'local') {
+  logger.warn('trusted-contact replies are off: Twilio webhook not configured', {
+    missing: [
+      ...(env.TWILIO_AUTH_TOKEN ? [] : ['TWILIO_AUTH_TOKEN']),
+      ...(env.PUBLIC_API_URL ? [] : ['PUBLIC_API_URL']),
+    ],
+  });
+}
 
 // Field encryption of `_enc` columns (TRX-057, 1MM-ADR-0083): KMS in production, the local
 // master key before it. Without a key every `_enc` read and write refuses (503).
@@ -945,6 +982,30 @@ const app = createApp({
       store: postgresWebUploadStore(database),
       ...(exportsStorage ? { storage: exportsStorage } : {}),
     },
+    // MOD-14-API-07 (P-0565, TRX-350): website contact submissions and safety reports. Routing
+    // runs through placeholder ports until the ticket desk and MOD-09's case port land
+    // (GAP-MOD14-31).
+    contact: {
+      store: postgresContactStore(database),
+      cipher: fieldKeys ? createFieldCipher(fieldKeys) : null,
+      tickets: placeholderTicketOpener(env.APP_ENV),
+      cases: placeholderCaseOpener(env.APP_ENV),
+      limits: async () =>
+        parseContactLimits({
+          retentionMonths: await platformConfig.remoteConfig.getOr(
+            CONTACT_KEYS.retentionMonths[0],
+            CONTACT_KEYS.retentionMonths[1],
+          ),
+          maxAttachments: await platformConfig.remoteConfig.getOr(
+            CONTACT_KEYS.maxAttachments[0],
+            CONTACT_KEYS.maxAttachments[1],
+          ),
+          safetyMaxAttachments: await platformConfig.remoteConfig.getOr(
+            CONTACT_KEYS.safetyMaxAttachments[0],
+            CONTACT_KEYS.safetyMaxAttachments[1],
+          ),
+        }),
+    },
     // MOD-11-API-07 (P-0559, TRX-344): the website newsletter (double opt-in, W03 by the outbox).
     newsletter: postgresNewsletterStore({
       database,
@@ -1022,6 +1083,15 @@ const app = createApp({
       reports: safetyReports,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
     },
+    // MOD-12-API-09 (TRX-369): A18 Groups for staff, written by the admin API itself.
+    adminGroups: {
+      groups: createGroupsAdmin({
+        store: postgresGroupsAdminStore(adminDatabase),
+        publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
+        logger,
+      }),
+      scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
+    },
     badgeReview: {
       review: badgeReview,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
@@ -1089,6 +1159,16 @@ const app = createApp({
       flags: platformConfig.flags,
       codecs: groupsInvitesCodecs(),
     }),
+    // MOD-12-API-08 (TRX-365): the owner and admin controls through 0175's definers.
+    memberGroupsManage: createGroupsManage({
+      store: postgresGroupsManageStore(database),
+      writer: postgresGroupsWriter(database),
+      reads: groupsReads,
+      flags: platformConfig.flags,
+      abuse: postgresAbuseRuleEvaluator({ database, logger, limiter: rateLimits.limiter }),
+      publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
+      logger,
+    }),
     // MOD-12-API-06 (TRX-345): group messages through 0158's definers.
     memberGroupsMessages: createGroupsMessages({
       store: postgresGroupsMessagesStore(database),
@@ -1123,6 +1203,10 @@ const app = createApp({
       reader: postgresVenuesReader(database),
       codecs: venuesCodecs(),
     }),
+    // MOD-13-API-06 (TRX-362): LG5, by token hash through 0142's definers.
+    publicSharePage: createSharePage({ store: postgresShareStore(database) }),
+    // MOD-13-API-05 (TRX-353): trusted contacts through migration 0165's definers.
+    memberTrustedContacts: createTrustedContacts({ store: postgresTrustedContactsStore(database) }),
     // MOD-13-API-03 (TRX-340): meet-ups through migration 0154's definers.
     memberMeetups: createMeetups({
       store: postgresMeetupsStore(database),
@@ -1223,9 +1307,16 @@ const app = createApp({
     // MOD-09-API-02b (TRX-281): the client abuse-rule pack.
     memberRulePack: postgresRulePackSource(database),
     memberStanding: {
-      standing: createStandingService({ store: postgresStandingStore(database) }),
+      standing: createStandingService({
+        store: postgresStandingStore(database),
+        // MOD-16-API-01b (GAP-MOD16-22): the re-accept block, from the member set-up module.
+        legal: { pendingFor: (memberId) => memberSetup.legalPending({ memberId }) },
+        logger,
+      }),
       appeals: createAppealService({ store: postgresStandingStore(database) }),
     },
+    // MOD-09-API-05 (P-0502): the member's ID for an age check, through submit_age_check().
+    memberAgeCheck: postgresAgeCheckSubmitter(database),
     memberAnnouncements: createMemberAnnouncements(database),
     memberPushTokens: createMemberPushTokens(database),
     memberPreferences: createMemberPreferences(database),
@@ -1332,6 +1423,8 @@ const app = createApp({
       admin: postgresSpotlightAdmin(adminDatabase),
       scopesOf: (adminId) => adminScopes(adminDatabase, adminId, SPOTLIGHT_PERMISSION),
     },
+    // MOD-15-API-02: A28 pages, sections and blocks, as the admin API (never the member API, TRX-341).
+    cms: { store: postgresCmsStore(adminDatabase) },
   },
 });
 

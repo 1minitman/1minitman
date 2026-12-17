@@ -181,7 +181,13 @@ export const meetupCheckinRoute = createRoute({
     '`ok` closes the check-in (rule 10); `need_help` raises a `need_help` escalation at once (rule 12). Once only: 409 `illegal_state` when already answered or cancelled.',
   request: { params: MeetupIdParamsSchema, body: json(MeetupCheckinRequestSchema) },
   responses: {
-    ...problemResponses(...SESSION, 'validation', 'not_found', 'rate_limited', 'illegal_state'),
+    ...problemResponses(
+      ...memberGuardProblems(),
+      'validation',
+      'not_found',
+      'rate_limited',
+      'illegal_state',
+    ),
     200: { description: 'The check-in.', content: body(MeetupCheckinSchema) },
   },
 });
@@ -195,7 +201,7 @@ export const meetupCheckinSnoozeRoute = createRoute({
     'Moves `due_at` and `respond_by` by `checkin.snooze_minutes` and counts one snooze, up to `checkin.max_snoozes` (rule 10). 409 `illegal_state` at the limit or once alerted.',
   request: { params: MeetupIdParamsSchema },
   responses: {
-    ...problemResponses(...SESSION, 'not_found', 'rate_limited', 'illegal_state'),
+    ...problemResponses(...memberGuardProblems(), 'not_found', 'rate_limited', 'illegal_state'),
     200: { description: 'The moved check-in.', content: body(MeetupCheckinSchema) },
   },
 });
@@ -221,7 +227,7 @@ export const trustedContactsListRoute = createRoute({
   summary: 'Trusted contacts (LG4)',
   description: 'The caller’s live contacts with their status (Active, or Waiting for yes).',
   responses: {
-    ...problemResponses(...SESSION, 'rate_limited'),
+    ...problemResponses(...memberGuardProblems(), 'rate_limited'),
     200: { description: 'The contacts.', content: body(TrustedContactsSchema) },
   },
 });
@@ -235,7 +241,7 @@ export const trustedContactAddRoute = createRoute({
     'Starts `waiting_opt_in` and queues exactly one opt-in message (rule 14). At most `trusted_contacts.max` live contacts and no duplicate number (rule 13): 409 `illegal_state`; 422 `validation` for an invalid number or the member’s own.',
   request: { body: json(AddTrustedContactRequestSchema) },
   responses: {
-    ...problemResponses(...SESSION, 'validation', 'rate_limited', 'illegal_state'),
+    ...problemResponses(...memberGuardProblems(), 'validation', 'rate_limited', 'illegal_state'),
     201: { description: 'The new contact.', content: body(TrustedContactSchema) },
   },
 });
@@ -249,7 +255,7 @@ export const trustedContactRemoveRoute = createRoute({
     'TRX-037 replaces the id-less route. The contact’s live share links are revoked. Safe to repeat; 404 for another member’s contact.',
   request: { params: TrustedContactIdParamsSchema },
   responses: {
-    ...problemResponses(...SESSION, 'not_found', 'rate_limited'),
+    ...problemResponses(...memberGuardProblems(), 'not_found', 'rate_limited'),
     204: { description: 'Removed.' },
   },
 });
@@ -263,7 +269,7 @@ export const safetyHelpRoute = createRoute({
     'Raises a `need_help` or `emergency_call` escalation at once (rule 12; GAP-MOD13-04 as ruled). The same `client_id` raises one escalation. Over `safety.help` the request is still accepted and merged into the open escalation (0141). No location is taken (GAP-MOD13-03 open).',
   request: { body: json(SafetyHelpRequestSchema) },
   responses: {
-    ...problemResponses(...SESSION, 'validation', 'not_found', 'rate_limited'),
+    ...problemResponses(...memberGuardProblems(), 'validation', 'not_found', 'rate_limited'),
     201: { description: 'The escalation’s reference.', content: body(SafetyHelpResultSchema) },
   },
 });

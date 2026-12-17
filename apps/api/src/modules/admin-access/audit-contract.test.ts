@@ -32,7 +32,9 @@ interface Row {
     | 'MOD-09'
     | 'MOD-10'
     | 'MOD-11'
+    | 'MOD-12'
     | 'MOD-14'
+    | 'MOD-15'
     | 'MOD-16';
   writes: string[][];
   executes?: string;
@@ -55,6 +57,12 @@ const mod04 = (...writes: string[][]): Row => ({
   writes,
   proof: "MOD-04's own tests (media-moderation/moderation.integration.test.ts)",
 });
+// MOD-12-API-09 (P-0584): A18 Groups; GAP-MOD12-22 names group.resume and group.member_remove.
+const mod12 = (...writes: string[][]): Row => ({
+  module: 'MOD-12',
+  writes,
+  proof: "MOD-12's own tests (groups/groups-admin.integration.test.ts)",
+});
 const mod09 = (...writes: string[][]): Row => ({
   module: 'MOD-09',
   writes,
@@ -64,6 +72,25 @@ const P0490_PROOF = [
   "MOD-09's own tests (safety-cases/case-extras.integration.test.ts)",
   "MOD-09's own tests (safety-cases/age-check.integration.test.ts)",
 ];
+/** MOD-15 A28 (MOD-15-API-02): one audit action per write; a refusal writes none. */
+const mod15 = (action: string): Row => ({
+  module: 'MOD-15',
+  writes: [[action], []],
+  proof: "MOD-15's own tests (cms/cms.integration.test.ts)",
+});
+/** The writes of a content resource: create, edit, the workflow steps, restore. */
+const cmsResource = (path: string, noun: 'page' | 'block') => ({
+  [`POST /admin/v1${path}`]: mod15(`cms.${noun}.create`),
+  [`PATCH /admin/v1${path}/{id}`]: mod15(`cms.${noun}.update`),
+  ...Object.fromEntries(
+    ['submit', 'approve', 'return', 'publish', 'schedule', 'unpublish', 'archive'].map((step) => [
+      `POST /admin/v1${path}/{id}/${step}`,
+      mod15(`cms.${noun}.${step}`),
+    ]),
+  ),
+  [`POST /admin/v1${path}/{id}/native-review`]: mod15(`cms.${noun}.native_review`),
+  [`POST /admin/v1${path}/{id}/revisions/{rev}/restore`]: mod15(`cms.${noun}.restore`),
+});
 const catalogue = (resource: string, ...more: string[][]) => ({
   create: mod02([`catalogue.${resource}.create`]),
   patch: mod02([`catalogue.${resource}.update`], [`catalogue.${resource}.deactivate`], ...more),
@@ -632,6 +659,13 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     ['media.reject'],
   ),
   'POST /admin/v1/media/bulk-decide': mod04(['media.bulk_decide']),
+  'POST /admin/v1/groups/{id}/approve': mod12(['group.approve']),
+  'POST /admin/v1/groups/{id}/pause': mod12(['group.pause']),
+  'POST /admin/v1/groups/{id}/resume': mod12(['group.resume']),
+  'POST /admin/v1/groups/{id}/remove': mod12(['group.remove']),
+  'POST /admin/v1/groups/{id}/transfer': mod12(['group.transfer']),
+  'POST /admin/v1/groups/{id}/request-rename': mod12(['group.reject_name']),
+  'POST /admin/v1/groups/{id}/members/{userId}/remove': mod12(['group.member_remove']),
 
   // MOD-06 A12 (MOD-06-API-07, TRX-222): each write one audit action. "Also ban" (rule 16) asks
   // A11's approval after the decision commits, in its own transaction: `member.ban.request` with
@@ -786,6 +820,17 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     proof: LEGAL_PROOF,
   },
   'POST /admin/v1/legal/{id}/publish': gated('legal.publish', LEGAL_PROOF, 'MOD-16'),
+  // MOD-15 A28 pages, sections and blocks (MOD-15-API-02, P-0571, TRX-356).
+  ...cmsResource('/cms/pages', 'page'),
+  'PUT /admin/v1/cms/pages/{id}/sections': mod15('cms.page.update'),
+  ...cmsResource('/cms/blocks', 'block'),
+  'DELETE /admin/v1/cms/blocks/{id}': mod15('cms.block.delete'),
+  // MOD-16-API-01b (P-0583, TRX-368; GAP-MOD16-18): the native review of a pcm or fr draft.
+  'POST /admin/v1/legal/{id}/native-review': {
+    module: 'MOD-16',
+    writes: [['legal.version.native_review']],
+    proof: LEGAL_PROOF,
+  },
 
   // MOD-11 templates (MOD-11-API-04a, TRX-152): a create, and a PATCH that is either a direct
   // edit or, for `required_channels` alone, an approval request (GAP-MOD11-17).
@@ -997,7 +1042,9 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus MOD-14-API-03's five support-inbox writes (P-0546).
     // Plus MOD-14-API-04's twelve help-centre and support-macro writes (P-0572).
     // Plus MOD-16-API-01's three legal writes (P-0575).
-    expect(writes.length).toBe(170);
+    // Plus MOD-15-API-02's 24 page, section and block writes (P-0571).
+    // Plus MOD-16-API-01b's legal native review (P-0583).
+    expect(writes.length).toBe(202);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

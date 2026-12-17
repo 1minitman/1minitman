@@ -47,6 +47,11 @@ export type MeetupRefusal =
   | 'expired'
   | 'full'
   | 'not_blocked'
+  | 'snooze_limit'
+  | 'contact_limit'
+  | 'duplicate_contact'
+  | 'own_number'
+  | 'not_due'
   | 'conversation_limit';
 
 const REFUSALS: Record<string, Record<string, MeetupRefusal>> = {
@@ -55,6 +60,7 @@ const REFUSALS: Record<string, Record<string, MeetupRefusal>> = {
     'venue not usable': 'venue_not_usable',
     'time in the past': 'time_in_past',
     'ends before it starts': 'ends_before_start',
+    'own number': 'own_number',
   },
   P0002: { 'not found': 'not_found' },
   '42501': {
@@ -70,6 +76,10 @@ const REFUSALS: Record<string, Record<string, MeetupRefusal>> = {
     expired: 'expired',
     full: 'full',
     'not blocked': 'not_blocked',
+    'snooze limit': 'snooze_limit',
+    'contact limit': 'contact_limit',
+    'duplicate contact': 'duplicate_contact',
+    'not due': 'not_due',
   },
   '53400': { 'conversation limit': 'conversation_limit' },
 };
@@ -187,4 +197,102 @@ export const cancelMeetupsForPair = (
     const [row] = await savepoint.execute<{ n: number }>(sql`
       SELECT cancel_meetups_for_pair(${input.actorId}::uuid, ${input.otherId}::uuid) AS n`);
     return Number(row!.n);
+  });
+
+/** `answer_checkin(...)` (0161, rules 10 and 12): the check-in's id. */
+export const answerCheckin = (
+  tx: Tx,
+  input: { actorId: string; meetupId: string; response: 'ok' | 'need_help' },
+): Promise<MeetupWrite<string>> =>
+  attempt(tx, async (savepoint) => {
+    const [row] = await savepoint.execute<{ id: string }>(sql`
+      SELECT answer_checkin(${input.actorId}::uuid, ${input.meetupId}::uuid, ${input.response}::text)::text AS id`);
+    return row!.id;
+  });
+
+/** `snooze_checkin(...)` (0161, rule 10): the check-in's id. */
+export const snoozeCheckin = (
+  tx: Tx,
+  input: { actorId: string; meetupId: string },
+): Promise<MeetupWrite<string>> =>
+  attempt(tx, async (savepoint) => {
+    const [row] = await savepoint.execute<{ id: string }>(sql`
+      SELECT snooze_checkin(${input.actorId}::uuid, ${input.meetupId}::uuid)::text AS id`);
+    return row!.id;
+  });
+
+export type EscalationKind =
+  'missed_checkin' | 'need_help' | 'emergency_call' | 'urgent_report' | 'money_scam_pattern';
+
+export interface RaiseEscalationInput {
+  /** The member the escalation is about: from the member API, always the caller. */
+  userId: string;
+  kind: EscalationKind;
+  reportId?: string | null;
+  meetupId?: string | null;
+  checkinId?: string | null;
+  clientId?: string | null;
+}
+
+export interface RaisedEscalation {
+  id: string;
+  publicRef: string;
+  status: string;
+  /** False when a repeated client id or the member's open escalation took the call. */
+  created: boolean;
+}
+
+/** `raise_escalation(...)` (0161): POST /v1/safety/help and `raiseEscalation()` for MOD-09, MOD-14. */
+export const raiseEscalation = (
+  tx: Tx,
+  input: RaiseEscalationInput,
+): Promise<MeetupWrite<RaisedEscalation>> =>
+  attempt(tx, async (savepoint) => {
+    const [row] = await savepoint.execute<{
+      o_id: string;
+      o_public_ref: string;
+      o_status: string;
+      o_created: boolean;
+    }>(sql`
+      SELECT o_id::text AS o_id, o_public_ref, o_status, o_created
+        FROM raise_escalation(${input.userId}::uuid, ${input.kind}::escalation_kind_t,
+                              ${input.reportId ?? null}::uuid, ${input.meetupId ?? null}::uuid,
+                              ${input.checkinId ?? null}::uuid, ${input.clientId ?? null}::uuid)`);
+    return {
+      id: row!.o_id,
+      publicRef: row!.o_public_ref,
+      status: row!.o_status,
+      created: row!.o_created,
+    };
+  });
+
+export interface AddTrustedContactInput {
+  actorId: string;
+  name: string;
+  /** E.164. Never logged (rule 28). */
+  phone: string;
+  channel: 'sms' | 'whatsapp';
+  relationship: string | null;
+}
+
+/** `add_trusted_contact(...)` (0165, rules 13 and 14): the new contact's id. */
+export const addTrustedContact = (
+  tx: Tx,
+  input: AddTrustedContactInput,
+): Promise<MeetupWrite<string>> =>
+  attempt(tx, async (savepoint) => {
+    const [row] = await savepoint.execute<{ id: string }>(sql`
+      SELECT add_trusted_contact(${input.actorId}::uuid, ${input.name}::text, ${input.phone}::e164,
+                                 ${input.channel}::otp_channel_t, ${input.relationship}::text)::text AS id`);
+    return row!.id;
+  });
+
+/** `remove_trusted_contact(...)` (0165, TRX-037): safe to repeat. */
+export const removeTrustedContact = (
+  tx: Tx,
+  input: { actorId: string; contactId: string },
+): Promise<MeetupWrite<void>> =>
+  attempt(tx, async (savepoint) => {
+    await savepoint.execute(sql`
+      SELECT remove_trusted_contact(${input.actorId}::uuid, ${input.contactId}::uuid)`);
   });

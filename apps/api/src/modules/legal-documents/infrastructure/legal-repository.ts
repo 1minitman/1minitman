@@ -36,6 +36,8 @@ export const LEGAL_PLAIN = [
   'change_summary',
   'counsel_review_ref',
   'fallback_to_en',
+  'native_reviewed_by',
+  'native_reviewed_at',
 ] as const;
 
 const TOKEN = sql`((extract(epoch from updated_at) * 1000000)::bigint)::text`;
@@ -45,7 +47,8 @@ const COLUMNS = sql`id::text AS id, kind::text AS kind, locale::text AS locale, 
   short_version_md, body_md, is_material_change, status::text AS status, published_at,
   effective_at, reaccept_from, approved_by::text AS approved_by, approved_at,
   published_by::text AS published_by, change_summary, counsel_review_ref, fallback_to_en,
-  native_reviewed_at, updated_by::text AS updated_by, created_at, updated_at, ${TOKEN} AS etag`;
+  native_reviewed_by::text AS native_reviewed_by, native_reviewed_at,
+  updated_by::text AS updated_by, created_at, updated_at, ${TOKEN} AS etag`;
 
 const iso = (value: unknown): string | null =>
   value === null || value === undefined ? null : new Date(value as string | Date).toISOString();
@@ -69,6 +72,7 @@ export const toLegalRow = (row: Row): LegalRow => ({
   change_summary: (row.change_summary as string | null) ?? null,
   counsel_review_ref: (row.counsel_review_ref as string | null) ?? null,
   fallback_to_en: row.fallback_to_en as boolean,
+  native_reviewed_by: (row.native_reviewed_by as string | null) ?? null,
   native_reviewed_at: iso(row.native_reviewed_at),
   updated_by: (row.updated_by as string | null) ?? null,
   created_at: iso(row.created_at)!,
@@ -152,6 +156,8 @@ const assignment = (field: Settable, value: unknown): SQL => {
   if (TIMESTAMPS.includes(field)) return sql`${column} = ${value as string}::timestamptz`;
   return sql`${column} = ${value as string | boolean}`;
 };
+
+const NATIVE_FIELDS = ['native_reviewed_by', 'native_reviewed_at'] as const;
 
 const auditValues = (row: LegalRow, fields: readonly string[]): Row =>
   Object.fromEntries(fields.map((field) => [field, row[field as keyof LegalRow]]));
@@ -246,17 +252,56 @@ export const createLegalRepository = (database: Database): LegalRepository => {
                [
                  ...fields.map((field) => assignment(field, changes[field])),
                  sql`updated_by = ${adminId}::uuid`,
+                 // An edit voids the native review: the text it approved changed (rule 6;
+                 // MOD-16-API-01b, as help articles, GAP-MOD14-46).
+                 sql`native_reviewed_by = NULL`,
+                 sql`native_reviewed_at = NULL`,
                ],
                sql`, `,
              )}
            WHERE id = ${id}::uuid`);
         const after = await byId(tx, id);
+        const logged = row.native_reviewed_at === null ? fields : [...fields, ...NATIVE_FIELDS];
         await audit({
           action: 'legal.version.update',
           targetType: 'legal_documents',
           targetId: id,
-          before: auditValues(row, fields),
-          after: auditValues(after!, fields),
+          before: auditValues(row, logged),
+          after: auditValues(after!, logged),
+          plain: LEGAL_PLAIN,
+        });
+        return after!;
+      }),
+
+    nativeReview: (context, id) =>
+      audited(database, context, async (tx, audit) => {
+        const row = await byId(tx, id, true);
+        if (!row) return stop('not_found');
+        if (row.status === 'published') {
+          return stop('already_published', {
+            detail: 'A published version never changes; create a new version.',
+          });
+        }
+        if (row.status !== 'draft') {
+          return stop('illegal_state', { detail: `A ${row.status} row cannot be reviewed.` });
+        }
+        if (row.locale === 'en') {
+          return stop('illegal_state', { detail: 'An English version has no native review.' });
+        }
+        const adminId = context.actorKind === 'admin' ? context.adminId : null;
+        // Not `updated_by`: a review is not an edit, so the reviewer may still approve (the
+        // two-person rule is about the text's last editor).
+        await tx.execute(sql`
+          UPDATE legal_documents
+             SET native_reviewed_by = ${adminId}::uuid, native_reviewed_at = now()
+           WHERE id = ${id}::uuid`);
+        const after = await byId(tx, id);
+        await audit({
+          action: 'legal.version.native_review',
+          targetType: 'legal_documents',
+          targetId: id,
+          before: auditValues(row, NATIVE_FIELDS),
+          after: auditValues(after!, NATIVE_FIELDS),
           plain: LEGAL_PLAIN,
         });
         return after!;

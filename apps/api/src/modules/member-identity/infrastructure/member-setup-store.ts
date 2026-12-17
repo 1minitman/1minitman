@@ -11,8 +11,10 @@ import type {
 } from '../application/member-setup';
 import {
   CITY_RADIUS_METRES,
+  DOCUMENT_CONSENTS,
   LOCATION_GRID_DEGREES,
   SIGNUP_CONSENT_KINDS,
+  type CurrentConsent,
 } from '../domain/member-setup';
 
 // PostgreSQL side of MOD-03-API-03c. Profiles and consents are reached under row-level security;
@@ -185,6 +187,29 @@ const setupTx = (tx: Tx, memberId: string): SetupTx => ({
     await tx.execute(sql`
       UPDATE users SET onboarding_step = ${step}, updated_at = now() WHERE id = ${memberId}::uuid`);
   },
+
+  // MOD-16-API-01b: a plain read (no lock); `consent_records` under row-level security, the
+  // newest row per kind as `v_current_consents` has it.
+  async legalConsents() {
+    const [account] = await tx.execute<{ locale: string }>(sql`
+      SELECT locale::text AS locale FROM users
+       WHERE id = ${memberId}::uuid AND deleted_at IS NULL`);
+    if (!account) return null;
+    const kinds = sql.join(
+      Object.keys(DOCUMENT_CONSENTS).map((kind) => sql`${kind}`),
+      sql`, `,
+    );
+    const consents = await tx.execute<{
+      kind: string;
+      action: CurrentConsent['action'];
+      version: string;
+    }>(sql`
+      SELECT DISTINCT ON (kind) kind::text AS kind, action::text AS action, version
+        FROM consent_records
+       WHERE user_id = ${memberId}::uuid AND kind::text IN (${kinds})
+       ORDER BY kind, created_at DESC, id DESC`);
+    return { locale: account.locale, consents: consents.map((c): CurrentConsent => ({ ...c })) };
+  },
 });
 
 export const postgresSetupStore = (database: Database): SetupStore => ({
@@ -260,6 +285,16 @@ export const postgresLegalDocuments = (database: Database, appEnv: string): Lega
       SELECT ${DOCUMENT_COLUMNS} FROM legal_documents
        WHERE kind::text = ${kind} AND locale::text = ${locale} AND version = ${version}
          AND status = 'published' AND published_at <= now()`);
+    return toDocument(row);
+  },
+  // MOD-16-API-01b (rule 8): never a draft, in any environment.
+  async asking(kind, locale) {
+    const [row] = await database.db.execute<DocumentRow>(sql`
+      SELECT ${DOCUMENT_COLUMNS} FROM legal_documents
+       WHERE kind::text = ${kind} AND locale::text = ${locale}
+         AND status = 'published' AND published_at <= now()
+         AND reaccept_from IS NOT NULL AND reaccept_from <= now()
+       ORDER BY published_at DESC, created_at DESC LIMIT 1`);
     return toDocument(row);
   },
   async published(kind, locale) {

@@ -1,5 +1,5 @@
 import type { EntitlementResolver } from '@1minitman/entitlements';
-import type { MeetupRefusal, RsvpAnswer } from '@1minitman/db';
+import type { MeetupRefusal, RaiseEscalationInput, RsvpAnswer } from '@1minitman/db';
 import { ProblemError } from '../../../platform/errors';
 import type {
   CheckinRow,
@@ -79,6 +79,23 @@ export const problemFor = (refusal: MeetupRefusal): ProblemError => {
       });
     case 'not_open':
       return new ProblemError('illegal_state', { detail: 'The meet-up is not open.' });
+    case 'not_due':
+      return new ProblemError('illegal_state', { detail: 'The check-in is not due yet.' });
+    case 'contact_limit':
+      return new ProblemError('illegal_state', {
+        detail: 'You already have the most trusted contacts allowed.',
+      });
+    case 'duplicate_contact':
+      return new ProblemError('illegal_state', { detail: 'This number is already a contact.' });
+    case 'own_number':
+      return new ProblemError('validation', {
+        detail: 'A trusted contact cannot be your own number.',
+        errors: [{ path: 'phone', code: 'self', message: 'Your own number' }],
+      });
+    case 'snooze_limit':
+      return new ProblemError('illegal_state', {
+        detail: 'No snoozes are left for this check-in.',
+      });
     case 'not_blocked':
       return new ProblemError('illegal_state', {
         detail: 'The two members are not a blocked pair.',
@@ -245,7 +262,75 @@ export const createMeetups = (deps: MeetupsDeps) => {
     return written.value;
   };
 
-  return { create, detail, respond, propose, cancel, cancelMeetupsForPair };
+  const ownCheckin = async (memberId: string, meetupId: string) => {
+    const row = await deps.store.checkin(memberId, meetupId);
+    if (!row) throw new ProblemError('not_found');
+    return checkinView(row);
+  };
+
+  /** POST /v1/meetups/{id}/checkin (rules 10, 12): once; need_help escalates at once. */
+  const answerCheckin = async (
+    memberId: string,
+    meetupId: string,
+    body: { response: 'ok' | 'need_help' },
+  ) => {
+    const written = await deps.store.answerCheckin(memberId, meetupId, body.response);
+    if (!written.ok) throw problemFor(written.refusal);
+    return ownCheckin(memberId, meetupId);
+  };
+
+  /** POST /v1/meetups/{id}/checkin/snooze (rule 10). */
+  const snoozeCheckin = async (memberId: string, meetupId: string) => {
+    const written = await deps.store.snoozeCheckin(memberId, meetupId);
+    if (!written.ok) throw problemFor(written.refusal);
+    return ownCheckin(memberId, meetupId);
+  };
+
+  /**
+   * POST /v1/safety/help (rule 12): never refused for load. No rate limit is consulted and the
+   * route is exempt from read-only mode; a repeated `client_id`, or a press while the member's
+   * escalation of that kind is open, returns that escalation (0141, 0161).
+   */
+  const help = async (
+    memberId: string,
+    body: {
+      kind: 'need_help' | 'emergency_call';
+      meetup_id?: string | undefined;
+      client_id: string;
+    },
+  ) => {
+    const raised = await deps.store.raise({
+      userId: memberId,
+      kind: body.kind,
+      meetupId: body.meetup_id ?? null,
+      clientId: body.client_id,
+    });
+    if (!raised.ok) throw problemFor(raised.refusal);
+    return { public_ref: raised.value.publicRef, status: raised.value.status };
+  };
+
+  /**
+   * `raiseEscalation()` (MOD-13 plan §2) for MOD-09 and MOD-14 in a member's request: the member's
+   * own escalation (the definer refuses any other); the escalation as written or merged.
+   */
+  const raiseEscalation = async (input: RaiseEscalationInput) => {
+    const raised = await deps.store.raise(input);
+    if (!raised.ok) throw problemFor(raised.refusal);
+    return raised.value;
+  };
+
+  return {
+    create,
+    detail,
+    respond,
+    propose,
+    cancel,
+    cancelMeetupsForPair,
+    answerCheckin,
+    snoozeCheckin,
+    help,
+    raiseEscalation,
+  };
 };
 
 export type Meetups = ReturnType<typeof createMeetups>;

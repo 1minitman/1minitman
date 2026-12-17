@@ -334,6 +334,11 @@ export {
   type UsabilityScorecard,
 } from './analytics-reads';
 export {
+  addTrustedContact,
+  removeTrustedContact,
+  answerCheckin,
+  raiseEscalation,
+  snoozeCheckin,
   cancelMeetup,
   cancelMeetupsForPair,
   createMeetup,
@@ -343,9 +348,14 @@ export {
   respondMeetup,
 } from './meetup-writes';
 export type {
+  AddTrustedContactInput,
+  EscalationKind,
+  RaisedEscalation,
+  RaiseEscalationInput,
   CreateMeetupInput,
   MeetupRefusal,
   MeetupWrite,
   RespondMeetupResult,
   RsvpAnswer,
 } from './meetup-writes';
+export { mintShareToken, SHARE_TOKEN_PATTERN, shareTokenHash } from './share-tokens';

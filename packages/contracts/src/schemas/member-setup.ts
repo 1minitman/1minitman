@@ -92,8 +92,10 @@ export const ConsentRequestSchema = z
       .optional()
       .openapi({
         description:
-          'The document shown, for `terms`, `privacy` and `guidelines`. `age_18` and `location` ' +
-          'name none and take the current Terms and Privacy versions (GAP-MOD03-59, -61).',
+          'The document shown, for `terms`, `privacy` and `guidelines`: the version in effect, or ' +
+          'a published version in its re-accept window (`reaccept_from` passed, `effective_at` ' +
+          'not yet; MOD-16-API-01b); any other is 422 `version_not_current`. `age_18` and ' +
+          '`location` name none and take the current Terms and Privacy versions (GAP-MOD03-59, -61).',
       }),
     version: z.string().max(20).nullable().optional().openapi({
       description: 'The version shown; when it is no longer current, 422 `version_not_current`.',
@@ -200,3 +202,30 @@ export const LegalVersionsSchema = z
     }),
   })
   .openapi('LegalVersions');
+
+/**
+ * One legal version a member is asked to accept (MOD-16-API-01b; plan rule 8; GAP-MOD16-02,
+ * TRX-037): the newest published Terms, Privacy or Guidelines version whose `reaccept_from` has
+ * passed and that the member has not accepted (their current consent of the kind is not a grant
+ * of this version or a later one).
+ */
+export const LegalPendingSchema = z
+  .object({
+    kind: z.enum(['terms', 'privacy', 'guidelines']),
+    version: z.string(),
+    reaccept_from: z.iso.datetime({ offset: true }),
+    effective_at: z.iso.datetime({ offset: true }).nullable(),
+    blocking: z.boolean().openapi({
+      description:
+        'True once the version is in effect (`effective_at` passed, or none set): the client shows the blocking re-accept screen. Advisory: the API refuses nothing else because of it, and no account state changes.',
+    }),
+  })
+  .openapi('LegalPending');
+
+/**
+ * The read-only `legal` block of the account status (GAP-MOD16-02, TRX-037; MOD-16-API-01b).
+ * Accepting is `POST /v1/consents`.
+ */
+export const AccountStatusLegalSchema = z
+  .object({ pending: z.array(LegalPendingSchema) })
+  .openapi('AccountStatusLegal');

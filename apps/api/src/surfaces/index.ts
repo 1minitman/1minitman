@@ -9,19 +9,27 @@ import {
   type PhoneStep,
 } from '../modules/verification';
 import {
+  mountGroupsAdminRoutes,
   mountGroupsCreateRoutes,
+  mountGroupsManageRoutes,
   mountGroupsInvitesRoutes,
   mountGroupsMembershipRoutes,
   mountGroupsMessagesRoutes,
   mountGroupsReadRoutes,
+  type GroupsAdmin,
   type GroupsCreate,
   type GroupsInvites,
+  type GroupsManage,
   type GroupsMembership,
   type GroupsMessages,
   type GroupsReads,
 } from '../modules/groups';
 import {
   mountMeetupsRoutes,
+  mountShareRoutes,
+  type SharePage,
+  mountTrustedContactsRoutes,
+  type TrustedContacts,
   mountVenuesRoutes,
   type Meetups,
   type VenuesSearch,
@@ -41,6 +49,7 @@ import {
   type CatalogueRepository,
   type MemberOptionsSource,
 } from '../modules/catalogues';
+import { mountCmsAdminRoutes, type CmsStore } from '../modules/cms';
 import { mountEventRoutes, type EventIngest } from '../modules/analytics';
 import { mountCallRoutes, type CallRoutesDeps } from '../modules/calls';
 import {
@@ -131,6 +140,7 @@ import {
 } from '../modules/translations';
 import { mountPlanRoutes, unwiredPlans, type Plans } from '../modules/billing-plans';
 import type { AdminGuards, MemberGuards } from '../platform/auth';
+import type { DeriveContext } from '../platform/http/derive-responses';
 import { createRouter, type Router } from '../platform/http/router';
 import {
   mountModerationRoutes,
@@ -164,6 +174,7 @@ import {
   type PublicFormDeps,
 } from '../modules/public-forms';
 import { mountUploadRoute, type UploadRouteDeps } from '../modules/web-uploads';
+import { mountContactRoutes, type ContactDeps } from '../modules/contact';
 import { mountNewsletterRoutes, type NewsletterStore } from '../modules/newsletter';
 import {
   mountActionsRoutes,
@@ -220,6 +231,7 @@ import {
   type SpotlightAdminStore,
   type SpotlightMemberService,
 } from '../modules/spotlight';
+import { mountAgeCheckSubmitRoutes, type AgeCheckSubmitter } from '../modules/safety-age-check';
 import { mountWebhookRoutes, type WebhookIntake } from '../platform/webhooks';
 
 /**
@@ -303,6 +315,11 @@ export interface SurfaceDeps {
   publicForms?: Pick<PublicFormDeps, 'tokens' | 'timings' | 'allowedOrigins'>;
   /** MOD-14-API-06 (P-0562, TRX-347): website uploads. Absent: the route answers 503. */
   webUploads?: Omit<UploadRouteDeps, 'forms'>;
+  /**
+   * MOD-14-API-07 (P-0565, TRX-350): website contact submissions and safety reports. Absent: both
+   * routes answer 503 after the pipeline.
+   */
+  contact?: ContactDeps;
   /** MOD-11-API-07 (P-0559, TRX-344): the website newsletter. Absent: its routes answer 503. */
   newsletter?: NewsletterStore;
   // Absent in tests of other surfaces and in the document emitter: the route answers 503.
@@ -367,6 +384,14 @@ export interface SurfaceDeps {
    */
   safetyReports?: {
     reports: SafetyReports;
+    scopesOf: ModerationRoutesDeps['scopesOf'];
+  };
+  /**
+   * MOD-12-API-09: A18 Groups for staff. Left out, the routes exist and answer 503; `scopesOf`
+   * reads an admin's scopes for a permission (`adminScopes`).
+   */
+  adminGroups?: {
+    groups: GroupsAdmin;
     scopesOf: ModerationRoutesDeps['scopesOf'];
   };
   /**
@@ -437,6 +462,8 @@ export interface SurfaceDeps {
     admin?: SpotlightAdminStore;
     scopesOf?: (adminId: string) => Promise<Scope[]>;
   };
+  /** MOD-15-API-02: the A28 pages, sections and blocks store. */
+  cms?: { store?: CmsStore };
   /**
    * MOD-03: the member token service (`POST /v1/auth/refresh`), member sign-in (API-04, with
    * the bound `signInMember` that API-06a and API-07 call) and password reset (API-05); each
@@ -478,6 +505,8 @@ export interface SurfaceDeps {
   memberGroupsMembership?: GroupsMembership;
   /** MOD-12-API-05: invites, invite candidates and members. */
   memberGroupsInvites?: GroupsInvites;
+  /** MOD-12-API-08: edit, delete, roles, transfer, pins and the pinned strip. */
+  memberGroupsManage?: GroupsManage;
   /** MOD-12-API-06: group messages, read position and reactions. */
   memberGroupsMessages?: GroupsMessages;
   /** MOD-08-API-06: the chat send. */
@@ -486,6 +515,10 @@ export interface SurfaceDeps {
   memberVenues?: VenuesSearch;
   /** MOD-13-API-03: meet-ups (create, read, answer, propose, cancel). Absent, 503 after the guard. */
   memberMeetups?: Meetups;
+  /** MOD-13-API-05: LG4's trusted contacts. Absent, 503 after the guard. */
+  memberTrustedContacts?: TrustedContacts;
+  /** MOD-13-API-06: LG5, the trusted contact's page (public). Absent, 503. */
+  publicSharePage?: SharePage;
   /** MOD-06-API-02: the badge overview and the member's vibes. Absent, the routes answer 503. */
   memberBadge?: BadgeStore;
   /** MOD-06-API-05: submit, status and fix. Absent, the three routes answer 503. */
@@ -533,6 +566,8 @@ export interface SurfaceDeps {
   memberRulePack?: RulePackSource;
   /** MOD-05-API-07: standing (H6, AS1) and appeals. Absent, the routes answer 503. */
   memberStanding?: { standing?: StandingService; appeals?: AppealService };
+  /** MOD-09-API-05 (P-0502): the member sends their ID for an age check. Absent, it answers 503. */
+  memberAgeCheck?: AgeCheckSubmitter;
   /** MOD-11-API-05c-b: the member's announcements. Absent, both routes answer 503. */
   memberAnnouncements?: MemberAnnouncements;
   memberPushTokens?: MemberPushTokens;
@@ -673,6 +708,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       idempotency: deps.idempotency,
       ...(deps.memberMeetups ? { meetups: deps.memberMeetups } : {}),
     });
+    // MOD-13-API-05: LG4's trusted contacts.
+    mountTrustedContactsRoutes(router, {
+      guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
+      ...(deps.memberTrustedContacts ? { contacts: deps.memberTrustedContacts } : {}),
+    });
     // MOD-08-API-05: the chat list and search.
     // MOD-12-API-05: invites and members; before the reads, for the fixed invite-candidates path.
     mountGroupsInvitesRoutes(router, {
@@ -683,6 +724,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountGroupsReadRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberGroups ? { groups: deps.memberGroups } : {}),
+    });
+    // MOD-12-API-08: the owner and admin controls.
+    mountGroupsManageRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberGroupsManage ? { manage: deps.memberGroupsManage } : {}),
     });
     // MOD-12-API-06: group messages, read position and reactions.
     mountGroupsMessagesRoutes(router, {
@@ -827,6 +873,10 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       ...(deps.memberSupport ? { store: deps.memberSupport } : {}),
     });
     mountStandingRoutes(router, { ...deps.memberStanding, guards: deps.auth.member });
+    mountAgeCheckSubmitRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberAgeCheck ? { submitter: deps.memberAgeCheck } : {}),
+    });
     mountAnnouncementMemberRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberAnnouncements ? { announcements: deps.memberAnnouncements } : {}),
@@ -856,36 +906,33 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
   },
   public: (router, deps) => {
     mountSiteConfigRoutes(router, { siteConfig: deps.siteConfig ?? unavailableSiteConfig });
+    const forms: PublicFormDeps = {
+      siteConfig: deps.siteConfig ?? unavailableSiteConfig,
+      rateLimits: deps.rateLimits,
+      idempotency: deps.idempotency,
+      allowedOrigins: deps.publicForms?.allowedOrigins ?? [],
+      tokens: deps.publicForms?.tokens ?? null,
+      timings: deps.publicForms?.timings ?? unwiredFormTimings,
+    };
     mountNewsletterRoutes(router, {
-      forms: {
-        siteConfig: deps.siteConfig ?? unavailableSiteConfig,
-        rateLimits: deps.rateLimits,
-        idempotency: deps.idempotency,
-        allowedOrigins: deps.publicForms?.allowedOrigins ?? [],
-        tokens: deps.publicForms?.tokens ?? null,
-        timings: deps.publicForms?.timings ?? unwiredFormTimings,
-      },
+      forms,
       ...(deps.newsletter ? { store: deps.newsletter } : {}),
     });
     // MOD-16-API-01 (P-0575; GAP-MOD16-19, TRX-021): W35's version list.
     mountPublicLegalRoutes(router, { ...(deps.memberSetup ? { setup: deps.memberSetup } : {}) });
-    mountUploadRoute(router, {
-      forms: {
-        siteConfig: deps.siteConfig ?? unavailableSiteConfig,
-        rateLimits: deps.rateLimits,
-        idempotency: deps.idempotency,
-        allowedOrigins: deps.publicForms?.allowedOrigins ?? [],
-        tokens: deps.publicForms?.tokens ?? null,
-        timings: deps.publicForms?.timings ?? unwiredFormTimings,
-      },
-      ...(deps.webUploads ?? { appEnv: 'local' }),
-    });
+    mountUploadRoute(router, { forms, ...(deps.webUploads ?? { appEnv: 'local' }) });
+    mountContactRoutes(router, { forms, ...(deps.contact ? { contact: deps.contact } : {}) });
     mountFormTokenRoute(router, {
       siteConfig: deps.siteConfig ?? unavailableSiteConfig,
       tokens: deps.publicForms?.tokens ?? null,
       timings: deps.publicForms?.timings ?? unwiredFormTimings,
     });
     mountPlanRoutes(router, 'public', deps.plans ?? unwiredPlans);
+    // MOD-13-API-06: LG5, the trusted contact's page.
+    mountShareRoutes(router, {
+      rateLimits: deps.rateLimits,
+      ...(deps.publicSharePage ? { page: deps.publicSharePage } : {}),
+    });
     // Not built yet: in the document only, 404 at runtime (docs-only.ts).
     registerDocsOnlyPublicRoutes(router);
     return mountCatalogueRoute(router, 'public', deps.translations ?? unwiredTranslations);
@@ -923,6 +970,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       idempotency: deps.idempotency,
       ...(deps.spotlight?.admin ? { store: deps.spotlight.admin } : {}),
       ...(deps.spotlight?.scopesOf ? { scopesOf: deps.spotlight.scopesOf } : {}),
+    });
+    // MOD-15-API-02: A28 pages, sections and blocks.
+    mountCmsAdminRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.cms?.store ? { store: deps.cms.store } : {}),
     });
     mountCatalogueAdminRoutes(router, {
       guards: deps.auth.admin,
@@ -1023,6 +1076,13 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       scopesOf: deps.safetyReports?.scopesOf ?? noScopes,
       ...(deps.safetyReports ? { reports: deps.safetyReports.reports } : {}),
     });
+    mountGroupsAdminRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.adminGroups
+        ? { groups: deps.adminGroups.groups, scopesOf: deps.adminGroups.scopesOf }
+        : {}),
+    });
     mountBadgeAdminRoutes(router, {
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
@@ -1096,8 +1156,17 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
   },
 };
 
+/** Where a surface's routes serve, for the answers the platform adds to them (P-0630). */
+export const surfaceContext = (name: SurfaceName): DeriveContext => ({
+  surface: name,
+  ...(name === 'member' ? { readOnlyExempt: READ_ONLY_EXEMPT_ROUTES } : {}),
+});
+
 export const createSurfaceRouter = (name: SurfaceName, deps: SurfaceDeps): Router =>
-  builders[name](createRouter().basePath(SURFACES[name].basePath) as Router, deps);
+  builders[name](
+    createRouter(surfaceContext(name)).basePath(SURFACES[name].basePath) as Router,
+    deps,
+  );
 
 /** Vendor webhooks: signature verified, stored once, never part of a client SDK. */
 export const createWebhooksRouter = (deps: SurfaceDeps): Router =>

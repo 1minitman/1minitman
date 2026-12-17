@@ -23,11 +23,13 @@ import type { paths as paths_break_glass } from './admin/paths-break-glass';
 import type { paths as paths_broadcasts } from './admin/paths-broadcasts';
 import type { paths as paths_cases } from './admin/paths-cases';
 import type { paths as paths_catalogues } from './admin/paths-catalogues';
+import type { paths as paths_cms } from './admin/paths-cms';
 import type { paths as paths_config } from './admin/paths-config';
 import type { paths as paths_email_suppressions } from './admin/paths-email-suppressions';
 import type { paths as paths_exports } from './admin/paths-exports';
 import type { paths as paths_feedback } from './admin/paths-feedback';
 import type { paths as paths_grants } from './admin/paths-grants';
+import type { paths as paths_groups } from './admin/paths-groups';
 import type { paths as paths_help } from './admin/paths-help';
 import type { paths as paths_i18n } from './admin/paths-i18n';
 import type { paths as paths_invites } from './admin/paths-invites';
@@ -74,11 +76,13 @@ export interface paths
     paths_broadcasts,
     paths_cases,
     paths_catalogues,
+    paths_cms,
     paths_config,
     paths_email_suppressions,
     paths_exports,
     paths_feedback,
     paths_grants,
+    paths_groups,
     paths_help,
     paths_i18n,
     paths_invites,

@@ -1,9 +1,15 @@
-import type { MiddlewareHandler } from 'hono';
+import type { Context, MiddlewareHandler } from 'hono';
 import { createMiddleware } from 'hono/factory';
 import { ProblemError } from '../../../platform/errors';
 import type { AppEnv } from '../../../platform/http/context';
+import { problemResponse } from '../../../platform/http/problem';
 import { idempotent, type IdempotencyStore } from '../../../platform/idempotency';
-import { rateLimit, type RateLimits } from '../../../platform/rate-limit';
+import {
+  checkRateLimit,
+  rateLimit,
+  resolveSubject,
+  type RateLimits,
+} from '../../../platform/rate-limit';
 import { websiteFormGuard, type SiteConfig } from '../../platform-config';
 import { stripHtmlDeep } from '../domain/strip-html';
 import type { FormTokens } from '../domain/token';
@@ -15,6 +21,9 @@ import type { FormTokens } from '../domain/token';
 //   2. `Content-Type: application/json`, else 415 `unsupported_media_type` [WEB §5.10];
 //   3. the browser's `Origin` among CORS_ALLOWED_ORIGINS, else 403 `csrf_failed` (THR-49);
 //   4. `public.forms`, 10 an hour per caller, counted on the hashed address (429 `rate_limited`);
+//      a form that opts in with `overLimit: 'flag'` (the safety report) is never refused here: the
+//      request goes on flagged (`overFormLimit(c)`), so a report is held, never lost (P-0565,
+//      TRX-350; coordinator, 15 Dec 2026);
 //   5. `Idempotency-Key`, required; a replay answers the first result (TRX-012);
 //   6. the honeypot: filled, a 202 that looks accepted and writes nothing (coordinator, 15 Dec 2026);
 //   7. the form token: missing 422, forged or for another form 404 `not_found`, too old 410
@@ -57,7 +66,53 @@ export interface PublicFormOptions {
   ) => Record<string, unknown> | Promise<Record<string, unknown>>;
   /** The decoy's status: the real answer's. 202 unless set (uploads answer 201; P-0562). */
   decoyStatus?: 201 | 202;
+  /**
+   * Over `public.forms`: `refuse` (the default) answers 429 (or 423 in a lockout); `flag` lets the
+   * request through and marks it (`overFormLimit(c)`), for a form that must never fall silent.
+   */
+  overLimit?: 'refuse' | 'flag';
 }
+
+/** Requests that went over `public.forms` on a form with `overLimit: 'flag'`. */
+const flagged = new WeakSet<Request>();
+
+/** Whether this request went over `public.forms` and was let through flagged. */
+export const overFormLimit = (c: Context<AppEnv>): boolean => flagged.has(c.req.raw);
+
+/**
+ * `public.forms` for a form that is never refused for volume: counted as `rateLimit` counts it, the
+ * same answer when the limiter is down (DEC-002), but over the limit or locked out the request goes
+ * on flagged. No limit headers then: the caller is not told it was flagged.
+ */
+const flagOverLimit = (rateLimits: RateLimits, policyKey: string) =>
+  createMiddleware<AppEnv>(async (c, next) => {
+    const policy = rateLimits.policies.get(policyKey);
+    let subject = 'unused';
+    if (policy?.isActive) {
+      const resolved = resolveSubject(policy, c);
+      if (resolved === undefined) {
+        throw new Error(`rate-limit policy ${policyKey} (scope ${policy.scope}) has no subject`);
+      }
+      subject = resolved;
+    }
+    const check = await checkRateLimit(rateLimits, policyKey, subject, c.get('logger'));
+    switch (check.outcome) {
+      case 'unavailable':
+        if (check.refuse) return problemResponse(c, 'dependency_unavailable');
+        break;
+      case 'allowed':
+        c.header('RateLimit-Limit', String(check.policy.maxRequests));
+        c.header('RateLimit-Remaining', String(check.remaining));
+        break;
+      case 'limited':
+      case 'locked':
+        flagged.add(c.req.raw);
+        break;
+      case 'skipped':
+        break;
+    }
+    await next();
+  });
 
 const isJson = (contentType: string | undefined) =>
   contentType !== undefined &&
@@ -115,6 +170,7 @@ const formChecks = (deps: PublicFormDeps, form: string, options: PublicFormOptio
 export const publicTokenPipeline = (
   deps: Pick<PublicFormDeps, 'siteConfig' | 'rateLimits' | 'idempotency' | 'allowedOrigins'>,
   form: string,
+  options: Pick<PublicFormOptions, 'overLimit'> = {},
 ): MiddlewareHandler<AppEnv>[] => [
   websiteFormGuard(deps.siteConfig, form),
   createMiddleware<AppEnv>(async (c, next) => {
@@ -126,7 +182,9 @@ export const publicTokenPipeline = (
     c.header('Cache-Control', 'no-store');
     await next();
   }),
-  rateLimit(deps.rateLimits, 'public.forms'),
+  options.overLimit === 'flag'
+    ? flagOverLimit(deps.rateLimits, 'public.forms')
+    : rateLimit(deps.rateLimits, 'public.forms'),
   idempotent(deps.idempotency),
 ];
 
@@ -139,6 +197,6 @@ export const publicFormPipeline = (
   form: string,
   options: PublicFormOptions,
 ): MiddlewareHandler<AppEnv>[] => [
-  ...publicTokenPipeline(deps, form),
+  ...publicTokenPipeline(deps, form, options),
   formChecks(deps, form, options),
 ];

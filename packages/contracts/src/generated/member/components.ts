@@ -247,8 +247,11 @@ export interface components {
         };
         AppealCreate: {
             /** Format: uuid */
-            restriction_id: string;
+            restriction_id?: string;
+            /** Format: uuid */
+            moderation_action_id?: string;
             text: string;
+            evidence_media_ids?: string[];
         };
         TokenPair: {
             /** @enum {string} */
@@ -704,7 +707,7 @@ export interface components {
             action: "granted" | "withdrawn";
             /**
              * Format: uuid
-             * @description The document shown, for `terms`, `privacy` and `guidelines`. `age_18` and `location` name none and take the current Terms and Privacy versions (GAP-MOD03-59, -61).
+             * @description The document shown, for `terms`, `privacy` and `guidelines`: the version in effect, or a published version in its re-accept window (`reaccept_from` passed, `effective_at` not yet; MOD-16-API-01b); any other is 422 `version_not_current`. `age_18` and `location` name none and take the current Terms and Privacy versions (GAP-MOD03-59, -61).
              */
             document_id?: string | null;
             /** @description The version shown; when it is no longer current, 422 `version_not_current`. */
@@ -1077,10 +1080,27 @@ export interface components {
             position: number;
             text: string;
         };
-        GroupMessagesPage: {
+        PatchGroupRequest: {
+            name?: string;
+            description?: string | null;
+            topic?: components["schemas"]["GroupTopic"];
+            icon_key?: string | null;
+            join_rule?: components["schemas"]["GroupJoinRule"];
+            post_rule?: components["schemas"]["GroupPostRule"];
+            rules?: string[];
+            /** @enum {string} */
+            status?: "active" | "paused";
+        };
+        GroupRoleRequest: {
+            /** @enum {string} */
+            role: "admin" | "member";
+        };
+        GroupTransferRequest: {
+            /** Format: uuid */
+            user_id: string;
+        };
+        GroupPinned: {
             items: components["schemas"]["GroupMessage"][];
-            next_cursor: string | null;
-            has_more: boolean;
         };
         GroupMessage: {
             /** Format: uuid */
@@ -1111,6 +1131,11 @@ export interface components {
             emoji: string;
             count: number;
             mine: boolean;
+        };
+        GroupMessagesPage: {
+            items: components["schemas"]["GroupMessage"][];
+            next_cursor: string | null;
+            has_more: boolean;
         };
         SendGroupMessageResult: {
             message: components["schemas"]["GroupMessage"];
@@ -1149,25 +1174,6 @@ export interface components {
             rules: string[];
             /** @enum {boolean} */
             guidelines_accepted: true;
-        };
-        PatchGroupRequest: {
-            name?: string;
-            description?: string | null;
-            topic?: components["schemas"]["GroupTopic"];
-            icon_key?: string | null;
-            join_rule?: components["schemas"]["GroupJoinRule"];
-            post_rule?: components["schemas"]["GroupPostRule"];
-            rules?: string[];
-            /** @enum {string} */
-            status?: "active" | "paused";
-        };
-        GroupRoleRequest: {
-            /** @enum {string} */
-            role: "admin" | "member";
-        };
-        GroupTransferRequest: {
-            /** Format: uuid */
-            user_id: string;
         };
         HelpCategories: {
             items: components["schemas"]["HelpCategory"][];
@@ -1708,6 +1714,32 @@ export interface components {
             /** @description Sign-up in a beta city while `markets.beta_requires_invite` is on (GAP-MOD03-57). Redeemed once; an unknown, used or expired code is 422 on `invite_code`. */
             invite_code?: string | null;
         };
+        TrustedContacts: {
+            items: components["schemas"]["TrustedContact"][];
+        };
+        TrustedContact: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            phone: string;
+            channel: components["schemas"]["TrustedChannel"];
+            relationship: string | null;
+            status: components["schemas"]["TrustedStatus"];
+            /** Format: date-time */
+            opted_in_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        /** @enum {string} */
+        TrustedChannel: "sms" | "whatsapp";
+        /** @enum {string} */
+        TrustedStatus: "waiting_opt_in" | "active" | "opted_out" | "removed";
+        AddTrustedContactRequest: {
+            name: string;
+            phone: string;
+            channel?: components["schemas"]["TrustedChannel"];
+            relationship?: string;
+        };
         GroupInvitesPage: {
             items: components["schemas"]["GroupInvite"][];
             next_cursor: string | null;
@@ -1876,44 +1908,6 @@ export interface components {
             presence: components["schemas"]["Presence"];
             note?: string | null;
         };
-        AgeCheck: {
-            /** @enum {string} */
-            status: "open" | "passed" | "failed" | "expired";
-            /** Format: date-time */
-            due_at: string | null;
-            /** Format: date-time */
-            submitted_at: string | null;
-        };
-        AgeCheckSubmit: {
-            /** Format: uuid */
-            media_id: string;
-        };
-        TrustedContacts: {
-            items: components["schemas"]["TrustedContact"][];
-        };
-        TrustedContact: {
-            /** Format: uuid */
-            id: string;
-            name: string;
-            phone: string;
-            channel: components["schemas"]["TrustedChannel"];
-            relationship: string | null;
-            status: components["schemas"]["TrustedStatus"];
-            /** Format: date-time */
-            opted_in_at: string | null;
-            /** Format: date-time */
-            created_at: string;
-        };
-        /** @enum {string} */
-        TrustedChannel: "sms" | "whatsapp";
-        /** @enum {string} */
-        TrustedStatus: "waiting_opt_in" | "active" | "opted_out" | "removed";
-        AddTrustedContactRequest: {
-            name: string;
-            phone: string;
-            channel?: components["schemas"]["TrustedChannel"];
-            relationship?: string;
-        };
         SignInMethods: {
             methods: components["schemas"]["SignInMethod"][];
         };
@@ -1998,6 +1992,50 @@ export interface components {
             appeal_reply_hours: number;
             credited_days: number;
             actions: ("appeal" | "export" | "help" | "sign_out")[];
+            age_check: components["schemas"]["AgeCheck"];
+            warnings: {
+                /** Format: uuid */
+                id: string;
+                /** Format: date-time */
+                created_at: string;
+                message_key: string | null;
+                appeal: {
+                    public_ref: string;
+                    /** @enum {string} */
+                    status: "submitted" | "in_review" | "upheld" | "overturned" | "withdrawn";
+                } | null;
+                can_appeal: boolean;
+                /** Format: date-time */
+                appeal_until: string;
+            }[];
+            legal: components["schemas"]["AccountStatusLegal"];
+        };
+        AgeCheck: {
+            /** @enum {string} */
+            status: "open" | "passed" | "failed" | "expired";
+            /** Format: date-time */
+            due_at: string | null;
+            /** Format: date-time */
+            submitted_at: string | null;
+        } | null;
+        /** @description The legal versions to accept; null when they could not be checked just now. */
+        AccountStatusLegal: {
+            pending: components["schemas"]["LegalPending"][];
+        } | null;
+        LegalPending: {
+            /** @enum {string} */
+            kind: "terms" | "privacy" | "guidelines";
+            version: string;
+            /** Format: date-time */
+            reaccept_from: string;
+            /** Format: date-time */
+            effective_at: string | null;
+            /** @description True once the version is in effect (`effective_at` passed, or none set): the client shows the blocking re-accept screen. Advisory: the API refuses nothing else because of it, and no account state changes. */
+            blocking: boolean;
+        };
+        AgeCheckSubmit: {
+            /** Format: uuid */
+            media_id: string;
         };
         MemberAnnouncementList: {
             items: components["schemas"]["MemberAnnouncement"][];

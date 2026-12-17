@@ -10,6 +10,7 @@ import {
   AdminLegalDocumentSchema,
   AdminLegalIdParamsSchema,
   AdminLegalListQuerySchema,
+  AdminLegalNativeReviewSchema,
   AdminLegalPageSchema,
   AdminLegalPatchSchema,
   AdminLegalPublishSchema,
@@ -77,7 +78,7 @@ export const adminLegalPatchRoute = createRoute({
   path: '/legal/{id}',
   summary: 'Edit a draft version',
   description:
-    "A draft only: a published row is 409 `already_published`, any other state 409 `illegal_state` (rule 1). `If-Match` is the row's `etag`; a stale one is 412. An edit after a publish request makes that request refuse approval (409 `approval_target_changed`). Audited as `legal.version.update`.",
+    "A draft only: a published row is 409 `already_published`, any other state 409 `illegal_state` (rule 1). `If-Match` is the row's `etag`; a stale one is 412. An edit voids the row's native review (`native_reviewed_by` and `native_reviewed_at` cleared), since the reviewed text changed. An edit after a publish request makes that request refuse approval (409 `approval_target_changed`). Audited as `legal.version.update`.",
   request: {
     params: AdminLegalIdParamsSchema,
     headers: IdempotencyHeadersSchema.extend(IfMatchHeadersSchema.shape),
@@ -108,6 +109,25 @@ export const adminLegalDiffRoute = createRoute({
   responses: {
     ...problemResponses(...READ_PROBLEMS, 'validation', 'not_found'),
     200: { description: 'The diff.', content: body(AdminLegalDiffSchema) },
+  },
+});
+
+export const adminLegalNativeReviewRoute = createRoute({
+  ...common,
+  [ADMIN_PERMISSION_EXTENSION]: 'content.review',
+  method: 'post',
+  path: '/legal/{id}/native-review',
+  summary: 'Record the native review of a version',
+  description:
+    'Rule 6 (MOD-16-API-01b; GAP-MOD16-18): a native speaker under `content.review` records that the pcm or fr text of a draft was reviewed; sets `native_reviewed_by` and `native_reviewed_at`. An `en` row, or a row that is not a draft, is 409 `illegal_state` (a published row 409 `already_published`). Any later edit voids the review. Changes the `etag`, so a publish request filed before it refuses approval. Audited as `legal.version.native_review`.',
+  request: {
+    params: AdminLegalIdParamsSchema,
+    headers: IdempotencyHeadersSchema,
+    body: json(AdminLegalNativeReviewSchema),
+  },
+  responses: {
+    ...problemResponses(...WRITE_PROBLEMS, 'not_found', 'already_published', 'illegal_state'),
+    200: { description: 'The reviewed draft.', content: body(AdminLegalDocumentSchema) },
   },
 });
 

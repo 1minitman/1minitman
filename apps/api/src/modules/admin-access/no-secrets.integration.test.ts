@@ -77,6 +77,7 @@ import { createSafetyRulesModule } from '../safety-rules';
 import { postgresSafetyRisk, registerRiskExecutors } from '../safety-risk';
 import { postgresAdminAnalytics } from '../analytics-admin';
 import { postgresSafetyReports } from '../safety-reports';
+import { postgresCmsStore } from '../cms';
 import { createBadgeReviewModule } from '../verification';
 import { createSafetyAppealsModule } from '../safety-appeals';
 import { createLegalRepository } from '../legal-documents';
@@ -90,6 +91,7 @@ import {
   TOTP_SECRET_COLUMN,
 } from './index';
 import { adminScopes } from './infrastructure/admin-reader';
+import { createGroupsAdmin, postgresGroupsAdminStore } from '../groups';
 import { softwareAuthenticator } from './software-authenticator.test-support';
 
 // MOD-01 exit gate, item 8 (plan §10; MOD-01-QA-followup-no-secrets-in-responses, P-0219): no
@@ -170,6 +172,9 @@ const CONFIG_WRITE =
 const A13_WRITE =
   'a MOD-04 A13 decision: it needs a member’s media or prompt answer waiting in a review queue, which the scan does not create; its answer carries media, case and answer fields only, never admin, session or factor data (MOD-04’s own tests drive each to success); it answers here with 404';
 
+const A18_WRITE =
+  'a MOD-12 A18 group action: it needs a group within the admin’s scope, which the scan does not create; its answer carries group fields and counts only, never admin, session or factor data, nor a message body (MOD-12’s own tests drive each to success: groups-admin.integration.test.ts); it answers here with 404';
+
 const A14_WRITE =
   'a MOD-09 A14 case write: it needs a report, escalation or rule-hit case in a queue, which the scan does not create; its answer carries case, member-reference and admin display-name fields only, never session, factor or credential data (MOD-09’s own tests drive each to success); it answers here with 404';
 const A17_WRITE =
@@ -185,9 +190,28 @@ const A16_WRITE =
   'a MOD-09 A16 write: an appeal needs a member’s sanction and appeal, which the scan does not create (404), and a ladder change needs If-Match with the stored version (428); their answers carry appeal, ladder and approval fields only, never session, factor or credential data (MOD-09’s own tests drive each to success)';
 
 const LEGAL_WRITE =
-  'a MOD-16 legal write: a draft needs a valid body (kind, a two-part version, locale, title, Markdown body), a change needs If-Match on the row and a draft, and publishing files an approval request for a draft that passes the publish checks; the scan sends none of these; their answers carry legal-document and approval fields only, never session, factor or credential data (MOD-16-API-01’s own tests drive each to success)';
+  'a MOD-16 legal write: a draft needs a valid body (kind, a two-part version, locale, title, Markdown body), a change needs If-Match on the row and a draft, a native review needs a pcm or fr draft, and publishing files an approval request for a draft that passes the publish checks; the scan sends none of these; their answers carry legal-document and approval fields only, never session, factor or credential data (MOD-16-API-01’s and MOD-16-API-01b’s own tests drive each to success)';
 const HELP_ADMIN_WRITE =
   'a help, macro or workflow write needs a reason and its fields in the body, which the scan’s empty body does not carry (422), and an existing category, article or macro; the help-admin integration test proves the 2xx (MOD-14-API-04)';
+const A28_WRITE =
+  'a MOD-15 A28 page, section or block write: a create needs a full body and every other write an existing page or block with its ETag, which the scan does not build; its answer carries content and workflow fields only, never session, factor or credential data (MOD-15-API-02’s own tests drive each to success); it answers here with 422 or 428';
+const A28_WRITES = Object.fromEntries(
+  (['pages', 'blocks'] as const).flatMap((kind) => [
+    [`POST /cms/${kind}`, A28_WRITE],
+    [`PATCH /cms/${kind}/{id}`, A28_WRITE],
+    ...[
+      'submit',
+      'approve',
+      'return',
+      'publish',
+      'schedule',
+      'unpublish',
+      'archive',
+      'native-review',
+    ].map((step) => [`POST /cms/${kind}/{id}/${step}`, A28_WRITE]),
+    [`POST /cms/${kind}/{id}/revisions/{rev}/restore`, A28_WRITE],
+  ]),
+);
 
 /**
  * The write operations the scan does not drive to a 2xx, each with the reason. The gate checks
@@ -270,6 +294,13 @@ export const NO_SUCCESS: Record<string, string> = {
   'POST /media/{id}/decide': A13_WRITE,
   'POST /media/bulk-decide': A13_WRITE,
   'POST /prompts/{id}/decide': A13_WRITE,
+  'POST /groups/{id}/approve': A18_WRITE,
+  'POST /groups/{id}/pause': A18_WRITE,
+  'POST /groups/{id}/resume': A18_WRITE,
+  'POST /groups/{id}/remove': A18_WRITE,
+  'POST /groups/{id}/transfer': A18_WRITE,
+  'POST /groups/{id}/request-rename': A18_WRITE,
+  'POST /groups/{id}/members/{userId}/remove': A18_WRITE,
   'POST /cases/claim-next': A14_WRITE,
   'POST /cases/{id}/claim': A14_WRITE,
   'POST /cases/{id}/release': A14_WRITE,
@@ -305,6 +336,11 @@ export const NO_SUCCESS: Record<string, string> = {
   'POST /legal': LEGAL_WRITE,
   'PATCH /legal/{id}': LEGAL_WRITE,
   'POST /legal/{id}/publish': LEGAL_WRITE,
+  ...A28_WRITES,
+  'PUT /cms/pages/{id}/sections': A28_WRITE,
+  'DELETE /cms/blocks/{id}': A28_WRITE,
+  // MOD-16-API-01b (P-0583): the native review of a pcm or fr draft.
+  'POST /legal/{id}/native-review': LEGAL_WRITE,
 };
 
 /** One argon2 hash of the test password for every fixture in this file: each hash costs
@@ -817,6 +853,16 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
         scopesOf: (adminId: string) => adminScopes(database, adminId, SPOTLIGHT_PERMISSION),
       },
       console: { repository: createConsoleRepository(database) },
+      // MOD-12-API-09: A18 Groups on the real store (no frames: nobody is connected).
+      adminGroups: {
+        groups: createGroupsAdmin({
+          store: postgresGroupsAdminStore(database),
+          publish: () => Promise.resolve(),
+          logger: base.logger,
+        }),
+        scopesOf: (adminId: string, permission: string) =>
+          adminScopes(database, adminId, permission),
+      },
       // MOD-04-API-05: A13 on the real store; config at its fallbacks, no stream, no storage.
       mediaModeration: {
         moderation: createModerationModule({
@@ -875,6 +921,8 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
         scopesOf: (adminId: string, permission: string) =>
           adminScopes(database, adminId, permission),
       },
+      // MOD-15-API-02: A28 pages, sections and blocks on the real store.
+      cms: { store: postgresCmsStore(database) },
       // MOD-18-API-04b (P-0607): the A34 analytics tabs on the real reads.
       adminAnalytics: {
         analytics: postgresAdminAnalytics(database),

@@ -9,6 +9,7 @@ export type { FormTokens, TokenCheck } from './domain/token';
 export {
   FORM_TOKEN_FIELD,
   HONEYPOT_FIELD,
+  overFormLimit,
   publicFormPipeline,
   publicTokenPipeline,
   type FormTimings,
