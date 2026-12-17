@@ -33,6 +33,7 @@ interface Row {
     | 'MOD-10'
     | 'MOD-11'
     | 'MOD-12'
+    | 'MOD-13'
     | 'MOD-14'
     | 'MOD-15'
     | 'MOD-16';
@@ -91,6 +92,12 @@ const cmsResource = (path: string, noun: 'page' | 'block') => ({
   [`POST /admin/v1${path}/{id}/native-review`]: mod15(`cms.${noun}.native_review`),
   [`POST /admin/v1${path}/{id}/revisions/{rev}/restore`]: mod15(`cms.${noun}.restore`),
 });
+const DESK = '../meetups/escalations.integration.test.ts';
+const mod13 = (title: string, ...writes: string[][]): Row => ({
+  module: 'MOD-13',
+  writes,
+  proof: `${DESK} › ${title}`,
+});
 const catalogue = (resource: string, ...more: string[][]) => ({
   create: mod02([`catalogue.${resource}.create`]),
   patch: mod02([`catalogue.${resource}.update`], [`catalogue.${resource}.deactivate`], ...more),
@@ -131,14 +138,7 @@ const M360B = '../member-administration/member-360-03b.integration.test.ts';
 const CONSOLE_VIEWS =
   '../console/console.test.ts › saved views: create, list, change with If-Match, delete; each write audited';
 
-const BILLING = '../billing/admin-billing.integration.test.ts › ';
 const AUDIT_CONTRACT: Record<string, Row> = {
-  // MOD-10 A22 (MOD-10-API-10a, TRX-311): deferred, so publishing is refused and writes nothing.
-  'POST /admin/v1/offers/{id}/publish': {
-    module: 'MOD-10',
-    writes: [[]],
-    proof: `${BILLING}A22: offers are read-only; publishing is 409 offers_disabled and writes nothing`,
-  },
   // MOD-14-API-03 (P-0546): the support inbox (ADM A27's events; no reason, no approval).
   'POST /admin/v1/support/tickets/{id}/messages': {
     module: 'MOD-14',
@@ -659,6 +659,27 @@ const AUDIT_CONTRACT: Record<string, Row> = {
 
   // MOD-04 A13 (MOD-04-API-05, TRX-206): each write one audit action; a bulk decision one row for
   // the request (each item has its `moderation_actions` row instead).
+  // MOD-13 A15 (MOD-13-API-09, P-0587, P-0588, TRX-026): each desk write one audit action; a reveal
+  // one row for its kind, naming the field, never its value (rule 24).
+  'POST /admin/v1/escalations/{id}/acknowledge': mod13(
+    'acknowledge: sets acknowledged_at, appends acknowledged and writes escalation.acknowledge',
+    ['escalation.acknowledge'],
+  ),
+  'PATCH /admin/v1/escalations/{id}': mod13(
+    'a timeline step: a note writes escalation.note.add; a status step escalation.status.update',
+    ['escalation.note.add'],
+    ['escalation.status.update'],
+  ),
+  'POST /admin/v1/escalations/{id}/reveal': mod13(
+    'reveal (rule 24): the member’s number, a contact’s number or the coarse area, one audit row per kind naming the field, never its value',
+    ['escalation.contact.reveal'],
+    ['escalation.location.reveal'],
+    ['escalation.member_phone.reveal'],
+  ),
+  'POST /admin/v1/escalations/{id}/assign': mod13(
+    'assign: writes escalation.assign; only an active holder of safety.escalations whose scope covers the escalation',
+    ['escalation.assign'],
+  ),
   'POST /admin/v1/media/{id}/claim': mod04(['media.claim']),
   'POST /admin/v1/media/{id}/release': mod04(['media.release']),
   'POST /admin/v1/media/{id}/decide': mod04(
@@ -1037,29 +1058,6 @@ const READ_AUDITS: Record<string, Row> = {
   'GET /admin/v1/members/{id}/timeline': quietTabB,
 };
 
-/**
- * MOD-10 A19 (MOD-10-API-10a, TRX-311): the detail reads of a member's billing write one audit row;
- * an unknown id writes none.
- */
-const BILLING_DETAIL_PROOF = `${BILLING}A19 detail reads: each writes exactly one view row; an unknown id is 404 and writes none`;
-const BILLING_READ_AUDITS: Record<string, Row> = {
-  'GET /admin/v1/billing/subscriptions/{id}': {
-    module: 'MOD-10',
-    writes: [[], ['billing.subscription.view']],
-    proof: BILLING_DETAIL_PROOF,
-  },
-  'GET /admin/v1/billing/transactions/{id}': {
-    module: 'MOD-10',
-    writes: [[], ['billing.transaction.view']],
-    proof: BILLING_DETAIL_PROOF,
-  },
-  'GET /admin/v1/billing/webhooks/{id}': {
-    module: 'MOD-10',
-    writes: [[], ['billing.webhook.view']],
-    proof: BILLING_DETAIL_PROOF,
-  },
-};
-
 /** Every write under `/admin/v1` in the built admin document, as `METHOD /path{template}`. */
 const adminWrites = (doc: { paths?: Record<string, unknown> }): string[] =>
   Object.entries(doc.paths ?? {})
@@ -1089,8 +1087,9 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus MOD-15-API-02's 24 page, section and block writes (P-0571).
     // Plus MOD-16-API-01b's legal native review (P-0583).
     // Plus MOD-05-API-02's identifier search (P-0396).
-    // Plus MOD-10-API-10a's offer publish, refused (P-0523).
-    expect(writes.length).toBe(204);
+    // Plus MOD-13-API-09's three safety-desk writes (P-0587).
+    // Plus MOD-13-API-09b's reveal (P-0588).
+    expect(writes.length).toBe(207);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
@@ -1122,23 +1121,11 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     expect(Object.keys(READ_AUDITS).sort()).toEqual(reads);
   });
 
-  test('every audited MOD-10 billing read is a GET in the OpenAPI document', () => {
-    const doc = buildOpenApiDocument(testAppDeps(), 'admin');
-    for (const read of Object.keys(BILLING_READ_AUDITS)) {
-      const path = read.slice('GET '.length);
-      expect({
-        read,
-        get: Boolean((doc.paths?.[path] as Record<string, unknown> | undefined)?.get),
-      }).toEqual({ read, get: true });
-    }
-  });
-
   test("each of MOD-01's rows names its proofs as plain, non-skipped tests", async () => {
     const problems: string[] = [];
     for (const [write, row] of [
       ...Object.entries(AUDIT_CONTRACT),
       ...Object.entries(READ_AUDITS),
-      ...Object.entries(BILLING_READ_AUDITS),
     ]) {
       if (
         row.module !== 'MOD-01' &&
@@ -1146,6 +1133,7 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
         row.module !== 'MOD-05' &&
         row.module !== 'MOD-06' &&
         row.module !== 'MOD-10' &&
+        row.module !== 'MOD-13' &&
         row.module !== 'MOD-14'
       )
         continue;
@@ -1167,7 +1155,6 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     for (const [write, row] of [
       ...Object.entries(AUDIT_CONTRACT),
       ...Object.entries(READ_AUDITS),
-      ...Object.entries(BILLING_READ_AUDITS),
     ]) {
       for (const set of row.writes) expect({ write, set }).toEqual({ write, set: [...set].sort() });
       const keys = row.writes.map((set) => set.join(','));
