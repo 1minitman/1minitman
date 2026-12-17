@@ -122,6 +122,12 @@ import {
 } from '../modules/notifications';
 import { mountLegalAdminRoutes, type LegalRepository } from '../modules/legal-documents';
 import {
+  mountAdminConsentRoutes,
+  mountMemberConsentRoutes,
+  type AdminConsentReads,
+  type MemberConsents,
+} from '../modules/privacy';
+import {
   mountConfigAdminRoutes,
   mountConfigRoute,
   mountPlatformAdminRoutes,
@@ -440,6 +446,8 @@ export interface SurfaceDeps {
   configAdmin?: { repository?: ConfigAdminRepository; dropFlagCache?: () => Promise<void> };
   /** MOD-16-API-01: A30 legal documents; absent, the routes answer 503. */
   legalDocuments?: LegalRepository;
+  /** MOD-16-API-02: A36 Consents (`GET /admin/v1/privacy/consents`); absent, it answers 503. */
+  privacyConsents?: AdminConsentReads;
   /** MOD-11 admin templates; absent, the routes answer 503. */
   notificationTemplates?: { repository?: TemplateRepository; preview?: TemplatePreview };
   /** MOD-11-API-06: the A26 logs and e-mail suppressions; absent, the routes answer 503. */
@@ -500,6 +508,11 @@ export interface SurfaceDeps {
   /** MOD-03-API-03b: `PATCH /v1/me/onboarding`, `POST /v1/me/onboarding/complete`. Absent, 503. */
   memberOnboarding?: Onboarding;
   memberSetup?: MemberSetup;
+  /**
+   * MOD-16-API-02: `GET /v1/me/consents` and `PUT /v1/me/privacy/sensitive`. Absent, both answer
+   * 503 after their guard.
+   */
+  memberConsents?: MemberConsents;
   /** MOD-08-API-05: the chat reads (list and search mounted). */
   memberChat?: ChatReads;
   /** MOD-12-API-02: the Groups list and read. */
@@ -696,6 +709,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountMemberSetupRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberSetup ? { setup: deps.memberSetup } : {}),
+    });
+    // MOD-16-API-02 (P-0592): the consent history and the sensitive-data switches.
+    mountMemberConsentRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberConsents ? { consents: deps.memberConsents } : {}),
     });
     mountReactionRoutes(router, {
       guards: deps.auth.member,
@@ -1035,6 +1053,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       idempotency: deps.idempotency,
       ...(deps.legalDocuments ? { repository: deps.legalDocuments } : {}),
       ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+    });
+    // MOD-16-API-02 (P-0592): A36 Consents, consent state only.
+    mountAdminConsentRoutes(router, {
+      guards: deps.auth.admin,
+      ...(deps.privacyConsents ? { reads: deps.privacyConsents } : {}),
     });
     mountLogAdminRoutes(router, {
       guards: deps.auth.admin,
