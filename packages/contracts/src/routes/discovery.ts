@@ -309,7 +309,9 @@ export const adminSpotlightListRoute = createRoute({
   description: 'Scoped by country or city [ADM §1.1]. A read: no audit row.',
   request: { query: AdminSpotlightQuerySchema },
   responses: {
-    ...problemResponses(...memberGuardProblems(), ...ADMIN_READ, 'validation'),
+    // An admin route: the admin session problems, not the member guard's; an unknown or
+    // out-of-scope city reads as missing, so scope cannot be probed (P-0630, C3; MOD-01 rule 2).
+    ...problemResponses(...ADMIN_READ, 'validation', 'not_found'),
     200: { description: 'The turns.', content: json(AdminSpotlightListSchema) },
   },
 });

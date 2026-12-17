@@ -93,6 +93,8 @@ const appWith = (store: Partial<GroupsMessagesStore> | null, options: Options = 
     react: () => Promise.resolve({ ok: true, value: [{ emoji: '👍', count: 2, mine: true }] }),
     unreact: () => Promise.resolve({ ok: true, value: [] }),
     audience: () => Promise.resolve([ME, U]),
+    postSystem: () =>
+      Promise.resolve({ ok: true, value: { messageId: M, createdAt: AT, replayed: false } }),
     ...store,
   };
   const limit = options.limit ?? 'allowed';

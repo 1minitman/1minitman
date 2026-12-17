@@ -877,6 +877,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: 2000,
     group: 'groups',
   },
+  'groups.pinned_max': {
+    valueType: 'int',
+    isPublic: true,
+    permissionKey: 'config.remote',
+    unit: 'messages',
+    min: 1,
+    max: 20,
+    group: 'groups',
+  },
   'groups.reaction_set': {
     valueType: 'json',
     isPublic: true,
