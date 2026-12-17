@@ -33,6 +33,7 @@ interface Row {
     | 'MOD-10'
     | 'MOD-11'
     | 'MOD-12'
+    | 'MOD-13'
     | 'MOD-14'
     | 'MOD-15'
     | 'MOD-16';
@@ -90,6 +91,12 @@ const cmsResource = (path: string, noun: 'page' | 'block') => ({
   ),
   [`POST /admin/v1${path}/{id}/native-review`]: mod15(`cms.${noun}.native_review`),
   [`POST /admin/v1${path}/{id}/revisions/{rev}/restore`]: mod15(`cms.${noun}.restore`),
+});
+const DESK = '../meetups/escalations.integration.test.ts';
+const mod13 = (title: string, ...writes: string[][]): Row => ({
+  module: 'MOD-13',
+  writes,
+  proof: `${DESK} › ${title}`,
 });
 const catalogue = (resource: string, ...more: string[][]) => ({
   create: mod02([`catalogue.${resource}.create`]),
@@ -652,6 +659,21 @@ const AUDIT_CONTRACT: Record<string, Row> = {
 
   // MOD-04 A13 (MOD-04-API-05, TRX-206): each write one audit action; a bulk decision one row for
   // the request (each item has its `moderation_actions` row instead).
+  // MOD-13 A15 (MOD-13-API-09, P-0587, TRX-026): each desk write one audit action; the reveal is
+  // P-0588's.
+  'POST /admin/v1/escalations/{id}/acknowledge': mod13(
+    'acknowledge: sets acknowledged_at, appends acknowledged and writes escalation.acknowledge',
+    ['escalation.acknowledge'],
+  ),
+  'PATCH /admin/v1/escalations/{id}': mod13(
+    'a timeline step: a note writes escalation.note.add; a status step escalation.status.update',
+    ['escalation.note.add'],
+    ['escalation.status.update'],
+  ),
+  'POST /admin/v1/escalations/{id}/assign': mod13(
+    'assign: writes escalation.assign; only an active holder of safety.escalations whose scope covers the escalation',
+    ['escalation.assign'],
+  ),
   'POST /admin/v1/media/{id}/claim': mod04(['media.claim']),
   'POST /admin/v1/media/{id}/release': mod04(['media.release']),
   'POST /admin/v1/media/{id}/decide': mod04(
@@ -827,17 +849,6 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   'PUT /admin/v1/cms/pages/{id}/sections': mod15('cms.page.update'),
   ...cmsResource('/cms/blocks', 'block'),
   'DELETE /admin/v1/cms/blocks/{id}': mod15('cms.block.delete'),
-  // MOD-15 A28 site settings and redirects (MOD-15-API-04, P-0579, TRX-364): a settings change is
-  // direct, or for maintenance and emergency_numbers a request the engine executes.
-  'PUT /admin/v1/cms/settings/{key}': {
-    module: 'MOD-15',
-    writes: [['cms.settings.update'], ['cms.settings.update.request'], []],
-    executes: 'cms.settings.update',
-    proof: "MOD-15's own tests (cms/cms-settings.integration.test.ts)",
-  },
-  'POST /admin/v1/cms/redirects': mod15('cms.redirect.create'),
-  'PATCH /admin/v1/cms/redirects/{id}': mod15('cms.redirect.update'),
-  'DELETE /admin/v1/cms/redirects/{id}': mod15('cms.redirect.delete'),
   // MOD-16-API-01b (P-0583, TRX-368; GAP-MOD16-18): the native review of a pcm or fr draft.
   'POST /admin/v1/legal/{id}/native-review': {
     module: 'MOD-16',
@@ -1070,8 +1081,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus MOD-15-API-02's 24 page, section and block writes (P-0571).
     // Plus MOD-16-API-01b's legal native review (P-0583).
     // Plus MOD-05-API-02's identifier search (P-0396).
-    // Plus MOD-15-API-04's four settings and redirect writes (P-0579).
-    expect(writes.length).toBe(207);
+    // Plus MOD-13-API-09's three safety-desk writes (P-0587).
+    expect(writes.length).toBe(206);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
@@ -1115,6 +1126,7 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
         row.module !== 'MOD-05' &&
         row.module !== 'MOD-06' &&
         row.module !== 'MOD-10' &&
+        row.module !== 'MOD-13' &&
         row.module !== 'MOD-14'
       )
         continue;

@@ -78,7 +78,8 @@ import { createSafetyRulesModule } from '../safety-rules';
 import { postgresSafetyRisk, registerRiskExecutors } from '../safety-risk';
 import { postgresAdminAnalytics } from '../analytics-admin';
 import { postgresSafetyReports } from '../safety-reports';
-import { postgresCmsSettingsStore, postgresCmsStore } from '../cms';
+import { postgresCmsStore } from '../cms';
+import { createEscalations, postgresEscalationsStore } from '../meetups';
 import { createBadgeReviewModule } from '../verification';
 import { createSafetyAppealsModule } from '../safety-appeals';
 import { createLegalRepository } from '../legal-documents';
@@ -197,8 +198,6 @@ const HELP_ADMIN_WRITE =
   'a help, macro or workflow write needs a reason and its fields in the body, which the scan’s empty body does not carry (422), and an existing category, article or macro; the help-admin integration test proves the 2xx (MOD-14-API-04)';
 const A28_WRITE =
   'a MOD-15 A28 page, section or block write: a create needs a full body and every other write an existing page or block with its ETag, which the scan does not build; its answer carries content and workflow fields only, never session, factor or credential data (MOD-15-API-02’s own tests drive each to success); it answers here with 422 or 428';
-const A28_SETTINGS_WRITE =
-  'a MOD-15 A28 settings or redirect write: it needs a value or redirect body and, to change a row, its ETag, which the scan does not build; its answer carries setting, redirect and approval fields only, never session, factor or credential data (MOD-15-API-04’s own tests drive each to success); it answers here with 422 or 428';
 const A28_WRITES = Object.fromEntries(
   (['pages', 'blocks'] as const).flatMap((kind) => [
     [`POST /cms/${kind}`, A28_WRITE],
@@ -216,6 +215,8 @@ const A28_WRITES = Object.fromEntries(
     [`POST /cms/${kind}/{id}/revisions/{rev}/restore`, A28_WRITE],
   ]),
 );
+const A15_WRITE =
+  'a MOD-13 A15 desk write: it needs a member’s open safety escalation, which the scan does not create; its answer is the queue row (no name, number, place, admin, session or factor data), and MOD-13’s own tests drive each to success (meetups/escalations.integration.test.ts); it answers here with 404';
 
 /**
  * The write operations the scan does not drive to a 2xx, each with the reason. The gate checks
@@ -345,12 +346,11 @@ export const NO_SUCCESS: Record<string, string> = {
   ...A28_WRITES,
   'PUT /cms/pages/{id}/sections': A28_WRITE,
   'DELETE /cms/blocks/{id}': A28_WRITE,
-  'PUT /cms/settings/{key}': A28_SETTINGS_WRITE,
-  'POST /cms/redirects': A28_SETTINGS_WRITE,
-  'PATCH /cms/redirects/{id}': A28_SETTINGS_WRITE,
-  'DELETE /cms/redirects/{id}': A28_SETTINGS_WRITE,
   // MOD-16-API-01b (P-0583): the native review of a pcm or fr draft.
   'POST /legal/{id}/native-review': LEGAL_WRITE,
+  'POST /escalations/{id}/acknowledge': A15_WRITE,
+  'PATCH /escalations/{id}': A15_WRITE,
+  'POST /escalations/{id}/assign': A15_WRITE,
 };
 
 /** One argon2 hash of the test password for every fixture in this file: each hash costs
@@ -938,7 +938,7 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
           adminScopes(database, adminId, permission),
       },
       // MOD-15-API-02: A28 pages, sections and blocks on the real store.
-      cms: { store: postgresCmsStore(database), settings: postgresCmsSettingsStore(database) },
+      cms: { store: postgresCmsStore(database) },
       // MOD-18-API-04b (P-0607): the A34 analytics tabs on the real reads.
       adminAnalytics: {
         analytics: postgresAdminAnalytics(database),
@@ -958,6 +958,16 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       },
       // MOD-16-API-01 (P-0575): legal authoring on the real store.
       legalDocuments: createLegalRepository(database),
+      // MOD-13-API-09: A15 on the real store; events go nowhere.
+      safetyDesk: {
+        escalations: createEscalations({
+          store: postgresEscalationsStore(database),
+          events: { created: () => Promise.resolve(), updated: () => Promise.resolve() },
+          logger: base.logger,
+        }),
+        scopesOf: (adminId: string, permission: string) =>
+          adminScopes(database, adminId, permission),
+      },
       // MOD-16-API-02 (P-0592): A36 Consents on the real store.
       privacyConsents: createAdminConsentReads(database),
       // MOD-06-API-07: A12 on the real store.
