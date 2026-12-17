@@ -19,7 +19,8 @@ const recording = newRecording();
 installResponseCheck(recordingCheck(recording, contractRoutes(contractRouteExports)));
 
 // A new violation fails every run; a fixed (stale) entry only a full run, which the package's
-// `test` script marks (CI runs it; a filtered `bun test <path>` does not set it).
+// `test` script marks (CI runs it). To filter, run `bun test <path>` directly: `pnpm --filter api
+// test -- <path>` still sets the full-run flag.
 afterAll(() =>
   concludeRun(
     recording,

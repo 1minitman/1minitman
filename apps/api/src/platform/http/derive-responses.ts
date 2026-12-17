@@ -79,6 +79,13 @@ type Declared = Record<string, unknown> & { [PROBLEM_CODES_EXTENSION]?: string[]
  * already declares there, or as a new problem response. A copy; `route` is not changed. A status
  * the route already declares with a non-problem body is left as it is.
  */
+/** Each derived copy's authored route, so a check can tell a contract route from a test's own. */
+const authoredOf = new WeakMap<object, object>();
+
+/** The route as authored: the constant a derived copy was made from, or the route itself. */
+export const authoredRoute = <R extends object>(route: R): R =>
+  (authoredOf.get(route) as R) ?? route;
+
 export const deriveResponses = <R extends DerivableRoute>(route: R, ctx: DeriveContext = {}): R => {
   const codes = derivedCodes(route, ctx);
   if (codes.length === 0) return route;
@@ -100,5 +107,7 @@ export const deriveResponses = <R extends DerivableRoute>(route: R, ctx: DeriveC
       [PROBLEM_CODES_EXTENSION]: [...listed, code],
     };
   }
-  return { ...route, responses };
+  const derived = { ...route, responses };
+  authoredOf.set(derived, authoredRoute(route));
+  return derived;
 };

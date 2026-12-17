@@ -5,6 +5,7 @@ import type { Context } from 'hono';
 import type { ZodType } from 'zod';
 import type { CheckedRoute, ResponseCheck } from '../platform/http/contract-check';
 import type { AppEnv } from '../platform/http/context';
+import { authoredRoute } from '../platform/http/derive-responses';
 
 /*
  * Every response the API tests produce, against its route's contract (GAP-MOD19-11, P-0616,
@@ -120,7 +121,9 @@ export const contractRoutes = (exports: Record<string, unknown>): WeakSet<object
 export const recordingCheck =
   (recording: Recording, judged?: WeakSet<object>): ResponseCheck =>
   async (route: CheckedRoute, c: Context<AppEnv>) => {
-    if (judged && !judged.has(route)) return;
+    // A registered route is its derived copy (P-0630): judge it when its authored constant is a
+    // contract route, and check the response against the copy, whose derived answers are declared.
+    if (judged && !judged.has(authoredRoute(route))) return;
     const started = performance.now();
     try {
       await record(recording, route, c);

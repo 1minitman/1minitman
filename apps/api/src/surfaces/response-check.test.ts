@@ -191,6 +191,28 @@ describe('what the check judges (P-0616)', () => {
       installResponseCheck(saved);
     }
   });
+
+  test('a contract route registered as its derived copy (P-0630) is still judged', async () => {
+    const saved = installedResponseCheck();
+    try {
+      // Request schemas make the router register a derived copy, never the constant itself.
+      const withRequest = createRoute({
+        ...fakeRoute,
+        path: '/derived/{id}',
+        request: { params: z.object({ id: z.string() }) },
+      });
+      const judged = contractRoutes({ withRequest });
+      const recording = newRecording();
+      installResponseCheck(recordingCheck(recording, judged));
+      const app = createRouter();
+      app.openapi(withRequest, (c) => c.json({ id: 7 } as never, 200));
+      await app.request('/derived/1');
+      expect([...recording.exercised]).toEqual(['none GET /derived/{id}']);
+      expect([...recording.violations.keys()]).toEqual(['none GET /derived/{id} 200 schema:id']);
+    } finally {
+      installResponseCheck(saved);
+    }
+  });
 });
 
 describe('the verdict against the baseline (P-0616)', () => {
