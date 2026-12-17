@@ -91,6 +91,9 @@ const cmsResource = (path: string, noun: 'page' | 'block') => ({
   [`POST /admin/v1${path}/{id}/native-review`]: mod15(`cms.${noun}.native_review`),
   [`POST /admin/v1${path}/{id}/revisions/{rev}/restore`]: mod15(`cms.${noun}.restore`),
 });
+// MOD-05-API-04's proofs: its member-action tests, which read each action's audit rows.
+const MEMBER_ACTIONS = '../member-administration/member-actions.integration.test.ts';
+const mod05 = (proof: string, ...writes: string[][]): Row => ({ module: 'MOD-05', writes, proof });
 const catalogue = (resource: string, ...more: string[][]) => ({
   create: mod02([`catalogue.${resource}.create`]),
   patch: mod02([`catalogue.${resource}.update`], [`catalogue.${resource}.deactivate`], ...more),
@@ -980,6 +983,41 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     writes: [['spotlight.turn.cancel']],
     proof: "MOD-07's gate",
   },
+  // MOD-05 member actions (MOD-05-API-04, P-0399): one row per change, in its transaction (rule 7);
+  // the bulk revoke writes one per member it reaches, none when it reaches none.
+  'PATCH /admin/v1/members/{id}': mod05(
+    `${MEMBER_ACTIONS} › rectify changes only account fields, audited with names masked`,
+    ['member.update'],
+  ),
+  'POST /admin/v1/members/{id}/nickname/reset': mod05(
+    `${MEMBER_ACTIONS} › nickname reset: first name as nickname, old one held for nickname.hold_days`,
+    ['member.nickname.reset'],
+  ),
+  'POST /admin/v1/members/{id}/content/clear': mod05(
+    `${MEMBER_ACTIONS} › rule 8: content clear only empties fields, with a remove_content action`,
+    ['member.content.clear'],
+  ),
+  'POST /admin/v1/members/{id}/profile/hide': mod05(
+    `${MEMBER_ACTIONS} › hide sets restricted once; an already hidden profile keeps its reason`,
+    ['member.profile.hide'],
+  ),
+  'POST /admin/v1/members/{id}/sessions/revoke': mod05(
+    `${MEMBER_ACTIONS} › sessions revoke ends every live session with reason admin and denies them after commit`,
+    ['member.sessions.revoke'],
+  ),
+  'POST /admin/v1/members/sessions/revoke': mod05(
+    '../member-administration/member-actions.test.ts › bulk revoke: at most admin.bulk_action_max, duplicates once, out of scope and unknown are not_found',
+    [],
+    ['member.sessions.revoke'],
+  ),
+  'POST /admin/v1/members/{id}/grants': mod05(
+    `${MEMBER_ACTIONS} › rule 17: a comp grant ends, recomputes the role and leaves no drift`,
+    ['member.entitlement.grant'],
+  ),
+  'POST /admin/v1/members/{id}/credits': mod05(
+    `${MEMBER_ACTIONS} › a credit is recorded unapplied`,
+    ['member.credit.create'],
+  ),
 };
 
 /**
@@ -1059,7 +1097,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus MOD-15-API-02's 24 page, section and block writes (P-0571).
     // Plus MOD-16-API-01b's legal native review (P-0583).
     // Plus MOD-05-API-02's identifier search (P-0396).
-    expect(writes.length).toBe(203);
+    // Plus MOD-05-API-04's eight member actions (P-0399).
+    expect(writes.length).toBe(211);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
