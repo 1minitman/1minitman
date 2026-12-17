@@ -8,7 +8,7 @@ import {
   adminSupportTicketRoute,
 } from '@1minitman/contracts/routes';
 import type { Context } from 'hono';
-import { currentAdmin, type AdminGuards } from '../../../platform/auth/admin';
+import { currentAdmin, requireAnyAdmin, type AdminGuards } from '../../../platform/auth/admin';
 import { expectedVersion, requireIfMatch, setETag } from '../../../platform/concurrency';
 import { ProblemError } from '../../../platform/errors';
 import type { AppEnv } from '../../../platform/http/context';
@@ -16,10 +16,19 @@ import type { Router } from '../../../platform/http/router';
 import { idempotent, type IdempotencyStore } from '../../../platform/idempotency';
 import { createCursorCodec } from '../../../platform/pagination';
 import { auditContextFrom, type Scope } from '../../admin-access';
-import type { AdminActor, AdminSupportStore } from '../infrastructure/admin-support-store';
+import { SAFETY_TICKET_PERMISSION } from '../domain/safety-visibility';
+import type {
+  AdminActor,
+  AdminReader,
+  AdminSupportStore,
+} from '../infrastructure/admin-support-store';
 
 // `/admin/v1/support/tickets` (MOD-14-API-03, P-0546; ADM A27; plan §4.1; TRX-331). Every route
-// is `support.tickets`, its scope read per request; outside it a ticket answers 404 (rule 2).
+// admits `support.tickets`, or `cases.read` for safety-channel tickets only (rule 10, P-0641,
+// GAP-MOD14-53); both scopes are read per request and the store filters by them: a safety ticket
+// under a covering `cases.read` scope, any other under `support.tickets`'. Outside them a ticket
+// answers 404 (rule 2). An admin with neither is refused as before: 403 `permission`
+// naming `support.tickets`, the route's documented permission.
 
 export const SUPPORT_PERMISSION = 'support.tickets';
 export const ADMIN_SUPPORT_PAGE = 50;
@@ -60,9 +69,12 @@ export const mountAdminSupportRoutes = (router: Router, deps: AdminSupportRoutes
     return { store: deps.store, scopesOf: deps.scopesOf };
   };
   const need = (): AdminSupportStore => wired().store;
-  // Scoped: a country agent holds `support.tickets` here, and the store filters by the member's
-  // country (rule 2). Unscoped, the guard would admit only global admins.
-  const guard = deps.guards.requireAdmin(SUPPORT_PERMISSION, { scoped: true });
+  // Scoped: a country agent holds `support.tickets` (or `cases.read`) here, and the store filters by
+  // the member's country (rule 2). Unscoped, the guard would admit only global admins.
+  // `support.tickets` last: the refusal of an admin holding neither names it, as before.
+  const guard = requireAnyAdmin(deps.guards, [SAFETY_TICKET_PERMISSION, SUPPORT_PERMISSION], {
+    scoped: true,
+  });
   const writeGuards = [guard, idempotent(deps.idempotency)] as const;
   router.on('GET', ['/support/tickets', '/support/tickets/:id'], guard);
   router.on(
@@ -77,14 +89,22 @@ export const mountAdminSupportRoutes = (router: Router, deps: AdminSupportRoutes
   );
   router.on('PATCH', '/support/tickets/:id', guard, requireIfMatch());
 
-  const reader = async (c: Context<AppEnv>) => {
+  const reader = async (c: Context<AppEnv>): Promise<AdminReader> => {
     const { adminId } = currentAdmin(c);
-    return { adminId, scopes: await wired().scopesOf(adminId, SUPPORT_PERMISSION) };
+    const { scopesOf } = wired();
+    const [scopes, caseScopes] = await Promise.all([
+      scopesOf(adminId, SUPPORT_PERMISSION),
+      scopesOf(adminId, SAFETY_TICKET_PERMISSION),
+    ]);
+    return { adminId, scopes, caseScopes };
   };
-  const actor = async (c: Context<AppEnv>): Promise<AdminActor> => ({
-    ...(await reader(c)),
-    context: auditContextFrom(c, { permissionKey: SUPPORT_PERMISSION }),
-  });
+  // Each audit row names the permission its ticket needs (`ticketPermission`); the context's key,
+  // the fallback, is one the admin holds.
+  const actor = async (c: Context<AppEnv>): Promise<AdminActor> => {
+    const read = await reader(c);
+    const permissionKey = read.scopes.length > 0 ? SUPPORT_PERMISSION : SAFETY_TICKET_PERMISSION;
+    return { ...read, context: auditContextFrom(c, { permissionKey }) };
+  };
 
   router.openapi(adminSupportQueueRoute, async (c) => {
     const query = c.req.valid('query');
