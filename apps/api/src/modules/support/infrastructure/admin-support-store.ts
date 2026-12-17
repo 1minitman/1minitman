@@ -484,7 +484,10 @@ export const postgresAdminSupportStore = (
         await audit({
           action: 'support.merge',
           targetType: 'support_tickets',
-          permissionKey: ticketPermission(source.channel),
+          // A merge touching a safety ticket on either side is trust and safety's (P-0641).
+          permissionKey: ticketPermission(
+            target.channel === 'safety' ? target.channel : source.channel,
+          ),
           targetId: id,
           before: { merged_into_id: null, status: source.status },
           after: { merged_into_id: targetId, status: 'closed' },

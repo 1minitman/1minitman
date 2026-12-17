@@ -900,6 +900,15 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('support inbox on PostgreS
     const target = await store().merge(actor(agent, GLOBAL, CASES_GLOBAL), web, safety);
     expect(target).toMatchObject({ id: safety, channel: 'safety' });
     expect(await ticketRow(web)).toMatchObject({ merged: safety, status: 'closed' });
+    // Into a safety ticket: the merge is audited under cases.read, not support.tickets.
+    expect(await permissionsOf(web)).toEqual(['cases.read']);
+    // And the reverse, a safety ticket into a web_form one: cases.read too.
+    const backEmail = `sup.${run}.merge-safety-back@example.test`;
+    const backWeb = await webFormTicket('merge-back-web', backEmail);
+    const backSafety = await safetyTicket('merge-back-safety', { email: backEmail });
+    await store().merge(actor(agent, GLOBAL, CASES_GLOBAL), backSafety, backWeb);
+    expect(await ticketRow(backSafety)).toMatchObject({ merged: backWeb, status: 'closed' });
+    expect(await permissionsOf(backSafety)).toEqual(['cases.read']);
   });
 
   test('safety: cases.read held out of scope is not held; a country grant covers its own members only', async () => {
