@@ -2835,6 +2835,96 @@ export interface components {
             /** Format: uuid */
             approver_id?: string;
         };
+        AdminGroupsPage: {
+            items: components["schemas"]["AdminGroupRow"][];
+            next_cursor: string | null;
+            has_more: boolean;
+        };
+        AdminGroupRow: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            description: string | null;
+            /** Format: uuid */
+            owner_id: string;
+            owner_nickname: string | null;
+            owner_role: string;
+            city_id: number | null;
+            join_rule: components["schemas"]["GroupJoinRule"];
+            post_rule: components["schemas"]["GroupPostRule"];
+            status: components["schemas"]["GroupStatus"];
+            member_count: number;
+            max_members: number;
+            /** Format: date-time */
+            created_at: string;
+        };
+        /** @enum {string} */
+        GroupJoinRule: "public" | "ask" | "invite";
+        /** @enum {string} */
+        GroupPostRule: "premium_plus" | "admins";
+        /** @enum {string} */
+        GroupStatus: "pending_review" | "active" | "paused" | "removed" | "deleted";
+        AdminGroupDetail: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            description: string | null;
+            /** Format: uuid */
+            owner_id: string;
+            owner_nickname: string | null;
+            owner_role: string;
+            city_id: number | null;
+            join_rule: components["schemas"]["GroupJoinRule"];
+            post_rule: components["schemas"]["GroupPostRule"];
+            status: components["schemas"]["GroupStatus"];
+            member_count: number;
+            max_members: number;
+            /** Format: date-time */
+            created_at: string;
+            topic: components["schemas"]["GroupTopic"];
+            icon_key: string | null;
+            slug: string | null;
+            rules: components["schemas"]["GroupRule"][];
+            review_note_key: string | null;
+            /** Format: date-time */
+            rename_requested_at: string | null;
+            member_counts: {
+                by_role: {
+                    owner: number;
+                    admin: number;
+                    member: number;
+                };
+                by_status: {
+                    active?: number;
+                    pending_approval?: number;
+                    invited?: number;
+                    left?: number;
+                    removed?: number;
+                    banned?: number;
+                };
+            };
+            flagged_message_count: number;
+            report_count: number;
+            event_count: number;
+        };
+        /** @enum {string} */
+        GroupTopic: "food" | "music" | "books" | "faith" | "fitness" | "travel" | "sport" | "culture" | "other";
+        GroupRule: {
+            position: number;
+            text: string;
+        };
+        AdminGroupAction: {
+            reason: string;
+        };
+        AdminGroupTransfer: {
+            reason: string;
+            /** Format: uuid */
+            user_id: string;
+        };
+        AdminGroupRenameRequest: {
+            reason: string;
+            note_key: string;
+        };
         AdminHelpCategoryList: {
             items: components["schemas"]["AdminHelpCategory"][];
         };

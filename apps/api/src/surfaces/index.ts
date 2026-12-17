@@ -9,12 +9,14 @@ import {
   type PhoneStep,
 } from '../modules/verification';
 import {
+  mountGroupsAdminRoutes,
   mountGroupsCreateRoutes,
   mountGroupsManageRoutes,
   mountGroupsInvitesRoutes,
   mountGroupsMembershipRoutes,
   mountGroupsMessagesRoutes,
   mountGroupsReadRoutes,
+  type GroupsAdmin,
   type GroupsCreate,
   type GroupsInvites,
   type GroupsManage,
@@ -138,6 +140,7 @@ import {
 } from '../modules/translations';
 import { mountPlanRoutes, unwiredPlans, type Plans } from '../modules/billing-plans';
 import type { AdminGuards, MemberGuards } from '../platform/auth';
+import type { DeriveContext } from '../platform/http/derive-responses';
 import { createRouter, type Router } from '../platform/http/router';
 import {
   mountModerationRoutes,
@@ -228,6 +231,7 @@ import {
   type SpotlightAdminStore,
   type SpotlightMemberService,
 } from '../modules/spotlight';
+import { mountAgeCheckSubmitRoutes, type AgeCheckSubmitter } from '../modules/safety-age-check';
 import { mountWebhookRoutes, type WebhookIntake } from '../platform/webhooks';
 
 /**
@@ -380,6 +384,14 @@ export interface SurfaceDeps {
    */
   safetyReports?: {
     reports: SafetyReports;
+    scopesOf: ModerationRoutesDeps['scopesOf'];
+  };
+  /**
+   * MOD-12-API-09: A18 Groups for staff. Left out, the routes exist and answer 503; `scopesOf`
+   * reads an admin's scopes for a permission (`adminScopes`).
+   */
+  adminGroups?: {
+    groups: GroupsAdmin;
     scopesOf: ModerationRoutesDeps['scopesOf'];
   };
   /**
@@ -554,6 +566,8 @@ export interface SurfaceDeps {
   memberRulePack?: RulePackSource;
   /** MOD-05-API-07: standing (H6, AS1) and appeals. Absent, the routes answer 503. */
   memberStanding?: { standing?: StandingService; appeals?: AppealService };
+  /** MOD-09-API-05 (P-0502): the member sends their ID for an age check. Absent, it answers 503. */
+  memberAgeCheck?: AgeCheckSubmitter;
   /** MOD-11-API-05c-b: the member's announcements. Absent, both routes answer 503. */
   memberAnnouncements?: MemberAnnouncements;
   memberPushTokens?: MemberPushTokens;
@@ -859,6 +873,10 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       ...(deps.memberSupport ? { store: deps.memberSupport } : {}),
     });
     mountStandingRoutes(router, { ...deps.memberStanding, guards: deps.auth.member });
+    mountAgeCheckSubmitRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberAgeCheck ? { submitter: deps.memberAgeCheck } : {}),
+    });
     mountAnnouncementMemberRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberAnnouncements ? { announcements: deps.memberAnnouncements } : {}),
@@ -1058,6 +1076,13 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       scopesOf: deps.safetyReports?.scopesOf ?? noScopes,
       ...(deps.safetyReports ? { reports: deps.safetyReports.reports } : {}),
     });
+    mountGroupsAdminRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.adminGroups
+        ? { groups: deps.adminGroups.groups, scopesOf: deps.adminGroups.scopesOf }
+        : {}),
+    });
     mountBadgeAdminRoutes(router, {
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
@@ -1131,8 +1156,17 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
   },
 };
 
+/** Where a surface's routes serve, for the answers the platform adds to them (P-0630). */
+export const surfaceContext = (name: SurfaceName): DeriveContext => ({
+  surface: name,
+  ...(name === 'member' ? { readOnlyExempt: READ_ONLY_EXEMPT_ROUTES } : {}),
+});
+
 export const createSurfaceRouter = (name: SurfaceName, deps: SurfaceDeps): Router =>
-  builders[name](createRouter().basePath(SURFACES[name].basePath) as Router, deps);
+  builders[name](
+    createRouter(surfaceContext(name)).basePath(SURFACES[name].basePath) as Router,
+    deps,
+  );
 
 /** Vendor webhooks: signature verified, stored once, never part of a client SDK. */
 export const createWebhooksRouter = (deps: SurfaceDeps): Router =>
