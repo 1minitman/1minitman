@@ -659,8 +659,8 @@ const AUDIT_CONTRACT: Record<string, Row> = {
 
   // MOD-04 A13 (MOD-04-API-05, TRX-206): each write one audit action; a bulk decision one row for
   // the request (each item has its `moderation_actions` row instead).
-  // MOD-13 A15 (MOD-13-API-09, P-0587, TRX-026): each desk write one audit action; the reveal is
-  // P-0588's.
+  // MOD-13 A15 (MOD-13-API-09, P-0587, P-0588, TRX-026): each desk write one audit action; a reveal
+  // one row for its kind, naming the field, never its value (rule 24).
   'POST /admin/v1/escalations/{id}/acknowledge': mod13(
     'acknowledge: sets acknowledged_at, appends acknowledged and writes escalation.acknowledge',
     ['escalation.acknowledge'],
@@ -669,6 +669,12 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     'a timeline step: a note writes escalation.note.add; a status step escalation.status.update',
     ['escalation.note.add'],
     ['escalation.status.update'],
+  ),
+  'POST /admin/v1/escalations/{id}/reveal': mod13(
+    'reveal (rule 24): the member’s number, a contact’s number or the coarse area, one audit row per kind naming the field, never its value',
+    ['escalation.contact.reveal'],
+    ['escalation.location.reveal'],
+    ['escalation.member_phone.reveal'],
   ),
   'POST /admin/v1/escalations/{id}/assign': mod13(
     'assign: writes escalation.assign; only an active holder of safety.escalations whose scope covers the escalation',
@@ -849,17 +855,6 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   'PUT /admin/v1/cms/pages/{id}/sections': mod15('cms.page.update'),
   ...cmsResource('/cms/blocks', 'block'),
   'DELETE /admin/v1/cms/blocks/{id}': mod15('cms.block.delete'),
-  // MOD-15 A28 site settings and redirects (MOD-15-API-04, P-0579, TRX-364): a settings change is
-  // direct, or for maintenance and emergency_numbers a request the engine executes.
-  'PUT /admin/v1/cms/settings/{key}': {
-    module: 'MOD-15',
-    writes: [['cms.settings.update'], ['cms.settings.update.request'], []],
-    executes: 'cms.settings.update',
-    proof: "MOD-15's own tests (cms/cms-settings.integration.test.ts)",
-  },
-  'POST /admin/v1/cms/redirects': mod15('cms.redirect.create'),
-  'PATCH /admin/v1/cms/redirects/{id}': mod15('cms.redirect.update'),
-  'DELETE /admin/v1/cms/redirects/{id}': mod15('cms.redirect.delete'),
   // MOD-16-API-01b (P-0583, TRX-368; GAP-MOD16-18): the native review of a pcm or fr draft.
   'POST /admin/v1/legal/{id}/native-review': {
     module: 'MOD-16',
@@ -1093,8 +1088,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus MOD-16-API-01b's legal native review (P-0583).
     // Plus MOD-05-API-02's identifier search (P-0396).
     // Plus MOD-13-API-09's three safety-desk writes (P-0587).
-    // Plus MOD-15-API-04's four settings and redirect writes (P-0579).
-    expect(writes.length).toBe(210);
+    // Plus MOD-13-API-09b's reveal (P-0588).
+    expect(writes.length).toBe(207);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
