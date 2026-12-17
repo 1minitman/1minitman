@@ -16,6 +16,7 @@ import { createAdminGuards } from '../../platform/auth';
 import { testAppDeps } from '../../platform/observability/test-support';
 import { adminScopes, createAdminAccess, type AdminAccess } from '../admin-access';
 import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
+import type { MemberNotifier } from './application/ports';
 import { createModerationModule } from './index';
 
 // MOD-04-API-05 on PostgreSQL: A13 (rules 16–21) and the shared claim rules (TRX-206). Every row
@@ -31,6 +32,8 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
   let database: Database;
   let access: AdminAccess;
   let app: ReturnType<typeof createApp>;
+  /** What the member was told (P-0646); production sends nothing yet (GAP-MOD04-13). */
+  const notices: Parameters<MemberNotifier>[0][] = [];
   let prodApp: ReturnType<typeof createApp>;
   const run = crypto.randomUUID().slice(0, 8);
   const letters = run.replace(/[0-9]/g, (digit) => 'abcdefghij'[Number(digit)] ?? 'a');
@@ -194,6 +197,10 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
           adminStream: hub,
           storage,
           logger: base.logger,
+          notify: (n) => {
+            notices.push(n);
+            return Promise.resolve();
+          },
         }),
         scopesOf: (adminId: string, permission: string) =>
           adminScopes(database, adminId, permission),
@@ -447,6 +454,28 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
     expect(slots).toHaveLength(0);
     expect(await actionsOf(mediaId)).toEqual([['reject_media', 'nudity']]);
     expect(await auditOf(mediaId)).toEqual(['media.reject']);
+  });
+
+  test("rule 17: the member's notice carries the reason's member_message_key (P-0646)", async () => {
+    const { mediaId, userId } = await waiting({ slot: 'hidden' });
+    const [seeded] = await database.db.execute<{ member_message_key: string }>(sql`
+      SELECT member_message_key FROM decision_reasons
+       WHERE domain = 'media_reject' AND code = 'nudity'`);
+    expect(seeded?.member_message_key).toBeTruthy();
+    const res = await call(global, 'POST', `/media/${mediaId}/decide`, {
+      decision: 'reject',
+      reason_code: 'nudity',
+      reason,
+    });
+    expect(res.status).toBe(200);
+    expect(notices.filter((n) => n.memberId === userId)).toEqual([
+      {
+        kind: 'media_rejected',
+        memberId: userId,
+        reasonCode: 'nudity',
+        memberMessageKey: seeded!.member_message_key,
+      },
+    ]);
   });
 
   test('hide: a main photo hides the profile instead; another photo hides its slot (rule 18)', async () => {

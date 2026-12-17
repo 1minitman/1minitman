@@ -32,7 +32,12 @@ const tokens = (expires?: () => Date | undefined): AccessTokenVerifier => ({
     const [kind, memberId, sessionId] = token.split(':');
     if (kind !== 'tok' || !memberId || !sessionId) return Promise.resolve(null);
     const expiresAt = expires ? expires() : inMinutes(15);
-    return Promise.resolve({ memberId, sessionId, ...(expiresAt ? { expiresAt } : {}) });
+    return Promise.resolve({
+      memberId,
+      sessionId,
+      clientKind: 'app' as const,
+      ...(expiresAt ? { expiresAt } : {}),
+    });
   },
 });
 const revoked = new Set<string>();
@@ -227,13 +232,37 @@ describe('handshake: the token comes in the first frame (TRX-034)', () => {
   });
 });
 
+/**
+ * P-0628: the gateway's clock (`now`), frozen and moved by the test, as P-0602 does for the
+ * cross-instance tests. The gateway arms its timers from `now()` and checks again each time one
+ * fires, so a frozen clock keeps a socket open however slow the runner is, and moving it decides
+ * when the socket closes.
+ */
+const testClock = () => {
+  // Starts at the real time: the default token expires 15 minutes from the real clock.
+  let at = Date.now();
+  return { now: () => at, advance: (ms: number) => (at += ms), at: () => at };
+};
+
+/** Waits for the socket to close, on the gateway's next timer; `ms` is only a ceiling. */
+const closedWithin = async (client: { closed: () => unknown }, ms = 2_000) => {
+  const until = Date.now() + ms;
+  while (!client.closed() && Date.now() < until) await Bun.sleep(5);
+  return client.closed();
+};
+
 describe('after ready', () => {
   test('the socket closes with token_expired when the token expires', async () => {
-    const client = setup({ tokens: tokens(() => new Date(Date.now() + 40)) }).connect();
+    const clock = testClock();
+    const client = setup({
+      now: clock.now,
+      tokens: tokens(() => new Date(clock.at() + 40)),
+    }).connect();
     await client.auth();
+    // The handshake's wall time does not count: the gateway's clock has not moved.
     expect(client.closed()).toBeUndefined();
-    await Bun.sleep(80);
-    expect(client.closed()).toEqual({
+    clock.advance(41);
+    expect(await closedWithin(client)).toEqual({
       code: WS_CLOSE_CODES.token_expired,
       reason: 'token_expired',
     });
@@ -286,15 +315,24 @@ describe('after ready', () => {
   });
 
   test('regular heartbeats keep the socket open past the TTL', async () => {
-    const client = setup({ heartbeatTimeoutMs: 40 }).connect();
+    const clock = testClock();
+    const client = setup({ heartbeatTimeoutMs: 40, now: clock.now }).connect();
     await client.auth();
+    // Six heartbeats 15 ms apart on the gateway's clock: 90 ms, past the 40 ms TTL.
     for (let i = 0; i < 6; i += 1) {
+      clock.advance(15);
       client.frame({ type: 'presence.heartbeat' });
-      await Bun.sleep(15);
+      await client.settle();
     }
+    // Let the gateway's watch fire (its period is the 40 ms TTL in real time): on the frozen
+    // clock the last heartbeat is 0 ms old, so it re-arms and the socket stays open. This wait
+    // lets the check run; it decides nothing, since the clock does not move during it.
+    await Bun.sleep(100);
     expect(client.closed()).toBeUndefined();
-    await Bun.sleep(60);
-    expect(client.closed()?.code).toBe(WS_CLOSE_CODES.auth_timeout);
+    clock.advance(41);
+    expect((await closedWithin(client)) as { code: number } | undefined).toMatchObject({
+      code: WS_CLOSE_CODES.auth_timeout,
+    });
   });
 
   test('a heartbeat with a payload is refused; a registry failure on heartbeat closes', async () => {
@@ -611,5 +649,91 @@ describe('upgrade route and drain', () => {
     expect(b.closed()?.code).toBe(1001);
     expect(gateway.connectionCount()).toBe(0);
     expect(relay.channels()).toEqual([]);
+  });
+});
+
+describe('the per-socket frame cap (TRX-267, P-0472)', () => {
+  const capped = (cap: () => Promise<number | null>) => {
+    let clock = 1_000_000;
+    const ctx = setup({ frameCap: cap, now: () => clock });
+    ctx.gateway.register(echoEvent);
+    return { ...ctx, tick: (ms: number) => (clock += ms) };
+  };
+  const echo = (client: ReturnType<ReturnType<typeof setup>['connect']>, id: string) =>
+    client.frame({ type: 'echo', id, data: { text: id } });
+
+  test('frames up to the cap pass; the next gets rate_limited with the seconds left; one more closes 4008', async () => {
+    let reads = 0;
+    const { connect, tick } = capped(() => {
+      reads += 1;
+      return Promise.resolve(3);
+    });
+    const client = connect();
+    await client.auth();
+    for (const id of ['1', '2', '3']) echo(client, id);
+    await client.settle();
+    expect(client.sent.filter((f) => f.type === 'echo').map((f) => f.data.text)).toEqual([
+      '1',
+      '2',
+      '3',
+    ]);
+    tick(20_000);
+    echo(client, '4');
+    await client.settle();
+    expect(client.sent.at(-1)).toMatchObject({
+      type: 'error',
+      data: { code: 'rate_limited', retry_after_seconds: 40 },
+    });
+    expect(client.closed()).toBeUndefined();
+    echo(client, '5');
+    await client.settle();
+    expect(client.closed()).toEqual({ code: WS_CLOSE_CODES.rate_limited, reason: 'rate_limited' });
+    // The cap was read once for the minute; the auth frame did not count.
+    expect(reads).toBe(1);
+  });
+
+  test('a new minute starts a new count, a new warning and a fresh read of the cap', async () => {
+    let cap = 1;
+    const { connect, tick } = capped(() => Promise.resolve(cap));
+    const client = connect();
+    await client.auth();
+    echo(client, 'a');
+    echo(client, 'b');
+    await client.settle();
+    expect(client.sent.at(-1)).toMatchObject({ type: 'error', data: { code: 'rate_limited' } });
+    tick(60_000);
+    cap = 2;
+    echo(client, 'c');
+    echo(client, 'd');
+    await client.settle();
+    expect(client.sent.filter((f) => f.type === 'echo').map((f) => f.data.text)).toEqual([
+      'a',
+      'c',
+      'd',
+    ]);
+    echo(client, 'e');
+    await client.settle();
+    expect(client.closed()).toBeUndefined();
+  });
+
+  test('no cap set, a failed read, or no cap configured at all: nothing is limited', async () => {
+    for (const cap of [
+      () => Promise.resolve(null),
+      () => Promise.reject(new Error('config down')),
+    ]) {
+      const { connect } = capped(cap);
+      const client = connect();
+      await client.auth();
+      for (let i = 0; i < 10; i += 1) echo(client, String(i));
+      await client.settle();
+      expect(client.sent.filter((f) => f.type === 'echo')).toHaveLength(10);
+    }
+    const { gateway, connect } = setup();
+    gateway.register(echoEvent);
+    const client = connect();
+    await client.auth();
+    for (let i = 0; i < 10; i += 1) echo(client, String(i));
+    await client.settle();
+    expect(client.sent.filter((f) => f.type === 'echo')).toHaveLength(10);
   });
 });

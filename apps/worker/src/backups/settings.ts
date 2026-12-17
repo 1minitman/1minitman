@@ -1,4 +1,5 @@
 import type { ObjectTarget } from '@1minitman/storage';
+import { bucketName } from '../config/buckets';
 import { loadEnv, type WorkerEnv } from '../config/env';
 import {
   createKeyPairDataKeys,
@@ -69,15 +70,18 @@ export const backupKeyMode = (
 
 /**
  * The backup runtime from the validated environment, or the names (never the values) of the
- * settings that are missing. The bucket name defaults to `backups` ([TR §4.3], `.env.example`).
+ * settings that are missing. The bucket name falls back to `backups` ([TR §4.3], `.env.example`) on a
+ * local machine only (P-0532).
  * The AWS settings are asked for in `kms` mode only; `keypair` mode needs `BACKUP_PUBLIC_KEY`.
  */
 export const backupSettingsFromEnv = (env: BackupEnv): BackupSettings => {
   const keyMode = backupKeyMode(env.APP_ENV, env.BACKUP_ENCRYPTION);
   if (!keyMode.ok) return keyMode;
   const { mode } = keyMode;
+  const bucket = bucketName(env.APP_ENV, env.R2_BUCKET_BACKUPS, 'backups');
   const required = {
     BACKUP_DATABASE_URL: env.BACKUP_DATABASE_URL,
+    R2_BUCKET_BACKUPS: bucket,
     R2_ACCOUNT_ID: env.R2_ENDPOINT ? 'set' : env.R2_ACCOUNT_ID,
     R2_BACKUPS_ACCESS_KEY_ID: env.R2_BACKUPS_ACCESS_KEY_ID,
     R2_BACKUPS_SECRET_ACCESS_KEY: env.R2_BACKUPS_SECRET_ACCESS_KEY,
@@ -122,7 +126,7 @@ export const backupSettingsFromEnv = (env: BackupEnv): BackupSettings => {
           secretAccessKey: env.R2_BACKUPS_SECRET_ACCESS_KEY!,
           region: R2_REGION,
         },
-        bucket: env.R2_BUCKET_BACKUPS ?? 'backups',
+        bucket: bucket!,
       },
       dataKeys,
     },
