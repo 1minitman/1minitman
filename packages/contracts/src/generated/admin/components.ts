@@ -5804,6 +5804,69 @@ export interface components {
             allowed_scopes: ("global" | "country" | "city" | "queue" | "own")[];
             depends_on: string[];
         };
+        AdminPrivacyConsents: {
+            /** @description Members by their current state (`v_current_consents`), per kind, version and action; of the `kind` asked when given. Counts only. */
+            aggregates: components["schemas"]["AdminConsentAggregate"][];
+            /** @description With `user_id` only; the history follows `limit` and `cursor`. */
+            member: {
+                /** Format: uuid */
+                user_id: string;
+                current: components["schemas"]["CurrentConsent"][];
+                history: {
+                    items: components["schemas"]["AdminConsentHistoryItem"][];
+                    next_cursor: string | null;
+                    prev_cursor: string | null;
+                    has_more: boolean;
+                    count_estimate?: number;
+                };
+            } | null;
+        };
+        AdminConsentAggregate: {
+            kind: components["schemas"]["ConsentRecordKind"];
+            version: string;
+            action: components["schemas"]["ConsentAction"];
+            members: number;
+        };
+        /** @enum {string} */
+        ConsentRecordKind: "age_18" | "terms" | "privacy" | "guidelines" | "biometric" | "genotype" | "faith" | "marketing" | "research" | "location" | "push" | "analytics" | "cross_border_safety" | "trusted_contact";
+        /** @enum {string} */
+        ConsentAction: "granted" | "withdrawn";
+        CurrentConsent: {
+            kind: components["schemas"]["ConsentRecordKind"];
+            action: components["schemas"]["ConsentAction"];
+            version: string;
+            /** @description The legal document the consent names, when it names one. */
+            document: {
+                kind: string;
+                version: string;
+                locale: string;
+            } | null;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description Genotype and faith only: while an `erase_sensitive` request opened by a withdrawal is open, the date by which `sensitive.erase` erases the answers given before it (its `due_at`, from `privacy.sla_days.erase_sensitive`); otherwise null.
+             */
+            erase_by: string | null;
+        };
+        AdminConsentHistoryItem: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["ConsentRecordKind"];
+            action: components["schemas"]["ConsentAction"];
+            version: string;
+            /** @description The legal document the consent names, when it names one. */
+            document: {
+                kind: string;
+                version: string;
+                locale: string;
+            } | null;
+            screen_code: string;
+            ip: string | null;
+            user_agent: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
         AdminPromptDecision: {
             /** Format: uuid */
             answer_id: string;
