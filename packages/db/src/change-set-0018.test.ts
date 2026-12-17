@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import postgres from 'postgres';
-import { databaseReady, TEST_JOB_PREFIX } from './test-env';
+import { databaseReady, TEST_JOB_PREFIX, withSharedTablesLock } from './test-env';
 
 // Proves migration 0018_member_identity_onboarding.sql (MOD-03-DB-01; TRX-067, TRX-131) on a real
 // database: `pnpm services:up && pnpm db:migrate && pnpm db:roles`. Every row written here is
@@ -166,19 +166,24 @@ describe.skipIf(!ready)('migration 0018: member identity', () => {
       SELECT key FROM remote_config
        WHERE key IN ('login.max_wrong_passwords', 'login.lockout_minutes', 'otp.max_sends_per_hour')`;
     expect([...gone]).toEqual([]);
-    const seeded = await admin<
-      {
-        key: string;
-        value: unknown;
-        value_type: string;
-        unit: string;
-        group_key: string;
-        is_public: boolean;
-        min_value: string | null;
-        max_value: string | null;
-      }[]
-    >`SELECT key, value, value_type, unit, group_key, is_public, min_value, max_value FROM remote_config
-       WHERE key IN ('auth.session_absolute_days', 'auth.onboarding_purge_days') ORDER BY key`;
+    // The worker's purge suite sets auth.onboarding_purge_days for a while, holding the shared
+    // lock until it has put the seeded value back: read under the lock (and wait for it).
+    const seeded = await withSharedTablesLock(
+      () => admin<
+        {
+          key: string;
+          value: unknown;
+          value_type: string;
+          unit: string;
+          group_key: string;
+          is_public: boolean;
+          min_value: string | null;
+          max_value: string | null;
+        }[]
+      >`SELECT key, value, value_type, unit, group_key, is_public, min_value, max_value FROM remote_config
+       WHERE key IN ('auth.session_absolute_days', 'auth.onboarding_purge_days') ORDER BY key`,
+      urls.admin,
+    );
     expect([...seeded]).toEqual([
       {
         key: 'auth.onboarding_purge_days',
@@ -202,7 +207,8 @@ describe.skipIf(!ready)('migration 0018: member identity', () => {
         max_value: null,
       },
     ]);
-  });
+    // The wait for the lock can outlast the default 5 s while a worker suite holds it.
+  }, 120_000);
 
   test("the module's keys carry their group and unit (TRX-052)", async () => {
     const rows = await admin<{ key: string; group_key: string; unit: string }[]>`

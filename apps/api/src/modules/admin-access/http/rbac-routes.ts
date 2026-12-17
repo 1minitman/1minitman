@@ -8,6 +8,7 @@ import {
   adminPermissionsListRoute,
   adminRoleCloneRoute,
   adminRoleCreateRoute,
+  adminRoleHistoryRoute,
   adminRoleMatrixRoute,
   adminRolePermissionsRoute,
   adminRoleRestoreRoute,
@@ -72,7 +73,14 @@ export const mountRbacRoutes = (
   };
 
   // Reads. Each path is guarded for GET only: the writes on the same paths have their own.
-  for (const path of ['/permissions', '/roles', '/roles/:role_id', '/matrix', '/grants']) {
+  for (const path of [
+    '/permissions',
+    '/roles',
+    '/roles/:role_id',
+    '/roles/:role_id/history',
+    '/matrix',
+    '/grants',
+  ]) {
     router.on('GET', path, read);
   }
   router.on('GET', '/admins/:admin_id/effective-permissions', read);
@@ -85,6 +93,11 @@ export const mountRbacRoutes = (
     const role = await rbac.role(c.req.valid('param').role_id);
     if (!role) return refuse({ code: 'not_found' });
     return c.json(role, 200);
+  });
+  router.openapi(adminRoleHistoryRoute, async (c) => {
+    const page = await rbac.roleHistory(c.req.valid('param').role_id, c.req.valid('query'));
+    if (!page) return refuse({ code: 'not_found' });
+    return c.json(page, 200);
   });
   router.openapi(adminRoleMatrixRoute, async (c) => c.json(await rbac.matrix(), 200));
   router.openapi(adminGrantsListRoute, async (c) => {

@@ -85,8 +85,8 @@ export const notifySuperAdmins = async (
   tx: Tx,
   note: { type: string; title: string; body: string | null; link: string; dedupeKey: string },
 ): Promise<string[]> => {
-  // One rule with the worker (GAP-MOD02-39): active global super admins, time-bound grants
-  // while they last, never a break-glass account or grant.
+  // The worker's SQL text (GAP-MOD02-39, `superAdminRecipientsSql`): active global super
+  // admins, time-bound grants while they last, never a break-glass account or grant.
   const ids = await superAdminRecipients(tx);
   if (ids.length === 0) return ids;
   // Whole characters, so an emoji or accent is never cut in half.

@@ -2,6 +2,7 @@ import { Button, ConfirmDialog, Notice, SegmentedControl, cn, useToast } from '@
 import { useQuery } from '@tanstack/react-query';
 import { Link, createFileRoute } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
+import { MatrixExportButton } from '../access/matrix-export';
 import { useCanManage } from '../access/role-actions';
 import {
   matrixQuery,
@@ -42,7 +43,8 @@ import { useMediaQuery } from '../shell/use-media-query';
 // while a request to change it waits for approval. Below 1024 px the matrix becomes one card per
 // role (GAP-MOD01-40). With `roles.manage` on a wide screen (MOD-01-ADM-03b), "Edit custom
 // roles" turns the squares of live custom roles the admin does not hold into buttons, and sends
-// one request per changed role. CSV export has no server operation yet (GAP-MOD01-42).
+// one request per changed role. With `audit.export`, "Export CSV" asks for the matrix as an
+// export job (MOD-01-ADM-followup-matrix-export, GAP-MOD01-42).
 export const Route = createFileRoute('/access/matrix')({ component: Matrix });
 
 /** For each role, the permissions its waiting requests add and remove, and the request. */
@@ -74,7 +76,8 @@ function Matrix() {
   const groups = useMemo(() => groupByDomain(catalogue.data?.items ?? []), [catalogue.data]);
   const [chosen, setDomain] = useState<string>();
   const domain = chosen ?? groups[0]?.domain ?? '';
-  const { me } = useHolds();
+  const { me, holds } = useHolds();
+  const canExport = holds('audit.export');
   const canManage = useCanManage() && wide;
   const [editing, setEditing] = useState(false);
   const [edits, setEdits] = useState<ReadonlyMap<string, ReadonlySet<string>>>(new Map());
@@ -99,10 +102,10 @@ function Matrix() {
     setEditing(false);
     setEdits(new Map());
   };
-  const actions =
+  const editActions =
     canManage && live.some(editable) ? (
       editing ? (
-        <span className="flex flex-wrap gap-2">
+        <>
           <Button variant="secondary" onClick={stop} data-testid="matrix.stop">
             {t('admin.matrix.stop_editing')}
           </Button>
@@ -115,12 +118,19 @@ function Matrix() {
           >
             {t('admin.matrix.send_changes', { count: total })}
           </Button>
-        </span>
+        </>
       ) : (
         <Button onClick={() => setEditing(true)} data-testid="matrix.edit">
           {t('admin.matrix.edit')}
         </Button>
       )
+    ) : null;
+  const actions =
+    canExport || editActions ? (
+      <span className="flex flex-wrap gap-2">
+        {canExport ? <MatrixExportButton /> : null}
+        {editActions}
+      </span>
     ) : undefined;
 
   const header = (

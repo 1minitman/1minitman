@@ -6,7 +6,7 @@ import {
   PasswordLoginRequestSchema,
   PasswordLoginResponseSchema,
   ReauthRequestSchema,
-  SignedInResponseSchema,
+  DeviceVerifyResponseSchema,
   SignInAnswerRequestSchema,
 } from '../schemas/member-signin';
 import { ClientModeHeadersSchema } from '../schemas/member-auth';
@@ -16,6 +16,7 @@ import {
   problemResponses,
   RATE_LIMIT_POLICY_EXTENSION,
 } from './operation';
+import { memberGuardProblems, SIGNED_IN_MEMBER_STATUSES } from './member-guard';
 
 // Member sign-in (MOD-03-API-04). L1 is public; L2 and L3 carry the pending sign-in token of L1
 // in the body, so they declare no bearer scheme (GAP-MOD03-41). Re-auth and PM6 need the member.
@@ -110,7 +111,7 @@ export const deviceVerifyRoute = createRoute({
     ),
     200: {
       description: 'Signed in on the confirmed device.',
-      content: { 'application/json': { schema: SignedInResponseSchema } },
+      content: { 'application/json': { schema: DeviceVerifyResponseSchema } },
     },
   },
 });
@@ -125,8 +126,7 @@ export const reauthStartRoute = createRoute({
   [RATE_LIMIT_POLICY_EXTENSION]: null,
   responses: {
     ...problemResponses(
-      'unauthenticated',
-      'session_expired',
+      ...memberGuardProblems(),
       'cooldown',
       'locked',
       'rate_limited',
@@ -153,8 +153,7 @@ export const reauthRoute = createRoute({
   responses: {
     ...problemResponses(
       'validation',
-      'unauthenticated',
-      'session_expired',
+      ...memberGuardProblems(),
       'invalid_credentials',
       'code_wrong',
       'code_expired',
@@ -179,8 +178,7 @@ export const signInAnswerRoute = createRoute({
   responses: {
     ...problemResponses(
       'validation',
-      'unauthenticated',
-      'session_expired',
+      ...memberGuardProblems(SIGNED_IN_MEMBER_STATUSES),
       'not_found',
       'already_answered',
       'dependency_unavailable',

@@ -130,6 +130,13 @@ export const useAdminWrite = () => {
 /** The sentence for a refused write: the page's own, or the shared one. */
 export const adminRefusal = (failure: unknown, op: AdminWrite['op']) => {
   const problem = problemOf(failure);
+  // A role at its holder limit names the limit, as "Grant a role" does (rule 27).
+  if (op === 'invite' && problem.reason === 'illegal_state' && problem.limit !== undefined) {
+    return t('admin.grant.full_after', {
+      limit: problem.limit,
+      used: problem.used ?? problem.limit,
+    });
+  }
   const key = adminRefusalKey(problem, op);
   return key ? t(key) : problemMessage(problem);
 };

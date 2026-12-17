@@ -2,7 +2,7 @@ import { AdminInviteSchema } from '@1minitman/contracts';
 import type { AdminDetail, AdminStatus } from './admins';
 import type { MessageKey } from './i18n';
 import type { ApiProblem } from './problem';
-import { LIMITS } from './rbac';
+import { EVERYWHERE, LIMITS, limitBody, limitErrors, type GrantLimit } from './rbac';
 
 // The A08 writes (MOD-01-ADM-06b): pure helpers for the invite form, the name edit, which
 // actions an admin's page offers, and the sentence for each refusal. Every write but a plain
@@ -59,13 +59,35 @@ export interface InviteDraft {
   displayName: string;
   email: string;
   roleIds: readonly string[];
+  /** Each chosen role's scope and end (GAP-MOD01-52); a role missing here is everywhere. */
+  limits: Readonly<Record<string, GrantLimit>>;
   reason: string;
 }
-export type InviteField = 'full_name' | 'display_name' | 'email' | 'roles' | 'reason';
+export type InviteField =
+  'full_name' | 'display_name' | 'email' | 'roles' | 'scope_value' | 'ends' | 'reason';
+export interface InviteError {
+  field: InviteField;
+  message: MessageKey;
+  /** The role a scope value or end belongs to. */
+  roleId?: string;
+}
 
-/** What to fix before an invite is sent, in the order of the form. */
-export const inviteErrors = (draft: InviteDraft) => {
-  const errors: { field: InviteField; message: MessageKey }[] = [];
+/** A chosen role's limit: everywhere with no end until one is chosen. */
+export const limitOf = (draft: Pick<InviteDraft, 'limits'>, roleId: string) =>
+  draft.limits[roleId] ?? EVERYWHERE;
+
+/**
+ * What to fix before an invite is sent, in the order of the form. `endRequired`: the roles whose
+ * grant must end, a second super admin's (rule 5; the API checks how soon).
+ */
+export const inviteErrors = (
+  draft: InviteDraft,
+  {
+    now = Date.now(),
+    endRequired = new Set<string>(),
+  }: { now?: number; endRequired?: ReadonlySet<string> } = {},
+) => {
+  const errors: InviteError[] = [];
   if (!fieldOk('full_name', draft.fullName)) {
     errors.push({ field: 'full_name', message: 'admin.admins.error_full_name' });
   }
@@ -78,6 +100,14 @@ export const inviteErrors = (draft: InviteDraft) => {
   if (draft.roleIds.length === 0) {
     errors.push({ field: 'roles', message: 'admin.admins.error_roles' });
   }
+  for (const roleId of draft.roleIds) {
+    for (const error of limitErrors(limitOf(draft, roleId), {
+      now,
+      endRequired: endRequired.has(roleId),
+    })) {
+      errors.push({ ...error, roleId });
+    }
+  }
   if (!reasonOk(draft.reason)) {
     errors.push({ field: 'reason', message: 'admin.builder.error_reason' });
   }
@@ -85,14 +115,14 @@ export const inviteErrors = (draft: InviteDraft) => {
 };
 
 /**
- * `POST /admins/invite`. Each role is granted everywhere: a narrower grant is made with "Grant a
- * role" once the admin exists. The address is sent as typed; the API trims and lowers it.
+ * `POST /admins/invite`. Each role with its own scope and end, as "Grant a role" takes them
+ * (GAP-MOD01-52). The address is sent as typed; the API trims and lowers it.
  */
 export const inviteBody = (draft: InviteDraft) => ({
   full_name: draft.fullName.trim(),
   display_name: draft.displayName.trim(),
   email: draft.email.trim(),
-  roles: draft.roleIds.map((role_id) => ({ role_id, scope_kind: 'global' as const })),
+  roles: draft.roleIds.map((role_id) => ({ role_id, ...limitBody(limitOf(draft, role_id)) })),
   reason: draft.reason.trim(),
 });
 
@@ -159,8 +189,16 @@ export const adminRefusalKey = (
   }
   if (reason === 'duplicate' && op === 'invite') return 'admin.admins.refused_email_used';
   if (reason === 'validation') {
-    if (errors.some((error) => error.path === 'email' && error.code === 'not_allowed')) {
-      return 'admin.admins.refused_email_domain';
+    const has = (path: string, code: string) =>
+      errors.some((error) => error.path === path && error.code === code);
+    if (has('email', 'not_allowed')) return 'admin.admins.refused_email_domain';
+    // An invite's role limits (GAP-MOD01-52), checked as "Grant a role" checks them.
+    if (op === 'invite') {
+      if (has('scope_kind', 'not_allowed') || has('scope_value', 'not_allowed')) {
+        return 'admin.admins.refused_scope';
+      }
+      if (has('expires_at', 'out_of_range')) return 'admin.admins.refused_super_end';
+      if (has('roles', 'out_of_range')) return 'admin.grant.error_ends';
     }
   }
   return undefined;

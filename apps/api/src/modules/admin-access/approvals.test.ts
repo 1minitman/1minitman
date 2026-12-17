@@ -12,6 +12,7 @@ import {
   adminUsers,
   remoteConfig,
 } from '@1minitman/db/schema';
+import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { createApp } from '../../app';
 import { createAdminGuards } from '../../platform/auth';
@@ -71,9 +72,13 @@ describe('the executor registry', () => {
 });
 
 const url = process.env.ADMIN_DATABASE_URL;
+// The synthetic config key is added and removed as the owner: keys come from migrations and the
+// admin login only updates a value (migration 0095).
+const ownerUrl = process.env.DATABASE_MIGRATION_URL;
 
-describe.skipIf(!url)('the approval engine on PostgreSQL (rules 7, 32–36, 47)', () => {
+describe.skipIf(!url || !ownerUrl)('the approval engine on PostgreSQL (rules 7, 32–36, 47)', () => {
   let database: Database;
+  let owner: Database;
   let access: AdminAccess;
   let app: ReturnType<typeof createApp>;
   const run = crypto.randomUUID().slice(0, 8);
@@ -300,6 +305,7 @@ describe.skipIf(!url)('the approval engine on PostgreSQL (rules 7, 32–36, 47)'
 
   beforeAll(async () => {
     database = createDatabase({ url: url ?? '', surface: 'admin', appEnv: 'local', max: 4 });
+    owner = createDatabase({ url: ownerUrl ?? '', surface: 'admin', appEnv: 'local', max: 1 });
     access = createAdminAccess({ appEnv: 'local', database });
     access.approvalRegistry.register(executor);
     access.approvalRegistry.register(configExecutor);
@@ -323,7 +329,7 @@ describe.skipIf(!url)('the approval engine on PostgreSQL (rules 7, 32–36, 47)'
     reader = await makeAdmin('reader', [{ roleId: reads }]);
     configDecider = await makeAdmin('config-decider', [{ roleId: decidesConfig }]);
     // Written outside production: the trigger only enforces there.
-    await withAdminTx(database, (tx) =>
+    await withAdminTx(owner, (tx) =>
       tx.insert(remoteConfig).values({
         key: configKey,
         value: 1,
@@ -351,13 +357,15 @@ describe.skipIf(!url)('the approval engine on PostgreSQL (rules 7, 32–36, 47)'
       await tx.delete(adminUserRoles).where(inArray(adminUserRoles.roleId, roleIds));
       await tx.delete(adminRolePermissions).where(inArray(adminRolePermissions.roleId, roleIds));
       await tx.delete(adminRoles).where(inArray(adminRoles.id, roleIds));
-      await tx.delete(remoteConfig).where(eq(remoteConfig.key, configKey));
       await tx
         .update(adminSessions)
         .set({ revokedAt: new Date(), revokeReason: 'test_cleanup' })
         .where(and(inArray(adminSessions.adminId, admins), isNull(adminSessions.revokedAt)));
     });
-    await database.close();
+    await withAdminTx(owner, (tx) =>
+      tx.delete(remoteConfig).where(eq(remoteConfig.key, configKey)),
+    );
+    await Promise.all([database.close(), owner.close()]);
   });
 
   /** Role descriptions are 10–500 characters (`ck_admin_roles_desc`). */
@@ -441,15 +449,18 @@ describe.skipIf(!url)('the approval engine on PostgreSQL (rules 7, 32–36, 47)'
           .where(eq(adminApprovals.requestedBy, requester.adminId))
       ).length;
     const before = await count();
-    try {
-      // Only this engine reads the key, so the moment it is out of range touches nothing else.
-      for (const bad of [0, 169, 'soon', 1.5]) {
-        await setValue(bad);
-        expect(await ask('rule 47')).toEqual({ ok: false, code: 'dependency_unavailable' });
+    // The db seeds test reads the seeded admin.* values under the shared lock, so it never sees
+    // the moment this key is out of range.
+    await withSharedTablesLock(async () => {
+      try {
+        for (const bad of [0, 169, 'soon', 1.5]) {
+          await setValue(bad);
+          expect(await ask('rule 47')).toEqual({ ok: false, code: 'dependency_unavailable' });
+        }
+      } finally {
+        await setValue(config?.value);
       }
-    } finally {
-      await setValue(config?.value);
-    }
+    }, url);
     expect(await count()).toBe(before);
   });
 
@@ -907,7 +918,11 @@ describe.skipIf(!url)('the approval engine on PostgreSQL (rules 7, 32–36, 47)'
       const ghana = await asked('waiting GH', { country: 'GH' });
       const named = await asked('waiting named', { approverId: otherDecider.adminId });
       const page = async (who: Who) => {
-        const res = await call(who, 'GET', '/approvals?tab=waiting&limit=100');
+        const res = await call(
+          who,
+          'GET',
+          `/approvals?tab=waiting&limit=100&requester_id=${requester.adminId}`,
+        );
         return (await res.json()) as { items: { id: string }[]; has_more: boolean };
       };
       // Scoped to Ghana: the Nigerian request answers 404 when opened, so it is not listed;
@@ -933,19 +948,51 @@ describe.skipIf(!url)('the approval engine on PostgreSQL (rules 7, 32–36, 47)'
 
     test('the tabs: mine, waiting for me, and all with approvals.read', async () => {
       const id = await asked('tabs');
-      expect(await ids(await call(requester, 'GET', '/approvals?tab=mine&limit=100'))).toContain(
-        id,
-      );
-      expect(await ids(await call(decider, 'GET', '/approvals?tab=waiting&limit=100'))).toContain(
-        id,
-      );
       expect(
-        await ids(await call(requester, 'GET', '/approvals?tab=waiting&limit=100')),
+        await ids(
+          await call(
+            requester,
+            'GET',
+            `/approvals?tab=mine&limit=100&requester_id=${requester.adminId}`,
+          ),
+        ),
+      ).toContain(id);
+      expect(
+        await ids(
+          await call(
+            decider,
+            'GET',
+            `/approvals?tab=waiting&limit=100&requester_id=${requester.adminId}`,
+          ),
+        ),
+      ).toContain(id);
+      expect(
+        await ids(
+          await call(
+            requester,
+            'GET',
+            `/approvals?tab=waiting&limit=100&requester_id=${requester.adminId}`,
+          ),
+        ),
       ).not.toContain(id);
-      expect(await ids(await call(bare, 'GET', '/approvals?tab=waiting&limit=100'))).not.toContain(
-        id,
-      );
-      expect(await ids(await call(reader, 'GET', '/approvals?tab=all&limit=100'))).toContain(id);
+      expect(
+        await ids(
+          await call(
+            bare,
+            'GET',
+            `/approvals?tab=waiting&limit=100&requester_id=${requester.adminId}`,
+          ),
+        ),
+      ).not.toContain(id);
+      expect(
+        await ids(
+          await call(
+            reader,
+            'GET',
+            `/approvals?tab=all&limit=100&requester_id=${requester.adminId}`,
+          ),
+        ),
+      ).toContain(id);
       const refused = await call(bare, 'GET', '/approvals?tab=all');
       expect(refused.status).toBe(403);
       const filtered = await ids(

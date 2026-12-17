@@ -1,5 +1,5 @@
-# The five private buckets of MOD-00 §3.1 [TR §4.3], and the translation snapshots bucket
-# (GAP-MOD02-17, TRX-082, TRX-129). Base names match the R2_BUCKET_* defaults in .env.example;
+# The five private buckets of MOD-00 §3.1 [TR §4.3], the translation snapshots bucket
+# (GAP-MOD02-17, TRX-082, TRX-129) and the invoice documents bucket (P-0515, TRX-305). Base names match the R2_BUCKET_* defaults in .env.example;
 # each environment adds its own prefix so no bucket is shared [TR §4.4].
 locals {
   buckets = {
@@ -11,6 +11,10 @@ locals {
     # A published catalogue lives here until the next publish replaces it: never a lifecycle rule
     # (GAP-MOD02-17); only R2's default abort of incomplete multipart uploads applies.
     i18n_snapshots = "i18n-snapshots"
+    # Invoice PDFs (MOD-10-OPS-followup-invoice-documents-bucket, P-0515, TRX-305): kept 7 years
+    # with the billing record [TR §16.1], so no expiry rule; deletion is the retention job's, never
+    # a bucket rule.
+    invoices = "invoice-documents"
   }
 
   day = 86400
@@ -31,6 +35,9 @@ locals {
   # in-place diff in every plan although the rules are the same. tests/r2_lifecycle_order in
   # envs/staging holds the order.
   lifecycle_rules = {
+    # invoices: no expiry (P-0515); the default abort of incomplete multipart uploads is written
+    # out so the bucket's rules are explicit like the others'.
+    invoices = [local.abort_multipart]
     # exports: 7-day life (MOD-00 §3.1).
     exports = [
       local.abort_multipart,

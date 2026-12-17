@@ -486,7 +486,11 @@ describe.skipIf(!url || !ownerUrl)('the admin broadcast API on PostgreSQL', () =
   });
 
   test('rule 15: schedule needs a fresh estimate and a second admin; the approval shows the estimate', async () => {
-    const id = await draft('scheduled');
+    // A send time tomorrow: with none, the approved broadcast is due at once, and the worker's
+    // broadcast suite (fanning out every due broadcast) could send it before the check below.
+    const id = await draft('scheduled', {
+      scheduled_for: new Date(Date.now() + 86_400_000).toISOString(),
+    });
     expect((await ask(id)).status).toBe(409);
     // A draft-only admin may not ask for a send.
     await estimated(id);
