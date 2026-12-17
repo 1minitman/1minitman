@@ -5666,95 +5666,52 @@ export interface components {
                 };
             };
         };
-        AdminIncidentPage: {
-            items: components["schemas"]["AdminIncident"][];
+        MemberDirectoryPage: {
+            items: components["schemas"]["MemberDirectoryRow"][];
             next_cursor: string | null;
             prev_cursor: string | null;
             has_more: boolean;
             count_estimate?: number;
         };
-        AdminIncident: {
+        MemberDirectoryRow: {
             /** Format: uuid */
             id: string;
-            public_ref: string;
-            title: string;
-            severity: number;
+            id_last8: string;
+            nickname: string | null;
+            /** @description Whole years; never the birth date. */
+            age: number | null;
+            has_photo: boolean;
             /** @enum {string} */
-            category: "account_takeover" | "credential_stuffing" | "password_spraying" | "otp_abuse" | "scraping" | "data_breach" | "scam_wave" | "vendor_outage" | "admin_access_abuse" | "other";
+            tier: "BASIC" | "PENDING_REVIEW" | "ACTIVE" | "CLASSIC" | "SUPER";
             /** @enum {string} */
-            status: "open" | "contained" | "resolved" | "post_mortem";
-            /** Format: uuid */
-            owner_admin_id: string | null;
+            plan: "free" | "premium" | "gold";
+            /** @enum {string} */
+            status: "onboarding" | "active" | "restricted" | "suspended" | "banned" | "deletion_pending" | "deleted";
+            verified: boolean;
+            country: string | null;
+            city: string | null;
             /** Format: date-time */
-            aware_at: string;
+            signed_up_at: string;
             /** Format: date-time */
-            contained_at: string | null;
-            /** Format: date-time */
-            resolved_at: string | null;
-            /** Format: date-time */
-            regulator_notified_at: string | null;
-            regulator_reference: string | null;
-            regulator_notice: string | null;
-            member_impact_count: number | null;
-            summary: string | null;
-            post_mortem_url: string | null;
-            links: components["schemas"]["IncidentLink"][];
-            timeline: components["schemas"]["IncidentTimelineEntry"][];
-            breach_clock: components["schemas"]["IncidentBreachClock"];
-            /** Format: uuid */
-            created_by: string | null;
-            /** Format: date-time */
-            created_at: string;
-            /** Format: date-time */
-            updated_at: string;
+            last_active_at: string | null;
+            onboarding_step: number;
+            restrictions: ("restricted" | "suspended" | "banned")[];
+            open_reports: boolean;
+            /**
+             * Format: date-time
+             * @description "Erased on …" rows (A09).
+             */
+            erased_at: string | null;
         };
-        IncidentLink: {
-            /** @enum {string} */
-            kind: "detection" | "security_alert" | "chain_run";
-            /** Format: uuid */
-            id: string;
-        };
-        IncidentTimelineEntry: {
-            /** Format: date-time */
-            at: string;
-            /** Format: uuid */
-            admin_id: string | null;
-            note: string;
-        };
-        IncidentBreachClock: {
-            /** Format: date-time */
-            deadline: string;
-            /** Format: date-time */
-            notified_at: string | null;
-            overdue: boolean;
-        } | null;
-        AdminIncidentCreate: {
-            title: string;
-            severity: number;
-            /** @enum {string} */
-            category: "account_takeover" | "credential_stuffing" | "password_spraying" | "otp_abuse" | "scraping" | "data_breach" | "scam_wave" | "vendor_outage" | "admin_access_abuse" | "other";
-            summary?: string;
-            /** Format: date-time */
-            aware_at?: string;
-            member_impact_count?: number;
-            links?: components["schemas"]["IncidentLink"][];
+        MemberExportRequest: {
+            /** @description The selected members, at most `admin.bulk_action_max` (GAP-MOD05-08: selected members only, never a filter). */
+            member_ids: string[];
             reason: string;
-        };
-        AdminIncidentPatch: {
-            /** @enum {string} */
-            status?: "open" | "contained" | "resolved" | "post_mortem";
-            /** Format: uuid */
-            owner_admin_id?: string | null;
-            note?: string;
-            member_impact_count?: number | null;
-            summary?: string | null;
-            /** Format: date-time */
-            regulator_notified_at?: string;
-            regulator_reference?: string;
-            regulator_notice?: string;
-            post_mortem_url?: string | null;
-            links?: components["schemas"]["IncidentLink"][];
-            reason: string;
+            /**
+             * Format: uuid
+             * @description An admin to ask; any holder of `users.export` may decide when absent.
+             */
+            approver_id?: string;
         };
         AdminNotificationPage: {
             items: components["schemas"]["AdminNotification"][];

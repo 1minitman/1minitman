@@ -35,8 +35,7 @@ interface Row {
     | 'MOD-12'
     | 'MOD-14'
     | 'MOD-15'
-    | 'MOD-16'
-    | 'MOD-17';
+    | 'MOD-16';
   writes: string[][];
   executes?: string;
   proof: string | string[];
@@ -123,6 +122,8 @@ const mod06 = (proof: string[], ...writes: string[][]): Row => ({
 
 const CONSOLE_READ =
   "../console/console.test.ts › notifications: read one, read all, and another admin's id is an unknown id";
+const MEMBER_EXPORT =
+  '../member-administration/member-directory.integration.test.ts › export request: 202 and member.export.request; approved, one A09 members export queued with the ids; a retry of the approval queues no second';
 const MEMBER_REVEAL =
   '../member-administration/member-admin.integration.test.ts › the audit row names the fields only, never a value (rule 3)';
 const M360 = '../member-administration/member-360.integration.test.ts';
@@ -787,18 +788,6 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   'POST /admin/v1/appeals/{id}/evidence': mod09(['appeal.evidence.view']),
   // MOD-09 A14 reports (MOD-09-API-07, P-0491, TRX-283): each write one audit action; each evidence
   // open one `report.evidence.view` row with its reason (rule 16); a refusal writes none.
-  // MOD-17 security incidents register (MOD-17-API-05, P-0656, TRX-437): one action per write; a
-  // refused write (step-up, If-Match, a step back) writes none.
-  'POST /admin/v1/network/incidents': {
-    module: 'MOD-17',
-    writes: [['security.incident.create'], []],
-    proof: `../network-incidents/network-incidents.integration.test.ts › create: 201 with an SI-nnnn ref, open, an ETag and one audited row with its reason`,
-  },
-  'PATCH /admin/v1/network/incidents/{id}': {
-    module: 'MOD-17',
-    writes: [['security.incident.update'], []],
-    proof: `../network-incidents/network-incidents.integration.test.ts › rule 13: forward only; a jump stamps contained_at and resolved_at; back is 409`,
-  },
   'PATCH /admin/v1/reports/{id}': {
     module: 'MOD-09',
     writes: [['report.triage'], []],
@@ -925,6 +914,18 @@ const AUDIT_CONTRACT: Record<string, Row> = {
       // MOD-05-API-03a: the row-level reveal writes the same action, naming the row.
       `${M360} › row-level reveal: a device last_ip and a consent ip and user_agent; the audit row holds no value`,
       `${M360} › row-level reveal: another member's row, or a field of the wrong row kind, is refused`,
+    ],
+  },
+
+  // MOD-05 member directory (MOD-05-API-02): "export selected" is an approval request; a refusal
+  // (out of scope, unknown or erased, over the bulk limit) writes nothing.
+  'POST /admin/v1/members/exports': {
+    module: 'MOD-05',
+    writes: [['member.export.request'], []],
+    executes: 'member.export',
+    proof: [
+      MEMBER_EXPORT,
+      '../member-administration/member-directory.integration.test.ts › export: a member outside the requester scope, unknown or erased is 404 and nothing is audited',
     ],
   },
 
@@ -1057,8 +1058,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus MOD-16-API-01's three legal writes (P-0575).
     // Plus MOD-15-API-02's 24 page, section and block writes (P-0571).
     // Plus MOD-16-API-01b's legal native review (P-0583).
-    // Plus MOD-17-API-05's two incident writes (P-0656).
-    expect(writes.length).toBe(204);
+    // Plus MOD-05-API-02's identifier search (P-0396).
+    expect(writes.length).toBe(203);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

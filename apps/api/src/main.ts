@@ -1,4 +1,3 @@
-import { postgresIncidents } from './modules/network-incidents';
 import {
   createMemberStatus,
   createPresenceWriter,
@@ -288,7 +287,12 @@ import {
   redisPendingPhones,
 } from './modules/verification';
 import { createMemberBillingStore, invoiceStorageFromEnv } from './modules/billing';
-import { createMemberReveals, createRevealStore } from './modules/member-administration';
+import {
+  createMemberDirectory,
+  createMemberReveals,
+  createRevealStore,
+  registerMemberExportExecutors,
+} from './modules/member-administration';
 import {
   createMember360Store,
   createRowReveals,
@@ -565,6 +569,7 @@ registerTemplateExecutors(adminAccess.approvalRegistry);
 // MOD-16-API-01 (P-0575): publishing a legal version, four eyes under legal.publish.
 registerLegalExecutors(adminAccess.approvalRegistry);
 registerBroadcastExecutors(adminAccess.approvalRegistry);
+registerMemberExportExecutors(adminAccess.approvalRegistry);
 registerAnnouncementExecutors(adminAccess.approvalRegistry);
 // MOD-09-API-09: abuse rules change only by approval (rule 28).
 registerRuleExecutors(adminAccess.approvalRegistry);
@@ -1080,8 +1085,6 @@ const app = createApp({
       analytics: postgresAdminAnalytics(adminDatabase),
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
     },
-    // MOD-17-API-05 (P-0656, TRX-437): the security incidents register.
-    networkIncidents: postgresIncidents(adminDatabase),
     safetyReports: {
       reports: safetyReports,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
@@ -1393,7 +1396,10 @@ const app = createApp({
     notificationLogs: createDeliveryLogs({ database: adminDatabase }),
     console: { repository: createConsoleRepository(adminDatabase) },
     // MOD-05-API-01: the PII reveal on the admin pool.
-    memberAdmin: { reveals: createMemberReveals({ store: createRevealStore(adminDatabase) }) },
+    memberAdmin: {
+      reveals: createMemberReveals({ store: createRevealStore(adminDatabase) }),
+      directory: createMemberDirectory(adminDatabase),
+    },
     // MOD-05-API-03a: Member 360 and the row-level reveal on the admin pool.
     member360: {
       reads: createMember360Store(adminDatabase),
