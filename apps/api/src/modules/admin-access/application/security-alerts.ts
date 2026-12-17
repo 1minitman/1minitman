@@ -14,6 +14,7 @@ export const ALERT_RULES = [
   'spray',
   'offhours_super_admin',
   'passkey_anomaly',
+  'new_trusted_device',
 ] as const;
 export type AlertRule = (typeof ALERT_RULES)[number];
 

@@ -371,6 +371,8 @@ export const sessions = pgTable('sessions', {
   userId: uuid('user_id').notNull(),
   deviceId: uuid('device_id'),
   authMethod: text('auth_method').$type<SessionAuthMethod>().notNull(),
+  /** web or app; set at creation and never changed (migration 0122, P-0517). */
+  clientKind: text('client_kind').$type<'web' | 'app'>().notNull(),
   createdAt: timestamp('created_at', TIMESTAMPTZ).notNull().defaultNow(),
   lastUsedAt: timestamp('last_used_at', TIMESTAMPTZ).notNull().defaultNow(),
   absoluteExpiresAt: timestamp('absolute_expires_at', TIMESTAMPTZ).notNull(),

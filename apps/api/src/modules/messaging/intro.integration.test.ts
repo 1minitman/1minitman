@@ -1,0 +1,384 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { createDatabase, type Database } from '@1minitman/db';
+import { withSharedTablesLock } from '@1minitman/db/test-support';
+import type { EntitlementResolver } from '@1minitman/entitlements';
+import { sql } from 'drizzle-orm';
+import { ProblemError } from '../../platform/errors';
+import { createLogger } from '../../platform/logger';
+import type { AbuseRuleEvaluator } from '../member-identity';
+import { createIntroService, type IntroPresence } from './index';
+
+// Intro open and message on PostgreSQL as the member (MOD-08-API-03, P-0446, TRX-247; rules 1–3, 13,
+// 14), under the participant policies of TRX-243. Presence, frames, entitlements and the abuse
+// rules are doubles; every row is this run's own and removed after.
+
+const memberUrl = process.env.DATABASE_URL;
+const adminUrl = process.env.ADMIN_DATABASE_URL;
+const run = crypto.randomUUID().slice(0, 8);
+
+const refusal = async (promise: Promise<unknown>): Promise<string> => {
+  try {
+    await promise;
+  } catch (error) {
+    if (error instanceof ProblemError) return error.code;
+    throw error;
+  }
+  return 'resolved';
+};
+
+/** A presence double: who is present, and whether Redis is reachable. */
+const presenceDouble = () => {
+  const present = new Set<string>();
+  let down = false;
+  const presence: IntroPresence = {
+    mark: (sessionId, userId) => {
+      if (down) return Promise.reject(new Error('redis down'));
+      present.add(`${sessionId}:${userId}`);
+      return Promise.resolve();
+    },
+    isPresent: (sessionId, userId) =>
+      down
+        ? Promise.reject(new Error('redis down'))
+        : Promise.resolve(present.has(`${sessionId}:${userId}`)),
+  };
+  return {
+    presence,
+    leave: (sessionId: string, userId: string) => present.delete(`${sessionId}:${userId}`),
+    setDown: (value: boolean) => {
+      down = value;
+    },
+  };
+};
+
+describe.skipIf(!memberUrl || !adminUrl)('intro open and message on PostgreSQL', () => {
+  let database: Database;
+  let admin: Database;
+  let n = 0;
+  const frames: { userId: string; type: string; data: Record<string, unknown> }[] = [];
+  let entitled = true;
+  let verdict: 'clean' | 'warn' | 'block' = 'clean';
+  const entitlements: EntitlementResolver = {
+    resolve: () =>
+      Promise.resolve({
+        role: 'ACTIVE',
+        plan: 'free',
+        isVerified: true,
+        isRestricted: false,
+        entitlements: { 'intro.one_minute': entitled } as never,
+      }),
+  };
+  const abuse: AbuseRuleEvaluator = {
+    evaluate: () =>
+      Promise.resolve(
+        verdict === 'clean'
+          ? { matches: [], blocked: false }
+          : {
+              matches: [
+                {
+                  ruleId: 'r',
+                  key: 'k',
+                  action: verdict === 'block' ? 'block_inline' : 'warn_receiver',
+                },
+              ],
+              blocked: verdict === 'block',
+            },
+      ),
+  };
+  const logger = createLogger('error');
+  let double = presenceDouble();
+  const service = () =>
+    createIntroService({
+      database,
+      entitlements,
+      abuse,
+      presence: double.presence,
+      publish: (userId, frame) => {
+        frames.push({ userId, ...frame });
+        return Promise.resolve();
+      },
+      logger,
+    });
+
+  beforeAll(() => {
+    database = createDatabase({ url: memberUrl!, surface: 'member', appEnv: 'local' });
+    admin = createDatabase({ url: adminUrl!, surface: 'admin', appEnv: 'local' });
+  });
+  afterAll(async () => {
+    await withSharedTablesLock(async () => {
+      await admin.db.execute(sql`DELETE FROM users WHERE email LIKE ${`intro.${run}.%`}`);
+    }, adminUrl);
+    await database.close();
+    await admin.close();
+  });
+
+  const user = async () => {
+    n += 1;
+    const [row] = await admin.db.execute<{ id: string }>(sql`
+      INSERT INTO users (email, first_name, last_name, status, onboarding_step)
+      VALUES (${`intro.${run}.${n}@example.test`}, 'Synthetic', 'Member', 'active', 10)
+      RETURNING id::text AS id`);
+    return row!.id;
+  };
+  const intro = async (extra: { untimed?: boolean; expiresIn?: string; status?: string } = {}) => {
+    const [a, b] = [await user(), await user()].sort();
+    const [match] = await admin.db.execute<{ id: string }>(sql`
+      INSERT INTO matches (user_a, user_b, kind, intro_expires_at)
+      VALUES (${a}::uuid, ${b}::uuid, 'match', now() + interval '1 day')
+      RETURNING id::text AS id`);
+    const [session] = await admin.db.execute<{ id: string }>(sql`
+      INSERT INTO intro_sessions (match_id, user_a, user_b, expires_at, untimed)
+      VALUES (${match!.id}::uuid, ${a}::uuid, ${b}::uuid,
+              now() + ${extra.expiresIn ?? '1 day'}::interval, ${extra.untimed ?? false})
+      RETURNING id::text AS id`);
+    return { a: a!, b: b!, matchId: match!.id, id: session!.id };
+  };
+  /** A session both members opened and started (live). */
+  const live = async () => {
+    const i = await intro();
+    await service().open(i.a, i.id);
+    await service().open(i.b, i.id);
+    return i;
+  };
+  const voice = async (userId: string, status = 'active', durationMs = 8000) => {
+    const [row] = await admin.db.execute<{ id: string }>(sql`
+      INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status, duration_ms,
+                                face_match, moderation_status)
+      VALUES (${userId}::uuid, 'voice_intro', ${`v/${run}/${crypto.randomUUID()}`}, 'audio/ogg', 100,
+              ${status}, ${durationMs}, 'not_required', ${status === 'active' ? 'approved' : 'pending'})
+      RETURNING id::text AS id`);
+    return row!.id;
+  };
+  const setConfig = (key: string, value: unknown) =>
+    admin.db.execute(
+      sql`UPDATE remote_config SET value = ${JSON.stringify(value)}::jsonb WHERE key = ${key}`,
+    );
+
+  test('open needs intro.one_minute, a participant, and an intro neither decided nor expired', async () => {
+    const i = await intro();
+    entitled = false;
+    try {
+      expect(await refusal(service().open(i.a, i.id))).toBe('entitlement');
+    } finally {
+      entitled = true;
+    }
+    expect(await refusal(service().open(await user(), i.id))).toBe('not_found');
+    const late = await intro({ expiresIn: '-1 minute' });
+    expect(await refusal(service().open(late.a, late.id))).toBe('expired');
+    const decided = await intro();
+    await admin.db.execute(sql`
+      UPDATE intro_sessions SET status = 'decided', outcome = 'moved_on' WHERE id = ${decided.id}::uuid`);
+    expect(await refusal(service().open(decided.a, decided.id))).toBe('already_decided');
+    const restricted = await intro();
+    await admin.db.execute(sql`
+      INSERT INTO account_restrictions (user_id, kind, scope, source, reason_code)
+      VALUES (${restricted.a}::uuid, 'restricted', '{new_conversations}', 'moderator', 'synthetic')`);
+    expect(await refusal(service().open(restricted.a, restricted.id))).toBe('restricted');
+  });
+
+  test('after an unmatch or a block the intro cannot be opened or written to, and nobody is told', async () => {
+    double = presenceDouble();
+    // Unmatched: the intro is gone (410).
+    const unmatched = await intro();
+    await admin.db.execute(sql`
+      UPDATE matches SET status = 'unmatched', ended_at = now(), ended_reason = 'unmatch',
+             ended_by = ${unmatched.a}::uuid
+       WHERE id = ${unmatched.matchId}::uuid`);
+    frames.length = 0;
+    expect(await refusal(service().open(unmatched.b, unmatched.id))).toBe('expired');
+    // Blocked (either way): the same answer as an ended match, revealing nothing.
+    const blocked = await intro();
+    await admin.db.execute(sql`
+      INSERT INTO blocks (blocker_id, blocked_id, surface)
+      VALUES (${blocked.a}::uuid, ${blocked.b}::uuid, 'chat_actions')`);
+    expect(await refusal(service().open(blocked.b, blocked.id))).toBe('expired');
+    expect(await refusal(service().open(blocked.a, blocked.id))).toBe('expired');
+    // A live intro, then a block: no message either way.
+    const live2 = await live();
+    frames.length = 0;
+    await admin.db.execute(sql`
+      INSERT INTO blocks (blocker_id, blocked_id, surface)
+      VALUES (${live2.b}::uuid, ${live2.a}::uuid, 'chat_actions')`);
+    expect(
+      await refusal(service().message(live2.a, live2.id, { kind: 'text', body: 'Hi' }, 'en')),
+    ).toBe('conversation_not_live');
+    const [none] = await admin.db.execute<{ n: number }>(sql`
+      SELECT count(*)::int AS n FROM intro_messages WHERE intro_session_id = ${live2.id}::uuid`);
+    expect(none!.n).toBe(0);
+    // An ended match: no message (not live).
+    const ended = await live();
+    await admin.db.execute(sql`
+      UPDATE matches SET status = 'unmatched', ended_at = now(), ended_reason = 'unmatch',
+             ended_by = ${ended.a}::uuid
+       WHERE id = ${ended.matchId}::uuid`);
+    frames.length = 0;
+    expect(
+      await refusal(service().message(ended.b, ended.id, { kind: 'text', body: 'Hi' }, 'en')),
+    ).toBe('conversation_not_live');
+    expect(frames).toEqual([]);
+  });
+
+  test('the first open tells the other member once; the timer starts when both are present', async () => {
+    double = presenceDouble();
+    frames.length = 0;
+    const i = await intro();
+    const first = await service().open(i.a, i.id);
+    expect(first).toMatchObject({ status: 'waiting', started_at: null, other_opened_at: null });
+    expect(first.my_opened_at).not.toBeNull();
+    await service().open(i.a, i.id);
+    expect(frames.filter((f) => f.type === 'intro.opened')).toEqual([
+      {
+        userId: i.b,
+        type: 'intro.opened',
+        data: {
+          intro_session_id: i.id,
+          match_id: i.matchId,
+          user_id: i.a,
+          opened_at: first.my_opened_at,
+        },
+      },
+    ]);
+    const second = await service().open(i.b, i.id);
+    expect(second.status).toBe('live');
+    expect(second.duration_s).toBe(60);
+    expect(Date.parse(second.ends_at!) - Date.parse(second.started_at!)).toBe(60_000);
+    const started = frames.filter((f) => f.type === 'intro.started');
+    expect(started.map((f) => f.userId).sort()).toEqual([i.a, i.b].sort());
+    expect(started[0]!.data).toMatchObject({
+      intro_session_id: i.id,
+      duration_s: 60,
+      untimed: false,
+    });
+    // Opening again neither restarts the timer nor sends more frames.
+    const count = frames.length;
+    expect((await service().open(i.a, i.id)).started_at).toBe(second.started_at);
+    expect(frames).toHaveLength(count);
+  });
+
+  test('no timer while the other member is away; without Redis, both having opened counts', async () => {
+    double = presenceDouble();
+    const i = await intro();
+    await service().open(i.a, i.id);
+    double.leave(i.id, i.a);
+    expect((await service().open(i.b, i.id)).status).toBe('waiting');
+    double.setDown(true);
+    expect((await service().open(i.b, i.id)).status).toBe('live');
+    double.setDown(false);
+  });
+
+  test('intro.seconds sets the length at start; an untimed intro has no end', async () => {
+    double = presenceDouble();
+    await withSharedTablesLock(async () => {
+      await setConfig('intro.seconds', 45);
+      try {
+        const i = await live();
+        const s = await service().open(i.a, i.id);
+        expect(s.duration_s).toBe(45);
+        expect(Date.parse(s.ends_at!) - Date.parse(s.started_at!)).toBe(45_000);
+      } finally {
+        await setConfig('intro.seconds', 60);
+      }
+    }, adminUrl);
+    const u = await intro({ untimed: true });
+    await service().open(u.a, u.id);
+    const s = await service().open(u.b, u.id);
+    expect(s).toMatchObject({ status: 'live', untimed: true, ends_at: null });
+  });
+
+  test('one text message each, only while live; the second is refused; both see it on open', async () => {
+    double = presenceDouble();
+    const waiting = await intro();
+    expect(
+      await refusal(service().message(waiting.a, waiting.id, { kind: 'text', body: 'Hi' }, 'en')),
+    ).toBe('conversation_not_live');
+    const i = await live();
+    const sent = await service().message(i.a, i.id, { kind: 'text', body: 'Hello 👋🏽' }, 'en');
+    expect(sent).toMatchObject({
+      intro_session_id: i.id,
+      sender_id: i.a,
+      kind: 'text',
+      body: 'Hello 👋🏽',
+      media_id: null,
+    });
+    expect(await refusal(service().message(i.a, i.id, { kind: 'text', body: 'Again' }, 'en'))).toBe(
+      'already_sent',
+    );
+    expect((await service().open(i.b, i.id)).messages.map((m) => m.body)).toEqual(['Hello 👋🏽']);
+    const [row] = await admin.db.execute<{ days: number; verdict: string }>(sql`
+      SELECT round(extract(epoch FROM delete_after - created_at) / 86400)::int AS days,
+             safety_verdict::text AS verdict
+        FROM intro_messages WHERE id = ${sent.id}::uuid`);
+    expect(row).toEqual({ days: 30, verdict: 'clean' });
+    // Time up: no message any more.
+    await admin.db.execute(sql`
+      UPDATE intro_sessions SET started_at = now() - interval '2 minutes',
+             ends_at = now() - interval '1 minute' WHERE id = ${i.id}::uuid`);
+    expect(await refusal(service().message(i.b, i.id, { kind: 'text', body: 'Late' }, 'en'))).toBe(
+      'conversation_not_live',
+    );
+  });
+
+  test('text over intro.text_max_chars, a blocked text and a warned one', async () => {
+    double = presenceDouble();
+    const i = await live();
+    expect(
+      await refusal(service().message(i.a, i.id, { kind: 'text', body: 'x'.repeat(281) }, 'en')),
+    ).toBe('validation');
+    verdict = 'block';
+    try {
+      expect(
+        await refusal(service().message(i.a, i.id, { kind: 'text', body: 'Send money' }, 'en')),
+      ).toBe('safety_filter');
+      const [none] = await admin.db.execute<{ n: number }>(sql`
+        SELECT count(*)::int AS n FROM intro_messages WHERE intro_session_id = ${i.id}::uuid`);
+      expect(none!.n).toBe(0);
+      verdict = 'warn';
+      const warned = await service().message(i.a, i.id, { kind: 'text', body: 'Hmm' }, 'en');
+      const [row] = await admin.db.execute<{ verdict: string }>(sql`
+        SELECT safety_verdict::text AS verdict FROM intro_messages WHERE id = ${warned.id}::uuid`);
+      expect(row!.verdict).toBe('warned');
+    } finally {
+      verdict = 'clean';
+    }
+  });
+
+  test('a voice note: the member’s own, processed, and within intro.voice_max_seconds', async () => {
+    double = presenceDouble();
+    const i = await live();
+    expect(
+      await refusal(
+        service().message(i.a, i.id, { kind: 'voice', media_id: await voice(i.b) }, 'en'),
+      ),
+    ).toBe('validation');
+    expect(
+      await refusal(
+        service().message(
+          i.a,
+          i.id,
+          { kind: 'voice', media_id: await voice(i.a, 'processing') },
+          'en',
+        ),
+      ),
+    ).toBe('validation');
+    await withSharedTablesLock(async () => {
+      await setConfig('intro.voice_max_seconds', 5);
+      try {
+        expect(
+          await refusal(
+            service().message(i.a, i.id, { kind: 'voice', media_id: await voice(i.a) }, 'en'),
+          ),
+        ).toBe('validation');
+      } finally {
+        await setConfig('intro.voice_max_seconds', 20);
+      }
+    }, adminUrl);
+    const media = await voice(i.a);
+    expect(
+      await service().message(i.a, i.id, { kind: 'voice', media_id: media }, 'en'),
+    ).toMatchObject({
+      kind: 'voice',
+      body: null,
+      media_id: media,
+      duration_ms: 8000,
+    });
+  });
+});
