@@ -32,6 +32,7 @@ import {
   adminAppealEvidenceRoute,
   adminReportDuplicateRoute,
   adminReportEvidenceRoute,
+  adminReportGetRoute,
   adminReportListRoute,
   adminReportResolveRoute,
   adminReportTriageRoute,
@@ -107,6 +108,8 @@ const BUILT: ReadonlySet<(typeof ADMIN_SAFETY_ROUTES)[number]> = new Set([
   adminAppealEvidenceRoute,
   // MOD-09-API-07 (P-0491): A14 reports and the frozen evidence.
   adminReportListRoute,
+  // P-0653: one report by id.
+  adminReportGetRoute,
   adminReportTriageRoute,
   adminReportResolveRoute,
   adminReportDuplicateRoute,
