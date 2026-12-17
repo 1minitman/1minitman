@@ -236,6 +236,7 @@ import {
   createEscalations,
   escalationEvents,
   postgresEscalationsStore,
+  escalationReassigner,
 } from './modules/meetups';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
 import { MAX_BODY_BYTES } from './platform/body-limit';
@@ -742,6 +743,8 @@ const reviewQueues = createQueueRegistry();
 adminAccess.queueReassigners.register(moderationCaseReassigner);
 // MOD-14-API-03 (P-0546): a deactivated admin's open support tickets.
 adminAccess.queueReassigners.register(supportTicketReassigner);
+// MOD-13-API-09 (rule 30): a deactivated admin's open escalations go back to the desk.
+adminAccess.queueReassigners.register(escalationReassigner);
 const mediaModeration = createModerationModule({
   database: adminDatabase,
   config: platformConfig.remoteConfig,
