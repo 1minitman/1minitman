@@ -233,6 +233,10 @@ import {
   postgresMeetupsStore,
   postgresVenuesReader,
   venuesCodecs,
+  createEscalations,
+  escalationEvents,
+  postgresEscalationsStore,
+  escalationReassigner,
 } from './modules/meetups';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
 import { MAX_BODY_BYTES } from './platform/body-limit';
@@ -743,6 +747,8 @@ const reviewQueues = createQueueRegistry();
 adminAccess.queueReassigners.register(moderationCaseReassigner);
 // MOD-14-API-03 (P-0546): a deactivated admin's open support tickets.
 adminAccess.queueReassigners.register(supportTicketReassigner);
+// MOD-13-API-09 (rule 30): a deactivated admin's open escalations go back to the desk.
+adminAccess.queueReassigners.register(escalationReassigner);
 const mediaModeration = createModerationModule({
   database: adminDatabase,
   config: platformConfig.remoteConfig,
@@ -782,6 +788,13 @@ const safetyReports = postgresSafetyReports({
   database: adminDatabase,
   config: platformConfig.remoteConfig,
   ...(variantSigner ? { signer: variantSigner } : {}),
+});
+// MOD-13-API-09: A15, the safety desk on the admin database; a write announces
+// `escalation.updated` on the admin hub after it commits.
+const safetyDesk = createEscalations({
+  store: postgresEscalationsStore(adminDatabase),
+  events: escalationEvents(adminStream),
+  logger,
 });
 // MOD-06-API-07: A12, the Black Badge review, on the same registry and claim rules. "Also ban"
 // goes through A11's approval (`member.ban`), asked only by a decider who holds `users.ban`.
@@ -1108,6 +1121,10 @@ const app = createApp({
       }),
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
     },
+    safetyDesk: {
+      escalations: safetyDesk,
+      scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
+    },
     badgeReview: {
       review: badgeReview,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
@@ -1234,6 +1251,8 @@ const app = createApp({
     // MOD-13-API-03 (TRX-340): meet-ups through migration 0154's definers.
     memberMeetups: createMeetups({
       store: postgresMeetupsStore(database),
+      // MOD-13-API-09: a new escalation reaches the desk (notice, `escalation.created`).
+      escalationRaised: (id) => safetyDesk.announceRaised(id),
       entitlements: createEntitlementResolver({
         source: postgresEntitlementSource(database),
         cache: redisEntitlementCache(redis),
