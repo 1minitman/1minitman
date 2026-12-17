@@ -2,7 +2,6 @@ import {
   adminEscalationAcknowledgeRoute,
   adminEscalationAssignRoute,
   adminEscalationDetailRoute,
-  adminEscalationRevealRoute,
   adminEscalationsListRoute,
   adminEscalationStepRoute,
 } from '@1minitman/contracts/routes';
@@ -21,7 +20,7 @@ import { ESCALATION_PERMISSION } from '../domain/escalations';
 // `safety.escalations` as a scoped permission: each handler matches the escalation against the
 // admin's scopes (404 outside them), and the queue filters by scope in its query. Every write
 // carries a reason (the permission requires one) and an Idempotency-Key. The reveal (rule 24) and
-// the reassigner (rule 30, `escalationReassigner`) are P-0588's.
+// the reassigner (rule 30) are P-0588's.
 
 export interface EscalationRoutesDeps {
   guards: AdminGuards;
@@ -36,11 +35,7 @@ export const mountEscalationRoutes = (router: Router, deps: EscalationRoutesDeps
   const read = deps.guards.requireAdmin(ESCALATION_PERMISSION, { scoped: true });
   const write = [read, idempotent(deps.idempotency)] as const;
   router.on('GET', ['/escalations', '/escalations/:id'], read);
-  router.on(
-    'POST',
-    ['/escalations/:id/acknowledge', '/escalations/:id/assign', '/escalations/:id/reveal'],
-    ...write,
-  );
+  router.on('POST', ['/escalations/:id/acknowledge', '/escalations/:id/assign'], ...write);
   router.on('PATCH', '/escalations/:id', ...write);
 
   const service = (): Escalations => {
@@ -103,20 +98,6 @@ export const mountEscalationRoutes = (router: Router, deps: EscalationRoutesDeps
         await actor(c, input.reason),
         c.req.valid('param').id,
         input.admin_id,
-      )) as never,
-      200,
-    );
-  });
-
-  // Rule 24 (P-0588): the reason is required by the contract; the value is answered, never logged.
-  router.openapi(adminEscalationRevealRoute, async (c) => {
-    const escalations = service();
-    const input = c.req.valid('json');
-    return c.json(
-      (await escalations.reveal(
-        await actor(c, input.reason),
-        c.req.valid('param').id,
-        input,
       )) as never,
       200,
     );

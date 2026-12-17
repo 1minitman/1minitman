@@ -4,8 +4,6 @@ import type {
   AdminEscalationDetail,
   EscalationAcknowledge,
   EscalationActor,
-  EscalationReveal,
-  EscalationRevealRequest,
   EscalationEvents,
   EscalationsQuery,
   EscalationsStore,
@@ -30,12 +28,6 @@ export interface Escalations {
   ): Promise<AdminEscalation>;
   step(actor: EscalationActor, id: string, input: EscalationStep): Promise<AdminEscalation>;
   assign(actor: EscalationActor, id: string, adminId: string): Promise<AdminEscalation>;
-  /** Rule 24 (P-0588): one reveal, audited; the value is never logged. */
-  reveal(
-    actor: EscalationActor,
-    id: string,
-    input: EscalationRevealRequest,
-  ): Promise<EscalationReveal>;
   /** A member's new escalation (POST /v1/safety/help, `raiseEscalation()`): notice and event. */
   announceRaised(id: string): Promise<void>;
 }
@@ -63,8 +55,6 @@ export const createEscalations = ({ store, events, logger }: EscalationsDeps): E
     acknowledge: async (actor, id, input) => announce(await store.acknowledge(actor, id, input)),
     step: async (actor, id, input) => announce(await store.step(actor, id, input)),
     assign: async (actor, id, adminId) => announce(await store.assign(actor, id, adminId)),
-    // The queue row does not change on a reveal: no event (the timeline is the detail's).
-    reveal: (actor, id, input) => store.reveal(actor, id, input),
     announceRaised: async (id) => {
       try {
         const raised = await store.raised(id);

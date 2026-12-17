@@ -41,5 +41,3 @@ export { escalationCoveredBy, escalationScopeCondition } from './infrastructure/
 export { mountEscalationRoutes, type EscalationRoutesDeps } from './http/escalation-routes';
 export { postgresEscalationsStore } from './infrastructure/escalations-store';
 export { escalationEvents } from './infrastructure/escalation-events';
-// MOD-13-API-09 (P-0588): rule 30, a deactivated admin's open escalations.
-export { escalationReassigner } from './infrastructure/escalation-reassigner';

@@ -1,8 +1,6 @@
 import type {
   AdminEscalationAcknowledgeSchema,
   AdminEscalationDetailSchema,
-  AdminEscalationRevealRequestSchema,
-  AdminEscalationRevealSchema,
   AdminEscalationSchema,
   AdminEscalationsQuerySchema,
   AdminEscalationStepSchema,
@@ -17,8 +15,6 @@ export type AdminEscalationDetail = z.output<typeof AdminEscalationDetailSchema>
 export type EscalationsQuery = z.output<typeof AdminEscalationsQuerySchema>;
 export type EscalationStep = z.output<typeof AdminEscalationStepSchema>;
 export type EscalationAcknowledge = z.output<typeof AdminEscalationAcknowledgeSchema>;
-export type EscalationRevealRequest = z.output<typeof AdminEscalationRevealRequestSchema>;
-export type EscalationReveal = z.output<typeof AdminEscalationRevealSchema>;
 
 export interface EscalationActor {
   context: AuditContext;
@@ -52,16 +48,6 @@ export interface EscalationsStore {
    * for `escalation.created`. Null when the escalation does not exist.
    */
   raised(id: string): Promise<EscalationWritten | null>;
-  /**
-   * Rule 24 (P-0588): the member's number, one contact's number, or the coarse area (two
-   * decimals), with the reason; one audit row naming the field, never its value, and one reveal
-   * row on the timeline. Refused (409) once resolved or a false alarm.
-   */
-  reveal(
-    actor: EscalationActor,
-    id: string,
-    input: EscalationRevealRequest,
-  ): Promise<EscalationReveal>;
 }
 
 /**
