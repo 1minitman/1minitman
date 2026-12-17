@@ -93,8 +93,6 @@ const cmsResource = (path: string, noun: 'page' | 'block') => ({
 });
 // MOD-05-API-04's proofs: its member-action tests, which read each action's audit rows.
 const MEMBER_ACTIONS = '../member-administration/member-actions.integration.test.ts';
-// MOD-05-API-06's proofs: the ban tests, which read the request and the executed action's rows.
-const BANS = '../member-administration/bans.integration.test.ts';
 const mod05 = (proof: string, ...writes: string[][]): Row => ({ module: 'MOD-05', writes, proof });
 // MOD-05-API-05's proofs: its sanction tests, which read each write's audit rows.
 const SANCTIONS = '../member-administration/sanctions.integration.test.ts';
@@ -129,6 +127,8 @@ const mod06 = (proof: string[], ...writes: string[][]): Row => ({
 
 const CONSOLE_READ =
   "../console/console.test.ts › notifications: read one, read all, and another admin's id is an unknown id";
+const MEMBER_EXPORT =
+  '../member-administration/member-directory.integration.test.ts › export request: 202 and member.export.request; approved, one A09 members export queued with the ids; a retry of the approval queues no second';
 const MEMBER_REVEAL =
   '../member-administration/member-admin.integration.test.ts › the audit row names the fields only, never a value (rule 3)';
 const M360 = '../member-administration/member-360.integration.test.ts';
@@ -922,6 +922,18 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     ],
   },
 
+  // MOD-05 member directory (MOD-05-API-02): "export selected" is an approval request; a refusal
+  // (out of scope, unknown or erased, over the bulk limit) writes nothing.
+  'POST /admin/v1/members/exports': {
+    module: 'MOD-05',
+    writes: [['member.export.request'], []],
+    executes: 'member.export',
+    proof: [
+      MEMBER_EXPORT,
+      '../member-administration/member-directory.integration.test.ts › export: a member outside the requester scope, unknown or erased is 404 and nothing is audited',
+    ],
+  },
+
   // MOD-11 broadcasts (MOD-11-API-05a): drafts and estimates are direct writes; scheduling is an
   // approval request (rule 15); a cancel also withdraws the requester's own open request.
   'POST /admin/v1/broadcasts': {
@@ -1007,22 +1019,6 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   'POST /admin/v1/members/{id}/credits': mod05(
     `${MEMBER_ACTIONS} › a credit is recorded unapplied`,
     ['member.credit.create'],
-  ),
-  // MOD-05-API-06: asked here, executed by a second admin's approval (rules 13, 14, 16).
-  'POST /admin/v1/members/{id}/bans': gated(
-    'member.ban',
-    `${BANS} › rule 13: a ban waits for a second admin, then runs the stored change`,
-    'MOD-05',
-  ),
-  'POST /admin/v1/members/{id}/bans/{rid}/lift': gated(
-    'member.unban',
-    `${BANS} › rule 14: unban lifts the ban and what it set; another ban’s device stays banned`,
-    'MOD-05',
-  ),
-  'POST /admin/v1/members/duplicates/resolve': gated(
-    'member.duplicate.resolve',
-    `${BANS} › rule 16: a ban-evasion duplicate is banned; an innocent one is scheduled for deletion`,
-    'MOD-05',
   ),
   // MOD-05 sanctions (MOD-05-API-05, P-0401, TRX-214): one row per write, in its transaction.
   'POST /admin/v1/members/{id}/restrictions': mod05(
@@ -1119,10 +1115,10 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus MOD-16-API-01's three legal writes (P-0575).
     // Plus MOD-15-API-02's 24 page, section and block writes (P-0571).
     // Plus MOD-16-API-01b's legal native review (P-0583).
+    // Plus MOD-05-API-02's identifier search (P-0396).
     // Plus MOD-05-API-04's eight member actions (P-0399).
     // Plus MOD-05-API-05's four sanction writes: restrict, suspend and their lifts (P-0401).
-    // Plus MOD-05-API-06's ban, unban and duplicate-resolution requests (P-0402).
-    expect(writes.length).toBe(217);
+    expect(writes.length).toBe(215);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
