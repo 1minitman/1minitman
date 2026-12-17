@@ -1,0 +1,436 @@
+{
+  "paths": {
+    "/admin/v1/privacy/consents": {
+      "get": {
+        "tags": [
+          "Admin privacy"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "x-admin-permission": "privacy.requests",
+        "summary": "A36 Consents",
+        "description": "Counts of members by their current consent, per kind, version and action (of `kind` when given); with `user_id`, that member’s current state per kind and their history (address and user agent masked). Consent state only: never a genotype or faith answer. `privacy.requests` is global only and asks for a fresh step-up. An unknown member is 404.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "number",
+              "default": 50
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "cursor",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "One member: their current state per kind and their history (paged)."
+            },
+            "required": false,
+            "description": "One member: their current state per kind and their history (paged).",
+            "name": "user_id",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "$ref": "#/components/schemas/ConsentRecordKind"
+            },
+            "required": false,
+            "name": "kind",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Counts, and the member when asked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminPrivacyConsents"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "device_required",
+              "permission",
+              "reauth_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AdminPrivacyConsents": {
+        "type": "object",
+        "properties": {
+          "aggregates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminConsentAggregate"
+            },
+            "description": "Members by their current state (`v_current_consents`), per kind, version and action; of the `kind` asked when given. Counts only."
+          },
+          "member": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "user_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "current": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CurrentConsent"
+                }
+              },
+              "history": {
+                "type": "object",
+                "properties": {
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/AdminConsentHistoryItem"
+                    }
+                  },
+                  "next_cursor": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "minLength": 1
+                  },
+                  "prev_cursor": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "minLength": 1
+                  },
+                  "has_more": {
+                    "type": "boolean"
+                  },
+                  "count_estimate": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "items",
+                  "next_cursor",
+                  "prev_cursor",
+                  "has_more"
+                ]
+              }
+            },
+            "required": [
+              "user_id",
+              "current",
+              "history"
+            ],
+            "additionalProperties": false,
+            "description": "With `user_id` only; the history follows `limit` and `cursor`."
+          }
+        },
+        "required": [
+          "aggregates",
+          "member"
+        ],
+        "additionalProperties": false
+      },
+      "AdminConsentAggregate": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/ConsentRecordKind"
+          },
+          "version": {
+            "type": "string"
+          },
+          "action": {
+            "$ref": "#/components/schemas/ConsentAction"
+          },
+          "members": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "kind",
+          "version",
+          "action",
+          "members"
+        ],
+        "additionalProperties": false
+      },
+      "ConsentRecordKind": {
+        "type": "string",
+        "enum": [
+          "age_18",
+          "terms",
+          "privacy",
+          "guidelines",
+          "biometric",
+          "genotype",
+          "faith",
+          "marketing",
+          "research",
+          "location",
+          "push",
+          "analytics",
+          "cross_border_safety",
+          "trusted_contact"
+        ]
+      },
+      "ConsentAction": {
+        "type": "string",
+        "enum": [
+          "granted",
+          "withdrawn"
+        ]
+      },
+      "CurrentConsent": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/ConsentRecordKind"
+          },
+          "action": {
+            "$ref": "#/components/schemas/ConsentAction"
+          },
+          "version": {
+            "type": "string"
+          },
+          "document": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              },
+              "locale": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "version",
+              "locale"
+            ],
+            "additionalProperties": false,
+            "description": "The legal document the consent names, when it names one."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "erase_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Genotype and faith only: while an `erase_sensitive` request opened by a withdrawal is open, the date by which `sensitive.erase` erases the answers given before it (its `due_at`, from `privacy.sla_days.erase_sensitive`); otherwise null."
+          }
+        },
+        "required": [
+          "kind",
+          "action",
+          "version",
+          "document",
+          "created_at",
+          "erase_by"
+        ],
+        "additionalProperties": false
+      },
+      "AdminConsentHistoryItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ConsentRecordKind"
+          },
+          "action": {
+            "$ref": "#/components/schemas/ConsentAction"
+          },
+          "version": {
+            "type": "string"
+          },
+          "document": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              },
+              "locale": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "version",
+              "locale"
+            ],
+            "additionalProperties": false,
+            "description": "The legal document the consent names, when it names one."
+          },
+          "screen_code": {
+            "type": "string"
+          },
+          "ip": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "user_agent": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "action",
+          "version",
+          "document",
+          "screen_code",
+          "ip",
+          "user_agent",
+          "created_at"
+        ],
+        "additionalProperties": false
+      }
+    }
+  }
+}

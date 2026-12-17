@@ -42,6 +42,7 @@ import type { paths as paths_media } from './admin/paths-media';
 import type { paths as paths_members } from './admin/paths-members';
 import type { paths as paths_notifications } from './admin/paths-notifications';
 import type { paths as paths_permissions } from './admin/paths-permissions';
+import type { paths as paths_privacy } from './admin/paths-privacy';
 import type { paths as paths_prompts } from './admin/paths-prompts';
 import type { paths as paths_reports } from './admin/paths-reports';
 import type { paths as paths_risk } from './admin/paths-risk';
@@ -95,6 +96,7 @@ export interface paths
     paths_members,
     paths_notifications,
     paths_permissions,
+    paths_privacy,
     paths_prompts,
     paths_reports,
     paths_risk,
