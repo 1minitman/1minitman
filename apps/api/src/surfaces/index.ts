@@ -25,8 +25,11 @@ import {
   type GroupsReads,
 } from '../modules/groups';
 import {
+  mountEscalationRoutes,
   mountMeetupsRoutes,
   mountShareRoutes,
+  type EscalationRoutesDeps,
+  type Escalations,
   type SharePage,
   mountTrustedContactsRoutes,
   type TrustedContacts,
@@ -404,6 +407,14 @@ export interface SurfaceDeps {
   adminGroups?: {
     groups: GroupsAdmin;
     scopesOf: ModerationRoutesDeps['scopesOf'];
+  };
+  /**
+   * MOD-13-API-09: A15, the safety desk. Left out, the routes exist and answer 503; `scopesOf`
+   * reads an admin's scopes for a permission (`adminScopes`).
+   */
+  safetyDesk?: {
+    escalations: Escalations;
+    scopesOf: EscalationRoutesDeps['scopesOf'];
   };
   /**
    * MOD-06-API-07: A12, the Black Badge review. Left out, the routes exist and answer 503;
@@ -1110,6 +1121,13 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       ...(deps.adminGroups
         ? { groups: deps.adminGroups.groups, scopesOf: deps.adminGroups.scopesOf }
         : {}),
+    });
+    // MOD-13-API-09: A15, the safety desk (queue, detail, acknowledge, a timeline step, assign).
+    mountEscalationRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      scopesOf: deps.safetyDesk?.scopesOf ?? noScopes,
+      ...(deps.safetyDesk ? { escalations: deps.safetyDesk.escalations } : {}),
     });
     mountBadgeAdminRoutes(router, {
       guards: deps.auth.admin,
