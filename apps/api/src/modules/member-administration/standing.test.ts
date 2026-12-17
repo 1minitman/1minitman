@@ -96,6 +96,14 @@ const harness = (over: Partial<State> = {}) => {
       state.appeals.set(restrictionId, appeal);
       return Promise.resolve(appeal);
     },
+    // MOD-09-API-05 (P-0502): none of these in MOD-05-API-07's cases.
+    ageCheck: () => Promise.resolve(null),
+    warnings: () => Promise.resolve([]),
+    warning: () => Promise.resolve(null),
+    appealOfAction: () => Promise.resolve(null),
+    insertActionAppeal: () => Promise.resolve(null),
+    ownEvidence: () => Promise.resolve([]),
+    attachEvidence: () => Promise.resolve(),
   };
   const store: StandingStore = { inTransaction: (_member, run) => run(tx) };
   return {
@@ -188,6 +196,9 @@ describe('GET /v1/me/account-status (service)', () => {
       appeal_reply_hours: 72,
       credited_days: 0,
       actions: ['appeal', 'export', 'help', 'sign_out'],
+      // MOD-09-API-05 (P-0502): no age check and no warning here.
+      age_check: null,
+      warnings: [],
       legal: { pending: [] },
     });
   });

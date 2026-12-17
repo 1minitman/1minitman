@@ -583,6 +583,9 @@ GRANT EXECUTE ON FUNCTION cancel_meetups_for_pair(uuid, uuid) TO app_api;
 -- remove (live share links revoked); 0080's member policies stay the read path.
 GRANT EXECUTE ON FUNCTION add_trusted_contact(uuid, text, e164, otp_channel_t, text) TO app_api;
 GRANT EXECUTE ON FUNCTION remove_trusted_contact(uuid, uuid) TO app_api;
+-- A trusted contact's YES / STOP reply (migration 0180, P-0586, TRX-371): only the worker takes them.
+GRANT EXECUTE ON FUNCTION take_trusted_reply() TO app_worker;
+GRANT EXECUTE ON FUNCTION opt_out_trusted_number(e164) TO app_worker;
 -- Check-ins and help (migration 0161, P-0563, TRX-348): the member's answer and snooze; the
 -- escalation write for the member's own help and, as raiseEscalation(), for MOD-09 and MOD-14 on the
 -- admin and worker logins. checkin_response_window() and meetup_checkins_sync() have no grant.
@@ -590,6 +593,28 @@ GRANT EXECUTE ON FUNCTION answer_checkin(uuid, uuid, text) TO app_api;
 GRANT EXECUTE ON FUNCTION snooze_checkin(uuid, uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION raise_escalation(uuid, escalation_kind_t, uuid, uuid, uuid, uuid)
   TO app_api, app_admin_api, app_worker;
+
+-- Age checks (MOD-09-API-05, P-0502, migration 0178): the member API writes nothing here directly
+-- (the ID goes through submit_age_check(), a guarded definer) and reads, under row-level security,
+-- its own requests' columns the member is shown. REVOKE ALL also takes back any column grant, so
+-- the read columns are granted again after it; the admin API and the worker keep the blanket grant.
+REVOKE ALL ON age_verification_requests FROM app_api;
+GRANT SELECT (id, user_id, status, due_at, submitted_at, created_at, member_message_key)
+  ON age_verification_requests TO app_api;
+GRANT EXECUTE ON FUNCTION submit_age_check(uuid, uuid, text) TO app_api;
+-- Its row-level policy names app_api, so on a fresh cluster (migrations before roles) it is made
+-- here when missing; where it exists, migration 0178 owns it, so a roles run never replaces it.
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+     WHERE schemaname = current_schema() AND tablename = 'age_verification_requests'
+       AND policyname = 'age_check_member_read'
+  ) THEN
+    CREATE POLICY age_check_member_read ON age_verification_requests
+      FOR SELECT TO app_api USING (user_id = app_current_user_id());
+  END IF;
+END $$;
 
 -- Analytics: aggregates only.
 GRANT SELECT ON mv_admin_daily_kpis, mv_revenue_daily, mv_moderation_sla, v_research_summary TO app_readonly;
