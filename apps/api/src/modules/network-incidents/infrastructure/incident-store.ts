@@ -108,8 +108,15 @@ const claimLinks = async (
 
 /** The links already held plus new ones, each once. */
 const mergeLinks = (held: Row['links'], added: Row['links']): Row['links'] => {
-  const seen = new Set(held.map((l) => `${l.kind}:${l.id}`));
-  return [...held, ...added.filter((l) => !seen.has(`${l.kind}:${l.id}`))];
+  const key = (l: Row['links'][number]) => `${l.kind}:${l.id}`;
+  const seen = new Set(held.map(key));
+  const kept = [...held];
+  for (const link of added) {
+    if (seen.has(key(link))) continue;
+    seen.add(key(link));
+    kept.push(link);
+  }
+  return kept;
 };
 
 /** The fields an incident's audit row may show as values; others show only that they changed. */

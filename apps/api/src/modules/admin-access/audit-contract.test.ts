@@ -35,7 +35,8 @@ interface Row {
     | 'MOD-12'
     | 'MOD-14'
     | 'MOD-15'
-    | 'MOD-16';
+    | 'MOD-16'
+    | 'MOD-17';
   writes: string[][];
   executes?: string;
   proof: string | string[];
@@ -788,6 +789,18 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   'POST /admin/v1/appeals/{id}/evidence': mod09(['appeal.evidence.view']),
   // MOD-09 A14 reports (MOD-09-API-07, P-0491, TRX-283): each write one audit action; each evidence
   // open one `report.evidence.view` row with its reason (rule 16); a refusal writes none.
+  // MOD-17 security incidents register (MOD-17-API-05, P-0656, TRX-437): one action per write; a
+  // refused write (step-up, If-Match, a step back) writes none.
+  'POST /admin/v1/network/incidents': {
+    module: 'MOD-17',
+    writes: [['security.incident.create'], []],
+    proof: `../network-incidents/network-incidents.integration.test.ts › create: 201 with an SI-nnnn ref, open, an ETag and one audited row with its reason`,
+  },
+  'PATCH /admin/v1/network/incidents/{id}': {
+    module: 'MOD-17',
+    writes: [['security.incident.update'], []],
+    proof: `../network-incidents/network-incidents.integration.test.ts › rule 13: forward only; a jump stamps contained_at and resolved_at; back is 409`,
+  },
   'PATCH /admin/v1/reports/{id}': {
     module: 'MOD-09',
     writes: [['report.triage'], []],
@@ -1059,7 +1072,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus MOD-15-API-02's 24 page, section and block writes (P-0571).
     // Plus MOD-16-API-01b's legal native review (P-0583).
     // Plus MOD-05-API-02's identifier search (P-0396).
-    expect(writes.length).toBe(203);
+    // Plus MOD-17-API-05's two incident writes (P-0656).
+    expect(writes.length).toBe(205);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

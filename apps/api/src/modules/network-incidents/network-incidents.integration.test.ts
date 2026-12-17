@@ -508,6 +508,22 @@ describe.skipIf(!url)('the security incidents register on PostgreSQL', () => {
     expect(await incidentOf('security_detections', ids.detection)).toBe(incident.id as string);
   });
 
+  test('rule 14: the same link twice in one request is stored once, on create and on update', async () => {
+    const first = { kind: 'detection', id: await detection() };
+    const { incident, etag } = await open({ links: [first, first] });
+    expect(incident.links).toEqual([first]);
+    const second = { kind: 'security_alert', id: await alert() };
+    const res = await call(
+      lead,
+      'PATCH',
+      `/network/incidents/${incident.id}`,
+      { links: [second, second], reason },
+      { 'if-match': etag },
+    );
+    expect(res.status).toBe(200);
+    expect((await json(res)).links).toEqual([first, second]);
+  });
+
   test('rule 14: adding a link the incident already holds keeps one entry', async () => {
     const id = await detection();
     const link = { kind: 'detection', id };
