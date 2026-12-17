@@ -3835,42 +3835,6 @@ export interface components {
             /** @enum {string} */
             credit_reason: "service_issue" | "goodwill";
         };
-        AdminSanction: {
-            /** Format: uuid */
-            id: string;
-            /** Format: uuid */
-            member_id: string;
-            /** @enum {string} */
-            kind: "restricted" | "suspended" | "banned";
-            scope: ("new_conversations" | "direct_specs" | "group_posts" | "discovery" | "spotlight")[];
-            reason_code: string;
-            member_message_key: string | null;
-            starts_at: string;
-            ends_at: string | null;
-            lifted_at: string | null;
-            /** Format: uuid */
-            lifted_by: string | null;
-            paid_days_credited: number;
-            /** @enum {string} */
-            account_status: "onboarding" | "active" | "restricted" | "suspended" | "banned" | "deletion_pending" | "deleted";
-        };
-        AdminRestrictionCreate: {
-            scope?: ("new_conversations" | "direct_specs" | "group_posts" | "discovery" | "spotlight")[];
-            reason_code: string;
-            duration_hours?: number;
-            /** Format: date-time */
-            ends_at?: string;
-            reason: string;
-        };
-        AdminSanctionLift: {
-            credit_days?: number;
-            reason: string;
-        };
-        AdminSuspensionCreate: {
-            reason_code: string;
-            days?: number;
-            reason: string;
-        };
         MemberReveal: {
             /** Format: uuid */
             member_id: string;
@@ -5768,6 +5732,53 @@ export interface components {
                     next_cursor: string | null;
                 };
             };
+        };
+        MemberDirectoryPage: {
+            items: components["schemas"]["MemberDirectoryRow"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        MemberDirectoryRow: {
+            /** Format: uuid */
+            id: string;
+            id_last8: string;
+            nickname: string | null;
+            /** @description Whole years; never the birth date. */
+            age: number | null;
+            has_photo: boolean;
+            /** @enum {string} */
+            tier: "BASIC" | "PENDING_REVIEW" | "ACTIVE" | "CLASSIC" | "SUPER";
+            /** @enum {string} */
+            plan: "free" | "premium" | "gold";
+            /** @enum {string} */
+            status: "onboarding" | "active" | "restricted" | "suspended" | "banned" | "deletion_pending" | "deleted";
+            verified: boolean;
+            country: string | null;
+            city: string | null;
+            /** Format: date-time */
+            signed_up_at: string;
+            /** Format: date-time */
+            last_active_at: string | null;
+            onboarding_step: number;
+            restrictions: ("restricted" | "suspended" | "banned")[];
+            open_reports: boolean;
+            /**
+             * Format: date-time
+             * @description "Erased on …" rows (A09).
+             */
+            erased_at: string | null;
+        };
+        MemberExportRequest: {
+            /** @description The selected members, at most `admin.bulk_action_max` (GAP-MOD05-08: selected members only, never a filter). */
+            member_ids: string[];
+            reason: string;
+            /**
+             * Format: uuid
+             * @description An admin to ask; any holder of `users.export` may decide when absent.
+             */
+            approver_id?: string;
         };
         AdminNotificationPage: {
             items: components["schemas"]["AdminNotification"][];
