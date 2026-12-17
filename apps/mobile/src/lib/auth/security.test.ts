@@ -85,6 +85,11 @@ describe('the security calls', () => {
       onboarding_completed_at: AT,
       locale: 'en',
       country: null,
+      // MOD-04-API-01 (#381): GET /v1/me also answers the profile, media, prompts and upgrade steps.
+      profile: null,
+      media: [],
+      prompts: { count: 0, positions: [] },
+      upgrade_progress: { premium: [], gold: [] },
     });
     await expect(client({ 'GET /v1/me': me(AT) }).calls.email()).resolves.toEqual({
       email: 'ada@example.test',

@@ -10,7 +10,9 @@
 export type SignInLink =
   'signUp' | 'forgot' | 'phone' | 'google' | 'apple' | 'secureAccount' | 'help' | 'safetyReport';
 
+// P-0658 (GAP-MOD03-91): A5 and R1 are built. Google and Apple join with their task.
 export const SIGN_IN_LINKS: Partial<Record<SignInLink, string>> = {
+  signUp: '/sign-up',
   forgot: '/reset',
   // P1 (`/sign-in-phone`) is built, but L1 links to it only once the API says phone sign-in is
   // on: production refuses it until a SIM-swap signal answers (GAP-MOD03-77, -99).
