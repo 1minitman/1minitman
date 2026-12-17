@@ -8,7 +8,10 @@
 export type SignInLink =
   'signUp' | 'forgot' | 'phone' | 'google' | 'apple' | 'secureAccount' | 'help';
 
-export const SIGN_IN_LINKS: Partial<Record<SignInLink, string>> = {};
+// P-0658 (GAP-MOD03-91): A5 is built. Forgot, phone, Google and Apple join with their tasks.
+export const SIGN_IN_LINKS: Partial<Record<SignInLink, string>> = {
+  signUp: '/sign-up',
+};
 
 /** The route a link opens, or null while its screen is not built yet. */
 export const linkFor = (
