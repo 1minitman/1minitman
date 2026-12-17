@@ -4,7 +4,6 @@ import { useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
-import { ProviderSheet, useProviderSignIn } from '@/components/auth/provider-sign-in';
 import { ErrorText } from '@/components/feedback';
 import { linkFor } from '@/lib/auth/sign-in-links';
 import { session } from '@/lib/auth/session';
@@ -37,8 +36,6 @@ export default function SignIn() {
   const apple = linkFor('apple');
   const signUp = linkFor('signUp');
   const go = (route: string) => router.push(route as Href);
-  // Google and Apple (MOD-03-MOB-04): S1 while the provider's sheet is open, then S2, S1·E, L2 or L4.
-  const provider = useProviderSignIn();
 
   const submit = async () => {
     if (busy) return;
@@ -136,9 +133,9 @@ export default function SignIn() {
           </View>
         </View>
 
-        {failure || provider.failure ? (
+        {failure ? (
           <View className="mt-4">
-            <ErrorText testID="signIn.error">{failure ?? provider.failure ?? ''}</ErrorText>
+            <ErrorText testID="signIn.error">{failure}</ErrorText>
           </View>
         ) : null}
 
@@ -181,7 +178,7 @@ export default function SignIn() {
                       label={t('auth.provider.google')}
                       variant="secondary"
                       testID="signIn.google"
-                      onPress={() => void provider.start('google')}
+                      onPress={() => go(google)}
                     />
                   </View>
                 ) : null}
@@ -191,7 +188,7 @@ export default function SignIn() {
                       label={t('auth.provider.apple')}
                       variant="secondary"
                       testID="signIn.apple"
-                      onPress={() => void provider.start('apple')}
+                      onPress={() => go(apple)}
                     />
                   </View>
                 ) : null}
@@ -233,7 +230,6 @@ export default function SignIn() {
           </Text>
         ) : null}
       </ScrollView>
-      <ProviderSheet provider={provider.pending} onCancel={provider.cancel} />
     </SafeAreaView>
   );
 }
