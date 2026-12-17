@@ -1848,9 +1848,10 @@
             }
           },
           "400": {
-            "description": "`idempotency_key_required`: Idempotency-Key required",
+            "description": "`idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request",
             "x-problem-codes": [
-              "idempotency_key_required"
+              "idempotency_key_required",
+              "bad_request"
             ],
             "content": {
               "application/problem+json": {
@@ -2013,9 +2014,10 @@
             }
           },
           "400": {
-            "description": "`idempotency_key_required`: Idempotency-Key required",
+            "description": "`idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request",
             "x-problem-codes": [
-              "idempotency_key_required"
+              "idempotency_key_required",
+              "bad_request"
             ],
             "content": {
               "application/problem+json": {
@@ -2164,9 +2166,10 @@
             }
           },
           "400": {
-            "description": "`idempotency_key_required`: Idempotency-Key required",
+            "description": "`idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request",
             "x-problem-codes": [
-              "idempotency_key_required"
+              "idempotency_key_required",
+              "bad_request"
             ],
             "content": {
               "application/problem+json": {
@@ -2857,6 +2860,19 @@
               }
             }
           },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "500": {
             "description": "`internal`: Internal error",
             "x-problem-codes": [
@@ -3001,6 +3017,19 @@
           "304": {
             "description": "Unchanged since the `If-None-Match` version."
           },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "500": {
             "description": "`internal`: Internal error",
             "x-problem-codes": [
@@ -3065,6 +3094,19 @@
             "description": "`not_found`: Not found",
             "x-problem-codes": [
               "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
             ],
             "content": {
               "application/problem+json": {
