@@ -22,14 +22,13 @@ import {
   CLOSED_STATUSES,
   decodeQueueCursor,
   encodeQueueCursor,
-  escalationCoveredBy,
-  escalationScopeCondition,
   ESCALATION_PERMISSION,
   isClosed,
   SAFETY_DESK_QUEUE,
   statusAfterStep,
   URGENT_KINDS,
 } from '../domain/escalations';
+import { escalationCoveredBy, escalationScopeCondition } from './escalation-scope';
 
 // A15 on PostgreSQL (MOD-13-API-09, P-0587): `app_admin_api` (BYPASSRLS), so every read and
 // write matches the escalation against the admin's scopes itself: a list in SQL, one row in
@@ -48,8 +47,13 @@ const NOTICE_LABELS: Record<string, string> = {
   urgent_report: 'Urgent report',
   money_scam_pattern: 'Money scam pattern',
 };
-const CLOSED = sql.raw(`(${CLOSED_STATUSES.map((s) => `'${s}'`).join(', ')})`);
-const URGENT = sql.raw(`(${URGENT_KINDS.map((s) => `'${s}'`).join(', ')})`);
+const inList = (values: readonly string[]) =>
+  sql`(${sql.join(
+    values.map((value) => sql`${value}`),
+    sql`, `,
+  )})`;
+const CLOSED = inList(CLOSED_STATUSES);
+const URGENT = inList(URGENT_KINDS);
 
 /** The contract's row: the shared reader's, typed by the admin contract's enums. */
 const toEscalation = (row: Row): AdminEscalation => toEscalationRow(row) as AdminEscalation;

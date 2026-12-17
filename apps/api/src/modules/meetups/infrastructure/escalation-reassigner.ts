@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import type { QueueReassigner } from '../../admin-access';
-import { escalationCoveredBy } from '../domain/escalations';
+import { escalationCoveredBy } from './escalation-scope';
 
 // Rule 30 (MOD-13-API-09, P-0588; MOD-01 rule 41, GAP-MOD01-31): when an admin is deactivated,
 // the escalations assigned to them that are still open go back to the desk (unassigned), or to
