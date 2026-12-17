@@ -122,6 +122,8 @@ const mod06 = (proof: string[], ...writes: string[][]): Row => ({
 
 const CONSOLE_READ =
   "../console/console.test.ts › notifications: read one, read all, and another admin's id is an unknown id";
+const MEMBER_EXPORT =
+  '../member-administration/member-directory.integration.test.ts › export request: 202 and member.export.request; approved, one A09 members export queued with the ids; a retry of the approval queues no second';
 const MEMBER_REVEAL =
   '../member-administration/member-admin.integration.test.ts › the audit row names the fields only, never a value (rule 3)';
 const M360 = '../member-administration/member-360.integration.test.ts';
@@ -825,17 +827,6 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   'PUT /admin/v1/cms/pages/{id}/sections': mod15('cms.page.update'),
   ...cmsResource('/cms/blocks', 'block'),
   'DELETE /admin/v1/cms/blocks/{id}': mod15('cms.block.delete'),
-  // MOD-15 A28 site settings and redirects (MOD-15-API-04, P-0579, TRX-364): a settings change is
-  // direct, or for maintenance and emergency_numbers a request the engine executes.
-  'PUT /admin/v1/cms/settings/{key}': {
-    module: 'MOD-15',
-    writes: [['cms.settings.update'], ['cms.settings.update.request'], []],
-    executes: 'cms.settings.update',
-    proof: "MOD-15's own tests (cms/cms-settings.integration.test.ts)",
-  },
-  'POST /admin/v1/cms/redirects': mod15('cms.redirect.create'),
-  'PATCH /admin/v1/cms/redirects/{id}': mod15('cms.redirect.update'),
-  'DELETE /admin/v1/cms/redirects/{id}': mod15('cms.redirect.delete'),
   // MOD-16-API-01b (P-0583, TRX-368; GAP-MOD16-18): the native review of a pcm or fr draft.
   'POST /admin/v1/legal/{id}/native-review': {
     module: 'MOD-16',
@@ -923,6 +914,18 @@ const AUDIT_CONTRACT: Record<string, Row> = {
       // MOD-05-API-03a: the row-level reveal writes the same action, naming the row.
       `${M360} › row-level reveal: a device last_ip and a consent ip and user_agent; the audit row holds no value`,
       `${M360} › row-level reveal: another member's row, or a field of the wrong row kind, is refused`,
+    ],
+  },
+
+  // MOD-05 member directory (MOD-05-API-02): "export selected" is an approval request; a refusal
+  // (out of scope, unknown or erased, over the bulk limit) writes nothing.
+  'POST /admin/v1/members/exports': {
+    module: 'MOD-05',
+    writes: [['member.export.request'], []],
+    executes: 'member.export',
+    proof: [
+      MEMBER_EXPORT,
+      '../member-administration/member-directory.integration.test.ts › export: a member outside the requester scope, unknown or erased is 404 and nothing is audited',
     ],
   },
 
@@ -1055,8 +1058,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus MOD-16-API-01's three legal writes (P-0575).
     // Plus MOD-15-API-02's 24 page, section and block writes (P-0571).
     // Plus MOD-16-API-01b's legal native review (P-0583).
-    // Plus MOD-15-API-04's four settings and redirect writes (P-0579).
-    expect(writes.length).toBe(206);
+    // Plus MOD-05-API-02's identifier search (P-0396).
+    expect(writes.length).toBe(203);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
