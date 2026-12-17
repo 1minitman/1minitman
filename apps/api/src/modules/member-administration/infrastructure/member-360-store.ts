@@ -12,7 +12,13 @@ import { eq, sql, type SQL } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { ProblemError } from '../../../platform/errors';
 import { defineKeysetList, type PlannedPage } from '../../../platform/pagination';
-import { withAuditedAdminTx, type AuditFn } from '../../admin-access';
+import { adminScopes, withAuditedAdminTx, type AuditFn } from '../../admin-access';
+import {
+  isSafetyChannelSql,
+  SAFETY_CHANNEL,
+  SAFETY_TICKET_PERMISSION,
+  safetyTicketVisible,
+} from '../../support';
 import type {
   AdminAuditContext,
   Member360Reads,
@@ -107,6 +113,7 @@ export interface SectionSpec {
 /** Every view flag on: the widest query of each section, as the rule 6 and 5 tests read them. */
 export const FULL_VIEW: TabView = {
   casesRead: true,
+  safetyTickets: true,
   privacyRequests: true,
   billingRead: true,
   auditRead: true,
@@ -1524,7 +1531,10 @@ export const SECTION_SPECS: {
         at(sql`st.created_at`, 'created_at'),
         at(sql`st.updated_at`, 'updated_at'),
       ]),
-      from: (id) => sql`FROM support_tickets st WHERE st.user_id = ${uid(id)}`,
+      // A ticket on channel `safety` only with `view.safetyTickets` (GAP-MOD14-55, P-0641).
+      from: (id, view) =>
+        sql`FROM support_tickets st WHERE st.user_id = ${uid(id)}
+              ${view.safetyTickets ? sql`` : sql`AND NOT ${isSafetyChannelSql(sql`st.channel`)}`}`,
       keyset: { key: sql`st.created_at`, kind: 'timestamp', id: sql`st.id` },
       item: ({ _contact_email, ...row }) => ({
         ...row,
@@ -1964,6 +1974,27 @@ const inScope = async (
 };
 
 /**
+ * Whether the admin's `cases.read` covers the member's safety tickets by the support inbox's rule
+ * (`safetyTicketVisible`: global, or the member's country; a city or queue grant covers none),
+ * not by `memberInScope`, whose city match would admit a city grant (GAP-MOD14-54, -55; P-0641).
+ * Every ticket of the tab is this member's, so one answer holds for all of them.
+ */
+const safetyTicketsInView = async (
+  database: Database,
+  adminId: string,
+  memberId: string,
+  tx: Tx,
+): Promise<boolean> => {
+  const [member] = await tx.execute<{ country: string | null }>(sql`
+    SELECT country::text AS country FROM users WHERE id = ${memberId}::uuid`);
+  const caseScopes = await adminScopes(database, adminId, SAFETY_TICKET_PERMISSION);
+  return safetyTicketVisible(caseScopes, {
+    channel: SAFETY_CHANNEL,
+    country: member?.country ?? null,
+  });
+};
+
+/**
  * MOD-05-API-03b: the flags of `TabView` this part reads, each true when the admin holds its
  * permission in a scope covering the member (rule 2), as the tab's own permission is matched.
  */
@@ -1976,6 +2007,10 @@ const viewOf = async (
 ): Promise<TabView> => {
   const view = { ...NARROW_VIEW };
   for (const flag of VIEW_FLAGS[part] ?? []) {
+    if (flag === 'safetyTickets') {
+      view[flag] = await safetyTicketsInView(database, context.adminId, memberId, tx);
+      continue;
+    }
     view[flag] = await memberInScope(
       database,
       context.adminId,

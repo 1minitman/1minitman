@@ -15,6 +15,7 @@ import {
   type ObjectTarget,
 } from '@1minitman/storage';
 import { sql } from 'drizzle-orm';
+import { BLURRED_FILE, BLURRED_RENDITION, blurredProblem } from '../media/blur';
 import { decide, SCHEMA_CLIP_MAX_MS, SCHEMA_VOICE_MAX_MS, type Outcome } from '../media/decide';
 import type { CleanedKind, MediaProviders, ProcessedKind, Rendition } from '../media/ports';
 import type { MediaStorage } from '../media/settings';
@@ -180,6 +181,12 @@ export const createMediaProcess = (deps: MediaProcessDeps) =>
       });
       const first = transcoded.renditions[0];
       if (!first) throw new Error('the transcoder made no rendition');
+      // A photo is never stored without a blurred rendition that passes the check (P-0445): the
+      // attempt fails and is retried, and the asset stays waiting.
+      if (asset.kind === 'photo') {
+        const problem = blurredProblem(transcoded.blurred);
+        if (problem) throw new Error(problem);
+      }
       const variants: Record<string, { key: string; mime: string; bytes: number }> = {};
       for (const [index, rendition] of transcoded.renditions.entries()) {
         const key = renditionKey(asset.user_id, asset.id, rendition.name);
@@ -190,6 +197,15 @@ export const createMediaProcess = (deps: MediaProcessDeps) =>
           key,
           mime: rendition.mime,
           bytes: rendition.bytes.length,
+        };
+      }
+      if (asset.kind === 'photo' && transcoded.blurred) {
+        const key = renditionKey(asset.user_id, asset.id, BLURRED_FILE);
+        await storeRendition(storage.targets.variants, key, transcoded.blurred, signal);
+        variants[BLURRED_RENDITION] = {
+          key,
+          mime: transcoded.blurred.mime,
+          bytes: transcoded.blurred.bytes.length,
         };
       }
       // No template yet (the face check comes after the photo step): nothing to match against, so

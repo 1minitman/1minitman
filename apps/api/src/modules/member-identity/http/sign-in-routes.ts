@@ -5,6 +5,7 @@ import {
   reauthRoute,
   reauthStartRoute,
   signInAnswerRoute,
+  SIGNED_IN_MEMBER_STATUSES,
 } from '@1minitman/contracts/routes';
 import type { Context } from 'hono';
 import { currentMember, type MemberGuards } from '../../../platform/auth';
@@ -101,7 +102,7 @@ export const mountSignInRoutes = (router: Router, deps: SignInRoutesDeps): Route
   // PM6 takes every status that can sign in, so a suspended member can still lock out an
   // intruder; a sign-up session has no other device to answer for (GAP-MOD03-62).
   const signInAnswerer = deps.guards.requireMember({
-    allow: ['active', 'restricted', 'suspended', 'banned', 'deletion_pending'],
+    allow: SIGNED_IN_MEMBER_STATUSES,
   });
 
   // `login.ip`: 50 sign-ins per 15 minutes from an address (rule 8). The account pause is counted

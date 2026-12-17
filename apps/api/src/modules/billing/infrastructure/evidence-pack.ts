@@ -1,5 +1,6 @@
 import type { Tx } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
+import { isSafetyChannelSql } from '../../support';
 
 // The dispute evidence pack (MOD-10-API-08c, P-0525; ADM A20; TRX-312). Seven sections, built from
 // what we hold about the disputed payment, for the admin to review before declining a chargeback.
@@ -55,7 +56,11 @@ const section = (
   facts: Record<string, unknown>,
 ): EvidenceSection => ({ key, recorded, included: true, facts });
 
-/** Builds every section, in ADM A20's order. */
+/**
+ * Builds every section, in ADM A20's order. A support ticket on channel `safety` is never listed,
+ * whoever builds the pack: nothing that is trust and safety's leaves the platform for a payment
+ * processor (coordinator, 16 Dec 2026; GAP-MOD14-55, P-0641).
+ */
 export const buildEvidence = async (tx: Tx, paid: DisputedPayment): Promise<EvidenceSection[]> => {
   const at = paid.paidAt;
 
@@ -165,12 +170,16 @@ export const buildEvidence = async (tx: Tx, paid: DisputedPayment): Promise<Evid
     result: paid.threeDsResult,
   });
 
-  // (7) Prior contact: the member's support tickets, by reference only.
+  // (7) Prior contact: the member's support tickets, by reference only; never a safety ticket
+  // (GAP-MOD14-55).
   const tickets = await rows(
     tx,
     sql`
-      SELECT public_ref AS ref, ${iso(sql`created_at`)} AS opened_at FROM support_tickets
-       WHERE user_id = ${paid.userId}::uuid ORDER BY created_at, id LIMIT 50`,
+      SELECT st.public_ref AS ref, ${iso(sql`st.created_at`)} AS opened_at
+        FROM support_tickets st
+       WHERE st.user_id = ${paid.userId}::uuid
+         AND NOT ${isSafetyChannelSql(sql`st.channel`)}
+       ORDER BY st.created_at, st.id LIMIT 50`,
   );
   const communications = section('communications', tickets.length > 0, { tickets });
 

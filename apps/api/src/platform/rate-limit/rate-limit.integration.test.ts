@@ -1,6 +1,7 @@
 import { createDatabase } from '@1minitman/db';
 import { rateLimitPolicies } from '@1minitman/db/schema';
 import { RedisClient } from 'bun';
+import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import { requestContext } from '../http/middleware';
@@ -83,6 +84,10 @@ const SEEDED: [string, string, number, number, number | null][] = [
   ['admin.abuse_rule_test', 'account', 30, 60, null],
   // Migration 0134 (GAP-MOD12-04, TRX-315): a member's group messages.
   ['group_messages.user', 'account', 30, 60, null],
+  // Migration 0141 (P-0541, GAP-MOD13-07): the LG5 link reads, trusted-contact opt-ins, help.
+  ['share.read', 'ip', 30, 3600, null],
+  ['trusted_contacts.add', 'account', 5, 86400, null],
+  ['safety.help', 'account', 5, 3600, null],
 ];
 
 describe.skipIf(!ready)('policies from PostgreSQL', () => {
@@ -146,7 +151,8 @@ describe.skipIf(!ready)('a changed row changes behaviour without a restart', () 
     for (let i = 0; i < 100 && !expect(store!.get(key)); i++) await Bun.sleep(20);
     if (!expect(store!.get(key))) throw new Error('the change message did not reload the policies');
   };
-  const clearKeys = () => redis!.send('DEL', [`rl:${key}:${ip}`, `lock:${key}:${ip}`]);
+  const subject = createHash('sha256').update(ip).digest('hex');
+  const clearKeys = () => redis!.send('DEL', [`rl:${key}:${subject}`, `lock:${key}:${subject}`]);
 
   beforeAll(async () => {
     await admin!.db.insert(rateLimitPolicies).values({
@@ -190,7 +196,7 @@ describe.skipIf(!ready)('a changed row changes behaviour without a restart', () 
       (p) => p?.lockoutSeconds === 120,
     );
     expect([await hit(), await hit(), await hit()]).toEqual([200, 423, 423]);
-    const ttl = await redis!.pttl(`lock:${key}:${ip}`);
+    const ttl = await redis!.pttl(`lock:${key}:${subject}`);
     expect(ttl).toBeGreaterThan(110_000);
     expect(ttl).toBeLessThanOrEqual(120_000);
   });

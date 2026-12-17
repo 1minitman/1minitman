@@ -2,6 +2,12 @@ import { describe, expect, test } from 'bun:test';
 import { generateKeyPairSync } from 'node:crypto';
 import type { ActivityPage, NotificationPreferences } from '@1minitman/contracts';
 import {
+  getNotificationPreferencesRoute,
+  PROBLEM_CODES_EXTENSION,
+  updateNotificationPreferencesRoute,
+} from '@1minitman/contracts/routes';
+import { expectContract } from '../../../surfaces/contract-response.test-support';
+import {
   createMemberGuards,
   denyAllMemberAuthPorts,
   type AccountStatus,
@@ -283,5 +289,75 @@ describe('POST /v1/me/activity/read-all', () => {
       (await call(appWith(fakes()), 'POST', '/me/activity/read-all', undefined, null)).status,
     ).toBe(401);
     expect((await call(appWith(), 'POST', '/me/activity/read-all')).status).toBe(503);
+  });
+});
+
+// MOD-19-QA-followup-route-coverage-1 (P-0603, TRX-388): both routes against their contracts, every
+// declared status but 500 (the error handler's one test): each body as declared, each problem code
+// one the route declares for its status.
+describe('GET and PUT /v1/me/notification-preferences against their contracts (P-0603)', () => {
+  test('GET: 200, 401, 403, 503', async () => {
+    const route = getNotificationPreferencesRoute;
+    await expectContract(
+      route,
+      await call(appWith(fakes()), 'GET', '/me/notification-preferences'),
+      200,
+    );
+    await expectContract(
+      route,
+      await call(appWith(fakes()), 'GET', '/me/notification-preferences', undefined, null),
+      401,
+    );
+    // An account still in onboarding gets the guard's 409 onboarding_incomplete, which the route
+    // does not declare (reported, P-0603); only the declared 403 is asserted here.
+    for (const status of ['suspended'] as const) {
+      await expectContract(
+        route,
+        await call(appWith(fakes(), status), 'GET', '/me/notification-preferences'),
+        403,
+      );
+    }
+    await expectContract(route, await call(appWith(), 'GET', '/me/notification-preferences'), 503);
+  });
+
+  test('PUT: 200, 401, 403, 409 (the store refuses), 422, 503', async () => {
+    const route = updateNotificationPreferencesRoute;
+    const body = { discreet_mode: true };
+    await expectContract(
+      route,
+      await call(appWith(fakes()), 'PUT', '/me/notification-preferences', body),
+      200,
+    );
+    await expectContract(
+      route,
+      await call(appWith(fakes()), 'PUT', '/me/notification-preferences', body, null),
+      401,
+    );
+    await expectContract(
+      route,
+      await call(appWith(fakes(), 'suspended'), 'PUT', '/me/notification-preferences', body),
+      403,
+    );
+    // The 409 the store raises: the route's own declared 409 code.
+    const declared = ((
+      route.responses as unknown as Record<number, Record<string, string[]>>
+    )[409] ?? {})[PROBLEM_CODES_EXTENSION]!;
+    const refusing = fakes();
+    refusing.preferences.update = () => Promise.reject(new ProblemError(declared[0] as never));
+    await expectContract(
+      route,
+      await call(appWith(refusing), 'PUT', '/me/notification-preferences', body),
+      409,
+    );
+    await expectContract(
+      route,
+      await call(appWith(fakes()), 'PUT', '/me/notification-preferences', {}),
+      422,
+    );
+    await expectContract(
+      route,
+      await call(appWith(), 'PUT', '/me/notification-preferences', body),
+      503,
+    );
   });
 });

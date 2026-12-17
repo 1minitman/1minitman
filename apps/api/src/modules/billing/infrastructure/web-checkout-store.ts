@@ -62,6 +62,12 @@ export const postgresWebCheckoutStore = (database: Database): WebCheckoutStore =
       return row.status === 'failed' ? 'failed' : 'succeeded';
     }),
 
+  async sessionDevice(memberId, sessionId) {
+    const [row] = await database.db.execute<{ device_id: string | null }>(sql`
+      SELECT device_id::text AS device_id FROM sessions
+       WHERE id = ${sessionId}::uuid AND user_id = ${memberId}::uuid`);
+    return row?.device_id ?? null;
+  },
   async handOff(txRef, flutterwaveId) {
     await database.db.execute(sql`
       INSERT INTO webhook_events (provider, event_id, event_type, signature_valid, payload)

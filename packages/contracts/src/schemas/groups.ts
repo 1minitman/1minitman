@@ -86,7 +86,8 @@ export const GROUP_SETTABLE_ROLES = ['admin', 'member'] as const;
 /**
  * Why an invitee was skipped (GAP-MOD12-18, ruled by api-coordinator 15 Dec 2026). `unavailable`
  * covers a block in either direction and a paused or deleted account, so the inviter never learns
- * of a block.
+ * of a block. `declined_recently` (GAP-MOD12-35): this invitee declined this inviter's invite to
+ * this group within `groups.invite_decline_cooldown_days`.
  */
 export const GROUP_INVITE_SKIP_REASONS = [
   'not_connected',
@@ -94,6 +95,7 @@ export const GROUP_INVITE_SKIP_REASONS = [
   'already_invited',
   'over_batch',
   'unavailable',
+  'declined_recently',
 ] as const;
 export const GroupInviteSkipReasonSchema = z
   .enum(GROUP_INVITE_SKIP_REASONS)
@@ -193,8 +195,8 @@ export const GroupCardSchema = z
     max_members: z.number().int().min(2).max(GROUP_MAX_MEMBERS_CEILING),
     city_id: z.number().int().nullable(),
     slug: z.string().nullable(),
-    /** Distance in whole kilometres, only when listed with `near`. */
-    distance_km: z.number().int().min(0).nullable(),
+    /** Distance in kilometres to one decimal, only when listed with `near` (P-0534, ruled). */
+    distance_km: z.number().min(0).nullable(),
     my: GroupMembershipSchema.nullable(),
   })
   .openapi('GroupCard');
@@ -330,7 +332,10 @@ export const GroupMessageSchema = z
   })
   .openapi('GroupMessage');
 
-/** `GET /v1/groups/{id}/messages`: newest first, pinned messages first on the first page. */
+/**
+ * `GET /v1/groups/{id}/messages`: newest first by (`created_at`, `id`); each message carries
+ * `is_pinned` (the pinned strip is MOD-12-API-08's, GAP-MOD12-38).
+ */
 export const GroupMessagesPageSchema = page(GroupMessageSchema).openapi('GroupMessagesPage');
 
 /**
@@ -354,6 +359,14 @@ export const SendGroupMessageResultSchema = z
     replayed: z.boolean(),
   })
   .openapi('SendGroupMessageResult');
+
+/**
+ * `GET /v1/groups/{id}/pinned`: the pinned strip (GAP-MOD12-38), every pinned message newest
+ * first (normally at most `groups.pinned_max`; a lowered limit hides none); never a blocked pair's.
+ */
+export const GroupPinnedSchema = z
+  .object({ items: z.array(GroupMessageSchema) })
+  .openapi('GroupPinned');
 
 /** The reactions on one message after a change (summary only; no reactor ids, GAP-MOD12-19). */
 export const GroupReactionsSchema = z
