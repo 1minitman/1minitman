@@ -31,6 +31,7 @@ export * from './schemas/member-auth';
 export * from './schemas/member-recovery';
 export * from './schemas/member-me';
 export * from './schemas/member-billing';
+export * from './schemas/admin-billing';
 export * from './schemas/member-prompts';
 export * from './schemas/help';
 export * from './schemas/support';
