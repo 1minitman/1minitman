@@ -26,6 +26,7 @@ import type { paths as paths_catalogues } from './admin/paths-catalogues';
 import type { paths as paths_cms } from './admin/paths-cms';
 import type { paths as paths_config } from './admin/paths-config';
 import type { paths as paths_email_suppressions } from './admin/paths-email-suppressions';
+import type { paths as paths_escalations } from './admin/paths-escalations';
 import type { paths as paths_exports } from './admin/paths-exports';
 import type { paths as paths_feedback } from './admin/paths-feedback';
 import type { paths as paths_grants } from './admin/paths-grants';
@@ -79,6 +80,7 @@ export interface paths
     paths_cms,
     paths_config,
     paths_email_suppressions,
+    paths_escalations,
     paths_exports,
     paths_feedback,
     paths_grants,

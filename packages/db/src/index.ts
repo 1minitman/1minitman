@@ -359,3 +359,13 @@ export type {
   RsvpAnswer,
 } from './meetup-writes';
 export { mintShareToken, SHARE_TOKEN_PATTERN, shareTokenHash } from './share-tokens';
+// MOD-13-API-09 (P-0587): the A15 queue row, shared by the admin desk and checkin.escalate.
+export {
+  ESCALATION_ROW_SELECT,
+  isoTime,
+  isoTimeOrNull,
+  readEscalationRow,
+  toEscalationRow,
+  type EscalationQueueRow,
+  type EscalationRowRaw,
+} from './escalation-rows';

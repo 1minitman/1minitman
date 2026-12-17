@@ -6,8 +6,8 @@ import type { Tx } from './transactions';
 // It names no contact and holds no number or place: the member's nickname and city, the venue
 // (a public place) and the times. Run it on a BYPASSRLS login (admin API, worker).
 
-const CLOSED = sql.raw(`('resolved', 'false_alarm')`);
-const URGENT = sql.raw(`('need_help', 'emergency_call')`);
+const CLOSED = sql`('resolved', 'false_alarm')`;
+const URGENT = sql`('need_help', 'emergency_call')`;
 
 /** `AdminEscalation` of the admin contract, as the API answers it and the events carry it. */
 export interface EscalationQueueRow {

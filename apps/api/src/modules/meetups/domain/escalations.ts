@@ -1,5 +1,3 @@
-import { sql, type SQL } from 'drizzle-orm';
-import type { Scope } from '../../admin-access';
 import { ProblemError } from '../../../platform/errors';
 
 // A15, the safety desk (MOD-13-API-09, P-0587; plan §3.2, rules 23, 30; TRX-026; coordinator,
@@ -42,10 +40,10 @@ export const decodeQueueCursor = (cursor: string): QueueKey => {
       l?: unknown;
       v?: unknown;
     };
-    const v = parsed.v;
+    const v: unknown[] | null = Array.isArray(parsed.v) ? (parsed.v as unknown[]) : null;
     if (
       parsed.l === LIST &&
-      Array.isArray(v) &&
+      v !== null &&
       v.length === 4 &&
       (v[0] === 0 || v[0] === 1) &&
       (v[1] === 0 || v[1] === 1) &&
@@ -54,71 +52,13 @@ export const decodeQueueCursor = (cursor: string): QueueKey => {
       typeof v[3] === 'string' &&
       /^[0-9a-f-]{36}$/.test(v[3])
     ) {
-      return { closed: v[0], urgent: v[1], createdAt: v[2], id: v[3] };
+      return { closed: v[0] as 0 | 1, urgent: v[1] as 0 | 1, createdAt: v[2], id: v[3] };
     }
   } catch {
     // Refused below.
   }
   throw new ProblemError('validation', { detail: 'The cursor does not belong to this list' });
 };
-
-/** What an escalation offers the admin's scopes: the member's country and city (P-0587, 3). */
-export interface EscalationScopeColumns {
-  country: SQL;
-  cityId: SQL;
-  assignedAdminId: SQL;
-}
-
-/**
- * The SQL condition that keeps a list to the admin's scopes of `safety.escalations` (MOD-01 rule
- * 2): `country` and `city` are the member's; a `queue` grant of `safety_desk` covers every
- * escalation; `own` (not offered for this permission) would be the assigned admin. No scope:
- * nothing.
- */
-export const escalationScopeCondition = (
-  scopes: readonly Scope[],
-  adminId: string,
-  columns: EscalationScopeColumns,
-): SQL => {
-  const parts: SQL[] = [];
-  for (const scope of scopes) {
-    switch (scope.kind) {
-      case 'global':
-        return sql`true`;
-      case 'country':
-        if (scope.value) parts.push(sql`${columns.country} = ${scope.value}`);
-        break;
-      case 'city':
-        if (scope.value) parts.push(sql`${columns.cityId}::text = ${scope.value}`);
-        break;
-      case 'queue':
-        if (scope.value === SAFETY_DESK_QUEUE) return sql`true`;
-        break;
-      case 'own':
-        parts.push(sql`${columns.assignedAdminId} = ${adminId}::uuid`);
-        break;
-    }
-  }
-  return parts.length === 0 ? sql`false` : sql`(${sql.join(parts, sql` OR `)})`;
-};
-
-/**
- * True when `assignee` is an active admin whose `safety.escalations` scope covers the escalation
- * (as support tickets do, #540; coordinator, 16 Dec 2026): global, the member's country or city,
- * or the `safety_desk` queue. Reads `v_admin_effective_permissions` (live roles only); its aliases
- * (`ep`, `ea`) leave the caller's `p` and `u` free.
- */
-export const escalationCoveredBy = (
-  assignee: SQL,
-  columns: { country: SQL; cityId: SQL },
-): SQL => sql`EXISTS (
-  SELECT 1 FROM v_admin_effective_permissions ep JOIN admin_users ea ON ea.id = ep.admin_id
-   WHERE ep.admin_id = ${assignee} AND ea.status = 'active'
-     AND ep.permission_key = ${ESCALATION_PERMISSION}
-     AND (ep.scope_kind = 'global'
-          OR (ep.scope_kind = 'country' AND ep.scope_value = ${columns.country})
-          OR (ep.scope_kind = 'city' AND ep.scope_value = ${columns.cityId}::text)
-          OR (ep.scope_kind = 'queue' AND ep.scope_value = ${SAFETY_DESK_QUEUE})))`;
 
 /** The status a step moves the escalation to, or null when it does not (a note). */
 export const statusAfterStep = (kind: string): string | null => {

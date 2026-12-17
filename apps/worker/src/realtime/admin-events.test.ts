@@ -116,7 +116,9 @@ describe('escalation.created (MOD-13-API-09, P-0587)', () => {
       scope: { country: 'NG' },
       at: AT.toISOString(),
     });
-    expect(JSON.parse(escalationCreatedMessage(row, null, AT)).scope).toEqual({});
+    expect(
+      (JSON.parse(escalationCreatedMessage(row, null, AT)) as { scope: unknown }).scope,
+    ).toEqual({});
   });
 
   test('published on ch:admin:all, every API instance relays it to the desk', async () => {
