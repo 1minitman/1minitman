@@ -140,6 +140,7 @@ import {
 } from '../modules/translations';
 import { mountPlanRoutes, unwiredPlans, type Plans } from '../modules/billing-plans';
 import type { AdminGuards, MemberGuards } from '../platform/auth';
+import type { DeriveContext } from '../platform/http/derive-responses';
 import { createRouter, type Router } from '../platform/http/router';
 import {
   mountModerationRoutes,
@@ -208,11 +209,9 @@ import {
 } from '../modules/support';
 import {
   mountMemberActionRoutes,
-  mountSanctionRoutes,
   mountStandingRoutes,
   type AppealService,
   type MemberActions,
-  type Sanctions,
   type StandingService,
 } from '../modules/member-administration';
 import { mountPromptRoutes, type Prompts } from '../modules/profile-prompts';
@@ -573,8 +572,6 @@ export interface SurfaceDeps {
   memberAgeCheck?: AgeCheckSubmitter;
   /** MOD-05-API-04: non-sanction member actions. Absent, the routes answer 503. */
   memberActions?: MemberActions;
-  /** MOD-05-API-05: A11 restrict, suspend and lift. Absent, the routes answer 503. */
-  memberSanctions?: Sanctions;
   /** MOD-11-API-05c-b: the member's announcements. Absent, both routes answer 503. */
   memberAnnouncements?: MemberAnnouncements;
   memberPushTokens?: MemberPushTokens;
@@ -1048,11 +1045,6 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       idempotency: deps.idempotency,
       ...(deps.notificationLogs ? { logs: deps.notificationLogs } : {}),
     });
-    mountSanctionRoutes(router, {
-      guards: deps.auth.admin,
-      idempotency: deps.idempotency,
-      ...(deps.memberSanctions ? { sanctions: deps.memberSanctions } : {}),
-    });
     mountModerationRoutes(router, {
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
@@ -1173,8 +1165,17 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
   },
 };
 
+/** Where a surface's routes serve, for the answers the platform adds to them (P-0630). */
+export const surfaceContext = (name: SurfaceName): DeriveContext => ({
+  surface: name,
+  ...(name === 'member' ? { readOnlyExempt: READ_ONLY_EXEMPT_ROUTES } : {}),
+});
+
 export const createSurfaceRouter = (name: SurfaceName, deps: SurfaceDeps): Router =>
-  builders[name](createRouter().basePath(SURFACES[name].basePath) as Router, deps);
+  builders[name](
+    createRouter(surfaceContext(name)).basePath(SURFACES[name].basePath) as Router,
+    deps,
+  );
 
 /** Vendor webhooks: signature verified, stored once, never part of a client SDK. */
 export const createWebhooksRouter = (deps: SurfaceDeps): Router =>
