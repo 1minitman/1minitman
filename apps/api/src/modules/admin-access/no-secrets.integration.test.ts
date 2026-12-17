@@ -58,6 +58,7 @@ import {
 } from '../platform-config';
 import {
   createMember360Store,
+  createMemberDirectory,
   createMemberReveals,
   createRevealStore,
   createRowReveals,
@@ -251,6 +252,8 @@ export const NO_SUCCESS: Record<string, string> = {
     'needs an open dispute, which only billing.disputes_sync writes from Flutterwave; the disputes integration test proves the 202 (MOD-10-API-08b)',
   'POST /break-glass/close':
     'needs an open break-glass grant on the single break-glass account of the shared database; opening one ends that account’s sessions and opens an incident',
+  'POST /members/exports':
+    'needs members in the shared database inside the scan admin’s scope, and answers only 202 for an approval request; its own test proves the request and the export (member-directory.integration.test.ts)',
   'POST /exports/{id}/download-link':
     'needs a finished export file, which the export worker builds in object storage; the scan runs no worker',
   'POST /catalogues/prompts': CONFIG_WRITE,
@@ -815,7 +818,10 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
         }),
       },
       notificationLogs: createDeliveryLogs({ database }),
-      memberAdmin: { reveals: createMemberReveals({ store: createRevealStore(database) }) },
+      memberAdmin: {
+        reveals: createMemberReveals({ store: createRevealStore(database) }),
+        directory: createMemberDirectory(database),
+      },
       member360: {
         reads: createMember360Store(database),
         rowReveals: createRowReveals({ store: createRowRevealStore(database) }),
