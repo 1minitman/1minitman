@@ -1,5 +1,4 @@
 import { createRoute } from '@hono/zod-openapi';
-import type { ProblemCode } from '../errors/registry';
 import {
   CreateGroupRequestSchema,
   GroupCursorQuerySchema,
@@ -20,6 +19,7 @@ import {
   GroupMessageParamsSchema,
   GroupMessagesPageSchema,
   GroupMuteRequestSchema,
+  GroupPinnedSchema,
   GroupReactionRequestSchema,
   GroupReactionsSchema,
   GroupReadRequestSchema,
@@ -52,7 +52,6 @@ const route = (policy: string | null) => ({
   security: MEMBER_TOKEN_SECURITY,
   [RATE_LIMIT_POLICY_EXTENSION]: policy,
 });
-const SESSION = ['unauthenticated', 'session_expired'] as const satisfies readonly ProblemCode[];
 
 export const groupsListRoute = createRoute({
   ...route(null),
@@ -118,7 +117,7 @@ export const groupPatchRoute = createRoute({
   path: '/groups/{id}',
   summary: 'Edit a group (owner)',
   description:
-    'Owner only (403 `group_role_required`); `If-Match` (412 `precondition_failed`). A new name returns the group to review (rule 18). `status` moves between `active` and `paused` only (TRX-037).',
+    "Owner only (403 `group_role_required`); `If-Match` from the detail's `ETag` (428 without it, 412 `precondition_failed` when the group changed). A new name returns the group to review and clears the review note (rule 18). `status` moves between `active` and `paused` only, never from review (409 `illegal_state`; TRX-037).",
   request: {
     params: GroupIdParamsSchema,
     headers: IfMatchHeadersSchema,
@@ -126,13 +125,15 @@ export const groupPatchRoute = createRoute({
   },
   responses: {
     ...problemResponses(
-      ...SESSION,
+      ...memberGuardProblems(),
       'feature_disabled',
       'validation',
       'rate_limited',
       'not_found',
       'group_role_required',
+      'precondition_required',
       'precondition_failed',
+      'illegal_state',
     ),
     200: { description: 'The group.', content: body(GroupDetailSchema) },
   },
@@ -147,7 +148,7 @@ export const groupDeleteRoute = createRoute({
   request: { params: GroupIdParamsSchema },
   responses: {
     ...problemResponses(
-      ...SESSION,
+      ...memberGuardProblems(),
       'feature_disabled',
       'validation',
       'rate_limited',
@@ -442,16 +443,18 @@ export const groupMemberRoleRoute = createRoute({
   method: 'put',
   path: '/groups/{id}/members/{userId}/role',
   summary: "Set a member's role",
-  description: 'Owner only (TRX-037): `admin` or `member`.',
+  description:
+    "Owner only (TRX-037): `admin` or `member`, for an active member; the owner's own role is 409 `illegal_state`; a blocked pair is 404 (rule 19).",
   request: { params: GroupMemberParamsSchema, body: json(GroupRoleRequestSchema) },
   responses: {
     ...problemResponses(
-      ...SESSION,
+      ...memberGuardProblems(),
       'feature_disabled',
       'validation',
       'rate_limited',
       'not_found',
       'group_role_required',
+      'illegal_state',
     ),
     200: { description: 'The membership.', content: body(GroupMemberSchema) },
   },
@@ -462,16 +465,18 @@ export const groupTransferRoute = createRoute({
   method: 'post',
   path: '/groups/{id}/transfer',
   summary: 'Transfer ownership',
-  description: 'Owner only (TRX-037): to an active admin; the old owner becomes an admin.',
+  description:
+    'Owner only (TRX-037): to an active admin not in a blocked pair with the owner (404 otherwise); a member who is not an admin is 409 `illegal_state`; the old owner becomes an admin.',
   request: { params: GroupIdParamsSchema, body: json(GroupTransferRequestSchema) },
   responses: {
     ...problemResponses(
-      ...SESSION,
+      ...memberGuardProblems(),
       'feature_disabled',
       'validation',
       'rate_limited',
       'not_found',
       'group_role_required',
+      'illegal_state',
     ),
     200: { description: 'The group.', content: body(GroupDetailSchema) },
   },
@@ -571,6 +576,69 @@ export const groupInviteDeclineRoute = createRoute({
 });
 
 /** Every member Groups route, in the order a handler mounts them. */
+export const groupMessagePinRoute = createRoute({
+  ...route(null),
+  method: 'put',
+  path: '/groups/{id}/messages/{messageId}/pin',
+  summary: 'Pin a group message',
+  description:
+    "The owner or an admin (or a meet-up card's creator); an undeleted message; at most `groups.pinned_max` pinned (409 `illegal_state`; GAP-MOD12-38). Safe to repeat.",
+  request: { params: GroupMessageParamsSchema },
+  responses: {
+    ...problemResponses(
+      ...memberGuardProblems(),
+      'feature_disabled',
+      'validation',
+      'rate_limited',
+      'not_found',
+      'group_role_required',
+      'illegal_state',
+    ),
+    204: { description: 'Pinned.' },
+  },
+});
+
+export const groupMessageUnpinRoute = createRoute({
+  ...route(null),
+  method: 'delete',
+  path: '/groups/{id}/messages/{messageId}/pin',
+  summary: 'Unpin a group message',
+  description: "The owner or an admin (or a meet-up card's creator). Safe to repeat.",
+  request: { params: GroupMessageParamsSchema },
+  responses: {
+    ...problemResponses(
+      ...memberGuardProblems(),
+      'feature_disabled',
+      'validation',
+      'rate_limited',
+      'not_found',
+      'group_role_required',
+    ),
+    204: { description: 'Unpinned.' },
+  },
+});
+
+export const groupPinnedRoute = createRoute({
+  ...route(null),
+  method: 'get',
+  path: '/groups/{id}/pinned',
+  summary: "A group's pinned strip (D13)",
+  description:
+    "Active members only (403 `group_role_required`). Every pinned, undeleted message, newest first (normally at most `groups.pinned_max`; a lowered limit hides none); a blocked pair's are never returned (rule 19; GAP-MOD12-38).",
+  request: { params: GroupIdParamsSchema },
+  responses: {
+    ...problemResponses(
+      ...memberGuardProblems(),
+      'feature_disabled',
+      'validation',
+      'rate_limited',
+      'not_found',
+      'group_role_required',
+    ),
+    200: { description: 'The strip.', content: body(GroupPinnedSchema) },
+  },
+});
+
 export const GROUP_MEMBER_ROUTES = [
   groupsListRoute,
   groupCreateRoute,
@@ -586,6 +654,9 @@ export const GROUP_MEMBER_ROUTES = [
   groupReactionSetRoute,
   groupReactionDeleteRoute,
   groupReadRoute,
+  groupMessagePinRoute,
+  groupMessageUnpinRoute,
+  groupPinnedRoute,
   groupMembersRoute,
   groupMemberApproveRoute,
   groupMemberDeclineRoute,

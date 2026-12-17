@@ -93,12 +93,13 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required; `permission`: Permission required; `reauth_required`: Re-authentication required",
             "x-problem-codes": [
               "suspended",
               "password_change_required",
               "mfa_enrolment_required",
               "ip_not_allowed",
+              "device_required",
               "permission",
               "reauth_required"
             ],
@@ -210,9 +211,10 @@
             }
           },
           "400": {
-            "description": "`idempotency_key_required`: Idempotency-Key required",
+            "description": "`idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request",
             "x-problem-codes": [
-              "idempotency_key_required"
+              "idempotency_key_required",
+              "bad_request"
             ],
             "content": {
               "application/problem+json": {
@@ -237,12 +239,13 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required; `permission`: Permission required; `reauth_required`: Re-authentication required",
             "x-problem-codes": [
               "suspended",
               "password_change_required",
               "mfa_enrolment_required",
               "ip_not_allowed",
+              "device_required",
               "permission",
               "reauth_required"
             ],
@@ -337,7 +340,7 @@
         "x-rate-limit-policy": null,
         "x-admin-permission": "content.manage",
         "summary": "Edit a draft version",
-        "description": "A draft only: a published row is 409 `already_published`, any other state 409 `illegal_state` (rule 1). `If-Match` is the row's `etag`; a stale one is 412. An edit after a publish request makes that request refuse approval (409 `approval_target_changed`). Audited as `legal.version.update`.",
+        "description": "A draft only: a published row is 409 `already_published`, any other state 409 `illegal_state` (rule 1). `If-Match` is the row's `etag`; a stale one is 412. An edit voids the row's native review (`native_reviewed_by` and `native_reviewed_at` cleared), since the reviewed text changed. An edit after a publish request makes that request refuse approval (409 `approval_target_changed`). Audited as `legal.version.update`.",
         "parameters": [
           {
             "schema": {
@@ -389,9 +392,10 @@
             }
           },
           "400": {
-            "description": "`idempotency_key_required`: Idempotency-Key required",
+            "description": "`idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request",
             "x-problem-codes": [
-              "idempotency_key_required"
+              "idempotency_key_required",
+              "bad_request"
             ],
             "content": {
               "application/problem+json": {
@@ -416,12 +420,13 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required; `permission`: Permission required; `reauth_required`: Re-authentication required",
             "x-problem-codes": [
               "suspended",
               "password_change_required",
               "mfa_enrolment_required",
               "ip_not_allowed",
+              "device_required",
               "permission",
               "reauth_required"
             ],
@@ -544,6 +549,192 @@
         }
       }
     },
+    "/admin/v1/legal/{id}/native-review": {
+      "post": {
+        "tags": [
+          "Admin legal documents"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "x-admin-permission": "content.review",
+        "summary": "Record the native review of a version",
+        "description": "Rule 6 (MOD-16-API-01b; GAP-MOD16-18): a native speaker under `content.review` records that the pcm or fr text of a draft was reviewed; sets `native_reviewed_by` and `native_reviewed_at`. An `en` row, or a row that is not a draft, is 409 `illegal_state` (a published row 409 `already_published`). Any later edit voids the review. Changes the `etag`, so a publish request filed before it refuses approval. Audited as `legal.version.native_review`.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminLegalNativeReview"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The reviewed draft.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminLegalDocument"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request",
+            "x-problem-codes": [
+              "idempotency_key_required",
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "device_required",
+              "permission",
+              "reauth_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `already_published`: Already published; `illegal_state`: Illegal state",
+            "x-problem-codes": [
+              "idempotency_key_reused",
+              "idempotency_in_progress",
+              "already_published",
+              "illegal_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/v1/legal/{id}/diff": {
       "get": {
         "tags": [
@@ -606,12 +797,13 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required; `permission`: Permission required; `reauth_required`: Re-authentication required",
             "x-problem-codes": [
               "suspended",
               "password_change_required",
               "mfa_enrolment_required",
               "ip_not_allowed",
+              "device_required",
               "permission",
               "reauth_required"
             ],
@@ -747,9 +939,10 @@
             }
           },
           "400": {
-            "description": "`idempotency_key_required`: Idempotency-Key required",
+            "description": "`idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request",
             "x-problem-codes": [
-              "idempotency_key_required"
+              "idempotency_key_required",
+              "bad_request"
             ],
             "content": {
               "application/problem+json": {
@@ -774,12 +967,13 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required; `permission`: Permission required; `reauth_required`: Re-authentication required",
             "x-problem-codes": [
               "suspended",
               "password_change_required",
               "mfa_enrolment_required",
               "ip_not_allowed",
+              "device_required",
               "permission",
               "reauth_required"
             ],
@@ -926,12 +1120,13 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required; `permission`: Permission required; `reauth_required`: Re-authentication required",
             "x-problem-codes": [
               "suspended",
               "password_change_required",
               "mfa_enrolment_required",
               "ip_not_allowed",
+              "device_required",
               "permission",
               "reauth_required"
             ],
@@ -1166,6 +1361,13 @@
           "fallback_to_en": {
             "type": "boolean"
           },
+          "native_reviewed_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
           "native_reviewed_at": {
             "type": [
               "string",
@@ -1211,6 +1413,7 @@
           "change_summary",
           "counsel_review_ref",
           "fallback_to_en",
+          "native_reviewed_by",
           "native_reviewed_at",
           "updated_by",
           "created_at",
@@ -1381,6 +1584,20 @@
           "fallback_to_en": {
             "type": "boolean"
           },
+          "reason": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "AdminLegalNativeReview": {
+        "type": "object",
+        "properties": {
           "reason": {
             "type": "string",
             "minLength": 5,

@@ -1848,9 +1848,10 @@
             }
           },
           "400": {
-            "description": "`idempotency_key_required`: Idempotency-Key required",
+            "description": "`idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request",
             "x-problem-codes": [
-              "idempotency_key_required"
+              "idempotency_key_required",
+              "bad_request"
             ],
             "content": {
               "application/problem+json": {
@@ -2013,9 +2014,10 @@
             }
           },
           "400": {
-            "description": "`idempotency_key_required`: Idempotency-Key required",
+            "description": "`idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request",
             "x-problem-codes": [
-              "idempotency_key_required"
+              "idempotency_key_required",
+              "bad_request"
             ],
             "content": {
               "application/problem+json": {
@@ -2164,9 +2166,10 @@
             }
           },
           "400": {
-            "description": "`idempotency_key_required`: Idempotency-Key required",
+            "description": "`idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request",
             "x-problem-codes": [
-              "idempotency_key_required"
+              "idempotency_key_required",
+              "bad_request"
             ],
             "content": {
               "application/problem+json": {
@@ -2857,6 +2860,19 @@
               }
             }
           },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "500": {
             "description": "`internal`: Internal error",
             "x-problem-codes": [
@@ -3001,6 +3017,19 @@
           "304": {
             "description": "Unchanged since the `If-None-Match` version."
           },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "500": {
             "description": "`internal`: Internal error",
             "x-problem-codes": [
@@ -3039,7 +3068,6 @@
         "description": "No login: the token is the key, and only its SHA-256 hash is looked up (rule 16), through `meetup_share_view()` (0142). Exactly what that function returns: the time, the place and the match’s verified card; after a missed check-in also the member’s number and the coarse area (two decimals, about 1 km). One 404 for an unknown, expired or revoked token (rule 19); `Cache-Control: no-store`. A view is counted by `meetup_share_viewed()`. The emergency number waits for GAP-MOD13-14.",
         "security": [],
         "x-rate-limit-policy": "share.read",
-        "x-1mm-status": "not-built",
         "parameters": [
           {
             "schema": {
@@ -3066,6 +3094,19 @@
             "description": "`not_found`: Not found",
             "x-problem-codes": [
               "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
             ],
             "content": {
               "application/problem+json": {

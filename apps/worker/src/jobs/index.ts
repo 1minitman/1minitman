@@ -8,6 +8,7 @@ import { billingSync } from './billing-sync';
 import { badgeAutodecide } from './badge-autodecide';
 import { spotlightSchedule } from './spotlight-schedule';
 import { spotlightStart } from './spotlight-start';
+import { checkinDue, checkinEscalate } from './checkin-jobs';
 import { dmExpire } from './dm-expire';
 import { introExpire } from './intro-expire';
 import { auditVerifyChain } from './audit-verify-chain';
@@ -103,6 +104,9 @@ export const jobs: JobDefinition[] = [
   // MOD-08-WRK-01 and -03 (P-0440, P-0441, TRX-242, TRX-245): intro and DM request expiry.
   introExpire,
   dmExpire,
+  // MOD-13-WRK-02 (P-0564, TRX-349): the safety check-in at its time, and the missed check-in.
+  checkinDue,
+  checkinEscalate,
   // Member auth (MOD-03-WRK-01).
   authDeviceChallengesExpire,
   authOnboardingPurge,

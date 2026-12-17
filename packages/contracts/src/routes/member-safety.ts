@@ -25,8 +25,6 @@ import { memberGuardProblems, REPORT_MEMBER_STATUSES } from './member-guard';
 
 const json = <T>(schema: T) => ({ 'application/json': { schema } });
 
-/** Refusals of the member guard (GAP-MOD03-62) that the catalogue words today. */
-const MEMBER_GUARD = ['unauthenticated', 'session_expired', 'suspended'] as const;
 const member = {
   tags: ['Member safety'],
   security: MEMBER_TOKEN_SECURITY,
@@ -167,12 +165,13 @@ export const ageCheckSubmitRoute = createRoute({
     "Rule 19: answers an open age-check request on the caller's account with an ID image, the " +
     "caller's own completed `evidence` upload (404 otherwise; 409 `media_not_ready` while it is " +
     'processing). No open request is 409 `illegal_state`; an ID already sent and waiting for ' +
-    'review is 409 `already_requested`. The case goes back to the queue for a reviewer.',
+    'review is 409 `already_requested`. The case goes back to the reviewer who asked when they ' +
+    'still can take it, else to the queue, and that reviewer is told (MOD-09-API-05, TRX-291).',
   request: { body: { content: json(AgeCheckSubmitSchema), required: true } },
   responses: {
     ...problemResponses(
       'validation',
-      ...MEMBER_GUARD,
+      ...memberGuardProblems(),
       'not_found',
       'media_not_ready',
       'illegal_state',

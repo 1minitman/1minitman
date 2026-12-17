@@ -8,13 +8,15 @@ import {
   adminUserRoles,
   adminUsers,
 } from '@1minitman/db/schema';
-import { withSharedTablesLock } from '@1minitman/db/test-support';
+import { withRemoteConfigForTest, withSharedTablesLock } from '@1minitman/db/test-support';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { createApp } from '../../app';
 import { createAdminGuards } from '../../platform/auth';
 import { testAppDeps } from '../../platform/observability/test-support';
 import { createAdminAccess, type AdminAccess } from '../admin-access';
 import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
+import { validatePublish } from './domain/validator';
+import { publishFacts } from './infrastructure/cms-store';
 import { postgresCmsStore } from './index';
 import {
   adminCmsBlockRoutes,
@@ -648,5 +650,201 @@ describe.skipIf(!url)('MOD-15-API-02: A28 pages, sections and blocks', () => {
       'base64url',
     );
     expect((await call(editor, 'GET', `/cms/pages?cursor=${forged}`)).status).toBe(422);
+  });
+
+  test('rule 9: a page with prices needs a content.review_legal approver; rule 13: a redirect chain is refused', async () => {
+    let page = await newPage({ template: 'plans' });
+    page = (await json(await putSections(editor, page, [{ inline_content: header }]))).page as Json;
+    page = await json(await step(editor, page, 'submit'));
+    page = await json(await step(reviewer, page, 'approve'));
+    const refused = await step(reviewer, page, 'publish');
+    expect(refused.status).toBe(422);
+    expect((await json(refused)).errors).toEqual([
+      // P-0631: a registry field code; the rule's own reason stays in the message.
+      expect.objectContaining({
+        code: 'not_allowed',
+        message: expect.stringContaining('[legal_review]'),
+      }),
+    ]);
+    expect(await auditOf(String(page.id))).not.toContain('cms.page.publish');
+
+    // The second hop is tried in a savepoint, so the outer transaction can still clean up.
+    const chained = await withAdminTx(database, async (tx) => {
+      await tx.execute(sql`
+        INSERT INTO redirects (from_path, to_target) VALUES (${`/cms-${run}-a`}, ${`/cms-${run}-b`})`);
+      const code = await tx
+        .transaction((savepoint) =>
+          savepoint.execute(sql`
+            INSERT INTO redirects (from_path, to_target) VALUES (${`/cms-${run}-b`}, ${`/cms-${run}-c`})`),
+        )
+        .then(
+          () => 'inserted',
+          (error: { code?: string; cause?: { code?: string } }) => error.cause?.code ?? error.code,
+        );
+      await tx.execute(sql`DELETE FROM redirects WHERE from_path LIKE ${`/cms-${run}-%`}`);
+      return code;
+    });
+    expect(chained).toBe('23514');
+  });
+
+  test('rule 10: the offers switch is the feature flag; with it on, an offer page passes', async () => {
+    class Rollback extends Error {}
+    const seen: { enabled: boolean; rule10: string[] }[] = [];
+    await withAdminTx(database, async (tx) => {
+      const row = { id: crypto.randomUUID(), status: 'approved', template: 'offer', locale: 'en' };
+      const check = async () => {
+        const facts = await publishFacts(tx, 'site_pages', row);
+        seen.push({
+          enabled: facts.offersEnabled,
+          rule10: validatePublish(facts)
+            .filter((i) => i.rule === 10)
+            .map((i) => i.reason),
+        });
+      };
+      await tx.execute(sql`UPDATE feature_flags SET enabled = false WHERE key = 'offers.enabled'`);
+      await check();
+      await tx.execute(sql`UPDATE feature_flags SET enabled = true WHERE key = 'offers.enabled'`);
+      await check();
+      throw new Rollback();
+    }).catch((error: unknown) => {
+      if (!(error instanceof Rollback)) throw error;
+    });
+    expect(seen).toEqual([
+      { enabled: false, rule10: ['offers_disabled'] },
+      { enabled: true, rule10: [] },
+    ]);
+  });
+
+  test('publishFacts: sections, media, approver, English fallback, prices and caps each come from the database', async () => {
+    const block = await json(
+      await call(editor, 'POST', '/cms/blocks', {
+        key: `cms_${run}_facts`,
+        locale: 'en',
+        kind: 'rich_text',
+        content: { body: 'Facts', width: 'narrow' },
+        reason,
+      }),
+    );
+    blocks.push(String(block.id));
+    const page = await newPage();
+    expect(
+      (await putSections(editor, page, [{ inline_content: header }, { block_id: block.id }]))
+        .status,
+    ).toBe(200);
+    const en = await publishedPage();
+    class Rollback extends Error {}
+    let seen: Json = {};
+    // The caps are set for this test only; everything else is written in a transaction rolled back.
+    await withRemoteConfigForTest(
+      {
+        'discovery.daily_cap.basic': 31,
+        'discovery.daily_cap.verified_free': 61,
+        'intro.window_hours': 36,
+      },
+      () =>
+        withAdminTx(database, async (tx) => {
+          const [row] = (await tx.execute(
+            sql`SELECT * FROM site_pages WHERE id = ${String(page.id)}::uuid`,
+          )) as unknown as Json[];
+          // A new page has no translation group; the English page joins one here.
+          const [group] = (await tx.execute(sql`
+            UPDATE site_pages SET translation_group_id = uuid_v7() WHERE id = ${String(en.id)}::uuid
+            RETURNING translation_group_id::text AS id`)) as unknown as { id: string }[];
+          const [medium] = (await tx.execute(sql`
+            INSERT INTO media_library (storage_key, kind, mime_type, bytes, alt_text_key, licence,
+                   licence_ref, consent_ref, is_real_member_or_model, expires_at, archived_at)
+            VALUES (${`cms/${run}/facts.png`}, 'image', 'image/png', 1, 'alt.facts', 'owned', 'LOG-1',
+                   'consent-1', true, '2030-01-01T00:00:00Z', '2026-12-01T00:00:00Z')
+            RETURNING id::text AS id`)) as unknown as { id: string }[];
+          // The reviewer gains content.review_legal (global) inside this transaction only.
+          const [role] = await tx
+            .insert(adminRoles)
+            .values({
+              key: `t_cms_legal_${letters}`,
+              name: 'Test legal',
+              description: 'publishFacts test role',
+            })
+            .returning({ id: adminRoles.id });
+          await tx
+            .insert(adminRolePermissions)
+            .values({ roleId: role!.id, permissionKey: 'content.review_legal' });
+          await tx
+            .insert(adminUserRoles)
+            .values({ adminId: reviewer.adminId, roleId: role!.id, scopeKind: 'global' });
+          // The editor holds the same role for one country only: rule 9 needs it globally.
+          await tx.insert(adminUserRoles).values({
+            adminId: editor.adminId,
+            roleId: role!.id,
+            scopeKind: 'country',
+            scopeValue: 'GH',
+          });
+          // A group whose only English row is a draft (this page): the fallback is not published.
+          const [draftGroup] = (await tx.execute(sql`
+            UPDATE site_pages SET translation_group_id = uuid_v7() WHERE id = ${String(page.id)}::uuid
+            RETURNING translation_group_id::text AS id`)) as unknown as { id: string }[];
+
+          const facts = await publishFacts(tx, 'site_pages', {
+            ...row!,
+            og_image_id: medium!.id,
+            approved_by: reviewer.adminId,
+            fallback_to_en: true,
+            translation_group_id: group!.id,
+          });
+          const other = await publishFacts(tx, 'site_pages', {
+            ...row!,
+            approved_by: editor.adminId,
+            fallback_to_en: true,
+            translation_group_id: draftGroup!.id,
+          });
+          const prices = (await tx.execute(
+            sql`SELECT DISTINCT amount_usd_cents AS cents FROM v_public_plan_prices`,
+          )) as unknown as { cents: number }[];
+          seen = {
+            sections: facts.sections,
+            medium: facts.media.get(medium!.id),
+            mediaIds: [...facts.media.keys()],
+            approver: [facts.approver, other.approver],
+            fallback: [facts.enFallbackPublished, other.enFallbackPublished],
+            prices: facts.pricesUsdCents,
+            expectedPrices: [0, ...prices.map((p) => Number(p.cents))],
+            caps: facts.caps,
+          };
+          throw new Rollback();
+        }).catch((error: unknown) => {
+          if (!(error instanceof Rollback)) throw error;
+        }),
+    );
+    expect(seen.sections).toEqual([
+      {
+        surface: expect.any(String),
+        kind: 'page_header',
+        content: header.content,
+        blockLive: null,
+      },
+      {
+        surface: expect.any(String),
+        kind: 'rich_text',
+        content: { body: 'Facts', width: 'narrow' },
+        blockLive: false,
+      },
+    ]);
+    expect(seen.medium).toEqual({
+      id: (seen.mediaIds as string[])[0],
+      kind: 'image',
+      decorative: false,
+      altTextKey: 'alt.facts',
+      consentRef: 'consent-1',
+      isRealMemberOrModel: true,
+      expiresAt: new Date('2030-01-01T00:00:00Z'),
+      archivedAt: new Date('2026-12-01T00:00:00Z'),
+    });
+    expect(seen.approver).toEqual([
+      { legal: true, safety: false },
+      { legal: false, safety: false },
+    ]);
+    expect(seen.fallback).toEqual([true, false]);
+    expect((seen.expectedPrices as number[]).length).toBeGreaterThan(1);
+    expect(seen.prices).toEqual(seen.expectedPrices);
+    expect(seen.caps).toEqual({ basic: 31, verifiedFree: 61, introHours: 36 });
   });
 });

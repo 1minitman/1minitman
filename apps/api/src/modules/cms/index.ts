@@ -8,4 +8,5 @@ export {
   statusAfterEdit,
   STEPS,
   type ContentIssue,
+  contentIssue,
 } from './domain/content';

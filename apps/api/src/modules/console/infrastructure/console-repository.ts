@@ -132,7 +132,7 @@ const sharedRoleRefusal = () =>
     errors: [
       {
         path: 'shared_role_id',
-        code: 'not_held',
+        code: 'not_allowed',
         message: 'Share only with a role you hold',
       },
     ],
@@ -206,7 +206,9 @@ export const createConsoleRepository = (database: Database): ConsoleRepository =
           return {
             ok: false,
             code: 'validation',
-            details: { errors: [{ path: 'cursor', code: 'invalid', message: 'Unknown cursor' }] },
+            details: {
+              errors: [{ path: 'cursor', code: 'invalid_format', message: 'Unknown cursor' }],
+            },
           };
         }
       }
