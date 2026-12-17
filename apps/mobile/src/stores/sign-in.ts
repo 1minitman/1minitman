@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { LinkRequired, Provider } from '@/lib/auth/oauth';
 import type { PhoneCodeSent, ResetStarted, ResetToken } from '@/lib/auth/recovery';
 import type { CodeChannel, CodeSent } from '@/lib/auth/sign-in';
 
@@ -21,6 +22,10 @@ interface SignInState {
   recovery: { started: ResetStarted | null; token: ResetToken | null };
   /** Why the reset started again at R1 (a spent token), shown there once. */
   recoveryNotice: string | null;
+  /** S2: the account a provider's e-mail belongs to, to prove before linking (MOD-03-MOB-04). */
+  providerLink: { provider: Provider; link: LinkRequired } | null;
+  /** S1·E: the provider whose login no account uses. */
+  notLinked: Provider | null;
   /** A lockout's end, for X1. */
   lockedUntil: string | null;
   /** Whether the sign-in that just finished confirmed a new device (L4's notice). */
@@ -34,6 +39,8 @@ interface SignInState {
   /** The token was spent or ran out: back to R1 with the reason. */
   resetEnded: (notice: string) => void;
   clearRecoveryNotice: () => void;
+  linkProvider: (provider: Provider, link: LinkRequired) => void;
+  providerNotLinked: (provider: Provider) => void;
   locked: (until: string) => void;
   signedIn: (newDevice: boolean) => void;
   reset: () => void;
@@ -48,6 +55,8 @@ const initial = {
   phone: null,
   recovery: noRecovery,
   recoveryNotice: null,
+  providerLink: null,
+  notLinked: null,
   lockedUntil: null,
   newDevice: false,
 };
@@ -65,6 +74,8 @@ export const useSignInStore = create<SignInState>()((set) => ({
   resetVerified: (token) => set((state) => ({ recovery: { ...state.recovery, token } })),
   resetEnded: (recoveryNotice) => set({ recovery: noRecovery, recoveryNotice }),
   clearRecoveryNotice: () => set({ recoveryNotice: null }),
+  linkProvider: (provider, link) => set({ providerLink: { provider, link }, notLinked: null }),
+  providerNotLinked: (provider) => set({ notLinked: provider, providerLink: null }),
   locked: (lockedUntil) => set({ lockedUntil, pending: null, sent: null, phone: null }),
   // Pending and reset tokens are spent: only the e-mail and the notice flag remain.
   signedIn: (newDevice) =>
@@ -74,6 +85,8 @@ export const useSignInStore = create<SignInState>()((set) => ({
       sent: null,
       phone: null,
       recovery: noRecovery,
+      providerLink: null,
+      notLinked: null,
       lockedUntil: null,
     }),
   reset: () => set({ ...initial }),
