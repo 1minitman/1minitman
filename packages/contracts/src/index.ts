@@ -23,6 +23,7 @@ export * from './schemas/contact';
 export * from './schemas/newsletter';
 export * from './schemas/member-account-status';
 export * from './schemas/member-admin-actions';
+export * from './schemas/admin-sanctions';
 export * from './schemas/plans';
 export * from './schemas/cms-blocks';
 export * from './schemas/cms-settings';
