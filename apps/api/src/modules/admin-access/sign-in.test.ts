@@ -1190,6 +1190,9 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
       const set = (password: string) =>
         request('POST', '/me/password', from, session, { password });
       expect(await fieldOf(await set('too short'))).toBe('too_short');
+      // P-0631: the message is the en catalogue's, placeholders filled (FieldErrorSchema needs one).
+      const short = (await (await set('too short')).json()) as { errors: { message: string }[] };
+      expect(short.errors[0]?.message).toMatch(/^Password needs at least \d+ characters\.$/);
       expect(await fieldOf(await set('a long password with 1minit inside'))).toBe('not_allowed');
       expect(await fieldOf(await set(`${admin.email.split('@')[0]} is my password`))).toBe(
         'not_allowed',

@@ -1,5 +1,6 @@
 import type { Tx } from '@1minitman/db';
 import type { SessionAuthMethod } from '@1minitman/db/schema';
+import type { ClientKind } from '../../../platform/auth';
 import type { IntegrityVerdict } from '../domain/device';
 import type { OtpChannel } from '../domain/otp';
 
@@ -60,6 +61,8 @@ export interface SignInDevice {
   model?: string | null;
   ip: string | null;
   city?: string | null;
+  /** The request's client: `web` in web mode (`X-Client-Mode: web`), else `app` (P-0517). */
+  clientKind: ClientKind;
 }
 
 export interface SignInInput {
@@ -85,6 +88,8 @@ export interface PendingSignIn {
   fingerprintHash: string;
   ip: string | null;
   city: string | null;
+  /** The L1 request's client (P-0517); absent on a pending sign-in stored before it, read as app. */
+  clientKind?: ClientKind;
   /** The code sent by `device/start`, once one is. */
   otp?: { channel: CodeChannel; challengeId: string };
 }
@@ -168,6 +173,7 @@ export interface SessionStarter {
       deviceId: string;
       ip: string | null;
       city: string | null;
+      clientKind: ClientKind;
     },
   ): Promise<TokenPair>;
 }
@@ -192,6 +198,7 @@ const openSession = async (
     deviceId: string;
     ip: string | null;
     city: string | null;
+    clientKind: ClientKind;
     newDevice: boolean;
   },
 ): Promise<Extract<SignInOutcome, { kind: 'signed_in' }>> => {
@@ -201,6 +208,7 @@ const openSession = async (
     deviceId: input.deviceId,
     ip: input.ip,
     city: input.city,
+    clientKind: input.clientKind,
   });
   await deps.store.recordAttempt(tx, {
     memberId: input.member.id,
@@ -239,6 +247,7 @@ export const signInMember = async (
     deviceId: known.id,
     ip: device.ip,
     city: device.city ?? null,
+    clientKind: device.clientKind,
   };
   if (known.trusted) return openSession(deps, tx, { ...session, newDevice: false });
 
@@ -265,6 +274,7 @@ export const signInMember = async (
     fingerprintHash: device.fingerprintHash,
     ip: device.ip,
     city: device.city ?? null,
+    clientKind: device.clientKind,
   });
   return {
     kind: 'device_confirmation_required',
@@ -299,6 +309,8 @@ export const confirmPendingSignIn = async (
     deviceId: pending.deviceId,
     ip: pending.ip,
     city: pending.city,
+    // The kind of the L1 request, kept with the pending sign-in; one stored before P-0517 is app.
+    clientKind: pending.clientKind ?? 'app',
     newDevice: true,
   });
   return { ...opened, device };

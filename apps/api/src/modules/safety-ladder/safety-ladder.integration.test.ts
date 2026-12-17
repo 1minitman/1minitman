@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { SANCTION_CATEGORIES } from '@1minitman/contracts';
+import { adminSanctionsLadderPutRoute } from '@1minitman/contracts/routes';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
 import {
   adminMfaFactors,
@@ -14,6 +15,7 @@ import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { createApp } from '../../app';
 import { createAdminGuards } from '../../platform/auth';
 import { testAppDeps } from '../../platform/observability/test-support';
+import { expectContract } from '../../surfaces/contract-response.test-support';
 import { createAdminAccess, type AdminAccess } from '../admin-access';
 import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
 import { LADDER_KEY, ladderExecutor, priorSanctions } from './index';
@@ -36,8 +38,14 @@ describe.skipIf(!url)('the sanctions ladder on PostgreSQL', () => {
   const roleIds: string[] = [];
   let lead: Who;
   let second: Who;
+  /** P-0613: an admin without `sanctions.manage`, and the app with no ladder wired. */
+  let bare: Who;
+  let unwiredApp: ReturnType<typeof createApp>;
 
-  const makeAdmin = async (label: string): Promise<Who> => {
+  const makeAdmin = async (
+    label: string,
+    permissions: readonly string[] = ['sanctions.manage', 'approvals.decide'],
+  ): Promise<Who> => {
     const adminId = await withAdminTx(database, async (tx) => {
       const [role] = await tx
         .insert(adminRoles)
@@ -48,12 +56,11 @@ describe.skipIf(!url)('the sanctions ladder on PostgreSQL', () => {
         })
         .returning({ id: adminRoles.id });
       roleIds.push(role!.id);
-      await tx.insert(adminRolePermissions).values(
-        ['sanctions.manage', 'approvals.decide'].map((permissionKey) => ({
-          roleId: role!.id,
-          permissionKey,
-        })),
-      );
+      if (permissions.length > 0) {
+        await tx
+          .insert(adminRolePermissions)
+          .values(permissions.map((permissionKey) => ({ roleId: role!.id, permissionKey })));
+      }
       const [user] = await tx
         .insert(adminUsers)
         .values({
@@ -107,6 +114,7 @@ describe.skipIf(!url)('the sanctions ladder on PostgreSQL', () => {
     access.approvalRegistry.register(ladderExecutor);
     lead = await makeAdmin('lead');
     second = await makeAdmin('second');
+    bare = await makeAdmin('bare', []);
     const base = testAppDeps();
     app = createApp({
       ...base,
@@ -115,6 +123,14 @@ describe.skipIf(!url)('the sanctions ladder on PostgreSQL', () => {
         auth: { ...base.surfaces.auth, admin: createAdminGuards(access.ports) },
         adminAccess: { readMe: access.readMe, approvals: access.approvals },
         safetyLadder: { database },
+      },
+    });
+    unwiredApp = createApp({
+      ...base,
+      surfaces: {
+        ...base.surfaces,
+        auth: { ...base.surfaces.auth, admin: createAdminGuards(access.ports) },
+        adminAccess: { readMe: access.readMe, approvals: access.approvals },
       },
     });
   });
@@ -224,6 +240,63 @@ describe.skipIf(!url)('the sanctions ladder on PostgreSQL', () => {
         'sanctions.ladder.update.request',
         'sanctions.ladder.update',
       ]);
+    });
+  });
+
+  // MOD-19-QA-followup-route-coverage-2 (P-0613; TRX-398; GAP-MOD19-10): the PUT against its
+  // contract (#596's expectContract), each request naming its method and whole path.
+  test('PUT /sanctions/ladder against its contract: 202, 428, 412, 422, 400, 401, 403, 503', async () => {
+    const put = (
+      who: Who | null,
+      body: unknown,
+      headers: Record<string, string> = {},
+      target = app,
+    ) =>
+      target.request('/admin/v1/sanctions/ladder', {
+        method: 'PUT',
+        headers: {
+          'cf-connecting-ip': '203.0.113.9',
+          'content-type': 'application/json',
+          'idempotency-key': crypto.randomUUID(),
+          ...(who ? { cookie: who.cookie } : {}),
+          ...headers,
+        },
+        body: JSON.stringify(body),
+      });
+    const route = adminSanctionsLadderPutRoute;
+    await withRemoteConfigForTest({ [LADDER_KEY]: ladder(1) }, async () => {
+      const ok = { ladder: ladder(1), reason };
+      await expectContract(route, await put(lead, ok), 428);
+      await expectContract(route, await put(lead, ok, { 'if-match': '"7"' }), 412);
+      await expectContract(
+        route,
+        await put(lead, { ladder: ladder(1, [{ action: 'warn' }]), reason }, { 'if-match': '"1"' }),
+        422,
+      );
+      const noKey = await app.request('/admin/v1/sanctions/ladder', {
+        method: 'PUT',
+        headers: {
+          cookie: lead.cookie,
+          'cf-connecting-ip': '203.0.113.9',
+          'content-type': 'application/json',
+          'if-match': '"1"',
+        },
+        body: JSON.stringify(ok),
+      });
+      await expectContract(route, noKey, 400);
+      await expectContract(route, await put(null, ok, { 'if-match': '"1"' }), 401);
+      await expectContract(route, await put(bare, ok, { 'if-match': '"1"' }), 403);
+      await expectContract(route, await put(lead, ok, { 'if-match': '"1"' }, unwiredApp), 503);
+      // Nothing was written by any of those.
+      expect((await stored()).version).toBe(1);
+      const asked = (await expectContract(
+        route,
+        await put(lead, ok, { 'if-match': '"1"' }),
+        202,
+      )) as { approval_id: string };
+      expect(asked.approval_id).toEqual(expect.any(String));
+      // A request, not a change.
+      expect((await stored()).version).toBe(1);
     });
   });
 

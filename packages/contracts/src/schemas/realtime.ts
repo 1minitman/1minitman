@@ -113,6 +113,45 @@ export const INBOX_CHANGED_EVENT = 'inbox.changed';
 export const InboxChangedDataSchema = z.strictObject({});
 
 /**
+ * An agent replied on a member's support ticket (MOD-14-API-02, P-0544; plan §4.2): sent on
+ * `ch:user:{user_id}` after the reply commits, never for an internal note (rule 5). It carries no
+ * message text: the client fetches the messages. `agent_display_name` is the support-facing name
+ * only (rule 7).
+ */
+export const SUPPORT_MESSAGE_NEW_EVENT = 'support.message.new';
+export const SupportMessageNewDataSchema = z.strictObject({
+  ticket_id: z.uuid(),
+  message_id: z.uuid(),
+  agent_display_name: z.string().nullable(),
+  created_at: z.iso.datetime({ offset: true }),
+});
+
+/**
+ * A sanction was created or lifted on the member's account (MOD-05 plan §4.2, [TR §8.3]; TRX-209):
+ * sent on `ch:user:{user_id}` so open clients re-read `GET /v1/me/account-status` (H6, AS1). It
+ * carries the account status only.
+ */
+export const ACCOUNT_RESTRICTED_EVENT = 'account.restricted';
+export const AccountRestrictedDataSchema = z.strictObject({
+  status: z.enum([
+    'onboarding',
+    'active',
+    'restricted',
+    'suspended',
+    'banned',
+    'deletion_pending',
+    'deleted',
+  ]),
+});
+
+/**
+ * The member's entitlements changed (a sanction or a role change; MOD-05 plan §4.2): sent after
+ * `ent:{user_id}` is cleared, so a client that refetches `GET /v1/me/entitlements` reads the new set.
+ */
+export const ENTITLEMENTS_CHANGED_EVENT = 'entitlements.changed';
+export const EntitlementsChangedDataSchema = z.strictObject({});
+
+/**
  * One admin Server-Sent Event [ADM §1.6]: the SSE `event` field is `type`; the `data` field is
  * this object as JSON. Feature modules define each event's `data` (MOD-01 `session.revoked`,
  * MOD-09 `queue.counts`, ...).

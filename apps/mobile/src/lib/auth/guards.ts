@@ -1,3 +1,5 @@
+import { AUTH_LINKS, type AuthLinks } from './links';
+import { welcomeLeadsIn, welcomeRoute } from './welcome-routes';
 import type { SessionMember } from '@/stores/session';
 
 /**
@@ -44,23 +46,35 @@ const ROUTES: Partial<Record<Exclude<Destination['area'], 'onboarding'>, string>
 /**
  * The onboarding screen for each `onboarding_step` (the API's `ONBOARDING_STEPS`, TRX-067,
  * TRX-159): the e-mail path's E3 is step 3 and E5 step 4 (MOD-03-MOB-03). Steps 1 and 2 (E1, E2)
- * come before the account exists, so no session points at them; C1–C6 (steps 5–10) are
- * MOD-03-MOB-05's.
+ * come before the account exists, so no session points at them. C1–C6 are steps 5–10
+ * (MOD-03-MOB-05).
  */
 const ONBOARDING_ROUTES: Partial<Record<number, string>> = {
   3: '/name',
   4: '/password',
+  5: '/birthday',
+  6: '/gender',
+  7: '/interested-in',
+  8: '/intention',
+  9: '/rules',
+  10: '/location',
 };
 
 /**
- * The route a destination opens, or null while its screens are not built yet: welcome and
- * sign-in (MOD-03-MOB-02, -06), the set-up steps C1–C6 (MOD-03-MOB-05), H6 and AS5 (MOD-05). The
- * entry route keeps today's first screen for those until they exist (GAP-MOD03-91).
+ * The route a destination opens, or null while its screens are not built yet: sign-in
+ * (MOD-03-MOB-06), the set-up steps C1–C6 (MOD-03-MOB-05), H6 and AS5 (MOD-05). The entry route
+ * keeps today's first screen for those until they exist (GAP-MOD03-91).
  */
-export const routeFor = (destination: Destination): string | null =>
-  destination.area === 'onboarding'
+export const routeFor = (
+  destination: Destination,
+  links: AuthLinks = AUTH_LINKS,
+): string | null => {
+  // The welcome flow (A1–A5) is routed only once A5 offers a way in (`welcomeLeadsIn`).
+  if (destination.area === 'welcome') return welcomeLeadsIn(links) ? welcomeRoute(1) : null;
+  return destination.area === 'onboarding'
     ? (ONBOARDING_ROUTES[destination.step] ?? null)
     : (ROUTES[destination.area] ?? null);
+};
 
 /** Where the app goes when a destination has no screen yet: the entry route's fallback. */
 export const FALLBACK_ROUTE = '/specs';
