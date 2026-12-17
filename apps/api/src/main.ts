@@ -218,6 +218,7 @@ import {
 import { blockedListCodec, createBlockService, postgresBlockStore } from './modules/safety-blocks';
 import {
   createMeetups,
+  createTwilioSmsWebhookVendor,
   createTrustedContacts,
   createSharePage,
   postgresShareStore,
@@ -295,7 +296,12 @@ import {
   redisPendingPhones,
 } from './modules/verification';
 import { createMemberBillingStore, invoiceStorageFromEnv } from './modules/billing';
-import { createMemberReveals, createRevealStore } from './modules/member-administration';
+import {
+  createMemberDirectory,
+  createMemberReveals,
+  createRevealStore,
+  registerMemberExportExecutors,
+} from './modules/member-administration';
 import {
   createMember360Store,
   createRowReveals,
@@ -477,6 +483,25 @@ const notifications = createNotifications({ env, webhooks, logger });
 // MOD-10-API-03: the RevenueCat webhook on the same intake; 503 until its secret is set.
 registerBillingWebhooks({ env, webhooks, logger });
 
+// A trusted contact's YES / STOP reply by SMS (MOD-13-API-07, P-0586): `/webhooks/twilio-sms`, on
+// only with Twilio's auth token and the API's public URL (the signature covers the full URL);
+// otherwise 404, so nothing unsigned is ever taken. The worker applies the stored replies.
+if (env.TWILIO_AUTH_TOKEN && env.PUBLIC_API_URL) {
+  webhooks.register(
+    createTwilioSmsWebhookVendor({
+      authToken: env.TWILIO_AUTH_TOKEN,
+      publicApiUrl: env.PUBLIC_API_URL,
+    }),
+  );
+} else if (env.APP_ENV !== 'local') {
+  logger.warn('trusted-contact replies are off: Twilio webhook not configured', {
+    missing: [
+      ...(env.TWILIO_AUTH_TOKEN ? [] : ['TWILIO_AUTH_TOKEN']),
+      ...(env.PUBLIC_API_URL ? [] : ['PUBLIC_API_URL']),
+    ],
+  });
+}
+
 // Field encryption of `_enc` columns (TRX-057, 1MM-ADR-0083): KMS in production, the local
 // master key before it. Without a key every `_enc` read and write refuses (503).
 const fieldKeys = fieldKeySourceFromEnv(env);
@@ -555,6 +580,7 @@ registerTemplateExecutors(adminAccess.approvalRegistry);
 // MOD-16-API-01 (P-0575): publishing a legal version, four eyes under legal.publish.
 registerLegalExecutors(adminAccess.approvalRegistry);
 registerBroadcastExecutors(adminAccess.approvalRegistry);
+registerMemberExportExecutors(adminAccess.approvalRegistry);
 registerAnnouncementExecutors(adminAccess.approvalRegistry);
 // MOD-09-API-09: abuse rules change only by approval (rule 28).
 registerRuleExecutors(adminAccess.approvalRegistry);
@@ -1428,7 +1454,10 @@ const app = createApp({
     notificationLogs: createDeliveryLogs({ database: adminDatabase }),
     console: { repository: createConsoleRepository(adminDatabase) },
     // MOD-05-API-01: the PII reveal on the admin pool.
-    memberAdmin: { reveals: createMemberReveals({ store: createRevealStore(adminDatabase) }) },
+    memberAdmin: {
+      reveals: createMemberReveals({ store: createRevealStore(adminDatabase) }),
+      directory: createMemberDirectory(adminDatabase),
+    },
     // MOD-05-API-03a: Member 360 and the row-level reveal on the admin pool.
     member360: {
       reads: createMember360Store(adminDatabase),

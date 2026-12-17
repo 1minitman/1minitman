@@ -58,6 +58,7 @@ export * from './admin-analytics';
 export * from './admin-console';
 export * from './admin-members';
 export * from './admin-member-360';
+export * from './admin-member-directory';
 export * from './events';
 export * from './admin-billing';
 export * from './member-safety';
