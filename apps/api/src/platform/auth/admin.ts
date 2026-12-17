@@ -125,11 +125,31 @@ const guard = (
 ) =>
   createMiddleware<AppEnv>(async (c, next) => {
     const request = adminRequest(c);
-    const session = await ports.session(request);
+    // Fail closed on a dependency that cannot be read (P-0615, TRX-400), as the member guard does
+    // (member.ts): the session lookup or a pipeline check that throws answers 503
+    // `dependency_unavailable`, logged at error level so an outage alerts, and the request never
+    // reaches the handler. Only these reads are caught; anything else still throws (500).
+    const unavailable = (what: string, error: unknown) => {
+      c.get('logger').error(`admin ${what} unavailable, refusing request`, {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return problemResponse(c, 'dependency_unavailable');
+    };
+    let session: AdminSessionResult;
+    try {
+      session = await ports.session(request);
+    } catch (error) {
+      return unavailable('session', error);
+    }
     if (!session.allow) return problemResponse(c, session.code, session.details);
     const input: AdminCheckInput = { principal: session.principal, permission, scoped, request };
     for (const step of steps) {
-      const result = await (ports[step] as AdminCheck)(input);
+      let result: AdminCheckResult;
+      try {
+        result = await (ports[step] as AdminCheck)(input);
+      } catch (error) {
+        return unavailable(`${step} check`, error);
+      }
       if (!result.allow) return problemResponse(c, result.code, result.details);
     }
     c.set('admin', session.principal);
@@ -162,6 +182,9 @@ export const requireAnyAdmin = (guards: AdminGuards, permissions: readonly strin
         return Promise.resolve();
       });
       if (passed) return next();
+      // An outage (503 `dependency_unavailable`) is not a refusal another permission can get past:
+      // answer it at once rather than letting a later guard's 403 hide it (P-0575 after P-0615).
+      if (refusal instanceof Response && refusal.status === 503) return refusal;
     }
     return refusal;
   });

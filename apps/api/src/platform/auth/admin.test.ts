@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import { requestContext } from '../http/middleware';
 import { errorHandler } from '../http/problem';
 import { createRouter } from '../http/router';
@@ -176,9 +176,70 @@ describe('requireAdmin pipeline', () => {
     });
   }
 
-  test('a failing check is an internal error, never an allow', async () => {
-    const ports = recordingPorts([], { ip: () => Promise.reject(new Error('db down')) });
-    await expectProblem(await appWith(ports).request('/admin/v1/users'), 500, 'internal');
+  // P-0615 (TRX-400): a dependency read that fails is 503 `dependency_unavailable`, as the member
+  // guard answers (it was 500 `internal` before). Still never an allow: the handler is not reached
+  // and later checks never run; the failure is logged at error level so an outage alerts.
+  for (const source of ['session', ...ADMIN_PIPELINE] as const) {
+    test(`a failing ${source} read is 503 dependency_unavailable, never an allow`, async () => {
+      const calls: string[] = [];
+      const failing = () => Promise.reject(new Error('db down'));
+      const ports = recordingPorts(calls, { [source]: failing });
+      let reached = false;
+      const guards = createAdminGuards(ports);
+      const app = createRouter().basePath('/admin/v1');
+      app.use('*', requestContext(createLogger('error')));
+      app.onError(errorHandler);
+      app.get('/users', guards.requireAdmin('users.read'), (c) => {
+        reached = true;
+        return c.json(currentAdmin(c));
+      });
+      const lines: string[] = [];
+      const spy = spyOn(console, 'error').mockImplementation((line: unknown) => {
+        lines.push(String(line));
+      });
+      try {
+        await expectProblem(await app.request('/admin/v1/users'), 503, 'dependency_unavailable');
+      } finally {
+        spy.mockRestore();
+      }
+      expect(reached).toBe(false);
+      const index = source === 'session' ? -1 : ADMIN_PIPELINE.indexOf(source);
+      expect(calls).toEqual(['session', ...ADMIN_PIPELINE.slice(0, index + 1)]);
+      const logged = lines.map((line) => JSON.parse(line) as Record<string, unknown>);
+      expect(logged).toContainEqual(
+        expect.objectContaining({
+          level: 'error',
+          message: `admin ${source === 'session' ? 'session' : `${source} check`} unavailable, refusing request`,
+          error: 'db down',
+        }),
+      );
+    });
+  }
+
+  test('requireAdminSession fails closed the same way', async () => {
+    const ports = recordingPorts([], { status: () => Promise.reject(new Error('db down')) });
+    const guards = createAdminGuards(ports);
+    const app = createRouter().basePath('/admin/v1');
+    app.use('*', requestContext(createLogger('error')));
+    app.onError(errorHandler);
+    let reached = false;
+    app.get('/me', guards.requireAdminSession(), (c) => {
+      reached = true;
+      return c.json(currentAdmin(c));
+    });
+    await expectProblem(await app.request('/admin/v1/me'), 503, 'dependency_unavailable');
+    expect(reached).toBe(false);
+  });
+
+  test('an error after the guard is still an internal error: only the reads are caught', async () => {
+    const guards = createAdminGuards(recordingPorts([]));
+    const app = createRouter().basePath('/admin/v1');
+    app.use('*', requestContext(createLogger('error')));
+    app.onError(errorHandler);
+    app.get('/users', guards.requireAdmin('users.read'), () => {
+      throw new Error('handler bug');
+    });
+    await expectProblem(await app.request('/admin/v1/users'), 500, 'internal');
   });
 
   test('a permission key is required to build the guard', () => {
@@ -247,6 +308,34 @@ describe('requireAnyAdmin (MOD-16-API-01: privacy.requests or analytics.read)', 
       403,
       'reauth_required',
     );
+  });
+
+  test('an outage is 503 at once: a failing check is never hidden behind a later refusal', async () => {
+    const calls: string[] = [];
+    const guards = createAdminGuards(
+      recordingPorts(calls, { permission: () => Promise.reject(new Error('db down')) }),
+    );
+    const app = createRouter().basePath('/admin/v1');
+    app.use('*', requestContext(createLogger('error')));
+    app.onError(errorHandler);
+    let reached = false;
+    app.get('/either', requireAnyAdmin(guards, ['analytics.read', 'privacy.requests']), (c) => {
+      reached = true;
+      return c.json(currentAdmin(c));
+    });
+    const spy = spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      await expectProblem(
+        await app.request('/admin/v1/either', cookie),
+        503,
+        'dependency_unavailable',
+      );
+    } finally {
+      spy.mockRestore();
+    }
+    expect(reached).toBe(false);
+    // The second permission's pipeline never ran: one permission check, then the answer.
+    expect(calls.filter((c) => c === 'permission')).toHaveLength(1);
   });
 
   test('needs at least one permission', () => {
