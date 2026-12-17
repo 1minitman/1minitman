@@ -1,3 +1,9 @@
+import {
+  flutterwavePaymentMethodRoute,
+  flutterwaveSubscriptionCancelRoute,
+  flutterwaveSubscriptionChangeRoute,
+} from '@1minitman/contracts/routes';
+import { expectContract } from '../../surfaces/contract-response.test-support';
 import { describe, expect, test } from 'bun:test';
 import {
   FlutterwaveQueryError,
@@ -16,7 +22,6 @@ import { createMemoryRateLimiter, createPolicyStore } from '../../platform/rate-
 import {
   createWebCheckout,
   mountWebBillingRoutes,
-  sessionKindNotRecorded,
   type WebCheckout,
   type WebCheckoutStore,
 } from './index';
@@ -29,7 +34,7 @@ import type { LivePlan, PlanChange } from './application/web-checkout';
 const MEMBER = '00000000-0000-7000-8000-0000000000a1';
 const OTHER = '00000000-0000-7000-8000-0000000000b2';
 const SESSION = '00000000-0000-7000-8000-0000000000c3';
-const caller = { memberId: MEMBER, sessionId: SESSION };
+const caller = { memberId: MEMBER, sessionId: SESSION, clientKind: 'web' as const };
 
 type Facts = Awaited<ReturnType<WebCheckoutStore['facts']>>;
 
@@ -39,10 +44,10 @@ const harness = (
     prices?: Record<string, { priceId: string; amountUsdCents: number; providerProductId: string }>;
     applied?: 'succeeded' | 'failed' | null;
     verified?: Partial<VerifiedPayment> | null;
-    web?: boolean;
     client?: boolean;
     webUrl?: string | null;
     live?: Partial<LivePlan> | null;
+    device?: string | null;
   } = {},
 ) => {
   const links: PaymentLinkInput[] = [];
@@ -92,6 +97,10 @@ const harness = (
       changes.push(change);
       return Promise.resolve();
     },
+    sessionDevice: (memberId, sessionId) =>
+      Promise.resolve(
+        memberId === MEMBER && sessionId === SESSION ? (over.device ?? null) : 'not-this-member',
+      ),
   };
   const client: FlutterwaveClient = {
     environment: 'sandbox',
@@ -125,7 +134,6 @@ const harness = (
   const checkout = createWebCheckout({
     store,
     flutterwave: () => (over.client === false ? null : client),
-    isWebSession: () => Promise.resolve(over.web ?? true),
     webUrl: over.webUrl === undefined ? 'https://web.example/' : over.webUrl,
     newReference: () => `fw.ref${(n += 1)}`,
     // Ten of the period's thirty days used: the TRX-079 fixture.
@@ -141,12 +149,22 @@ const reasonOf = (promise: Promise<unknown>) =>
   );
 
 describe('web checkout', () => {
-  test('GAP-MOD10-50: until sessions record their client, no session is a web session', async () => {
-    expect(await sessionKindNotRecorded(SESSION)).toBe(false);
-    const { checkout, links } = harness({ web: false });
-    expect(await reasonOf(checkout.checkout(caller))).toBe('web_only');
-    expect(await reasonOf(checkout.subscribe(caller, 'premium'))).toBe('web_only');
-    expect(links).toEqual([]);
+  test('rule 2 (P-0593, GAP-MOD10-50): an app session is web_only on every web-only call, before any 503; a web session passes', async () => {
+    const app = { ...caller, clientKind: 'app' as const };
+    // With Flutterwave configured and without it: the app caller learns only that it is not web.
+    for (const over of [{}, { client: false }]) {
+      const { checkout, links, changes } = harness(over);
+      expect(await reasonOf(checkout.checkout(app))).toBe('web_only');
+      expect(await reasonOf(checkout.subscribe(app, 'premium'))).toBe('web_only');
+      expect(await reasonOf(checkout.change(app, 'gold'))).toBe('web_only');
+      expect(await reasonOf(checkout.cancel(app, ['other']))).toBe('web_only');
+      expect(await reasonOf(checkout.retryRenewal(app))).toBe('web_only');
+      expect(links).toEqual([]);
+      expect(changes).toEqual([]);
+    }
+    const { checkout } = harness();
+    expect(await reasonOf(checkout.checkout(caller))).toBe('ok');
+    expect(await reasonOf(checkout.subscribe(caller, 'premium'))).toBe('ok');
   });
 
   test('the Black Badge: the hosted link carries our opaque reference, the price and the member', async () => {
@@ -168,6 +186,10 @@ describe('web checkout', () => {
     expect(await reasonOf(harness({ facts: { badgePaid: true } }).checkout.checkout(caller))).toBe(
       'already_paid',
     );
+    // P-0535: the session's device travels in meta as purchase evidence, when it has one.
+    const withDevice = harness({ device: '00000000-0000-7000-8000-0000000000d9' });
+    await withDevice.checkout.checkout(caller);
+    expect(withDevice.links[0]).toMatchObject({ deviceId: '00000000-0000-7000-8000-0000000000d9' });
     expect(await reasonOf(harness({ prices: {} }).checkout.checkout(caller))).toBe(
       'dependency_unavailable',
     );
@@ -325,14 +347,13 @@ describe('changing a web plan (P-0516)', () => {
     ).toBe('dependency_unavailable');
   });
 
-  test('change refusals: none, store-billed, grace, ending, the same plan, not web', async () => {
+  test('change refusals: none, store-billed, grace, ending, the same plan', async () => {
     const cases: [Parameters<typeof harness>[0], string][] = [
       [{ live: null }, 'not_found'],
       [{ live: { provider: 'app_store' } }, 'store_billed'],
       [{ live: { status: 'grace' } }, 'payment_declined'],
       [{ live: { cancelAtPeriodEnd: true } }, 'subscription_ending'],
       [{}, 'validation'],
-      [{ web: false }, 'web_only'],
     ];
     for (const [over, code] of cases) {
       const target = over?.live === undefined && code === 'validation' ? 'premium' : 'gold';
@@ -359,7 +380,6 @@ describe('changing a web plan (P-0516)', () => {
       [{ live: null }, 'not_found'],
       [{ live: { provider: 'google_play' } }, 'store_billed'],
       [{ client: false }, 'dependency_unavailable'],
-      [{ web: false }, 'web_only'],
     ];
     for (const [over, code] of cases) {
       expect(await reasonOf(harness(over).checkout.cancel(caller, ['other']))).toBe(code);
@@ -390,7 +410,15 @@ describe('routes', () => {
   const ports: MemberAuthPorts = {
     tokens: {
       verify: (token) =>
-        Promise.resolve(token === 'good' ? { memberId: MEMBER, sessionId: SESSION } : null),
+        Promise.resolve(
+          token === 'good' || token === 'app'
+            ? {
+                memberId: MEMBER,
+                sessionId: SESSION,
+                clientKind: token === 'app' ? ('app' as const) : ('web' as const),
+              }
+            : null,
+        ),
     },
     denyList: { isDenied: () => Promise.resolve(false) },
     recentAuth: { isRecent: () => Promise.resolve(false) },
@@ -431,12 +459,13 @@ describe('routes', () => {
     path: string,
     body: unknown,
     key: string | null = crypto.randomUUID(),
+    token = 'good',
   ) =>
     app.request(`/v1/billing/flutterwave/${path}`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: 'Bearer good',
+        Authorization: `Bearer ${token}`,
         ...(key ? { 'Idempotency-Key': key } : {}),
       },
       body: JSON.stringify(body),
@@ -460,9 +489,15 @@ describe('routes', () => {
   });
 
   test('refusals: web only, validation, unauthenticated, not configured', async () => {
-    const app = (await appWith(harness({ web: false }).checkout)) as unknown as Router;
-    const res = await post(app, 'checkout', { product: 'black_badge' });
-    expect([res.status, await reason(res)]).toEqual([403, 'web_only']);
+    const app = (await appWith(harness().checkout)) as unknown as Router;
+    // Rule 2 over HTTP: an app session's token is refused on each web-only route (P-0593).
+    for (const [path, body] of [
+      ['checkout', { product: 'black_badge' }],
+      ['subscription', { plan: 'premium' }],
+    ] as const) {
+      const res = await post(app, path, body, crypto.randomUUID(), 'app');
+      expect([res.status, await reason(res)]).toEqual([403, 'web_only']);
+    }
     expect((await post(app, 'subscription', { plan: 'platinum' })).status).toBe(422);
     const anonymous = await app.request('/v1/billing/flutterwave/verify?tx_ref=fw.abcd');
     expect(anonymous.status).toBe(401);
@@ -521,5 +556,212 @@ describe('routes', () => {
     expect((await get(off)).status).toBe(503);
     const other = (await appWith(failing(new Error('boom')))) as unknown as Router;
     expect((await get(other)).status).toBe(500);
+  });
+
+  // MOD-19-QA-followup-route-coverage-1 (P-0603, TRX-388): the three subscription routes against
+  // their contracts, every declared status but 500 (the case above) and 429 (the checkout limit's
+  // case above): each body parses as declared and each problem code is one declared for its
+  // status. Fake Flutterwave only: no keys, no card or account data.
+  describe('the subscription routes against their contracts (P-0603)', () => {
+    const failingWith = (error: Error): WebCheckout => ({
+      checkout: () => Promise.reject(error),
+      subscribe: () => Promise.reject(error),
+      status: () => Promise.reject(error),
+      change: () => Promise.reject(error),
+      cancel: () => Promise.reject(error),
+      retryRenewal: () => Promise.reject(error),
+    });
+    // 'good' is a web session, 'app' an app session (refused as web_only, P-0593), null none.
+    const headers = (token: 'good' | 'app' | null) => ({
+      'Content-Type': 'application/json',
+      'Idempotency-Key': crypto.randomUUID(),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    });
+    // Named `post` so the freeze scan reads it as a POST with its literal path (P-0603).
+    const post = (
+      app: Router,
+      path: string,
+      body: unknown,
+      token: 'good' | 'app' | null = 'good',
+    ) => app.request(path, { method: 'POST', headers: headers(token), body: JSON.stringify(body) });
+    const with_ = async (over: Parameters<typeof harness>[0]) =>
+      (await appWith(harness(over).checkout)) as unknown as Router;
+    const unwired = async () => (await appWith()) as unknown as Router;
+
+    test('POST /v1/billing/flutterwave/subscription/cancel: 202, 401, 403, 404, 409, 422, 503', async () => {
+      const route = flutterwaveSubscriptionCancelRoute;
+      const body = { reasons: ['met'] };
+      const grace = await with_({ live: { status: 'grace' } });
+      await expectContract(
+        route,
+        await post(grace, '/v1/billing/flutterwave/subscription/cancel', body),
+        202,
+      );
+      await expectContract(
+        route,
+        await post(grace, '/v1/billing/flutterwave/subscription/cancel', body, null),
+        401,
+      );
+      await expectContract(
+        route,
+        await post(grace, '/v1/billing/flutterwave/subscription/cancel', body, 'app'),
+        403,
+      );
+      await expectContract(
+        route,
+        await post(
+          await with_({ live: null }),
+          '/v1/billing/flutterwave/subscription/cancel',
+          body,
+        ),
+        404,
+      );
+      await expectContract(
+        route,
+        await post(
+          await with_({ live: { provider: 'app_store' } }),
+          '/v1/billing/flutterwave/subscription/cancel',
+          body,
+        ),
+        409,
+      );
+      await expectContract(
+        route,
+        await post(grace, '/v1/billing/flutterwave/subscription/cancel', { reasons: ['nope'] }),
+        422,
+      );
+      await expectContract(
+        route,
+        await post(
+          await with_({ client: false }),
+          '/v1/billing/flutterwave/subscription/cancel',
+          body,
+        ),
+        503,
+      );
+      await expectContract(
+        route,
+        await post(await unwired(), '/v1/billing/flutterwave/subscription/cancel', body),
+        503,
+      );
+    });
+
+    test('POST /v1/billing/flutterwave/subscription/change: 200, 401, 402, 403, 404, 409, 422, 502, 503', async () => {
+      const route = flutterwaveSubscriptionChangeRoute;
+      const gold = await with_({ live: { plan: 'gold', priceUsdCents: 975 } });
+      await expectContract(
+        route,
+        await post(gold, '/v1/billing/flutterwave/subscription/change', { plan: 'premium' }),
+        200,
+      );
+      await expectContract(
+        route,
+        await post(gold, '/v1/billing/flutterwave/subscription/change', { plan: 'premium' }, null),
+        401,
+      );
+      await expectContract(
+        route,
+        await post(
+          await with_({ live: { status: 'grace' } }),
+          '/v1/billing/flutterwave/subscription/change',
+          { plan: 'gold' },
+        ),
+        402,
+      );
+      await expectContract(
+        route,
+        await post(gold, '/v1/billing/flutterwave/subscription/change', { plan: 'premium' }, 'app'),
+        403,
+      );
+      await expectContract(
+        route,
+        await post(await with_({ live: null }), '/v1/billing/flutterwave/subscription/change', {
+          plan: 'gold',
+        }),
+        404,
+      );
+      await expectContract(
+        route,
+        await post(
+          await with_({ live: { provider: 'app_store' } }),
+          '/v1/billing/flutterwave/subscription/change',
+          { plan: 'gold' },
+        ),
+        409,
+      );
+      await expectContract(
+        route,
+        await post(gold, '/v1/billing/flutterwave/subscription/change', { plan: 'platinum' }),
+        422,
+      );
+      await expectContract(
+        route,
+        await post(
+          (await appWith(failingWith(new FlutterwaveQueryError(500)))) as unknown as Router,
+          '/v1/billing/flutterwave/subscription/change',
+          { plan: 'gold' },
+        ),
+        502,
+      );
+      await expectContract(
+        route,
+        await post(await with_({ client: false }), '/v1/billing/flutterwave/subscription/change', {
+          plan: 'gold',
+        }),
+        503,
+      );
+    });
+
+    test('POST /v1/billing/flutterwave/subscription/payment-method: 200, 401, 403, 404, 409, 502, 503', async () => {
+      const route = flutterwavePaymentMethodRoute;
+      const grace = await with_({ live: { status: 'grace' } });
+      await expectContract(
+        route,
+        await post(grace, '/v1/billing/flutterwave/subscription/payment-method', {}),
+        200,
+      );
+      await expectContract(
+        route,
+        await post(grace, '/v1/billing/flutterwave/subscription/payment-method', {}, null),
+        401,
+      );
+      await expectContract(
+        route,
+        await post(grace, '/v1/billing/flutterwave/subscription/payment-method', {}, 'app'),
+        403,
+      );
+      await expectContract(
+        route,
+        await post(
+          await with_({ live: null }),
+          '/v1/billing/flutterwave/subscription/payment-method',
+          {},
+        ),
+        404,
+      );
+      await expectContract(
+        route,
+        await post(await with_({}), '/v1/billing/flutterwave/subscription/payment-method', {}),
+        409,
+      );
+      await expectContract(
+        route,
+        await post(
+          (await appWith(failingWith(new FlutterwaveQueryError(500)))) as unknown as Router,
+          '/v1/billing/flutterwave/subscription/payment-method',
+          {},
+        ),
+        502,
+      );
+      await expectContract(
+        route,
+        await post(
+          await with_({ client: false }),
+          '/v1/billing/flutterwave/subscription/payment-method',
+          {},
+        ),
+        503,
+      );
+    });
   });
 });

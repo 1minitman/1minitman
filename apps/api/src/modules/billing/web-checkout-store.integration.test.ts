@@ -46,6 +46,8 @@ describe.skipIf(!ready)('the web checkout store on PostgreSQL', () => {
       await owner`DELETE FROM subscriptions WHERE user_id = ANY(${ids}::uuid[])`;
       await owner`DELETE FROM entitlement_grants WHERE user_id = ANY(${ids}::uuid[])`;
       await owner`DELETE FROM role_history WHERE user_id = ANY(${ids}::uuid[])`;
+      await owner`DELETE FROM sessions WHERE user_id = ANY(${ids}::uuid[])`;
+      await owner`DELETE FROM devices WHERE user_id = ANY(${ids}::uuid[])`;
       await owner`DELETE FROM users WHERE id = ANY(${ids}::uuid[])`;
     }
     if (handOffIds.length > 0) {
@@ -234,6 +236,30 @@ describe.skipIf(!ready)('the web checkout store on PostgreSQL', () => {
     ]);
   });
 
+  test('P-0535 sessionDevice: the device of the member’s own session; none for another’s or none', async () => {
+    const store = postgresWebCheckoutStore(database);
+    const session = async (user: string, withDevice: boolean) => {
+      const [device] = withDevice
+        ? await owner<{ id: string }[]>`
+            INSERT INTO devices (user_id, fingerprint_hash, platform)
+            VALUES (${user}::uuid, ${Buffer.from(crypto.getRandomValues(new Uint8Array(32)))}, 'web')
+            RETURNING id::text AS id`
+        : [];
+      const [row] = await owner<{ id: string }[]>`
+        INSERT INTO sessions (user_id, device_id, auth_method, client_kind, absolute_expires_at)
+        VALUES (${user}::uuid, ${device?.id ?? null}::uuid, 'password', 'web', now() + interval '1 day')
+        RETURNING id::text AS id`;
+      return { session: row!.id, device: device?.id ?? null };
+    };
+    const me = await member();
+    const mine = await session(me, true);
+    expect(await store.sessionDevice(me, mine.session)).toBe(mine.device);
+    expect(await store.sessionDevice(await member(), mine.session)).toBeNull();
+    const bare = await session(me, false);
+    expect(await store.sessionDevice(me, bare.session)).toBeNull();
+    expect(await store.sessionDevice(me, crypto.randomUUID())).toBeNull();
+  });
+
   test('the module: web only by default; configured, it reads the member before Flutterwave', async () => {
     const env = {
       APP_ENV: 'local',
@@ -244,21 +270,20 @@ describe.skipIf(!ready)('the web checkout store on PostgreSQL', () => {
     };
     const user = await member();
     await payment(user, 'black_badge', 'succeeded');
-    const caller = { memberId: user, sessionId: crypto.randomUUID() };
-    expect(await reasonOf(createWebCheckoutModule({ database, env }).checkout(caller))).toBe(
-      'web_only',
-    );
-    const web = () => Promise.resolve(true);
+    const caller = { memberId: user, sessionId: crypto.randomUUID(), clientKind: 'web' as const };
+    // Rule 2 by the session's client (P-0593): an app session is refused before anything is read.
     expect(
       await reasonOf(
-        createWebCheckoutModule({ database, env, isWebSession: web }).checkout(caller),
+        createWebCheckoutModule({ database, env }).checkout({ ...caller, clientKind: 'app' }),
       ),
-    ).toBe('already_paid');
+    ).toBe('web_only');
+    expect(await reasonOf(createWebCheckoutModule({ database, env }).checkout(caller))).toBe(
+      'already_paid',
+    );
     for (const off of [{ FLUTTERWAVE_SECRET_KEY: '' }, { BILLING_WEB_URL: '' }]) {
       const module = createWebCheckoutModule({
         database,
         env: { ...env, ...off },
-        isWebSession: web,
       });
       expect(await reasonOf(module.checkout(caller))).toBe('dependency_unavailable');
     }

@@ -1,412 +1,201 @@
 import { z } from '@hono/zod-openapi';
-import { cursorPage, directedListQuerySchema } from './pagination';
+import { AdminReasonSchema } from './admin';
 
-// Admin billing reads (MOD-10-API-10a, P-0523; plan §4.1 "Admin"; [ADM A19], [ADM A21], [ADM A22],
-// [ADM A23]; TRX-311). Read-only: the writes (replay, resync, "Mark explained", prices, matrix,
-// exports) are MOD-10-API-10b (P-0524) and refunds are MOD-10-API-08 (P-0519). The admin sees
-// vendor references, which the member API never does (TRX-298).
+// Admin refunds (MOD-10-API-08a, P-0519; plan §4.3 A20; rules 13–15; TRX-308). Every admin refund
+// is approved by a second admin first (rule 14; `billing.refund_large`, the threshold being 0);
+// once approved, `billing.sync` asks the provider and records the outcome. App Store purchases are
+// refunded by Apple, never by us (rule 13): asking answers 409 `store_billed`.
 
-const at = z.iso.datetime();
-const atOrNull = at.nullable();
-const uuid = z.uuid();
-const PLAN = z.enum(['free', 'premium', 'gold']);
-const PROVIDER = z.enum(['app_store', 'google_play', 'flutterwave', 'stripe', 'crypto']);
-const ENVIRONMENT = z.enum(['production', 'sandbox']);
-
-export const AdminBillingIdParamSchema = z.object({ id: uuid });
-export const AdminUserIdParamSchema = z.object({ user_id: uuid });
-
-// ---------------------------------------------------------------------- A19 subscriptions
-
-export const AdminSubscriptionsQuerySchema = z.object({
-  ...directedListQuerySchema(['created_at:desc', 'created_at:asc'], 'created_at:desc').shape,
-  user_id: uuid.optional(),
-  status: z.string().max(20).optional(),
-  provider: PROVIDER.optional(),
-  environment: ENVIRONMENT.optional(),
-});
-
-export const AdminSubscriptionSchema = z
-  .object({
-    id: uuid,
-    user_id: uuid,
-    plan: PLAN,
-    provider: PROVIDER,
-    environment: ENVIRONMENT,
-    status: z.string(),
-    provider_subscription_id: z.string(),
-    current_period_end: at,
-    cancel_at_period_end: z.boolean(),
-    grace_ends_at: atOrNull,
-    trial_end: atOrNull,
-    scheduled_plan: PLAN.nullable(),
-    scheduled_change_at: atOrNull,
-    created_at: at,
-  })
-  .openapi('AdminSubscription');
-export const AdminSubscriptionPageSchema =
-  cursorPage(AdminSubscriptionSchema).openapi('AdminSubscriptionPage');
-
-export const AdminTransactionSchema = z
-  .object({
-    id: uuid,
-    user_id: uuid,
-    subscription_id: uuid.nullable(),
-    product: z.string(),
-    provider: PROVIDER,
-    provider_transaction_id: z.string(),
-    environment: ENVIRONMENT,
-    kind: z.string(),
-    status: z.string(),
-    amount_usd_cents: z.number().int(),
-    proration_credit_usd_cents: z.number().int(),
-    charged_amount_minor: z.number().int().nullable(),
-    charged_currency: z.string().nullable(),
-    payment_method: z.string(),
-    three_ds_required: z.boolean().nullable(),
-    failure_code: z.string().nullable(),
-    fulfilment_pending_at: atOrNull,
-    occurred_at: at,
-  })
-  .openapi('AdminTransaction');
-
-export const AdminSubscriptionDetailSchema = z
-  .object({
-    subscription: AdminSubscriptionSchema,
-    /** The timeline, oldest first. */
-    events: z.array(
-      z.object({
-        event: z.string(),
-        from_plan: PLAN.nullable(),
-        to_plan: PLAN.nullable(),
-        occurred_at: at,
-      }),
-    ),
-    grants: z.array(
-      z.object({
-        id: uuid,
-        source: z.string(),
-        plan: PLAN.nullable(),
-        starts_at: at,
-        ends_at: atOrNull,
-        revoked_at: atOrNull,
-      }),
-    ),
-    /** The subscription's money rows, newest first (at most 100). */
-    transactions: z.array(AdminTransactionSchema),
-    trial: z
-      .object({
-        id: uuid,
-        started_at: at,
-        ends_at: at,
-        converted_at: atOrNull,
-        cancelled_at: atOrNull,
-      })
-      .nullable(),
-    /** The member's saved BL6 choice, when there is one. */
-    lapse_choice: z
-      .object({ to_role: z.string().nullable(), hide_until: atOrNull, created_at: at })
-      .nullable(),
-  })
-  .openapi('AdminSubscriptionDetail');
-
-// ---------------------------------------------------------------------- A19 transactions
-
-export const AdminTransactionsQuerySchema = z.object({
-  ...directedListQuerySchema(['occurred_at:desc', 'occurred_at:asc'], 'occurred_at:desc').shape,
-  user_id: uuid.optional(),
-  subscription_id: uuid.optional(),
-  status: z.string().max(30).optional(),
-  kind: z.string().max(30).optional(),
-  provider: PROVIDER.optional(),
-  environment: ENVIRONMENT.optional(),
-});
-export const AdminTransactionPageSchema =
-  cursorPage(AdminTransactionSchema).openapi('AdminTransactionPage');
-
-export const AdminTransactionDetailSchema = z
-  .object({
-    transaction: AdminTransactionSchema,
-    invoice: z
-      .object({
-        id: uuid,
-        number: z.string(),
-        total_usd_cents: z.number().int(),
-        rendered: z.boolean(),
-      })
-      .nullable(),
-    refunds: z.array(
-      z.object({
-        id: uuid,
-        amount_usd_cents: z.number().int(),
-        status: z.string(),
-        reason: z.string(),
-        created_at: at,
-      }),
-    ),
-  })
-  .openapi('AdminTransactionDetail');
-
-/** Why a paid row waits (GAP-MOD10-29, GAP-MOD10-60; `transactions.failure_code`). */
-export const PENDING_CAUSES = [
-  'subscription_exists',
-  'subscription_changed',
-  'badge_unfulfilled',
-  'other',
+/** The reasons an admin may give; `badge_not_approved` and `store_refund` are the system's own. */
+export const ADMIN_REFUND_REASONS = [
+  'customer_request',
+  'duplicate',
+  'service_issue',
+  'goodwill',
+] as const;
+export const REFUND_ACCESS_ACTIONS = [
+  'keep_until_period_end',
+  'revoke_now',
+  'not_applicable',
+] as const;
+export const REFUND_STATUSES = [
+  'pending_approval',
+  'pending',
+  'processing',
+  'succeeded',
+  'failed',
+  'cancelled',
 ] as const;
 
-export const AdminPendingFulfilmentQuerySchema = z.object({
-  ...directedListQuerySchema(['fulfilment_pending_at:asc'], 'fulfilment_pending_at:asc').shape,
-});
-export const AdminPendingFulfilmentSchema = z
-  .object({
-    transaction: AdminTransactionSchema,
-    cause: z.enum(PENDING_CAUSES),
-    /** The refund form that settles it (A20, MOD-10-API-08): `POST` there with this transaction. */
-    refund_path: z.literal('/admin/v1/billing/refunds'),
+export const AdminRefundCreateSchema = z
+  .strictObject({
+    transaction_id: z.uuid(),
+    /** At most what was paid less the refunds already asked for or made (rule 15). */
+    amount_usd_cents: z.number().int().min(1).max(100_000_000),
+    refund_reason: z.enum(ADMIN_REFUND_REASONS),
+    /** Absent: `revoke_now` for a plan, `not_applicable` for the badge (GAP-MOD10-65). */
+    access_action: z.enum(REFUND_ACCESS_ACTIONS).optional(),
+    reason: AdminReasonSchema,
+    approver_id: z.uuid().optional(),
   })
-  .openapi('AdminPendingFulfilment');
-export const AdminPendingFulfilmentPageSchema = cursorPage(AdminPendingFulfilmentSchema).openapi(
-  'AdminPendingFulfilmentPage',
-);
+  .openapi('AdminRefundCreate');
 
-// ---------------------------------------------------------------------- A19 invoices
-
-export const AdminInvoicesQuerySchema = z.object({
-  ...directedListQuerySchema(['issued_at:desc', 'issued_at:asc'], 'issued_at:desc').shape,
-  user_id: uuid.optional(),
-});
-export const AdminInvoiceSchema = z
+export const AdminRefundSchema = z
   .object({
-    id: uuid,
-    number: z.string(),
-    user_id: uuid,
-    transaction_id: uuid,
-    total_usd_cents: z.number().int(),
-    billed_via: PROVIDER,
-    issued_at: at,
-    rendered: z.boolean(),
-  })
-  .openapi('AdminInvoice');
-export const AdminInvoicePageSchema = cursorPage(AdminInvoiceSchema).openapi('AdminInvoicePage');
-export const AdminInvoicePdfLinkSchema = z
-  .object({ url: z.url(), expires_at: at })
-  .openapi('AdminInvoicePdfLink');
-
-// ---------------------------------------------------------------------- A19 drift, webhooks, reconciliation
-
-export const AdminRoleDriftSchema = z
-  .object({
-    items: z.array(
-      z.object({
-        user_id: uuid,
-        cached_role: z.string().nullable(),
-        computed_role: z.string().nullable(),
-        cached_plan: PLAN.nullable(),
-        computed_plan: PLAN.nullable(),
-      }),
-    ),
-    /** True when more than the 500 shown drifted. */
-    truncated: z.boolean(),
-  })
-  .openapi('AdminRoleDrift');
-
-export const AdminWebhooksQuerySchema = z.object({
-  ...directedListQuerySchema(['received_at:desc', 'received_at:asc'], 'received_at:desc').shape,
-  provider: z.enum(['revenuecat', 'flutterwave']).optional(),
-  status: z.enum(['received', 'processing', 'processed', 'failed', 'ignored']).optional(),
-});
-export const AdminWebhookSchema = z
-  .object({
-    id: uuid,
-    provider: z.string(),
-    event_id: z.string(),
-    event_type: z.string(),
-    signature_valid: z.boolean(),
-    status: z.string(),
+    id: z.uuid(),
+    /** `RF-n`. */
+    public_ref: z.string(),
+    transaction_id: z.uuid(),
+    amount_usd_cents: z.number().int(),
+    reason: z.string(),
+    status: z.enum(REFUND_STATUSES),
+    initiated_by: z.enum(['system', 'admin']),
+    admin_id: z.uuid().nullable(),
+    approval_id: z.uuid().nullable(),
+    provider_refund_id: z.string().nullable(),
+    access_action: z.enum(REFUND_ACCESS_ACTIONS).nullable(),
+    failure_message: z.string().nullable(),
     attempts: z.number().int(),
-    /** The last attempt's error code, when it failed. */
-    last_error: z.string().nullable(),
-    /** The last attempt was a refusal that can never pass (never retried). */
-    permanent: z.boolean(),
-    received_at: at,
-    processed_at: atOrNull,
+    /**
+     * An App Store refund the member asks Apple for (rule 13): recorded `pending`, settled when
+     * Apple refunds, never by us; `false` for a refund we are processing.
+     */
+    store_guided: z.boolean(),
+    /**
+     * Why the refund waits for an admin: the provider's answer was lost or unclear
+     * (`provider_answer_lost`, `provider_answer_unreadable`, `provider_lookup_refused`,
+     * `provider_has_no_refund`, `provider_no_answer`); nothing more is sent while it is set.
+     */
+    attention: z.string().nullable(),
+    created_at: z.iso.datetime({ offset: true }),
+    completed_at: z.iso.datetime({ offset: true }).nullable(),
   })
-  .openapi('AdminWebhook');
-export const AdminWebhookPageSchema = cursorPage(AdminWebhookSchema).openapi('AdminWebhookPage');
-export const AdminWebhookDetailSchema = z
-  .object({
-    webhook: AdminWebhookSchema,
-    payload: z.unknown(),
-    attempt_log: z.array(z.record(z.string(), z.unknown())),
-  })
-  .openapi('AdminWebhookDetail');
+  .openapi('AdminRefund');
 
-export const AdminReconciliationQuerySchema = z.object({
-  ...directedListQuerySchema(['started_at:desc'], 'started_at:desc').shape,
-});
-export const AdminReconciliationRunSchema = z
+export const AdminRefundQuerySchema = z
   .object({
-    id: uuid,
-    provider: PROVIDER,
-    range_from: at,
-    range_to: at,
-    status: z.string(),
-    matched: z.number().int(),
-    missing_ours: z.number().int(),
-    missing_provider: z.number().int(),
-    amount_mismatch: z.number().int(),
-    status_mismatch: z.number().int(),
-    started_at: at,
-    finished_at: atOrNull,
+    transaction_id: z.uuid().optional(),
+    status: z.enum(REFUND_STATUSES).optional(),
   })
-  .openapi('AdminReconciliationRun');
-export const AdminReconciliationPageSchema = cursorPage(AdminReconciliationRunSchema).openapi(
-  'AdminReconciliationPage',
-);
-export const AdminReconciliationDetailSchema = z
+  .openapi('AdminRefundQuery');
+
+export const AdminRefundListSchema = z
   .object({
-    run: AdminReconciliationRunSchema,
-    /** The differences first seen or last seen in this run (at most 500). */
-    items: z.array(
-      z.object({
-        id: uuid,
-        kind: z.string(),
-        provider_transaction_id: z.string(),
-        transaction_id: uuid.nullable(),
-        status: z.string(),
-        note: z.string().nullable(),
-        explained_at: atOrNull,
-      }),
-    ),
+    /** Newest first; at most 100. */
+    items: z.array(AdminRefundSchema),
   })
-  .openapi('AdminReconciliationDetail');
+  .openapi('AdminRefundList');
 
-// ---------------------------------------------------------------------- A21
+// Disputes (MOD-10-API-08b, P-0520; ADM A20; rule 23; TRX-308). Flutterwave's chargebacks, copied
+// hourly by `billing.disputes_sync`; an admin accepts one or declines it with a comment
+// (`billing.disputes`, with a reason), once, and `billing.sync` sends that to Flutterwave. A lost
+// dispute only suggests a restriction (rule 23). The evidence pack is P-0525's.
 
-export const AdminPlansSchema = z
+export const DISPUTE_STATUSES = [
+  'needs_response',
+  'under_review',
+  'won',
+  'lost',
+  'closed',
+] as const;
+
+export const AdminDisputeSchema = z
   .object({
-    items: z.array(
-      z.object({
-        code: PLAN,
-        rank: z.number().int(),
-        grants_role: z.string().nullable(),
-        name_key: z.string(),
-        is_active: z.boolean(),
-      }),
-    ),
+    id: z.uuid(),
+    transaction_id: z.uuid(),
+    user_id: z.uuid(),
+    /** Flutterwave's chargeback id. */
+    provider_dispute_id: z.string(),
+    reason: z.string(),
+    amount_usd_cents: z.number().int(),
+    status: z.enum(DISPUTE_STATUSES),
+    evidence_due_by: z.iso.datetime({ offset: true }).nullable(),
+    /** Open, undecided or not yet sent, and past its due date. */
+    overdue: z.boolean(),
+    evidence_submitted_at: z.iso.datetime({ offset: true }).nullable(),
+    closed_at: z.iso.datetime({ offset: true }).nullable(),
+    decision: z.enum(['accepted', 'declined']).nullable(),
+    decided_by: z.uuid().nullable(),
+    decided_at: z.iso.datetime({ offset: true }).nullable(),
+    created_at: z.iso.datetime({ offset: true }),
   })
-  .openapi('AdminPlans');
+  .openapi('AdminDispute');
 
-export const AdminPricesQuerySchema = z.object({
-  /** Every version when true; the current versions only otherwise. */
-  history: z
-    .enum(['true', 'false'])
-    .default('false')
-    .transform((v) => v === 'true'),
-});
-export const AdminPricesSchema = z
+/**
+ * The evidence pack's sections (P-0525; ADM A20), in order: the receipt, the terms and privacy
+ * notice accepted, the refund policy shown at purchase, proof of service (counts only), where and on
+ * what it was bought (country and platform only), the 3-DS result, and the member's support tickets
+ * by reference only.
+ */
+export const EVIDENCE_SECTION_KEYS = [
+  'receipt',
+  'terms',
+  'refund_policy',
+  'service',
+  'purchase_context',
+  'three_ds',
+  'communications',
+] as const;
+
+export const AdminDisputeEvidenceSectionSchema = z
   .object({
-    items: z.array(
-      z.object({
-        id: uuid,
-        product: z.string(),
-        version: z.number().int(),
-        provider: PROVIDER,
-        provider_product_id: z.string(),
-        amount_usd_cents: z.number().int(),
-        interval: z.string(),
-        trial_days: z.number().int(),
-        valid_from: at,
-        valid_to: atOrNull,
-        is_active: z.boolean(),
-      }),
-    ),
+    key: z.enum(EVIDENCE_SECTION_KEYS),
+    /** False when we hold nothing for it (the purchase-time fields are GAP-MOD10-83). */
+    recorded: z.boolean(),
+    /** Kept in the pack; a decline names the sections it keeps. */
+    included: z.boolean(),
+    /** The section's facts: values and counts, never a member's name, address or words. */
+    facts: z.record(z.string(), z.unknown()),
   })
-  .openapi('AdminPrices');
+  .openapi('AdminDisputeEvidenceSection');
 
-export const AdminEntitlementMatrixSchema = z
+export const AdminDisputeDetailSchema = z
   .object({
-    /** `entitlement_matrix_version` (0115): a change bumps it. */
-    version: z.number().int(),
-    entitlements: z.array(
-      z.object({ key: z.string(), value_type: z.string(), description: z.string() }),
-    ),
-    /** role → entitlement key → value. */
-    values: z.record(z.string(), z.record(z.string(), z.unknown())),
+    ...AdminDisputeSchema.shape,
+    /** The evidence pack as last built (`POST …/evidence-pack`); empty until built. */
+    evidence: z.array(AdminDisputeEvidenceSectionSchema),
+    /** The disputed payment. */
+    transaction: z.object({
+      kind: z.string(),
+      status: z.string(),
+      amount_usd_cents: z.number().int(),
+      product_code: z.string(),
+      occurred_at: z.iso.datetime({ offset: true }).nullable(),
+    }),
   })
-  .openapi('AdminEntitlementMatrix');
+  .openapi('AdminDisputeDetail');
 
-export const AdminTrialsQuerySchema = z.object({
-  ...directedListQuerySchema(['started_at:desc'], 'started_at:desc').shape,
-  user_id: uuid.optional(),
-});
-export const AdminTrialSchema = z
+export const AdminDisputeQuerySchema = z
   .object({
-    id: uuid,
-    user_id: uuid,
-    plan: PLAN,
-    provider: PROVIDER,
-    subscription_id: uuid.nullable(),
-    started_at: at,
-    ends_at: at,
-    converted_at: atOrNull,
-    cancelled_at: atOrNull,
+    status: z.enum(DISPUTE_STATUSES).optional(),
+    transaction_id: z.uuid().optional(),
   })
-  .openapi('AdminTrial');
-export const AdminTrialPageSchema = cursorPage(AdminTrialSchema).openapi('AdminTrialPage');
+  .openapi('AdminDisputeQuery');
 
-// ---------------------------------------------------------------------- A23
-
-export const AdminRevenueQuerySchema = z
+export const AdminDisputeListSchema = z
   .object({
-    from: z.iso.date(),
-    to: z.iso.date(),
-    /** A23's "include sandbox": read from the ledger directly instead of the daily view. */
-    include_sandbox: z
-      .enum(['true', 'false'])
-      .default('false')
-      .transform((v) => v === 'true'),
+    /** Soonest due first (those without a date last), then newest; at most 100. */
+    items: z.array(AdminDisputeSchema),
   })
-  .refine((q) => q.from <= q.to, { message: 'from must not be after to', path: ['from'] })
-  .refine((q) => Date.parse(q.to) - Date.parse(q.from) <= 366 * 86_400_000, {
-    message: 'at most 366 days',
-    path: ['to'],
-  });
-export const AdminRevenueSchema = z
-  .object({
-    /** By day, provider, product and member country (ZZ unknown), in US dollars. */
-    rows: z.array(
-      z.object({
-        day: z.iso.date(),
-        provider: z.string(),
-        product: z.string(),
-        country: z.string(),
-        paid_count: z.number().int(),
-        gross_usd_cents: z.number().int(),
-        refunds_usd_cents: z.number().int(),
-      }),
-    ),
-    /** Sandbox rows included (never in the totals the daily view keeps). */
-    include_sandbox: z.boolean(),
-  })
-  .openapi('AdminRevenue');
+  .openapi('AdminDisputeList');
 
-// ---------------------------------------------------------------------- A22
+export const AdminDisputeAcceptSchema = z
+  .strictObject({ reason: AdminReasonSchema })
+  .openapi('AdminDisputeAccept');
 
-export const AdminOffersSchema = z
-  .object({
-    /** `offers.enabled`: false until the owner turns A22 on (OD-01); the console shows a banner. */
-    enabled: z.boolean(),
-    items: z.array(
-      z.object({
-        id: uuid,
-        slug: z.string(),
-        type: z.string(),
-        status: z.string(),
-        starts_at: at,
-        ends_at: at,
-      }),
-    ),
+export const AdminDisputeSubmitSchema = z
+  .strictObject({
+    /** Sent to Flutterwave with the decline; Flutterwave keeps at most 500 characters. */
+    comment: z.string().trim().min(5).max(500),
+    reason: AdminReasonSchema,
+    /**
+     * The evidence sections kept (data minimisation); the rest are left out of the pack. Absent,
+     * the pack stays as built. Flutterwave receives the comment only for now (GAP-MOD10-82).
+     */
+    sections: z.array(z.enum(EVIDENCE_SECTION_KEYS)).max(7).optional(),
   })
-  .openapi('AdminOffers');
+  .openapi('AdminDisputeSubmit');
+
+export const AdminDisputeEvidenceBuildSchema = z
+  .strictObject({ reason: AdminReasonSchema })
+  .openapi('AdminDisputeEvidenceBuild');

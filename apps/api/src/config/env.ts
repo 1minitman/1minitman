@@ -18,6 +18,15 @@ const ORIGIN_SECRET_MIN_LENGTH = 32;
 /** **Recommendation** (GAP-MOD00-39): a low rate, as GAP-MOD00-12 asks, within the free plan. */
 const DEFAULT_TRACES_SAMPLE_RATE = 0.1;
 
+/** The `.env.example` bucket names, which stand in for missing ones on a local machine only. */
+export const LOCAL_BUCKETS = {
+  R2_BUCKET_QUARANTINE: 'media-quarantine',
+  R2_BUCKET_ORIGINALS: 'media-originals',
+  R2_BUCKET_VARIANTS: 'media-variants',
+  R2_BUCKET_EXPORTS: 'exports',
+  R2_BUCKET_BACKUPS: 'backups',
+} as const;
+
 /** Everything the API reads from the environment, validated once at start-up. */
 const EnvSchema = z
   .object({
@@ -70,11 +79,16 @@ const EnvSchema = z
     R2_ENDPOINT: z.union([z.literal(''), z.url()]).default(''),
     R2_ACCESS_KEY_ID: z.string().default(''),
     R2_SECRET_ACCESS_KEY: z.string().default(''),
-    R2_BUCKET_QUARANTINE: z.string().min(1).default('media-quarantine'),
-    R2_BUCKET_ORIGINALS: z.string().min(1).default('media-originals'),
-    R2_BUCKET_VARIANTS: z.string().min(1).default('media-variants'),
-    R2_BUCKET_EXPORTS: z.string().min(1).default('exports'),
-    R2_BUCKET_BACKUPS: z.string().min(1).default('backups'),
+    /**
+     * The bucket names (P-0532, TRX-317): required outside local, where a missing one stops the
+     * API at start and is named; on a local machine the `.env.example` name stands in
+     * (`LOCAL_BUCKETS`). Never a default name on a hosted environment.
+     */
+    R2_BUCKET_QUARANTINE: z.string().default(''),
+    R2_BUCKET_ORIGINALS: z.string().default(''),
+    R2_BUCKET_VARIANTS: z.string().default(''),
+    R2_BUCKET_EXPORTS: z.string().default(''),
+    R2_BUCKET_BACKUPS: z.string().default(''),
     /**
      * Translation publish snapshots (MOD-02-API-08, TRX-129): a directory until the owner creates
      * an R2 bucket for them. Relative paths are from the API's working directory.
@@ -87,9 +101,9 @@ const EnvSchema = z
      */
     R2_BUCKET_I18N_SNAPSHOTS: z.string().default(''),
     /**
-     * The private bucket for receipt PDFs (`<env>-invoice-documents`, no expiry; made by infra/,
-     * #500; P-0515, GAP-MOD10-36). Set, the receipt route signs links there with the `R2_*`
-     * credentials above (P-0510); empty (local), it answers 503 for a rendered receipt.
+     * The private bucket for receipt PDFs (`<env>-invoice-documents`, no expiry; GAP-MOD10-36,
+     * P-0510). Set, the receipt route signs links there with the `R2_*` credentials above; empty,
+     * it answers 503 for a rendered receipt.
      */
     R2_BUCKET_INVOICES: z.string().default(''),
     /**
@@ -121,6 +135,9 @@ const EnvSchema = z
     FLUTTERWAVE_SECRET_KEY: z.string().default(''),
     FLUTTERWAVE_WEBHOOK_HASH: z.string().default(''),
     BILLING_WEB_URL: z.string().default(''),
+    // MOD-10-API-06 (P-0513, TRX-300 keyed): the trial identity HMAC key. Unset in production the
+    // web trial answers 503; elsewhere the unkeyed fallback (GAP-MOD10-96).
+    TRIAL_IDENTITY_KEY: z.string().default(''),
     /**
      * Twilio Programmable Messaging (GAP-MOD11-18, TRX-156): the SMS sender when Termii's settings
      * are not set. The Messaging Service is preferred and is the only sender production accepts
@@ -158,6 +175,14 @@ const EnvSchema = z
       .default('')
       .refine((v) => v === '' || URL.canParse(v), { message: 'must be a URL' }),
     /**
+     * The API's public origin as vendors call it (MOD-13-API-07, P-0586): Twilio signs the full
+     * URL of `/webhooks/twilio-sms`, so the check rebuilds it from this. Empty: that route is off.
+     */
+    PUBLIC_API_URL: z
+      .string()
+      .default('')
+      .refine((v) => v === '' || URL.canParse(v), { message: 'must be a URL' }),
+    /**
      * Member access tokens (MOD-03-API-02, [TR §8.1]): the Ed25519 key pair as PEM, line breaks
      * written as `\n` (`.env.example` has the openssl steps). Set on the host only, never in the
      * repository. Empty on `local`: member sign-in is off and `/v1` routes answer 401 or 503.
@@ -184,6 +209,18 @@ const EnvSchema = z
      * Empty: `_enc` writes and reads refuse (503), so sign-in factors cannot be enrolled.
      */
     FIELD_ENCRYPTION_KEY: z
+      .string()
+      .default('')
+      .refine((v) => v === '' || Buffer.from(v, 'base64').byteLength === 32, {
+        message: 'must be 32 bytes in base64 (openssl rand -base64 32)',
+      }),
+    /**
+     * The key that signs website form tokens (MOD-14-API-05, P-0554, TRX-339): 32 bytes in base64
+     * (`openssl rand -base64 32`), set on the host only (an owner item). Empty: outside `local`
+     * every website form answers 503 `dependency_unavailable`; `local` uses a fixed development
+     * key, never another environment.
+     */
+    PUBLIC_FORM_TOKEN_KEY: z
       .string()
       .default('')
       .refine((v) => v === '' || Buffer.from(v, 'base64').byteLength === 32, {
@@ -271,6 +308,17 @@ const EnvSchema = z
           'refused in production: only a SIM-swap vendor turns phone sign-in on (GAP-MOD03-77)',
       });
     }
+    if (env.APP_ENV !== 'local') {
+      for (const key of Object.keys(LOCAL_BUCKETS) as (keyof typeof LOCAL_BUCKETS)[]) {
+        if (!env[key].trim()) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [key],
+            message: 'required outside local: the bucket name (no default name on a hosted API)',
+          });
+        }
+      }
+    }
     if (env.APP_ENV !== 'local' && env.ORIGIN_SHARED_SECRET.length < ORIGIN_SECRET_MIN_LENGTH) {
       ctx.addIssue({
         code: 'custom',
@@ -278,6 +326,14 @@ const EnvSchema = z
         message: `required outside local, at least ${ORIGIN_SECRET_MIN_LENGTH} characters (openssl rand -hex 32)`,
       });
     }
+  })
+  .transform((env) => {
+    if (env.APP_ENV !== 'local') return env;
+    const named = { ...env };
+    for (const key of Object.keys(LOCAL_BUCKETS) as (keyof typeof LOCAL_BUCKETS)[]) {
+      if (!named[key].trim()) named[key] = LOCAL_BUCKETS[key];
+    }
+    return named;
   });
 
 export type Env = z.infer<typeof EnvSchema>;
