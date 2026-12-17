@@ -23,6 +23,7 @@
     "paths-cms.json",
     "paths-config.json",
     "paths-email-suppressions.json",
+    "paths-escalations.json",
     "paths-exports.json",
     "paths-feedback.json",
     "paths-grants.json",

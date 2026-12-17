@@ -2819,6 +2819,149 @@ export interface components {
             email: string;
             reason: string;
         };
+        AdminEscalationsPage: {
+            items: components["schemas"]["AdminEscalation"][];
+            next_cursor: string | null;
+        };
+        AdminEscalation: {
+            /** Format: uuid */
+            id: string;
+            public_ref: string;
+            /** Format: uuid */
+            user_id: string;
+            kind: components["schemas"]["EscalationKind"];
+            status: components["schemas"]["EscalationStatus"];
+            /** Format: uuid */
+            meetup_id: string | null;
+            /** Format: uuid */
+            checkin_id: string | null;
+            /** Format: uuid */
+            report_id: string | null;
+            /** Format: uuid */
+            assigned_admin_id: string | null;
+            /** Format: date-time */
+            contacts_notified_at: string | null;
+            /** Format: date-time */
+            acknowledged_at: string | null;
+            /** Format: date-time */
+            resolved_at: string | null;
+            outcome: components["schemas"]["EscalationOutcome"];
+            /** Format: date-time */
+            created_at: string;
+            member: {
+                nickname: string | null;
+                city: string | null;
+            };
+            meetup: {
+                venue_name: string | null;
+                area: string | null;
+                /** Format: date-time */
+                starts_at: string;
+                /** Format: date-time */
+                ends_at: string;
+            } | null;
+            checkin: {
+                /** Format: date-time */
+                due_at: string;
+                /** Format: date-time */
+                respond_by: string;
+                snooze_count: number;
+            } | null;
+            contacts: {
+                active: number;
+                /** Format: date-time */
+                notified_at: string | null;
+            };
+        };
+        /** @enum {string} */
+        EscalationKind: "missed_checkin" | "need_help" | "emergency_call" | "urgent_report" | "money_scam_pattern";
+        /** @enum {string} */
+        EscalationStatus: "open" | "acknowledged" | "contacted_member" | "contacted_authorities" | "resolved" | "false_alarm";
+        /** @enum {string|null} */
+        EscalationOutcome: "member_safe" | "member_unreachable" | "handed_to_authorities" | "false_alarm" | "other" | null;
+        AdminEscalationDetail: components["schemas"]["AdminEscalation"] & {
+            timeline: components["schemas"]["AdminEscalationUpdate"][];
+            other_member: {
+                /** Format: uuid */
+                id: string;
+                first_name: string | null;
+                verified: boolean;
+            } | null;
+            emergency: {
+                number: string;
+                verified: boolean;
+            } | null;
+            trusted_contacts: components["schemas"]["AdminEscalationContact"][];
+            member_phone_last4: string | null;
+            location_available: boolean;
+        };
+        AdminEscalationUpdate: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            admin_id: string | null;
+            kind: components["schemas"]["EscalationUpdateKind"];
+            contact_method: components["schemas"]["EscalationContactMethod"];
+            authority_name: string | null;
+            /** Format: date-time */
+            contacted_at: string | null;
+            authority_reference: string | null;
+            outcome: components["schemas"]["EscalationStepOutcome"];
+            note: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        /** @enum {string} */
+        EscalationUpdateKind: "acknowledged" | "contacted_member" | "contacted_authorities" | "note" | "reveal_phone" | "reveal_contact" | "reveal_location" | "resolved" | "false_alarm";
+        /** @enum {string|null} */
+        EscalationContactMethod: "phone_call" | "sms" | "whatsapp" | "in_app" | "other" | null;
+        /** @enum {string|null} */
+        EscalationStepOutcome: "member_safe" | "member_unreachable" | "handed_to_authorities" | "other" | null;
+        AdminEscalationContact: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            relationship: string | null;
+            channel: components["schemas"]["TrustedChannel"];
+            status: components["schemas"]["TrustedStatus"];
+            phone_last4: string;
+            last_message: {
+                /** @enum {string} */
+                kind: "opt_in_request" | "date_shared" | "missed_checkin" | "stop_confirmation" | "reply_yes" | "reply_stop" | "reply_other";
+                /** @enum {string} */
+                direction: "outbound" | "inbound";
+                /** @enum {string} */
+                status: "queued" | "batched" | "throttled" | "sent" | "delivered" | "opened" | "failed" | "suppressed";
+                /** Format: date-time */
+                at: string;
+            } | null;
+        };
+        /** @enum {string} */
+        TrustedChannel: "sms" | "whatsapp";
+        /** @enum {string} */
+        TrustedStatus: "waiting_opt_in" | "active" | "opted_out" | "removed";
+        AdminEscalationAcknowledge: {
+            note?: string;
+            reason: string;
+        };
+        AdminEscalationStep: {
+            kind: components["schemas"]["EscalationStepKind"];
+            note?: string;
+            contact_method?: components["schemas"]["EscalationContactMethod"];
+            authority_name?: string;
+            /** Format: date-time */
+            contacted_at?: string;
+            authority_reference?: string;
+            outcome?: components["schemas"]["EscalationStepOutcome"];
+            reason: string;
+        };
+        /** @enum {string} */
+        EscalationStepKind: "contacted_member" | "contacted_authorities" | "note" | "resolved" | "false_alarm";
+        AdminEscalationAssign: {
+            /** Format: uuid */
+            admin_id: string;
+            reason: string;
+        };
         AdminExportPage: {
             items: components["schemas"]["AdminExport"][];
             next_cursor: string | null;
