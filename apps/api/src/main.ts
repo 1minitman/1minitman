@@ -6,15 +6,19 @@ import {
   redisLivePresence,
 } from './modules/discovery';
 import {
+  createGroupsAdmin,
   createGroupsCreate,
   createGroupsInvites,
+  createGroupsManage,
   createGroupsMembership,
   createGroupsMessages,
   createGroupsReads,
   groupMessagesCodec,
   groupsCodecs,
   groupsInvitesCodecs,
+  postgresGroupsAdminStore,
   postgresGroupsInvitesStore,
+  postgresGroupsManageStore,
   postgresGroupsMessagesStore,
   postgresGroupsReader,
   postgresGroupsMembershipWriter,
@@ -22,7 +26,6 @@ import {
 } from './modules/groups';
 import { createAnalyticsModule } from './modules/analytics';
 import {
-  createDeck,
   createDiscoveryModule,
   databaseAppliedSpecConsent,
   createHideList,
@@ -34,12 +37,6 @@ import {
   postgresHiddenProfiles,
   postgresMatchReader,
   postgresSpecProfileReader,
-  postgresCandidateSource,
-  postgresDeckReader,
-  postgresSpecLedger,
-  redisDeckCache,
-  resolverDeckEntitlements,
-  specQuotaPort,
   noPendingActionCapture,
   postgresRestrictionCheck,
   redisPresence,
@@ -221,6 +218,11 @@ import {
 import { blockedListCodec, createBlockService, postgresBlockStore } from './modules/safety-blocks';
 import {
   createMeetups,
+  createTwilioSmsWebhookVendor,
+  createTrustedContacts,
+  createSharePage,
+  postgresShareStore,
+  postgresTrustedContactsStore,
   createVenuesSearch,
   postgresMeetupsStore,
   postgresVenuesReader,
@@ -264,6 +266,7 @@ import {
 } from './platform/rate-limit';
 import { createAdminSearch, createAdminSearchRegistry } from './platform/search';
 import { createConsoleRepository } from './modules/console';
+import { postgresAgeCheckSubmitter } from './modules/safety-age-check';
 import {
   createAppealService,
   createStandingService,
@@ -284,7 +287,12 @@ import {
   redisPendingPhones,
 } from './modules/verification';
 import { createMemberBillingStore, invoiceStorageFromEnv } from './modules/billing';
-import { createMemberReveals, createRevealStore } from './modules/member-administration';
+import {
+  createMemberDirectory,
+  createMemberReveals,
+  createRevealStore,
+  registerMemberExportExecutors,
+} from './modules/member-administration';
 import {
   createMember360Store,
   createRowReveals,
@@ -464,6 +472,25 @@ const notifications = createNotifications({ env, webhooks, logger });
 // MOD-10-API-03: the RevenueCat webhook on the same intake; 503 until its secret is set.
 registerBillingWebhooks({ env, webhooks, logger });
 
+// A trusted contact's YES / STOP reply by SMS (MOD-13-API-07, P-0586): `/webhooks/twilio-sms`, on
+// only with Twilio's auth token and the API's public URL (the signature covers the full URL);
+// otherwise 404, so nothing unsigned is ever taken. The worker applies the stored replies.
+if (env.TWILIO_AUTH_TOKEN && env.PUBLIC_API_URL) {
+  webhooks.register(
+    createTwilioSmsWebhookVendor({
+      authToken: env.TWILIO_AUTH_TOKEN,
+      publicApiUrl: env.PUBLIC_API_URL,
+    }),
+  );
+} else if (env.APP_ENV !== 'local') {
+  logger.warn('trusted-contact replies are off: Twilio webhook not configured', {
+    missing: [
+      ...(env.TWILIO_AUTH_TOKEN ? [] : ['TWILIO_AUTH_TOKEN']),
+      ...(env.PUBLIC_API_URL ? [] : ['PUBLIC_API_URL']),
+    ],
+  });
+}
+
 // Field encryption of `_enc` columns (TRX-057, 1MM-ADR-0083): KMS in production, the local
 // master key before it. Without a key every `_enc` read and write refuses (503).
 const fieldKeys = fieldKeySourceFromEnv(env);
@@ -542,6 +569,7 @@ registerTemplateExecutors(adminAccess.approvalRegistry);
 // MOD-16-API-01 (P-0575): publishing a legal version, four eyes under legal.publish.
 registerLegalExecutors(adminAccess.approvalRegistry);
 registerBroadcastExecutors(adminAccess.approvalRegistry);
+registerMemberExportExecutors(adminAccess.approvalRegistry);
 registerAnnouncementExecutors(adminAccess.approvalRegistry);
 // MOD-09-API-09: abuse rules change only by approval (rule 28).
 registerRuleExecutors(adminAccess.approvalRegistry);
@@ -814,28 +842,6 @@ const discoveryMatchViews = createMatchViews({
   onBadgeError,
 });
 
-// P-0621 (TRX-404), the deck (MOD-07-API-02 part b): rule 12's candidates from
-// `discovery_candidates()` (migration 0194), deal-breakers with Premium+, the 50 cached per tab,
-// the merged spec quota and served set, and the cards' shared adapters above.
-const deckEntitlements = resolverDeckEntitlements(memberEntitlements);
-const discoveryDeck = createDeck({
-  candidates: postgresCandidateSource(database, deckEntitlements),
-  consent: specConsent,
-  cache: redisDeckCache(redis),
-  served: discovery.servedSet,
-  reader: postgresDeckReader(database),
-  signer: cardPhotoSigner,
-  presence: redisPresence(redis),
-  restriction: postgresRestrictionCheck(database),
-  entitlements: deckEntitlements,
-  quota: specQuotaPort({
-    database,
-    quota: discovery.specQuota,
-    ledger: postgresSpecLedger(database),
-    redis,
-  }),
-});
-
 // Google and Apple sign-in (MOD-03-API-06a) on the same core and sign-in step. The S2 code e-mail
 // waits for MOD-11's template (GAP-MOD03-31): `oauth/link/start` answers 503 until it is wired.
 const memberOAuth =
@@ -1083,6 +1089,15 @@ const app = createApp({
       reports: safetyReports,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
     },
+    // MOD-12-API-09 (TRX-369): A18 Groups for staff, written by the admin API itself.
+    adminGroups: {
+      groups: createGroupsAdmin({
+        store: postgresGroupsAdminStore(adminDatabase),
+        publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
+        logger,
+      }),
+      scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
+    },
     badgeReview: {
       review: badgeReview,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
@@ -1150,6 +1165,16 @@ const app = createApp({
       flags: platformConfig.flags,
       codecs: groupsInvitesCodecs(),
     }),
+    // MOD-12-API-08 (TRX-365): the owner and admin controls through 0175's definers.
+    memberGroupsManage: createGroupsManage({
+      store: postgresGroupsManageStore(database),
+      writer: postgresGroupsWriter(database),
+      reads: groupsReads,
+      flags: platformConfig.flags,
+      abuse: postgresAbuseRuleEvaluator({ database, logger, limiter: rateLimits.limiter }),
+      publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
+      logger,
+    }),
     // MOD-12-API-06 (TRX-345): group messages through 0158's definers.
     memberGroupsMessages: createGroupsMessages({
       store: postgresGroupsMessagesStore(database),
@@ -1184,6 +1209,10 @@ const app = createApp({
       reader: postgresVenuesReader(database),
       codecs: venuesCodecs(),
     }),
+    // MOD-13-API-06 (TRX-362): LG5, by token hash through 0142's definers.
+    publicSharePage: createSharePage({ store: postgresShareStore(database) }),
+    // MOD-13-API-05 (TRX-353): trusted contacts through migration 0165's definers.
+    memberTrustedContacts: createTrustedContacts({ store: postgresTrustedContactsStore(database) }),
     // MOD-13-API-03 (TRX-340): meet-ups through migration 0154's definers.
     memberMeetups: createMeetups({
       store: postgresMeetupsStore(database),
@@ -1284,9 +1313,16 @@ const app = createApp({
     // MOD-09-API-02b (TRX-281): the client abuse-rule pack.
     memberRulePack: postgresRulePackSource(database),
     memberStanding: {
-      standing: createStandingService({ store: postgresStandingStore(database) }),
+      standing: createStandingService({
+        store: postgresStandingStore(database),
+        // MOD-16-API-01b (GAP-MOD16-22): the re-accept block, from the member set-up module.
+        legal: { pendingFor: (memberId) => memberSetup.legalPending({ memberId }) },
+        logger,
+      }),
       appeals: createAppealService({ store: postgresStandingStore(database) }),
     },
+    // MOD-09-API-05 (P-0502): the member's ID for an age check, through submit_age_check().
+    memberAgeCheck: postgresAgeCheckSubmitter(database),
     memberAnnouncements: createMemberAnnouncements(database),
     memberPushTokens: createMemberPushTokens(database),
     memberPreferences: createMemberPreferences(database),
@@ -1324,7 +1360,6 @@ const app = createApp({
       entitlements: memberEntitlements,
     }),
     // P-0618: the spec profile, the likes list and the match views.
-    discoveryDeck,
     discoverySpecProfiles,
     discoveryLikes,
     discoveryMatchViews,
@@ -1361,7 +1396,10 @@ const app = createApp({
     notificationLogs: createDeliveryLogs({ database: adminDatabase }),
     console: { repository: createConsoleRepository(adminDatabase) },
     // MOD-05-API-01: the PII reveal on the admin pool.
-    memberAdmin: { reveals: createMemberReveals({ store: createRevealStore(adminDatabase) }) },
+    memberAdmin: {
+      reveals: createMemberReveals({ store: createRevealStore(adminDatabase) }),
+      directory: createMemberDirectory(adminDatabase),
+    },
     // MOD-05-API-03a: Member 360 and the row-level reveal on the admin pool.
     member360: {
       reads: createMember360Store(adminDatabase),

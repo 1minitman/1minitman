@@ -231,6 +231,16 @@ GRANT EXECUTE ON FUNCTION mark_group_read(uuid, uuid, uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION set_group_reaction(uuid, uuid, uuid, text) TO app_api;
 GRANT EXECUTE ON FUNCTION remove_group_reaction(uuid, uuid, uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION group_message_audience(uuid, uuid, uuid) TO app_api;
+-- Migration 0171 (TRX-361): the group system card, for the calling member only (MOD-13's create).
+GRANT EXECUTE ON FUNCTION post_group_system_message(uuid, uuid, uuid, boolean) TO app_api;
+-- Migration 0175 (TRX-365): the owner and admin controls, for the calling member only.
+GRANT EXECUTE ON FUNCTION update_group(uuid, uuid, text, jsonb) TO app_api;
+GRANT EXECUTE ON FUNCTION delete_group(uuid, uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION set_group_member_role(uuid, uuid, uuid, group_role_t) TO app_api;
+GRANT EXECUTE ON FUNCTION transfer_group(uuid, uuid, uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION set_group_message_pinned(uuid, uuid, uuid, boolean) TO app_api;
+GRANT EXECUTE ON FUNCTION list_group_pinned(uuid, uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION group_update_audience(uuid, uuid) TO app_api;
 -- A member changes only the emoji of their own reaction (group_message_reactions_own_change). The
 -- member API writes reactions through set_group_reaction() and remove_group_reaction() (0158),
 -- which hold the emoji to groups.reaction_set (GAP-MOD12-36).
@@ -569,6 +579,13 @@ GRANT EXECUTE ON FUNCTION respond_meetup(uuid, uuid, rsvp_status_t, boolean) TO 
 GRANT EXECUTE ON FUNCTION propose_meetup_time(uuid, uuid, timestamptz) TO app_api;
 GRANT EXECUTE ON FUNCTION cancel_meetup(uuid, uuid, text) TO app_api;
 GRANT EXECUTE ON FUNCTION cancel_meetups_for_pair(uuid, uuid) TO app_api;
+-- Trusted contacts (migration 0165, P-0568, TRX-353): the member's add (one opt-in queued) and
+-- remove (live share links revoked); 0080's member policies stay the read path.
+GRANT EXECUTE ON FUNCTION add_trusted_contact(uuid, text, e164, otp_channel_t, text) TO app_api;
+GRANT EXECUTE ON FUNCTION remove_trusted_contact(uuid, uuid) TO app_api;
+-- A trusted contact's YES / STOP reply (migration 0180, P-0586, TRX-371): only the worker takes them.
+GRANT EXECUTE ON FUNCTION take_trusted_reply() TO app_worker;
+GRANT EXECUTE ON FUNCTION opt_out_trusted_number(e164) TO app_worker;
 -- Check-ins and help (migration 0161, P-0563, TRX-348): the member's answer and snooze; the
 -- escalation write for the member's own help and, as raiseEscalation(), for MOD-09 and MOD-14 on the
 -- admin and worker logins. checkin_response_window() and meetup_checkins_sync() have no grant.
@@ -576,10 +593,28 @@ GRANT EXECUTE ON FUNCTION answer_checkin(uuid, uuid, text) TO app_api;
 GRANT EXECUTE ON FUNCTION snooze_checkin(uuid, uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION raise_escalation(uuid, escalation_kind_t, uuid, uuid, uuid, uuid)
   TO app_api, app_admin_api, app_worker;
--- Migration 0194 (TRX-404): discovery_candidates() is the deck's one way to rule 12's candidates
--- (definer, 0007 actor guard, card-safe columns only). account_restriction_live() has no grant:
--- only that definer calls it.
-GRANT EXECUTE ON FUNCTION discovery_candidates(uuid, text, integer, boolean) TO app_api;
+
+-- Age checks (MOD-09-API-05, P-0502, migration 0178): the member API writes nothing here directly
+-- (the ID goes through submit_age_check(), a guarded definer) and reads, under row-level security,
+-- its own requests' columns the member is shown. REVOKE ALL also takes back any column grant, so
+-- the read columns are granted again after it; the admin API and the worker keep the blanket grant.
+REVOKE ALL ON age_verification_requests FROM app_api;
+GRANT SELECT (id, user_id, status, due_at, submitted_at, created_at, member_message_key)
+  ON age_verification_requests TO app_api;
+GRANT EXECUTE ON FUNCTION submit_age_check(uuid, uuid, text) TO app_api;
+-- Its row-level policy names app_api, so on a fresh cluster (migrations before roles) it is made
+-- here when missing; where it exists, migration 0178 owns it, so a roles run never replaces it.
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+     WHERE schemaname = current_schema() AND tablename = 'age_verification_requests'
+       AND policyname = 'age_check_member_read'
+  ) THEN
+    CREATE POLICY age_check_member_read ON age_verification_requests
+      FOR SELECT TO app_api USING (user_id = app_current_user_id());
+  END IF;
+END $$;
 
 -- Analytics: aggregates only.
 GRANT SELECT ON mv_admin_daily_kpis, mv_revenue_daily, mv_moderation_sla, v_research_summary TO app_readonly;

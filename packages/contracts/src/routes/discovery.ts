@@ -48,6 +48,7 @@ const member = {
   [RATE_LIMIT_POLICY_EXTENSION]: null,
 };
 const reactionLimited = { ...member, [RATE_LIMIT_POLICY_EXTENSION]: 'reactions.user' };
+const SESSION = ['unauthenticated', 'session_expired'] as const satisfies readonly ProblemCode[];
 
 export const discoveryDeckRoute = createRoute({
   ...member,
@@ -55,16 +56,10 @@ export const discoveryDeckRoute = createRoute({
   path: '/discovery/deck',
   summary: 'The discovery deck (D1)',
   description:
-    'Up to 10 cards for the tab, the daily counter, and the scarcity, empty or opening-soon block when it applies (rules 12–17). At the daily cap: 402 `quota_exhausted` with `limit`, `used` and `upsell` (`B0` for unverified, `D15` Premium for verified Free; rule 11). `international` needs `discovery.international` (Gold). `nearby` and `new` have no rule yet (GAP-MOD07-32, GAP-MOD07-33): 422 `validation` with `tab` `not_allowed`.',
+    'Up to 10 cards for the tab, the daily counter, and the scarcity, empty or opening-soon block when it applies (rules 12–17). At the daily cap: 402 `quota_exhausted` with `limit`, `used` and `upsell` (`B0` for unverified, `D15` Premium for verified Free; rule 11). `international` needs `discovery.international` (Gold).',
   request: { query: DeckQuerySchema },
   responses: {
-    ...problemResponses(
-      ...memberGuardProblems(),
-      'validation',
-      'quota_exhausted',
-      'entitlement',
-      'restricted',
-    ),
+    ...problemResponses(...SESSION, 'validation', 'quota_exhausted', 'entitlement', 'restricted'),
     200: { description: 'One page of the deck.', content: json(DeckSchema) },
   },
 });
@@ -309,7 +304,9 @@ export const adminSpotlightListRoute = createRoute({
   description: 'Scoped by country or city [ADM §1.1]. A read: no audit row.',
   request: { query: AdminSpotlightQuerySchema },
   responses: {
-    ...problemResponses(...memberGuardProblems(), ...ADMIN_READ, 'validation'),
+    // An admin route: the admin session problems, not the member guard's; an unknown or
+    // out-of-scope city reads as missing, so scope cannot be probed (P-0630, C3; MOD-01 rule 2).
+    ...problemResponses(...ADMIN_READ, 'validation', 'not_found'),
     200: { description: 'The turns.', content: json(AdminSpotlightListSchema) },
   },
 });

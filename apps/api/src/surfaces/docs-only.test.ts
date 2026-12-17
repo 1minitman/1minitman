@@ -11,8 +11,8 @@ const EXPECTED = [
   // MOD-06-API-04
   'POST /v1/verification/liveness/session',
   'POST /v1/verification/liveness/result',
-  // MOD-09-API-05
-  'POST /v1/me/age-check',
+  // MOD-07-API-02
+  'GET /v1/discovery/deck',
   // MOD-08-API-04
   // MOD-08-API-05
   'GET /v1/conversations/{id}/messages',
@@ -21,22 +21,15 @@ const EXPECTED = [
   // MOD-08-API-07
   // MOD-08-API-08
   // MOD-08-API-09
-  // MOD-12-API-07 and -08 (MOD-12-API-01, P-0533)
-  'PATCH /v1/groups/{id}',
-  'DELETE /v1/groups/{id}',
-  'PUT /v1/groups/{id}/members/{userId}/role',
-  'POST /v1/groups/{id}/transfer',
-  // MOD-13-API-05 to -07 (MOD-13-API-01, P-0548); MOD-13-API-02 mounted GET /v1/venues,
+  // MOD-13-API-06 and -07 (MOD-13-API-01, P-0548); MOD-13-API-05 mounted the trusted contacts; MOD-13-API-02 mounted GET /v1/venues,
   // MOD-13-API-03 the meet-up create, read, answer, proposal and cancel, MOD-13-API-04 the
   // check-in, snooze and help
   'POST /v1/meetups/{id}/feedback',
-  'GET /v1/me/trusted-contacts',
-  'POST /v1/me/trusted-contacts',
-  'DELETE /v1/me/trusted-contacts/{id}',
 ];
 
 /** The docs-only public routes (MOD-13-API-01, P-0548). */
-const EXPECTED_PUBLIC = ['GET /public/v1/share/{token}'];
+// MOD-13-API-06 (P-0577) mounted the share page; nothing public is docs-only now.
+const EXPECTED_PUBLIC: string[] = [];
 
 type Operation = Record<string, unknown>;
 const operations = (surface: 'member' | 'admin' | 'public') => {
