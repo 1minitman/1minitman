@@ -31,6 +31,7 @@ type Join = {
   src?: string | null;
   page?: string | null;
   consentVersion?: string | null;
+  consentHash?: Buffer | null;
 };
 const CONSENT_HASH = Buffer.alloc(32, 7);
 
@@ -69,7 +70,7 @@ const asApi = async <T>(
             ${j.cityText ?? null}, ${j.country ?? 'QW'}, 'en'::app_locale, false,
             ${hash(100 + (j.token ?? j.who ?? 1))}, ${j.campaign ?? null}, ${j.ref ?? null},
             ${j.src === undefined ? 'web' : j.src}, ${j.page === undefined ? '/waitlist' : j.page},
-            ${CONSENT_HASH}, ${j.consentVersion === undefined ? 'v1' : j.consentVersion})`;
+            ${j.consentHash === undefined ? CONSENT_HASH : j.consentHash}, ${j.consentVersion === undefined ? 'v1' : j.consentVersion})`;
         return row!;
       };
       result = await body(tx, { open: open!.id, live: live!.id, join });
@@ -161,7 +162,7 @@ describe.skipIf(!ready)('migration 0200: the public waitlist through two functio
     expect(out).toEqual({ r: { outcome: 'city_live', confirm_due: false }, n: 0 });
   });
 
-  test('every input is checked inside: anything else is 22023', async () => {
+  test('every input is checked inside: anything else is 22023 and stores nothing', async () => {
     const out = await asApi(async (tx, w) => {
       const cases: Record<string, Join> = {
         sms: { channel: 'sms' },
@@ -181,11 +182,16 @@ describe.skipIf(!ready)('migration 0200: the public waitlist through two functio
         long_page: { page: `/${'p'.repeat(200)}` },
         no_consent_version: { consentVersion: null },
         long_consent_version: { consentVersion: 'v'.repeat(41) },
+        no_consent_hash: { consentHash: null },
       };
-      const states: Record<string, string> = {};
+      const states: Record<string, string | number> = {};
       for (const [name, j] of Object.entries(cases)) {
         states[name] = await stateOf(tx, () => w.join({ who: 3, ...j }));
       }
+      await tx.unsafe('RESET ROLE');
+      const [n] = await tx<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM waitlist_entries WHERE identifier_hash = ${hash(3)}`;
+      states.rows = n!.n;
       return states;
     });
     expect(out).toEqual({
@@ -205,6 +211,8 @@ describe.skipIf(!ready)('migration 0200: the public waitlist through two functio
       long_page: '22023',
       no_consent_version: '22023',
       long_consent_version: '22023',
+      no_consent_hash: '22023',
+      rows: 0,
     });
   });
 
