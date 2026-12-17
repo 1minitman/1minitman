@@ -3,7 +3,7 @@ import { enqueueNotification, type Database, type Tx } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import type { FieldCipher } from '../../../platform/crypto';
 import { ProblemError } from '../../../platform/errors';
-import { addressHash, newToken, tokenHash } from '../../newsletter';
+import { addressHash, newToken, textHash, tokenHash } from '../../newsletter';
 
 // The website waitlist (MOD-15-API-08, P-0620; TRX-427; MOD-15 plan rule 18; [WEB W25], [WEB
 // §5.3]; api-coordinator 16 Dec 2026). The public API's login holds nothing on waitlist_entries:
@@ -26,6 +26,8 @@ export interface WaitlistJoin {
   cityText?: string | undefined;
   country: string;
   locale: AppLocale;
+  /** The version of the consent text the form showed (stored with the text's hash). */
+  consentTextVersion: string;
   marketingOptIn: boolean;
   sourcePage?: string | undefined;
   campaignCode?: string | undefined;
@@ -58,15 +60,22 @@ const isInputRefusal = (error: unknown): boolean => {
 export const postgresWaitlistStore = (deps: WaitlistStoreDeps): WaitlistStore => {
   const { database } = deps;
 
-  /** In production a consent text not yet published is no valid consent: 503. */
-  const requireConsent = async (tx: Pick<Tx, 'execute'>, locale: AppLocale) => {
+  /**
+   * The consent text as shown, in the locale or else English. Missing, or in production not yet
+   * published, it is no valid consent: 503.
+   */
+  const requireConsent = async (tx: Pick<Tx, 'execute'>, locale: AppLocale): Promise<string> => {
     const [row] = (await tx.execute(sql`
-      SELECT status FROM i18n_strings
+      SELECT status, value FROM i18n_strings
        WHERE key = ${CONSENT_KEY} AND locale IN (${locale}::app_locale, 'en')
-       ORDER BY (locale = ${locale}::app_locale) DESC LIMIT 1`)) as unknown as { status: string }[];
+       ORDER BY (locale = ${locale}::app_locale) DESC LIMIT 1`)) as unknown as {
+      status: string;
+      value: string;
+    }[];
     if (!row || (deps.appEnv === 'production' && row.status !== 'published')) {
       throw new ProblemError('dependency_unavailable', { detail: 'The waitlist is not open yet.' });
     }
+    return row.value;
   };
 
   return {
@@ -76,7 +85,7 @@ export const postgresWaitlistStore = (deps: WaitlistStoreDeps): WaitlistStore =>
       const email = input.email.trim().toLowerCase();
       try {
         return await database.db.transaction(async (tx) => {
-          await requireConsent(tx, input.locale);
+          const consent = await requireConsent(tx, input.locale);
           const [made] = (await tx.execute(sql`SELECT uuid_v7()::text AS id`)) as unknown as {
             id: string;
           }[];
@@ -94,7 +103,8 @@ export const postgresWaitlistStore = (deps: WaitlistStoreDeps): WaitlistStore =>
               ${input.cityId ?? null}::int, ${input.cityText ?? null}, ${input.country},
               ${input.locale}::app_locale, ${input.marketingOptIn}, ${bytes(tokenHash(token))},
               ${input.campaignCode ?? null}, ${input.refCode ?? null}, ${input.src ?? null},
-              ${input.sourcePage ?? null})`)) as unknown as {
+              ${input.sourcePage ?? null}, ${bytes(textHash(consent))},
+              ${input.consentTextVersion})`)) as unknown as {
             outcome: 'submitted' | 'city_live';
             confirm_due: boolean;
           }[];

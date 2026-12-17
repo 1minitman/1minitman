@@ -18,11 +18,24 @@
 --    sealed parameter).
 -- 4. `waitlist.consent` (i18n, en): the consent wording, a draft placeholder. The API answers 503 in
 --    production until the owner publishes it (owner copy list).
+-- 5. Two columns record which consent text was accepted: `consent_text_hash` (the SHA-256 of the
+--    text the API read and showed) and `consent_text_version` (as the form sent it, 1 to 40
+--    characters, checked in waitlist_join), as newsletter_subscribers keeps them. Older rows
+--    (none in production) have none.
 --
 -- EXECUTE goes to app_api in roles.sql (no role is named here: CI migrates before the roles exist).
---   * Safe on a live database: new functions, one template row, one string; no table rewrite.
---   * Safe to run a second time: CREATE OR REPLACE, guarded UPDATE, ON CONFLICT DO NOTHING.
---   * Down: drop the two functions; W01's deep link back to `/waitlist/confirm`; delete the string.
+--   * Safe on a live database: two nullable columns, new functions, one template row, one string;
+--     no table rewrite.
+--   * Safe to run a second time: ADD COLUMN IF NOT EXISTS, CREATE OR REPLACE, guarded UPDATE, ON CONFLICT DO NOTHING.
+--   * Down: drop the two functions and the two columns; W01's deep link back to `/waitlist/confirm`; delete the string.
+
+-- 0 ------------------------------------------------------------------------------------------
+-- Which consent text the person accepted (compliance; coordinator 17 Dec 2026), as the newsletter
+-- keeps it: the SHA-256 of the text as shown and the version the form sent.
+ALTER TABLE waitlist_entries
+  ADD COLUMN IF NOT EXISTS consent_text_hash sha256_hash,
+  ADD COLUMN IF NOT EXISTS consent_text_version text
+    CHECK (char_length(consent_text_version) BETWEEN 1 AND 40);
 
 -- 1 ------------------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION waitlist_join(
@@ -39,7 +52,9 @@ CREATE OR REPLACE FUNCTION waitlist_join(
   p_campaign_code      text,
   p_ref_code           text,
   p_src                text,
-  p_source_page        text
+  p_source_page        text,
+  p_consent_text_hash  sha256_hash,
+  p_consent_text_version text
 ) RETURNS TABLE (outcome text, entry_id uuid, confirm_due boolean)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE
@@ -48,8 +63,12 @@ DECLARE
   v_new    uuid;
 BEGIN
   IF p_id IS NULL OR p_identifier_hash IS NULL OR p_confirm_token_hash IS NULL
+     OR p_consent_text_hash IS NULL
      OR p_locale IS NULL OR p_marketing_opt_in IS NULL THEN
     RAISE EXCEPTION 'missing input' USING ERRCODE = '22023';
+  END IF;
+  IF p_consent_text_version IS NULL OR char_length(p_consent_text_version) NOT BETWEEN 1 AND 40 THEN
+    RAISE EXCEPTION 'consent text version' USING ERRCODE = '22023';
   END IF;
   IF p_channel IS DISTINCT FROM 'email' THEN
     RAISE EXCEPTION 'e-mail only' USING ERRCODE = '22023';
@@ -93,10 +112,11 @@ BEGIN
 
   INSERT INTO waitlist_entries (id, channel, identifier_hash, identifier_enc, city_id, city_text,
                                 country, locale, status, consented_at, marketing_opt_in,
-                                confirm_token_hash, campaign_code, ref_code, src, source_page)
+                                confirm_token_hash, campaign_code, ref_code, src, source_page,
+                                consent_text_hash, consent_text_version)
   VALUES (p_id, 'email', p_identifier_hash, p_identifier_enc, p_city_id, v_text, p_country,
           p_locale, 'pending', now(), p_marketing_opt_in, p_confirm_token_hash, p_campaign_code,
-          p_ref_code, p_src, p_source_page)
+          p_ref_code, p_src, p_source_page, p_consent_text_hash, p_consent_text_version)
   ON CONFLICT (identifier_hash, coalesce(city_id, 0), lower(coalesce(city_text, '')))
     WHERE status <> 'deleted'
   DO NOTHING
@@ -106,9 +126,9 @@ BEGIN
   RETURN QUERY SELECT 'submitted'::text, v_new, v_new IS NOT NULL;
 END $$;
 REVOKE ALL ON FUNCTION waitlist_join(uuid, text, sha256_hash, bytea, integer, text, text, app_locale,
-  boolean, sha256_hash, text, text, text, text) FROM PUBLIC;
+  boolean, sha256_hash, text, text, text, text, sha256_hash, text) FROM PUBLIC;
 COMMENT ON FUNCTION waitlist_join(uuid, text, sha256_hash, bytea, integer, text, text, app_locale,
-  boolean, sha256_hash, text, text, text, text) IS 'The public waitlist join (rule 18, P-0620, migration 0200): e-mail only, inputs checked; pending until confirmed; a live city answers city_live and stores nothing; a duplicate changes nothing and answers submitted; confirm_due says whether W01 should go (the caller never shows it).';
+  boolean, sha256_hash, text, text, text, text, sha256_hash, text) IS 'The public waitlist join (rule 18, P-0620, migration 0200): e-mail only, inputs checked; pending until confirmed; a live city answers city_live and stores nothing; a duplicate changes nothing and answers submitted; confirm_due says whether W01 should go (the caller never shows it).';
 
 -- 2 ------------------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION waitlist_confirm(p_token_hash sha256_hash) RETURNS boolean

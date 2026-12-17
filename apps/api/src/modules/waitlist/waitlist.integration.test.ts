@@ -57,6 +57,7 @@ describe.skipIf(!apiUrl || !ownerUrl)('the waitlist on PostgreSQL', () => {
       cityText: `Fx Town ${run}`,
       country: 'NG',
       locale: 'en',
+      consentTextVersion: 'v1',
       marketingOptIn: false,
       sourcePage: '/waitlist',
       ...over,
@@ -139,5 +140,37 @@ describe.skipIf(!apiUrl || !ownerUrl)('the waitlist on PostgreSQL', () => {
       expect((error as ProblemError).code).toBe('dependency_unavailable');
     }
     expect(await entries(6)).toHaveLength(0);
+  });
+
+  test('the consent text accepted is stored: the SHA-256 of the text read, and the version shown', async () => {
+    await join(7, { consentTextVersion: 'v2026-12' });
+    const [consent] = await owner<{ value: string }[]>`
+      SELECT value FROM i18n_strings WHERE key = 'waitlist.consent' AND locale = 'en'`;
+    const [row] = await owner<{ hash: Buffer; version: string }[]>`
+      SELECT consent_text_hash AS hash, consent_text_version AS version FROM waitlist_entries
+       WHERE identifier_hash = ${Buffer.from(addressHash(address(7)))}`;
+    expect(row!.version).toBe('v2026-12');
+    expect(row!.hash.equals(createHash('sha256').update(consent!.value, 'utf8').digest())).toBe(
+      true,
+    );
+  });
+
+  test('an unknown country is 422 validation (the function refuses it before the key would)', async () => {
+    const error = await join(8, { country: 'ZZ' }).catch((e: unknown) => e);
+    expect((error as ProblemError).code).toBe('validation');
+    expect(await entries(8)).toHaveLength(0);
+  });
+
+  test('no consent text at all is 503 outside production too, and nothing is stored', async () => {
+    // Hidden for this test only, under another key, and put back however the test ends.
+    const hidden = `waitlist.consent_hidden_${run}`;
+    await owner`UPDATE i18n_strings SET key = ${hidden} WHERE key = 'waitlist.consent'`;
+    try {
+      const error = await join(9).catch((e: unknown) => e);
+      expect((error as ProblemError).code).toBe('dependency_unavailable');
+    } finally {
+      await owner`UPDATE i18n_strings SET key = 'waitlist.consent' WHERE key = ${hidden}`;
+    }
+    expect(await entries(9)).toHaveLength(0);
   });
 });

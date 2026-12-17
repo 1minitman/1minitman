@@ -26,7 +26,13 @@ type Join = {
   country?: string;
   token?: number;
   campaign?: string | null;
+  identifier?: Buffer | null;
+  ref?: string | null;
+  src?: string | null;
+  page?: string | null;
+  consentVersion?: string | null;
 };
+const CONSENT_HASH = Buffer.alloc(32, 7);
 
 /** Runs `body` as app_api inside a rolled-back owner transaction with the fixtures in place. */
 const asApi = async <T>(
@@ -58,9 +64,12 @@ const asApi = async <T>(
         const [row] = await tx<{ outcome: string; confirm_due: boolean }[]>`
           SELECT outcome, confirm_due FROM waitlist_join(
             ${j.id ?? crypto.randomUUID()}::uuid, ${j.channel ?? 'email'}, ${hash(j.who ?? 1)},
-            ${sealed}, ${j.cityId === undefined ? open!.id : j.cityId}::int,
+            ${j.identifier === undefined ? sealed : j.identifier},
+            ${j.cityId === undefined ? open!.id : j.cityId}::int,
             ${j.cityText ?? null}, ${j.country ?? 'QW'}, 'en'::app_locale, false,
-            ${hash(100 + (j.token ?? j.who ?? 1))}, ${j.campaign ?? null}, NULL, 'web', '/waitlist')`;
+            ${hash(100 + (j.token ?? j.who ?? 1))}, ${j.campaign ?? null}, ${j.ref ?? null},
+            ${j.src === undefined ? 'web' : j.src}, ${j.page === undefined ? '/waitlist' : j.page},
+            ${CONSENT_HASH}, ${j.consentVersion === undefined ? 'v1' : j.consentVersion})`;
         return row!;
       };
       result = await body(tx, { open: open!.id, live: live!.id, join });
@@ -99,7 +108,7 @@ describe.skipIf(!ready)('migration 0200: the public waitlist through two functio
                has_table_privilege('app_api', 'waitlist_entries', 'UPDATE') AS upd,
                has_function_privilege('app_api', 'waitlist_confirm(sha256_hash)', 'EXECUTE') AS conf,
                has_function_privilege('app_api',
-                 'waitlist_join(uuid, text, sha256_hash, bytea, integer, text, text, app_locale, boolean, sha256_hash, text, text, text, text)',
+                 'waitlist_join(uuid, text, sha256_hash, bytea, integer, text, text, app_locale, boolean, sha256_hash, text, text, text, text, sha256_hash, text)',
                  'EXECUTE') AS join`;
       const insert = await stateOf(
         tx,
@@ -163,6 +172,15 @@ describe.skipIf(!ready)('migration 0200: the public waitlist through two functio
         unknown_city: { cityId: 2_000_000_000 },
         long_name: { cityId: null, cityText: 'x'.repeat(61) },
         bad_campaign: { campaign: 'Not Valid' },
+        // Each refused by the function's own check, before the table's CHECK or key (23514, 23503).
+        empty_identifier: { identifier: Buffer.alloc(0) },
+        long_identifier: { identifier: Buffer.alloc(1025, 1) },
+        country_zz: { cityId: null, cityText: 'Somewhere', country: 'ZZ' },
+        long_ref: { ref: 'r'.repeat(41) },
+        other_src: { src: 'other' },
+        long_page: { page: `/${'p'.repeat(200)}` },
+        no_consent_version: { consentVersion: null },
+        long_consent_version: { consentVersion: 'v'.repeat(41) },
       };
       const states: Record<string, string> = {};
       for (const [name, j] of Object.entries(cases)) {
@@ -179,7 +197,27 @@ describe.skipIf(!ready)('migration 0200: the public waitlist through two functio
       unknown_city: '22023',
       long_name: '22023',
       bad_campaign: '22023',
+      empty_identifier: '22023',
+      long_identifier: '22023',
+      country_zz: '22023',
+      long_ref: '22023',
+      other_src: '22023',
+      long_page: '22023',
+      no_consent_version: '22023',
+      long_consent_version: '22023',
     });
+  });
+
+  test('the consent text accepted is stored with the entry: its hash and the version shown', async () => {
+    const out = await asApi(async (tx, w) => {
+      await w.join({ who: 8, consentVersion: 'v2026-12' });
+      await tx.unsafe('RESET ROLE');
+      const [row] = await tx<{ hash: boolean; version: string }[]>`
+        SELECT consent_text_hash = ${CONSENT_HASH} AS hash, consent_text_version AS version
+          FROM waitlist_entries WHERE identifier_hash = ${hash(8)}`;
+      return row;
+    });
+    expect(out).toEqual({ hash: true, version: 'v2026-12' });
   });
 
   test('confirm: pending to confirmed once by the token; again, or any other token, answers false', async () => {

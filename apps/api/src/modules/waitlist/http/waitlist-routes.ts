@@ -39,6 +39,7 @@ export const mountWaitlistRoutes = (router: Router, deps: WaitlistRoutesDeps) =>
       cityText: body.city_text,
       country: body.country,
       locale: body.locale,
+      consentTextVersion: body.consent_text_version,
       marketingOptIn: body.marketing_opt_in,
       sourcePage: body.source_page,
       campaignCode: body.campaign_code,

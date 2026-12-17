@@ -107,6 +107,7 @@ describe('waitlist routes', () => {
           cityText: undefined,
           country: 'NG',
           locale: 'en',
+          consentTextVersion: 'v1',
           marketingOptIn: false,
           sourcePage: '/waitlist',
           campaignCode: 'launch',
@@ -134,10 +135,11 @@ describe('waitlist routes', () => {
     expect(calls).toEqual([]);
   });
 
-  test('422: a phone join (GAP-MOD15-23), both or neither city, an address that is none', async () => {
+  test('422 and the store untouched: the 18+ tick missing, a phone join (GAP-MOD15-23), both or neither city, an address that is none', async () => {
     const { store, calls } = recording();
     const { post, formToken } = await setup({ store });
     for (const extra of [
+      { age_confirmed: false },
       { channel: 'sms' },
       { city_text: 'Lagos' },
       { city_id: undefined },

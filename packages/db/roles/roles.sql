@@ -390,7 +390,7 @@ GRANT EXECUTE ON FUNCTION waitlist_count_outside(iso_country) TO app_api;
 -- MOD-15-API-08 (P-0620, TRX-427, migration 0200): the public waitlist joins and confirms only
 -- through these two functions; app_api still holds nothing on waitlist_entries.
 GRANT EXECUTE ON FUNCTION waitlist_join(uuid, text, sha256_hash, bytea, integer, text, text,
-  app_locale, boolean, sha256_hash, text, text, text, text) TO app_api;
+  app_locale, boolean, sha256_hash, text, text, text, text, sha256_hash, text) TO app_api;
 GRANT EXECUTE ON FUNCTION waitlist_confirm(sha256_hash) TO app_api;
 -- mark_likes_seen() (migration 0068, TRX-246): only the member API's likes list calls it.
 GRANT EXECUTE ON FUNCTION mark_likes_seen(uuid[]) TO app_api;
