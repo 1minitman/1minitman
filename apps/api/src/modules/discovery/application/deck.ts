@@ -19,6 +19,7 @@ import type {
   EntitlementCheck,
   PresenceReader,
   QuotaPort,
+  RefillQueue,
 } from './deck-ports';
 import type { ServedSet } from './served-set';
 import {
@@ -30,8 +31,9 @@ import {
 
 // MOD-07-API-02 (P-0428, TRX-233): `GET /v1/discovery/deck` (MOD-07 plan §4.1, rules 12–17). The
 // ranked candidate ids are cached per tab; each page serves up to 10 not served today and adds
-// them to the served set; the cache is rebuilt in the request when it runs low (refilled inline:
-// `feed.refill` is not built, flagged in TRX-233).
+// them to the served set. P-0622 (TRX-405): under 15 unserved the tab is queued for `feed.refill`
+// (the worker rebuilds the list within a minute); the request rebuilds it inline only when the
+// cache is missing or cannot fill this page.
 
 export interface DeckDeps {
   candidates: CandidateSource;
@@ -44,6 +46,10 @@ export interface DeckDeps {
   restriction: RestrictionCheck;
   entitlements: EntitlementCheck;
   quota: QuotaPort;
+  /** `feed.refill`'s queue (P-0622). Absent: a low list is rebuilt inline, as before. */
+  refill?: RefillQueue;
+  /** A queue failure never fails the deck (the list still serves; the next request asks again). */
+  onRefillError?: (error: unknown) => void;
 }
 
 export const createDeck = (deps: DeckDeps) => {
@@ -98,10 +104,17 @@ export const createDeck = (deps: DeckDeps) => {
 
       let cached = await deps.cache.get(memberId, tab);
       let seen = await servedOf(cached ?? []);
-      if (!cached || needsRefill(cached.length - seen.size)) {
+      const unserved = cached ? cached.length - seen.size : 0;
+      if (!cached || unserved < allowance || (!deps.refill && needsRefill(unserved))) {
         // Ranked by the query itself (rule 13, on coarse facts only).
         cached = await deps.candidates.candidates(memberId, tab, DECK_CACHE_SIZE);
         seen = await servedOf(cached);
+      } else if (deps.refill && needsRefill(unserved)) {
+        try {
+          await deps.refill.request(memberId, tab);
+        } catch (error) {
+          deps.onRefillError?.(error);
+        }
       }
       const { page, rest } = servePage(cached, seen, allowance);
       await deps.cache.set(memberId, tab, rest);

@@ -242,7 +242,7 @@ afterAll(async () => {
 }, 180_000);
 
 describe.skipIf(!ready)('0194 · discovery_candidates()', () => {
-  test('one definer with a pinned search_path, card-safe columns only, executable by app_api only', async () => {
+  test('one definer with a pinned search_path, card-safe columns only, executable by the member API and the worker only', async () => {
     const found = await owner<
       {
         name: string;
@@ -278,7 +278,8 @@ describe.skipIf(!ready)('0194 · discovery_candidates()', () => {
         config: ['search_path=public, pg_temp'],
         result:
           'TABLE(rank integer, user_id uuid, spotlight boolean, shared_specs text[], last_active text, distance_band text)',
-        grantees: ['app_api'],
+        // app_worker since 0195: feed.refill rebuilds the cached lists (P-0622).
+        grantees: ['app_api', 'app_worker'],
         publicRole: false,
       },
     ]);

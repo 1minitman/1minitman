@@ -2,7 +2,12 @@ import { withMemberTx, type Database } from '@1minitman/db';
 import type { EntitlementResolver } from '@1minitman/entitlements';
 import type { RedisClient } from 'bun';
 import { sql } from 'drizzle-orm';
-import type { CandidateSource, EntitlementCheck, QuotaPort } from '../application/deck-ports';
+import type {
+  CandidateSource,
+  EntitlementCheck,
+  QuotaPort,
+  RefillQueue,
+} from '../application/deck-ports';
 import { capPayload, type SpecQuota, type SpecViewLedger } from '../application/spec-quota';
 import type { LastActive } from '../domain/deck';
 import { memberLocalDay } from './member-local-day';
@@ -64,13 +69,13 @@ export const postgresCandidateSource = (
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const within = async <T>(work: Promise<T>, ms: number): Promise<T> => {
+const within = async <T>(work: Promise<T>, ms: number, what: string): Promise<T> => {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
       work,
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error('served set timed out')), ms);
+        timer = setTimeout(() => reject(new Error(`${what} timed out`)), ms);
       }),
     ]);
   } finally {
@@ -102,6 +107,7 @@ export const specQuotaPort = (deps: QuotaPortDeps): QuotaPort => ({
     const served: unknown = await within(
       deps.redis.send('SMEMBERS', [(deps.prefix ?? '') + servedKey(memberId, localDay)]),
       deps.timeoutMs ?? SERVED_TIMEOUT_MS,
+      'served set',
     );
     // Only UUIDs reach the array literal; the set holds nothing else.
     const ids = Array.isArray(served)
@@ -125,5 +131,33 @@ export const specQuotaPort = (deps: QuotaPortDeps): QuotaPort => ({
       deps.ledger.role(tx, memberId),
     );
     return { ...capPayload({ role, used, limit }) };
+  },
+});
+
+/** The worker's queue key (apps/worker/src/jobs/feed-refill.ts reads the same set and format). */
+export const FEED_REFILL_SET = 'feed:refill';
+
+/**
+ * `feed.refill`'s queue: `SADD feed:refill <member>:<tab>:<0|1>`, the flag being the member's
+ * deal-breaker entitlement now (the worker has no entitlement resolver, and the list it builds is
+ * for this member's next minute). A set, so a member's tab waits once however often it is asked.
+ */
+export const redisRefillQueue = (deps: {
+  redis: Pick<RedisClient, 'send'>;
+  entitlements: { dealbreakers(memberId: string): Promise<boolean> };
+  /** `prefix` is for tests on the shared development Redis; production uses none. */
+  prefix?: string;
+  timeoutMs?: number;
+}): RefillQueue => ({
+  async request(memberId, tab) {
+    const flag = (await deps.entitlements.dealbreakers(memberId)) ? '1' : '0';
+    await within(
+      deps.redis.send('SADD', [
+        (deps.prefix ?? '') + FEED_REFILL_SET,
+        `${memberId}:${tab}:${flag}`,
+      ]),
+      deps.timeoutMs ?? SERVED_TIMEOUT_MS,
+      'refill queue',
+    );
   },
 });
