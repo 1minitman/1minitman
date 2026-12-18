@@ -147,10 +147,31 @@ describe('PM5 password and security', () => {
     });
   });
 
+  it('while the list loads, the button keeps its label, disabled, and a press does nothing', async () => {
+    let answer: (sessions: MemberSession[]) => void = () => {};
+    calls.sessions.mockReturnValue(new Promise<MemberSession[]>((done) => (answer = done)));
+    await withQueries(<Security />);
+    const button = await screen.findByTestId('security.signOutOthers');
+    expect(screen.getByText('Sign out of all other devices')).toBeOnTheScreen();
+    expect(screen.queryByText('✓ Only this device is signed in')).toBeNull();
+    expect(button.props.accessibilityState).toMatchObject({ disabled: true });
+    await fireEvent.press(button);
+    expect(calls.endOtherSessions).not.toHaveBeenCalled();
+    answer(SESSIONS);
+    await waitFor(() =>
+      expect(screen.getByTestId('security.signOutOthers').props.accessibilityState).toMatchObject({
+        disabled: false,
+      }),
+    );
+  });
+
   it('a refused sign-out, or a list that cannot load, is an assertive alert', async () => {
     calls.endOtherSessions.mockRejectedValue(refusal('rate_limited', { status: 429 }));
     await withQueries(<Security />);
-    await fireEvent.press(await screen.findByTestId('security.signOutOthers'));
+    // The button is there, disabled, before the list loads: press it once the list is in
+    // (P-0666, a CI flake on a slow runner).
+    await screen.findByTestId(`security.device.${SESSIONS[1]!.id}`);
+    await fireEvent.press(screen.getByTestId('security.signOutOthers'));
     expect(await screen.findByTestId('security.error')).toHaveProp(
       'accessibilityLiveRegion',
       'assertive',

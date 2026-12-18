@@ -143,8 +143,14 @@ export default function Security() {
           </View>
         )}
         <View className="mt-2.5">
+          {/* "Only this device" is a fact about a list that has loaded: while it loads or after it
+              failed, the button keeps its usual label, disabled (P-0666). */}
           <Button
-            label={others > 0 ? t('security.signOutOthers') : t('security.onlyThisDevice')}
+            label={
+              others > 0 || !sessions.isSuccess
+                ? t('security.signOutOthers')
+                : t('security.onlyThisDevice')
+            }
             variant="secondary"
             testID="security.signOutOthers"
             disabled={busy || others === 0}
