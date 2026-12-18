@@ -25,8 +25,11 @@ import {
   type GroupsReads,
 } from '../modules/groups';
 import {
+  mountEscalationRoutes,
   mountMeetupsRoutes,
   mountShareRoutes,
+  type EscalationRoutesDeps,
+  type Escalations,
   type SharePage,
   mountTrustedContactsRoutes,
   type TrustedContacts,
@@ -35,7 +38,13 @@ import {
   type VenuesSearch,
 } from '../modules/meetups';
 import { registerDocsOnlyMemberRoutes, registerDocsOnlyPublicRoutes } from './docs-only';
-import { mountMemberBillingRoutes, type MemberBillingStore } from '../modules/billing';
+import {
+  mountAdminBillingReadRoutes,
+  mountMemberBillingRoutes,
+  type AdminBillingStore,
+  type AdminBillingWrites,
+  type MemberBillingStore,
+} from '../modules/billing';
 import type { Bucket, ObjectStorage } from '../platform/storage';
 import { SURFACES, WEBHOOKS_BASE_PATH, type SurfaceName } from '@1minitman/contracts';
 import {
@@ -121,6 +130,12 @@ import {
   type TemplateRepository,
 } from '../modules/notifications';
 import { mountLegalAdminRoutes, type LegalRepository } from '../modules/legal-documents';
+import {
+  mountAdminConsentRoutes,
+  mountMemberConsentRoutes,
+  type AdminConsentReads,
+  type MemberConsents,
+} from '../modules/privacy';
 import {
   mountConfigAdminRoutes,
   mountConfigRoute,
@@ -214,11 +229,9 @@ import {
 } from '../modules/support';
 import {
   mountMemberActionRoutes,
-  mountSanctionRoutes,
   mountStandingRoutes,
   type AppealService,
   type MemberActions,
-  type Sanctions,
   type StandingService,
 } from '../modules/member-administration';
 import { mountPromptRoutes, type Prompts } from '../modules/profile-prompts';
@@ -404,6 +417,14 @@ export interface SurfaceDeps {
     scopesOf: ModerationRoutesDeps['scopesOf'];
   };
   /**
+   * MOD-13-API-09: A15, the safety desk. Left out, the routes exist and answer 503; `scopesOf`
+   * reads an admin's scopes for a permission (`adminScopes`).
+   */
+  safetyDesk?: {
+    escalations: Escalations;
+    scopesOf: EscalationRoutesDeps['scopesOf'];
+  };
+  /**
    * MOD-06-API-07: A12, the Black Badge review. Left out, the routes exist and answer 503;
    * `adminChecks` (the admin pipeline's ports) decides whether "Also ban" may be asked.
    */
@@ -444,6 +465,8 @@ export interface SurfaceDeps {
   configAdmin?: { repository?: ConfigAdminRepository; dropFlagCache?: () => Promise<void> };
   /** MOD-16-API-01: A30 legal documents; absent, the routes answer 503. */
   legalDocuments?: LegalRepository;
+  /** MOD-16-API-02: A36 Consents (`GET /admin/v1/privacy/consents`); absent, it answers 503. */
+  privacyConsents?: AdminConsentReads;
   /** MOD-11 admin templates; absent, the routes answer 503. */
   notificationTemplates?: { repository?: TemplateRepository; preview?: TemplatePreview };
   /** MOD-11-API-06: the A26 logs and e-mail suppressions; absent, the routes answer 503. */
@@ -504,6 +527,11 @@ export interface SurfaceDeps {
   /** MOD-03-API-03b: `PATCH /v1/me/onboarding`, `POST /v1/me/onboarding/complete`. Absent, 503. */
   memberOnboarding?: Onboarding;
   memberSetup?: MemberSetup;
+  /**
+   * MOD-16-API-02: `GET /v1/me/consents` and `PUT /v1/me/privacy/sensitive`. Absent, both answer
+   * 503 after their guard.
+   */
+  memberConsents?: MemberConsents;
   /** MOD-08-API-05: the chat reads (list and search mounted). */
   memberChat?: ChatReads;
   /** MOD-12-API-02: the Groups list and read. */
@@ -549,6 +577,10 @@ export interface SurfaceDeps {
   memberReports?: Reports;
   /** MOD-10-API-05a: BL1 and BL2. Absent, the three routes answer 503. */
   memberBilling?: MemberBillingStore;
+  /** MOD-10-API-10a: the admin billing reads (A19, A21–A23). Absent, each answers 503. */
+  adminBilling?: AdminBillingStore;
+  /** MOD-10-API-10b: the A19 writes. Absent, each answers 503 after its guard. */
+  adminBillingWrites?: AdminBillingWrites;
   /** The receipt PDFs' storage; absent, `GET /v1/me/invoices/{id}/pdf` answers 503. */
   invoiceStorage?: { storage: ObjectStorage; bucket: Bucket };
   /** MOD-07-API-07: D2 status. */
@@ -579,8 +611,6 @@ export interface SurfaceDeps {
   memberAgeCheck?: AgeCheckSubmitter;
   /** MOD-05-API-04: non-sanction member actions. Absent, the routes answer 503. */
   memberActions?: MemberActions;
-  /** MOD-05-API-05: A11 restrict, suspend and lift. Absent, the routes answer 503. */
-  memberSanctions?: Sanctions;
   /** MOD-11-API-05c-b: the member's announcements. Absent, both routes answer 503. */
   memberAnnouncements?: MemberAnnouncements;
   memberPushTokens?: MemberPushTokens;
@@ -704,6 +734,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountMemberSetupRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberSetup ? { setup: deps.memberSetup } : {}),
+    });
+    // MOD-16-API-02 (P-0592): the consent history and the sensitive-data switches.
+    mountMemberConsentRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberConsents ? { consents: deps.memberConsents } : {}),
     });
     mountReactionRoutes(router, {
       guards: deps.auth.member,
@@ -990,6 +1025,15 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       ...(deps.spotlight?.scopesOf ? { scopesOf: deps.spotlight.scopesOf } : {}),
     });
     // MOD-15-API-02: A28 pages, sections and blocks.
+    // MOD-10-API-10a: the admin billing reads.
+    mountAdminBillingReadRoutes(router, {
+      guards: deps.auth.admin,
+      ...(deps.adminBilling ? { billing: deps.adminBilling } : {}),
+      ...(deps.invoiceStorage ? { invoices: deps.invoiceStorage } : {}),
+      ...(deps.adminBillingWrites ? { writes: deps.adminBillingWrites } : {}),
+      idempotency: deps.idempotency,
+      ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+    });
     mountCmsAdminRoutes(router, {
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
@@ -1049,15 +1093,15 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       ...(deps.legalDocuments ? { repository: deps.legalDocuments } : {}),
       ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
     });
+    // MOD-16-API-02 (P-0592): A36 Consents, consent state only.
+    mountAdminConsentRoutes(router, {
+      guards: deps.auth.admin,
+      ...(deps.privacyConsents ? { reads: deps.privacyConsents } : {}),
+    });
     mountLogAdminRoutes(router, {
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
       ...(deps.notificationLogs ? { logs: deps.notificationLogs } : {}),
-    });
-    mountSanctionRoutes(router, {
-      guards: deps.auth.admin,
-      idempotency: deps.idempotency,
-      ...(deps.memberSanctions ? { sanctions: deps.memberSanctions } : {}),
     });
     mountModerationRoutes(router, {
       guards: deps.auth.admin,
@@ -1105,6 +1149,13 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       ...(deps.adminGroups
         ? { groups: deps.adminGroups.groups, scopesOf: deps.adminGroups.scopesOf }
         : {}),
+    });
+    // MOD-13-API-09: A15, the safety desk (queue, detail, acknowledge, a timeline step, assign).
+    mountEscalationRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      scopesOf: deps.safetyDesk?.scopesOf ?? noScopes,
+      ...(deps.safetyDesk ? { escalations: deps.safetyDesk.escalations } : {}),
     });
     mountBadgeAdminRoutes(router, {
       guards: deps.auth.admin,

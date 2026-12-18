@@ -104,7 +104,7 @@ const harness = (
     },
     signal,
     billing: options.billingFails
-      ? { ...noopBillingPort, applyCredit: () => Promise.reject(new Error('down')) }
+      ? { applyCredit: () => Promise.reject(new Error('down')) }
       : noopBillingPort,
     logger: { warn: (message) => void warnings.push(message) },
     now: () => NOW,
