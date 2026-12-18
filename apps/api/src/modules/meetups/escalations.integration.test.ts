@@ -36,6 +36,33 @@ const url = process.env.ADMIN_DATABASE_URL;
  */
 const PHONE_RUN = String(Math.floor(Math.random() * 100_000)).padStart(5, '0');
 const phone = (last4: string) => `+23480${PHONE_RUN}${last4}`;
+/** The alerted check-in's coarse point: distinctive digits the leak checks look for (P-0685). */
+const CHECKIN_COORDINATES = ['3.4219371', '6.4281953'] as const;
+const CHECKIN_POINT = `SRID=4326;POINT(${CHECKIN_COORDINATES[0]} ${CHECKIN_COORDINATES[1]})`;
+
+/**
+ * The leak check's text (P-0685, after P-0597): the whole answer, with ids and timestamps cut out
+ * of every string value (a space, so the halves cannot join into new digits) and generated
+ * references blanked by key. Four random digits turn up in a UUIDv7 or a timestamp by chance; a
+ * member's number or a contact's name cannot.
+ */
+const UUID_IN = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+const ISO_TIME_IN = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})?/g;
+const GENERATED_KEYS = new Set(['public_ref', 'next_cursor']);
+const withoutGenerated = (value: unknown, key = ''): unknown => {
+  if (typeof value === 'string')
+    return GENERATED_KEYS.has(key) ? '' : value.replace(UUID_IN, ' ').replace(ISO_TIME_IN, ' ');
+  if (Array.isArray(value)) return value.map((inner) => withoutGenerated(inner, key));
+  if (value !== null && typeof value === 'object')
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>).map(([name, inner]) => [
+        name,
+        withoutGenerated(inner, name),
+      ]),
+    );
+  return value;
+};
+const leakText = (body: unknown) => JSON.stringify(withoutGenerated(body));
 
 type Who = { adminId: string; cookie: string };
 type Json = Record<string, unknown>;
@@ -186,7 +213,7 @@ describe.skipIf(!url)('A15 safety desk on PostgreSQL', () => {
       INSERT INTO safety_checkins (meetup_id, user_id, status, due_at, respond_by, snooze_count,
                                    alert_sent_at, last_coarse_location)
       VALUES (${m!.id}::uuid, ${userId}::uuid, 'alerted', now() - interval '1 hour',
-              now() - interval '45 minutes', 1, now(), 'SRID=4326;POINT(3.4219 6.4281)')
+              now() - interval '45 minutes', 1, now(), ${CHECKIN_POINT})
       ON CONFLICT (meetup_id, user_id) DO UPDATE
         SET status = 'alerted', snooze_count = 1, alert_sent_at = now(),
             last_coarse_location = EXCLUDED.last_coarse_location
@@ -368,12 +395,16 @@ describe.skipIf(!url)('A15 safety desk on PostgreSQL', () => {
   });
 
   test('the row and the detail: the queue columns without a name, number or place; the cards with the last four digits only', async () => {
-    const a = await member('NG', lagos, phone('0001'));
+    // Long, distinctive sensitive values (P-0685): a check for them proves something.
+    const memberPhone = phone('0001');
+    const contactName = `Kemi Adeyemi-Okafor ${run}`;
+    const contactPhone = '+2348039990042';
+    const a = await member('NG', lagos, memberPhone);
     const { meetupId, checkinId, other } = await missedDate(a);
     // Nigeria's emergency number is seeded (112, OD-09).
     const [contact] = await database.db.execute<{ id: string }>(sql`
       INSERT INTO trusted_contacts (user_id, name, phone, channel, status, relationship, opt_in_sent_at, opted_in_at)
-      VALUES (${a}::uuid, 'Kemi', '+2348039990042', 'sms', 'active', 'sister', now(), now())
+      VALUES (${a}::uuid, ${contactName}, ${contactPhone}, 'sms', 'active', 'sister', now(), now())
       RETURNING id::text AS id`);
     await database.db.execute(sql`
       INSERT INTO trusted_contact_messages (trusted_contact_id, meetup_id, direction, kind, channel, status)
@@ -394,11 +425,41 @@ describe.skipIf(!url)('A15 safety desk on PostgreSQL', () => {
       checkin: { snooze_count: 1 },
       contacts: { active: 1 },
     });
-    // No contact name, no number, no place in the queue row (coordinator, 15 Dec 2026).
-    const text = JSON.stringify(row);
-    for (const secret of ['Kemi', 'sister', '0042', '0001', 'latitude', 'longitude']) {
+    // No contact name, no number, no place in the queue row (coordinator, 15 Dec 2026): the whole
+    // row, with generated ids and times cut out (P-0685). The venue's name carries this run's random
+    // hex and is matched exactly above, so it is cut out too.
+    const text = leakText(row).replaceAll(`Desk cafe ${run}`, ' ');
+    for (const secret of [
+      contactName,
+      'Kemi',
+      'sister',
+      contactPhone,
+      contactPhone.slice(1),
+      '0042',
+      memberPhone,
+      memberPhone.slice(1),
+      '0001',
+      ...CHECKIN_COORDINATES,
+      'latitude',
+      'longitude',
+    ]) {
       expect(text.includes(secret)).toBe(false);
     }
+    // And by field: none of the detail's cards or a location is on the row.
+    for (const field of [
+      'trusted_contacts',
+      'member_phone_last4',
+      'phone',
+      'phone_last4',
+      'location',
+      'location_available',
+      'last_coarse_location',
+      'emergency',
+    ]) {
+      expect(row).not.toHaveProperty(field);
+    }
+    expect(Object.keys(row.member as Json).sort()).toEqual(['city', 'nickname']);
+    expect(Object.keys(row.contacts as Json).sort()).toEqual(['active', 'notified_at']);
 
     const detail = await json(await call(global, 'GET', `/escalations/${id}`));
     expect(detail).toMatchObject({
@@ -408,7 +469,7 @@ describe.skipIf(!url)('A15 safety desk on PostgreSQL', () => {
       trusted_contacts: [
         {
           id: contact!.id,
-          name: 'Kemi',
+          name: contactName,
           relationship: 'sister',
           channel: 'sms',
           status: 'active',
@@ -420,8 +481,16 @@ describe.skipIf(!url)('A15 safety desk on PostgreSQL', () => {
       location_available: true,
     });
     expect((detail.emergency as Json | null)?.number).toBeTruthy();
-    const detailText = JSON.stringify(detail);
-    for (const secret of ['+2348039990042', phone('0001'), 'latitude', 'longitude']) {
+    const detailText = leakText(detail);
+    for (const secret of [
+      contactPhone,
+      contactPhone.slice(1),
+      memberPhone,
+      memberPhone.slice(1),
+      ...CHECKIN_COORDINATES,
+      'latitude',
+      'longitude',
+    ]) {
       expect(detailText.includes(secret)).toBe(false);
     }
 
