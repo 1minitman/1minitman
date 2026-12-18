@@ -38,7 +38,7 @@ import type { AdminBillingWrites } from '../infrastructure/admin-billing-writes'
 // `analytics.read`, A22 `offers.read` / `offers.publish`); answers are `no-store`. The reads are
 // global (GAP-MOD10-76). Nothing here writes billing data.
 
-export interface AdminBillingRoutesDeps {
+export interface AdminBillingReadRoutesDeps {
   guards: AdminGuards;
   /** Absent (documents, tests of other modules): every route answers 503 after its guard. */
   billing?: AdminBillingStore;
@@ -49,7 +49,10 @@ export interface AdminBillingRoutesDeps {
   idempotency?: IdempotencyStore;
 }
 
-export const mountAdminBillingRoutes = (router: Router, deps: AdminBillingRoutesDeps): Router => {
+export const mountAdminBillingReadRoutes = (
+  router: Router,
+  deps: AdminBillingReadRoutesDeps,
+): Router => {
   const billingRead = deps.guards.requireAdmin('billing.read');
   router.on(
     'GET',

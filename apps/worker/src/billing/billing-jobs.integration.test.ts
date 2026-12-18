@@ -4,7 +4,11 @@ import { setMemberRoleForTest } from '@1minitman/db/test-support';
 import postgres from 'postgres';
 import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
-import type { FailureNotifier, JobFailure } from '../platform/failure-notifier';
+import {
+  postgresFailureNotifier,
+  type FailureNotifier,
+  type JobFailure,
+} from '../platform/failure-notifier';
 import { billingTrialReminder, createBillingGrace, webhooksRetry } from '../jobs/billing-jobs';
 import { runBillingGrace, setGraceBatchForTest } from './grace';
 import { runTrialReminders } from './trial-reminder';
@@ -202,6 +206,23 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('MOD-10 billing jobs', () 
       expect(await planOf(user)).toBe('free');
     });
 
+    test('day 8: a live trial grant is revoked as well', async () => {
+      const user = await member();
+      // A trial whose first charge failed: the grant is the trial's, kept through grace.
+      const id = await subscription(user, {
+        status: 'grace',
+        graceEnds: new Date(T0.getTime() + 7 * DAY),
+        trialEnd: new Date(T0.getTime() - HOUR),
+      });
+      const [grant] = await owner<{ source: string }[]>`
+        SELECT source::text AS source FROM entitlement_grants
+         WHERE source_id = ${id}::uuid AND revoked_at IS NULL`;
+      expect(grant!.source).toBe('trial');
+      await graceRun([user], new Date(T0.getTime() + 7 * DAY + HOUR));
+      expect(await subState(id)).toMatchObject({ status: 'lapsed', liveGrants: 0 });
+      expect(await planOf(user)).toBe('free');
+    });
+
     test('an erased member: access ends, nothing is sent', async () => {
       const user = await member();
       const id = await subscription(user, {
@@ -386,6 +407,42 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('MOD-10 billing jobs', () 
       expect(outcome.permanent).toBe(RETRY_BATCH + 1);
       expect(outcome.exhausted).toBe(RETRY_BATCH);
       expect(await status(live)).toBe('received');
+    });
+
+    test('with a jobs.read admin, an exhausted event is alerted once and not looked at again', async () => {
+      const admin = crypto.randomUUID();
+      const role = crypto.randomUUID();
+      await owner`INSERT INTO admin_roles (id, key, name, description)
+                  VALUES (${role}, ${`t_jobs_${admin.slice(0, 8).replace(/[^a-z]/g, 'x')}`}, 'Test jobs',
+                          'webhooks.retry test')`;
+      await owner`INSERT INTO admin_role_permissions (role_id, permission_key) VALUES (${role}, 'jobs.read')`;
+      await owner`
+        INSERT INTO admin_users (id, email, full_name, display_name, status, password_hash)
+        VALUES (${admin}, ${`wr-${admin}@example.test`}, 'Synthetic Ops', 'Ops', 'active',
+                'synthetic-not-a-real-hash')`;
+      await owner`INSERT INTO admin_user_roles (admin_id, role_id, scope_kind)
+                  VALUES (${admin}, ${role}, 'global')`;
+      try {
+        const capped = await failed({ attempts: 5, lastAgoSeconds: 36_000 });
+        const real = postgresFailureNotifier(worker);
+        const go = () =>
+          retryFailedWebhooks(
+            { database: worker, notifier: real },
+            { onlyEvents: [capped], now: () => NOW },
+          );
+        expect(await go()).toMatchObject({ exhausted: 1 });
+        expect(await go()).toMatchObject({ exhausted: 0 });
+        const [alert] = await owner<{ n: number }[]>`
+          SELECT count(*)::int AS n FROM admin_notifications
+           WHERE admin_id = ${admin} AND dedupe_key = ${`job.failed:webhooks.retry:${capped}`}`;
+        expect(alert!.n).toBe(1);
+      } finally {
+        await owner`DELETE FROM admin_notifications WHERE admin_id = ${admin}`;
+        await owner`DELETE FROM admin_user_roles WHERE admin_id = ${admin}`;
+        await owner`DELETE FROM admin_users WHERE id = ${admin}`;
+        await owner`DELETE FROM admin_role_permissions WHERE role_id = ${role}`;
+        await owner`DELETE FROM admin_roles WHERE id = ${role}`;
+      }
     });
 
     test('unsigned events and other providers are never touched', async () => {

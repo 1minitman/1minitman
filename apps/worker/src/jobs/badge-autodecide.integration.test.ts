@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
-import { databaseTestsReady, workerUrl } from '../platform/test-database';
+import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
 import { autodecide, badgeAutodecide } from './badge-autodecide';
 
@@ -19,15 +19,23 @@ const RULES = {
 
 describe.skipIf(!databaseTestsReady)('badge.autodecide', () => {
   let db: Database;
+  /** Config is changed as the owner: the worker only reads it (migration 0095). */
+  let configOwner: Database;
   let n = 0;
   let staffId = '';
 
   const setConfig = (key: string, value: unknown) =>
-    db.db.execute(sql`
+    configOwner.db.execute(sql`
       UPDATE remote_config SET value = ${JSON.stringify(value)}::jsonb WHERE key = ${key}`);
 
   beforeAll(async () => {
     db = createDatabase({ url: workerUrl ?? '', surface: 'worker', appEnv: 'local', max: 3 });
+    configOwner = createDatabase({
+      url: migrationUrl ?? '',
+      surface: 'worker',
+      appEnv: 'local',
+      max: 1,
+    });
     const [staff] = await db.db.execute<{ id: string }>(sql`
       INSERT INTO admin_users (email, full_name, display_name, status)
       VALUES (${`bad-staff-${run}@example.test`}, 'Synthetic Staff', 'Synthetic', 'invited')
@@ -56,6 +64,7 @@ describe.skipIf(!databaseTestsReady)('badge.autodecide', () => {
       UPDATE moderation_cases SET claimed_by = NULL WHERE claimed_by = ${staffId}::uuid`);
     await db.db.execute(sql`DELETE FROM admin_users WHERE id = ${staffId}::uuid`);
     await db.close();
+    await configOwner.close();
   });
 
   const member = async (status = 'active') => {

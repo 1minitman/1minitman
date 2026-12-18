@@ -64,6 +64,7 @@ export const createModerationModule = ({
   storage,
   logger,
   registry = createQueueRegistry(),
+  notify = noMemberNotice,
 }: {
   database: Database;
   config: Pick<RemoteConfigReader, 'getOr'>;
@@ -72,6 +73,8 @@ export const createModerationModule = ({
   storage?: Pick<ObjectStorage, 'presignDownload'>;
   logger: Logger;
   registry?: QueueRegistry;
+  /** Tells the member; nothing until MOD-11's templates exist (GAP-MOD04-13). */
+  notify?: MemberNotifier;
 }): Moderation => {
   registerModerationQueues(registry);
   return createModeration({
@@ -82,7 +85,7 @@ export const createModerationModule = ({
     },
     production: appEnv === 'production',
     ...(adminStream ? { events: moderationEvents(adminStream) } : {}),
-    notify: noMemberNotice,
+    notify,
     warn: (message, fields) => logger.warn(message, fields),
   });
 };
