@@ -658,6 +658,9 @@ BEGIN
   END IF;
 END $$;
 
+-- Migration 0203 (TRX-435): the worker refreshes the six analytics views through this definer
+-- (only the owner may REFRESH in PostgreSQL 16); no other login may.
+GRANT EXECUTE ON FUNCTION refresh_stats_view(text) TO app_worker;
 -- MOD-17-DB-01 (P-0594, TRX-379; MOD-17 plan §4.4): the member API reads live IP rules (the rule
 -- check of MOD-17-API-02) and upserts the per-prefix rollups (the flusher of MOD-17-API-01; an
 -- upsert reads the row it updates), and nothing else of A32: detections, incidents, edge events and
