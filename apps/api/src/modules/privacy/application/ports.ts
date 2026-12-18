@@ -1,15 +1,11 @@
 import type {
   AdminConsentAggregateSchema,
-  AdminDeletionItemSchema,
   AdminConsentHistoryItemSchema,
   ConsentHistoryItemSchema,
   ConsentRecordKind,
   CurrentConsentSchema,
-  DeletionReason,
-  DeletionStatus,
   SensitiveConsentKind,
 } from '@1minitman/contracts';
-import type { ReauthMethod, ReauthWindowMethod } from '../../../platform/auth';
 import type { z } from 'zod';
 import type { ListPage } from '../../../platform/pagination';
 import type { ConsentAction } from '../domain/consents';
@@ -85,60 +81,4 @@ export type AdminConsentsResult =
 /** A36 Consents on the admin login (BYPASSRLS): counts, and one member when asked. */
 export interface AdminConsentReads {
   read(query: AdminConsentQuery): Promise<AdminConsentsResult>;
-}
-
-// ---- Account deletion and Keep (MOD-16-API-04; plan rules 13–17; TRX-407) -------------------
-
-/** What `POST /v1/me/deletion` records (the note is never logged or audited). */
-export interface DeletionInput {
-  reasons: DeletionReason[];
-  note: string | null;
-  storyOptIn: boolean;
-}
-
-/** One member transaction (`app_api`, row-level security) of a deletion request. */
-export interface MemberDeletionTx {
-  /** Rule 16: an App Store or Google Play subscription is live. */
-  storeSubscriptionLive(): Promise<boolean>;
-  /**
-   * request_account_deletion() (migration 0196): schedules the deletion, sets
-   * `deletion_pending`, hides the profile. Throws 409 `deletion_state` when refused.
-   */
-  schedule(
-    input: DeletionInput & { reauthMethod: ReauthMethod; storeWarned: boolean },
-  ): Promise<Date>;
-  /** The member's sessions not yet revoked, locked. */
-  liveSessions(): Promise<string[]>;
-  /** Ends the sessions as `deletion`, and forgets their devices' push tokens. */
-  endSessions(sessionIds: string[]): Promise<void>;
-  /** Queues N20 with the erasure date. */
-  queueNotice(scheduledFor: Date): Promise<void>;
-}
-
-export interface MemberDeletionStore {
-  inTransaction<T>(memberId: string, run: (tx: MemberDeletionTx) => Promise<T>): Promise<T>;
-  /** cancel_account_deletion() (migration 0196). Throws 409 `deletion_state` when refused. */
-  keep(memberId: string): Promise<void>;
-}
-
-/** The re-auth window and the deny list, as the member token service keeps them (MOD-03). */
-export interface DeletionSessions {
-  /** The method of the session's open re-auth window; `unknown` or null refuse. Rejects: 503. */
-  reauthMethod(sessionId: string): Promise<ReauthWindowMethod | null>;
-  /** Puts sessions on the deny list. Rejects when Redis fails: the transaction rolls back. */
-  deny(sessionIds: string[]): Promise<void>;
-}
-
-/** One row of A36 Deletions. */
-export type AdminDeletionItem = z.infer<typeof AdminDeletionItemSchema>;
-
-export interface AdminDeletionQuery extends HistoryQuery {
-  status?: DeletionStatus;
-  /** The asking admin: the hold reference is shown only to holders of `privacy.legal_holds`. */
-  adminId: string;
-}
-
-/** A36 Deletions on the admin login (BYPASSRLS). */
-export interface AdminDeletionReads {
-  list(query: AdminDeletionQuery): Promise<ListPage & { items: AdminDeletionItem[] }>;
 }

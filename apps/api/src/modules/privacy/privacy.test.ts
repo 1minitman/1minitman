@@ -304,7 +304,11 @@ const memberApp = (consents: MemberConsents | undefined, logger: Logger) => {
   const ports: MemberAuthPorts = {
     tokens: {
       verify: (token) =>
-        Promise.resolve(token === 'good' ? { memberId: MEMBER, sessionId: SESSION } : null),
+        Promise.resolve(
+          token === 'good'
+            ? { memberId: MEMBER, sessionId: SESSION, clientKind: 'app' as const }
+            : null,
+        ),
     },
     denyList: { isDenied: () => Promise.resolve(false) },
     recentAuth: { isRecent: () => Promise.resolve(true) },
@@ -453,7 +457,7 @@ const adminApp = (
   });
   const call = (path: string) =>
     app.request(`/admin/v1${path}`, { headers: { cookie: 'mm_admin=good' } });
-  return { call, scoped };
+  return { app, call, scoped };
 };
 
 describe('GET /admin/v1/privacy/consents', () => {
@@ -490,6 +494,16 @@ describe('GET /admin/v1/privacy/consents', () => {
       (await h.call('/privacy/consents?user_id=0190a8a4-0000-7000-8000-00000000dead')).status,
     ).toBe(404);
     expect((await h.call('/privacy/consents?kind=answers')).status).toBe(422);
+  });
+
+  // A plain request on the full path, which contract-freeze (c) finds statically.
+  test('the full path answers the aggregates', async () => {
+    const h = adminApp({ read: () => Promise.resolve({ ok: true, value: VALUE }) });
+    const res = await h.app.request('/admin/v1/privacy/consents', {
+      headers: { cookie: 'mm_admin=good' },
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(VALUE);
   });
 
   test('without privacy.requests 403; without a fresh step-up 403 reauth_required; unwired 503', async () => {
