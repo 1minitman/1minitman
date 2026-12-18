@@ -1,5 +1,6 @@
 import { Button, Skeleton, Text } from '@1minitman/ui-native';
 import { useQuery } from '@tanstack/react-query';
+import { useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -26,10 +27,7 @@ import { useMenuStore } from '@/stores/menu';
 /** Fetch the next page when this many cards are left (10 are served a page, rule 13). */
 const PREFETCH_AT = 3;
 
-type Notice =
-  | { kind: 'undo'; card: SpecCard; until: string }
-  | { kind: 'queued' }
-  | { kind: 'match'; name: string };
+type Notice = { kind: 'undo'; card: SpecCard; until: string } | { kind: 'queued' };
 
 /**
  * D1 My Specs (MOD-07-MOB-01, P-0676). For you and International: Nearby and New are not offered
@@ -41,10 +39,12 @@ type Notice =
  * (exactly once: the server's replay check). States: loading, the empty deck (ES1, with the
  * filters it names), the scarcity card, International opening soon, the daily cap (AS6, by
  * role), a locked tab, an error. An upsell's target that is not built has no button; its copy
- * stays (GAP-MOD07-37). A match is announced here until D5 is built (P-0677).
+ * stays (GAP-MOD07-37). A match opens D5 (P-0677). A next page that fails is asked for again
+ * with the next reaction; with no card left it shows the error with Try again, not ES1.
  */
 export default function SpecsScreen() {
   const t = useTranslate();
+  const router = useRouter();
   const online = useIsOnline();
   const tap = useHaptic('selection');
   const showMenu = useMenuStore((state) => state.show);
@@ -61,6 +61,8 @@ export default function SpecsScreen() {
   const [cappedOn, setCappedOn] = useState<Deck | null>(null);
   const [busy, setBusy] = useState(false);
   const fetching = useRef<string | null>(null);
+  // The cursor whose page failed: retried by the next reaction, or by Try again when no card is left.
+  const [pageFailed, setPageFailed] = useState<string | null>(null);
 
   const base = deck.data ?? null;
   const extra = more && more.base === base ? more : null;
@@ -72,8 +74,15 @@ export default function SpecsScreen() {
 
   // The next page, fetched before the last card is shown (once per cursor).
   useEffect(() => {
-    if (!base || queue.length > PREFETCH_AT || cursor === null || fetching.current === cursor)
+    if (
+      !base ||
+      queue.length > PREFETCH_AT ||
+      cursor === null ||
+      fetching.current === cursor ||
+      pageFailed === cursor
+    ) {
       return;
+    }
     fetching.current = cursor;
     discoveryCalls
       .deck(tab, cursor)
@@ -84,8 +93,11 @@ export default function SpecsScreen() {
           cursor: page.next_cursor,
         })),
       )
-      .catch(() => {});
-  }, [base, queue.length, cursor, tab]);
+      .catch(() => {
+        fetching.current = null;
+        setPageFailed(cursor);
+      });
+  }, [base, queue.length, cursor, tab, pageFailed]);
 
   // The Undo toast goes when its window closes.
   useEffect(() => {
@@ -107,11 +119,13 @@ export default function SpecsScreen() {
     try {
       const outcome = await react(card, kind, tab);
       setRemoved((now) => new Set(now).add(card.user_id));
+      setPageFailed(null);
       if (!outcome.sent) {
         setNotice(outcome.queued ? { kind: 'queued' } : null);
         if (!outcome.queued) setFailure(t('deck.notSaved'));
       } else if (outcome.result.match) {
-        setNotice({ kind: 'match', name: card.nickname });
+        setNotice(null);
+        router.push(`/match/${outcome.result.match.id}`);
       } else if (kind === 'pass' && outcome.result.undo_until) {
         setNotice({ kind: 'undo', card, until: outcome.result.undo_until });
       } else {
@@ -207,6 +221,21 @@ export default function SpecsScreen() {
             ))}
           </View>
         </>
+      );
+    }
+    if (pageFailed !== null) {
+      return (
+        <View className="gap-3" testID="deck.pageFailed">
+          <ErrorText testID="deck.pageFailed.message">
+            {t(online === false ? 'deck.offline' : 'deck.pageFailed')}
+          </ErrorText>
+          <Button
+            label={t('common.retry')}
+            variant="secondary"
+            testID="deck.pageRetry"
+            onPress={() => setPageFailed(null)}
+          />
+        </View>
       );
     }
     const data = deck.data;
@@ -310,11 +339,7 @@ export default function SpecsScreen() {
           accessibilityLiveRegion="polite"
           testID={`deck.notice.${notice.kind}`}
         >
-          <Text className="shrink">
-            {notice.kind === 'match'
-              ? fillMessage(t('deck.notice.match'), { name: notice.name })
-              : t(`deck.notice.${notice.kind}`)}
-          </Text>
+          <Text className="shrink">{t(`deck.notice.${notice.kind}`)}</Text>
           {notice.kind === 'undo' ? (
             <Button
               label={t('deck.undo')}

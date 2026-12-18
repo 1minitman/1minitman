@@ -1,5 +1,6 @@
 import {
   DeckSchema,
+  MatchSummarySchema,
   ReactionResultSchema,
   ReactionUndoneSchema,
   type DECK_TABS,
@@ -36,7 +37,10 @@ export const REACTION_OUTBOX_KIND = 'discovery.reaction';
 
 type Call = (
   path: string,
-  init?: { body?: unknown; params?: { query?: Record<string, string> } },
+  init?: {
+    body?: unknown;
+    params?: { query?: Record<string, string>; path?: Record<string, string> };
+  },
 ) => Promise<{ data?: unknown }>;
 export interface DiscoveryClient {
   GET: Call;
@@ -55,7 +59,11 @@ export interface DiscoveryCalls {
   react: (request: ReactionRequest) => Promise<ReactionResult>;
   /** `POST /v1/reactions/undo`: inside the Pass's `undo_until` only. */
   undo: (targetId: string) => Promise<void>;
+  /** `GET /v1/matches/{id}` (D5, P-0677): the match, the other member's card, the intro deadline. */
+  match: (id: string) => Promise<MatchSummary>;
 }
+
+export type MatchSummary = z.infer<typeof MatchSummarySchema>;
 
 export const createDiscoveryCalls = (client: DiscoveryClient): DiscoveryCalls => ({
   deck: async (tab, cursor) =>
@@ -71,6 +79,11 @@ export const createDiscoveryCalls = (client: DiscoveryClient): DiscoveryCalls =>
     parseResponse(
       ReactionResultSchema,
       (await client.POST('/v1/reactions', { body: request })).data,
+    ),
+  match: async (id) =>
+    parseResponse(
+      MatchSummarySchema,
+      (await client.GET('/v1/matches/{id}', { params: { path: { id } } })).data,
     ),
   undo: async (targetId) => {
     parseResponse(
@@ -133,3 +146,9 @@ export const registerReactionSender = (
       });
     },
   });
+
+/** The whole hours and minutes until `until`, as D5's countdown reads: "23 h 41 min" (P-0677). */
+export const timeLeft = (until: string, now: number): { hours: number; minutes: number } => {
+  const left = Math.max(0, Date.parse(until) - now);
+  return { hours: Math.floor(left / 3_600_000), minutes: Math.floor((left % 3_600_000) / 60_000) };
+};
