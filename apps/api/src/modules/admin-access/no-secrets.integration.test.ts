@@ -68,6 +68,7 @@ import {
   noopBillingPort,
   postgresMemberActionStore,
   postgresMemberScope,
+  postgresSanctionOptions,
   postgresSanctionStore,
   createRowRevealStore,
   registerMemberAdminExecutors,
@@ -1072,6 +1073,12 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       privacyExports: createAdminExportStore(database),
       // MOD-17-API-05 (P-0656): A32 incidents on the real store; one is opened and contained below.
       networkIncidents: postgresIncidents(database),
+      // P-0695 (GAP-MOD05-19): the A11 dialogs' options on the real store.
+      memberSanctionOptions: postgresSanctionOptions({
+        database,
+        scope: postgresMemberScope(database),
+        durations: () => Promise.resolve({}),
+      }),
       // MOD-06-API-07: A12 on the real store.
       badgeReview: {
         review: createBadgeReviewModule({
@@ -2444,8 +2451,8 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
           const member360 = answers.filter(
             (x) => x.route.startsWith('GET /members/{id}') && !x.route.endsWith('(unknown)'),
           );
-          // 8 parts of 03a and the 7 tabs of 03b (TRX-218).
-          expect(member360.length).toBe(15);
+          // 8 parts of 03a and the 7 tabs of 03b (TRX-218), and the A11 sanction options (P-0695).
+          expect(member360.length).toBe(16);
           expect(member360.filter((x) => x.status !== 200).map((x) => x.route)).toEqual([]);
 
           const scanned = new Set(answers.map((answer) => answer.route.replace(/ \(.*\)$/, '')));

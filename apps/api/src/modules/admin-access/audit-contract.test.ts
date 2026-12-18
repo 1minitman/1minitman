@@ -1194,6 +1194,12 @@ const READ_AUDITS: Record<string, Row> = {
     proof: M360_TAB_PROOF,
   },
   'GET /admin/v1/members/{id}/profile': quietTab,
+  // P-0695 (GAP-MOD05-19): the A11 dialogs' options, a read with no audit row.
+  'GET /admin/v1/members/{id}/sanction-options': {
+    module: 'MOD-05',
+    writes: [[]],
+    proof: `${SANCTIONS} › sanction options (P-0695): the reasons with their allowed actions, the durations and the ladder suggestion; not audited`,
+  },
   'GET /admin/v1/members/{id}/media': quietTab,
   'GET /admin/v1/members/{id}/prompts': quietTab,
   'GET /admin/v1/members/{id}/verification': quietTab,

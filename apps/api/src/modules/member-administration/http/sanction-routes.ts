@@ -1,11 +1,12 @@
 import {
   adminRestrictionCreateRoute,
   adminRestrictionLiftRoute,
+  adminSanctionOptionsRoute,
   adminSuspensionCreateRoute,
   adminSuspensionLiftRoute,
 } from '@1minitman/contracts/routes';
 import type { Context } from 'hono';
-import { currentAdmin, type AdminGuards } from '../../../platform/auth/admin';
+import { currentAdmin, requireAnyAdmin, type AdminGuards } from '../../../platform/auth/admin';
 import { ProblemError } from '../../../platform/errors';
 import type { AppEnv } from '../../../platform/http/context';
 import type { Router } from '../../../platform/http/router';
@@ -13,6 +14,7 @@ import { idempotent, type IdempotencyStore } from '../../../platform/idempotency
 import { auditContextFrom } from '../../admin-access';
 import type { SanctionActor } from '../application/sanction-ports';
 import type { Sanctions } from '../application/sanctions';
+import type { SanctionOptions } from '../infrastructure/sanction-options';
 
 // `/admin/v1` A11 sanctions (MOD-05-API-05, P-0401; plan §4.1, rules 9–12; TRX-026, TRX-214).
 // Scoped permissions: the service matches the member against the admin's scopes (404 outside
@@ -26,6 +28,8 @@ export interface SanctionRoutesDeps {
   idempotency: IdempotencyStore;
   /** Absent (documents, tests of other modules): every route answers 503. */
   sanctions?: Sanctions;
+  /** P-0695: the A11 dialogs' options; absent, that route answers 503. */
+  options?: SanctionOptions;
 }
 
 export const mountSanctionRoutes = (router: Router, deps: SanctionRoutesDeps): Router => {
@@ -41,6 +45,19 @@ export const mountSanctionRoutes = (router: Router, deps: SanctionRoutesDeps): R
     ['/members/:id/suspensions', '/members/:id/suspensions/:rid/lift'],
     ...write(SUSPEND),
   );
+
+  // P-0695 (GAP-MOD05-19): any of the three sanction permissions; `users.restrict` last, the
+  // route's documented permission (requireAnyAdmin answers the last refusal).
+  router.on(
+    'GET',
+    '/members/:id/sanction-options',
+    requireAnyAdmin(deps.guards, ['users.suspend', 'users.ban', RESTRICT], { scoped: true }),
+  );
+  router.openapi(adminSanctionOptionsRoute, async (c) => {
+    if (!deps.options) throw new ProblemError('dependency_unavailable');
+    const { id } = c.req.valid('param');
+    return c.json((await deps.options.read(currentAdmin(c).adminId, id)) as never, 200);
+  });
 
   const service = (): Sanctions => {
     if (!deps.sanctions) throw new ProblemError('dependency_unavailable');

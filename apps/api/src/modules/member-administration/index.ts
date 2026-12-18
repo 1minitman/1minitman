@@ -141,6 +141,12 @@ export {
   type SanctionStore,
 } from './infrastructure/sanction-store';
 export { postgresRestrictionReader } from './infrastructure/restriction-reader';
+// P-0695 (GAP-MOD05-19): the A11 dialogs' options.
+export {
+  postgresSanctionOptions,
+  SANCTION_PERMISSIONS,
+  type SanctionOptions,
+} from './infrastructure/sanction-options';
 export { mountSanctionRoutes, type SanctionRoutesDeps } from './http/sanction-routes';
 
 // MOD-05-API-06: ban, unban and duplicate resolution through approvals.

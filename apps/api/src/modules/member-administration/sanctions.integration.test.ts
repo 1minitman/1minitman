@@ -20,6 +20,7 @@ import {
   parseSanctionDurations,
   postgresMemberScope,
   postgresRestrictionReader,
+  postgresSanctionOptions,
   postgresSanctionStore,
   type MemberSessionRevoker,
 } from './index';
@@ -50,6 +51,7 @@ describe.skipIf(!url || !memberUrl)('A11 sanctions on PostgreSQL', () => {
   const billing: string[] = [];
   let lead: Who;
   let ghana: Who;
+  let reader: Who;
   let n = 0;
 
   const revoker: MemberSessionRevoker = {
@@ -85,6 +87,7 @@ describe.skipIf(!url || !memberUrl)('A11 sanctions on PostgreSQL', () => {
   const makeAdmin = async (
     label: string,
     scope: { kind: string; value?: string },
+    permissions: readonly string[] = ['users.restrict', 'users.suspend'],
   ): Promise<Who> => {
     const adminId = await withAdminTx(database, async (tx) => {
       const [role] = await tx
@@ -96,7 +99,7 @@ describe.skipIf(!url || !memberUrl)('A11 sanctions on PostgreSQL', () => {
         })
         .returning({ id: adminRoles.id });
       roleIds.push(role!.id);
-      for (const permissionKey of ['users.restrict', 'users.suspend']) {
+      for (const permissionKey of permissions) {
         await tx.insert(adminRolePermissions).values({ roleId: role!.id, permissionKey });
       }
       const [user] = await tx
@@ -177,6 +180,7 @@ describe.skipIf(!url || !memberUrl)('A11 sanctions on PostgreSQL', () => {
     access = createAdminAccess({ appEnv: 'local', database });
     lead = await makeAdmin('lead', { kind: 'global' });
     ghana = await makeAdmin('ghana', { kind: 'country', value: 'GH' });
+    reader = await makeAdmin('reader', { kind: 'global' }, ['users.read']);
     const base = testAppDeps();
     app = createApp({
       ...base,
@@ -197,6 +201,11 @@ describe.skipIf(!url || !memberUrl)('A11 sanctions on PostgreSQL', () => {
             },
             entitlementsChanged: () => Promise.resolve(),
           },
+        }),
+        memberSanctionOptions: postgresSanctionOptions({
+          database,
+          scope: postgresMemberScope(database),
+          durations: () => Promise.resolve({ restrict_hours: [24, 168], suspend_days: [7, 30] }),
         }),
       },
     });
@@ -388,6 +397,48 @@ describe.skipIf(!url || !memberUrl)('A11 sanctions on PostgreSQL', () => {
     ).toBe(422);
     expect(await statusOf(id)).toBe('active');
     expect(await noticesOf(id)).toEqual([]);
+  });
+
+  const options = (who: Who, id: string) =>
+    app.request(`/admin/v1/members/${id}/sanction-options`, {
+      headers: { cookie: who.cookie, 'cf-connecting-ip': '203.0.113.9' },
+    });
+
+  test('sanction options (P-0695): the reasons with their allowed actions, the durations and the ladder suggestion; not audited', async () => {
+    const id = await member();
+    const before = await auditOf(id);
+    const res = await options(lead, id);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      reasons: {
+        code: string;
+        allowed_actions: string[];
+        suggestion: unknown;
+        member_message_key: string;
+      }[];
+      durations: unknown;
+    };
+    expect(body.durations).toEqual({ restrict_hours: [24, 168], suspend_days: [7, 30] });
+    const byCode = new Map(body.reasons.map((reason) => [reason.code, reason]));
+    expect(byCode.get('harassment')?.allowed_actions).toEqual(['restrict', 'suspend', 'ban']);
+    // Rule 15 (P-0673): an under-18 reason is a ban only, decided by the server.
+    expect(byCode.get('minor')?.allowed_actions).toEqual(['ban']);
+    expect(byCode.get('permanent_minor')?.allowed_actions).toEqual(['ban']);
+    // A reason with no member message cannot be used for a sanction.
+    expect(byCode.has('no_breach')).toBe(false);
+    for (const reason of body.reasons) expect(reason.member_message_key).toBeTruthy();
+    // The seeded ladder bans for `minor` from the first time (AD-29).
+    expect(byCode.get('minor')?.suggestion).toEqual({ step: { action: 'ban' }, prior: 0 });
+    expect(await auditOf(id)).toEqual(before);
+  });
+
+  test('sanction options: outside the scope or unknown is 404; without any sanction permission 403', async () => {
+    const id = await member();
+    expect((await options(ghana, id)).status).toBe(404);
+    expect((await options(lead, crypto.randomUUID())).status).toBe(404);
+    const refused = await options(reader, id);
+    expect(refused.status).toBe(403);
+    expect(((await refused.json()) as { reason: string }).reason).toBe('permission');
   });
 
   test('suspend: sessions ended, profile hidden, web billing paused, N36 (rule 11)', async () => {

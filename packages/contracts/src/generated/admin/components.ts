@@ -83,6 +83,12 @@ export interface components {
         AdminHelpReason: {
             reason: string;
         };
+        SanctionsLadderStep: {
+            /** @enum {string} */
+            action: "warn" | "restrict" | "suspend" | "ban";
+            duration_hours?: number;
+            scope?: ("new_conversations" | "direct_specs" | "group_posts" | "discovery" | "spotlight")[];
+        };
         AdminAgeCheck: {
             /** Format: uuid */
             id: string;
@@ -4400,6 +4406,25 @@ export interface components {
             /** Format: uuid */
             approver_id?: string;
         };
+        AdminSanctionOptions: {
+            reasons: {
+                code: string;
+                /** @enum {string} */
+                category: "minor" | "fake" | "harass" | "photos" | "money" | "offline" | "contact_details" | "other" | "abuse_rule" | "chargeback" | "ban_evasion";
+                label_key: string;
+                member_message_key: string;
+                is_permanent: boolean;
+                allowed_actions: ("restrict" | "suspend" | "ban")[];
+                suggestion: {
+                    step: components["schemas"]["SanctionsLadderStep"];
+                    prior: number;
+                } | null;
+            }[];
+            durations: {
+                restrict_hours: number[];
+                suspend_days: number[];
+            };
+        };
         AdminSanction: {
             /** Format: uuid */
             id: string;
@@ -7237,12 +7262,6 @@ export interface components {
         SanctionsLadderCategory: {
             lookback_days: number | null;
             steps: components["schemas"]["SanctionsLadderStep"][];
-        };
-        SanctionsLadderStep: {
-            /** @enum {string} */
-            action: "warn" | "restrict" | "suspend" | "ban";
-            duration_hours?: number;
-            scope?: ("new_conversations" | "direct_specs" | "group_posts" | "discovery" | "spotlight")[];
         };
         SanctionsLadderWrite: {
             version: number;

@@ -304,6 +304,7 @@ import {
   postgresMemberScope,
   registerMemberAdminExecutors,
   postgresRestrictionReader,
+  postgresSanctionOptions,
   postgresSanctionStore,
   postgresStandingStore,
 } from './modules/member-administration';
@@ -1532,6 +1533,12 @@ const app = createApp({
         }
       : {}),
     ...(memberSanctions ? { memberSanctions } : {}),
+    // P-0695 (GAP-MOD05-19): what the A11 dialogs offer for one member.
+    memberSanctionOptions: postgresSanctionOptions({
+      database: adminDatabase,
+      scope: postgresMemberScope(adminDatabase),
+      durations: () => platformConfig.remoteConfig.getOr('safety.sanction_durations', {}),
+    }),
     ...(sessionTokens ? { memberBans: { scope: postgresMemberScope(adminDatabase) } } : {}),
     memberStanding: {
       standing: createStandingService({

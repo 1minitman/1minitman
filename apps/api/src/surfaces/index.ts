@@ -256,6 +256,7 @@ import {
   mountStandingRoutes,
   type AppealService,
   type MemberActions,
+  type SanctionOptions,
   type Sanctions,
   type StandingService,
 } from '../modules/member-administration';
@@ -660,6 +661,8 @@ export interface SurfaceDeps {
   memberActions?: MemberActions;
   /** MOD-05-API-05: A11 restrict, suspend and lift. Absent, the routes answer 503. */
   memberSanctions?: Sanctions;
+  /** P-0695 (GAP-MOD05-19): the A11 dialogs' options. Absent: that route answers 503. */
+  memberSanctionOptions?: SanctionOptions;
   /** MOD-05-API-06: the member scope for ban, unban and duplicate requests; absent, they answer 503. */
   memberBans?: { scope: MemberScope };
   /** MOD-11-API-05c-b: the member's announcements. Absent, both routes answer 503. */
@@ -1216,6 +1219,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
       ...(deps.memberSanctions ? { sanctions: deps.memberSanctions } : {}),
+      ...(deps.memberSanctionOptions ? { options: deps.memberSanctionOptions } : {}),
     });
     mountModerationRoutes(router, {
       guards: deps.auth.admin,
