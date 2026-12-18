@@ -1,3 +1,4 @@
+import type { ClientKind } from '../../../platform/auth';
 import { forgetEndedSessionsPushTokens, withMemberTx, type Database, type Tx } from '@1minitman/db';
 import { createHash } from 'node:crypto';
 import type { MemberPrincipal } from '../../../platform/auth';
@@ -76,8 +77,8 @@ export interface CodePhoneSender {
     to: string;
     channel: Exclude<CodeChannel, 'email'>;
     code: string;
-    /** `phone_sign_in`: P1's code (API-07). */
-    purpose: 'new_device' | 'phone_sign_in';
+    /** `phone_sign_in`: P1's code (API-07); `phone_verify`: the Black Badge phone step (MOD-06-API-03). */
+    purpose: 'new_device' | 'phone_sign_in' | 'phone_verify';
     locale: 'en' | 'pcm' | 'fr';
     expiresAt: Date;
   }): Promise<void>;
@@ -117,6 +118,8 @@ export interface LoginInput {
   platform: 'ios' | 'android' | 'web';
   appVersion: string | null;
   ip: string | null;
+  /** `web` in web mode (`X-Client-Mode: web`), else `app`; fixed on the session (P-0517). */
+  clientKind: ClientKind;
   /** Display only, cleaned (TRX-182). */
   details?: DeviceDetails;
 }
@@ -235,6 +238,7 @@ export const createMemberSignIn = (deps: MemberSignInDeps) => {
           integrity,
           appVersion: input.appVersion,
           ip: input.ip,
+          clientKind: input.clientKind,
           model: input.details?.model ?? null,
           osVersion: input.details?.osVersion ?? null,
           city: input.details?.city ?? null,

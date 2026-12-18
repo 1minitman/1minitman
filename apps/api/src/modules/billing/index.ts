@@ -2,12 +2,7 @@ import { createFlutterwaveClient } from '@1minitman/billing';
 import type { Database } from '@1minitman/db';
 import type { Logger } from '../../platform/logger';
 import type { WebhookIntake } from '../../platform/webhooks';
-import {
-  createWebCheckout,
-  sessionKindNotRecorded,
-  type WebCheckout,
-  type WebSessionCheck,
-} from './application/web-checkout';
+import { createWebCheckout, type WebCheckout } from './application/web-checkout';
 import { createFlutterwaveWebhookVendor } from './infrastructure/flutterwave-webhook';
 import { createRevenueCatWebhookVendor } from './infrastructure/revenuecat-webhook';
 import { postgresWebCheckoutStore } from './infrastructure/web-checkout-store';
@@ -53,16 +48,14 @@ export const registerBillingWebhooks = ({
 
 /**
  * Web checkout (P-0512). Without `FLUTTERWAVE_SECRET_KEY` or `BILLING_WEB_URL` its routes answer
- * 503; until sessions record their client (GAP-MOD10-50) none is a web session, so they answer 403.
+ * 503; outside a web-app session (the principal's `clientKind`, P-0593) they answer 403.
  */
 export const createWebCheckoutModule = ({
   database,
   env,
-  isWebSession = sessionKindNotRecorded,
 }: {
   database: Database;
   env: BillingEnv;
-  isWebSession?: WebSessionCheck;
 }): WebCheckout =>
   createWebCheckout({
     store: postgresWebCheckoutStore(database),
@@ -70,7 +63,6 @@ export const createWebCheckoutModule = ({
       env.FLUTTERWAVE_SECRET_KEY
         ? createFlutterwaveClient({ secretKey: env.FLUTTERWAVE_SECRET_KEY })
         : null,
-    isWebSession,
     webUrl: env.BILLING_WEB_URL || null,
   });
 
@@ -80,10 +72,8 @@ export {
 } from './infrastructure/revenuecat-webhook';
 export {
   createWebCheckout,
-  sessionKindNotRecorded,
   type WebCheckout,
   type WebCheckoutStore,
-  type WebSessionCheck,
 } from './application/web-checkout';
 export {
   createFlutterwaveWebhookVendor,
@@ -91,7 +81,15 @@ export {
 } from './infrastructure/flutterwave-webhook';
 export { postgresWebCheckoutStore } from './infrastructure/web-checkout-store';
 export { mountWebBillingRoutes, type WebBillingRoutesDeps } from './http/web-routes';
-
+export {
+  defaultAccessAction,
+  postgresRefundReads,
+  refundExecutor,
+  registerBillingExecutors,
+  type RefundReads,
+} from './infrastructure/refunds';
+export { postgresDisputeStore, type DisputeStore } from './infrastructure/disputes';
+export { mountAdminBillingRoutes, type AdminBillingRoutesDeps } from './http/admin-routes';
 export {
   invoiceStorageFromEnv,
   type InvoiceStorage,
@@ -113,7 +111,10 @@ export {
   pendingCauseOf,
   type AdminBillingStore,
 } from './infrastructure/admin-billing-store';
-export { mountAdminBillingRoutes, type AdminBillingRoutesDeps } from './http/admin-billing-routes';
+export {
+  mountAdminBillingReadRoutes,
+  type AdminBillingReadRoutesDeps,
+} from './http/admin-billing-routes';
 export {
   createAdminBillingWrites,
   resyncEventId,

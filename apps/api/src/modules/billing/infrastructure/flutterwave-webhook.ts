@@ -19,7 +19,23 @@ export const VERIFY_EVENT_PREFIX = 'verify:';
 
 /** Every id form our own hand-offs take: the verify route; P-0516's cancel and downgrade, and the
  * worker's stop of an upgraded plan's old subscription. */
-export const HAND_OFF_PREFIXES = [VERIFY_EVENT_PREFIX, 'cancel:', 'downgrade:', 'stop:'] as const;
+export const HAND_OFF_PREFIXES = [
+  VERIFY_EVENT_PREFIX,
+  'cancel:',
+  'downgrade:',
+  'stop:',
+  // P-0519: a refund request, and a later look at it.
+  'refund:',
+  'refund-check:',
+  // P-0520: an admin's decision on a dispute.
+  'dispute:',
+  // P-0522: MOD-05's suspension pause and resume, and MOD-16's erasure cancel.
+  'pause:',
+  'resume:',
+  'erasure_cancel:',
+  // P-0513: a web trial's grant.
+  'trial_start:',
+] as const;
 
 /** `secret` is `FLUTTERWAVE_WEBHOOK_HASH`; empty, the route answers 503 and stores nothing. */
 export const createFlutterwaveWebhookVendor = ({ secret }: { secret: string }): WebhookVendor => ({

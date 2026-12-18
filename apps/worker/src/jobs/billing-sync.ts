@@ -1,11 +1,18 @@
 import { RedisClient } from 'bun';
 import type { EntitlementSignalRedis } from '@1minitman/entitlements';
 import {
+  createFlutterwaveChargebacks,
   createFlutterwaveClient,
+  createFlutterwaveRefunds,
+  createFlutterwaveSubscriptionControl,
   createRevenueCatClient,
+  createRevenueCatRefunds,
+  type FlutterwaveChargebacks,
   type FlutterwaveClient,
+  type FlutterwaveSubscriptionControl,
   type FlutterwaveEnvironment,
   type RevenueCatClient,
+  type TrialIdentitySettings,
 } from '@1minitman/billing';
 import { syncRevenueCatEvents } from '../billing/revenuecat-sync';
 import { createWorkerEntitlementSignal } from '../entitlements/signal';
@@ -27,7 +34,18 @@ export const createBillingSync = (options: {
   revenueCat: () => RevenueCatClient;
   redis: () => SignalRedis | null;
   /** The Flutterwave client and the environment this deployment accepts (P-0512). */
-  flutterwave?: () => { flutterwave: FlutterwaveClient | null; deployment: FlutterwaveEnvironment };
+  flutterwave?: () => {
+    flutterwave: FlutterwaveClient | null;
+    deployment: FlutterwaveEnvironment;
+    /** P-0522: re-activation for a suspension's resume. */
+    subscriptionControl?: FlutterwaveSubscriptionControl | null;
+  };
+  /** The refund calls (P-0519). */
+  refunds?: () => NonNullable<Parameters<typeof syncRevenueCatEvents>[0]['refunds']>;
+  /** Flutterwave's chargebacks, for dispute decisions (P-0520). */
+  chargebacks?: () => FlutterwaveChargebacks | null;
+  /** The trial identity key's settings (P-0513, TRX-300 keyed). */
+  trialIdentity?: () => TrialIdentitySettings;
 }) =>
   defineJob({
     name: 'billing.sync',
@@ -42,6 +60,9 @@ export const createBillingSync = (options: {
             database,
             revenueCat: options.revenueCat(),
             ...flutterwave,
+            ...(options.refunds ? { refunds: options.refunds() } : {}),
+            ...(options.chargebacks ? { chargebacks: options.chargebacks() } : {}),
+            ...(options.trialIdentity ? { trialIdentity: options.trialIdentity() } : {}),
             logger,
             notify: (memberId) => entitlements?.changed(memberId) ?? Promise.resolve(),
           },
@@ -77,14 +98,45 @@ export const flutterwaveFromProcess = () => {
   const secretKey = process.env.FLUTTERWAVE_SECRET_KEY?.trim() ?? '';
   return {
     flutterwave: secretKey ? createFlutterwaveClient({ secretKey }) : null,
+    subscriptionControl: secretKey ? createFlutterwaveSubscriptionControl({ secretKey }) : null,
     deployment: (process.env.APP_ENV === 'production'
       ? 'production'
       : 'sandbox') as FlutterwaveEnvironment,
   };
 };
 
+/** The refund calls from the process settings (P-0519): an empty key makes its refunds wait. */
+export const refundsFromProcess = () => {
+  const flutterwaveKey = process.env.FLUTTERWAVE_SECRET_KEY?.trim() ?? '';
+  const revenueCatKey = process.env.REVENUECAT_SECRET_API_KEY?.trim() ?? '';
+  return {
+    flutterwaveRefunds: flutterwaveKey
+      ? createFlutterwaveRefunds({ secretKey: flutterwaveKey })
+      : null,
+    revenueCatRefunds: revenueCatKey ? createRevenueCatRefunds({ apiKey: revenueCatKey }) : null,
+  };
+};
+
+/** Flutterwave's chargebacks from the process settings (P-0520); null without the key. */
+export const chargebacksFromProcess = (): FlutterwaveChargebacks | null => {
+  const secretKey = process.env.FLUTTERWAVE_SECRET_KEY?.trim() ?? '';
+  return secretKey ? createFlutterwaveChargebacks({ secretKey }) : null;
+};
+
+/**
+ * TRIAL_IDENTITY_KEY and APP_ENV (P-0513). An unset APP_ENV counts as production, so a missing
+ * setting never falls back to the unkeyed identity (GAP-MOD10-96 is for local and staging only).
+ */
+export const trialIdentityFromProcess = (): TrialIdentitySettings => ({
+  secret: process.env.TRIAL_IDENTITY_KEY?.trim() ?? '',
+  appEnv: process.env.APP_ENV?.trim() || 'production',
+});
+
 export const billingSync = createBillingSync({
   revenueCat: revenueCatFromProcess,
   redis: signalRedisFromProcess,
   flutterwave: flutterwaveFromProcess,
+  refunds: refundsFromProcess,
+  chargebacks: chargebacksFromProcess,
+  trialIdentity: trialIdentityFromProcess,
 });

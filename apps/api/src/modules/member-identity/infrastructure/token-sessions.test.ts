@@ -21,14 +21,18 @@ import {
 const memberUrl = process.env.DATABASE_URL;
 const adminUrl = process.env.ADMIN_DATABASE_URL;
 const redisUrl = process.env.REDIS_URL;
+// Only the owner changes a config value (migration 0095): the test does it in a rolled-back
+// transaction and then runs as the member API.
+const ownerUrl = process.env.DATABASE_MIGRATION_URL;
 const run = crypto.randomUUID().slice(0, 8);
 const DAY = 86_400_000;
 
-describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
+describe.skipIf(!memberUrl || !adminUrl || !redisUrl || !ownerUrl)(
   'the member token service on PostgreSQL and Redis (MOD-03-API-02)',
   () => {
     let database: Database;
     let admin: Database;
+    let owner: Database;
     let redis: RedisClient;
     let service: SessionTokens;
     const { privateKey, publicKey } = generateKeyPairSync('ed25519');
@@ -48,10 +52,15 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       return row!.id;
     };
 
-    const start = async (memberId?: string) => {
+    const start = async (memberId?: string, clientKind: 'web' | 'app' = 'app') => {
       const id = memberId ?? (await newMember());
       const pair = await withMemberTx(database, id, (tx) =>
-        service.startSession(tx, { memberId: id, authMethod: 'password', ip: '192.0.2.1' }),
+        service.startSession(tx, {
+          clientKind,
+          memberId: id,
+          authMethod: 'password',
+          ip: '192.0.2.1',
+        }),
       );
       return { memberId: id, pair };
     };
@@ -75,6 +84,7 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
     beforeAll(() => {
       database = createDatabase({ url: memberUrl!, surface: 'member', appEnv: 'local', max: 4 });
       admin = createDatabase({ url: adminUrl!, surface: 'admin', appEnv: 'local', max: 2 });
+      owner = createDatabase({ url: ownerUrl!, surface: 'member', appEnv: 'local', max: 1 });
       redis = new RedisClient(redisUrl!);
       service = createSessionTokens({ database, redis, access });
     });
@@ -88,6 +98,7 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       redis.close();
       await database.close();
       await admin.close();
+      await owner.close();
     });
 
     test('a session opens with a 90-day end, a 30-day refresh token and a verifying access token', async () => {
@@ -103,10 +114,29 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
         sessionId: pair.sessionId,
       });
       // Only the digest is stored.
-      const [stored] = await admin.db.execute<{ n: number }>(sql`
+      const [stored] = await database.db.execute<{ n: number }>(sql`
         SELECT count(*)::int AS n FROM refresh_tokens
         WHERE session_id = ${pair.sessionId}::uuid AND token_hash = sha256(${pair.refreshToken}::bytea)`);
       expect(stored!.n).toBe(1);
+    });
+
+    test('P-0517: the session keeps the kind it was started with, in its row and every token', async () => {
+      for (const kind of ['web', 'app'] as const) {
+        const { pair } = await start(undefined, kind);
+        const kindOf = async () =>
+          (
+            await admin.db.execute<{ kind: string }>(
+              sql`SELECT client_kind AS kind FROM sessions WHERE id = ${pair.sessionId}::uuid`,
+            )
+          )[0]!.kind;
+        expect(await kindOf()).toBe(kind);
+        expect(await access.verify(pair.accessToken)).toMatchObject({ clientKind: kind });
+        // A refresh reads the session's own kind; no request header reaches it.
+        const next = await service.refresh(pair.refreshToken);
+        if (!('accessToken' in next)) throw new Error('refresh refused');
+        expect(await access.verify(next.accessToken)).toMatchObject({ clientKind: kind });
+        expect(await kindOf()).toBe(kind);
+      }
     });
 
     test('a refresh rotates: the old token is used and points at the new one', async () => {
@@ -138,7 +168,13 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       const [stolen, safe] = [await deviceOf('reuse-a'), await deviceOf('reuse-b')];
       const startOn = (deviceId: string) =>
         withMemberTx(database, memberId, (tx) =>
-          service.startSession(tx, { memberId, authMethod: 'password', ip: '192.0.2.1', deviceId }),
+          service.startSession(tx, {
+            clientKind: 'app',
+            memberId,
+            authMethod: 'password',
+            ip: '192.0.2.1',
+            deviceId,
+          }),
         );
       const pair = await startOn(stolen);
       await startOn(safe);
@@ -183,7 +219,7 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       const { pair } = await start();
       // Another transaction holds the token row while all five start, so they really contend.
       let pending: Promise<unknown>[] = [];
-      await admin.db.transaction(async (tx) => {
+      await database.db.transaction(async (tx) => {
         await tx.execute(sql`
           SELECT id FROM refresh_tokens WHERE token_hash = sha256(${pair.refreshToken}::bytea)
           FOR UPDATE`);
@@ -340,12 +376,13 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       class RolledBack extends Error {}
       let thrown: unknown;
       try {
-        await withMemberTx(database, memberId, async (tx) => {
+        await withMemberTx(owner, memberId, async (tx) => {
           await tx.execute(
             sql`UPDATE remote_config SET value = '"none"' WHERE key = 'auth.session_absolute_days'`,
           );
+          await tx.execute(sql`SET LOCAL ROLE app_api`);
           try {
-            await service.startSession(tx, { memberId, authMethod: 'password' });
+            await service.startSession(tx, { clientKind: 'app', memberId, authMethod: 'password' });
           } catch (error) {
             thrown = error;
           }
@@ -360,16 +397,20 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
 
     test('the re-auth window lasts 5 minutes for its session only, and fails closed', async () => {
       const { memberId, pair } = await start();
-      const principal = { memberId, sessionId: pair.sessionId };
+      const principal = { memberId, sessionId: pair.sessionId, clientKind: 'app' as const };
       expect(await service.recentAuth.isRecent(principal)).toBe(false);
       await service.openReauthWindow(pair.sessionId);
       expect(await service.recentAuth.isRecent(principal)).toBe(true);
       const ttl = await redis.ttl(reauthKey(pair.sessionId));
       expect(ttl).toBeGreaterThan(REAUTH_SECONDS - 5);
       expect(ttl).toBeLessThanOrEqual(REAUTH_SECONDS);
-      expect(await service.recentAuth.isRecent({ memberId, sessionId: crypto.randomUUID() })).toBe(
-        false,
-      );
+      expect(
+        await service.recentAuth.isRecent({
+          clientKind: 'app',
+          memberId,
+          sessionId: crypto.randomUUID(),
+        }),
+      ).toBe(false);
 
       const silent = {
         exists: () => new Promise<boolean>(() => {}),

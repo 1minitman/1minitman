@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  configCount,
   configInt,
   DEFAULT_INTRO_SECONDS,
   introSeconds,
@@ -91,5 +92,11 @@ describe('intro open and message rules', () => {
     ]);
     expect(INTRO_PRESENCE_SECONDS).toBe(120);
     expect(introPresenceKey('x', 'y')).toBe('intro:presence:x:y');
+  });
+
+  test('a count setting may be zero; anything not a whole number of zero or more falls back', () => {
+    expect(configCount(0, 100)).toBe(0);
+    expect(configCount(7, 100)).toBe(7);
+    for (const bad of [-1, 2.5, '3', null]) expect(configCount(bad, 100)).toBe(100);
   });
 });
