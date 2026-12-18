@@ -238,7 +238,9 @@ import {
 } from '../modules/support';
 import {
   mountMemberActionRoutes,
+  mountBanRoutes,
   mountSanctionRoutes,
+  type MemberScope,
   mountStandingRoutes,
   type AppealService,
   type MemberActions,
@@ -631,6 +633,8 @@ export interface SurfaceDeps {
   memberActions?: MemberActions;
   /** MOD-05-API-05: A11 restrict, suspend and lift. Absent, the routes answer 503. */
   memberSanctions?: Sanctions;
+  /** MOD-05-API-06: the member scope for ban, unban and duplicate requests; absent, they answer 503. */
+  memberBans?: { scope: MemberScope };
   /** MOD-11-API-05c-b: the member's announcements. Absent, both routes answer 503. */
   memberAnnouncements?: MemberAnnouncements;
   memberPushTokens?: MemberPushTokens;
@@ -1141,6 +1145,13 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
       ...(deps.notificationLogs ? { logs: deps.notificationLogs } : {}),
+    });
+    mountBanRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.memberBans && deps.adminAccess.approvals
+        ? { approvals: deps.adminAccess.approvals, scope: deps.memberBans.scope }
+        : {}),
     });
     mountSanctionRoutes(router, {
       guards: deps.auth.admin,

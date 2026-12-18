@@ -79,6 +79,7 @@ describe.skipIf(!url || !memberUrl)('A11 sanctions on PostgreSQL', () => {
       return Promise.resolve();
     },
     lostPaidDays: () => Promise.resolve(3),
+    cancelWebSubscriptionAtPeriodEnd: () => Promise.resolve(),
   };
 
   const makeAdmin = async (
