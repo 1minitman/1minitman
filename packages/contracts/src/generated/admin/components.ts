@@ -2743,6 +2743,166 @@ export interface components {
             email: string;
             reason: string;
         };
+        AdminEscalationsPage: {
+            items: components["schemas"]["AdminEscalation"][];
+            next_cursor: string | null;
+        };
+        AdminEscalation: {
+            /** Format: uuid */
+            id: string;
+            public_ref: string;
+            /** Format: uuid */
+            user_id: string;
+            kind: components["schemas"]["EscalationKind"];
+            status: components["schemas"]["EscalationStatus"];
+            /** Format: uuid */
+            meetup_id: string | null;
+            /** Format: uuid */
+            checkin_id: string | null;
+            /** Format: uuid */
+            report_id: string | null;
+            /** Format: uuid */
+            assigned_admin_id: string | null;
+            /** Format: date-time */
+            contacts_notified_at: string | null;
+            /** Format: date-time */
+            acknowledged_at: string | null;
+            /** Format: date-time */
+            resolved_at: string | null;
+            outcome: components["schemas"]["EscalationOutcome"];
+            /** Format: date-time */
+            created_at: string;
+            member: {
+                nickname: string | null;
+                city: string | null;
+            };
+            meetup: {
+                venue_name: string | null;
+                area: string | null;
+                /** Format: date-time */
+                starts_at: string;
+                /** Format: date-time */
+                ends_at: string;
+            } | null;
+            checkin: {
+                /** Format: date-time */
+                due_at: string;
+                /** Format: date-time */
+                respond_by: string;
+                snooze_count: number;
+            } | null;
+            contacts: {
+                active: number;
+                /** Format: date-time */
+                notified_at: string | null;
+            };
+        };
+        /** @enum {string} */
+        EscalationKind: "missed_checkin" | "need_help" | "emergency_call" | "urgent_report" | "money_scam_pattern";
+        /** @enum {string} */
+        EscalationStatus: "open" | "acknowledged" | "contacted_member" | "contacted_authorities" | "resolved" | "false_alarm";
+        /** @enum {string|null} */
+        EscalationOutcome: "member_safe" | "member_unreachable" | "handed_to_authorities" | "false_alarm" | "other" | null;
+        AdminEscalationDetail: components["schemas"]["AdminEscalation"] & {
+            timeline: components["schemas"]["AdminEscalationUpdate"][];
+            other_member: {
+                /** Format: uuid */
+                id: string;
+                first_name: string | null;
+                verified: boolean;
+            } | null;
+            emergency: {
+                number: string;
+                verified: boolean;
+            } | null;
+            trusted_contacts: components["schemas"]["AdminEscalationContact"][];
+            member_phone_last4: string | null;
+            location_available: boolean;
+        };
+        AdminEscalationUpdate: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            admin_id: string | null;
+            kind: components["schemas"]["EscalationUpdateKind"];
+            contact_method: components["schemas"]["EscalationContactMethod"];
+            authority_name: string | null;
+            /** Format: date-time */
+            contacted_at: string | null;
+            authority_reference: string | null;
+            outcome: components["schemas"]["EscalationStepOutcome"];
+            note: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        /** @enum {string} */
+        EscalationUpdateKind: "acknowledged" | "contacted_member" | "contacted_authorities" | "note" | "reveal_phone" | "reveal_contact" | "reveal_location" | "resolved" | "false_alarm";
+        /** @enum {string|null} */
+        EscalationContactMethod: "phone_call" | "sms" | "whatsapp" | "in_app" | "other" | null;
+        /** @enum {string|null} */
+        EscalationStepOutcome: "member_safe" | "member_unreachable" | "handed_to_authorities" | "other" | null;
+        AdminEscalationContact: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            relationship: string | null;
+            channel: components["schemas"]["TrustedChannel"];
+            status: components["schemas"]["TrustedStatus"];
+            phone_last4: string;
+            last_message: {
+                /** @enum {string} */
+                kind: "opt_in_request" | "date_shared" | "missed_checkin" | "stop_confirmation" | "reply_yes" | "reply_stop" | "reply_other";
+                /** @enum {string} */
+                direction: "outbound" | "inbound";
+                /** @enum {string} */
+                status: "queued" | "batched" | "throttled" | "sent" | "delivered" | "opened" | "failed" | "suppressed";
+                /** Format: date-time */
+                at: string;
+            } | null;
+        };
+        /** @enum {string} */
+        TrustedChannel: "sms" | "whatsapp";
+        /** @enum {string} */
+        TrustedStatus: "waiting_opt_in" | "active" | "opted_out" | "removed";
+        AdminEscalationAcknowledge: {
+            note?: string;
+            reason: string;
+        };
+        AdminEscalationStep: {
+            kind: components["schemas"]["EscalationStepKind"];
+            note?: string;
+            contact_method?: components["schemas"]["EscalationContactMethod"];
+            authority_name?: string;
+            /** Format: date-time */
+            contacted_at?: string;
+            authority_reference?: string;
+            outcome?: components["schemas"]["EscalationStepOutcome"];
+            reason: string;
+        };
+        /** @enum {string} */
+        EscalationStepKind: "contacted_member" | "contacted_authorities" | "note" | "resolved" | "false_alarm";
+        AdminEscalationAssign: {
+            /** Format: uuid */
+            admin_id: string;
+            reason: string;
+        };
+        AdminEscalationReveal: {
+            kind: components["schemas"]["EscalationRevealKind"];
+            phone: string | null;
+            coarse_area: components["schemas"]["CoarseArea"];
+        };
+        /** @enum {string} */
+        EscalationRevealKind: "member_phone" | "contact_phone" | "coarse_area";
+        CoarseArea: {
+            latitude: number;
+            longitude: number;
+        } | null;
+        AdminEscalationRevealRequest: {
+            kind: components["schemas"]["EscalationRevealKind"];
+            /** Format: uuid */
+            trusted_contact_id?: string;
+            reason: string;
+        };
         AdminExportPage: {
             items: components["schemas"]["AdminExport"][];
             next_cursor: string | null;
@@ -5713,96 +5873,6 @@ export interface components {
              */
             approver_id?: string;
         };
-        AdminIncidentPage: {
-            items: components["schemas"]["AdminIncident"][];
-            next_cursor: string | null;
-            prev_cursor: string | null;
-            has_more: boolean;
-            count_estimate?: number;
-        };
-        AdminIncident: {
-            /** Format: uuid */
-            id: string;
-            public_ref: string;
-            title: string;
-            severity: number;
-            /** @enum {string} */
-            category: "account_takeover" | "credential_stuffing" | "password_spraying" | "otp_abuse" | "scraping" | "data_breach" | "scam_wave" | "vendor_outage" | "admin_access_abuse" | "other";
-            /** @enum {string} */
-            status: "open" | "contained" | "resolved" | "post_mortem";
-            /** Format: uuid */
-            owner_admin_id: string | null;
-            /** Format: date-time */
-            aware_at: string;
-            /** Format: date-time */
-            contained_at: string | null;
-            /** Format: date-time */
-            resolved_at: string | null;
-            /** Format: date-time */
-            regulator_notified_at: string | null;
-            regulator_reference: string | null;
-            regulator_notice: string | null;
-            member_impact_count: number | null;
-            summary: string | null;
-            post_mortem_url: string | null;
-            links: components["schemas"]["IncidentLink"][];
-            timeline: components["schemas"]["IncidentTimelineEntry"][];
-            breach_clock: components["schemas"]["IncidentBreachClock"];
-            /** Format: uuid */
-            created_by: string | null;
-            /** Format: date-time */
-            created_at: string;
-            /** Format: date-time */
-            updated_at: string;
-        };
-        IncidentLink: {
-            /** @enum {string} */
-            kind: "detection" | "security_alert" | "chain_run";
-            /** Format: uuid */
-            id: string;
-        };
-        IncidentTimelineEntry: {
-            /** Format: date-time */
-            at: string;
-            /** Format: uuid */
-            admin_id: string | null;
-            note: string;
-        };
-        IncidentBreachClock: {
-            /** Format: date-time */
-            deadline: string;
-            /** Format: date-time */
-            notified_at: string | null;
-            overdue: boolean;
-        } | null;
-        AdminIncidentCreate: {
-            title: string;
-            severity: number;
-            /** @enum {string} */
-            category: "account_takeover" | "credential_stuffing" | "password_spraying" | "otp_abuse" | "scraping" | "data_breach" | "scam_wave" | "vendor_outage" | "admin_access_abuse" | "other";
-            summary?: string;
-            /** Format: date-time */
-            aware_at?: string;
-            member_impact_count?: number;
-            links?: components["schemas"]["IncidentLink"][];
-            reason: string;
-        };
-        AdminIncidentPatch: {
-            /** @enum {string} */
-            status?: "open" | "contained" | "resolved" | "post_mortem";
-            /** Format: uuid */
-            owner_admin_id?: string | null;
-            note?: string;
-            member_impact_count?: number | null;
-            summary?: string | null;
-            /** Format: date-time */
-            regulator_notified_at?: string;
-            regulator_reference?: string;
-            regulator_notice?: string;
-            post_mortem_url?: string | null;
-            links?: components["schemas"]["IncidentLink"][];
-            reason: string;
-        };
         AdminNotificationPage: {
             items: components["schemas"]["AdminNotification"][];
             next_cursor: string | null;
@@ -5893,6 +5963,69 @@ export interface components {
             requires_reauth: boolean;
             allowed_scopes: ("global" | "country" | "city" | "queue" | "own")[];
             depends_on: string[];
+        };
+        AdminPrivacyConsents: {
+            /** @description Members by their current state (`v_current_consents`), per kind, version and action; of the `kind` asked when given. Counts only. */
+            aggregates: components["schemas"]["AdminConsentAggregate"][];
+            /** @description With `user_id` only; the history follows `limit` and `cursor`. */
+            member: {
+                /** Format: uuid */
+                user_id: string;
+                current: components["schemas"]["CurrentConsent"][];
+                history: {
+                    items: components["schemas"]["AdminConsentHistoryItem"][];
+                    next_cursor: string | null;
+                    prev_cursor: string | null;
+                    has_more: boolean;
+                    count_estimate?: number;
+                };
+            } | null;
+        };
+        AdminConsentAggregate: {
+            kind: components["schemas"]["ConsentRecordKind"];
+            version: string;
+            action: components["schemas"]["ConsentAction"];
+            members: number;
+        };
+        /** @enum {string} */
+        ConsentRecordKind: "age_18" | "terms" | "privacy" | "guidelines" | "biometric" | "genotype" | "faith" | "marketing" | "research" | "location" | "push" | "analytics" | "cross_border_safety" | "trusted_contact";
+        /** @enum {string} */
+        ConsentAction: "granted" | "withdrawn";
+        CurrentConsent: {
+            kind: components["schemas"]["ConsentRecordKind"];
+            action: components["schemas"]["ConsentAction"];
+            version: string;
+            /** @description The legal document the consent names, when it names one. */
+            document: {
+                kind: string;
+                version: string;
+                locale: string;
+            } | null;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description Genotype and faith only: while an `erase_sensitive` request opened by a withdrawal is open, the date by which `sensitive.erase` erases the answers given before it (its `due_at`, from `privacy.sla_days.erase_sensitive`); otherwise null.
+             */
+            erase_by: string | null;
+        };
+        AdminConsentHistoryItem: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["ConsentRecordKind"];
+            action: components["schemas"]["ConsentAction"];
+            version: string;
+            /** @description The legal document the consent names, when it names one. */
+            document: {
+                kind: string;
+                version: string;
+                locale: string;
+            } | null;
+            screen_code: string;
+            ip: string | null;
+            user_agent: string | null;
+            /** Format: date-time */
+            created_at: string;
         };
         AdminPromptDecision: {
             /** Format: uuid */
