@@ -84,15 +84,27 @@ export const runSensitiveErase = async (
   database: Database,
   { signal, onlyRequestIds }: { signal?: AbortSignal; onlyRequestIds?: readonly string[] } = {},
 ): Promise<SensitiveEraseCounts> => {
+  if (signal?.aborted) return { completed: 0, erased: 0, held: 0 };
   const scope = onlyRequestIds ? `{${onlyRequestIds.join(',')}}` : null;
   const open = (await database.db.execute(sql`
     SELECT id::text AS id, user_id::text AS user_id, field FROM privacy_requests
      WHERE kind = 'erase_sensitive' AND status IN ('open', 'in_progress')
        AND field IN ('genotype', 'faith')
+       -- A held member's request waits without taking a place in the batch (review of #673).
+       AND (user_id IS NULL OR NOT has_legal_hold('user', user_id))
        AND (${scope}::uuid[] IS NULL OR id = ANY (${scope}::uuid[]))
      ORDER BY created_at, id
      LIMIT ${SENSITIVE_ERASE_BATCH}`)) as unknown as OpenRequest[];
-  const counts: SensitiveEraseCounts = { completed: 0, erased: 0, held: 0 };
+  // Held requests wait outside the batch; they are counted, so the log shows them every run.
+  const [waiting] = (await database.db.execute(sql`
+    SELECT count(*)::int AS n FROM privacy_requests
+     WHERE kind = 'erase_sensitive' AND status IN ('open', 'in_progress')
+       AND field IN ('genotype', 'faith') AND user_id IS NOT NULL
+       AND has_legal_hold('user', user_id)
+       AND (${scope}::uuid[] IS NULL OR id = ANY (${scope}::uuid[]))`)) as unknown as {
+    n: number;
+  }[];
+  const counts: SensitiveEraseCounts = { completed: 0, erased: 0, held: waiting?.n ?? 0 };
   for (const request of open) {
     if (signal?.aborted) break;
     const result = await eraseOne(database, request);
