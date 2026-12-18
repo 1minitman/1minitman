@@ -27,6 +27,7 @@ import { Route as EnrolPasswordRouteImport } from './routes/enrol.password'
 import { Route as EnrolRecoveryCodesRouteImport } from './routes/enrol.recovery-codes'
 import { Route as InviteTokenRouteImport } from './routes/invite.$token'
 import { Route as MembersIndexRouteImport } from './routes/members.index'
+import { Route as MembersMemberIdRouteImport } from './routes/members.$memberId'
 import { Route as PlatformAppVersionsRouteImport } from './routes/platform.app-versions'
 import { Route as PlatformJobsRouteImport } from './routes/platform.jobs'
 import { Route as PlatformMaintenanceRouteImport } from './routes/platform.maintenance'
@@ -147,6 +148,11 @@ const InviteTokenRoute = InviteTokenRouteImport.update({
 const MembersIndexRoute = MembersIndexRouteImport.update({
   id: '/members/',
   path: '/members/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MembersMemberIdRoute = MembersMemberIdRouteImport.update({
+  id: '/members/$memberId',
+  path: '/members/$memberId',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PlatformAppVersionsRoute = PlatformAppVersionsRouteImport.update({
@@ -328,6 +334,7 @@ export interface FileRoutesByFullPath {
   '/enrol/password': typeof EnrolPasswordRoute
   '/enrol/recovery-codes': typeof EnrolRecoveryCodesRoute
   '/invite/$token': typeof InviteTokenRoute
+  '/members/$memberId': typeof MembersMemberIdRoute
   '/platform/app-versions': typeof PlatformAppVersionsRoute
   '/platform/jobs': typeof PlatformJobsRoute
   '/platform/maintenance': typeof PlatformMaintenanceRoute
@@ -379,6 +386,7 @@ export interface FileRoutesByTo {
   '/enrol/password': typeof EnrolPasswordRoute
   '/enrol/recovery-codes': typeof EnrolRecoveryCodesRoute
   '/invite/$token': typeof InviteTokenRoute
+  '/members/$memberId': typeof MembersMemberIdRoute
   '/platform/app-versions': typeof PlatformAppVersionsRoute
   '/platform/jobs': typeof PlatformJobsRoute
   '/platform/maintenance': typeof PlatformMaintenanceRoute
@@ -431,6 +439,7 @@ export interface FileRoutesById {
   '/enrol/password': typeof EnrolPasswordRoute
   '/enrol/recovery-codes': typeof EnrolRecoveryCodesRoute
   '/invite/$token': typeof InviteTokenRoute
+  '/members/$memberId': typeof MembersMemberIdRoute
   '/platform/app-versions': typeof PlatformAppVersionsRoute
   '/platform/jobs': typeof PlatformJobsRoute
   '/platform/maintenance': typeof PlatformMaintenanceRoute
@@ -484,6 +493,7 @@ export interface FileRouteTypes {
     | '/enrol/password'
     | '/enrol/recovery-codes'
     | '/invite/$token'
+    | '/members/$memberId'
     | '/platform/app-versions'
     | '/platform/jobs'
     | '/platform/maintenance'
@@ -535,6 +545,7 @@ export interface FileRouteTypes {
     | '/enrol/password'
     | '/enrol/recovery-codes'
     | '/invite/$token'
+    | '/members/$memberId'
     | '/platform/app-versions'
     | '/platform/jobs'
     | '/platform/maintenance'
@@ -586,6 +597,7 @@ export interface FileRouteTypes {
     | '/enrol/password'
     | '/enrol/recovery-codes'
     | '/invite/$token'
+    | '/members/$memberId'
     | '/platform/app-versions'
     | '/platform/jobs'
     | '/platform/maintenance'
@@ -638,6 +650,7 @@ export interface RootRouteChildren {
   EnrolPasswordRoute: typeof EnrolPasswordRoute
   EnrolRecoveryCodesRoute: typeof EnrolRecoveryCodesRoute
   InviteTokenRoute: typeof InviteTokenRoute
+  MembersMemberIdRoute: typeof MembersMemberIdRoute
   PlatformAppVersionsRoute: typeof PlatformAppVersionsRoute
   PlatformJobsRoute: typeof PlatformJobsRoute
   PlatformMaintenanceRoute: typeof PlatformMaintenanceRoute
@@ -798,6 +811,13 @@ declare module '@tanstack/react-router' {
       path: '/members'
       fullPath: '/members/'
       preLoaderRoute: typeof MembersIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/members/$memberId': {
+      id: '/members/$memberId'
+      path: '/members/$memberId'
+      fullPath: '/members/$memberId'
+      preLoaderRoute: typeof MembersMemberIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/platform/app-versions': {
@@ -1038,6 +1058,7 @@ const rootRouteChildren: RootRouteChildren = {
   EnrolPasswordRoute: EnrolPasswordRoute,
   EnrolRecoveryCodesRoute: EnrolRecoveryCodesRoute,
   InviteTokenRoute: InviteTokenRoute,
+  MembersMemberIdRoute: MembersMemberIdRoute,
   PlatformAppVersionsRoute: PlatformAppVersionsRoute,
   PlatformJobsRoute: PlatformJobsRoute,
   PlatformMaintenanceRoute: PlatformMaintenanceRoute,
