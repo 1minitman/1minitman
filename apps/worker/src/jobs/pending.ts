@@ -10,7 +10,6 @@ import type { PendingJob } from '../platform/catalogue';
 export const pendingJobs: readonly PendingJob[] = [
   { name: 'restrictions.expire', owner: 'MOD-05' },
   { name: 'carrier.recheck', owner: 'MOD-06', task: 'MOD-06-API-09 (deferred)' },
-  { name: 'feed.refill', owner: 'MOD-07' },
   { name: 'billing.reconcile', owner: 'MOD-10' },
   { name: 'briefing.refresh', owner: 'MOD-10' },
   { name: 'entitlements.reconcile', owner: 'MOD-10' },
