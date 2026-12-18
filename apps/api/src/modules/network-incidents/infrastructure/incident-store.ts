@@ -29,11 +29,25 @@ type Row = {
   member_impact_count: number | null;
   summary: string | null;
   post_mortem_url: string | null;
-  links: IncidentView['links'];
+  /** As stored: a break-glass close writes `type` where the register writes `kind`. */
+  links: StoredLink[];
   timeline: IncidentView['timeline'];
   created_by: string | null;
   created_at: string;
   updated_at: string;
+};
+
+type StoredLink = { kind?: string; type?: string; id?: string } & Record<string, unknown>;
+
+/**
+ * A stored link in the answer's shape (P-0699, TRX-477): `closeBreakGlass` (packages/db) names
+ * the kind `type`; the rest of the link is kept as written.
+ */
+export const linkView = (link: StoredLink) => {
+  const { type, ...rest } = link;
+  return (
+    rest.kind === undefined ? { ...rest, kind: type } : rest
+  ) as IncidentView['links'][number];
 };
 
 const iso = (column: SQL) => sql`to_json(${column}) #>> '{}'`;
@@ -64,7 +78,7 @@ export const incidentView = (row: Row, now: Date = new Date()): IncidentView => 
   member_impact_count: row.member_impact_count,
   summary: row.summary,
   post_mortem_url: row.post_mortem_url,
-  links: row.links,
+  links: row.links.map(linkView),
   timeline: row.timeline,
   breach_clock: breachClock(row, now),
   created_by: row.created_by,
@@ -107,8 +121,8 @@ const claimLinks = async (
 };
 
 /** The links already held plus new ones, each once. */
-const mergeLinks = (held: Row['links'], added: Row['links']): Row['links'] => {
-  const key = (l: Row['links'][number]) => `${l.kind}:${l.id}`;
+const mergeLinks = (held: StoredLink[], added: readonly StoredLink[]): StoredLink[] => {
+  const key = (l: StoredLink) => `${l.kind ?? l.type}:${l.id}`;
   const seen = new Set(held.map(key));
   const kept = [...held];
   for (const link of added) {
@@ -150,7 +164,7 @@ const audited = (row: Row) => ({
   post_mortem_url: row.post_mortem_url,
   contained_at: row.contained_at,
   resolved_at: row.resolved_at,
-  links: row.links,
+  links: row.links.map(linkView),
   timeline_entries: row.timeline.length,
 });
 

@@ -859,7 +859,7 @@
           "links": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/IncidentLink"
+              "$ref": "#/components/schemas/IncidentLinkView"
             }
           },
           "timeline": {
@@ -912,6 +912,63 @@
           "updated_at"
         ],
         "additionalProperties": false
+      },
+      "IncidentLinkView": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/IncidentLink"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "admin_user_role"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "admin_audit_range"
+                ]
+              },
+              "admin_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "from": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "to": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "kind",
+              "admin_id",
+              "from",
+              "to"
+            ],
+            "additionalProperties": false
+          }
+        ]
       },
       "IncidentLink": {
         "type": "object",
