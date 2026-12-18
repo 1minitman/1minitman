@@ -862,6 +862,17 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   'PUT /admin/v1/cms/pages/{id}/sections': mod15('cms.page.update'),
   ...cmsResource('/cms/blocks', 'block'),
   'DELETE /admin/v1/cms/blocks/{id}': mod15('cms.block.delete'),
+  // MOD-15 A28 site settings and redirects (MOD-15-API-04, P-0579, TRX-364): a settings change is
+  // direct, or for maintenance and emergency_numbers a request the engine executes.
+  'PUT /admin/v1/cms/settings/{key}': {
+    module: 'MOD-15',
+    writes: [['cms.settings.update'], ['cms.settings.update.request'], []],
+    executes: 'cms.settings.update',
+    proof: "MOD-15's own tests (cms/cms-settings.integration.test.ts)",
+  },
+  'POST /admin/v1/cms/redirects': mod15('cms.redirect.create'),
+  'PATCH /admin/v1/cms/redirects/{id}': mod15('cms.redirect.update'),
+  'DELETE /admin/v1/cms/redirects/{id}': mod15('cms.redirect.delete'),
   // MOD-16-API-01b (P-0583, TRX-368; GAP-MOD16-18): the native review of a pcm or fr draft.
   'POST /admin/v1/legal/{id}/native-review': {
     module: 'MOD-16',
@@ -1120,7 +1131,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus MOD-13-API-09's three safety-desk writes (P-0587).
     // Plus MOD-13-API-09b's reveal (P-0588).
     // Plus MOD-10-API-10a's offer publish, refused (P-0523).
-    expect(writes.length).toBe(208);
+    // Plus MOD-15-API-04's four settings and redirect writes (P-0579).
+    expect(writes.length).toBe(212);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
