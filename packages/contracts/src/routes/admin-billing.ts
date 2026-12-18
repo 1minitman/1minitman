@@ -2,6 +2,9 @@ import { createRoute, z } from '@hono/zod-openapi';
 import { AdminApprovalAcceptedSchema } from '../schemas/admin';
 import {
   AdminBillingIdParamSchema,
+  AdminMatrixUpdateSchema,
+  AdminPriceCloseSchema,
+  AdminPriceCreateSchema,
   AdminBillingReasonSchema,
   AdminDriftResyncSchema,
   AdminReconciliationExplainSchema,
@@ -530,6 +533,66 @@ export const adminBillingReconciliationExplainRoute = createRoute({
   },
 });
 
+// ---------------------------------------------------------------------- A21 changes (P-0528)
+
+const CHANGE_PROBLEMS = [
+  ...WRITE_PROBLEMS,
+  'reauth_required',
+] as const satisfies readonly ProblemCode[];
+const change = (method: 'post' | 'put') => ({
+  tags: ['Admin plans and prices (A21)'],
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: 'plans.manage',
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  method,
+});
+const accepted = {
+  202: {
+    description: 'Sent for approval; nothing has changed yet.',
+    content: json(AdminApprovalAcceptedSchema),
+  },
+};
+
+export const adminPriceCreateRoute = createRoute({
+  ...change('post'),
+  path: '/prices',
+  summary: 'A new price version',
+  description:
+    'Asks for a new version of a product’s price on one provider; a second `plans.manage` holder approves it after re-authentication. On approval the open version closes and the new one opens in one transaction. The store product id is copied from the current version, never typed here: a `TBD:` placeholder stays one, so the plans routes keep hiding it (GAP-MOD10-91). Only Premium has a trial (rule 12). Audited `billing.price.create.request`, then `billing.price.create`.',
+  request: {
+    headers: IdempotencyHeadersSchema,
+    body: { content: json(AdminPriceCreateSchema), required: true },
+  },
+  responses: { ...problemResponses(...CHANGE_PROBLEMS), ...accepted },
+});
+
+export const adminPriceCloseRoute = createRoute({
+  ...change('post'),
+  path: '/prices/{id}/close',
+  summary: 'Close a price version',
+  description:
+    'Asks to close an open price version (`valid_to`, inactive); approved as above. A version already closed is 409 `illegal_state`. A sold plan with no chargeable price left shows `prices: null` on the plans routes. Audited `billing.price.close.request`, then `billing.price.close`.',
+  request: {
+    params: AdminBillingIdParamSchema,
+    headers: IdempotencyHeadersSchema,
+    body: { content: json(AdminPriceCloseSchema), required: true },
+  },
+  responses: { ...problemResponses(...CHANGE_PROBLEMS, 'illegal_state'), ...accepted },
+});
+
+export const adminMatrixUpdateRoute = createRoute({
+  ...change('put'),
+  path: '/entitlements/matrix',
+  summary: 'Change entitlement cells',
+  description:
+    'Asks to change cells of the entitlement matrix (role × key), each value of the key’s type (`null` is unlimited); approved as above. The daily cap and Spotlight cells are read-only here, owned by remote config: asking for one is 422 listing `read_only_keys` (GAP-MOD10-92). On approval the matrix version rises, so cached entitlements reload (rule 18). Audited `billing.matrix.update.request`, then `billing.matrix.update`.',
+  request: {
+    headers: IdempotencyHeadersSchema,
+    body: { content: json(AdminMatrixUpdateSchema), required: true },
+  },
+  responses: { ...problemResponses(...CHANGE_PROBLEMS), ...accepted },
+});
+
 /** Every route of this file, for the surface's mount and the documents. */
 export const ADMIN_BILLING_ROUTES = [
   adminRefundCreateRoute,
@@ -562,4 +625,7 @@ export const ADMIN_BILLING_ROUTES = [
   adminBillingWebhookReplayRoute,
   adminBillingDriftResyncRoute,
   adminBillingReconciliationExplainRoute,
+  adminPriceCreateRoute,
+  adminPriceCloseRoute,
+  adminMatrixUpdateRoute,
 ] as const;
