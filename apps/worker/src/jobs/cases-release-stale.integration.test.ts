@@ -21,8 +21,8 @@ const step = (name: string, result: number | Error): ReleaseStep => ({
 describe('the release steps', () => {
   const database = {} as Database;
 
-  test('MOD-04 ships the claim release; each step runs in order', async () => {
-    expect(RELEASE_STEPS.map((s) => s.name)).toEqual(['claims']);
+  test('MOD-04 ships the claim release, MOD-09 the age-check expiry after it; each step runs in order', async () => {
+    expect(RELEASE_STEPS.map((s) => s.name)).toEqual(['claims', 'age_checks']);
     const logger = recordingLogger();
     expect(await runReleaseSteps(database, [step('a', 2), step('b', 0)], { logger })).toEqual({
       a: 2,

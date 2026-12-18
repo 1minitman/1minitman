@@ -21,6 +21,7 @@ import {
   usageCounters,
 } from './schema/discovery';
 import { type MemberRole, users } from './schema/identity';
+import { setMemberRoleForTest } from './test-fixtures';
 import { databaseReady, withRemoteConfigForTest, withSharedTablesLock } from './test-env';
 import { type Tx, withMemberTx, withWorkerTx } from './transactions';
 
@@ -325,6 +326,101 @@ describe.skipIf(!ready)('record_reaction() through recordReaction', () => {
       .catch((error: unknown) => error);
     expect(noContext).toBeInstanceOf(DiscoveryGuardError);
     expect(noContext).toMatchObject({ reason: 'member_context_required' });
+  });
+
+  // MOD-07 API gate (P-0634): rules 1, 5 and 6 beyond the cases above.
+  test('rule 5: Somewhat + Somewhat is a maybe, with its intro session', async () => {
+    const [a, b] = [await newMember('ACTIVE'), await newMember('ACTIVE')];
+    const first = await react(a, { targetId: b, kind: 'somewhat' });
+    if (!first.ok) throw new Error(first.refusal);
+    expect(first.outcome.matchId).toBeNull();
+    const second = await react(b, { targetId: a, kind: 'somewhat' });
+    if (!second.ok) throw new Error(second.refusal);
+    expect(second.outcome.matchKind).toBe('maybe');
+    expect(second.outcome.introSessionId).not.toBeNull();
+  });
+
+  test('rule 1, the replay check comes before the role check: a replay after a demotion returns the original', async () => {
+    const [a, b] = [await newMember('ACTIVE'), await newMember('ACTIVE')];
+    const clientReactionId = randomUUID();
+    const original = await react(a, { targetId: b, kind: 'like', clientReactionId });
+    if (!original.ok) throw new Error(original.refusal);
+    // users.role changes only through refresh_member_role(): the shared test helper uses it.
+    await setMemberRoleForTest(a, { role: 'BASIC', verified: true });
+    const replay = await react(a, { targetId: b, kind: 'like', clientReactionId });
+    // The original outcome, marked as a replay: the role check never ran.
+    expect(replay).toEqual({ ok: true, outcome: { ...original.outcome, replayed: true } });
+    // A new Like is now refused by the role check.
+    expect(await react(a, { targetId: b, kind: 'like' })).toEqual({
+      ok: false,
+      refusal: 'verification_required',
+    });
+  });
+
+  test('rule 1, the role check comes before the block check: a Like below ACTIVE on a blocked pair is the role refusal', async () => {
+    const [a, b] = [await newMember('BASIC'), await newMember('ACTIVE')];
+    await worker.db.execute(sql`
+      INSERT INTO blocks (blocker_id, blocked_id, surface) VALUES (${b}::uuid, ${a}::uuid, 'spec_profile')`);
+    expect(await react(a, { targetId: b, kind: 'like' })).toEqual({
+      ok: false,
+      refusal: 'verification_required',
+    });
+    // A Pass is open to every role, so it reaches the block check.
+    expect((await react(a, { targetId: b, kind: 'pass' })).ok).toBe(false);
+    expect(await reactionOf(a, b)).toBeUndefined();
+  });
+
+  test('rule 1, the order of TR §8.4 in the function: replay, role, block, pair lock, upsert, other side, match, intro session', async () => {
+    const [row] = await worker.db.execute<{ def: string }>(sql`
+      SELECT pg_get_functiondef('record_reaction(uuid, uuid, reaction_t, uuid, feed_surface_t)'::regprocedure) AS def`);
+    const def = row!.def;
+    const steps = [
+      'r.client_reaction_id = p_client_id',
+      "v_role NOT IN ('ACTIVE','CLASSIC','SUPER')",
+      "'pair is blocked'",
+      'pg_advisory_xact_lock',
+      'INSERT INTO reactions',
+      'SELECT r.kind INTO v_rev',
+      'INSERT INTO matches',
+      'INSERT INTO intro_sessions',
+    ];
+    const at = steps.map((step) => def.indexOf(step));
+    expect(at.every((i) => i >= 0)).toBe(true);
+    expect([...at].sort((x, y) => x - y)).toEqual(at);
+  });
+
+  test('rules 1 and 6, the pair lock: Likes sent both ways at once make exactly one match for every pair', async () => {
+    const pairs: [string, string][] = [];
+    for (let i = 0; i < 12; i += 1)
+      pairs.push([await newMember('ACTIVE'), await newMember('ACTIVE')]);
+    // The suite's pool has one connection; this test races on its own pool of eight.
+    const racing = createDatabase({
+      url: urls.api ?? '',
+      surface: 'member',
+      appEnv: 'staging',
+      max: 8,
+      applicationName: 'db-tests-race',
+    });
+    const like = (actorId: string, targetId: string) =>
+      withMemberTx(racing, actorId, (tx) =>
+        recordReaction(tx, { actorId, targetId, kind: 'like', clientReactionId: randomUUID() }),
+      );
+    const outcomes = await Promise.all(
+      pairs.map(([a, b]) => Promise.all([like(a, b), like(b, a)])),
+    ).finally(() => racing.close());
+    for (const [[a, b], [one, two]] of pairs.map((pair, i) => [pair, outcomes[i]!] as const)) {
+      if (!one.ok || !two.ok) throw new Error('a Like was refused');
+      const active = await worker.db
+        .select({ id: matches.id, kind: matches.kind })
+        .from(matches)
+        .where(and(inArray(matches.userA, [a, b]), inArray(matches.userB, [a, b])));
+      // Never none (each side missing the other's Like) and never two.
+      expect(active).toHaveLength(1);
+      expect(active[0]!.kind).toBe('match');
+      const told = [one.outcome.matchId, two.outcome.matchId].filter((id) => id !== null);
+      expect(told.length).toBeGreaterThanOrEqual(1);
+      expect(told.every((id) => id === active[0]!.id)).toBe(true);
+    }
   });
 
   test("a refusal leaves the caller's transaction usable", async () => {

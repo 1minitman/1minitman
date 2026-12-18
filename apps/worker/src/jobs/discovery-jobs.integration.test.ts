@@ -90,13 +90,13 @@ describe.skipIf(!databaseTestsReady)('the MOD-07 discovery jobs on PostgreSQL (P
     });
   });
 
-  test('migration 0067: both jobs have their cron; feed.refill has none yet', async () => {
+  test('migrations 0067 and 0195: the three MOD-07 jobs have their cron', async () => {
     const rows = await worker.db.execute<{ name: string; cron: string | null }>(sql`
       SELECT name, cron FROM worker_jobs
        WHERE name IN ('cooldowns.purge', 'quota.reset', 'feed.refill') ORDER BY name`);
     expect([...rows]).toEqual([
       { name: 'cooldowns.purge', cron: '30 3 * * *' },
-      { name: 'feed.refill', cron: null },
+      { name: 'feed.refill', cron: '* * * * *' },
       { name: 'quota.reset', cron: '0 * * * *' },
     ]);
   });

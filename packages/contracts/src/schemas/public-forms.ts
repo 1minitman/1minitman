@@ -6,9 +6,10 @@ import { z } from 'zod';
 
 /**
  * The website forms that run the pipeline: `contact` and `safety_report` (MOD-14 plan §6,
- * `form_embed.form_key`) and `newsletter` (MOD-11-API-07, [WEB W36]). Later forms add their key.
+ * `form_embed.form_key`), `newsletter` (MOD-11-API-07, [WEB W36]) and `waitlist` (MOD-15-API-08,
+ * [WEB W25]). Later forms add their key.
  */
-export const PUBLIC_FORM_KEYS = ['contact', 'safety_report', 'newsletter'] as const;
+export const PUBLIC_FORM_KEYS = ['contact', 'safety_report', 'newsletter', 'waitlist'] as const;
 export const PublicFormKeySchema = z
   .enum(PUBLIC_FORM_KEYS)
   .meta({ id: 'PublicFormKey', description: 'A website form that runs the public form pipeline.' });

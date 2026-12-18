@@ -379,24 +379,35 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
         });
       });
 
-      test('photos and clips need biometric consent: none, or withdrawn, is 403 consent_missing (rule 7)', async () => {
+      test('photos and clips are refused only while biometric consent is withdrawn: none, granted and re-granted upload; withdrawn is 403 consent_missing (rule 7)', async () => {
+        // None yet (P-0671, TRX-451): MOD-06 asks for the grant after a main photo, so a first photo
+        // and a clip are allowed; the worker matches no face without a live template.
         const none = await newMember({ consent: false });
-        const missing = await askUrl(none);
-        expect(missing.res.status).toBe(403);
-        expect((await json(missing.res)).reason).toBe('consent_missing');
-        expect((await askUrl(none, { kind: 'clip', mime_type: 'video/mp4' })).res.status).toBe(403);
-        // A voice prompt is no face: it needs no biometric consent.
+        expect((await askUrl(none, {}, bodyOf(10))).res.status).toBe(200);
+        expect((await askUrl(none, { kind: 'clip', mime_type: 'video/mp4' })).res.status).toBe(200);
         expect(
           (await askUrl(none, { kind: 'voice_prompt', mime_type: 'audio/ogg' })).res.status,
         ).toBe(200);
 
-        const withdrawn = await newMember();
-        expect((await askUrl(withdrawn, {}, bodyOf(10))).res.status).toBe(200);
-        await consent(withdrawn, 'withdrawn');
-        const refused = await askUrl(withdrawn, {}, bodyOf(10));
+        // Granted: allowed.
+        const member = await newMember();
+        expect((await askUrl(member, {}, bodyOf(10))).res.status).toBe(200);
+
+        // Withdrawn: photos and clips are refused; a voice prompt is no face and is not.
+        await consent(member, 'withdrawn');
+        const refused = await askUrl(member, {}, bodyOf(10, 2));
+        expect(refused.res.status).toBe(403);
         expect((await json(refused.res)).reason).toBe('consent_missing');
-        await consent(withdrawn, 'granted');
-        expect((await askUrl(withdrawn, {}, bodyOf(10))).res.status).toBe(200);
+        expect((await askUrl(member, { kind: 'clip', mime_type: 'video/mp4' })).res.status).toBe(
+          403,
+        );
+        expect(
+          (await askUrl(member, { kind: 'voice_prompt', mime_type: 'audio/ogg' })).res.status,
+        ).toBe(200);
+
+        // Re-granted after the withdrawal: the newest record decides, so allowed again.
+        await consent(member, 'granted');
+        expect((await askUrl(member, {}, bodyOf(10, 2))).res.status).toBe(200);
       });
 
       test('the cap counts slots and open uploads: the next one is 403 entitlement with the upsell (rule 6)', async () => {
