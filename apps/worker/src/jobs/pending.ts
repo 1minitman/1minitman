@@ -41,5 +41,4 @@ export const pendingJobs: readonly PendingJob[] = [
   { name: 'ip_rules.sync', owner: 'MOD-17' },
   { name: 'security.detect', owner: 'MOD-17' },
   { name: 'exports.scheduled', owner: 'MOD-18' },
-  { name: 'stats.refresh', owner: 'MOD-18' },
 ];
