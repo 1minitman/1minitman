@@ -8,9 +8,9 @@ import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText } from '@/components/feedback';
 import {
   discoveryCalls,
-  OFFERED_TABS,
+  REACTION_SURFACES,
   react,
-  type OfferedTab,
+  type ReactionSurface,
   type ReactionKind,
 } from '@/lib/discovery';
 import { messageKeyFor, toAppError } from '@/lib/errors';
@@ -35,8 +35,9 @@ export default function SpecProfileScreen() {
   const tap = useHaptic('selection');
   const { width } = useWindowDimensions();
   const params = useLocalSearchParams<{ id: string; tab?: string }>();
-  const tab: OfferedTab = OFFERED_TABS.includes(params.tab as OfferedTab)
-    ? (params.tab as OfferedTab)
+  // The surface the member came from: a deck tab, or D7 Likes (P-0698).
+  const tab: ReactionSurface = REACTION_SURFACES.includes(params.tab as ReactionSurface)
+    ? (params.tab as ReactionSurface)
     : 'for_you';
   const done = useDeckStore((state) => state.done);
   const spec = useQuery({

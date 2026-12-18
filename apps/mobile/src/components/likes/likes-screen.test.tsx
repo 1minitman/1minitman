@@ -6,6 +6,8 @@ import { AppError } from '@/lib/errors';
 import { likesCalls, type LikeItem, type LikesPage } from '@/lib/likes';
 
 // MOD-07-MOB-06 (P-0679): D7 against a stand-in API.
+const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn() };
+jest.mock('expo-router', () => ({ useRouter: () => mockRouter }));
 jest.mock('@/lib/likes', () => ({
   ...jest.requireActual('@/lib/likes'),
   likesCalls: { page: jest.fn(), summary: jest.fn() },
@@ -58,7 +60,7 @@ const open = async () => {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  for (const mock of [calls.page, calls.summary]) mock.mockReset();
+  for (const mock of [calls.page, calls.summary, mockRouter.push]) mock.mockReset();
   jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
   calls.summary.mockResolvedValue({ new_likes: 2, counts: { like: 1, somewhat: 1, direct: 0 } });
   calls.page.mockImplementation(async (direction) =>
@@ -95,6 +97,27 @@ describe('D7 Likes', () => {
     expect(screen.getByTestId('likes.blurredNote')).toBeOnTheScreen();
     expect(screen.queryByText(/,\s\d\d/)).toBeNull();
     expect(screen.queryByRole('button', { name: /Verify|Upgrade/ })).toBeNull();
+  });
+
+  it('a like that shows who opens their profile, from Likes (P-0698)', async () => {
+    await open();
+    const tile = await screen.findByTestId('likes.item.0');
+    expect(tile.props.accessibilityRole).toBe('button');
+    await fireEvent.press(tile);
+    expect(mockRouter.push).toHaveBeenCalledWith(
+      '/spec/0190f0f0-0000-7000-8000-000000000001?tab=likes',
+    );
+  });
+
+  it('a blurred like opens nothing and carries no id: not a button, no link, no name', async () => {
+    calls.page.mockResolvedValue(pageOf([hidden]));
+    await open();
+    const tile = await screen.findByTestId('likes.item.0');
+    expect(tile.props.accessibilityRole).toBeUndefined();
+    expect(tile.props.onPress).toBeUndefined();
+    expect(tile.props.accessibilityLabel).toBe('Someone sent you a Somewhat');
+    await fireEvent.press(tile);
+    expect(mockRouter.push).not.toHaveBeenCalled();
   });
 
   it('Load more adds the next page; a failure there says so and keeps what is shown', async () => {

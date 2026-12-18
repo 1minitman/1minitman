@@ -142,6 +142,24 @@ describe('D4 a spec profile', () => {
     expect(reactTo).toHaveBeenCalledWith(PROFILE, 'somewhat', 'for_you');
   });
 
+  it('opened from Likes, a reaction says it came from Likes (P-0698)', async () => {
+    reactTo.mockResolvedValue({ sent: true, result: { reaction_id: 'r', replayed: false } });
+    mockParams = { id: ID, tab: 'likes' };
+    await open();
+    await screen.findByText('Amaka, 27');
+    await fireEvent.press(screen.getByTestId('spec.react.like'));
+    await waitFor(() => expect(reactTo).toHaveBeenCalledWith(PROFILE, 'like', 'likes'));
+  });
+
+  it('an unknown surface falls back to For you', async () => {
+    reactTo.mockResolvedValue({ sent: true, result: { reaction_id: 'r', replayed: false } });
+    mockParams = { id: ID, tab: 'spotlight' };
+    await open();
+    await screen.findByText('Amaka, 27');
+    await fireEvent.press(screen.getByTestId('spec.react.pass'));
+    await waitFor(() => expect(reactTo).toHaveBeenCalledWith(PROFILE, 'pass', 'for_you'));
+  });
+
   it('a refused reaction stays here and says why', async () => {
     reactTo.mockRejectedValue(refusal('quota_exhausted', 402));
     await open();

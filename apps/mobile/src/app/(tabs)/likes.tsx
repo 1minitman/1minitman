@@ -2,6 +2,7 @@ import { Button, Skeleton, Text } from '@1minitman/ui-native';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Image, Pressable, ScrollView, View } from 'react-native';
+import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
 import { messageKeyFor, toAppError } from '@/lib/errors';
@@ -22,7 +23,8 @@ const DIRECTIONS: readonly LikesDirection[] = ['received', 'sent'];
  * received like the member's plan does not show (`blurred`) appears as its blurred image and its
  * kind only: never a name, an age or a sharp photo (rule 19). The paywall's explanation stays; its
  * button waits for its screen (GAP-MOD07-37). "Load more" while there is more. The "new likes"
- * line comes from the summary. ES2 when empty. A like opens nothing yet: D4 lands with P-0678.
+ * line comes from the summary. ES2 when empty. A like that shows who opens their profile, D4
+ * (P-0698); a blurred one opens nothing and carries no id.
  */
 export default function LikesScreen() {
   const t = useTranslate();
@@ -164,22 +166,17 @@ export default function LikesScreen() {
   );
 }
 
-/** One like: a blurred one shows its kind and its blurred image only. */
+/**
+ * One like. A blurred one shows its kind and its blurred image only: a plain view, never a button,
+ * with no id in a link or a label (rule 19). One that shows who opens their profile (P-0698).
+ */
 const LikeTile = ({ item, index }: { item: LikeItem; index: number }) => {
   const t = useTranslate();
+  const router = useRouter();
   const kind = t(`likes.kind.${item.kind}`);
   const photo = item.blurred ? item.blurred_photo_url : item.photo_url;
-  return (
-    <View
-      className="w-[47%] overflow-hidden rounded border border-border"
-      accessible
-      accessibilityLabel={
-        item.blurred
-          ? fillMessage(t('likes.blurred'), { kind })
-          : `${item.nickname}, ${item.age}, ${kind}`
-      }
-      testID={`likes.item.${index}`}
-    >
+  const body = (
+    <>
       <View className="aspect-[3/4] w-full bg-border">
         {photo ? (
           <Image
@@ -197,6 +194,31 @@ const LikeTile = ({ item, index }: { item: LikeItem; index: number }) => {
           {kind}
         </Text>
       </View>
-    </View>
+    </>
+  );
+  const frame = 'w-[47%] overflow-hidden rounded border border-border';
+  if (item.blurred) {
+    return (
+      <View
+        className={frame}
+        accessible
+        accessibilityLabel={fillMessage(t('likes.blurred'), { kind })}
+        testID={`likes.item.${index}`}
+      >
+        {body}
+      </View>
+    );
+  }
+  return (
+    <Pressable
+      className={frame}
+      accessibilityRole="button"
+      accessibilityLabel={`${item.nickname}, ${item.age}, ${kind}`}
+      accessibilityHint={t('deck.card.openHint')}
+      onPress={() => router.push(`/spec/${item.user_id}?tab=likes`)}
+      testID={`likes.item.${index}`}
+    >
+      {body}
+    </Pressable>
   );
 };

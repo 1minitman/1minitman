@@ -32,6 +32,9 @@ export type ReactionResult = z.infer<typeof ReactionResultSchema>;
 /** The tabs D1 offers. */
 export const OFFERED_TABS = ['for_you', 'international'] as const satisfies readonly DeckTab[];
 export type OfferedTab = (typeof OFFERED_TABS)[number];
+/** Where a reaction was made: a deck tab, or D7 Likes through D4 (P-0698). */
+export type ReactionSurface = OfferedTab | 'likes';
+export const REACTION_SURFACES: readonly ReactionSurface[] = [...OFFERED_TABS, 'likes'];
 
 export const deckKey = (tab: OfferedTab) => ['discovery', 'deck', tab] as const;
 export const REACTION_OUTBOX_KIND = 'discovery.reaction';
@@ -52,7 +55,7 @@ export interface ReactionRequest {
   target_id: string;
   kind: ReactionKind;
   client_id: string;
-  surface: OfferedTab;
+  surface: ReactionSurface;
 }
 
 export interface DiscoveryCalls {
@@ -123,7 +126,7 @@ export type ReactOutcome =
 export const react = async (
   card: Pick<SpecCard, 'user_id'>,
   kind: ReactionKind,
-  surface: OfferedTab,
+  surface: ReactionSurface,
   deps: { calls?: DiscoveryCalls; outbox?: Outbox; id?: () => string } = {},
 ): Promise<ReactOutcome> => {
   const calls = deps.calls ?? discoveryCalls;
@@ -156,7 +159,7 @@ export const registerReactionSender = (
       await calls.react({
         target_id: String(item.payload.target_id),
         kind: item.payload.kind as ReactionKind,
-        surface: item.payload.surface as OfferedTab,
+        surface: item.payload.surface as ReactionSurface,
         client_id: item.id,
       });
     },
