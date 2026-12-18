@@ -615,7 +615,8 @@ GRANT EXECUTE ON FUNCTION raise_escalation(uuid, escalation_kind_t, uuid, uuid, 
 -- Migration 0194 (TRX-404): discovery_candidates() is the deck's one way to rule 12's candidates
 -- (definer, 0007 actor guard, card-safe columns only). account_restriction_live() has no grant:
 -- only that definer calls it.
-GRANT EXECUTE ON FUNCTION discovery_candidates(uuid, text, integer, boolean) TO app_api;
+-- Migration 0195 (TRX-405): feed.refill rebuilds the deck's cached lists from it on the worker.
+GRANT EXECUTE ON FUNCTION discovery_candidates(uuid, text, integer, boolean) TO app_api, app_worker;
 
 -- Age checks (MOD-09-API-05, P-0502, migration 0178): the member API writes nothing here directly
 -- (the ID goes through submit_age_check(), a guarded definer) and reads, under row-level security,
