@@ -245,7 +245,7 @@ describe.skipIf(!ready)('admin access schema (migration 0009) and seed', () => {
     ]);
     expect(roles.find((r) => r.key === 'super_admin')?.maxHolders).toBe(2);
     const [count] = await admin.db.select({ n: sql<number>`count(*)::int` }).from(adminPermissions);
-    // 0128 (P-0524) adds billing.reconcile.
+    // 91: 0102 (P-0490, GAP-MOD09-45) adds age_checks.view_document.
     expect(count?.n).toBe(91);
   });
 
