@@ -38,6 +38,24 @@ export const IncidentLinkSchema = z
   .strictObject({ kind: z.enum(INCIDENT_LINK_KINDS), id: z.uuid() })
   .openapi('IncidentLink');
 
+/**
+ * A link as the register answers it (P-0699, TRX-477): an admin's link above, or one the system
+ * writes when a break-glass grant is closed (MOD-17 plan §1 item 5; `closeBreakGlass`): the grant
+ * itself and the closed admin's audit range for the review. Only the admin kinds can be sent.
+ */
+export const IncidentLinkViewSchema = z
+  .union([
+    IncidentLinkSchema,
+    z.strictObject({ kind: z.literal('admin_user_role'), id: z.uuid() }),
+    z.strictObject({
+      kind: z.literal('admin_audit_range'),
+      admin_id: z.uuid(),
+      from: z.iso.datetime({ offset: true }),
+      to: z.iso.datetime({ offset: true }),
+    }),
+  ])
+  .openapi('IncidentLinkView');
+
 export const IncidentTimelineEntrySchema = z
   .strictObject({
     at: z.iso.datetime({ offset: true }),
@@ -76,7 +94,7 @@ export const AdminIncidentSchema = z
     member_impact_count: z.number().int().nonnegative().nullable(),
     summary: z.string().nullable(),
     post_mortem_url: z.string().nullable(),
-    links: z.array(IncidentLinkSchema),
+    links: z.array(IncidentLinkViewSchema),
     timeline: z.array(IncidentTimelineEntrySchema),
     breach_clock: IncidentBreachClockSchema.nullable(),
     created_by: z.uuid().nullable(),
