@@ -15,6 +15,11 @@ import {
   ADMIN_SESSION_PROBLEMS,
   ADMIN_SESSION_SECURITY,
 } from './admin';
+import {
+  DELETION_MEMBER_STATUSES,
+  KEEP_MEMBER_STATUSES,
+  memberGuardProblems,
+} from './member-guard';
 import { MEMBER_TOKEN_SECURITY, problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operation';
 
 // Account deletion and Keep, and A36 Deletions with "Erase now" (MOD-16-API-04; MOD-16 plan §4.1,
@@ -23,8 +28,6 @@ import { MEMBER_TOKEN_SECURITY, problemResponses, RATE_LIMIT_POLICY_EXTENSION } 
 
 const json = <T>(schema: T) => ({ 'application/json': { schema } });
 
-/** Refusals of the member guard (GAP-MOD03-62) that the catalogue words today. */
-const MEMBER_GUARD = ['unauthenticated', 'session_expired'] as const;
 const IDEMPOTENCY = [
   'idempotency_key_required',
   'idempotency_key_reused',
@@ -60,11 +63,10 @@ export const requestDeletionRoute = createRoute({
   responses: {
     ...problemResponses(
       'validation',
-      ...MEMBER_GUARD,
+      ...memberGuardProblems(DELETION_MEMBER_STATUSES),
       'reauth_required',
       'deletion_state',
       ...IDEMPOTENCY,
-      'dependency_unavailable',
     ),
     201: { description: 'Scheduled.', content: json(DeletionScheduledSchema) },
   },
@@ -80,7 +82,7 @@ export const cancelDeletionRoute = createRoute({
     'shows the profile again unless it is hidden for another reason. 409 `deletion_state` when ' +
     'nothing is scheduled, the deletion already ran, or the console scheduled it.',
   responses: {
-    ...problemResponses(...MEMBER_GUARD, 'suspended', 'deletion_state', 'dependency_unavailable'),
+    ...problemResponses(...memberGuardProblems(KEEP_MEMBER_STATUSES), 'deletion_state'),
     204: { description: 'Kept.' },
   },
 });
