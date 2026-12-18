@@ -4377,6 +4377,65 @@ export interface components {
             /** @enum {string} */
             credit_reason: "service_issue" | "goodwill";
         };
+        MemberBanRequest: {
+            reason: string;
+            reason_code: string;
+            /** Format: uuid */
+            approver_id?: string;
+        };
+        MemberUnbanRequest: {
+            reason: string;
+            /** Format: uuid */
+            approver_id?: string;
+        };
+        MemberDuplicateResolve: {
+            reason: string;
+            /** Format: uuid */
+            keep_id: string;
+            /** Format: uuid */
+            close_id: string;
+            /** @enum {string} */
+            outcome: "ban_evasion" | "innocent";
+            reason_code?: string;
+            /** Format: uuid */
+            approver_id?: string;
+        };
+        AdminSanction: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            member_id: string;
+            /** @enum {string} */
+            kind: "restricted" | "suspended" | "banned";
+            scope: ("new_conversations" | "direct_specs" | "group_posts" | "discovery" | "spotlight")[];
+            reason_code: string;
+            member_message_key: string | null;
+            starts_at: string;
+            ends_at: string | null;
+            lifted_at: string | null;
+            /** Format: uuid */
+            lifted_by: string | null;
+            paid_days_credited: number;
+            /** @enum {string} */
+            account_status: "onboarding" | "active" | "restricted" | "suspended" | "banned" | "deletion_pending" | "deleted";
+        };
+        AdminRestrictionCreate: {
+            scope?: ("new_conversations" | "direct_specs" | "group_posts" | "discovery" | "spotlight")[];
+            reason_code: string;
+            duration_hours?: number;
+            /** Format: date-time */
+            ends_at?: string;
+            reason: string;
+        };
+        AdminSanctionLift: {
+            credit_days?: number;
+            reason: string;
+        };
+        AdminSuspensionCreate: {
+            reason_code: string;
+            days?: number;
+            reason: string;
+        };
         MemberReveal: {
             /** Format: uuid */
             member_id: string;
@@ -4482,6 +4541,12 @@ export interface components {
             /** Format: date-time */
             last_active_at: string | null;
             has_photo: boolean;
+            photo: {
+                /** Format: uri */
+                url: string | null;
+                /** Format: date-time */
+                url_expires_at: string | null;
+            };
             banners: {
                 /** @enum {string} */
                 kind: "restricted" | "suspended" | "banned" | "deletion_pending" | "role_drift";
@@ -4680,6 +4745,10 @@ export interface components {
                     items: {
                         /** Format: uuid */
                         media_id: string;
+                        /** Format: uri */
+                        url: string | null;
+                        /** Format: date-time */
+                        url_expires_at: string | null;
                         kind: string;
                         status: string;
                         face_match: string;
@@ -4706,6 +4775,10 @@ export interface components {
                     items: {
                         /** Format: uuid */
                         id: string;
+                        /** Format: uri */
+                        url: string | null;
+                        /** Format: date-time */
+                        url_expires_at: string | null;
                         kind: string;
                         status: string;
                         face_match: string;
@@ -4745,6 +4818,10 @@ export interface components {
                         voice: {
                             /** Format: uuid */
                             media_id: string;
+                            /** Format: uri */
+                            url: string | null;
+                            /** Format: date-time */
+                            url_expires_at: string | null;
                             duration_ms: number | null;
                             status: string | null;
                             moderation_status: string | null;
@@ -4773,6 +4850,10 @@ export interface components {
                         voice: {
                             /** Format: uuid */
                             media_id: string;
+                            /** Format: uri */
+                            url: string | null;
+                            /** Format: date-time */
+                            url_expires_at: string | null;
                             duration_ms: number | null;
                             status: string | null;
                             moderation_status: string | null;
@@ -6533,6 +6614,46 @@ export interface components {
             user_agent: string | null;
             /** Format: date-time */
             created_at: string;
+        };
+        AdminPrivacyDeletions: {
+            items: components["schemas"]["AdminDeletionItem"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminDeletionItem: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            user_id: string;
+            status: components["schemas"]["DeletionStatus"];
+            /** @enum {string} */
+            source: "member" | "admin_duplicate" | "admin_erase" | "privacy_request";
+            /** Format: date-time */
+            requested_at: string;
+            /** Format: date-time */
+            scheduled_for: string;
+            /** Format: date-time */
+            reminder_sent_at: string | null;
+            /** Format: date-time */
+            cancelled_at: string | null;
+            /** Format: date-time */
+            executed_at: string | null;
+            store_cancel_warned: boolean;
+            /** Format: date-time */
+            web_billing_cancelled_at: string | null;
+            /** @description `has_legal_hold(user)`: a live hold, or one waiting for approval, covers the member. */
+            has_legal_hold: boolean;
+            /** @description The covering hold’s LH reference (null when none). Only for an admin who also holds `privacy.legal_holds`; absent otherwise. */
+            legal_hold_ref?: string | null;
+        };
+        /** @enum {string} */
+        DeletionStatus: "scheduled" | "cancelled" | "executed" | "failed";
+        AdminEraseNow: {
+            reason: string;
+            /** Format: uuid */
+            approver_id?: string;
         };
         AdminPromptDecision: {
             /** Format: uuid */

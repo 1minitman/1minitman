@@ -75,3 +75,11 @@ export interface QuotaPort {
   outstanding(memberId: string, localDay: string): Promise<number>;
   capProblem(memberId: string, used: number, limit: number): Promise<ProblemDetails>;
 }
+
+/**
+ * `feed.refill`'s queue (MOD-07 plan §4.2; P-0622, TRX-405): asks the worker to rebuild the member's
+ * cached list for the tab. Idempotent: a member's tab is queued once however often it is asked.
+ */
+export interface RefillQueue {
+  request(memberId: string, tab: DeckTab): Promise<void>;
+}

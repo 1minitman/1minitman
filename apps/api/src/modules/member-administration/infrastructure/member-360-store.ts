@@ -13,6 +13,7 @@ import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { ProblemError } from '../../../platform/errors';
 import { defineKeysetList, type PlannedPage } from '../../../platform/pagination';
 import { adminScopes, withAuditedAdminTx, type AuditFn } from '../../admin-access';
+import type { SignedVariant, VariantSigner } from '../../member-profile';
 import {
   isSafetyChannelSql,
   SAFETY_CHANNEL,
@@ -108,6 +109,13 @@ export interface SectionSpec {
   item?: (row: Row, today: Date, view: TabView) => Row;
   /** Without this view flag the section is empty and nothing is read (blocks: `cases.read`). */
   requires?: keyof TabView;
+  /**
+   * GAP-MOD05-14 (P-0674, TRX-454): a processed rendition to sign for the console. `variants` is
+   * the `_` column holding `media_assets.variants`; `mediaId` the field naming the asset (in
+   * `voice`, inside the voice object). The answer gains `url` and `url_expires_at` there: P-0407's
+   * signer, audience `admin` (at most 5 minutes), or null while nothing is processed or wired.
+   */
+  signs?: { variants: string; mediaId: string; in?: 'voice' };
 }
 
 /** Every view flag on: the widest query of each section, as the rule 6 and 5 tests read them. */
@@ -324,10 +332,12 @@ export const SECTION_SPECS: {
         sql`m.is_main`,
         sql`m.hidden_reason`,
         at(sql`m.hidden_until`, 'hidden_until'),
+        sql`a.variants AS _variants`,
       ]),
       from: (id) => sql`FROM profile_media m JOIN media_assets a ON a.id = m.media_id
         WHERE m.user_id = ${id}::uuid`,
       order: sql`m.position, m.media_id`,
+      signs: { variants: '_variants', mediaId: 'media_id' },
     },
     // Photos and clips out of every slot, until their purge.
     history: {
@@ -346,23 +356,26 @@ export const SECTION_SPECS: {
         at(sql`a.created_at`, 'uploaded_at'),
         at(sql`a.deleted_at`, 'deleted_at'),
         at(sql`a.purge_after`, 'purge_after'),
+        sql`a.variants AS _variants`,
       ]),
       from: (id) => sql`FROM media_assets a
         WHERE a.user_id = ${id}::uuid AND a.kind IN ('photo', 'clip')
           AND NOT EXISTS (SELECT 1 FROM profile_media m WHERE m.media_id = a.id)
           AND (a.purge_after IS NULL OR a.purge_after > now())`,
       keyset: { key: sql`a.created_at`, kind: 'timestamp', id: sql`a.id` },
+      signs: { variants: '_variants', mediaId: 'id' },
     },
   },
 
   prompts: {
     answers: {
       sources: ['prompt_answers', 'prompts', 'media_assets'],
-      columns: sql`pa.id::text AS id, ${promptColumns()}`,
+      columns: sql`pa.id::text AS id, ${promptColumns()}, ma.variants AS _voice_variants`,
       from: (id) => sql`FROM prompt_answers pa JOIN prompts p ON p.id = pa.prompt_id
         LEFT JOIN media_assets ma ON ma.id = pa.media_id AND ma.user_id = pa.user_id
         WHERE pa.user_id = ${id}::uuid AND pa.removed_at IS NULL`,
       order: sql`pa.position, pa.id`,
+      signs: { variants: '_voice_variants', mediaId: 'media_id', in: 'voice' },
     },
     removed: {
       sources: ['prompt_answers', 'prompts', 'media_assets'],
@@ -372,11 +385,13 @@ export const SECTION_SPECS: {
         sql`pa.removed_by_kind::text AS removed_by_kind`,
         sql`pa.removed_reason_code`,
         at(sql`pa.undo_until`, 'undo_until'),
+        sql`ma.variants AS _voice_variants`,
       ]),
       from: (id) => sql`FROM prompt_answers pa JOIN prompts p ON p.id = pa.prompt_id
         LEFT JOIN media_assets ma ON ma.id = pa.media_id AND ma.user_id = pa.user_id
         WHERE pa.user_id = ${id}::uuid AND pa.removed_at IS NOT NULL`,
       keyset: { key: sql`pa.removed_at`, kind: 'timestamp', id: sql`pa.id` },
+      signs: { variants: '_voice_variants', mediaId: 'media_id', in: 'voice' },
     },
   },
 
@@ -1796,6 +1811,37 @@ const oneSection = (message: string) =>
     errors: [{ path: 'cursor', code: 'invalid_format', message }],
   });
 
+/** The URL fields of a signed rendition, or nulls (GAP-MOD05-14, P-0674). */
+const urlFields = (signed: SignedVariant | null) => ({
+  url: signed?.url ?? null,
+  url_expires_at: signed?.expires_at ?? null,
+});
+
+/** Signs a section row's rendition for the console, per its spec's `signs` (P-0674). */
+const signRow = async (
+  spec: SectionSpec,
+  row: Row,
+  memberId: string,
+  signer: VariantSigner | undefined,
+): Promise<Row> => {
+  const how = spec.signs;
+  if (!how) return row;
+  const holder = how.in ? (row[how.in] as Row | null) : row;
+  if (!holder) return row;
+  const mediaId = holder[how.mediaId];
+  const signed =
+    signer && typeof mediaId === 'string'
+      ? await signer.sign({
+          variants: row[how.variants],
+          userId: memberId,
+          mediaId,
+          audience: 'admin',
+        })
+      : null;
+  const withUrl = { ...holder, ...urlFields(signed) };
+  return how.in ? { ...row, [how.in]: withUrl } : withUrl;
+};
+
 const readSection = async (
   tx: Tx,
   tab: Member360Tab,
@@ -1805,23 +1851,30 @@ const readSection = async (
   today: Date,
   view: TabView = NARROW_VIEW,
   limit: number = MEMBER_360_PAGE_SIZE,
+  signer?: VariantSigner,
 ) => {
   const spec = (SECTION_SPECS[tab] as Record<string, SectionSpec>)[name]!;
+  const signAll = <R extends Row>(rows: readonly R[]) =>
+    Promise.all(rows.map(async (row) => (await signRow(spec, row, memberId, signer)) as R));
   const toItem = (row: Row) =>
     strip(spec.item ? spec.item(row, today, view) : row, spec.keyset?.hideId === true);
   if (!spec.keyset) {
     // A whole section has one page: no cursor of it was ever issued.
     if (cursor !== undefined) throw oneSection('This section has one page');
-    const rows = await tx.execute<Row>(sectionQuery(spec, memberId, undefined, view));
-    return { items: [...rows].map(toItem), next_cursor: null };
+    const rows = await signAll(
+      await tx.execute<Row>(sectionQuery(spec, memberId, undefined, view)),
+    );
+    return { items: rows.map(toItem), next_cursor: null };
   }
   const page = listOf(tab, name, spec.keyset).plan({ limit, cursor, sort: 'newest' });
   // A section the view does not allow reads nothing (its cursor was still checked above).
   if (spec.requires && !view[spec.requires]) return { items: [], next_cursor: null };
-  const rows = await tx.execute<Row & { cursor_key: string; id: string }>(
-    sectionQuery(spec, memberId, page, view),
+  const rows = await signAll(
+    await tx.execute<Row & { cursor_key: string; id: string }>(
+      sectionQuery(spec, memberId, page, view),
+    ),
   );
-  const { items, next_cursor } = page.toResponse([...rows], toItem);
+  const { items, next_cursor } = page.toResponse(rows, toItem);
   return { items, next_cursor };
 };
 
@@ -1833,6 +1886,9 @@ export const headerQuery = (memberId: string): SQL => sql`
          ${at(sql`u.created_at`, 'member_since')}, ${at(sql`u.last_active_at`, 'last_active_at')},
          ${at(sql`u.deletion_scheduled_for`, '_deletion_scheduled_for')},
          EXISTS (SELECT 1 FROM profile_media m WHERE m.user_id = u.id AND m.is_main) AS has_photo,
+         (SELECT json_build_object('media_id', a.id, 'variants', a.variants)
+            FROM profile_media m JOIN media_assets a ON a.id = m.media_id
+           WHERE m.user_id = u.id AND m.is_main LIMIT 1) AS _main_photo,
          coalesce((SELECT json_agg(json_build_object('kind', r.kind,
                                                      'ends_at', ${iso(sql`r.ends_at`)}))
                      FROM account_restrictions r WHERE r.user_id = u.id AND ${LIVE}),
@@ -1891,6 +1947,7 @@ const readOverview = async (
   memberId: string,
   today: Date,
   tabView: TabView,
+  signer?: VariantSigner,
 ): Promise<Member360> => {
   const [head] = await tx.execute<Row>(headerQuery(memberId));
   const [view] = await tx.execute<Row>(overviewQuery(memberId));
@@ -1924,8 +1981,20 @@ const readOverview = async (
     },
     today,
   );
+  // GAP-MOD05-14 (P-0674): the main photo's processed rendition, signed for the console.
+  const main = head._main_photo as { media_id: string; variants: unknown } | null;
+  const photo =
+    main && signer
+      ? await signer.sign({
+          variants: main.variants,
+          userId: memberId,
+          mediaId: main.media_id,
+          audience: 'admin',
+        })
+      : null;
   const header = {
     ...strip(head),
+    photo: urlFields(photo),
     age: ageOn(head._birth_date as string | null, today),
     banners: headerBanners({
       restrictions,
@@ -2027,6 +2096,7 @@ const readTab = async <T extends Member360Tab>(
   { tab, memberId, section, cursor, today = new Date() }: Member360TabInput<T>,
   view: TabView,
   audit?: AuditFn,
+  signer?: VariantSigner,
 ): Promise<Member360TabResponse<T>> => {
   if (audit) {
     await audit({
@@ -2041,18 +2111,36 @@ const readTab = async <T extends Member360Tab>(
   const names: readonly string[] = section ? [section] : MEMBER_360_SECTIONS[tab];
   const sections: Record<string, unknown> = {};
   for (const name of names) {
-    sections[name] = await readSection(tx, tab, name, memberId, cursor, today, view);
+    sections[name] = await readSection(
+      tx,
+      tab,
+      name,
+      memberId,
+      cursor,
+      today,
+      view,
+      MEMBER_360_PAGE_SIZE,
+      signer,
+    );
   }
   return { tab, sections } as Member360TabResponse<T>;
 };
 
-export const createMember360Store = (database: Database): Member360Reads => ({
+export interface Member360StoreOptions {
+  /** P-0407's signer (GAP-MOD05-14, P-0674); absent (no storage), every media URL is null. */
+  signer?: VariantSigner;
+}
+
+export const createMember360Store = (
+  database: Database,
+  { signer }: Member360StoreOptions = {},
+): Member360Reads => ({
   async overview({ context, memberId, today = new Date() }) {
     try {
       const value = await withAuditedAdminTx(database, context, async (tx, audit) => {
         await inScope(database, context, memberId, tx);
         const view = await viewOf(database, context, memberId, 'overview', tx);
-        const read = await readOverview(tx, memberId, today, view);
+        const read = await readOverview(tx, memberId, today, view, signer);
         // Rule 7: `member.view` in the transaction of the read it records.
         await recordMemberView(audit, memberId);
         return read;
@@ -2074,10 +2162,12 @@ export const createMember360Store = (database: Database): Member360Reads => ({
       };
       const value = AUDITED_TABS.includes(input.tab)
         ? await withAuditedAdminTx(database, input.context, async (tx, audit) =>
-            readTab(tx, input, await open(tx), audit),
+            readTab(tx, input, await open(tx), audit, signer),
           )
         : // A tab with nothing to audit is a plain read (rule 37 covers admin writes).
-          await database.db.transaction(async (tx) => readTab(tx, input, await open(tx)));
+          await database.db.transaction(async (tx) =>
+            readTab(tx, input, await open(tx), undefined, signer),
+          );
       return { ok: true, value };
     } catch (error) {
       if (error instanceof OutOfScope) return { ok: false, code: 'not_found' };

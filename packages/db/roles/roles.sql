@@ -80,6 +80,13 @@ BEGIN
 END $$;
 -- An admin's own test destinations (migration 0033, GAP-MOD11-02).
 REVOKE ALL ON admin_test_destinations FROM app_api;
+-- Member e-mail unsubscribe links (migration 0192, P-0560): token hashes are reached only through
+-- issue_email_unsubscribe_token, email_unsubscribe_target and suppress_marketing_email.
+REVOKE ALL ON email_unsubscribe_tokens FROM app_api, app_admin_api, app_worker;
+-- The worker (BYPASSRLS, so it sees every row) reads it for its purge checks and deletes expired
+-- links in `retention.purge` (P-0612); it still issues links only through the definer. Removing a
+-- member needs no grant: the ON DELETE CASCADE runs as the table's owner.
+GRANT SELECT, DELETE ON email_unsubscribe_tokens TO app_worker;
 -- Trust signals are never shown to members (MOD-09 rule 33, migration 0098, TRX-275): the member
 -- API only writes them; the admin API and the worker read them.
 REVOKE SELECT, UPDATE, DELETE ON trust_signals FROM app_api;
@@ -348,6 +355,10 @@ GRANT INSERT (user_id, requested_on, privacy_request_id) ON data_export_requests
 -- and never changes or removes one; the admin API and the worker keep their table grants.
 REVOKE INSERT, UPDATE, DELETE ON privacy_requests FROM app_api;
 GRANT INSERT (user_id, kind, field, due_at, source) ON privacy_requests TO app_api;
+-- Migration 0196 (P-0624, TRX-407): account deletions. A member reads their own rows (the row
+-- policy of 0196) and writes them only through request_account_deletion() and
+-- cancel_account_deletion(), which run as definer; the admin API and the worker keep their grants.
+REVOKE INSERT, UPDATE, DELETE ON account_deletions FROM app_api;
 -- M5 · Trusted contacts: added waiting for the contact's opt-in; the descriptive fields edited;
 -- removal sets removed_at.
 REVOKE INSERT, UPDATE, DELETE ON trusted_contacts FROM app_api;
@@ -396,6 +407,11 @@ GRANT EXECUTE ON FUNCTION purge_onboarding_user(uuid) TO app_worker;
 GRANT EXECUTE ON FUNCTION waitlist_count_outside(iso_country) TO app_api;
 -- mark_likes_seen() (migration 0068, TRX-246): only the member API's likes list calls it.
 GRANT EXECUTE ON FUNCTION mark_likes_seen(uuid[]) TO app_api;
+-- The member e-mail unsubscribe (0192, P-0560): the worker issues links; the public route reads a
+-- link's target and, for marketing, suppresses the member's address in member context.
+GRANT EXECUTE ON FUNCTION issue_email_unsubscribe_token(uuid, text, sha256_hash) TO app_worker;
+GRANT EXECUTE ON FUNCTION email_unsubscribe_target(sha256_hash) TO app_api;
+GRANT EXECUTE ON FUNCTION suppress_marketing_email(uuid) TO app_api;
 -- The unattached-evidence purge (migration 0114, P-0505): the worker claims evidence nothing uses,
 -- deletes the objects, then the rows. The shared reference check is called by those two alone.
 GRANT EXECUTE ON FUNCTION claim_unattached_evidence(timestamptz, int, uuid[]) TO app_worker;
@@ -518,6 +534,11 @@ GRANT EXECUTE ON FUNCTION finalize_block(uuid) TO app_worker;
 -- message's sender, for the member API only, for the caller's own report.
 GRANT EXECUTE ON FUNCTION freeze_report_messages(uuid, uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION report_message_sender(uuid, uuid) TO app_api;
+-- MOD-16-API-04 (P-0624, TRX-407, migration 0196): AS3 deletion and AS5 Keep, for the member API
+-- only, for the caller's own account (0007 actor guard). MOD-16-API-05 grants its own caller.
+GRANT EXECUTE ON FUNCTION request_account_deletion(uuid, text[], text, boolean, text, boolean, text) TO app_api;
+GRANT EXECUTE ON FUNCTION cancel_account_deletion(uuid) TO app_api;
+
 -- MOD-10-API-05a (P-0510, migration 0118; GAP-MOD10-33): the member API reads its own billing rows
 -- (row-level security), writes none of them (no write grant, and no write policy behind it), and
 -- reads none of the vendor references, identity hashes, fees, devices, IP countries or webhook
@@ -600,6 +621,11 @@ GRANT EXECUTE ON FUNCTION answer_checkin(uuid, uuid, text) TO app_api;
 GRANT EXECUTE ON FUNCTION snooze_checkin(uuid, uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION raise_escalation(uuid, escalation_kind_t, uuid, uuid, uuid, uuid)
   TO app_api, app_admin_api, app_worker;
+-- Migration 0194 (TRX-404): discovery_candidates() is the deck's one way to rule 12's candidates
+-- (definer, 0007 actor guard, card-safe columns only). account_restriction_live() has no grant:
+-- only that definer calls it.
+-- Migration 0195 (TRX-405): feed.refill rebuilds the deck's cached lists from it on the worker.
+GRANT EXECUTE ON FUNCTION discovery_candidates(uuid, text, integer, boolean) TO app_api, app_worker;
 
 -- Age checks (MOD-09-API-05, P-0502, migration 0178): the member API writes nothing here directly
 -- (the ID goes through submit_age_check(), a guarded definer) and reads, under row-level security,

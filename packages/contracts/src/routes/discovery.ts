@@ -48,7 +48,6 @@ const member = {
   [RATE_LIMIT_POLICY_EXTENSION]: null,
 };
 const reactionLimited = { ...member, [RATE_LIMIT_POLICY_EXTENSION]: 'reactions.user' };
-const SESSION = ['unauthenticated', 'session_expired'] as const satisfies readonly ProblemCode[];
 
 export const discoveryDeckRoute = createRoute({
   ...member,
@@ -56,10 +55,16 @@ export const discoveryDeckRoute = createRoute({
   path: '/discovery/deck',
   summary: 'The discovery deck (D1)',
   description:
-    'Up to 10 cards for the tab, the daily counter, and the scarcity, empty or opening-soon block when it applies (rules 12–17). At the daily cap: 402 `quota_exhausted` with `limit`, `used` and `upsell` (`B0` for unverified, `D15` Premium for verified Free; rule 11). `international` needs `discovery.international` (Gold).',
+    'Up to 10 cards for the tab, the daily counter, and the scarcity, empty or opening-soon block when it applies (rules 12–17). At the daily cap: 402 `quota_exhausted` with `limit`, `used` and `upsell` (`B0` for unverified, `D15` Premium for verified Free; rule 11). `international` needs `discovery.international` (Gold). `nearby` and `new` have no rule yet (GAP-MOD07-32, GAP-MOD07-33): 422 `validation` with `tab` `not_allowed`.',
   request: { query: DeckQuerySchema },
   responses: {
-    ...problemResponses(...SESSION, 'validation', 'quota_exhausted', 'entitlement', 'restricted'),
+    ...problemResponses(
+      ...memberGuardProblems(),
+      'validation',
+      'quota_exhausted',
+      'entitlement',
+      'restricted',
+    ),
     200: { description: 'One page of the deck.', content: json(DeckSchema) },
   },
 });
