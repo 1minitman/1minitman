@@ -238,7 +238,12 @@ describe('the member export use case (rule 11, ruling Q1)', () => {
   });
 
   test('the latest row, or 404', async () => {
-    const none = createMemberExports({ store: fakeStore().store, sign: null, linkSeconds: 300 });
+    const none = createMemberExports({
+      store: fakeStore().store,
+      sign: null,
+      linkSeconds: 300,
+      now: () => NOW,
+    });
     expect((await problemOf(none.latest(MEMBER))).code).toBe('not_found');
     const some = createMemberExports({
       store: fakeStore({ latest: readyLatest(60) }).store,
@@ -435,6 +440,7 @@ describe('member routes', () => {
       store: fakeStore({ latest: readyLatest(60) }).store,
       sign: null,
       linkSeconds: 300,
+      now: () => NOW,
     });
     for (const status of ['suspended', 'banned', 'deletion_pending', 'onboarding'] as const) {
       const h = await memberApp(exports, { status });
@@ -455,6 +461,7 @@ describe('member routes', () => {
         store: fakeStore({ latest: readyLatest(60) }).store,
         sign: null,
         linkSeconds: 300,
+        now: () => NOW,
       }),
     );
     const res = await some.call('GET', '/me/export', null);
@@ -474,6 +481,7 @@ describe('member routes', () => {
       store: fakeStore({ latest: readyLatest(2 * 86_400) }).store,
       sign: s.sign,
       linkSeconds: 300,
+      now: () => NOW,
     });
     expect(
       (await (await memberApp(exports, { recent: false })).call('POST', '/me/export/download-link'))
@@ -508,7 +516,12 @@ describe('member routes', () => {
     ];
     for (const [latest, status] of cases) {
       const h = await memberApp(
-        createMemberExports({ store: fakeStore({ latest }).store, sign: s.sign, linkSeconds: 300 }),
+        createMemberExports({
+          store: fakeStore({ latest }).store,
+          sign: s.sign,
+          linkSeconds: 300,
+          now: () => NOW,
+        }),
       );
       expect((await h.call('POST', '/me/export/download-link')).status).toBe(status);
     }
