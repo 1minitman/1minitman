@@ -4301,6 +4301,42 @@ export interface components {
             /** @enum {string} */
             credit_reason: "service_issue" | "goodwill";
         };
+        AdminSanction: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            member_id: string;
+            /** @enum {string} */
+            kind: "restricted" | "suspended" | "banned";
+            scope: ("new_conversations" | "direct_specs" | "group_posts" | "discovery" | "spotlight")[];
+            reason_code: string;
+            member_message_key: string | null;
+            starts_at: string;
+            ends_at: string | null;
+            lifted_at: string | null;
+            /** Format: uuid */
+            lifted_by: string | null;
+            paid_days_credited: number;
+            /** @enum {string} */
+            account_status: "onboarding" | "active" | "restricted" | "suspended" | "banned" | "deletion_pending" | "deleted";
+        };
+        AdminRestrictionCreate: {
+            scope?: ("new_conversations" | "direct_specs" | "group_posts" | "discovery" | "spotlight")[];
+            reason_code: string;
+            duration_hours?: number;
+            /** Format: date-time */
+            ends_at?: string;
+            reason: string;
+        };
+        AdminSanctionLift: {
+            credit_days?: number;
+            reason: string;
+        };
+        AdminSuspensionCreate: {
+            reason_code: string;
+            days?: number;
+            reason: string;
+        };
         MemberReveal: {
             /** Format: uuid */
             member_id: string;
