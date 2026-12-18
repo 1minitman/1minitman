@@ -364,6 +364,32 @@ describe.skipIf(!url || !memberUrl)('A11 sanctions on PostgreSQL', () => {
     expect(await noticesOf(id)).toEqual([]);
   });
 
+  test('rule 15: an under-18 reason is only a ban; restrict and suspend refuse the minor codes with 422', async () => {
+    const id = await member();
+    for (const reasonCode of ['minor', 'permanent_minor']) {
+      for (const [path, extra] of [
+        ['restrictions', {}],
+        ['suspensions', { days: 7 }],
+      ] as const) {
+        const res = await call(lead, `/members/${id}/${path}`, {
+          reason_code: reasonCode,
+          reason,
+          ...extra,
+        });
+        expect(res.status).toBe(422);
+        const body = (await res.json()) as { errors?: { path: string; code: string }[] };
+        expect(body.errors?.map((e) => `${e.path}/${e.code}`)).toEqual(['reason_code/not_allowed']);
+      }
+    }
+    // A permanent suspension (no end) under the minor code is refused the same way.
+    expect(
+      (await call(lead, `/members/${id}/suspensions`, { reason_code: 'permanent_minor', reason }))
+        .status,
+    ).toBe(422);
+    expect(await statusOf(id)).toBe('active');
+    expect(await noticesOf(id)).toEqual([]);
+  });
+
   test('suspend: sessions ended, profile hidden, web billing paused, N36 (rule 11)', async () => {
     const id = await member();
     const res = await call(lead, `/members/${id}/suspensions`, {

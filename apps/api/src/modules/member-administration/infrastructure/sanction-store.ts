@@ -96,12 +96,29 @@ const lockMember = async (tx: Tx, memberId: string) => {
   return member;
 };
 
-/** Rule 15: an active `sanction` reason with a message for the member. */
+/** The sanctions-ladder category of an under-18 finding (`decision_reasons.category`). */
+export const MINOR_CATEGORY = 'minor';
+
+/**
+ * Rule 15: an active `sanction` reason with a message for the member. A reason of the catalogue's
+ * `minor` category (`minor`, `permanent_minor`) is an under-18 finding, which is only ever a ban
+ * (P-0673, TRX-453): a restriction or a suspension refuses it.
+ */
 const sanctionReason = async (tx: Tx, code: string): Promise<string> => {
-  const [reason] = await tx.execute<{ member_message_key: string | null }>(sql`
-    SELECT member_message_key FROM decision_reasons
+  const [reason] = await tx.execute<{
+    member_message_key: string | null;
+    category: string | null;
+  }>(sql`
+    SELECT member_message_key, category FROM decision_reasons
      WHERE domain = 'sanction' AND code = ${code} AND is_active`);
   if (!reason) throw invalid('reason_code', 'not_allowed', 'Unknown sanction reason');
+  if (reason.category === MINOR_CATEGORY) {
+    throw invalid(
+      'reason_code',
+      'not_allowed',
+      'An under-18 finding is a ban, never a restriction or suspension',
+    );
+  }
   if (!reason.member_message_key) {
     throw invalid('reason_code', 'not_allowed', 'This reason has no message for the member');
   }
