@@ -38,7 +38,12 @@ import {
   type VenuesSearch,
 } from '../modules/meetups';
 import { registerDocsOnlyMemberRoutes, registerDocsOnlyPublicRoutes } from './docs-only';
-import { mountMemberBillingRoutes, type MemberBillingStore } from '../modules/billing';
+import {
+  mountAdminBillingReadRoutes,
+  mountMemberBillingRoutes,
+  type AdminBillingStore,
+  type MemberBillingStore,
+} from '../modules/billing';
 import type { Bucket, ObjectStorage } from '../platform/storage';
 import { SURFACES, WEBHOOKS_BASE_PATH, type SurfaceName } from '@1minitman/contracts';
 import {
@@ -574,6 +579,8 @@ export interface SurfaceDeps {
   memberReports?: Reports;
   /** MOD-10-API-05a: BL1 and BL2. Absent, the three routes answer 503. */
   memberBilling?: MemberBillingStore;
+  /** MOD-10-API-10a: the admin billing reads (A19, A21–A23). Absent, each answers 503. */
+  adminBilling?: AdminBillingStore;
   /** The receipt PDFs' storage; absent, `GET /v1/me/invoices/{id}/pdf` answers 503. */
   invoiceStorage?: { storage: ObjectStorage; bucket: Bucket };
   /** MOD-07-API-07: D2 status. */
@@ -1011,6 +1018,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       ...(deps.spotlight?.scopesOf ? { scopesOf: deps.spotlight.scopesOf } : {}),
     });
     // MOD-15-API-02: A28 pages, sections and blocks.
+    // MOD-10-API-10a: the admin billing reads.
+    mountAdminBillingReadRoutes(router, {
+      guards: deps.auth.admin,
+      ...(deps.adminBilling ? { billing: deps.adminBilling } : {}),
+      ...(deps.invoiceStorage ? { invoices: deps.invoiceStorage } : {}),
+    });
     mountCmsAdminRoutes(router, {
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
