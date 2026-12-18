@@ -93,7 +93,8 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // set; 0153 (P-0554, TRX-339) adds forms.min_submit_seconds and forms.token_ttl_seconds, neither
     // public; 0160 (P-0562, TRX-347) adds the four web_uploads.* limits, none public; 0163 (P-0565,
     // TRX-350) adds contact.retention_months and the two attachment caps, none public; 0164
-    // (P-0567, TRX-352) adds web_uploads.orphan_hours, not public.
+    // (P-0567, TRX-352) adds web_uploads.orphan_hours, not public; 0192 (P-0560, TRX-386) adds
+    // notifications.unsubscribe_token_days, not public.
     // Public: 41 in the baseline, 4 of the added keys, and 2 SLA keys made public by 0007 (SC-11),
     // less the one 0018 removes, plus 0030's, 0051's, 0052's two, 0055's, 0066's, 0084's two and 0111's.
     // 0113 (TRX-293) adds the three store links of GAP-MOD10-08, all public and set. 0117 (TRX-297)
@@ -110,7 +111,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       .where(sql`NOT starts_with(${remoteConfig.key}, ${TEST_KEY_PREFIX})`);
     // 0175 (GAP-MOD12-45) adds groups.pinned_max, public, set to 3 (coordinator-decided). 0185
     // (TRX-309) adds the two webhooks.retry settings, set and neither public.
-    expect(row).toEqual({ all: 177, public: 60, notSet: 15 });
+    expect(row).toEqual({ all: 178, public: 60, notSet: 15 });
     const [snooze] = await admin.db
       .select()
       .from(remoteConfig)
@@ -151,8 +152,9 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
   // admin.abuse_rule_test from 0107 (GAP-MOD09-62) and the four billing policies from 0113
   // (GAP-MOD10-09, owner 14 Dec 2026), and group_messages.user from 0134 (GAP-MOD12-04, TRX-315).
   // share.read, trusted_contacts.add and safety.help from 0141 (GAP-MOD13-07).
-  test('rate_limit_policies: the 29 policies', async () => {
+  test('rate_limit_policies: the 31 policies', async () => {
     // Seeded policies only: the API's rate-limit tests add `test.` policies while this suite runs.
+    // 0193 (P-0610, TRX-395) adds the two `public.unsubscribe.*` policies.
     const seeded = admin.db
       .select({ key: rateLimitPolicies.key })
       .from(rateLimitPolicies)
@@ -180,6 +182,8 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       'otp.verify.email',
       'otp.verify.sms',
       'public.forms',
+      'public.unsubscribe.ip',
+      'public.unsubscribe.token',
       'reactions.user',
       'reports.user',
       'safety.help',

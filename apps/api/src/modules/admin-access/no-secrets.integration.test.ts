@@ -63,8 +63,15 @@ import {
   createMemberReveals,
   createRevealStore,
   createRowReveals,
+  createMemberActions,
+  createSanctions,
+  noopBillingPort,
+  postgresMemberActionStore,
+  postgresMemberScope,
+  postgresSanctionStore,
   createRowRevealStore,
 } from '../member-administration';
+import { createSessionTokens } from '../member-identity';
 import postgres from 'postgres';
 import {
   createDirectorySnapshotStore,
@@ -79,7 +86,7 @@ import { createSafetyRulesModule } from '../safety-rules';
 import { postgresSafetyRisk, registerRiskExecutors } from '../safety-risk';
 import { postgresAdminAnalytics } from '../analytics-admin';
 import { postgresSafetyReports } from '../safety-reports';
-import { postgresCmsStore } from '../cms';
+import { postgresCmsSettingsStore, postgresCmsStore } from '../cms';
 import { createEscalations, postgresEscalationsStore } from '../meetups';
 import { createBadgeReviewModule } from '../verification';
 import { createSafetyAppealsModule } from '../safety-appeals';
@@ -199,6 +206,8 @@ const HELP_ADMIN_WRITE =
   'a help, macro or workflow write needs a reason and its fields in the body, which the scan’s empty body does not carry (422), and an existing category, article or macro; the help-admin integration test proves the 2xx (MOD-14-API-04)';
 const A28_WRITE =
   'a MOD-15 A28 page, section or block write: a create needs a full body and every other write an existing page or block with its ETag, which the scan does not build; its answer carries content and workflow fields only, never session, factor or credential data (MOD-15-API-02’s own tests drive each to success); it answers here with 422 or 428';
+const A28_SETTINGS_WRITE =
+  'a MOD-15 A28 settings or redirect write: it needs a value or redirect body and, to change a row, its ETag, which the scan does not build; its answer carries setting, redirect and approval fields only, never session, factor or credential data (MOD-15-API-04’s own tests drive each to success); it answers here with 422 or 428';
 const A28_WRITES = Object.fromEntries(
   (['pages', 'blocks'] as const).flatMap((kind) => [
     [`POST /cms/${kind}`, A28_WRITE],
@@ -225,6 +234,22 @@ const A15_WRITE =
  * stops succeeding, fails the gate until it is driven to success or named here.
  */
 export const NO_SUCCESS: Record<string, string> = {
+  'POST /members/{id}/restrictions/{rid}/lift':
+    'a MOD-05 lift: it needs the id of a sanction the scan creates in the same run, which the static list cannot name; its answer has the shape of the create, which the scan drives to success, and carries no admin, session or factor data; it answers here with 404',
+  'POST /members/{id}/suspensions/{rid}/lift':
+    'a MOD-05 lift: as the restriction lift; it answers here with 404',
+  'POST /billing/webhooks/{id}/replay':
+    'needs a failed, signed billing webhook event; the scan stores none (MOD-10-API-10b, proved in admin-billing.integration.test.ts)',
+  'POST /billing/drift/{user_id}/resync':
+    'needs a member id; the scan names no member, so it is 404 (MOD-10-API-10b, proved in admin-billing.integration.test.ts)',
+  'POST /billing/reconciliation/items/{id}/explain':
+    'needs an open reconciliation difference; the scan stores none (MOD-10-API-10b, proved in admin-billing.integration.test.ts)',
+  'POST /prices':
+    'A21 change (MOD-10-API-10c): plans.manage needs a recent re-authentication, which the scan does not perform; proved in admin-billing.integration.test.ts',
+  'POST /prices/{id}/close':
+    'A21 change (MOD-10-API-10c): plans.manage needs a recent re-authentication, which the scan does not perform; proved in admin-billing.integration.test.ts',
+  'PUT /entitlements/matrix':
+    'A21 change (MOD-10-API-10c): plans.manage needs a recent re-authentication, which the scan does not perform; proved in admin-billing.integration.test.ts',
   'POST /offers/{id}/publish':
     'A22 is deferred (OD-01): publishing always answers 409 offers_disabled (MOD-10-API-10a)',
   'POST /support/tickets/{id}/messages':
@@ -349,6 +374,10 @@ export const NO_SUCCESS: Record<string, string> = {
   ...A28_WRITES,
   'PUT /cms/pages/{id}/sections': A28_WRITE,
   'DELETE /cms/blocks/{id}': A28_WRITE,
+  'PUT /cms/settings/{key}': A28_SETTINGS_WRITE,
+  'POST /cms/redirects': A28_SETTINGS_WRITE,
+  'PATCH /cms/redirects/{id}': A28_SETTINGS_WRITE,
+  'DELETE /cms/redirects/{id}': A28_SETTINGS_WRITE,
   // MOD-16-API-01b (P-0583): the native review of a pcm or fr draft.
   'POST /legal/{id}/native-review': LEGAL_WRITE,
   'POST /escalations/{id}/acknowledge': A15_WRITE,
@@ -889,6 +918,31 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
         scopesOf: (adminId: string, permission: string) =>
           adminScopes(database, adminId, permission),
       },
+      // MOD-05-API-04: the member actions, against the scan's synthetic member (revocation only
+      // touches rows, so the token side needs no keys or Redis).
+      memberActions: createMemberActions({
+        store: postgresMemberActionStore({
+          database,
+          sessions: createSessionTokens({ database, redis: {} as never, access: {} as never }),
+        }),
+        scope: postgresMemberScope(database),
+        sessions: { deny: () => Promise.resolve() },
+        signal: { changed: () => Promise.resolve(), entitlementsChanged: () => Promise.resolve() },
+        billing: noopBillingPort,
+        logger: { warn: () => undefined },
+      }),
+      // MOD-05-API-05: sanctions against the same synthetic member.
+      memberSanctions: createSanctions({
+        store: postgresSanctionStore({
+          database,
+          revoker: createSessionTokens({ database, redis: {} as never, access: {} as never }),
+        }),
+        scope: postgresMemberScope(database),
+        durations: () => Promise.resolve({}),
+        denyList: { deny: () => Promise.resolve() },
+        billing: noopBillingPort,
+        signal: { changed: () => Promise.resolve(), entitlementsChanged: () => Promise.resolve() },
+      }),
       // MOD-04-API-05: A13 on the real store; config at its fallbacks, no stream, no storage.
       mediaModeration: {
         moderation: createModerationModule({
@@ -948,7 +1002,7 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
           adminScopes(database, adminId, permission),
       },
       // MOD-15-API-02: A28 pages, sections and blocks on the real store.
-      cms: { store: postgresCmsStore(database) },
+      cms: { store: postgresCmsStore(database), settings: postgresCmsSettingsStore(database) },
       // MOD-18-API-04b (P-0607): the A34 analytics tabs on the real reads.
       adminAnalytics: {
         analytics: postgresAdminAnalytics(database),
@@ -1092,6 +1146,8 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
           .set({ revokedAt: new Date(), revokeReason: 'test_cleanup' })
           .where(and(inArray(adminSessions.adminId, ids), isNull(adminSessions.revokedAt)));
       }
+      // MOD-05-API-04's synthetic member stays: its content clear wrote a `moderation_actions`
+      // row, which is append-only (a deleted member would null its target). Tagged with the run.
       const roles = [roleId, ...roleIds].filter(Boolean);
       if (roles.length > 0) {
         await tx.delete(adminUserRoles).where(inArray(adminUserRoles.roleId, roles));
@@ -1345,6 +1401,15 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
             failedLogins: 5,
             lockReason: 'failed_logins',
           });
+          // MOD-05-API-04: one synthetic member with a profile for the member actions.
+          const [scanMember] = await database.db.execute<{ id: string }>(sql`
+            INSERT INTO users (email, first_name, last_name, status, onboarding_step, country)
+            VALUES (${`scan.actions.${run}@example.test`}, 'Scanmember', 'Synthetic', 'active', 10, 'NG')
+            RETURNING id::text AS id`);
+          const member = scanMember!.id;
+          await database.db.execute(sql`
+            INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention, bio)
+            VALUES (${member}::uuid, 'ScanNick', DATE '1995-01-01', 'woman', 'men', 'long_term', 'Scan bio')`);
           const custom = await throwawayRole('custom');
           const retired = await throwawayRole('retired', true);
           const held = await throwawayRole('held');
@@ -1490,6 +1555,71 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
               '/config/vendors/termii/rotate-secret',
               session,
               {},
+            ],
+            ['PATCH /members/{id}', 'PATCH', `/members/${member}`, session, { locale: 'fr' }],
+            [
+              'POST /members/{id}/nickname/reset',
+              'POST',
+              `/members/${member}/nickname/reset`,
+              session,
+              {},
+            ],
+            [
+              'POST /members/{id}/content/clear',
+              'POST',
+              `/members/${member}/content/clear`,
+              session,
+              { fields: ['bio'], reason_code: 'harassment' },
+            ],
+            [
+              'POST /members/{id}/profile/hide',
+              'POST',
+              `/members/${member}/profile/hide`,
+              session,
+              {},
+            ],
+            [
+              'POST /members/{id}/sessions/revoke',
+              'POST',
+              `/members/${member}/sessions/revoke`,
+              session,
+              {},
+            ],
+            [
+              'POST /members/sessions/revoke',
+              'POST',
+              '/members/sessions/revoke',
+              session,
+              { member_ids: [member] },
+            ],
+            [
+              'POST /members/{id}/grants',
+              'POST',
+              `/members/${member}/grants`,
+              session,
+              { plan: 'premium', ends_at: new Date(Date.now() + 86_400_000).toISOString() },
+            ],
+            [
+              'POST /members/{id}/credits',
+              'POST',
+              `/members/${member}/credits`,
+              session,
+              { days: 1, credit_reason: 'goodwill' },
+            ],
+            // MOD-05-API-05, last: a suspension ends the member's sessions.
+            [
+              'POST /members/{id}/restrictions',
+              'POST',
+              `/members/${member}/restrictions`,
+              session,
+              { reason_code: 'harassment', duration_hours: 24, reason: 'no-secrets scan' },
+            ],
+            [
+              'POST /members/{id}/suspensions',
+              'POST',
+              `/members/${member}/suspensions`,
+              session,
+              { reason_code: 'harassment', days: 7, reason: 'no-secrets scan' },
             ],
           ];
           const asked = new Map<string, string>();

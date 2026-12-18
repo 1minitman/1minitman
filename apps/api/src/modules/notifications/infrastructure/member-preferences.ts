@@ -1,4 +1,6 @@
+import { createHash } from 'node:crypto';
 import type {
+  EmailUnsubscribeState,
   NotificationPreferences,
   NotificationPreferencesUpdate,
   PreferenceChannel,
@@ -6,6 +8,7 @@ import type {
 import { withMemberTx, type Database, type Tx } from '@1minitman/db';
 import { sql, type SQL } from 'drizzle-orm';
 import {
+  effectiveValue,
   planChanges,
   preferencesOut,
   switchKey,
@@ -111,22 +114,35 @@ const choicesOf = async (tx: Tx, memberId: string): Promise<MemberChoices> => {
 const readIn = async (tx: Tx, memberId: string) =>
   preferencesOut(await offersOf(tx), await choicesOf(tx, memberId));
 
+/** Serialises two changes of one member, so the quiet-hours check reads what the other wrote. */
+const lockMember = (tx: Tx, memberId: string) =>
+  tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('nt1:' || ${memberId}))`);
+
+/** The switch writes of `planChanges`, upserted; the caller holds `lockMember`. */
+const writeSwitches = async (
+  tx: Tx,
+  memberId: string,
+  offers: readonly CategoryOffer[],
+  input: NotificationPreferencesUpdate,
+  current: MemberChoices,
+) => {
+  const writes = planChanges(offers, input, current);
+  for (const write of writes) {
+    await tx.execute(sql`
+      INSERT INTO notification_preferences (user_id, category_key, channel, enabled)
+      VALUES (${memberId}::uuid, ${write.category}, ${write.channel}::notif_channel_t,
+              ${write.enabled})
+      ON CONFLICT (user_id, category_key, channel)
+      DO UPDATE SET enabled = EXCLUDED.enabled, updated_at = now()`);
+  }
+};
+
 export const createMemberPreferences = (database: Database): MemberPreferences => ({
   read: (memberId) => withMemberTx(database, memberId, (tx) => readIn(tx, memberId)),
   update: (memberId, input) =>
     withMemberTx(database, memberId, async (tx) => {
-      // Serialises two changes of one member, so the quiet-hours check reads what the other wrote.
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('nt1:' || ${memberId}))`);
-      const current = await choicesOf(tx, memberId);
-      const writes = planChanges(await offersOf(tx), input, current);
-      for (const write of writes) {
-        await tx.execute(sql`
-          INSERT INTO notification_preferences (user_id, category_key, channel, enabled)
-          VALUES (${memberId}::uuid, ${write.category}, ${write.channel}::notif_channel_t,
-                  ${write.enabled})
-          ON CONFLICT (user_id, category_key, channel)
-          DO UPDATE SET enabled = EXCLUDED.enabled, updated_at = now()`);
-      }
+      await lockMember(tx, memberId);
+      await writeSwitches(tx, memberId, await offersOf(tx), input, await choicesOf(tx, memberId));
       // Only the columns the request names: `PUT /v1/me/settings` writes `discreet_mode` too.
       const quiet = input.quiet_hours ?? {};
       const columns: [string, SQL][] = [];
@@ -156,3 +172,68 @@ export const createMemberPreferences = (database: Database): MemberPreferences =
       return readIn(tx, memberId);
     }),
 });
+
+// The member e-mail unsubscribe (P-0560; TRX-386; GAP-MOD11-06; api-coordinator, 17 Dec 2026). A
+// link's token names one member and one category (migration 0192); only its SHA-256 is stored.
+// The switch goes through `planChanges` like the member's own change, so a category or e-mail
+// channel that is required (MOD-11 rule 5) is refused and nothing is written. Marketing also puts
+// the member's address on the suppression list (`unsubscribe_marketing`), after the switch, in the
+// same transaction. No audit row: member self-service changes are not audited (GAP-MOD11-84).
+
+export interface EmailUnsubscribe {
+  /** The link's category and its e-mail switch; null for an unknown or expired token. */
+  status(token: string): Promise<EmailUnsubscribeState | null>;
+  /** Switches the category's e-mail off (idempotent); null for an unknown or expired token. */
+  unsubscribe(token: string): Promise<EmailUnsubscribeState | null>;
+}
+
+/** The stored form of a link token: its SHA-256. */
+export const unsubscribeTokenHash = (token: string) => createHash('sha256').update(token).digest();
+
+const stateIn = async (tx: Tx, memberId: string, category: string) => {
+  const offer = (await offersOf(tx)).find((o) => o.key === category);
+  const choices = await choicesOf(tx, memberId);
+  // A category with no e-mail switch any more sends no e-mail: nothing reaches the member.
+  const enabled =
+    offer !== undefined && offer.channels.includes('email')
+      ? effectiveValue(offer, 'email', choices)
+      : false;
+  return { category, email_enabled: enabled } satisfies EmailUnsubscribeState;
+};
+
+export const createEmailUnsubscribe = (database: Database): EmailUnsubscribe => {
+  const target = async (token: string) => {
+    const [row] = (await database.db.execute(
+      sql`SELECT user_id::text AS user_id, category_key
+            FROM email_unsubscribe_target(${unsubscribeTokenHash(token)}::sha256_hash)`,
+    )) as unknown as { user_id: string; category_key: string }[];
+    return row ?? null;
+  };
+  return {
+    status: async (token) => {
+      const link = await target(token);
+      if (!link) return null;
+      return withMemberTx(database, link.user_id, (tx) =>
+        stateIn(tx, link.user_id, link.category_key),
+      );
+    },
+    unsubscribe: async (token) => {
+      const link = await target(token);
+      if (!link) return null;
+      const { user_id: memberId, category_key: category } = link;
+      return withMemberTx(database, memberId, async (tx) => {
+        await lockMember(tx, memberId);
+        const offers = await offersOf(tx);
+        const offer = offers.find((o) => o.key === category);
+        if (offer?.channels.includes('email')) {
+          const update = { preferences: [{ category, channel: 'email' as const, enabled: false }] };
+          await writeSwitches(tx, memberId, offers, update, await choicesOf(tx, memberId));
+        }
+        if (offer?.isMarketing) {
+          await tx.execute(sql`SELECT suppress_marketing_email(${memberId}::uuid)`);
+        }
+        return stateIn(tx, memberId, category);
+      });
+    },
+  };
+};
