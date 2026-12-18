@@ -1,0 +1,26 @@
+/**
+ * Where D17's rows go (MOD-03-MOB-08b). A row whose screen is built is listed here and opens it;
+ * a row whose screen is not built yet shows only a value it can read (plan, verification) or is
+ * not shown at all, so no control leads nowhere (GAP-MOD03-104). Each task adds its own entry:
+ * BL1 plan and billing (MOD-10), PM4 verification (MOD-06), LG6 privacy and data, OB2 language,
+ * AS2 delete account, the phone and the provider rows (MOD-03-MOB-04, P1).
+ */
+export type SettingsLink =
+  | 'security'
+  | 'plan'
+  | 'verification'
+  | 'privacy'
+  | 'language'
+  | 'deleteAccount'
+  | 'phone'
+  | 'providers';
+
+export const SETTINGS_LINKS: Partial<Record<SettingsLink, string>> = {
+  security: '/settings/security',
+};
+
+/** The route a row opens, or null while its screen is not built yet. */
+export const settingsLink = (
+  link: SettingsLink,
+  links: Partial<Record<SettingsLink, string>> = SETTINGS_LINKS,
+) => links[link] ?? null;

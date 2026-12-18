@@ -64,11 +64,14 @@ describe.skipIf(!url || !ownerUrl)('disputes on PostgreSQL', () => {
     reason,
   });
 
+  /**
+   * A due date `days` from now. `overdue` is `evidence_due_by < now()`, so a fixed "future" date
+   * fails once the calendar passes it (P-0662).
+   */
+  const fromNow = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+
   /** A web payment of $9.75 and a chargeback on it, as billing.disputes_sync copies one. */
-  const disputed = async (
-    due: string | null = '2026-12-20T00:00:00Z',
-    status = 'needs_response',
-  ) => {
+  const disputed = async (due: string | null = fromNow(2), status = 'needs_response') => {
     const user = crypto.randomUUID();
     await owner`
       INSERT INTO users (id, email, first_name, status, onboarding_step)
@@ -116,8 +119,8 @@ describe.skipIf(!url || !ownerUrl)('disputes on PostgreSQL', () => {
 
   test('reads: the list soonest due first, by status or transaction; the detail with its payment', async () => {
     const store = postgresDisputeStore(database);
-    const late = await disputed('2026-12-25T00:00:00Z');
-    const soon = await disputed('2026-12-18T00:00:00Z');
+    const late = await disputed(fromNow(7));
+    const soon = await disputed(fromNow(1));
     const past = await disputed('2020-01-01T00:00:00Z');
     const won = await disputed(null, 'won');
     const mine = (items: { id: string }[]) =>
