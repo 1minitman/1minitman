@@ -1,4 +1,15 @@
+import { sql } from 'drizzle-orm';
 import { ProblemError } from '../../../platform/errors';
+import {
+  createSanctionInTx,
+  parseSanctionDurations,
+  type AccountSignal,
+  type BillingPort,
+  type MemberSessionRevoker,
+  type SanctionInput,
+  type SanctionLink,
+  type SessionDenyList,
+} from '../../member-administration';
 import type { RestrictionPort } from '../application/ports';
 
 /**
@@ -16,3 +27,119 @@ export const unavailableRestrictions: RestrictionPort = {
     );
   },
 };
+
+/** What a case sanction's follow-ups need after the case commits (as MOD-05's own service). */
+export interface CaseRestrictionDeps {
+  /** MOD-03's session tokens: a suspension ends the member's sessions in the case's transaction. */
+  revoker: MemberSessionRevoker;
+  /** After commit: the ended sessions on `sess:deny:{id}`. */
+  denyList: SessionDenyList;
+  /** MOD-05's account signal: `ent:{id}` cleared, then the member's sockets told. */
+  signal: AccountSignal;
+  /** The web subscription paused on a suspension (GAP-MOD05-10: a no-op until MOD-10's adapter). */
+  billing: Pick<BillingPort, 'pauseWebSubscription'>;
+  /** `safety.sanction_durations`, read per decision. */
+  durations: () => Promise<unknown>;
+  warn: (message: string, fields: Record<string, unknown>) => void;
+}
+
+/** Runs each follow-up in turn; a failure is logged and never undoes the committed sanction. */
+const followUps =
+  (warn: CaseRestrictionDeps['warn'], steps: (() => Promise<void>)[]) => async () => {
+    for (const step of steps) {
+      try {
+        await step();
+      } catch (error) {
+        warn('case sanction follow-up failed after commit', {
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+  };
+
+/**
+ * MOD-05's commands for a case decision (P-0650, TRX-431; GAP-MOD09-40, partly closed): a
+ * restriction or a suspension is MOD-05's own write (`createSanctionInTx`) in the case's
+ * transaction, its `moderation_actions` row naming the case and the ladder (rule 26); a warning
+ * is a `moderation_actions` row only. Rule 15 holds here as on A11: a reason of the `minor`
+ * category is refused for anything but a ban. A ban answers 503 until P-0681 files its approval
+ * in the case's transaction. Sessions denied, the account signal and billing run after commit.
+ */
+export const mod05Restrictions = (deps: CaseRestrictionDeps): RestrictionPort => ({
+  async apply(tx, actor, request, audit) {
+    if (request.action === 'ban') return unavailableRestrictions.apply(tx, actor, request, audit);
+    if (!audit) throw new Error("a case sanction needs the case transaction's audit");
+    const link: SanctionLink = {
+      caseId: request.caseId,
+      ...(request.ladderSuggestion !== undefined
+        ? { ladderSuggestion: request.ladderSuggestion }
+        : {}),
+      ...(request.offLadderReason !== undefined
+        ? { offLadderReason: request.offLadderReason }
+        : {}),
+    };
+    const reason = request.note ?? `Case ${request.caseId}`;
+    if (request.action === 'warn') {
+      // A warning changes no account state: the ledger row only (coordinator, 18 Dec 2026).
+      const [row] = await tx.execute<{ id: string }>(sql`
+        INSERT INTO moderation_actions (case_id, actor_kind, admin_id, target_user_id, target_type,
+                                        target_id, action, reason_code, note, ladder_suggestion,
+                                        off_ladder_reason)
+        VALUES (${request.caseId}::uuid, 'admin', ${actor.adminId}::uuid,
+                ${request.memberId}::uuid, 'user', ${request.memberId}::uuid, 'warn',
+                ${request.reasonCode}, ${reason},
+                ${link.ladderSuggestion === undefined ? null : JSON.stringify(link.ladderSuggestion)}::jsonb,
+                ${link.offLadderReason ?? null})
+        RETURNING id::text AS id`);
+      return { kind: 'applied', actionId: row!.id };
+    }
+    const durations = parseSanctionDurations(await deps.durations());
+    let input: SanctionInput = { reasonCode: request.reasonCode, reason };
+    if (request.action === 'restrict') {
+      input = {
+        ...input,
+        ...(request.scope ? { scope: request.scope } : {}),
+        ...(request.durationHours !== undefined ? { durationHours: request.durationHours } : {}),
+      };
+    } else if (request.durationHours !== undefined) {
+      // A11 offers a suspension in whole days; a case gives hours.
+      if (request.durationHours % 24 !== 0) {
+        throw new ProblemError('validation', {
+          errors: [
+            {
+              path: 'duration_hours',
+              code: 'not_allowed',
+              message: 'A suspension is given in whole days (a multiple of 24 hours)',
+            },
+          ],
+        });
+      }
+      input = { ...input, days: request.durationHours / 24 };
+    }
+    const kind = request.action === 'restrict' ? 'restricted' : 'suspended';
+    const outcome = await createSanctionInTx(
+      tx,
+      audit,
+      { revoker: deps.revoker },
+      kind,
+      { adminId: actor.adminId },
+      request.memberId,
+      input,
+      durations,
+      link,
+    );
+    const memberId = request.memberId;
+    return {
+      kind: 'applied',
+      actionId: outcome.actionId,
+      afterCommit: followUps(deps.warn, [
+        () =>
+          outcome.revokedSessions.length > 0
+            ? deps.denyList.deny(outcome.revokedSessions)
+            : Promise.resolve(),
+        ...(kind === 'suspended' ? [() => deps.billing.pauseWebSubscription(memberId)] : []),
+        () => deps.signal.changed(memberId, outcome.sanction.account_status),
+      ]),
+    };
+  },
+});

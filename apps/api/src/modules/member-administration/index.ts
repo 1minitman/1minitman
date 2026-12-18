@@ -128,10 +128,15 @@ export {
   recomputedStatus,
 } from './domain/sanctions';
 export {
+  // P-0650 (TRX-431): the same writes in a MOD-09 case's or appeal's own transaction.
+  createSanctionInTx,
+  liftSanctionInTx,
   liveKinds,
   postgresSanctionStore,
   settleAccountStatus,
   unhideProfile,
+  type SanctionInput,
+  type SanctionLink,
   type SanctionStore,
 } from './infrastructure/sanction-store';
 export { postgresRestrictionReader } from './infrastructure/restriction-reader';
