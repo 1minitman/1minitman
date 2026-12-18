@@ -45,6 +45,8 @@ import { livenessTemplateSettingsFromProcess } from '../verification/liveness-te
 import { createMediaTranscribe } from './media-transcribe';
 import { createRetentionPurge } from './retention-purge';
 import { mediaRetentionPart } from '../media/purge';
+import type { RetentionPart } from '../retention/parts';
+import { reportEvidenceRetentionPart } from '../retention/report-evidence';
 import { unsubscribeTokensRetentionPart } from '../notifications/unsubscribe-tokens-retention';
 import { placeholderTranscriber } from '../media/transcriber';
 import { deliverySettingsFromProcess } from '../notifications/settings';
@@ -66,6 +68,20 @@ import { placeholderUploadScanner } from '../web-uploads/scanner';
 import { webUploadStorageFromProcess } from '../web-uploads/storage';
 
 export { pendingJobs } from './pending';
+
+/**
+ * The parts of `retention.purge`, in order (MOD-04-WRK-02, TRX-207; MOD-16-WRK-03 adds the rest).
+ * Report evidence runs after media: the screenshot assets it releases are the media part's to
+ * delete, on a later run (P-0652, TRX-433).
+ */
+export const retentionParts: RetentionPart[] = [
+  mediaRetentionPart({
+    storage: mediaStorageFromProcess,
+    appEnv: process.env.APP_ENV ?? 'local',
+  }),
+  unsubscribeTokensRetentionPart(),
+  reportEvidenceRetentionPart(),
+];
 
 /**
  * The job registry. To add a job: create a file next to this one with defineJob(), add it to
@@ -172,13 +188,7 @@ export const jobs: JobDefinition[] = [
     transcriber: placeholderTranscriber(process.env.APP_ENV ?? 'local'),
     appEnv: process.env.APP_ENV ?? 'local',
   }),
-  createRetentionPurge([
-    mediaRetentionPart({
-      storage: mediaStorageFromProcess,
-      appEnv: process.env.APP_ENV ?? 'local',
-    }),
-    unsubscribeTokensRetentionPart(),
-  ]),
+  createRetentionPurge(retentionParts),
   // Deferred block effects after the undo window (MOD-09-WRK-02, TRX-286).
   blocksFinalize,
   // MOD-14-WRK-01 (P-0567, TRX-352): website uploads and submissions. The scan runs the
