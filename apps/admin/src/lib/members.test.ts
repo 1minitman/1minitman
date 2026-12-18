@@ -1,0 +1,160 @@
+import { describe, expect, test } from 'vitest';
+import {
+  BULK_MAX,
+  activeFilters,
+  directoryQuery,
+  isExactIdentifier,
+  lastEight,
+  memberSearch,
+  pagingOnly,
+  tierOf,
+  withoutFilter,
+} from './members';
+
+// A09's pure parts (MOD-05-ADM-01, P-0688): the URL, the API's query and the search box.
+
+describe('memberSearch: the URL as the API takes it', () => {
+  test('keeps every valid filter, lists in the contract order, each value once', () => {
+    expect(
+      memberSearch({
+        q: '  ada  ',
+        status: 'banned,active,active,nonsense',
+        role: ['SUPER', 'BASIC'],
+        plan: 'gold',
+        signup_path: 'apple',
+        restriction: 'suspended',
+        gender: 'woman',
+        intention: 'friends,long_term',
+        verified: 'true',
+        open_reports: false,
+        deletion_pending: 'false',
+        country: 'gh',
+        city: 'Accra',
+        onboarding_step: '4',
+        signed_up_from: '2026-12-01',
+        signed_up_to: '2026-12-18',
+        last_active_from: '2026-12-10',
+        last_active_to: '2026-12-11',
+        order: 'asc',
+        limit: '100',
+      }),
+    ).toEqual({
+      q: 'ada',
+      status: ['active', 'banned'],
+      role: ['BASIC', 'SUPER'],
+      plan: ['gold'],
+      signup_path: ['apple'],
+      restriction: ['suspended'],
+      gender: ['woman'],
+      intention: ['long_term', 'friends'],
+      verified: 'true',
+      open_reports: 'false',
+      deletion_pending: 'false',
+      country: 'GH',
+      city: 'Accra',
+      onboarding_step: 4,
+      signed_up_from: '2026-12-01',
+      signed_up_to: '2026-12-18',
+      last_active_from: '2026-12-10',
+      last_active_to: '2026-12-11',
+      order: 'asc',
+      limit: 100,
+    });
+  });
+
+  test('drops what the API would refuse; the default page size and order stay out of the URL', () => {
+    expect(
+      memberSearch({
+        q: '   ',
+        status: 'nonsense',
+        verified: 'maybe',
+        country: 'Ghana',
+        onboarding_step: '11',
+        signed_up_from: '18/12/2026',
+        last_active_to: '2026-02-31x',
+        order: 'desc',
+        limit: '50',
+      }),
+    ).toEqual({});
+    expect(memberSearch({ limit: '75' })).toEqual({});
+    expect(memberSearch({ q: 'x'.repeat(255) })).toEqual({});
+  });
+});
+
+describe('directoryQuery: the request', () => {
+  test('newest first at 50 by default; lists joined; days as whole UTC days; the cursor', () => {
+    expect(directoryQuery({})).toEqual({ limit: 50, sort: 'created_at:desc' });
+    expect(
+      directoryQuery(
+        {
+          q: 'ada',
+          status: ['active', 'banned'],
+          verified: 'false',
+          onboarding_step: 3,
+          signed_up_from: '2026-12-01',
+          signed_up_to: '2026-12-18',
+          order: 'asc',
+          limit: 25,
+        },
+        'next-page',
+      ),
+    ).toEqual({
+      limit: 25,
+      sort: 'created_at:asc',
+      q: 'ada',
+      status: 'active,banned',
+      verified: 'false',
+      onboarding_step: 3,
+      signed_up_from: '2026-12-01T00:00:00Z',
+      signed_up_to: '2026-12-18T23:59:59.999Z',
+      cursor: 'next-page',
+    });
+  });
+});
+
+describe('isExactIdentifier: searched at once, however short', () => {
+  test('a full id, the last 8 of one, a full email or an E.164 phone', () => {
+    for (const value of [
+      '0191a2b3-c4d5-7e6f-8a9b-0c1d2e3f4a5b',
+      '3f4a5b6c',
+      'ada@example.test',
+      '+2348012345678',
+      '+234 801 234 5678',
+    ]) {
+      expect({ value, exact: isExactIdentifier(value) }).toEqual({ value, exact: true });
+    }
+  });
+
+  test('a nickname or a partial email or phone is not (rule 4: the API finds nothing for those)', () => {
+    for (const value of ['ad', 'ada@', 'example.test', '0801234', '+23', 'Adaeze']) {
+      expect({ value, exact: isExactIdentifier(value) }).toEqual({ value, exact: false });
+    }
+  });
+});
+
+describe('chips and clearing', () => {
+  test('the chips are the set filters, never the search, the order or the page size', () => {
+    const search = memberSearch({ q: 'ada', status: 'banned', country: 'NG', order: 'asc' });
+    expect(activeFilters(search)).toEqual(['status', 'country']);
+    expect(withoutFilter(search, 'status')).toEqual({ q: 'ada', country: 'NG', order: 'asc' });
+    expect(pagingOnly({ ...search, limit: 100 })).toEqual({ order: 'asc', limit: 100 });
+    expect(pagingOnly(search)).toEqual({ order: 'asc' });
+  });
+});
+
+describe('rows', () => {
+  test('the last 8 of an id', () => {
+    expect(lastEight('0191a2b3-c4d5-7e6f-8a9b-0c1d2e3f4a5b')).toBe('2e3f4a5b');
+  });
+
+  test('the tier ring: plan first, then Black Badge once verified', () => {
+    expect(tierOf({ plan: 'gold', verified: false })).toBe('gold');
+    expect(tierOf({ plan: 'premium', verified: true })).toBe('premium');
+    expect(tierOf({ plan: 'free', verified: true })).toBe('black-badge');
+    expect(tierOf({ plan: 'free', verified: false })).toBe('basic');
+  });
+
+  test('a bulk action takes at most 50 members (admin.bulk_action_max)', () => {
+    expect(BULK_MAX).toBe(50);
+  });
+});
