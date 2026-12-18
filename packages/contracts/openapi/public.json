@@ -3032,7 +3032,7 @@
         ],
         "summary": "Switch off one category's e-mail from the link in a member e-mail",
         "security": [],
-        "x-rate-limit-policy": "public.unsubscribe.token",
+        "x-rate-limit-policy": "public.forms",
         "parameters": [
           {
             "schema": {
@@ -3189,7 +3189,7 @@
         ],
         "summary": "The category of an unsubscribe link and its e-mail switch, unchanged",
         "security": [],
-        "x-rate-limit-policy": "public.unsubscribe.token",
+        "x-rate-limit-policy": "public.forms",
         "requestBody": {
           "required": true,
           "content": {

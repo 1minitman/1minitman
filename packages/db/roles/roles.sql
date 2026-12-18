@@ -638,28 +638,50 @@ END $$;
 -- MOD-17-DB-01 (P-0594, TRX-379; MOD-17 plan §4.4): the member API reads live IP rules (the rule
 -- check of MOD-17-API-02) and upserts the per-prefix rollups (the flusher of MOD-17-API-01; an
 -- upsert reads the row it updates), and nothing else of A32: detections, incidents, edge events and
--- the incident reference sequence are the admin API's and the worker's (A32, the four jobs). The
--- partitions carry their own grants from the blanket grant, so each existing one is taken back too;
--- a partition made later is covered when this file runs again (as admin_audit_log above).
-REVOKE INSERT, UPDATE, DELETE ON ip_access_rules FROM app_api;
-REVOKE DELETE ON api_request_ip_rollups FROM app_api;
+-- the incident reference sequence are the admin API's and the worker's (A32, the four jobs).
 REVOKE ALL ON security_detections, security_incidents, edge_security_events FROM app_api;
 REVOKE ALL ON SEQUENCE security_incident_ref_seq FROM app_api;
-DO $$
-DECLARE part record;
-BEGIN
-  FOR part IN
-    SELECT i.inhrelid::regclass AS rel, i.inhparent::regclass::text AS parent
-      FROM pg_inherits i
-     WHERE i.inhparent IN ('edge_security_events'::regclass, 'api_request_ip_rollups'::regclass)
-  LOOP
-    IF part.parent = 'edge_security_events' THEN
-      EXECUTE format('REVOKE ALL ON %s FROM app_api', part.rel);
-    ELSE
-      EXECUTE format('REVOKE DELETE ON %s FROM app_api', part.rel);
-    END IF;
-  END LOOP;
-END $$;
+-- MOD-17-DB-followup-member-grants (P-0595, TRX-380; GAP-MOD17-13, coordinator ruling 16 Dec 2026):
+-- the member API's reach into these tables is column grants only. A table REVOKE also takes back the
+-- column grants of earlier runs. Partitions: every app_api table privilege on the three partitioned
+-- parents below is gone, so L2 at the end of this file (and ensure_monthly_partitions() for a new
+-- partition) leaves app_api nothing on any partition; it reaches the rows through the parent, where
+-- the column grants are checked. No DELETE anywhere: the purges are the worker's.
+-- ip_access_rules (no row security): the IP rule check (MOD-17-API-02) reads only whether a live
+-- rule of its scopes covers the address: the range, the list, the scope, the expiry and the removal.
+-- Never the reason, label, creator, approval, detection or sync columns, nor the id.
+REVOKE ALL ON ip_access_rules FROM app_api;
+GRANT SELECT (cidr, list, scope, expires_at, removed_at) ON ip_access_rules TO app_api;
+-- api_request_ip_rollups: the flusher's per-prefix upsert (MOD-17-API-01), shaped as MOD-00's below:
+-- INSERT of every column, ON CONFLICT on the primary key, the counts merged into the stored row. The
+-- upsert reads the key (conflict target) and the merged columns, so it SELECTs every column; it
+-- never rewrites a key column.
+REVOKE ALL ON api_request_ip_rollups FROM app_api;
+GRANT SELECT (bucket_start, ip_prefix, asn, country, route_key, user_agent_family, requests, errors,
+              rate_limited, status_4xx, status_5xx, p50_ms, p95_ms, p99_ms, bytes_out)
+  ON api_request_ip_rollups TO app_api;
+GRANT INSERT (bucket_start, ip_prefix, asn, country, route_key, user_agent_family, requests, errors,
+              rate_limited, status_4xx, status_5xx, p50_ms, p95_ms, p99_ms, bytes_out)
+  ON api_request_ip_rollups TO app_api;
+GRANT UPDATE (requests, errors, rate_limited, status_4xx, status_5xx, p50_ms, p95_ms, p99_ms, bytes_out)
+  ON api_request_ip_rollups TO app_api;
+-- MOD-00's api_request_rollups and api_request_samples (MOD-00 agreed through the coordinator):
+-- postgresMetricsSink() upserts the rollups the same way (all columns read for the merge, the key
+-- never rewritten) and only inserts samples, reading none back. The sample columns are the sink's
+-- plus asn and user_agent_family, which MOD-17-API-01 fills (plan §4); `id` comes from its sequence
+-- (the blanket USAGE above), `user_hash` is written by nobody yet.
+REVOKE ALL ON api_request_rollups, api_request_samples FROM app_api;
+GRANT SELECT (bucket_start, route_key, method, status_class, platform, country, requests, errors,
+              rate_limited, p50_ms, p95_ms, p99_ms, bytes_in, bytes_out)
+  ON api_request_rollups TO app_api;
+GRANT INSERT (bucket_start, route_key, method, status_class, platform, country, requests, errors,
+              rate_limited, p50_ms, p95_ms, p99_ms, bytes_in, bytes_out)
+  ON api_request_rollups TO app_api;
+GRANT UPDATE (requests, errors, rate_limited, p50_ms, p95_ms, p99_ms, bytes_in, bytes_out)
+  ON api_request_rollups TO app_api;
+GRANT INSERT (at, request_id, route_key, method, status, latency_ms, ip_prefix, platform,
+              app_version, error_code, country, asn, user_agent_family)
+  ON api_request_samples TO app_api;
 
 -- Analytics: aggregates only.
 GRANT SELECT ON mv_admin_daily_kpis, mv_revenue_daily, mv_moderation_sla, v_research_summary TO app_readonly;

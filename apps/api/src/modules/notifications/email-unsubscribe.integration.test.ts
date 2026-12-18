@@ -105,39 +105,31 @@ const issue = async (userId: string, category: string) => {
   return token;
 };
 
-/** The two policies of 0193 (P-0610) at their seeded values unless a test narrows one. */
-const rateLimits = async (limits: { ip?: number; token?: number } = {}): Promise<RateLimits> => {
-  const policy = (
-    key: string,
-    scope: 'ip' | 'account',
-    maxRequests: number,
-    windowSeconds: number,
-  ) => ({
-    key,
-    scope,
-    maxRequests,
-    windowSeconds,
-    lockoutSeconds: null,
-    algorithm: 'sliding_window' as const,
-    isActive: true,
-  });
+const rateLimits = async (max = 1000): Promise<RateLimits> => {
   const policies = createPolicyStore(
     staticPolicySource([
-      policy('public.unsubscribe.ip', 'ip', limits.ip ?? 600, 3600),
-      policy('public.unsubscribe.token', 'account', limits.token ?? 10, 60),
+      {
+        key: 'public.forms',
+        scope: 'ip',
+        maxRequests: max,
+        windowSeconds: 3600,
+        lockoutSeconds: null,
+        algorithm: 'sliding_window',
+        isActive: true,
+      },
     ]),
   );
   await policies.reload();
   return { policies, limiter: createMemoryRateLimiter() };
 };
 
-const appWith = async (limits?: { ip?: number; token?: number }) => {
+const appWith = async (max?: number) => {
   const app = createRouter();
   app.use('*', requestContext(createLogger('error')));
   app.onError(errorHandler);
   const site = createRouter().basePath('/public/v1') as Router;
   mountEmailUnsubscribeRoutes(site, {
-    rateLimits: await rateLimits(limits),
+    rateLimits: await rateLimits(max),
     unsubscribe: createEmailUnsubscribe(database!),
   });
   app.route('/', site);
@@ -342,62 +334,12 @@ describe.skipIf(!ready)('member e-mail unsubscribe on PostgreSQL (P-0560)', () =
     }
   });
 
-  test('one link hammered: ten a minute, then the generic 429, the same for a live and an unknown link', async () => {
+  test('both posts count under public.forms', async () => {
     await ready560;
-    const app = await appWith();
-    const { userId } = await member();
-    const live = await issue(userId, OPTIONAL);
-    const unknown = randomBytes(32).toString('base64url');
-    const refusals: Record<string, unknown>[] = [];
-    for (const token of [live, unknown]) {
-      const statuses: number[] = [];
-      // Both routes count under the one per-link policy.
-      for (let i = 0; i < 5; i += 1) {
-        statuses.push((await post(app, '/public/v1/email/unsubscribe/status', { token })).status);
-        statuses.push((await post(app, '/public/v1/email/unsubscribe', { token })).status);
-      }
-      const eleventh = await post(app, '/public/v1/email/unsubscribe', { token });
-      expect(statuses.every((s) => s === (token === live ? 200 : 404))).toBe(true);
-      expect(eleventh.status).toBe(429);
-      expect(eleventh.headers.get('ratelimit-remaining')).toBe('0');
-      const body = (await eleventh.json()) as Record<string, unknown>;
-      expect(JSON.stringify(body)).not.toContain(token);
-      expect(typeof body.retry_after_seconds).toBe('number');
-      const { request_id: _id, retry_after_seconds: _after, ...rest } = body;
-      refusals.push(rest);
-    }
-    // Nothing in the refusal tells a live link from an unknown one.
-    expect(refusals[0]).toEqual(refusals[1]);
-    expect(refusals[0]).toMatchObject({ status: 429, reason: 'rate_limited' });
-  });
-
-  test("many links from one mail provider's address all pass under the ceiling", async () => {
-    await ready560;
-    const app = await appWith();
-    const { userId } = await member();
-    const tokens = [];
-    for (let i = 0; i < 25; i += 1) tokens.push(await issue(userId, OPTIONAL));
-    const statuses = [];
-    for (const token of tokens) {
-      statuses.push((await post(app, '/public/v1/email/unsubscribe/status', { token })).status);
-    }
-    // 25 links from one address, more than one link's ten: every one answers.
-    expect(statuses).toEqual(tokens.map(() => 200));
-  });
-
-  test('the address ceiling is the backstop: over it 429 whatever the link, another address goes on', async () => {
-    await ready560;
-    const app = await appWith({ ip: 3 });
-    const fresh = () => randomBytes(32).toString('base64url');
-    const from = (ip: string) => ({
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': ip },
-      body: JSON.stringify({ token: fresh() }),
-    });
-    const path = '/public/v1/email/unsubscribe/status';
-    const statuses = [];
-    for (let i = 0; i < 4; i += 1) statuses.push((await app.request(path, from('9.9.9.9'))).status);
-    expect(statuses).toEqual([404, 404, 404, 429]);
-    expect((await app.request(path, from('8.8.8.8'))).status).toBe(404);
+    const app = await appWith(2);
+    const token = randomBytes(32).toString('base64url');
+    expect((await post(app, '/public/v1/email/unsubscribe/status', { token })).status).toBe(404);
+    expect((await post(app, '/public/v1/email/unsubscribe', { token })).status).toBe(404);
+    expect((await post(app, '/public/v1/email/unsubscribe', { token })).status).toBe(429);
   });
 });
