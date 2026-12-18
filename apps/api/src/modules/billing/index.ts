@@ -125,5 +125,5 @@ export {
   priceCloseExecutor,
   priceCreateExecutor,
   READ_ONLY_MATRIX_KEYS,
-  registerBillingExecutors,
+  registerBillingChangeExecutors,
 } from './infrastructure/billing-executors';

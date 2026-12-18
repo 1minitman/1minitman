@@ -22,7 +22,7 @@ import {
   createAdminBillingWrites,
   matrixUpdateExecutor,
   priceCreateExecutor,
-  registerBillingExecutors,
+  registerBillingChangeExecutors,
   resyncEventId,
 } from './index';
 
@@ -150,7 +150,7 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
   beforeAll(async () => {
     database = createDatabase({ url: url ?? '', surface: 'admin', appEnv: 'local', max: 4 });
     access = createAdminAccess({ appEnv: 'local', database });
-    registerBillingExecutors(access.approvalRegistry);
+    registerBillingChangeExecutors(access.approvalRegistry);
     finance = await makeAdmin('finance', ['billing.read']);
     analyst = await makeAdmin('analyst', ['analytics.read', 'offers.read', 'offers.publish']);
     outsider = await makeAdmin('outsider', ['media.moderate']);

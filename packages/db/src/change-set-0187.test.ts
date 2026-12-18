@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import postgres from 'postgres';
 import { databaseReady } from './test-env';
 
-// Proves migration 0131_billing_change_approvals.sql (MOD-10-API-10c, P-0528, TRX-311): the A21
+// Proves migration 0187_billing_change_approvals.sql (MOD-10-API-10c, P-0528, TRX-311): the A21
 // executors are idempotent on their approval. A price version names its approval, once; the matrix
 // executor claims its approval through claim_matrix_approval(), which answers false the second
 // time. The routes are proved in apps/api's admin-billing.integration.test.ts.
@@ -14,7 +14,7 @@ afterAll(async () => {
   await owner.end();
 });
 
-describe.skipIf(!ready)('migration 0131: A21 changes idempotent on their approval', () => {
+describe.skipIf(!ready)('migration 0187: A21 changes idempotent on their approval', () => {
   test('prices.approval_id is unique among the versions that name one', async () => {
     const [index] = await owner<{ def: string }[]>`
       SELECT indexdef AS def FROM pg_indexes WHERE indexname = 'uq_prices_approval'`;

@@ -3038,6 +3038,17 @@ export interface components {
                 };
             };
         };
+        AdminMatrixUpdate: {
+            changes: {
+                /** @enum {string} */
+                role: "BASIC" | "PENDING_REVIEW" | "ACTIVE" | "CLASSIC" | "SUPER";
+                key: string;
+                value: boolean | number | null;
+            }[];
+            reason: string;
+            /** Format: uuid */
+            approver_id?: string;
+        };
         AdminEscalationsPage: {
             items: components["schemas"]["AdminEscalation"][];
             next_cursor: string | null;
@@ -6301,6 +6312,21 @@ export interface components {
                 valid_to: string | null;
                 is_active: boolean;
             }[];
+        };
+        AdminPriceCreate: {
+            product: string;
+            /** @enum {string} */
+            provider: "app_store" | "google_play" | "flutterwave";
+            amount_usd_cents: number;
+            trial_days: number;
+            reason: string;
+            /** Format: uuid */
+            approver_id?: string;
+        };
+        AdminPriceClose: {
+            reason: string;
+            /** Format: uuid */
+            approver_id?: string;
         };
         AdminPrivacyConsents: {
             /** @description Members by their current state (`v_current_consents`), per kind, version and action; of the `kind` asked when given. Counts only. */

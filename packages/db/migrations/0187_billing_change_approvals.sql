@@ -1,4 +1,4 @@
--- 0131 · MOD-10-API-10c (P-0528; TRX-311; [ADM A21] prices and the entitlement matrix).
+-- 0187 · MOD-10-API-10c (P-0528; TRX-311; [ADM A21] prices and the entitlement matrix).
 --
 -- A21's price and matrix changes run as approval executors (MOD-01's engine: requested, approved
 -- by a second admin after re-authentication, then executed once). The engine runs an approval's

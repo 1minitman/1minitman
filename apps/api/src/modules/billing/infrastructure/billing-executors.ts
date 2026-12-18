@@ -6,7 +6,7 @@ import type { ApprovalExecutor, ApprovalRegistry } from '../../admin-access';
 
 // A21 changes through MOD-01's approval engine (MOD-10-API-10c, P-0528; [ADM A21]; TRX-311;
 // coordinator rulings D2–D4, 14 Dec 2026). `plans.manage` asks with a reason and re-authenticates;
-// a second holder approves; the executor writes once. Each is idempotent on its approval (0131).
+// a second holder approves; the executor writes once. Each is idempotent on its approval (0187).
 //
 // - A price version never carries a store product id an admin typed: the new version copies the
 //   current one's, so a `TBD:` placeholder stays a placeholder and the plans routes keep hiding it
@@ -292,7 +292,7 @@ export const matrixUpdateExecutor: ApprovalExecutor<MatrixChange> = {
 };
 
 /** Registers the three A21 executors with the approval engine. */
-export const registerBillingExecutors = (registry: ApprovalRegistry) => {
+export const registerBillingChangeExecutors = (registry: ApprovalRegistry) => {
   registry.register(priceCreateExecutor);
   registry.register(priceCloseExecutor);
   registry.register(matrixUpdateExecutor);
