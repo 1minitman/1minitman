@@ -116,7 +116,12 @@ export const ADMIN_LOGIN_POLICY = 'admin.login';
 export const ADMIN_SESSION_SCHEME = 'adminSession';
 export const ADMIN_SESSION_SECURITY: Record<string, string[]>[] = [{ [ADMIN_SESSION_SCHEME]: [] }];
 
-/** The refusals of the session part of the pipeline (rule 1, steps 1, 2 and 5). */
+/**
+ * The refusals of the session part of the pipeline (rule 1, steps 1, 2 and 5), and 503
+ * `dependency_unavailable` when the guard cannot read the session or a pipeline check: the guard
+ * fails closed then, as the member guard does (P-0615, TRX-400), so every guarded admin operation
+ * can answer it.
+ */
 export const ADMIN_SESSION_PROBLEMS = [
   'unauthenticated',
   'session_expired',
@@ -125,6 +130,9 @@ export const ADMIN_SESSION_PROBLEMS = [
   'password_change_required',
   'mfa_enrolment_required',
   'ip_not_allowed',
+  // The trusted-device rule every guarded admin operation runs (P-0630; GAP-MOD19-11 finding C1).
+  'device_required',
+  'dependency_unavailable',
 ] as const;
 
 export const adminMeRoute = createRoute({
@@ -188,7 +196,15 @@ export const adminTotpSignInRoute = createRoute({
   [RATE_LIMIT_POLICY_EXTENSION]: ADMIN_LOGIN_POLICY,
   request: { body: json(AdminTotpSignInSchema) },
   responses: {
-    ...problemResponses(...SIGN_IN_PROBLEMS, 'unauthenticated', 'code_wrong'),
+    ...problemResponses(
+      ...SIGN_IN_PROBLEMS,
+      'unauthenticated',
+      'code_wrong',
+      // A second step refuses a suspended or invited admin and a disallowed address (P-0630, C2).
+      'suspended',
+      'ip_not_allowed',
+      'mfa_enrolment_required',
+    ),
     204: { description: 'Signed in; the session cookie is set.' },
   },
 });
@@ -206,7 +222,15 @@ export const adminRecoverySignInRoute = createRoute({
   [RATE_LIMIT_POLICY_EXTENSION]: ADMIN_LOGIN_POLICY,
   request: { body: json(AdminRecoverySignInSchema) },
   responses: {
-    ...problemResponses(...SIGN_IN_PROBLEMS, 'unauthenticated', 'code_wrong'),
+    ...problemResponses(
+      ...SIGN_IN_PROBLEMS,
+      'unauthenticated',
+      'code_wrong',
+      // A second step refuses a suspended or invited admin and a disallowed address (P-0630, C2).
+      'suspended',
+      'ip_not_allowed',
+      'mfa_enrolment_required',
+    ),
     204: { description: 'Signed in for factor enrolment; the session cookie is set.' },
   },
 });
@@ -258,7 +282,15 @@ export const adminWebAuthnSignInVerifyRoute = createRoute({
   [RATE_LIMIT_POLICY_EXTENSION]: ADMIN_LOGIN_POLICY,
   request: { body: json(AdminWebAuthnAssertionSchema) },
   responses: {
-    ...problemResponses(...SIGN_IN_PROBLEMS, 'unauthenticated', 'code_wrong'),
+    ...problemResponses(
+      ...SIGN_IN_PROBLEMS,
+      'unauthenticated',
+      'code_wrong',
+      // A second step refuses a suspended or invited admin and a disallowed address (P-0630, C2).
+      'suspended',
+      'ip_not_allowed',
+      'mfa_enrolment_required',
+    ),
     204: { description: 'Signed in; the session cookie is set.' },
   },
 });

@@ -356,6 +356,7 @@ describe.skipIf(!memberUrl || !adminUrl)('badge submit, status and fix on Postgr
       member_message_key: null,
       sla_hours: slaHours,
       refund: null,
+      pending_action: null,
     });
     await sandbox().submit(userId);
     expect((await sandbox().status(userId)).status).toBe('submitted');

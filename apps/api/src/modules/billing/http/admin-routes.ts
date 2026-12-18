@@ -1,5 +1,6 @@
 import {
   adminDisputeAcceptRoute,
+  adminDisputeEvidenceRoute,
   adminDisputeGetRoute,
   adminDisputeListRoute,
   adminDisputeSubmitRoute,
@@ -58,7 +59,11 @@ export const mountAdminBillingRoutes = (router: Router, deps: AdminBillingRoutes
 
   router.on(
     'POST',
-    ['/billing/disputes/:id/accept', '/billing/disputes/:id/submit'],
+    [
+      '/billing/disputes/:id/accept',
+      '/billing/disputes/:id/submit',
+      '/billing/disputes/:id/evidence-pack',
+    ],
     guards.requireAdmin('billing.disputes'),
     idempotent(deps.idempotency),
   );
@@ -131,7 +136,7 @@ export const mountAdminBillingRoutes = (router: Router, deps: AdminBillingRoutes
     return c.json(dispute as never, 202);
   });
   router.openapi(adminDisputeSubmitRoute, async (c) => {
-    const { reason, comment } = c.req.valid('json');
+    const { reason, comment, sections } = c.req.valid('json');
     const context = auditContextFrom(c as unknown as Context<AppEnv>, {
       permissionKey: 'billing.disputes',
       reason,
@@ -139,8 +144,18 @@ export const mountAdminBillingRoutes = (router: Router, deps: AdminBillingRoutes
     const dispute = await need(deps.disputes).decide(context, c.req.valid('param').id, {
       action: 'decline',
       comment,
+      ...(sections ? { sections } : {}),
     });
     return c.json(dispute as never, 202);
+  });
+  router.openapi(adminDisputeEvidenceRoute, async (c) => {
+    const { reason } = c.req.valid('json');
+    const context = auditContextFrom(c as unknown as Context<AppEnv>, {
+      permissionKey: 'billing.disputes',
+      reason,
+    });
+    const dispute = await need(deps.disputes).buildEvidence(context, c.req.valid('param').id);
+    return c.json(dispute as never, 200);
   });
   return router;
 };

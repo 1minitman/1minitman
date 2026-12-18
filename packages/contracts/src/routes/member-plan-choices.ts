@@ -8,6 +8,7 @@ import {
   SafetyBriefingAckSchema,
 } from '../schemas/member-plan-choices';
 import { MEMBER_TOKEN_SECURITY, problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operation';
+import { memberGuardProblems } from './member-guard';
 
 // MOD-10-API-07 (P-0514; TRX-301; MOD-10 plan §4.1, §4.3 rules 10, 11 and 21). None of these writes
 // changes access: the lapse itself is billing.grace's (MOD-10-WRK-01), through the entitlement
@@ -37,8 +38,7 @@ export const lapseChoicesPutRoute = createRoute({
   request: { body: { content: json(LapseChoicesPutSchema), required: true } },
   responses: {
     ...problemResponses(
-      'unauthenticated',
-      'session_expired',
+      ...memberGuardProblems(),
       'dependency_unavailable',
       'validation',
       'not_found',
@@ -62,8 +62,7 @@ export const internationalPutRoute = createRoute({
   request: { body: { content: json(InternationalPutSchema), required: true } },
   responses: {
     ...problemResponses(
-      'unauthenticated',
-      'session_expired',
+      ...memberGuardProblems(),
       'dependency_unavailable',
       'validation',
       'entitlement',
@@ -86,8 +85,7 @@ export const safetyBriefingAckRoute = createRoute({
   request: { body: { content: json(SafetyBriefingAckPutSchema), required: true } },
   responses: {
     ...problemResponses(
-      'unauthenticated',
-      'session_expired',
+      ...memberGuardProblems(),
       'dependency_unavailable',
       'validation',
       'entitlement',

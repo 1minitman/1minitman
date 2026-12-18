@@ -282,6 +282,21 @@ describe('device ban executors', () => {
   });
 });
 
+/**
+ * Rule-33 test exception (api-coordinator, 16 Dec 2026, as in contracts' trust-signals.test.ts):
+ * member paths the matcher below catches that are not a trust signal. Whole paths, compared
+ * exactly, never patterns; each must still exist in the member document, so a stale one fails.
+ */
+const RULE_33_ALLOWED_PATHS: ReadonlySet<string> = new Set([
+  // MOD-13 rule 13 trusted contacts, not a trust signal (P-0548)
+  '/v1/me/trusted-contacts',
+  // MOD-13 rule 13 trusted contacts, not a trust signal (P-0548)
+  '/v1/me/trusted-contacts/{id}',
+]);
+const RULE_33_PATH = /risk|blocked_by_many|trust/;
+const rule33Caught = (paths: readonly string[]): string[] =>
+  paths.filter((path) => RULE_33_PATH.test(path) && !RULE_33_ALLOWED_PATHS.has(path));
+
 describe('isolation', () => {
   const sources = (dir: string): string[] =>
     readdirSync(dir).flatMap((name) => {
@@ -306,11 +321,24 @@ describe('isolation', () => {
     const doc = buildOpenApiDocument(testAppDeps(), 'member') as {
       paths?: Record<string, Record<string, unknown>>;
     };
-    const blockPaths = Object.keys(doc.paths ?? {}).filter((path) =>
-      /risk|blocked_by_many|trust/.test(path),
-    );
+    const paths = Object.keys(doc.paths ?? {});
+    const blockPaths = rule33Caught(paths);
     expect(blockPaths).toEqual([]);
+    // No stale exception: each allowed path is still in the document.
+    expect([...RULE_33_ALLOWED_PATHS].filter((path) => !paths.includes(path))).toEqual([]);
     expect(JSON.stringify(doc)).not.toContain('blocked_by_many');
     expect(JSON.stringify(doc)).not.toContain('unblock_rate');
+  });
+
+  test('rule 33: the path exceptions are exact; a near path is still caught', () => {
+    expect(
+      rule33Caught([
+        '/v1/me/trusted-contacts',
+        '/v1/me/trusted-contacts/{id}',
+        '/v1/me/trusted-contacts/{id}/score',
+        '/v1/me/trust',
+        '/v1/me/risk',
+      ]),
+    ).toEqual(['/v1/me/trusted-contacts/{id}/score', '/v1/me/trust', '/v1/me/risk']);
   });
 });

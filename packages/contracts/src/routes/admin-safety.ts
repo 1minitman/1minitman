@@ -349,6 +349,24 @@ export const adminReportListRoute = createRoute({
   },
 });
 
+export const adminReportGetRoute = createRoute({
+  ...common(REPORTS, 'reports.read'),
+  method: 'get',
+  path: '/reports/{id}',
+  summary: 'One report',
+  description:
+    'The report as the list shows it, by id, for a link to one report (P-0653). Outside the admin’s scope, or unknown, it is 404 `not_found`. The `ETag` is the report’s version, the `If-Match` of a triage. Frozen evidence is not here: it opens only through the evidence route.',
+  request: { params: AdminSafetyIdParamsSchema },
+  responses: {
+    ...problemResponses(...READ, 'not_found'),
+    200: {
+      description: 'The report.',
+      headers: z.object({ ETag: ETagSchema }),
+      content: body(AdminReportSchema),
+    },
+  },
+});
+
 export const adminReportTriageRoute = createRoute({
   ...common(REPORTS, 'reports.action'),
   method: 'patch',
@@ -845,6 +863,7 @@ export const ADMIN_SAFETY_ROUTES = [
   adminAgeCheckDocumentRoute,
   adminCaseQaRoute,
   adminReportListRoute,
+  adminReportGetRoute,
   adminReportTriageRoute,
   adminReportResolveRoute,
   adminReportDuplicateRoute,

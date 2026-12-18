@@ -6,6 +6,7 @@ import {
   adminOptionSetsRoute,
   catalogueRouteSet,
   memberOptionsRoute,
+  ONBOARDING_MEMBER_STATUSES,
 } from '@1minitman/contracts/routes';
 import type { Context } from 'hono';
 import { createMiddleware } from 'hono/factory';
@@ -237,7 +238,7 @@ export const mountMemberOptionRoutes = (
   router.on(
     'GET',
     '/options/:type',
-    deps.guards.requireMember({ allow: ['onboarding', 'active', 'restricted'] }),
+    deps.guards.requireMember({ allow: ONBOARDING_MEMBER_STATUSES }),
   );
   router.openapi(memberOptionsRoute, async (c) => {
     const { type } = c.req.valid('param');

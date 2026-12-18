@@ -2,13 +2,13 @@ import { createRoute } from '@hono/zod-openapi';
 import { MemberTrialSchema } from '../schemas/member-billing';
 import { TrialEligibilitySchema, TrialStartedSchema } from '../schemas/member-trials';
 import { MEMBER_TOKEN_SECURITY, problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operation';
+import { memberGuardProblems } from './member-guard';
 
 // MOD-10-API-06 (P-0513; TRX-300; BL7, B11; rule 12). The trial is once per verified person: the
 // identity is the member's face dedupe fingerprint, hashed (never the account). Store trials are
 // sold only to members this route says are eligible (GAP-MOD10-07, resolved).
 
 const json = <T>(schema: T) => ({ 'application/json': { schema } });
-const MEMBER_GUARD = ['unauthenticated', 'session_expired', 'suspended'] as const;
 const member = { tags: ['Member billing'], security: MEMBER_TOKEN_SECURITY };
 
 export const trialEligibilityRoute = createRoute({
@@ -23,7 +23,7 @@ export const trialEligibilityRoute = createRoute({
     'offers the store trial (Play: the developer-determined offer; App Store: the trial product) ' +
     'only when this says eligible.',
   responses: {
-    ...problemResponses(...MEMBER_GUARD, 'dependency_unavailable'),
+    ...problemResponses(...memberGuardProblems(), 'dependency_unavailable'),
     200: { description: 'Eligibility and the live trial.', content: json(TrialEligibilitySchema) },
   },
 });
@@ -43,7 +43,7 @@ export const trialStartRoute = createRoute({
     'Asked again while it runs, it answers the same trial (idempotent).',
   responses: {
     ...problemResponses(
-      ...MEMBER_GUARD,
+      ...memberGuardProblems(),
       'verification_required',
       'illegal_state',
       'trial_already_used',
@@ -63,7 +63,7 @@ export const trialCancelRoute = createRoute({
     'Premium stays until `ends_at`; cancelling stops the reminder to subscribe. 404 `not_found` ' +
     'without a live trial. Asked again, it answers the same cancelled trial.',
   responses: {
-    ...problemResponses(...MEMBER_GUARD, 'not_found'),
+    ...problemResponses(...memberGuardProblems(), 'not_found'),
     200: { description: 'The cancelled trial.', content: json(MemberTrialSchema) },
   },
 });

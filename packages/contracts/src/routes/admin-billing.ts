@@ -1,25 +1,63 @@
 import { createRoute, z } from '@hono/zod-openapi';
-
 import { AdminApprovalAcceptedSchema } from '../schemas/admin';
 import {
+  AdminBillingIdParamSchema,
+  AdminMatrixUpdateSchema,
+  AdminPriceCloseSchema,
+  AdminPriceCreateSchema,
+  AdminBillingReasonSchema,
+  AdminDriftResyncSchema,
+  AdminReconciliationExplainSchema,
+  AdminReconciliationItemSchema,
+  AdminUserIdParamSchema,
+  AdminWebhookReplaySchema,
   AdminDisputeAcceptSchema,
   AdminDisputeDetailSchema,
+  AdminDisputeEvidenceBuildSchema,
   AdminDisputeListSchema,
   AdminDisputeQuerySchema,
   AdminDisputeSchema,
   AdminDisputeSubmitSchema,
+  AdminEntitlementMatrixSchema,
+  AdminInvoicePageSchema,
+  AdminInvoicePdfLinkSchema,
+  AdminInvoicesQuerySchema,
+  AdminOffersSchema,
+  AdminPendingFulfilmentPageSchema,
+  AdminPendingFulfilmentQuerySchema,
+  AdminPlansSchema,
+  AdminPricesQuerySchema,
+  AdminPricesSchema,
+  AdminReconciliationDetailSchema,
+  AdminReconciliationPageSchema,
+  AdminReconciliationQuerySchema,
   AdminRefundCreateSchema,
   AdminRefundListSchema,
   AdminRefundQuerySchema,
   AdminRefundSchema,
+  AdminRevenueQuerySchema,
+  AdminRevenueSchema,
+  AdminRoleDriftSchema,
+  AdminSubscriptionDetailSchema,
+  AdminSubscriptionPageSchema,
+  AdminSubscriptionsQuerySchema,
+  AdminTransactionDetailSchema,
+  AdminTransactionPageSchema,
+  AdminTransactionsQuerySchema,
+  AdminTrialPageSchema,
+  AdminTrialsQuerySchema,
+  AdminWebhookDetailSchema,
+  AdminWebhookPageSchema,
+  AdminWebhooksQuerySchema,
 } from '../schemas/admin-billing';
-import { IdempotencyHeadersSchema } from '../schemas/headers';
 import {
   ADMIN_PERMISSION_EXTENSION,
   ADMIN_SESSION_PROBLEMS,
   ADMIN_SESSION_SECURITY,
 } from './admin';
-import { problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operation';
+import { IdempotencyHeadersSchema } from '../schemas/headers';
+import { RATE_LIMIT_POLICY_EXTENSION, problemResponses } from './operation';
+import type { ProblemCode } from '../errors/registry';
 
 // `/admin/v1/billing/refunds` (MOD-10-API-08a, P-0519; plan §4.3 A20; rules 13–15; TRX-308).
 
@@ -174,6 +212,388 @@ export const adminDisputeSubmitRoute = createRoute({
   responses: decision('The decline'),
 });
 
+export const adminDisputeEvidenceRoute = createRoute({
+  ...disputes('billing.disputes'),
+  method: 'post',
+  path: '/billing/disputes/{id}/evidence-pack',
+  summary: 'Build the evidence pack',
+  description:
+    'Builds (or rebuilds) the evidence pack of an open, undecided dispute from what we hold about ' +
+    'the payment: facts and counts only, the purchase country only, support tickets by reference ' +
+    'only. The admin reviews it before declining. 409 `already_decided` once decided, ' +
+    '`not_pending` once no longer open. The PDF and its upload to Flutterwave follow ' +
+    '(GAP-MOD10-81, GAP-MOD10-82).',
+  request: {
+    headers: IdempotencyHeadersSchema,
+    params: z.object({ id: z.uuid() }),
+    body: { content: body(AdminDisputeEvidenceBuildSchema), required: true },
+  },
+  responses: {
+    ...problemResponses(
+      ...READ_PROBLEMS,
+      'validation',
+      'not_found',
+      'already_decided',
+      'not_pending',
+      'idempotency_key_required',
+      'idempotency_key_reused',
+      'idempotency_in_progress',
+    ),
+    200: { description: 'The dispute with its pack.', content: body(AdminDisputeDetailSchema) },
+  },
+});
+
+// MOD-10-API-10a (P-0523): admin billing reads.
+const ADMIN_READ_PROBLEMS = [
+  ...ADMIN_SESSION_PROBLEMS,
+  'permission',
+  'validation',
+  'dependency_unavailable',
+] as const satisfies readonly ProblemCode[];
+
+const json = <T>(schema: T) => ({ 'application/json': { schema } });
+const noStore = z.object({ 'Cache-Control': z.literal('no-store') });
+const read = (permission: string, tag: string) => ({
+  tags: [tag],
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: permission,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  method: 'get' as const,
+});
+const A19 = read('billing.read', 'Admin billing (A19)');
+const A21 = read('billing.read', 'Admin plans and prices (A21)');
+const ok = <T>(description: string, schema: T, ...extra: ProblemCode[]) => ({
+  ...problemResponses(...ADMIN_READ_PROBLEMS, ...extra),
+  200: { description, headers: noStore, content: json(schema) },
+});
+
+export const adminBillingSubscriptionsRoute = createRoute({
+  ...A19,
+  path: '/billing/subscriptions',
+  summary: 'Subscriptions',
+  description:
+    'Every subscription, newest first, filtered by member, status, provider or environment: plan, provider and its subscription id, status, period end, grace, trial, scheduled change, environment.',
+  request: { query: AdminSubscriptionsQuerySchema },
+  responses: ok('A page of subscriptions.', AdminSubscriptionPageSchema),
+});
+
+export const adminBillingSubscriptionRoute = createRoute({
+  ...A19,
+  path: '/billing/subscriptions/{id}',
+  summary: 'One subscription',
+  description:
+    'The subscription with its timeline (`subscription_events`), its grants, its money rows, its trial and the member’s saved lapse choice. Audited `billing.subscription.view`.',
+  request: { params: AdminBillingIdParamSchema },
+  responses: ok('The subscription.', AdminSubscriptionDetailSchema, 'not_found'),
+});
+
+export const adminBillingTransactionsRoute = createRoute({
+  ...A19,
+  path: '/billing/transactions',
+  summary: 'Transactions',
+  description:
+    'The money ledger, newest first, sandbox rows included and labelled: kind, status, amount, credit, charged currency, method, 3-DS, failure code, environment.',
+  request: { query: AdminTransactionsQuerySchema },
+  responses: ok('A page of transactions.', AdminTransactionPageSchema),
+});
+
+export const adminBillingTransactionRoute = createRoute({
+  ...A19,
+  path: '/billing/transactions/{id}',
+  summary: 'One transaction',
+  description:
+    'The transaction with its receipt and its refunds. Audited `billing.transaction.view`.',
+  request: { params: AdminBillingIdParamSchema },
+  responses: ok('The transaction.', AdminTransactionDetailSchema, 'not_found'),
+});
+
+export const adminBillingPendingFulfilmentRoute = createRoute({
+  ...A19,
+  path: '/billing/pending-fulfilment',
+  summary: 'Paid and not fulfilled',
+  description:
+    'Every paid row still waiting (`fulfilment_pending_at`), oldest first, with its cause: `subscription_exists` (a web plan paid while one is live), `subscription_changed` (the subscription changed before the payment), `badge_unfulfilled` (a Black Badge paid before its fulfilment adapter). Each is settled through the refund form (`refund_path`, MOD-10-API-08).',
+  request: { query: AdminPendingFulfilmentQuerySchema },
+  responses: ok('A page of waiting payments.', AdminPendingFulfilmentPageSchema),
+});
+
+export const adminBillingInvoicesRoute = createRoute({
+  ...A19,
+  path: '/billing/invoices',
+  summary: 'Receipts',
+  description: 'Every receipt, newest first, and whether its PDF is rendered.',
+  request: { query: AdminInvoicesQuerySchema },
+  responses: ok('A page of receipts.', AdminInvoicePageSchema),
+});
+
+export const adminBillingInvoicePdfRoute = createRoute({
+  ...A19,
+  path: '/billing/invoices/{id}/pdf',
+  summary: 'A receipt PDF',
+  description:
+    'A 300-second link to the receipt PDF in the receipts bucket. 409 `not_rendered` while it is being made; 503 where the bucket is not set.',
+  request: { params: AdminBillingIdParamSchema },
+  responses: ok('The link.', AdminInvoicePdfLinkSchema, 'not_found', 'not_rendered'),
+});
+
+export const adminBillingDriftRoute = createRoute({
+  ...A19,
+  path: '/billing/drift',
+  summary: 'Role drift',
+  description:
+    'Members whose cached role or plan differs from the computed one (`v_role_drift`; should be empty), at most 500.',
+  responses: ok('The drifted members.', AdminRoleDriftSchema),
+});
+
+export const adminBillingWebhooksRoute = createRoute({
+  ...A19,
+  path: '/billing/webhooks',
+  summary: 'Billing webhooks',
+  description:
+    'Stored RevenueCat and Flutterwave events, newest first: status, attempts, the last error and whether it can never pass.',
+  request: { query: AdminWebhooksQuerySchema },
+  responses: ok('A page of events.', AdminWebhookPageSchema),
+});
+
+export const adminBillingWebhookRoute = createRoute({
+  ...A19,
+  path: '/billing/webhooks/{id}',
+  summary: 'One billing webhook',
+  description:
+    'The event with its payload and processing log. Audited `billing.webhook.view` (the payload is personal data).',
+  request: { params: AdminBillingIdParamSchema },
+  responses: ok('The event.', AdminWebhookDetailSchema, 'not_found'),
+});
+
+export const adminBillingReconciliationRoute = createRoute({
+  ...A19,
+  path: '/billing/reconciliation',
+  summary: 'Reconciliation runs',
+  description: 'Runs of ours against the provider, newest first, with their counts.',
+  request: { query: AdminReconciliationQuerySchema },
+  responses: ok('A page of runs.', AdminReconciliationPageSchema),
+});
+
+export const adminBillingReconciliationRunRoute = createRoute({
+  ...A19,
+  path: '/billing/reconciliation/{id}',
+  summary: 'One reconciliation run',
+  description: 'The run and its tracked differences.',
+  request: { params: AdminBillingIdParamSchema },
+  responses: ok('The run.', AdminReconciliationDetailSchema, 'not_found'),
+});
+
+export const adminPlansRoute = createRoute({
+  ...A21,
+  path: '/plans',
+  summary: 'Plans',
+  description: 'The plan rows, read-only.',
+  responses: ok('The plans.', AdminPlansSchema),
+});
+
+export const adminPricesRoute = createRoute({
+  ...A21,
+  path: '/prices',
+  summary: 'Prices',
+  description: 'The current price versions, or every version with `history=true`.',
+  request: { query: AdminPricesQuerySchema },
+  responses: ok('The prices.', AdminPricesSchema),
+});
+
+export const adminEntitlementMatrixRoute = createRoute({
+  ...A21,
+  path: '/entitlements/matrix',
+  summary: 'The entitlement matrix',
+  description: 'Every entitlement key, its value for each role, and the matrix version.',
+  responses: ok('The matrix.', AdminEntitlementMatrixSchema),
+});
+
+export const adminTrialsRoute = createRoute({
+  ...A21,
+  path: '/trials',
+  summary: 'Trials',
+  description: 'The app’s trials (`trials`), newest first.',
+  request: { query: AdminTrialsQuerySchema },
+  responses: ok('A page of trials.', AdminTrialPageSchema),
+});
+
+export const adminRevenueReportRoute = createRoute({
+  ...read('analytics.read', 'Admin revenue reports (A23)'),
+  path: '/reports/revenue',
+  summary: 'Revenue',
+  description:
+    'Revenue in US dollars by day, provider, product and member country for at most 366 days, from `mv_revenue_daily` (production only, as of its last refresh), or straight from the ledger with sandbox rows when `include_sandbox=true`.',
+  request: { query: AdminRevenueQuerySchema },
+  responses: ok('The rows.', AdminRevenueSchema),
+});
+
+export const adminOffersRoute = createRoute({
+  ...read('offers.read', 'Admin offers (A22)'),
+  path: '/offers',
+  summary: 'Offers (read-only)',
+  description:
+    'The offer campaigns, read-only while `offers.enabled` is false (A22 is deferred; OD-01).',
+  responses: ok('The campaigns.', AdminOffersSchema),
+});
+
+export const adminOfferPublishRoute = createRoute({
+  tags: ['Admin offers (A22)'],
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: 'offers.publish',
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  method: 'post',
+  path: '/offers/{id}/publish',
+  summary: 'Publish an offer',
+  description:
+    'Always 409 `offers_disabled`: A22 is deferred (OD-01) and `offers.enabled` is false. Writes nothing.',
+  request: { params: AdminBillingIdParamSchema },
+  responses: {
+    ...problemResponses(...ADMIN_SESSION_PROBLEMS, 'permission', 'validation', 'offers_disabled'),
+    204: { description: 'Never answered while offers are disabled.' },
+  },
+});
+
+// ---------------------------------------------------------------------- A19 writes (P-0524)
+
+const WRITE_PROBLEMS = [
+  ...ADMIN_READ_PROBLEMS,
+  'not_found',
+  'idempotency_key_required',
+  'idempotency_key_reused',
+  'idempotency_in_progress',
+] as const satisfies readonly ProblemCode[];
+const write = (permission: string) => ({
+  tags: ['Admin billing (A19)'],
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: permission,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  method: 'post' as const,
+});
+
+export const adminBillingWebhookReplayRoute = createRoute({
+  ...write('billing.webhooks_replay'),
+  path: '/billing/webhooks/{id}/replay',
+  summary: 'Replay a failed billing webhook',
+  description:
+    'A correctly signed billing event whose processing failed goes back to `received`, and `billing.sync` applies it on its next run (a refusal marked permanent included). Any other event is 409 `illegal_state`: an event already processed is not applied twice; to correct a member whose state is wrong, resync them (`/billing/drift/{user_id}/resync`). Audited `billing.webhook.replay` with the reason.',
+  request: {
+    params: AdminBillingIdParamSchema,
+    headers: IdempotencyHeadersSchema,
+    body: { content: json(AdminBillingReasonSchema), required: true },
+  },
+  responses: {
+    ...problemResponses(...WRITE_PROBLEMS, 'illegal_state'),
+    200: {
+      description: 'Queued for billing.sync.',
+      headers: noStore,
+      content: json(AdminWebhookReplaySchema),
+    },
+  },
+});
+
+export const adminBillingDriftResyncRoute = createRoute({
+  ...write('billing.webhooks_replay'),
+  path: '/billing/drift/{user_id}/resync',
+  summary: 'Resync a member',
+  description:
+    'Recomputes the member’s role from their grants now (`refresh_member_role`), and records a RevenueCat re-read of their store purchases for `billing.sync` (as a restore does). A member with no purchase keeps their role. Audited `billing.drift.resync` with the reason.',
+  request: {
+    params: AdminUserIdParamSchema,
+    headers: IdempotencyHeadersSchema,
+    body: { content: json(AdminBillingReasonSchema), required: true },
+  },
+  responses: {
+    ...problemResponses(...WRITE_PROBLEMS),
+    200: {
+      description: 'The role before and after.',
+      headers: noStore,
+      content: json(AdminDriftResyncSchema),
+    },
+  },
+});
+
+export const adminBillingReconciliationExplainRoute = createRoute({
+  ...write('billing.reconcile'),
+  path: '/billing/reconciliation/items/{id}/explain',
+  summary: 'Mark a difference explained',
+  description:
+    'An open reconciliation difference becomes `explained` with the note (up to 2000 characters). One already explained or resolved is 409 `illegal_state`. Audited `billing.reconciliation.explain` with the reason.',
+  request: {
+    params: AdminBillingIdParamSchema,
+    headers: IdempotencyHeadersSchema,
+    body: { content: json(AdminReconciliationExplainSchema), required: true },
+  },
+  responses: {
+    ...problemResponses(...WRITE_PROBLEMS, 'illegal_state'),
+    200: {
+      description: 'The explained difference.',
+      headers: noStore,
+      content: json(AdminReconciliationItemSchema),
+    },
+  },
+});
+
+// ---------------------------------------------------------------------- A21 changes (P-0528)
+
+const CHANGE_PROBLEMS = [
+  ...WRITE_PROBLEMS,
+  'reauth_required',
+] as const satisfies readonly ProblemCode[];
+const change = (method: 'post' | 'put') => ({
+  tags: ['Admin plans and prices (A21)'],
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: 'plans.manage',
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  method,
+});
+const accepted = {
+  202: {
+    description: 'Sent for approval; nothing has changed yet.',
+    content: json(AdminApprovalAcceptedSchema),
+  },
+};
+
+export const adminPriceCreateRoute = createRoute({
+  ...change('post'),
+  path: '/prices',
+  summary: 'A new price version',
+  description:
+    'Asks for a new version of a product’s price on one provider; a second `plans.manage` holder approves it after re-authentication. On approval the open version closes and the new one opens in one transaction. The store product id is copied from the current version, never typed here: a `TBD:` placeholder stays one, so the plans routes keep hiding it (GAP-MOD10-91). Only Premium has a trial (rule 12). Audited `billing.price.create.request`, then `billing.price.create`.',
+  request: {
+    headers: IdempotencyHeadersSchema,
+    body: { content: json(AdminPriceCreateSchema), required: true },
+  },
+  responses: { ...problemResponses(...CHANGE_PROBLEMS), ...accepted },
+});
+
+export const adminPriceCloseRoute = createRoute({
+  ...change('post'),
+  path: '/prices/{id}/close',
+  summary: 'Close a price version',
+  description:
+    'Asks to close an open price version (`valid_to`, inactive); approved as above. A version already closed is 409 `illegal_state`. A sold plan with no chargeable price left shows `prices: null` on the plans routes. Audited `billing.price.close.request`, then `billing.price.close`.',
+  request: {
+    params: AdminBillingIdParamSchema,
+    headers: IdempotencyHeadersSchema,
+    body: { content: json(AdminPriceCloseSchema), required: true },
+  },
+  responses: { ...problemResponses(...CHANGE_PROBLEMS, 'illegal_state'), ...accepted },
+});
+
+export const adminMatrixUpdateRoute = createRoute({
+  ...change('put'),
+  path: '/entitlements/matrix',
+  summary: 'Change entitlement cells',
+  description:
+    'Asks to change cells of the entitlement matrix (role × key), each value of the key’s type (`null` is unlimited); approved as above. The daily cap and Spotlight cells are read-only here, owned by remote config: asking for one is 422 listing `read_only_keys` (GAP-MOD10-92). On approval the matrix version rises, so cached entitlements reload (rule 18). Audited `billing.matrix.update.request`, then `billing.matrix.update`.',
+  request: {
+    headers: IdempotencyHeadersSchema,
+    body: { content: json(AdminMatrixUpdateSchema), required: true },
+  },
+  responses: { ...problemResponses(...CHANGE_PROBLEMS), ...accepted },
+});
+
+/** Every route of this file, for the surface's mount and the documents. */
 export const ADMIN_BILLING_ROUTES = [
   adminRefundCreateRoute,
   adminRefundListRoute,
@@ -182,4 +602,30 @@ export const ADMIN_BILLING_ROUTES = [
   adminDisputeGetRoute,
   adminDisputeAcceptRoute,
   adminDisputeSubmitRoute,
+  adminDisputeEvidenceRoute,
+  adminBillingSubscriptionsRoute,
+  adminBillingSubscriptionRoute,
+  adminBillingTransactionsRoute,
+  adminBillingTransactionRoute,
+  adminBillingPendingFulfilmentRoute,
+  adminBillingInvoicesRoute,
+  adminBillingInvoicePdfRoute,
+  adminBillingDriftRoute,
+  adminBillingWebhooksRoute,
+  adminBillingWebhookRoute,
+  adminBillingReconciliationRoute,
+  adminBillingReconciliationRunRoute,
+  adminPlansRoute,
+  adminPricesRoute,
+  adminEntitlementMatrixRoute,
+  adminTrialsRoute,
+  adminRevenueReportRoute,
+  adminOffersRoute,
+  adminOfferPublishRoute,
+  adminBillingWebhookReplayRoute,
+  adminBillingDriftResyncRoute,
+  adminBillingReconciliationExplainRoute,
+  adminPriceCreateRoute,
+  adminPriceCloseRoute,
+  adminMatrixUpdateRoute,
 ] as const;

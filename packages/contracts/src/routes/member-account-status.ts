@@ -5,6 +5,7 @@ import {
   AppealSchema,
 } from '../schemas/member-account-status';
 import { MEMBER_TOKEN_SECURITY, problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operation';
+import { memberGuardProblems, LIVE_MEMBER_STATUSES } from './member-guard';
 
 // MOD-05-API-07 (P-0394, TRX-209): H6 and AS1. Reachable by restricted, suspended and banned
 // members (TRX-005's limited session), as well as active ones.
@@ -15,8 +16,6 @@ const common = {
   [RATE_LIMIT_POLICY_EXTENSION]: null,
 };
 const json = <T>(schema: T) => ({ 'application/json': { schema } });
-const AUTH_PROBLEMS = ['unauthenticated', 'session_expired', 'dependency_unavailable'] as const;
-
 export const accountStatusRoute = createRoute({
   ...common,
   method: 'get',
@@ -26,9 +25,11 @@ export const accountStatusRoute = createRoute({
     'H6 and AS1: the live sanction (the most severe when several are live), the appeal of it, ' +
     'whether and until when an appeal is accepted (`appeals.window_days`), the reply promise ' +
     '(`appeals.sla_hours`), paid days credited back at the last lift, and the actions offered. ' +
-    'Open to every live account status, suspended and banned included (TRX-005).',
+    'Open to every live account status, suspended and banned included (TRX-005). `legal` lists ' +
+    'the Terms, Privacy and Guidelines versions the member is asked to re-accept (MOD-16-API-01b; ' +
+    'GAP-MOD16-02, -22): read-only, `blocking` once the version is in effect.',
   responses: {
-    ...problemResponses(...AUTH_PROBLEMS),
+    ...problemResponses(...memberGuardProblems(LIVE_MEMBER_STATUSES)),
     200: { description: 'The standing.', content: json(AccountStandingSchema) },
   },
 });
@@ -46,7 +47,7 @@ export const appealCreateRoute = createRoute({
   request: { body: { content: json(AppealCreateSchema), required: true } },
   responses: {
     ...problemResponses(
-      ...AUTH_PROBLEMS,
+      ...memberGuardProblems(LIVE_MEMBER_STATUSES),
       'validation',
       'not_found',
       'already_requested',

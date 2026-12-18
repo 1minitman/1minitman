@@ -11,6 +11,12 @@ export const ADMIN_URL_MAX_SECONDS = 300;
 export const DEFAULT_VARIANT_URL_SECONDS = 300;
 /** The rendition the face matcher and moderator saw (MOD-04-WRK-01, `variants.review`). */
 export const DEFAULT_RENDITIONS = ['review'] as const;
+/**
+ * The blurred rendition only (P-0445, TRX-248; GAP-MOD07-31): pass it as `prefer` where a member
+ * may not see the sharp photo. It never falls back to `review`, so a photo processed before the
+ * blurred rendition existed signs to null, never to a sharp image.
+ */
+export const BLURRED_RENDITIONS = ['blurred'] as const;
 
 /** `u/<user>/<media>/<name>`: the layout `media.process` writes (MOD-04-WRK-01). */
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';

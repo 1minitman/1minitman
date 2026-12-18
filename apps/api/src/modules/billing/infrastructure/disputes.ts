@@ -2,6 +2,7 @@ import type { Database, Tx } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import { ProblemError } from '../../../platform/errors';
 import { withAuditedAdminTx, type AuditContext } from '../../admin-access';
+import { buildEvidence, type EvidenceKey, type EvidenceSection } from './evidence-pack';
 
 // Disputes (MOD-10-API-08b, P-0520; ADM A20; rule 23; TRX-308). `billing.disputes_sync` copies
 // Flutterwave's chargebacks into `disputes` hourly; here an admin reads them and decides one:
@@ -10,7 +11,8 @@ import { withAuditedAdminTx, type AuditContext } from '../../admin-access';
 // sends it to Flutterwave (coordinator, 14 Dec 2026, Q2). A decision is final: a second answers
 // 409 `already_decided`, and a dispute no longer open 409 `not_pending`. `billing.disputes` takes a
 // reason, not an approval (plan §4.3, ADM A20). A lost dispute only suggests a restriction (rule
-// 23): nothing here restricts anyone.
+// 23): nothing here restricts anyone. The evidence pack (P-0525) is built here too, while the
+// dispute is open and undecided, and a decline records the sections the admin kept.
 
 export interface AdminDispute {
   id: string;
@@ -31,6 +33,8 @@ export interface AdminDispute {
 }
 
 export interface AdminDisputeDetail extends AdminDispute {
+  /** The evidence pack as last built; empty until built. */
+  evidence: EvidenceSection[];
   transaction: {
     kind: string;
     status: string;
@@ -44,12 +48,16 @@ export interface DisputeDecision {
   action: 'accept' | 'decline';
   /** The comment sent with a decline; an acceptance sends none. */
   comment?: string;
+  /** A decline's kept evidence sections; absent, the pack is left as built. */
+  sections?: readonly EvidenceKey[];
 }
 
 export interface DisputeStore {
   list(filter: { status?: string; transactionId?: string }): Promise<AdminDispute[]>;
   get(id: string): Promise<AdminDisputeDetail | null>;
   decide(context: AuditContext, id: string, decision: DisputeDecision): Promise<AdminDispute>;
+  /** Builds (or rebuilds) the evidence pack of an open, undecided dispute. */
+  buildEvidence(context: AuditContext, id: string): Promise<AdminDisputeDetail>;
 }
 
 const iso = (column: ReturnType<typeof sql>) =>
@@ -88,13 +96,14 @@ export const postgresDisputeStore = (database: Database): DisputeStore => ({
              json_build_object(
                'kind', t.kind::text, 'status', t.status::text,
                'amount_usd_cents', t.amount_usd_cents::int, 'product_code', p.code,
-               'occurred_at', ${iso(sql`t.occurred_at`)}) AS transaction
+               'occurred_at', ${iso(sql`t.occurred_at`)}) AS transaction,
+             d.evidence_sections AS evidence
         FROM disputes d JOIN transactions t ON t.id = d.transaction_id
         JOIN products p ON p.id = t.product_id
        WHERE d.id = ${id}::uuid`)) as unknown as AdminDisputeDetail[];
     return row ?? null;
   },
-  async decide(context, id, { action, comment }) {
+  async decide(context, id, { action, comment, sections }) {
     const decision = action === 'accept' ? 'accepted' : 'declined';
     return withAuditedAdminTx(database, context, async (tx, audit) => {
       const [held] = (await tx.execute(sql`
@@ -107,6 +116,19 @@ export const postgresDisputeStore = (database: Database): DisputeStore => ({
       await tx.execute(sql`
         UPDATE disputes SET decision = ${decision}, decided_by = ${adminId}::uuid, decided_at = now()
          WHERE id = ${id}::uuid`);
+      // The sections the admin kept (data minimisation, ADM A20); the rest stay out of the pack.
+      if (action === 'decline' && sections) {
+        const keep = JSON.stringify([...new Set(sections)]);
+        await tx.execute(sql`
+          UPDATE disputes
+             SET evidence_sections = COALESCE((
+                   SELECT jsonb_agg(s || jsonb_build_object('included', (s ->> 'key') IN
+                            (SELECT jsonb_array_elements_text(${keep}::jsonb)))
+                                    ORDER BY n)
+                     FROM jsonb_array_elements(evidence_sections) WITH ORDINALITY AS e(s, n)),
+                   '[]'::jsonb)
+           WHERE id = ${id}::uuid`);
+      }
       // The hand-off `billing.sync` applies; the comment goes to Flutterwave with a decline.
       await tx.execute(sql`
         INSERT INTO webhook_events (provider, event_id, event_type, signature_valid, payload)
@@ -121,10 +143,53 @@ export const postgresDisputeStore = (database: Database): DisputeStore => ({
         targetType: 'disputes',
         targetId: id,
         before: { decision: null },
-        after: { decision },
-        plain: ['decision'],
+        after: {
+          decision,
+          ...(action === 'decline' && sections ? { sections: [...sections] } : {}),
+        },
+        plain: ['decision', 'sections'],
       });
       return (await one(tx, id))!;
     });
+  },
+  async buildEvidence(context, id) {
+    await withAuditedAdminTx(database, context, async (tx, audit) => {
+      const [held] = (await tx.execute(sql`
+        SELECT d.status::text AS status, d.decision, t.id::text AS transaction_id,
+               t.user_id::text AS user_id, p.code AS product_code,
+               t.amount_usd_cents::int AS amount_usd_cents, ${iso(sql`t.occurred_at`)} AS paid_at,
+               t.refund_policy_document_id::text AS refund_policy_document_id,
+               t.three_ds_result, t.device_id::text AS device_id, t.ip_country::text AS ip_country
+          FROM disputes d JOIN transactions t ON t.id = d.transaction_id
+          JOIN products p ON p.id = t.product_id
+         WHERE d.id = ${id}::uuid
+         FOR UPDATE OF d`)) as unknown as Record<string, string | number | null>[];
+      if (!held) throw new ProblemError('not_found');
+      if (held.decision) throw new ProblemError('already_decided');
+      if (held.status !== 'needs_response') throw new ProblemError('not_pending');
+      const sections = await buildEvidence(tx, {
+        transactionId: held.transaction_id as string,
+        userId: held.user_id as string,
+        productCode: held.product_code as string,
+        amountUsdCents: held.amount_usd_cents as number,
+        paidAt: held.paid_at as string,
+        refundPolicyDocumentId: held.refund_policy_document_id as string | null,
+        threeDsResult: held.three_ds_result as string | null,
+        deviceId: held.device_id as string | null,
+        ipCountry: held.ip_country as string | null,
+      });
+      await tx.execute(sql`
+        UPDATE disputes SET evidence_sections = ${JSON.stringify(sections)}::jsonb
+         WHERE id = ${id}::uuid`);
+      // The section names and whether each holds anything; never their facts.
+      await audit({
+        action: 'billing.dispute.evidence_build',
+        targetType: 'disputes',
+        targetId: id,
+        after: { recorded: sections.filter((s) => s.recorded).map((s) => s.key) },
+        plain: ['recorded'],
+      });
+    });
+    return (await this.get(id))!;
   },
 });

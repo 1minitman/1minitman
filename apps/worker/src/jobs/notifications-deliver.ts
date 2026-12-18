@@ -8,6 +8,8 @@ import {
   type Outcome,
 } from '../notifications/deliver';
 import { checkReceipts, type ReceiptCounts } from '../notifications/receipts';
+import { type TrustedKind, type TrustedRenderer } from '../notifications/trusted-contacts';
+import { trustedContactsPass } from '../notifications/trusted-replies';
 import { defineJob } from '../platform/job';
 
 /** How long one run keeps polling for new rows; the next run starts on the minute (migration 0024). */
@@ -36,7 +38,19 @@ export interface DeliverJobDeps {
   pollMs?: number;
   now?: () => number;
   receiptsBudgetMs?: number;
+  /**
+   * The trusted-contact texts (MOD-13-WRK-03, P-0582): the renderer of a seeded template, and
+   * (tests only) the template codes. Absent: every text waits (`template_unseeded`) until MOD-11
+   * seeds the four texts (GAP-MOD13-05).
+   */
+  trusted?: {
+    render?: TrustedRenderer;
+    templates?: Readonly<Record<TrustedKind, string | null>>;
+  };
 }
+
+/** No template is seeded yet (GAP-MOD13-05): every trusted-contact text waits. */
+const unseeded: TrustedRenderer = () => Promise.resolve(null);
 
 /**
  * `notifications.deliver` v1: e-mail (MOD-11-WRK-01a, TRX-149), SMS and in-app (MOD-11-WRK-01b,
@@ -86,6 +100,32 @@ export const createNotificationsDeliver = (deps: DeliverJobDeps) =>
           signal: AbortSignal.timeout(budget),
         });
       };
+      // MOD-13-WRK-03 (P-0582): the trusted-contact messages, the second table this job drains
+      // (TRX-058): at the start of the run and whenever a poll finds nothing due.
+      const trustedCounts: Record<string, number> = {};
+      // MOD-13-API-07 (P-0586): the contacts' YES / STOP replies first, so a STOP stops what is
+      // queued for them before the sender takes it.
+      const replyCounts: Record<string, number> = {};
+      const trusted = async () => {
+        const step = await trustedContactsPass(
+          run,
+          {
+            smsVendor: settings.smsVendor,
+            smsSenders: settings.smsSenders,
+            render: deps.trusted?.render ?? unseeded,
+            linkBase: settings.siteUrl ? settings.siteUrl.replace(/\/+$/, '') : null,
+            ...(deps.trusted?.templates ? { templates: deps.trusted.templates } : {}),
+            ...(settings.clock ? { now: settings.clock } : {}),
+          },
+          () => Boolean(signal?.aborted) || now() >= end,
+        );
+        for (const [key, count] of Object.entries(step.replies)) {
+          replyCounts[key] = (replyCounts[key] ?? 0) + count;
+        }
+        for (const [key, count] of Object.entries(step.messages)) {
+          trustedCounts[key] = (trustedCounts[key] ?? 0) + count;
+        }
+      };
       const fanOut = async () => {
         const step = await fanOutBroadcasts(run, () => Boolean(signal?.aborted) || now() >= end);
         fanned.batches += step.batches;
@@ -98,12 +138,16 @@ export const createNotificationsDeliver = (deps: DeliverJobDeps) =>
       };
       try {
         await fanOut();
+        await trusted();
         while (!signal?.aborted && now() < end) {
           const delivered = await deliverOne(run, settings, skip);
           if (!delivered) {
             await readReceipts();
             await sleep(deps.pollMs ?? POLL_MS, signal);
-            if (!signal?.aborted && now() < end) await fanOut();
+            if (!signal?.aborted && now() < end) {
+              await fanOut();
+              await trusted();
+            }
             continue;
           }
           counts[delivered.outcome.kind] += 1;
@@ -146,6 +190,14 @@ export const createNotificationsDeliver = (deps: DeliverJobDeps) =>
       }
       for (const [reason, codes] of waiting) {
         logger.warn('notifications left queued', { reason, templates: [...codes].sort() });
+      }
+      if (Object.keys(replyCounts).length > 0) {
+        // Counts by outcome only (rule 28).
+        logger.info('trusted-contact replies', replyCounts);
+      }
+      if (Object.keys(trustedCounts).length > 0) {
+        // Counts and reasons only: never a number, a name or a token (rule 28).
+        logger.info('trusted-contact messages', trustedCounts);
       }
       if (counts.sent + counts.suppressed + counts.failed + counts.waiting + counts.held > 0) {
         logger.info('notifications delivered', {

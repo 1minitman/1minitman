@@ -232,13 +232,37 @@ describe('handshake: the token comes in the first frame (TRX-034)', () => {
   });
 });
 
+/**
+ * P-0628: the gateway's clock (`now`), frozen and moved by the test, as P-0602 does for the
+ * cross-instance tests. The gateway arms its timers from `now()` and checks again each time one
+ * fires, so a frozen clock keeps a socket open however slow the runner is, and moving it decides
+ * when the socket closes.
+ */
+const testClock = () => {
+  // Starts at the real time: the default token expires 15 minutes from the real clock.
+  let at = Date.now();
+  return { now: () => at, advance: (ms: number) => (at += ms), at: () => at };
+};
+
+/** Waits for the socket to close, on the gateway's next timer; `ms` is only a ceiling. */
+const closedWithin = async (client: { closed: () => unknown }, ms = 2_000) => {
+  const until = Date.now() + ms;
+  while (!client.closed() && Date.now() < until) await Bun.sleep(5);
+  return client.closed();
+};
+
 describe('after ready', () => {
   test('the socket closes with token_expired when the token expires', async () => {
-    const client = setup({ tokens: tokens(() => new Date(Date.now() + 40)) }).connect();
+    const clock = testClock();
+    const client = setup({
+      now: clock.now,
+      tokens: tokens(() => new Date(clock.at() + 40)),
+    }).connect();
     await client.auth();
+    // The handshake's wall time does not count: the gateway's clock has not moved.
     expect(client.closed()).toBeUndefined();
-    await Bun.sleep(80);
-    expect(client.closed()).toEqual({
+    clock.advance(41);
+    expect(await closedWithin(client)).toEqual({
       code: WS_CLOSE_CODES.token_expired,
       reason: 'token_expired',
     });
@@ -291,15 +315,24 @@ describe('after ready', () => {
   });
 
   test('regular heartbeats keep the socket open past the TTL', async () => {
-    const client = setup({ heartbeatTimeoutMs: 40 }).connect();
+    const clock = testClock();
+    const client = setup({ heartbeatTimeoutMs: 40, now: clock.now }).connect();
     await client.auth();
+    // Six heartbeats 15 ms apart on the gateway's clock: 90 ms, past the 40 ms TTL.
     for (let i = 0; i < 6; i += 1) {
+      clock.advance(15);
       client.frame({ type: 'presence.heartbeat' });
-      await Bun.sleep(15);
+      await client.settle();
     }
+    // Let the gateway's watch fire (its period is the 40 ms TTL in real time): on the frozen
+    // clock the last heartbeat is 0 ms old, so it re-arms and the socket stays open. This wait
+    // lets the check run; it decides nothing, since the clock does not move during it.
+    await Bun.sleep(100);
     expect(client.closed()).toBeUndefined();
-    await Bun.sleep(60);
-    expect(client.closed()?.code).toBe(WS_CLOSE_CODES.auth_timeout);
+    clock.advance(41);
+    expect((await closedWithin(client)) as { code: number } | undefined).toMatchObject({
+      code: WS_CLOSE_CODES.auth_timeout,
+    });
   });
 
   test('a heartbeat with a payload is refused; a registry failure on heartbeat closes', async () => {

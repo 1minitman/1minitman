@@ -1,6 +1,7 @@
 import {
   adminReportDuplicateRoute,
   adminReportEvidenceRoute,
+  adminReportGetRoute,
   adminReportListRoute,
   adminReportResolveRoute,
   adminReportTriageRoute,
@@ -32,7 +33,7 @@ export interface ReportRoutesDeps {
 
 export const mountReportRoutes = (router: Router, deps: ReportRoutesDeps): Router => {
   const guard = (permission: string) => deps.guards.requireAdmin(permission, { scoped: true });
-  router.on('GET', '/reports', guard(REPORTS_READ));
+  router.on('GET', ['/reports', '/reports/:id'], guard(REPORTS_READ));
   router.on(
     'PATCH',
     '/reports/:id',
@@ -72,6 +73,12 @@ export const mountReportRoutes = (router: Router, deps: ReportRoutesDeps): Route
       (await reports.list(await actor(c, REPORTS_READ), c.req.valid('query'))) as never,
       200,
     );
+  });
+
+  router.openapi(adminReportGetRoute, async (c) => {
+    const found = await service().get(await actor(c, REPORTS_READ), c.req.valid('param').id);
+    setETag(c, found.version);
+    return c.json(found.report as never, 200);
   });
 
   router.openapi(adminReportTriageRoute, async (c) => {

@@ -1,6 +1,8 @@
 # Coverage floors (1MM-STD-01 section 4.1, DEC-004). Bun measures lines and functions and
 # applies the floor to every file; it does not measure branches (GAP-MOD00-16).
 [test]
+# The response check of GAP-MOD19-11 (P-0616): every response against its route's contract.
+preload = ["./src/test-preload.ts"]
 coverage = true
 coverageThreshold = { lines = 0.8, functions = 0.8 }
 coveragePathIgnorePatterns = ["../../packages/**"]
