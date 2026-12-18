@@ -1,6 +1,6 @@
 import { Text } from '@1minitman/ui-native';
 import { useState } from 'react';
-import { Image, Pressable, View } from 'react-native';
+import { Image, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useTranslate } from '@/lib/i18n';
 import { slotBadge, type SlotKind } from '@/lib/profile';
@@ -17,9 +17,9 @@ const GAP = 8;
 /**
  * PM1's slots of one kind (MOD-04-MOB-01b, P-0664): each filled slot with its badge, then empty
  * slots up to the plan's cap. A long press lifts a slot and dragging drops it on another place
- * in the same kind; the main photo is pinned first and does not lift. Tapping a filled slot opens
- * its PM2 sheet (P-0670); an empty slot opens nothing until the picker lands (P-0668). A screen
- * reader moves a slot with its "Move earlier" and "Move later" actions instead of the drag.
+ * in the same kind; the main photo is pinned first and does not lift. Tapping a slot opens
+ * nothing until PM2 (MOD-04-MOB-02), so a slot has no button role. A screen reader moves a slot
+ * with its "Move earlier" and "Move later" actions instead of the drag.
  */
 export const SlotGrid = ({
   kind,
@@ -27,15 +27,12 @@ export const SlotGrid = ({
   cap,
   disabled,
   onMove,
-  onOpen,
 }: {
   kind: SlotKind;
   slots: readonly MediaSlot[];
   cap: number | null;
   disabled: boolean;
   onMove: (from: number, to: number) => void;
-  /** Opens a filled slot's PM2 sheet. */
-  onOpen: (index: number) => void;
 }) => {
   const t = useTranslate();
   const [lifted, setLifted] = useState<number | null>(null);
@@ -64,10 +61,8 @@ export const SlotGrid = ({
         const actions =
           pinned || disabled ? [] : MOVES.map((name) => ({ name, label: t(`pm1.${name}`) }));
         const tile = (
-          <Pressable
+          <View
             key={slot.media_id}
-            accessibilityRole="button"
-            onPress={() => onOpen(index)}
             testID={`pm1.slot.${kind}.${index}`}
             accessibilityActions={actions}
             onAccessibilityAction={(event) =>
@@ -94,7 +89,7 @@ export const SlotGrid = ({
                 </Text>
               </View>
             ) : null}
-          </Pressable>
+          </View>
         );
         return pinned ? (
           tile

@@ -1,7 +1,5 @@
 import {
-  checkingInterval,
   createProfileCalls,
-  faceStatus,
   dayOf,
   mainPhoto,
   missingInPlanOrder,
@@ -111,7 +109,7 @@ describe('PM1 helpers (P-0664)', () => {
     const answered = slot({});
     const PATCH = jest.fn().mockResolvedValue({ data: { media: [answered] } });
     const PUT = jest.fn().mockResolvedValue({ data: undefined });
-    const calls = createProfileCalls({ GET, PATCH, PUT, POST: jest.fn(), DELETE: jest.fn() });
+    const calls = createProfileCalls({ GET, PATCH, PUT });
     expect((await calls.entitlements()).plan).toBe('free');
     expect(GET).toHaveBeenCalledWith('/v1/me/entitlements');
     expect(await calls.reorder([answered.media_id])).toEqual([answered]);
@@ -142,13 +140,7 @@ describe('PM1 helpers (P-0664)', () => {
     };
     const PATCH = jest.fn().mockResolvedValue({ data: profile });
     const PUT = jest.fn().mockResolvedValue({ data: undefined });
-    const calls = createProfileCalls({
-      GET: jest.fn(),
-      PATCH,
-      PUT,
-      POST: jest.fn(),
-      DELETE: jest.fn(),
-    });
+    const calls = createProfileCalls({ GET: jest.fn(), PATCH, PUT });
     expect(await calls.updateProfile(7, { bio: 'Reading', intention: 'friends' })).toEqual(profile);
     expect(PATCH).toHaveBeenCalledWith('/v1/me/profile', {
       params: { header: { 'if-match': '"7"' } },
@@ -156,50 +148,6 @@ describe('PM1 helpers (P-0664)', () => {
     });
     await calls.setNickname('Adaeze');
     expect(PUT).toHaveBeenCalledWith('/v1/me/nickname', { body: { nickname: 'Adaeze' } });
-  });
-
-  test('PM2 calls: make main, delete, restore, review (P-0670)', async () => {
-    const one = slot({});
-    const PUT = jest.fn().mockResolvedValue({ data: { media: [one] } });
-    const DELETE = jest
-      .fn()
-      .mockResolvedValue({ data: { undo_until: '2026-12-18T10:00:10.000Z' } });
-    const POST = jest
-      .fn()
-      .mockResolvedValueOnce({ data: { media_id: one.media_id, slot: one } })
-      .mockResolvedValueOnce({ data: { case_id: '0190f0f0-0000-7000-8000-0000000000e1' } });
-    const calls = createProfileCalls({ GET: jest.fn(), PATCH: jest.fn(), PUT, POST, DELETE });
-    const id = one.media_id;
-    expect(await calls.makeMain(id)).toEqual([one]);
-    expect(PUT).toHaveBeenCalledWith('/v1/me/media/main', { body: { media_id: id } });
-    expect(await calls.remove(id)).toBe('2026-12-18T10:00:10.000Z');
-    expect(DELETE).toHaveBeenCalledWith('/v1/me/media/{id}', { params: { path: { id } } });
-    await calls.restore(id);
-    expect(POST).toHaveBeenCalledWith('/v1/me/media/{id}/restore', { params: { path: { id } } });
-    await calls.requestReview(id);
-    expect(POST).toHaveBeenLastCalledWith('/v1/media/{id}/review-request', {
-      params: { path: { id } },
-    });
-  });
-
-  test('the face status: not_required reads as not yet verified (P-0671)', () => {
-    expect(
-      (['match', 'not_required', 'no_match', 'manual_review', 'pending'] as const).map((face) =>
-        faceStatus(slot({ face_match: face })),
-      ),
-    ).toEqual(['verified', 'notYetVerified', 'noMatch', 'inReview', 'checking']);
-  });
-
-  test('reading again while a file is checked: from 3 s to 30 s by elapsed time, for 5 minutes', () => {
-    const checking = [slot({ status: 'processing' })];
-    expect(checkingInterval([slot({})], null, 0)).toBe(false);
-    expect(checkingInterval(checking, null, 0)).toBe(3000);
-    expect(checkingInterval(checking, 0, 4000)).toBe(3000);
-    expect(checkingInterval(checking, 0, 20_000)).toBe(10_000);
-    expect(checkingInterval(checking, 0, 4 * 60_000)).toBe(30_000);
-    expect(checkingInterval(checking, 0, 5 * 60_000)).toBe(false);
-    // The same answer however often it is asked.
-    expect(checkingInterval(checking, 0, 20_000)).toBe(10_000);
   });
 
   test('a day reads as day and month', () => {
