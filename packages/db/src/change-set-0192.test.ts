@@ -99,13 +99,15 @@ describe.skipIf(!ready)('0192 · email_unsubscribe_tokens', () => {
     expect(table).toEqual({ rls: true, forced: true, policies: 0 });
     const grants = await owner`
       SELECT r AS role,
-             has_table_privilege(r, 'email_unsubscribe_tokens', 'INSERT, UPDATE, DELETE') AS writes,
+             has_table_privilege(r, 'email_unsubscribe_tokens', 'INSERT, UPDATE') AS writes,
+             has_table_privilege(r, 'email_unsubscribe_tokens', 'DELETE') AS "delete",
              has_table_privilege(r, 'email_unsubscribe_tokens', 'SELECT') AS reads
         FROM unnest(ARRAY['app_api', 'app_admin_api', 'app_worker']) r ORDER BY r`;
     expect([...grants]).toEqual([
-      { role: 'app_admin_api', writes: false, reads: false },
-      { role: 'app_api', writes: false, reads: false },
-      { role: 'app_worker', writes: false, reads: true },
+      { role: 'app_admin_api', writes: false, delete: false, reads: false },
+      { role: 'app_api', writes: false, delete: false, reads: false },
+      // The worker deletes expired links in retention.purge (P-0612).
+      { role: 'app_worker', writes: false, delete: true, reads: true },
     ]);
     expect(await refusal(api`SELECT count(*) FROM email_unsubscribe_tokens`)).toContain(
       'permission denied',

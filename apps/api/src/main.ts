@@ -1417,6 +1417,7 @@ const app = createApp({
     memberPushTokens: createMemberPushTokens(database),
     memberPreferences: createMemberPreferences(database),
     emailUnsubscribe: createEmailUnsubscribe(database),
+    publicSiteUrl: env.PUBLIC_SITE_URL,
     memberPlanChoices: createMemberPlanChoices({
       store: postgresMemberPlanChoicesStore(database, {
         // GAP-MOD10-35 (TRX-298): a production lapse only in production; testers see sandbox too.

@@ -72,9 +72,15 @@ export const createNotificationsDeliver = (deps: DeliverJobDeps) =>
     name: 'notifications.deliver',
     expireInSeconds: 120,
     async handle(_payload, { database, logger, signal }) {
+      // P-0612: member marketing and optional e-mail sent without List-Unsubscribe, for want of
+      // PUBLIC_API_URL; warned once at the end of the run.
+      let withoutUnsubscribe = 0;
       const settings: DeliveryDeps = {
         smsVendor: () => otpSmsVendor(database.sql),
         ...deps.settings(),
+        unsubscribeBaseMissing: () => {
+          withoutUnsubscribe += 1;
+        },
       };
       const now = deps.now ?? Date.now;
       const end = now() + (deps.runMs ?? RUN_MS);
@@ -187,6 +193,11 @@ export const createNotificationsDeliver = (deps: DeliverJobDeps) =>
       }
       if (fanned.batches + fanned.cancelled + fanned.sent > 0) {
         logger.info('broadcasts fanned out', fanned);
+      }
+      if (withoutUnsubscribe > 0) {
+        logger.warn('e-mail sent without List-Unsubscribe: PUBLIC_API_URL is not set', {
+          count: withoutUnsubscribe,
+        });
       }
       for (const [reason, codes] of waiting) {
         logger.warn('notifications left queued', { reason, templates: [...codes].sort() });

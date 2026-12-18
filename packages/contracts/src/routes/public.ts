@@ -164,3 +164,30 @@ export const emailUnsubscribeStatusRoute = createRoute({
     },
   },
 });
+
+/**
+ * The link a person opens from a member e-mail's `List-Unsubscribe` header or footer (P-0612;
+ * TRX-397; GAP-MOD11-07). RFC 8058 posts the one-click to this same address; a GET changes nothing
+ * and sends the person to the website's unsubscribe page (W36), which reads `/status` and posts the
+ * choice. Every token, well-formed or not, known or not, gets the same redirect, so the redirect
+ * says nothing about the link. `Referrer-Policy: no-referrer`, `Cache-Control: no-store`.
+ */
+export const emailUnsubscribeLinkRoute = createRoute({
+  method: 'get',
+  path: '/email/unsubscribe',
+  tags: ['Website'],
+  summary: "The unsubscribe link of a member e-mail: to the website's unsubscribe page",
+  security: NO_AUTH,
+  [RATE_LIMIT_POLICY_EXTENSION]: 'public.unsubscribe.ip',
+  request: { query: z.object({ token: z.string().max(200).optional() }) },
+  responses: {
+    ...problemResponses('validation', 'rate_limited', 'dependency_unavailable'),
+    303: {
+      description:
+        'To `{PUBLIC_SITE_URL}/unsubscribe`, with the token when it is well formed. Nothing changes.',
+      headers: z.object({
+        Location: z.string().meta({ description: "The website's unsubscribe page." }),
+      }),
+    },
+  },
+});
