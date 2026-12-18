@@ -405,6 +405,11 @@ GRANT EXECUTE ON FUNCTION detach_monthly_partition(text, date) TO app_worker;
 GRANT EXECUTE ON FUNCTION purge_onboarding_user(uuid) TO app_worker;
 -- The international tab's opening-soon count (0066, MOD-07 rule 17): a count, never the rows.
 GRANT EXECUTE ON FUNCTION waitlist_count_outside(iso_country) TO app_api;
+-- MOD-15-API-08 (P-0620, TRX-427, migration 0200): the public waitlist joins and confirms only
+-- through these two functions; app_api still holds nothing on waitlist_entries.
+GRANT EXECUTE ON FUNCTION waitlist_join(uuid, text, sha256_hash, bytea, integer, text, text,
+  app_locale, boolean, sha256_hash, text, text, text, text, sha256_hash, text) TO app_api;
+GRANT EXECUTE ON FUNCTION waitlist_confirm(sha256_hash) TO app_api;
 -- mark_likes_seen() (migration 0068, TRX-246): only the member API's likes list calls it.
 GRANT EXECUTE ON FUNCTION mark_likes_seen(uuid[]) TO app_api;
 -- The member e-mail unsubscribe (0192, P-0560): the worker issues links; the public route reads a
@@ -653,6 +658,9 @@ BEGIN
   END IF;
 END $$;
 
+-- Migration 0203 (TRX-435): the worker refreshes the six analytics views through this definer
+-- (only the owner may REFRESH in PostgreSQL 16); no other login may.
+GRANT EXECUTE ON FUNCTION refresh_stats_view(text) TO app_worker;
 -- MOD-17-DB-01 (P-0594, TRX-379; MOD-17 plan §4.4): the member API reads live IP rules (the rule
 -- check of MOD-17-API-02) and upserts the per-prefix rollups (the flusher of MOD-17-API-01; an
 -- upsert reads the row it updates), and nothing else of A32: detections, incidents, edge events and

@@ -1,11 +1,10 @@
 import { createDatabase, type Database } from '@1minitman/db';
+import { withRemoteConfigForTest } from '@1minitman/db/test-support';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import postgres from 'postgres';
 import type { FieldCipher } from '../../platform/crypto';
 import {
   HELD_RATE_LIMIT,
-  placeholderCaseOpener,
-  placeholderTicketOpener,
   postgresContactStore,
   submit,
   type ContactDeps,
@@ -15,6 +14,7 @@ import {
 // Website contact submissions and safety reports on PostgreSQL, as the member API login writes
 // them (MOD-14-API-07, P-0565; TRX-350; rules 15–21): the trigger's reference, priority and SLA,
 // retention from config, the truncated address only, uploads attached, W04 and W05 in the outbox.
+// The row is left `new` and unrouted: the worker's `contact.route_submissions` routes it (P-0640).
 
 const memberUrl = process.env.DATABASE_URL;
 const ownerUrl = process.env.DATABASE_MIGRATION_URL;
@@ -108,8 +108,6 @@ describe.skipIf(!memberUrl || !ownerUrl)('contact submissions on PostgreSQL', ()
     deps = {
       store: postgresContactStore(database),
       cipher,
-      tickets: placeholderTicketOpener('local'),
-      cases: placeholderCaseOpener('local'),
       limits: () =>
         Promise.resolve({ retentionMonths: 24, maxAttachments: 3, safetyMaxAttachments: 5 }),
     };
@@ -139,7 +137,7 @@ describe.skipIf(!memberUrl || !ownerUrl)('contact submissions on PostgreSQL', ()
       priority: 'normal',
       sla: false,
       status: 'new',
-      routed_to: 'placeholder',
+      routed_to: null,
       ip_prefix: '203.0.113.0/24',
       ip: null,
       user_agent: null,
@@ -180,7 +178,7 @@ describe.skipIf(!memberUrl || !ownerUrl)('contact submissions on PostgreSQL', ()
       priority: 'urgent',
       sla: true,
       status: 'new',
-      routed_to: 'placeholder',
+      routed_to: null,
       attachments: [clean],
     });
     const attached = await owner<{ id: string }[]>`
@@ -241,5 +239,36 @@ describe.skipIf(!memberUrl || !ownerUrl)('contact submissions on PostgreSQL', ()
       SELECT abs(extract(epoch FROM retention_until - (created_at + interval '6 months'))) < 5 AS ok
         FROM contact_submissions WHERE id = ${submissionId}::uuid`;
     expect(found?.ok).toBe(true);
+  });
+
+  test('a safety report is due by the two SLA keys: urgent from .urgent, any other from .normal (rule 16)', async () => {
+    const due = async (id: string) => {
+      const [found] = await owner<{ priority: string; minutes: number }[]>`
+        SELECT priority, round(extract(epoch FROM sla_due_at - created_at) / 60)::int AS minutes
+          FROM contact_submissions WHERE id = ${id}::uuid`;
+      return found;
+    };
+    // Values the seeds do not hold (60 and 1440), so only the keys can produce them.
+    await withRemoteConfigForTest(
+      { 'contact.safety_sla_minutes.urgent': 90, 'contact.safety_sla_minutes.normal': 600 },
+      async () => {
+        const urgent = await send({
+          form: 'safety',
+          kind: 'safety',
+          safetyCategory: 'threats_violence',
+          name: undefined,
+          email: undefined,
+        });
+        const normal = await send({
+          form: 'safety',
+          kind: 'safety',
+          safetyCategory: 'scam_money',
+          name: undefined,
+          email: undefined,
+        });
+        expect(await due(urgent.submissionId)).toEqual({ priority: 'urgent', minutes: 90 });
+        expect(await due(normal.submissionId)).toEqual({ priority: 'normal', minutes: 600 });
+      },
+    );
   });
 });
