@@ -79,9 +79,11 @@ import { postgresSafetyRisk, registerRiskExecutors } from '../safety-risk';
 import { postgresAdminAnalytics } from '../analytics-admin';
 import { postgresSafetyReports } from '../safety-reports';
 import { postgresCmsStore } from '../cms';
+import { createEscalations, postgresEscalationsStore } from '../meetups';
 import { createBadgeReviewModule } from '../verification';
 import { createSafetyAppealsModule } from '../safety-appeals';
 import { createLegalRepository } from '../legal-documents';
+import { createAdminConsentReads } from '../privacy';
 import { newRecoveryCodes } from './domain/recovery-codes';
 import { base32Decode, base32Encode, generateTotpSecret, totpCode, totpStep } from './domain/totp';
 import {
@@ -213,6 +215,8 @@ const A28_WRITES = Object.fromEntries(
     [`POST /cms/${kind}/{id}/revisions/{rev}/restore`, A28_WRITE],
   ]),
 );
+const A15_WRITE =
+  'a MOD-13 A15 desk write: it needs a member’s open safety escalation, which the scan does not create; its answer is the queue row (no name, number, place, admin, session or factor data), and MOD-13’s own tests drive each to success (meetups/escalations.integration.test.ts); it answers here with 404';
 
 /**
  * The write operations the scan does not drive to a 2xx, each with the reason. The gate checks
@@ -344,6 +348,10 @@ export const NO_SUCCESS: Record<string, string> = {
   'DELETE /cms/blocks/{id}': A28_WRITE,
   // MOD-16-API-01b (P-0583): the native review of a pcm or fr draft.
   'POST /legal/{id}/native-review': LEGAL_WRITE,
+  'POST /escalations/{id}/acknowledge': A15_WRITE,
+  'PATCH /escalations/{id}': A15_WRITE,
+  'POST /escalations/{id}/assign': A15_WRITE,
+  'POST /escalations/{id}/reveal': A15_WRITE,
 };
 
 /** One argon2 hash of the test password for every fixture in this file: each hash costs
@@ -670,6 +678,9 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
     if (path === '/saved-views') return '?module=A98';
     // A17 related accounts are read per member; an unknown member answers 404.
     if (path === '/risk/identity-links') return `?user_id=${crypto.randomUUID()}`;
+    // MOD-16-API-02 (P-0592): A36 Consents of the scan member, whose consent record carries an
+    // address and a user agent that are needles (masked in the answer).
+    if (path === '/privacy/consents') return memberId ? `?user_id=${memberId}` : '';
     // A rotation week's Monday and a city id; with no turns there the list is empty or a 404.
     if (path === '/spotlight') return '?week=2026-12-14&city_id=1';
     // The A34 analytics tabs (MOD-18-API-04b, P-0607) read a range of UTC days (rule 15: at most 90).
@@ -948,6 +959,18 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       },
       // MOD-16-API-01 (P-0575): legal authoring on the real store.
       legalDocuments: createLegalRepository(database),
+      // MOD-13-API-09: A15 on the real store; events go nowhere.
+      safetyDesk: {
+        escalations: createEscalations({
+          store: postgresEscalationsStore(database),
+          events: { created: () => Promise.resolve(), updated: () => Promise.resolve() },
+          logger: base.logger,
+        }),
+        scopesOf: (adminId: string, permission: string) =>
+          adminScopes(database, adminId, permission),
+      },
+      // MOD-16-API-02 (P-0592): A36 Consents on the real store.
+      privacyConsents: createAdminConsentReads(database),
       // MOD-06-API-07: A12 on the real store.
       badgeReview: {
         review: createBadgeReviewModule({
