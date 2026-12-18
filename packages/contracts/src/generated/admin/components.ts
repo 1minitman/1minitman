@@ -6460,7 +6460,7 @@ export interface components {
             member_impact_count: number | null;
             summary: string | null;
             post_mortem_url: string | null;
-            links: components["schemas"]["IncidentLink"][];
+            links: components["schemas"]["IncidentLinkView"][];
             timeline: components["schemas"]["IncidentTimelineEntry"][];
             breach_clock: components["schemas"]["IncidentBreachClock"];
             /** Format: uuid */
@@ -6469,6 +6469,21 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             updated_at: string;
+        };
+        IncidentLinkView: components["schemas"]["IncidentLink"] | {
+            /** @enum {string} */
+            kind: "admin_user_role";
+            /** Format: uuid */
+            id: string;
+        } | {
+            /** @enum {string} */
+            kind: "admin_audit_range";
+            /** Format: uuid */
+            admin_id: string;
+            /** Format: date-time */
+            from: string;
+            /** Format: date-time */
+            to: string;
         };
         IncidentLink: {
             /** @enum {string} */
