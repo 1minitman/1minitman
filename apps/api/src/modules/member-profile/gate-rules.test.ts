@@ -71,7 +71,8 @@ const GATE_RULES: Record<number, Row> = {
   },
   7: {
     proof: [
-      'apps/api/src/modules/member-profile/media.integration.test.ts › photos and clips need biometric consent: none, or withdrawn, is 403 consent_missing (rule 7)',
+      'apps/api/src/modules/member-profile/media.integration.test.ts › photos and clips are refused only while biometric consent is withdrawn: none, granted and re-granted upload; withdrawn is 403 consent_missing (rule 7)',
+      'apps/worker/src/jobs/media-process.integration.test.ts › with no face template yet, no match is required: the photo can be accepted before the face check',
     ],
   },
   8: {
