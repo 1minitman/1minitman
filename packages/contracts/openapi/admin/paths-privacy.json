@@ -164,6 +164,853 @@
           }
         }
       }
+    },
+    "/admin/v1/privacy/deletions": {
+      "get": {
+        "tags": [
+          "Admin privacy"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "x-admin-permission": "privacy.requests",
+        "summary": "A36 Deletions",
+        "description": "Deletion rows, newest request first, optionally of one status, each with the member’s legal-hold state (`has_legal_hold`, a pending hold included). The hold’s LH reference is given only to an admin who also holds `privacy.legal_holds`. No note or reason text. `privacy.requests` is global only and asks for a fresh step-up. Not audited.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "number",
+              "default": 50
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "cursor",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "$ref": "#/components/schemas/DeletionStatus"
+            },
+            "required": false,
+            "name": "status",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of deletions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminPrivacyDeletions"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "device_required",
+              "permission",
+              "reauth_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/privacy/deletions/{user_id}/erase-now": {
+      "post": {
+        "tags": [
+          "Admin privacy"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "x-admin-permission": "users.erase",
+        "summary": "Ask to erase a member now",
+        "description": "Rule 20. An approval request (202) under `users.erase` (reason, fresh step-up); nothing changes until a second admin approves through `/approvals`, and the requester cannot approve. Refused with 409 `illegal_state` while a legal hold covers the member (live or waiting for approval), checked when asked and again when approved, or when the account is onboarding or already erased. On approval the member’s deletion becomes due at once (`source` `admin_erase`), the account is `deletion_pending` and the profile hidden; `erasure.run` erases it. Audited as `privacy.erase_now.request`, then `privacy.erase_now`.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "user_id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminEraseNow"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Sent for approval; nothing changes yet.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminApprovalAccepted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request",
+            "x-problem-codes": [
+              "idempotency_key_required",
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "device_required",
+              "permission",
+              "reauth_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `illegal_state`: Illegal state",
+            "x-problem-codes": [
+              "idempotency_key_reused",
+              "idempotency_in_progress",
+              "illegal_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/privacy/exports": {
+      "get": {
+        "tags": [
+          "Admin privacy"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "x-admin-permission": "privacy.requests",
+        "summary": "A36 Exports",
+        "description": "Every member data export, newest request first, optionally of one `status`: state, size, link expiry, first download, error and the linked privacy request. Never the storage key. `privacy.requests` is global only and asks for a fresh step-up. A read: not audited.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "number",
+              "default": 50
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "cursor",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "$ref": "#/components/schemas/DataExportStatus"
+            },
+            "required": false,
+            "name": "status",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of exports.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminDataExportPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "device_required",
+              "permission",
+              "reauth_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/privacy/requests/{id}/export": {
+      "post": {
+        "tags": [
+          "Admin privacy"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "x-admin-permission": "privacy.requests",
+        "summary": "Create the export for a privacy request",
+        "description": "Rulings Q2–Q4, TRX-063: for an open or in-progress request of kind `access` or `export` naming a member (no member, another kind, or a `completed` or `rejected` request: 409 `illegal_state`; unknown: 404). No approval. The export is `held` while a request from the web form or e-mail has no `identity_verified_at`, else `requested`. If the member already has an export today, that row is linked to the request (200) instead of a new one (201); one already linked to another request is 409 `illegal_state`. A legal hold never stops an export. Reason and `Idempotency-Key` required; audited as `privacy.export.create`.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminDataExportReason"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Today’s export, linked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminDataExport"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminDataExport"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request",
+            "x-problem-codes": [
+              "idempotency_key_required",
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "device_required",
+              "permission",
+              "reauth_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `illegal_state`: Illegal state",
+            "x-problem-codes": [
+              "idempotency_key_reused",
+              "idempotency_in_progress",
+              "illegal_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/privacy/exports/{id}/retry": {
+      "post": {
+        "tags": [
+          "Admin privacy"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "x-admin-permission": "privacy.requests",
+        "summary": "Retry a failed export build",
+        "description": "Only a `failed` export goes back to `requested`, its error cleared, for `export.build` to take again; any other state is 409 `illegal_state`. Reason and `Idempotency-Key` required; audited as `privacy.export.retry`.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminDataExportReason"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Requested again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminDataExport"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request",
+            "x-problem-codes": [
+              "idempotency_key_required",
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "device_required",
+              "permission",
+              "reauth_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `illegal_state`: Illegal state",
+            "x-problem-codes": [
+              "idempotency_key_reused",
+              "idempotency_in_progress",
+              "illegal_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -428,6 +1275,312 @@
           "ip",
           "user_agent",
           "created_at"
+        ],
+        "additionalProperties": false
+      },
+      "AdminPrivacyDeletions": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminDeletionItem"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "prev_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "count_estimate": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "prev_cursor",
+          "has_more"
+        ],
+        "additionalProperties": false
+      },
+      "AdminDeletionItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "$ref": "#/components/schemas/DeletionStatus"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "member",
+              "admin_duplicate",
+              "admin_erase",
+              "privacy_request"
+            ]
+          },
+          "requested_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "scheduled_for": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reminder_sent_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "cancelled_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "executed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "store_cancel_warned": {
+            "type": "boolean"
+          },
+          "web_billing_cancelled_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "has_legal_hold": {
+            "type": "boolean",
+            "description": "`has_legal_hold(user)`: a live hold, or one waiting for approval, covers the member."
+          },
+          "legal_hold_ref": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The covering hold’s LH reference (null when none). Only for an admin who also holds `privacy.legal_holds`; absent otherwise."
+          }
+        },
+        "required": [
+          "id",
+          "user_id",
+          "status",
+          "source",
+          "requested_at",
+          "scheduled_for",
+          "reminder_sent_at",
+          "cancelled_at",
+          "executed_at",
+          "store_cancel_warned",
+          "web_billing_cancelled_at",
+          "has_legal_hold"
+        ],
+        "additionalProperties": false
+      },
+      "DeletionStatus": {
+        "type": "string",
+        "enum": [
+          "scheduled",
+          "cancelled",
+          "executed",
+          "failed"
+        ]
+      },
+      "AdminEraseNow": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 2000
+          },
+          "approver_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "AdminDataExportPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminDataExport"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "prev_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "count_estimate": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "prev_cursor",
+          "has_more"
+        ]
+      },
+      "AdminDataExport": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "$ref": "#/components/schemas/DataExportStatus"
+          },
+          "requested_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "requested_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ready_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "bytes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^\\d{1,19}$"
+          },
+          "link_expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "downloaded_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "privacy_request_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "privacy_request_ref": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The linked privacy request’s public reference (`privacy_requests.public_ref`)."
+          }
+        },
+        "required": [
+          "id",
+          "user_id",
+          "status",
+          "requested_on",
+          "requested_at",
+          "ready_at",
+          "bytes",
+          "link_expires_at",
+          "downloaded_at",
+          "error",
+          "privacy_request_id",
+          "privacy_request_ref"
+        ],
+        "additionalProperties": false
+      },
+      "DataExportStatus": {
+        "type": "string",
+        "enum": [
+          "requested",
+          "building",
+          "held",
+          "ready",
+          "expired",
+          "failed"
+        ]
+      },
+      "AdminDataExportReason": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "reason"
         ],
         "additionalProperties": false
       }

@@ -8,9 +8,7 @@ import type { PendingJob } from '../platform/catalogue';
  * test fails while a job is in both, or in neither.
  */
 export const pendingJobs: readonly PendingJob[] = [
-  { name: 'restrictions.expire', owner: 'MOD-05' },
   { name: 'carrier.recheck', owner: 'MOD-06', task: 'MOD-06-API-09 (deferred)' },
-  { name: 'feed.refill', owner: 'MOD-07' },
   { name: 'billing.reconcile', owner: 'MOD-10' },
   { name: 'briefing.refresh', owner: 'MOD-10' },
   { name: 'entitlements.reconcile', owner: 'MOD-10' },
@@ -43,5 +41,4 @@ export const pendingJobs: readonly PendingJob[] = [
   { name: 'ip_rules.sync', owner: 'MOD-17' },
   { name: 'security.detect', owner: 'MOD-17' },
   { name: 'exports.scheduled', owner: 'MOD-18' },
-  { name: 'stats.refresh', owner: 'MOD-18' },
 ];

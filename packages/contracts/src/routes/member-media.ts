@@ -37,7 +37,8 @@ export const mediaUploadUrlRoute = createRoute({
     '`unsupported_media_type`); in production, PDF ' +
     'evidence until it can be sanitised (422 `validation` on `mime_type`, GAP-MOD04-43); the size against ' +
     '`media.upload.max_bytes` (413 `payload_too_large`, with `limit`); for a photo or clip, the ' +
-    "member's biometric consent (403 `consent_missing`, rule 7); for a photo or clip, the plan's " +
+    "member's biometric consent when the newest record is a withdrawal (403 `consent_missing`, " +
+    "rule 7; no record yet is allowed, P-0671); for a photo or clip, the plan's " +
     'cap, counting the slots and the uploads not yet completed (403 `entitlement` with the ' +
     '`upsell` target, rule 6). Answers a presigned `PUT` to the quarantine bucket (rule 8) that ' +
     'accepts exactly the declared `Content-Type` and `Content-Length`, the headers to send, and ' +

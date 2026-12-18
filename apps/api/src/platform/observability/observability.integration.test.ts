@@ -12,9 +12,14 @@ import { buildTestApp, FAKE_DSN, memoryTransport, sentSpans } from './test-suppo
 // MOD-00-API-09 on the local PostgreSQL as `app_api` (`pnpm services:up && pnpm db:migrate &&
 // pnpm db:roles`): rollup rows land each minute, and one trace joins a request to its queries.
 // Buckets sit in a random minute of 1999 so they meet no real row; every row is deleted after.
+// `app_api` only upserts rollups and inserts samples (P-0595, roles.sql): the worker login, which
+// purges both tables, reads the samples back and deletes the rows.
 const url = process.env.DATABASE_URL;
+const workerUrl = process.env.WORKER_DATABASE_URL;
 const ci = !['', 'false', '0'].includes(process.env.CI?.trim().toLowerCase() ?? '');
-if (ci && !url) throw new Error('Observability tests need DATABASE_URL in CI');
+if (ci && (!url || !workerUrl)) {
+  throw new Error('Observability tests need DATABASE_URL and WORKER_DATABASE_URL in CI');
+}
 
 const MINUTE = 60_000;
 const T0 =
@@ -45,17 +50,19 @@ const manualClock = (start: number) => {
   return { clock, moveTo };
 };
 
-describe.skipIf(!url)('observability on PostgreSQL', () => {
+describe.skipIf(!url || !workerUrl)('observability on PostgreSQL', () => {
   let db: Database;
+  let worker: Database;
   beforeAll(() => {
     db = createDatabase({ url: url ?? '', surface: 'member', appEnv: 'local', max: 3 });
+    worker = createDatabase({ url: workerUrl ?? '', surface: 'worker', appEnv: 'local', max: 1 });
   });
   afterAll(async () => {
     const from = new Date(T0 - MINUTE).toISOString();
     const to = new Date(T0 + 10 * MINUTE).toISOString();
-    await db.sql`DELETE FROM api_request_rollups WHERE bucket_start >= ${from} AND bucket_start < ${to}`;
-    await db.sql`DELETE FROM api_request_samples WHERE at >= ${from} AND at < ${to}`;
-    await db.close();
+    await worker.sql`DELETE FROM api_request_rollups WHERE bucket_start >= ${from} AND bucket_start < ${to}`;
+    await worker.sql`DELETE FROM api_request_samples WHERE at >= ${from} AND at < ${to}`;
+    await Promise.all([db.close(), worker.close()]);
   });
 
   const rollups = (minute: number) =>
@@ -129,7 +136,7 @@ describe.skipIf(!url)('observability on PostgreSQL', () => {
         p95_ms: expect.any(Number),
       },
     ]);
-    const [sample] = await db.sql<
+    const [sample] = await worker.sql<
       { route_key: string; status: number; ip_prefix: string; error_code: string | null }[]
     >`SELECT route_key, status, ip_prefix::text AS ip_prefix, error_code FROM api_request_samples
       WHERE request_id = ${failed.headers.get('x-request-id') ?? ''}`;

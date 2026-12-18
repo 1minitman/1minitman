@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { session } from '@/lib/auth/session';
+import { registerReactionSender } from '@/lib/discovery';
 import { watchNetwork } from '@/lib/network';
 import { createQueryClient, watchAppFocus } from '@/lib/query-client';
 import { watchReconnect } from '@/lib/reconnect';
@@ -23,10 +24,13 @@ export const AppProviders = ({ children }: { children: ReactNode }) => {
     const stopNetwork = watchNetwork();
     const stopFocus = watchAppFocus();
     const stopReconnect = watchReconnect();
+    // D1's reactions kept offline are sent by their module's sender (P-0676).
+    const stopReactions = registerReactionSender();
     return () => {
       stopNetwork();
       stopFocus();
       stopReconnect();
+      stopReactions();
     };
   }, []);
 

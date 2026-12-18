@@ -20,7 +20,9 @@ const TICKET = z.object({ id: z.uuid() });
 const common = {
   tags: [TAG],
   security: MEMBER_TOKEN_SECURITY,
-  // The member support limits wait for the owner's values (GAP-MOD14-09).
+  // The policy column names a seeded row only (openapi.test.ts), and the owner seeds the values
+  // (GAP-MOD14-09), so it stays null; the POSTs that count against `support.messages` or
+  // `feedback.send` declare their 429 themselves, as `/v1/events` does (P-0684).
   [RATE_LIMIT_POLICY_EXTENSION]: null,
 };
 
@@ -35,7 +37,12 @@ export const supportTicketCreateRoute = createRoute({
     'of `client_id` answers the original; the same id for another kind of write answers 409.',
   request: { body: { content: json(SupportTicketCreateSchema), required: true } },
   responses: {
-    ...problemResponses(...memberGuardProblems(), 'validation', 'idempotency_key_reused'),
+    ...problemResponses(
+      ...memberGuardProblems(),
+      'validation',
+      'idempotency_key_reused',
+      'rate_limited',
+    ),
     201: { description: 'The ticket and the message.', content: json(SupportTicketCreatedSchema) },
   },
 });
@@ -86,6 +93,7 @@ export const supportMessageCreateRoute = createRoute({
       'not_found',
       'ticket_closed',
       'idempotency_key_reused',
+      'rate_limited',
     ),
     201: { description: 'The message.', content: json(SupportMessageSchema) },
   },
@@ -114,7 +122,12 @@ export const feedbackCreateRoute = createRoute({
     'A 1–5 rating and up to 500 characters (H1). A repeat of `client_id` changes nothing.',
   request: { body: { content: json(FeedbackCreateSchema), required: true } },
   responses: {
-    ...problemResponses(...memberGuardProblems(), 'validation', 'idempotency_key_reused'),
+    ...problemResponses(
+      ...memberGuardProblems(),
+      'validation',
+      'idempotency_key_reused',
+      'rate_limited',
+    ),
     204: { description: 'Recorded.' },
   },
 });

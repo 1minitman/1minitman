@@ -668,6 +668,254 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/public/v1/waitlist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Join the waitlist for a city not yet live; a confirmation e-mail follows (double opt-in)
+         * @description Runs the public form pipeline (`form_token`, honeypot, minimum time). Stored pending until the W01 link comes back (rule 18). One entry per address and city; a second join answers the same as the first, and no answer says whether an address is listed or where it stands. A live city answers `city_live` and stores nothing. E-mail only: a phone join is 422 (GAP-MOD15-23). 503 in production while the consent text is a placeholder.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["WaitlistJoinRequest"];
+                };
+            };
+            responses: {
+                /** @description Accepted. `Cache-Control: no-store`. */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WaitlistJoined"];
+                    };
+                };
+                /** @description `idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `csrf_failed`: Cross-site request refused */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `cooldown`: Cooldown */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `expired`: Expired */
+                410: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unsupported_media_type`: Unsupported media type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `maintenance`: Maintenance; `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/public/v1/waitlist/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm a waitlist entry with the token from the e-mail
+         * @description The entry is confirmed once (rule 18). Every token, confirmed now, before or never issued, gets the same answer. A token lives until unconfirmed entries are purged (7 days).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["WaitlistConfirmRequest"];
+                };
+            };
+            responses: {
+                /** @description Received. `Cache-Control: no-store`. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WaitlistConfirmed"];
+                    };
+                };
+                /** @description `idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `csrf_failed`: Cross-site request refused */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unsupported_media_type`: Unsupported media type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `maintenance`: Maintenance; `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/public/v1/legal/{kind}/versions": {
         parameters: {
             query?: never;
@@ -901,7 +1149,7 @@ export interface paths {
         put?: never;
         /**
          * Send the website contact form
-         * @description Stored first, then routed: `support` opens a ticket when the support desk is wired; other kinds wait in the contact inbox. An acknowledgement (W04) goes to the address given. Uploads must be clean (409 `media_not_ready` otherwise).
+         * @description Stored, then routed in the background: `support` opens a support ticket within minutes; other kinds wait in the contact inbox. An acknowledgement (W04) goes to the address given. Uploads must be clean (409 `media_not_ready` otherwise).
          */
         post: {
             parameters: {
@@ -1216,6 +1464,275 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/public/v1/email/unsubscribe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The unsubscribe link of a member e-mail: to the website's unsubscribe page */
+        get: {
+            parameters: {
+                query?: {
+                    token?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description To `{PUBLIC_SITE_URL}/unsubscribe`, with the token when it is well formed. Nothing changes. */
+                303: {
+                    headers: {
+                        /** @description The website's unsubscribe page. */
+                        Location: string;
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** Switch off one category's e-mail from the link in a member e-mail */
+        post: {
+            parameters: {
+                query?: {
+                    /** @description The token from the unsubscribe link of a member e-mail. */
+                    token?: components["schemas"]["EmailUnsubscribeToken"];
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["EmailUnsubscribeRequest"];
+                    "application/x-www-form-urlencoded": components["schemas"]["EmailOneClickBody"];
+                    "multipart/form-data": components["schemas"]["EmailOneClickBody"];
+                };
+            };
+            responses: {
+                /** @description Unsubscribed: the category and its e-mail switch. `Cache-Control: no-store`. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["EmailUnsubscribeState"];
+                    };
+                };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `category_locked`: Category locked */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unsupported_media_type`: Unsupported media type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/public/v1/email/unsubscribe/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The category of an unsubscribe link and its e-mail switch, unchanged */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["EmailUnsubscribeRequest"];
+                };
+            };
+            responses: {
+                /** @description The category and its e-mail switch. `Cache-Control: no-store`. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["EmailUnsubscribeState"];
+                    };
+                };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -1640,6 +2157,53 @@ export interface components {
             /** @description The manage token. */
             token: string;
         };
+        WaitlistJoined: {
+            /**
+             * @description `submitted`: the join is recorded or was already (the same answer either way); `city_live`: the city is live, so nothing is stored and the site shows "Get the app".
+             * @enum {string}
+             */
+            status: "submitted" | "city_live";
+        };
+        WaitlistJoinRequest: {
+            /** @description From `GET /public/v1/forms/{form_key}/token`. */
+            form_token: string;
+            /** @description A field people never see and leave empty. Filled, the form is not processed. */
+            honeypot?: string;
+            /**
+             * @description E-mail only; the phone path is not built (GAP-MOD15-23): 422.
+             * @default email
+             * @enum {string}
+             */
+            channel: "email";
+            email: string;
+            city_id?: number;
+            city_text?: string;
+            country: string;
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+            /**
+             * @description The 18+ tick; required.
+             * @enum {boolean}
+             */
+            age_confirmed: true;
+            /** @description The version of the consent text the form showed; the API reads the text itself, never from the request. */
+            consent_text_version: string;
+            /** @default false */
+            marketing_opt_in: boolean;
+            source_page?: string;
+            campaign_code?: string;
+            ref_code?: string;
+            /** @enum {string} */
+            src?: "web" | "qr" | "sms" | "email" | "social";
+        };
+        WaitlistConfirmed: {
+            /** @enum {string} */
+            status: "received";
+        };
+        WaitlistConfirmRequest: {
+            /** @description From the confirmation e-mail (W01). */
+            token: string;
+        };
         LegalVersions: {
             kind: components["schemas"]["LegalKind"];
             /**
@@ -1762,7 +2326,23 @@ export interface components {
          * @description A website form that runs the public form pipeline.
          * @enum {string}
          */
-        PublicFormKey: "contact" | "safety_report" | "newsletter";
+        PublicFormKey: "contact" | "safety_report" | "newsletter" | "waitlist";
+        /** @description The category of the link and its e-mail switch, nothing else. This route only switches off marketing and optional categories: transactional, billing, security and safety mail is never switched off by it and keeps arriving. */
+        EmailUnsubscribeState: {
+            /** @example likes */
+            category: string;
+            /** @description Whether this category's e-mail reaches the member. False once unsubscribed. */
+            email_enabled: boolean;
+        };
+        /** @description The token from the unsubscribe link of a member e-mail. */
+        EmailUnsubscribeToken: string;
+        EmailUnsubscribeRequest: {
+            token: components["schemas"]["EmailUnsubscribeToken"];
+        };
+        EmailOneClickBody: {
+            /** @enum {string} */
+            "List-Unsubscribe": "One-Click";
+        };
         /** @description The plans, plus the active compare rows by `sort`; a row whose feature flag is off is left out. */
         PublicPlanList: {
             plans: components["schemas"]["Plan"][];

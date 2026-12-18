@@ -85,6 +85,26 @@ export {
   type StandingRoutesDeps,
 } from './http/member-standing-routes';
 
+// MOD-05-API-04: non-sanction member actions (rectify, nickname reset, content clear, hide,
+// sessions revoke, comp grant, credit).
+export {
+  createMemberActions,
+  type MemberActionDeps,
+  type MemberActions,
+} from './application/member-actions';
+export type {
+  BillingPort,
+  MemberActionStore,
+  MemberScope,
+  SessionDenyList,
+} from './application/member-actions-ports';
+export {
+  postgresMemberActionStore,
+  type MemberActionStoreDeps,
+} from './infrastructure/member-actions-store';
+export { noopBillingPort } from './infrastructure/billing-port';
+export { postgresMemberScope } from './infrastructure/action-scope';
+export { mountMemberActionRoutes, type MemberActionRoutesDeps } from './http/member-action-routes';
 // MOD-05-API-02: the member directory and "export selected" (P-0396; TRX-211, GAP-MOD05-08).
 export { directoryScope, searchOf, type DirectoryFilters } from './domain/directory';
 export {
@@ -99,3 +119,36 @@ export {
   registerMemberExportExecutors,
 } from './infrastructure/member-export-executor';
 export { mountMemberDirectoryRoutes, type DirectoryRoutesDeps } from './http/directory-routes';
+// MOD-05-API-05: restrict, suspend and lift; the guard's restriction reader; the billing port.
+export { createSanctions, type Sanctions, type SanctionsDeps } from './application/sanctions';
+export type { MemberSessionRevoker, SanctionActor } from './application/sanction-ports';
+export {
+  DEFAULT_SANCTION_DURATIONS,
+  parseSanctionDurations,
+  recomputedStatus,
+} from './domain/sanctions';
+export {
+  // P-0650 (TRX-431): the same writes in a MOD-09 case's or appeal's own transaction.
+  createSanctionInTx,
+  liftSanctionInTx,
+  liveKinds,
+  MINOR_CATEGORY,
+  postgresSanctionStore,
+  settleAccountStatus,
+  unhideProfile,
+  type SanctionInput,
+  type SanctionLink,
+  type SanctionStore,
+} from './infrastructure/sanction-store';
+export { postgresRestrictionReader } from './infrastructure/restriction-reader';
+export { mountSanctionRoutes, type SanctionRoutesDeps } from './http/sanction-routes';
+
+// MOD-05-API-06: ban, unban and duplicate resolution through approvals.
+export {
+  memberBanExecutor,
+  memberDuplicateExecutor,
+  memberUnbanExecutor,
+  registerMemberAdminExecutors,
+  type BanExecutorDeps,
+} from './infrastructure/ban-executors';
+export { mountBanRoutes, type BanRoutesDeps } from './http/ban-routes';

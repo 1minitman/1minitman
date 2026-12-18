@@ -675,15 +675,15 @@ with reason `minor`) / `expired` [OD-33], [SQL].
 
 Export values (`export_status_t`): `requested`, `building`, `held`, `ready`, `expired`, `failed`.
 
-| From        | To          | Trigger                                                                           | Who | Source           |
-| ----------- | ----------- | --------------------------------------------------------------------------------- | --- | ---------------- |
-| (new)       | `requested` | `POST /v1/me/export` (M+), once a day (`UNIQUE (user_id, requested_on)`)          | M   | [TR §8.2], [SQL] |
-| `requested` | `building`  | `export.build` starts                                                             | S   | [TR §11]         |
-| `requested` | `held`      | A DPO-handled request waits for identity confirmation, or a legal hold applies    | A   | [DD §11]         |
-| `held`      | `building`  | Identity confirmed (`privacy_requests.identity_verified_at`)                      | A   | [DD §11]         |
-| `building`  | `ready`     | ZIP stored; 7-day link e-mailed                                                   | S   | [TR §11]         |
-| `building`  | `failed`    | Build error (`error`)                                                             | S   | [SQL]            |
-| `ready`     | `expired`   | `link_expires_at` passes; file deleted by `exports.purge`; row deleted at 30 days | S   | [TR §16.1]       |
+| From        | To          | Trigger                                                                                                                    | Who | Source           |
+| ----------- | ----------- | -------------------------------------------------------------------------------------------------------------------------- | --- | ---------------- |
+| (new)       | `requested` | `POST /v1/me/export` (M+), once a day (`UNIQUE (user_id, requested_on)`)                                                   | M   | [TR §8.2], [SQL] |
+| `requested` | `building`  | `export.build` starts                                                                                                      | S   | [TR §11]         |
+| `requested` | `held`      | A DPO-handled request (web form or e-mail) waits for identity confirmation; a legal hold does not stop an export (TRX-063) | A   | [SQL], TRX-063   |
+| `held`      | `building`  | Identity confirmed (`privacy_requests.identity_verified_at`)                                                               | A   | [DD §11]         |
+| `building`  | `ready`     | ZIP stored; 7-day link e-mailed                                                                                            | S   | [TR §11]         |
+| `building`  | `failed`    | Build error (`error`)                                                                                                      | S   | [SQL]            |
+| `ready`     | `expired`   | `link_expires_at` passes; file deleted by `exports.purge`; row deleted at 30 days                                          | S   | [TR §16.1]       |
 
 Deletion values (`deletion_status_t`): `scheduled` → `cancelled` (AS5) or `executed` (`erasure.run`
 on day 14) or `failed`. `source` ∈ `member`, `admin_duplicate`, `admin_erase`, `privacy_request`; an
@@ -757,6 +757,7 @@ follow-ups).
 
 ## Change log
 
-| Version | Date        | Change                                                                                  |
-| ------- | ----------- | --------------------------------------------------------------------------------------- |
-| v1.0    | 24 Nov 2026 | First issue: modelling conventions, life cycles for 19 entity families, state machines. |
+| Version | Date        | Change                                                                                                                                                          |
+| ------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| v1.0    | 24 Nov 2026 | First issue: modelling conventions, life cycles for 19 entity families, state machines.                                                                         |
+| v1.1    | 16 Dec 2026 | Export life cycle: `held` means waiting for the requester's identity only; a legal hold does not stop an export (TRX-063, GAP-MOD16-07; MOD-16-API-03, P-0627). |

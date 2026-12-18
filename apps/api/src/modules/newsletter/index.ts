@@ -1,6 +1,6 @@
 // The website newsletter (MOD-11-API-07, P-0559; TRX-344; [WEB W36]): sign-up on the public form
 // pipeline (MOD-14-API-05, rulings R24 and R25), then confirm, preferences and unsubscribe by token.
-export { addressHash, newToken, textHash, tokenHash } from './domain/tokens';
+export { addressHash, looksLikeAddress, newToken, textHash, tokenHash } from './domain/tokens';
 export { mountNewsletterRoutes, NEWSLETTER_FORM } from './http/newsletter-routes';
 export type { NewsletterRoutesDeps } from './http/newsletter-routes';
 export {

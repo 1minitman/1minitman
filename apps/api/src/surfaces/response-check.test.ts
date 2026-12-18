@@ -120,7 +120,14 @@ describe('the router hook (P-0616)', () => {
 
   test('every response of a mounted route is checked once, a guard refusal included', async () => {
     const recording = newRecording();
-    installResponseCheck(recordingCheck(recording));
+    // The recording's sets drop a repeat, so the calls are counted too: the inner and the outer
+    // router both see each request, and only one may check it (P-0642).
+    const record = recordingCheck(recording);
+    const checkedPaths: string[] = [];
+    installResponseCheck((route, c) => {
+      checkedPaths.push(c.req.path);
+      return record(route, c);
+    });
     const inner = createRouter().basePath('/v1');
     inner.on('GET', '/fake/:id', async (c, next) =>
       c.req.param('id') === 'refused' ? problemResponse(c, 'unauthenticated') : next(),
@@ -134,6 +141,7 @@ describe('the router hook (P-0616)', () => {
     expect((await app.request('/v1/fake/bad')).status).toBe(200);
     expect((await app.request('/v1/fake/refused')).status).toBe(401);
     expect((await app.request('/v1/nothing')).status).toBe(404);
+    expect(checkedPaths).toEqual(['/v1/fake/good', '/v1/fake/bad', '/v1/fake/refused']);
     expect([...recording.exercised]).toEqual(['member GET /fake/{id}']);
     expect(Object.fromEntries(recording.violations)).toEqual({
       'member GET /fake/{id} 200 schema:id': 'GET /v1/fake/bad',

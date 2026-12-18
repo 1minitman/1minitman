@@ -1,13 +1,20 @@
 import type {
   AdminConsentAggregateSchema,
+  AdminDataExportSchema,
+  AdminDeletionItemSchema,
   AdminConsentHistoryItemSchema,
   ConsentHistoryItemSchema,
   ConsentRecordKind,
   CurrentConsentSchema,
+  DeletionReason,
+  DeletionStatus,
+  MemberDataExportSchema,
   SensitiveConsentKind,
 } from '@1minitman/contracts';
+import type { ReauthMethod, ReauthWindowMethod } from '../../../platform/auth';
 import type { z } from 'zod';
 import type { ListPage } from '../../../platform/pagination';
+import type { AuditContext } from '../../admin-access';
 import type { ConsentAction } from '../domain/consents';
 
 // The ports of the consent read side and sensitive withdrawal (MOD-16-API-02). None of them
@@ -81,4 +88,105 @@ export type AdminConsentsResult =
 /** A36 Consents on the admin login (BYPASSRLS): counts, and one member when asked. */
 export interface AdminConsentReads {
   read(query: AdminConsentQuery): Promise<AdminConsentsResult>;
+}
+
+// ---- Account deletion and Keep (MOD-16-API-04; plan rules 13–17; TRX-407) -------------------
+
+/** What `POST /v1/me/deletion` records (the note is never logged or audited). */
+export interface DeletionInput {
+  reasons: DeletionReason[];
+  note: string | null;
+  storyOptIn: boolean;
+}
+
+/** One member transaction (`app_api`, row-level security) of a deletion request. */
+export interface MemberDeletionTx {
+  /** Rule 16: an App Store or Google Play subscription is live. */
+  storeSubscriptionLive(): Promise<boolean>;
+  /**
+   * request_account_deletion() (migration 0196): schedules the deletion, sets
+   * `deletion_pending`, hides the profile. Throws 409 `deletion_state` when refused.
+   */
+  schedule(
+    input: DeletionInput & { reauthMethod: ReauthMethod; storeWarned: boolean },
+  ): Promise<Date>;
+  /** The member's sessions not yet revoked, locked. */
+  liveSessions(): Promise<string[]>;
+  /** Ends the sessions as `deletion`, and forgets their devices' push tokens. */
+  endSessions(sessionIds: string[]): Promise<void>;
+  /** Queues N20 with the erasure date. */
+  queueNotice(scheduledFor: Date): Promise<void>;
+}
+
+export interface MemberDeletionStore {
+  inTransaction<T>(memberId: string, run: (tx: MemberDeletionTx) => Promise<T>): Promise<T>;
+  /** cancel_account_deletion() (migration 0196). Throws 409 `deletion_state` when refused. */
+  keep(memberId: string): Promise<void>;
+}
+
+/** The re-auth window and the deny list, as the member token service keeps them (MOD-03). */
+export interface DeletionSessions {
+  /** The method of the session's open re-auth window; `unknown` or null refuse. Rejects: 503. */
+  reauthMethod(sessionId: string): Promise<ReauthWindowMethod | null>;
+  /** Puts sessions on the deny list. Rejects when Redis fails: the transaction rolls back. */
+  deny(sessionIds: string[]): Promise<void>;
+}
+
+/** One row of A36 Deletions. */
+export type AdminDeletionItem = z.infer<typeof AdminDeletionItemSchema>;
+
+export interface AdminDeletionQuery extends HistoryQuery {
+  status?: DeletionStatus;
+  /** The asking admin: the hold reference is shown only to holders of `privacy.legal_holds`. */
+  adminId: string;
+}
+
+/** A36 Deletions on the admin login (BYPASSRLS). */
+export interface AdminDeletionReads {
+  list(query: AdminDeletionQuery): Promise<ListPage & { items: AdminDeletionItem[] }>;
+}
+
+// ---- the member data export and A36 Exports (MOD-16-API-03; TRX-411) --------------------------
+
+export type MemberDataExport = z.infer<typeof MemberDataExportSchema>;
+export type AdminDataExport = z.infer<typeof AdminDataExportSchema>;
+
+/** The member's latest export as the download link reads it: the row, with its storage key. */
+export interface LatestExport {
+  row: MemberDataExport;
+  storageKey: string | null;
+}
+
+/** The member side on the member login (`app_api`, row-level security: own rows only). */
+export interface MemberExportStore {
+  /**
+   * Files today's request (status `requested`, rule 11). When the member already has one today
+   * (`UNIQUE (user_id, requested_on)`), nothing is written and the start of the next day is given.
+   */
+  request(memberId: string): Promise<{ created: MemberDataExport } | { nextAllowedAt: Date }>;
+  /** The member's latest export (by `requested_at`), or null when they have never asked. */
+  latest(memberId: string): Promise<MemberDataExport | null>;
+  /**
+   * In one member transaction: reads the latest export, lets `decide` refuse it or sign its link,
+   * then records the download through `record_export_download()` (migration 0197). Null when the
+   * member has no export. A refusal of the function is a `ProblemError` (409, 410 or 404).
+   */
+  downloadLatest<T>(memberId: string, decide: (latest: LatestExport) => T): Promise<T | null>;
+}
+
+export interface AdminExportQuery extends HistoryQuery {
+  status?: AdminDataExport['status'];
+}
+
+export type AdminExportWrite =
+  | { ok: true; created: boolean; value: AdminDataExport }
+  | { ok: false; code: 'not_found' | 'illegal_state'; detail?: string };
+
+/** A36 Exports on the admin login (BYPASSRLS); each write is one audited transaction. */
+export interface AdminExportStore {
+  list(query: AdminExportQuery): Promise<ListPage & { items: AdminDataExport[] }>;
+  /** Rulings Q2–Q4: the export of an `access` or `export` request, or today's row linked to it. */
+  createForRequest(context: AuditContext, requestId: string): Promise<AdminExportWrite>;
+  /** Only `failed` → `requested`, the error cleared. */
+  retry(context: AuditContext, exportId: string): Promise<AdminExportWrite>;
 }
