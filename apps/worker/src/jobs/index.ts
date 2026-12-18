@@ -3,6 +3,7 @@ import type { JobDefinition } from '../platform/job';
 import { adminBreakGlassExpire } from './admin-break-glass-expire';
 import { adminGrantsExpireAudit } from './admin-grants-expire-audit';
 import { approvalsExpire } from './approvals-expire';
+import { billingGrace, billingTrialReminder, webhooksRetry } from './billing-jobs';
 import { billingDisputesSync } from './billing-disputes-sync';
 import { billingSync } from './billing-sync';
 import { badgeAutodecide } from './badge-autodecide';
@@ -46,7 +47,6 @@ import { deliverySettingsFromProcess } from '../notifications/settings';
 import { createNotificationsDeliver } from './notifications-deliver';
 import { partitionsEnsure } from './partitions-ensure';
 import { partitionsRetain } from './partitions-retain';
-import { restrictionsExpire } from './restrictions-expire';
 import { createVendorHealth } from './vendor-health';
 import { cooldownsPurge } from './cooldowns-purge';
 import { groupInvitesExpire } from './group-invites-expire';
@@ -95,6 +95,11 @@ export const jobs: JobDefinition[] = [
   approvalsExpire,
   // MOD-10-API-03 (P-0508, TRX-296): RevenueCat events, polled every minute (0116).
   billingSync,
+  // MOD-10-WRK-01 (P-0521, TRX-309): grace reminders and lapse, store trial reminders, and the
+  // retry of failed billing webhook events.
+  billingGrace,
+  billingTrialReminder,
+  webhooksRetry,
   // MOD-10-API-08b (P-0520): Flutterwave chargebacks, hourly, with the due alerts.
   billingDisputesSync,
   // MOD-06-WRK-01 (P-0418, TRX-230): the Black Badge auto-decision sweep.
@@ -181,6 +186,4 @@ export const jobs: JobDefinition[] = [
     appEnv: process.env.APP_ENV ?? 'local',
   }),
   helpStaleReview,
-  // Ended restrictions and suspensions lifted (MOD-05-WRK-01, TRX-217).
-  restrictionsExpire,
 ];

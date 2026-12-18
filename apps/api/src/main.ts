@@ -95,7 +95,7 @@ import {
   createMemberOptionsSource,
   registerCatalogueExecutors,
 } from './modules/catalogues';
-import { postgresCmsStore } from './modules/cms';
+import { postgresCmsSettingsStore, postgresCmsStore, registerCmsExecutors } from './modules/cms';
 import {
   createWebCheckoutModule,
   postgresDisputeStore,
@@ -114,6 +114,7 @@ import {
   createAnnouncementRepository,
   createMemberAnnouncements,
   createMemberPushTokens,
+  createEmailUnsubscribe,
   createMemberPreferences,
   createMemberActivity,
   createNotifications,
@@ -126,6 +127,12 @@ import {
   registerTemplateExecutors,
 } from './modules/notifications';
 import { createLegalRepository, registerLegalExecutors } from './modules/legal-documents';
+import {
+  createAdminConsentReads,
+  createMemberConsents,
+  postgresMemberConsentStore,
+  privacyVersionFrom,
+} from './modules/privacy';
 import {
   createConfigAdminRepository,
   createConfigBootstrapModule,
@@ -227,6 +234,10 @@ import {
   postgresMeetupsStore,
   postgresVenuesReader,
   venuesCodecs,
+  createEscalations,
+  escalationEvents,
+  postgresEscalationsStore,
+  escalationReassigner,
 } from './modules/meetups';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
 import { MAX_BODY_BYTES } from './platform/body-limit';
@@ -294,7 +305,13 @@ import {
   readApplicationView,
   redisPendingPhones,
 } from './modules/verification';
-import { createMemberBillingStore, invoiceStorageFromEnv } from './modules/billing';
+import {
+  createAdminBillingStore,
+  createAdminBillingWrites,
+  registerBillingChangeExecutors,
+  createMemberBillingStore,
+  invoiceStorageFromEnv,
+} from './modules/billing';
 import {
   createMemberDirectory,
   createMemberReveals,
@@ -564,6 +581,8 @@ const adminAccess = createAdminAccess({
 const configNews = (adminId: string, event: AdminEventInput) =>
   adminStream.publishToAdmin(adminId, event);
 registerConfigExecutors(adminAccess.approvalRegistry, configNews);
+// MOD-10-API-10c (P-0528): A21 price and matrix changes on approval.
+registerBillingChangeExecutors(adminAccess.approvalRegistry);
 // MOD-02-API-06: rate limits, vendors and markets; an approved rate-limit change tells every API
 // instance to reload its policies (rule 15).
 registerPlatformExecutors(
@@ -575,6 +594,8 @@ registerPlatformExecutors(
 registerCatalogueExecutors(adminAccess.approvalRegistry);
 // MOD-10-API-08a: refunds wait for a second admin (rule 14).
 registerBillingExecutors(adminAccess.approvalRegistry);
+// MOD-15-API-04: the site settings that change through approval (TRX-364).
+registerCmsExecutors(adminAccess.approvalRegistry);
 registerTemplateExecutors(adminAccess.approvalRegistry);
 // MOD-16-API-01 (P-0575): publishing a legal version, four eyes under legal.publish.
 registerLegalExecutors(adminAccess.approvalRegistry);
@@ -763,6 +784,8 @@ const reviewQueues = createQueueRegistry();
 adminAccess.queueReassigners.register(moderationCaseReassigner);
 // MOD-14-API-03 (P-0546): a deactivated admin's open support tickets.
 adminAccess.queueReassigners.register(supportTicketReassigner);
+// MOD-13-API-09 (rule 30): a deactivated admin's open escalations go back to the desk.
+adminAccess.queueReassigners.register(escalationReassigner);
 const mediaModeration = createModerationModule({
   database: adminDatabase,
   config: platformConfig.remoteConfig,
@@ -802,6 +825,13 @@ const safetyReports = postgresSafetyReports({
   database: adminDatabase,
   config: platformConfig.remoteConfig,
   ...(variantSigner ? { signer: variantSigner } : {}),
+});
+// MOD-13-API-09: A15, the safety desk on the admin database; a write announces
+// `escalation.updated` on the admin hub after it commits.
+const safetyDesk = createEscalations({
+  store: postgresEscalationsStore(adminDatabase),
+  events: escalationEvents(adminStream),
+  logger,
 });
 // MOD-06-API-07: A12, the Black Badge review, on the same registry and claim rules. "Also ban"
 // goes through A11's approval (`member.ban`), asked only by a decider who holds `users.ban`.
@@ -1128,6 +1158,10 @@ const app = createApp({
       }),
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
     },
+    safetyDesk: {
+      escalations: safetyDesk,
+      scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
+    },
     badgeReview: {
       review: badgeReview,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
@@ -1164,6 +1198,12 @@ const app = createApp({
     ...(memberOAuth ? { memberOAuth } : {}),
     memberOnboarding,
     memberSetup,
+    // MOD-16-API-02 (P-0592): the consent history and the genotype and faith switches; a switch's
+    // row records the Privacy Policy version MOD-03's legal read serves (GAP-MOD16-25).
+    memberConsents: createMemberConsents({
+      store: postgresMemberConsentStore(database),
+      privacyVersion: privacyVersionFrom((kind, locale) => memberSetup.readLegal(kind, locale)),
+    }),
     // MOD-06-API-02: B0 and B7.
     memberBadge: postgresBadgeStore(database, pendingReplay),
     // MOD-06-API-05: submit, status and fix; payment is the sandbox fake outside production and
@@ -1177,6 +1217,10 @@ const app = createApp({
     memberVerification: postgresVerificationStore(database),
     // MOD-10-API-05a: BL1 and BL2; sandbox rows never show in production (GAP-MOD10-35). Receipt
     // links are signed in R2_BUCKET_INVOICES; without it a rendered receipt answers 503.
+    // MOD-10-API-10a: A19, A21–A23 reads on the admin login.
+    adminBilling: createAdminBillingStore(adminDatabase),
+    // MOD-10-API-10b: the A19 writes (replay, resync, Mark explained).
+    adminBillingWrites: createAdminBillingWrites(adminDatabase),
     memberBilling: createMemberBillingStore(database, {
       environments: env.APP_ENV === 'production' ? ['production'] : ['production', 'sandbox'],
     }),
@@ -1246,6 +1290,8 @@ const app = createApp({
     // MOD-13-API-03 (TRX-340): meet-ups through migration 0154's definers.
     memberMeetups: createMeetups({
       store: postgresMeetupsStore(database),
+      // MOD-13-API-09: a new escalation reaches the desk (notice, `escalation.created`).
+      escalationRaised: (id) => safetyDesk.announceRaised(id),
       entitlements: createEntitlementResolver({
         source: postgresEntitlementSource(database),
         cache: redisEntitlementCache(redis),
@@ -1370,6 +1416,7 @@ const app = createApp({
     memberAnnouncements: createMemberAnnouncements(database),
     memberPushTokens: createMemberPushTokens(database),
     memberPreferences: createMemberPreferences(database),
+    emailUnsubscribe: createEmailUnsubscribe(database),
     memberPlanChoices: createMemberPlanChoices({
       store: postgresMemberPlanChoicesStore(database, {
         // GAP-MOD10-35 (TRX-298): a production lapse only in production; testers see sandbox too.
@@ -1419,6 +1466,8 @@ const app = createApp({
       breakGlass: adminAccess.breakGlass,
     },
     legalDocuments: createLegalRepository(adminDatabase),
+    // MOD-16-API-02 (P-0592): A36 Consents, consent state only.
+    privacyConsents: createAdminConsentReads(adminDatabase),
     notificationTemplates: {
       repository: createTemplateRepository(adminDatabase),
       // MOD-11-API-04b: preview and the e-mail test send, through the API's e-mail sender. Both
@@ -1477,7 +1526,10 @@ const app = createApp({
       scopesOf: (adminId) => adminScopes(adminDatabase, adminId, SPOTLIGHT_PERMISSION),
     },
     // MOD-15-API-02: A28 pages, sections and blocks, as the admin API (never the member API, TRX-341).
-    cms: { store: postgresCmsStore(adminDatabase) },
+    cms: {
+      store: postgresCmsStore(adminDatabase),
+      settings: postgresCmsSettingsStore(adminDatabase),
+    },
   },
 });
 
