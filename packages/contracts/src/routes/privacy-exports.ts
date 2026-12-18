@@ -16,6 +16,7 @@ import {
   ADMIN_SESSION_PROBLEMS,
   ADMIN_SESSION_SECURITY,
 } from './admin';
+import { LIVE_MEMBER_STATUSES, memberGuardProblems } from './member-guard';
 import { MEMBER_TOKEN_SECURITY, problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operation';
 
 // The member data export and A36 Exports (MOD-16-API-03; MOD-16 plan §4.1, rules 11 and 12;
@@ -27,9 +28,9 @@ const json = <T>(schema: T) => ({ 'application/json': { schema } });
 /**
  * Refusals of the member guard: every account state but deleted may export (TRX-005: a suspended
  * or banned member's limited session keeps the data export), so only a missing or ended session is
- * refused, and the guard's 503 when a store cannot answer.
+ * refused, and the guard's 503 when a store cannot answer. The guard's own list (P-0604).
  */
-const MEMBER_GUARD = ['unauthenticated', 'session_expired', 'dependency_unavailable'] as const;
+const MEMBER_GUARD = memberGuardProblems(LIVE_MEMBER_STATUSES);
 const IDEMPOTENCY = [
   'idempotency_key_required',
   'idempotency_key_reused',
