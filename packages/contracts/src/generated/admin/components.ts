@@ -6403,6 +6403,96 @@ export interface components {
              */
             approver_id?: string;
         };
+        AdminIncidentPage: {
+            items: components["schemas"]["AdminIncident"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminIncident: {
+            /** Format: uuid */
+            id: string;
+            public_ref: string;
+            title: string;
+            severity: number;
+            /** @enum {string} */
+            category: "account_takeover" | "credential_stuffing" | "password_spraying" | "otp_abuse" | "scraping" | "data_breach" | "scam_wave" | "vendor_outage" | "admin_access_abuse" | "other";
+            /** @enum {string} */
+            status: "open" | "contained" | "resolved" | "post_mortem";
+            /** Format: uuid */
+            owner_admin_id: string | null;
+            /** Format: date-time */
+            aware_at: string;
+            /** Format: date-time */
+            contained_at: string | null;
+            /** Format: date-time */
+            resolved_at: string | null;
+            /** Format: date-time */
+            regulator_notified_at: string | null;
+            regulator_reference: string | null;
+            regulator_notice: string | null;
+            member_impact_count: number | null;
+            summary: string | null;
+            post_mortem_url: string | null;
+            links: components["schemas"]["IncidentLink"][];
+            timeline: components["schemas"]["IncidentTimelineEntry"][];
+            breach_clock: components["schemas"]["IncidentBreachClock"];
+            /** Format: uuid */
+            created_by: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        IncidentLink: {
+            /** @enum {string} */
+            kind: "detection" | "security_alert" | "chain_run";
+            /** Format: uuid */
+            id: string;
+        };
+        IncidentTimelineEntry: {
+            /** Format: date-time */
+            at: string;
+            /** Format: uuid */
+            admin_id: string | null;
+            note: string;
+        };
+        IncidentBreachClock: {
+            /** Format: date-time */
+            deadline: string;
+            /** Format: date-time */
+            notified_at: string | null;
+            overdue: boolean;
+        } | null;
+        AdminIncidentCreate: {
+            title: string;
+            severity: number;
+            /** @enum {string} */
+            category: "account_takeover" | "credential_stuffing" | "password_spraying" | "otp_abuse" | "scraping" | "data_breach" | "scam_wave" | "vendor_outage" | "admin_access_abuse" | "other";
+            summary?: string;
+            /** Format: date-time */
+            aware_at?: string;
+            member_impact_count?: number;
+            links?: components["schemas"]["IncidentLink"][];
+            reason: string;
+        };
+        AdminIncidentPatch: {
+            /** @enum {string} */
+            status?: "open" | "contained" | "resolved" | "post_mortem";
+            /** Format: uuid */
+            owner_admin_id?: string | null;
+            note?: string;
+            member_impact_count?: number | null;
+            summary?: string | null;
+            /** Format: date-time */
+            regulator_notified_at?: string;
+            regulator_reference?: string;
+            regulator_notice?: string;
+            post_mortem_url?: string | null;
+            links?: components["schemas"]["IncidentLink"][];
+            reason: string;
+        };
         AdminNotificationPage: {
             items: components["schemas"]["AdminNotification"][];
             next_cursor: string | null;
