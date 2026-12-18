@@ -5,11 +5,9 @@ import {
   SignInMethodsSchema,
 } from '../schemas/member-sign-in-methods';
 import { MEMBER_TOKEN_SECURITY, problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operation';
+import { memberGuardProblems } from './member-guard';
 
 // A member's sign-in methods (MOD-03-API-06b; D17; rule 17; GAP-MOD03-67 to -74; TRX-162).
-
-/** Refusals of the member guard (GAP-MOD03-62) that the catalogue words today. */
-const MEMBER_GUARD = ['unauthenticated', 'session_expired', 'suspended'] as const;
 
 export const listSignInMethodsRoute = createRoute({
   method: 'get',
@@ -22,7 +20,7 @@ export const listSignInMethodsRoute = createRoute({
   security: MEMBER_TOKEN_SECURITY,
   [RATE_LIMIT_POLICY_EXTENSION]: null,
   responses: {
-    ...problemResponses(...MEMBER_GUARD, 'dependency_unavailable'),
+    ...problemResponses(...memberGuardProblems(), 'dependency_unavailable'),
     200: {
       description: 'The methods.',
       content: { 'application/json': { schema: SignInMethodsSchema } },
@@ -52,7 +50,7 @@ export const addSignInMethodRoute = createRoute({
   responses: {
     ...problemResponses(
       'validation',
-      ...MEMBER_GUARD,
+      ...memberGuardProblems(),
       'reauth_required',
       'provider_token_invalid',
       'method_already_linked',
@@ -83,7 +81,7 @@ export const removeSignInMethodRoute = createRoute({
   responses: {
     ...problemResponses(
       'validation',
-      ...MEMBER_GUARD,
+      ...memberGuardProblems(),
       'reauth_required',
       'not_found',
       'last_method',

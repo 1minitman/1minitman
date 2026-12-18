@@ -176,6 +176,11 @@ export const trustedContactMessages = pgTable('trusted_contact_messages', {
   status: deliveryStatus().notNull().default('queued'),
   createdAt: timestamp('created_at', TIMESTAMPTZ).notNull().defaultNow(),
   channel: notifChannel(),
+  // The sender's retry state (migration 0176, P-0582, TRX-367).
+  attempts: smallint().notNull().default(0),
+  nextAttemptAt: timestamp('next_attempt_at', TIMESTAMPTZ),
+  leaseUntil: timestamp('lease_until', TIMESTAMPTZ),
+  lastError: text('last_error'),
 });
 
 /**

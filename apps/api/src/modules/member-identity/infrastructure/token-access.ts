@@ -6,7 +6,7 @@ import {
   verify,
   type KeyObject,
 } from 'node:crypto';
-import type { AccessTokenVerifier, MemberPrincipal } from '../../../platform/auth';
+import type { AccessTokenVerifier, ClientKind, MemberPrincipal } from '../../../platform/auth';
 
 // Member access tokens (MOD-03-API-02, rule 14, [TR §8.1], 1MM-ADR-0007): a compact JWS signed
 // with Ed25519 (`alg: EdDSA`), valid for 15 minutes. Built on node:crypto, no JWT library.
@@ -89,7 +89,7 @@ export interface IssuedAccessToken {
 }
 
 export interface AccessTokens extends AccessTokenVerifier {
-  issue(input: { memberId: string; sessionId: string }): IssuedAccessToken;
+  issue(input: { memberId: string; sessionId: string; clientKind: ClientKind }): IssuedAccessToken;
 }
 
 /** Signs and verifies member access tokens with one key pair; `issuer` is the API origin. */
@@ -118,7 +118,7 @@ export const createAccessTokens = (
       return null;
     }
     if (!claims || typeof claims !== 'object') return null;
-    const { iss, sub, sid, iat, exp } = claims;
+    const { iss, sub, sid, iat, exp, ck } = claims;
     if (iss !== issuer) return null;
     if (typeof sub !== 'string' || !UUID.test(sub)) return null;
     if (typeof sid !== 'string' || !UUID.test(sid)) return null;
@@ -127,14 +127,25 @@ export const createAccessTokens = (
     if ((exp as number) <= at) return null;
     if ((iat as number) > at + IAT_LEEWAY_SECONDS) return null;
     if ((exp as number) - (iat as number) > ACCESS_TOKEN_SECONDS) return null;
-    return { memberId: sub, sessionId: sid, expiresAt: new Date((exp as number) * 1000) };
+    // `ck` (P-0517): a token issued before the claim existed reads as `app`, for at most one
+    // access-token lifetime; any other value is refused.
+    if (ck !== undefined && ck !== 'web' && ck !== 'app') return null;
+    const clientKind: ClientKind = ck === 'web' ? 'web' : 'app';
+    return {
+      memberId: sub,
+      sessionId: sid,
+      clientKind,
+      expiresAt: new Date((exp as number) * 1000),
+    };
   };
 
   return {
-    issue({ memberId, sessionId }) {
+    issue({ memberId, sessionId, clientKind }) {
       const iat = Math.floor(now().getTime() / 1000);
       const exp = iat + ACCESS_TOKEN_SECONDS;
-      const body = b64url(JSON.stringify({ iss: issuer, sub: memberId, sid: sessionId, iat, exp }));
+      const body = b64url(
+        JSON.stringify({ iss: issuer, sub: memberId, sid: sessionId, ck: clientKind, iat, exp }),
+      );
       const signature = sign(null, Buffer.from(`${header}.${body}`), keys.privateKey);
       return { token: `${header}.${body}.${b64url(signature)}`, expiresAt: new Date(exp * 1000) };
     },

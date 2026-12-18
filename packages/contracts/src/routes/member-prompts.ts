@@ -8,6 +8,7 @@ import {
   PromptRemovedSchema,
 } from '../schemas/member-prompts';
 import { MEMBER_TOKEN_SECURITY, problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operation';
+import { memberGuardProblems } from './member-guard';
 
 // PM8 · Your prompts (MOD-04-API-03; plan §4.1; rules 13–15; TRX-203). Every route takes the member
 // access token; prompts are open to every plan (UF §12 D64). Idempotency is natural: a slot is
@@ -19,8 +20,6 @@ const common = {
   [RATE_LIMIT_POLICY_EXTENSION]: null,
 };
 const json = <T>(schema: T) => ({ 'application/json': { schema } });
-const AUTH_PROBLEMS = ['unauthenticated', 'session_expired', 'dependency_unavailable'] as const;
-
 export const promptsCatalogueRoute = createRoute({
   ...common,
   method: 'get',
@@ -28,7 +27,7 @@ export const promptsCatalogueRoute = createRoute({
   summary: 'The prompt catalogue (PM8)',
   description: 'Active prompts in their order; the words are each prompt’s `text_key`.',
   responses: {
-    ...problemResponses(...AUTH_PROBLEMS),
+    ...problemResponses(...memberGuardProblems()),
     200: { description: 'The active prompts.', content: json(PromptListSchema) },
   },
 });
@@ -40,7 +39,7 @@ export const myPromptsRoute = createRoute({
   summary: "The member's prompt answers (PM8, PM1)",
   description: 'Up to 3 live answers by position, with the count answered and the voice count.',
   responses: {
-    ...problemResponses(...AUTH_PROBLEMS),
+    ...problemResponses(...memberGuardProblems()),
     200: { description: 'The answers.', content: json(MyPromptsSchema) },
   },
 });
@@ -62,7 +61,7 @@ export const myPromptPutRoute = createRoute({
   },
   responses: {
     ...problemResponses(
-      ...AUTH_PROBLEMS,
+      ...memberGuardProblems(),
       'validation',
       'not_found',
       'prompt_already_used',
@@ -82,7 +81,7 @@ export const myPromptDeleteRoute = createRoute({
     '(`prompts.remove_undo_seconds`). 404 when the slot is empty.',
   request: { params: PromptPositionParamSchema },
   responses: {
-    ...problemResponses(...AUTH_PROBLEMS, 'validation', 'not_found'),
+    ...problemResponses(...memberGuardProblems(), 'validation', 'not_found'),
     200: { description: 'Removed.', content: json(PromptRemovedSchema) },
   },
 });
@@ -100,7 +99,7 @@ export const myPromptRestoreRoute = createRoute({
   request: { params: PromptPositionParamSchema },
   responses: {
     ...problemResponses(
-      ...AUTH_PROBLEMS,
+      ...memberGuardProblems(),
       'validation',
       'not_found',
       'window_closed',
