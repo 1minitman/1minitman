@@ -8,19 +8,34 @@ import {
   type Scope,
 } from '../../admin-access';
 import type { AgentReply, SupportReplyAnnouncer } from '../application/reply-announcer';
+import {
+  SAFETY_TICKET_PERMISSION,
+  SUPPORT_TICKETS_PERMISSION,
+  ticketPermission,
+} from '../domain/safety-visibility';
+import { caseScopesCoverSql, isSafetyChannelSql } from './safety-visibility-sql';
 
 // The support inbox for staff (MOD-14-API-03, P-0546; ADM A27; MOD-14 plan §4.1, rules 5, 7–12;
 // TRX-331). `support.tickets` is scoped `global` or `country` (0001): a ticket's country is its
 // member's (`users.country`), so a contact's ticket is global-only and a ticket follows its member
 // when they move; outside scope reads and writes answer 404 (MOD-01 rule 2). Every write is one
 // admin transaction with its audit row (ADM A27's events). Ticket and message text is member PII:
-// it is returned to staff and never logged or put in an audit row.
+// it is returned to staff and never logged or put in an audit row. A ticket on channel `safety` is
+// trust and safety's (rule 10, P-0641, TRX-425): only a reader holding `cases.read` in a scope
+// covering it sees it, and its audit rows carry that key; for anyone else it is absent from the
+// queue and 404 on every route.
 
 export interface AdminActor {
   context: AuditContext;
   adminId: string;
+  /** The scopes `support.tickets` is held in (empty when not held: a trust-and-safety admin). */
   scopes: Scope[];
+  /** The scopes `cases.read` is held in (empty when not held): who sees safety tickets. */
+  caseScopes: Scope[];
 }
+
+/** What a read needs of the actor. */
+export type AdminReader = Pick<AdminActor, 'adminId' | 'scopes' | 'caseScopes'>;
 
 export interface AdminTicket {
   id: string;
@@ -44,7 +59,7 @@ export interface AdminTicket {
 
 export interface AdminMessage {
   id: string;
-  author_kind: 'member' | 'agent' | 'system' | 'visitor';
+  author_kind: 'member' | 'agent' | 'system';
   author_admin_id: string | null;
   agent_display_name: string | null;
   body: string;
@@ -104,13 +119,13 @@ export const unwiredSupportEscalation: SupportEscalation = {
 export interface AdminSupportStore {
   /** At most `limit` + 1 rows, each with its `position` for the next page. */
   queue(
-    actor: Pick<AdminActor, 'adminId' | 'scopes'>,
+    actor: AdminReader,
     filter: QueueFilter,
     limit: number,
   ): Promise<(AdminTicket & { position: string })[]>;
   /** The ticket, its messages (notes included) and its version; null when absent or out of scope. */
   detail(
-    actor: Pick<AdminActor, 'adminId' | 'scopes'>,
+    actor: AdminReader,
     id: string,
   ): Promise<{ ticket: AdminTicket; messages: AdminMessage[]; version: string } | null>;
   reply(actor: AdminActor, id: string, body: string): Promise<AdminMessage>;
@@ -141,14 +156,29 @@ const inScope = (scopes: readonly Scope[], adminId: string): SQL => {
 };
 
 /**
- * Whether `assignee` (an id) is an active admin holding `support.tickets` in a scope that covers
- * the ticket row `t` joined to its member `u`: global, or the member's country; a contact's ticket
- * is global-only (TRX-331, coordinator 15 Dec 2026). A ticket given to someone who cannot open it
- * would be stuck, and would show a member to an admin outside their scope.
+ * The rows the actor may see (`ticketVisible`, `domain/safety-visibility.ts`): a safety ticket
+ * under a covering `cases.read` scope only; any other under `support.tickets`' scope. So an admin
+ * holding `cases.read` alone (trust and safety) sees safety tickets only, and one holding
+ * `support.tickets` alone sees none (GAP-MOD14-53). Every admin read of `support_tickets` here goes
+ * through this, in the WHERE, so a hidden ticket is never counted, paged over or locked.
+ */
+const visibleTo = (actor: AdminReader): SQL => sql`(
+  (${isSafetyChannelSql(sql`t.channel`)} AND ${caseScopesCoverSql(actor.caseScopes, sql`u.country`)})
+  OR (NOT ${isSafetyChannelSql(sql`t.channel`)} AND ${inScope(actor.scopes, actor.adminId)}))`;
+
+/**
+ * Whether `assignee` (an id) is an active admin who could open the ticket row `t` joined to its
+ * member `u`: for a safety ticket, `cases.read` in a scope covering it (with or without
+ * `support.tickets`, P-0641); for any other, `support.tickets` in a scope covering it. Covering is
+ * global, or the member's country; a contact's ticket is global-only (TRX-331, coordinator 15 Dec
+ * 2026). A ticket given to someone who cannot open it would be stuck, and would show a member to
+ * an admin outside their scope.
  */
 const coveredBy = (assignee: SQL): SQL => sql`EXISTS (
   SELECT 1 FROM v_admin_effective_permissions p JOIN admin_users a ON a.id = p.admin_id
-   WHERE p.admin_id = ${assignee} AND a.status = 'active' AND p.permission_key = 'support.tickets'
+   WHERE p.admin_id = ${assignee} AND a.status = 'active'
+     AND p.permission_key = CASE WHEN ${isSafetyChannelSql(sql`t.channel`)}
+                                 THEN ${SAFETY_TICKET_PERMISSION} ELSE ${SUPPORT_TICKETS_PERMISSION} END
      AND (p.scope_kind = 'global'
           OR (p.scope_kind = 'country' AND u.id IS NOT NULL AND p.scope_value = u.country)))`;
 
@@ -160,8 +190,7 @@ const TICKET_COLUMNS = sql`
   t.channel::text AS channel, t.status::text AS status, t.priority::int AS priority, t.topic_key,
   t.subject, t.assigned_admin_id::text AS assigned_admin_id, t.merged_into_id::text AS merged_into_id,
   ${iso(sql`(SELECT max(m.created_at) FROM support_messages m
-              WHERE m.ticket_id = t.id
-                AND m.author_kind IN ('member', 'visitor'))`)} AS last_member_message_at,
+              WHERE m.ticket_id = t.id AND m.author_kind = 'member')`)} AS last_member_message_at,
   ${iso(sql`t.reply_due_at`)} AS reply_due_at, ${iso(sql`t.first_response_at`)} AS first_response_at,
   ${iso(sql`t.solved_at`)} AS solved_at, ${iso(sql`t.created_at`)} AS created_at,
   ${iso(sql`t.updated_at`)} AS updated_at`;
@@ -174,17 +203,15 @@ const MESSAGE_COLUMNS = sql`
 
 type Exec = Pick<Tx, 'execute'>;
 
-/** The ticket within scope, locked when `lock`; null when absent or out of scope. */
-const ticketIn = async (
-  tx: Exec,
-  actor: Pick<AdminActor, 'adminId' | 'scopes'>,
-  id: string,
-  lock = false,
-) => {
+/**
+ * The ticket within scope, locked when `lock`; null when absent, out of scope or a safety ticket
+ * the actor may not see (each the same 404).
+ */
+const ticketIn = async (tx: Exec, actor: AdminReader, id: string, lock = false) => {
   const [row] = (await tx.execute(sql`
     SELECT ${TICKET_COLUMNS}, ${micros(sql`t.updated_at`)} AS version
       FROM support_tickets t LEFT JOIN users u ON u.id = t.user_id
-     WHERE t.id = ${id}::uuid AND ${inScope(actor.scopes, actor.adminId)}
+     WHERE t.id = ${id}::uuid AND ${visibleTo(actor)}
      ${lock ? sql`FOR UPDATE OF t` : sql``}`)) as unknown as (AdminTicket & { version: string })[];
   return row ?? null;
 };
@@ -234,7 +261,7 @@ export const postgresAdminSupportStore = (
         SELECT ${TICKET_COLUMNS},
                t.priority::text || ':' || ${micros(sql`t.created_at`)} AS position
           FROM support_tickets t LEFT JOIN users u ON u.id = t.user_id
-         WHERE ${inScope(actor.scopes, actor.adminId)}
+         WHERE ${visibleTo(actor)}
            ${filter.status ? sql`AND t.status::text = ${filter.status}` : sql``}
            ${filter.channel ? sql`AND t.channel::text = ${filter.channel}` : sql``}
            ${filter.priority ? sql`AND t.priority = ${filter.priority}` : sql``}
@@ -271,6 +298,7 @@ export const postgresAdminSupportStore = (
         await audit({
           action: 'support.reply',
           targetType: 'support_tickets',
+          permissionKey: ticketPermission(ticket.channel),
           targetId: id,
           before: { status: ticket.status },
           after: { status: 'pending_member', message_id: row!.id },
@@ -295,7 +323,7 @@ export const postgresAdminSupportStore = (
 
     note: (actor, id, body) =>
       write(actor, async (tx, audit) => {
-        await open(tx, actor, id);
+        const ticket = await open(tx, actor, id);
         const [row] = (await tx.execute(sql`
           INSERT INTO support_messages (ticket_id, author_kind, author_admin_id, body, is_internal_note)
           VALUES (${id}::uuid, 'agent', ${actor.adminId}::uuid, ${body}, true)
@@ -303,6 +331,7 @@ export const postgresAdminSupportStore = (
         await audit({
           action: 'support.note',
           targetType: 'support_tickets',
+          permissionKey: ticketPermission(ticket.channel),
           targetId: id,
           after: { message_id: row!.id },
           plain: ['message_id'],
@@ -393,6 +422,7 @@ export const postgresAdminSupportStore = (
           await audit({
             action: 'support.status.update',
             targetType: 'support_tickets',
+            permissionKey: ticketPermission(ticket.channel),
             targetId: id,
             before: of(statusKeys, ticket as unknown as Record<string, unknown>),
             after: of(statusKeys, diff),
@@ -403,6 +433,7 @@ export const postgresAdminSupportStore = (
           await audit({
             action: 'support.assign',
             targetType: 'support_tickets',
+            permissionKey: ticketPermission(ticket.channel),
             targetId: id,
             before: { assigned_admin_id: ticket.assigned_admin_id },
             after: { assigned_admin_id: diff.assigned_admin_id },
@@ -427,8 +458,11 @@ export const postgresAdminSupportStore = (
         const [first, second] = [id, targetId].sort();
         const a = await ticketIn(tx, actor, first!, true);
         const b = await ticketIn(tx, actor, second!, true);
-        const source = a?.id === id ? a : b;
-        const target = a?.id === targetId ? a : b;
+        // Each side by its own id: a side `ticketIn` did not return (missing, out of scope, or a
+        // safety ticket the actor may not see) stays null and answers 404, never stood in for by
+        // the other side (P-0641: the old `a?.id === id ? a : b` made both sides the visible one).
+        const source = [a, b].find((row) => row?.id === id) ?? null;
+        const target = [a, b].find((row) => row?.id === targetId) ?? null;
         if (!source || !target) throw new ProblemError('not_found');
         // Rule 9: the same member (or the same contact address).
         const [same] = (await tx.execute(sql`
@@ -450,6 +484,10 @@ export const postgresAdminSupportStore = (
         await audit({
           action: 'support.merge',
           targetType: 'support_tickets',
+          // A merge touching a safety ticket on either side is trust and safety's (P-0641).
+          permissionKey: ticketPermission(
+            target.channel === 'safety' ? target.channel : source.channel,
+          ),
           targetId: id,
           before: { merged_into_id: null, status: source.status },
           after: { merged_into_id: targetId, status: 'closed' },
@@ -469,6 +507,7 @@ export const postgresAdminSupportStore = (
         await audit({
           action: 'support.escalate',
           targetType: 'support_tickets',
+          permissionKey: ticketPermission(ticket.channel),
           targetId: id,
           before: opened.previous
             ? {
