@@ -2,15 +2,13 @@ import { ProblemError } from '../../../platform/errors';
 import {
   DECK_CACHE_SIZE,
   DEFAULT_SCARCITY_THRESHOLD,
-  distanceBand,
   emptyReason,
   needsRefill,
   pageAllowance,
-  parseDistanceBands,
   positiveIntOr,
-  rankCandidates,
   servePage,
   showScarcity,
+  SOURCED_DECK_TABS,
   type DeckCandidate,
 } from '../domain/deck';
 import type {
@@ -51,6 +49,13 @@ export interface DeckDeps {
 export const createDeck = (deps: DeckDeps) => {
   return {
     async deck(memberId: string, tab: DeckTab) {
+      // Nearby and New have no rule yet (GAP-MOD07-32, GAP-MOD07-33): 422 on the tab, the
+      // contract unchanged (coordinator, 17 Dec 2026).
+      if (!(SOURCED_DECK_TABS as readonly string[]).includes(tab)) {
+        throw new ProblemError('validation', {
+          errors: [{ path: 'tab', code: 'not_allowed', message: 'This tab is not available yet' }],
+        });
+      }
       if (await deps.restriction.restrictedFrom(memberId, 'discovery')) {
         throw new ProblemError('restricted');
       }
@@ -94,7 +99,8 @@ export const createDeck = (deps: DeckDeps) => {
       let cached = await deps.cache.get(memberId, tab);
       let seen = await servedOf(cached ?? []);
       if (!cached || needsRefill(cached.length - seen.size)) {
-        cached = rankCandidates(await deps.candidates.candidates(memberId, tab, DECK_CACHE_SIZE));
+        // Ranked by the query itself (rule 13, on coarse facts only).
+        cached = await deps.candidates.candidates(memberId, tab, DECK_CACHE_SIZE);
         seen = await servedOf(cached);
       }
       const { page, rest } = servePage(cached, seen, allowance);
@@ -107,7 +113,6 @@ export const createDeck = (deps: DeckDeps) => {
         );
       }
 
-      const bands = parseDistanceBands(await deps.reader.config('discovery.distance_bands_km'));
       const rows = new Map(
         (
           await deps.reader.cards(
@@ -131,7 +136,7 @@ export const createDeck = (deps: DeckDeps) => {
             ? ((await deps.signer.sign({ userId: candidate.userId, mediaId: row.mainPhotoMediaId }))
                 ?.url ?? null)
             : null,
-          distance_band: distanceBand(candidate.distanceKm, bands),
+          distance_band: candidate.distanceBand,
           shared_specs: await visibleSpecKeys(
             deps.consent,
             memberId,

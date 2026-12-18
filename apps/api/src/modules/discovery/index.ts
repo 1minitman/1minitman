@@ -143,7 +143,6 @@ export {
   DECK_REFILL_BELOW,
   distanceBand,
   parseDistanceBands,
-  rankCandidates,
   type DeckCandidate,
 } from './domain/deck';
 export { postgresDeckReader } from './infrastructure/deck-reader';
@@ -223,6 +222,13 @@ export { postgresMatchReader } from './infrastructure/match-store';
 // P-0618 (TRX-403): the cards' photo signer and consent check, shared by the spec profile, the
 // likes list and the match views (and the deck, P-0621).
 export { databaseAppliedSpecConsent, variantCardPhotoSigner } from './infrastructure/card-ports';
+// P-0621 (TRX-404): the deck's adapters and its route.
+export {
+  postgresCandidateSource,
+  resolverDeckEntitlements,
+  specQuotaPort,
+} from './infrastructure/deck-adapters';
+export { mountDeckRoute, type DeckRouteDeps } from './http/deck-routes';
 
 // MOD-07-API-07 (P-0433, TRX-236): D2 status.
 export {

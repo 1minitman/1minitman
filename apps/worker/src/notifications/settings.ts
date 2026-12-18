@@ -119,6 +119,7 @@ export const deliverySettingsFromEnv = (
   const redisUrl = setting(env, 'REDIS_URL');
   const consoleOrigin = setting(env, 'ADMIN_CONSOLE_ORIGIN');
   const siteUrl = setting(env, 'PUBLIC_SITE_URL');
+  const apiUrl = setting(env, 'PUBLIC_API_URL');
   return {
     sender,
     smsSenders,
@@ -127,6 +128,7 @@ export const deliverySettingsFromEnv = (
     cipher: source ? createFieldCipher(source) : null,
     ...(consoleOrigin ? { consoleOrigin } : {}),
     ...(siteUrl ? { siteUrl } : {}),
+    ...(apiUrl ? { apiUrl } : {}),
   };
 };
 
