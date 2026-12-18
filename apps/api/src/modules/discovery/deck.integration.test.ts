@@ -129,8 +129,8 @@ describe.skipIf(!memberUrl || !adminUrl)(
         userId,
         spotlight: false,
         sharedSpecs: [],
-        lastActiveAt: '2026-12-12T08:00:00.000Z',
-        distanceKm: i,
+        lastActive: 'today',
+        distanceBand: String(i),
       }));
       const store = new Map<string, DeckCandidate[]>();
       const cache: DeckCache = {

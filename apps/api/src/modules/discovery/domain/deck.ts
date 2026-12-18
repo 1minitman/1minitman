@@ -10,33 +10,27 @@ export const DECK_REFILL_BELOW = 15;
 export const DEFAULT_DISTANCE_BANDS_KM = [2, 5, 10, 25, 50, 100] as const;
 export const DEFAULT_SCARCITY_THRESHOLD = 5;
 
-/** One ranked candidate as the discovery query returns it (rule 12 already applied). */
+/** Rule 12's last-active facts, as buckets only (coordinator, 17 Dec 2026): never a timestamp. */
+export const LAST_ACTIVE_BUCKETS = ['today', 'this_week', 'older'] as const;
+export type LastActive = (typeof LAST_ACTIVE_BUCKETS)[number];
+
+/** Tabs with a rule (plan §4.1, D1). Nearby and New have none yet (GAP-MOD07-32, GAP-MOD07-33). */
+export const SOURCED_DECK_TABS = ['for_you', 'international'] as const;
+
+/**
+ * One candidate as the discovery query (`discovery_candidates()`, migration 0194) returns it: rule
+ * 12 already applied and rule 13's order already decided there, on these coarse facts only.
+ */
 export interface DeckCandidate {
   userId: string;
   /** In a live Spotlight rotation. */
   spotlight: boolean;
-  /** Catalogue option keys the viewer and the candidate share; their count is the score. */
+  /** Catalogue option keys the viewer and the candidate share (`shared_spec_keys()`). */
   sharedSpecs: readonly string[];
-  lastActiveAt: string | null;
-  /** From coarse points only (rule 15); null when either point is missing. */
-  distanceKm: number | null;
+  lastActive: LastActive;
+  /** Rule 15's band ("5", "100+"); null without both points or when the candidate hides it. */
+  distanceBand: string | null;
 }
-
-const time = (value: string | null) => (value ? Date.parse(value) : Number.NEGATIVE_INFINITY);
-
-/**
- * Rule 13's order: Spotlight first, then the shared-spec score, then recently active, then
- * distance (missing last); the member id breaks ties so the order is stable.
- */
-export const rankCandidates = <T extends DeckCandidate>(candidates: readonly T[]): T[] =>
-  [...candidates].sort(
-    (a, b) =>
-      Number(b.spotlight) - Number(a.spotlight) ||
-      b.sharedSpecs.length - a.sharedSpecs.length ||
-      time(b.lastActiveAt) - time(a.lastActiveAt) ||
-      (a.distanceKm ?? Number.POSITIVE_INFINITY) - (b.distanceKm ?? Number.POSITIVE_INFINITY) ||
-      a.userId.localeCompare(b.userId),
-  );
 
 /**
  * One page from the cached candidates: the first `size` not served today (no repeat within a day), and
