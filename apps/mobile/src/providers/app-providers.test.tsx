@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react-native';
 import { Text } from 'react-native';
 import { watchNetwork } from '@/lib/network';
 import { watchAppFocus } from '@/lib/query-client';
+import { registerReactionSender } from '@/lib/discovery';
 import { watchReconnect } from '@/lib/reconnect';
 import { AppProviders } from './app-providers';
 
@@ -13,6 +14,7 @@ jest.mock('react-native-gesture-handler', () => ({
 }));
 jest.mock('@/lib/network', () => ({ watchNetwork: jest.fn() }));
 jest.mock('@/lib/reconnect', () => ({ watchReconnect: jest.fn() }));
+jest.mock('@/lib/discovery', () => ({ registerReactionSender: jest.fn() }));
 jest.mock('@/lib/query-client', () => ({
   ...jest.requireActual('@/lib/query-client'),
   watchAppFocus: jest.fn(),
@@ -32,6 +34,8 @@ describe('AppProviders', () => {
     jest.mocked(watchAppFocus).mockReturnValue(stopFocus);
     const stopReconnect = jest.fn();
     jest.mocked(watchReconnect).mockReturnValue(stopReconnect);
+    const stopReactions = jest.fn();
+    jest.mocked(registerReactionSender).mockReturnValue(stopReactions);
 
     const view = await render(
       <AppProviders>
@@ -43,10 +47,12 @@ describe('AppProviders', () => {
     expect(watchNetwork).toHaveBeenCalledTimes(1);
     expect(watchAppFocus).toHaveBeenCalledTimes(1);
     expect(watchReconnect).toHaveBeenCalledTimes(1);
+    expect(registerReactionSender).toHaveBeenCalledTimes(1);
 
     await view.unmount();
     expect(stopNetwork).toHaveBeenCalledTimes(1);
     expect(stopFocus).toHaveBeenCalledTimes(1);
     expect(stopReconnect).toHaveBeenCalledTimes(1);
+    expect(stopReactions).toHaveBeenCalledTimes(1);
   });
 });
