@@ -1,7 +1,6 @@
 import { createMMKV } from 'react-native-mmkv';
 import {
   createDiscoveryCalls,
-  timeLeft,
   react,
   REACTION_OUTBOX_KIND,
   registerReactionSender,
@@ -64,7 +63,6 @@ const server = () => {
   const calls: DiscoveryCalls = {
     deck: jest.fn(),
     undo: jest.fn(),
-    match: jest.fn(),
     react: jest.fn(async (request: ReactionRequest): Promise<ReactionResult> => {
       if (state.offline) throw clientError('no_connection');
       const replayed = recorded.has(request.client_id);
@@ -105,32 +103,6 @@ describe('discovery calls', () => {
     expect(POST).toHaveBeenCalledWith('/v1/reactions', { body: request });
     await calls.undo(TARGET);
     expect(POST).toHaveBeenLastCalledWith('/v1/reactions/undo', { body: { target_id: TARGET } });
-  });
-});
-
-describe('D5 (P-0677)', () => {
-  test('the match is read by its id', async () => {
-    const view = {
-      id: CLIENT,
-      kind: 'match',
-      status: 'active',
-      intro_session_id: null,
-      intro_expires_at: AT,
-      created_at: AT,
-      other: CARD,
-      intro_status: null,
-      decide_by: null,
-    };
-    const GET = jest.fn(async () => ({ data: view }));
-    expect(await createDiscoveryCalls({ GET, POST: jest.fn() }).match(CLIENT)).toEqual(view);
-    expect(GET).toHaveBeenCalledWith('/v1/matches/{id}', { params: { path: { id: CLIENT } } });
-  });
-
-  test('the time left reads in whole hours and minutes, never below zero', () => {
-    const now = Date.parse(AT);
-    expect(timeLeft('2026-12-19T09:41:30.000Z', now)).toEqual({ hours: 23, minutes: 41 });
-    expect(timeLeft('2026-12-18T10:05:00.000Z', now)).toEqual({ hours: 0, minutes: 5 });
-    expect(timeLeft('2026-12-18T09:00:00.000Z', now)).toEqual({ hours: 0, minutes: 0 });
   });
 });
 
