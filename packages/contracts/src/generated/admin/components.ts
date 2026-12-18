@@ -2577,6 +2577,82 @@ export interface components {
             /** Format: date-time */
             visible_until?: string | null;
         };
+        AdminCmsSettingList: {
+            items: components["schemas"]["AdminCmsSetting"][];
+        };
+        AdminCmsSetting: {
+            key: string;
+            value?: unknown;
+            version: number;
+            etag: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** Format: uuid */
+            updated_by: string | null;
+            /** @description A change needs a second admin’s approval. */
+            approval: boolean;
+            /**
+             * Format: uuid
+             * @description A request waiting for a decision.
+             */
+            pending_approval_id: string | null;
+        };
+        AdminCmsSettingPut: {
+            value?: unknown;
+            reason: string;
+            /** Format: uuid */
+            approver_id?: string;
+        };
+        AdminCmsRedirectList: {
+            items: components["schemas"]["AdminCmsRedirect"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminCmsRedirect: {
+            /** Format: uuid */
+            id: string;
+            from_path: string;
+            to_target: string | null;
+            code: 301 | 302 | 410;
+            /** @enum {string|null} */
+            locale: "en" | "pcm" | "fr" | null;
+            /** @enum {string} */
+            source: "manual" | "slug_change" | "import";
+            /** Format: date-time */
+            expires_at: string | null;
+            hits: number;
+            /** Format: date-time */
+            last_hit_at: string | null;
+            /** Format: uuid */
+            created_by: string | null;
+            /** Format: date-time */
+            created_at: string;
+            etag: string;
+        };
+        AdminCmsRedirectCreate: {
+            from_path: string;
+            to_target: string | null;
+            code: 301 | 302 | 410;
+            /** @enum {string|null} */
+            locale?: "en" | "pcm" | "fr" | null;
+            /** Format: date-time */
+            expires_at?: string | null;
+            reason: string;
+        };
+        AdminCmsRedirectPatch: {
+            to_target?: string | null;
+            code?: 301 | 302 | 410;
+            /** @enum {string|null} */
+            locale?: "en" | "pcm" | "fr" | null;
+            /** Format: date-time */
+            expires_at?: string | null;
+            reason: string;
+        };
+        AdminCmsRedirectDelete: {
+            reason: string;
+        };
         AdminMarketLanguageList: {
             items: components["schemas"]["AdminCatalogueLanguage"][];
         };
@@ -4300,42 +4376,6 @@ export interface components {
             days: number;
             /** @enum {string} */
             credit_reason: "service_issue" | "goodwill";
-        };
-        AdminSanction: {
-            /** Format: uuid */
-            id: string;
-            /** Format: uuid */
-            member_id: string;
-            /** @enum {string} */
-            kind: "restricted" | "suspended" | "banned";
-            scope: ("new_conversations" | "direct_specs" | "group_posts" | "discovery" | "spotlight")[];
-            reason_code: string;
-            member_message_key: string | null;
-            starts_at: string;
-            ends_at: string | null;
-            lifted_at: string | null;
-            /** Format: uuid */
-            lifted_by: string | null;
-            paid_days_credited: number;
-            /** @enum {string} */
-            account_status: "onboarding" | "active" | "restricted" | "suspended" | "banned" | "deletion_pending" | "deleted";
-        };
-        AdminRestrictionCreate: {
-            scope?: ("new_conversations" | "direct_specs" | "group_posts" | "discovery" | "spotlight")[];
-            reason_code: string;
-            duration_hours?: number;
-            /** Format: date-time */
-            ends_at?: string;
-            reason: string;
-        };
-        AdminSanctionLift: {
-            credit_days?: number;
-            reason: string;
-        };
-        AdminSuspensionCreate: {
-            reason_code: string;
-            days?: number;
-            reason: string;
         };
         MemberReveal: {
             /** Format: uuid */
