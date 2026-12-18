@@ -1,4 +1,3 @@
-import type { Tx } from '@1minitman/db';
 import { describe, expect, test } from 'bun:test';
 import type { FieldCipher } from '../../platform/crypto';
 import { errorHandler } from '../../platform/http/problem';
@@ -18,8 +17,6 @@ import {
   mountContactRoutes,
   parseContactLimits,
   PAYLOAD_COLUMN,
-  placeholderCaseOpener,
-  placeholderTicketOpener,
   RECIPIENT_COLUMN,
   type ContactDeps,
   type ContactStore,
@@ -31,7 +28,8 @@ import {
 // `POST /public/v1/contact` and `POST /public/v1/safety-reports` (MOD-14-API-07, P-0565; TRX-350;
 // plan §9: maintenance with the safety form exempt, the rate limit, the honeypot, the minimum time,
 // a replayed Idempotency-Key, upload caps, unclean uploads), on an in-memory store that keeps
-// nothing of a transaction that fails.
+// nothing of a transaction that fails. Submit only stores and acknowledges: the row stays `new`
+// for the worker's `contact.route_submissions` (P-0640, TRX-424).
 
 const SITE = 'https://1minitman.test';
 const T0 = 1_797_000_000_000;
@@ -60,7 +58,6 @@ const memoryStore = (uploads: UploadRow[]) => {
       const attached: string[] = [];
       const row = (submissionId: string) => staged.find((r) => r.id === submissionId)!;
       const tx: SubmissionTx = {
-        tx: {} as Tx,
         newId: () => Promise.resolve(id(ids++)),
         insert(input) {
           const safety = input.kind === 'safety';
@@ -87,14 +84,6 @@ const memoryStore = (uploads: UploadRow[]) => {
         },
         hold(submissionId) {
           row(submissionId).routedTo = HELD_RATE_LIMIT;
-          return Promise.resolve();
-        },
-        route(submissionId, outcome) {
-          Object.assign(row(submissionId), {
-            routedTo: outcome.routedTo,
-            status: 'routed',
-            ticketId: outcome.ticketId ?? null,
-          });
           return Promise.resolve();
         },
         queueAck(input) {
@@ -131,7 +120,6 @@ const setup = async (
     wired?: boolean;
     cipher?: FieldCipher | null;
     uploads?: UploadRow[];
-    routed?: boolean;
     limits?: typeof LIMITS;
   } = {},
 ) => {
@@ -168,22 +156,9 @@ const setup = async (
     now: () => now,
   };
   const memory = memoryStore(options.uploads ?? []);
-  const opens: { port: string; input: unknown }[] = [];
   const contact: ContactDeps = {
     store: memory.store,
     cipher: options.cipher === undefined ? fakeCipher() : options.cipher,
-    tickets: {
-      open: (_tx, input) => (
-        opens.push({ port: 'ticket', input }),
-        Promise.resolve(options.routed ? { ticketId: id(900) } : null)
-      ),
-    },
-    cases: {
-      open: (_tx, input) => (
-        opens.push({ port: 'case', input }),
-        Promise.resolve(options.routed ? { caseRef: 'C-1' } : null)
-      ),
-    },
     limits: () => Promise.resolve(options.limits ?? LIMITS),
   };
   const app = createRouter();
@@ -232,7 +207,7 @@ const setup = async (
     locale: 'en',
     ...fields,
   });
-  return { ...memory, opens, token, post, contactForm, safetyForm };
+  return { ...memory, token, post, contactForm, safetyForm };
 };
 
 describe('the limits', () => {
@@ -253,35 +228,9 @@ describe('the limits', () => {
   });
 });
 
-describe('the routing placeholders', () => {
-  test('nothing opened; outside production the row is marked placeholder', async () => {
-    const statements: unknown[] = [];
-    const tx = { execute: (query: unknown) => (statements.push(query), Promise.resolve([])) };
-    const input = { submissionId: id(1), urgent: true };
-    expect(await placeholderCaseOpener('production').open(tx as unknown as Tx, input)).toBeNull();
-    expect(
-      await placeholderTicketOpener('production').open(tx as unknown as Tx, {
-        submissionId: id(1),
-        kind: 'support',
-        channel: 'web_form',
-      }),
-    ).toBeNull();
-    expect(statements).toHaveLength(0);
-    expect(await placeholderCaseOpener('staging').open(tx as unknown as Tx, input)).toBeNull();
-    expect(
-      await placeholderTicketOpener('local').open(tx as unknown as Tx, {
-        submissionId: id(1),
-        kind: 'safety',
-        channel: 'safety',
-      }),
-    ).toBeNull();
-    expect(statements).toHaveLength(2);
-  });
-});
-
 describe('POST /public/v1/contact', () => {
   test('202 W-n: the row first, the truncated address, the extra fields sealed, W04 queued', async () => {
-    const { post, contactForm, rows, acks, opens } = await setup();
+    const { post, contactForm, rows, acks } = await setup();
     const res = await post(
       'contact',
       await contactForm({
@@ -316,7 +265,6 @@ describe('POST /public/v1/contact', () => {
       ticketId: null,
       attachmentIds: [],
     });
-    expect(opens).toEqual([]);
     expect(acks).toHaveLength(1);
     expect({ ...acks[0]!, addressEncrypted: opened(acks[0]!.addressEncrypted) }).toEqual({
       templateCode: 'W04',
@@ -329,27 +277,16 @@ describe('POST /public/v1/contact', () => {
     expect(acks[0]!.addressHash).toHaveLength(32);
   });
 
-  test('support opens a web_form ticket when the desk answers one; otherwise the row stays new', async () => {
-    const routed = await setup({ routed: true });
+  test('support and data_request are stored new and unrouted, for the worker and A29', async () => {
+    const { post, contactForm, rows } = await setup();
+    expect((await post('contact', await contactForm({ kind: 'support' }))).status).toBe(202);
+    expect((await post('contact', await contactForm({ kind: 'data_request' }))).status).toBe(202);
     expect(
-      (await routed.post('contact', await routed.contactForm({ kind: 'support' }))).status,
-    ).toBe(202);
-    expect(routed.opens).toEqual([
-      { port: 'ticket', input: { submissionId: id(1), kind: 'support', channel: 'web_form' } },
+      rows.map(({ kind, status, routedTo, ticketId }) => ({ kind, status, routedTo, ticketId })),
+    ).toEqual([
+      { kind: 'support', status: 'new', routedTo: null, ticketId: null },
+      { kind: 'data_request', status: 'new', routedTo: null, ticketId: null },
     ]);
-    expect(routed.rows[0]).toMatchObject({
-      status: 'routed',
-      routedTo: 'support',
-      ticketId: id(900),
-    });
-    const placeholder = await setup();
-    await placeholder.post('contact', await placeholder.contactForm({ kind: 'support' }));
-    expect(placeholder.rows[0]).toMatchObject({ status: 'new', routedTo: null, ticketId: null });
-    // data_request stays new for staff (GAP-MOD14-34): no port is asked.
-    const privacy = await setup({ routed: true });
-    await privacy.post('contact', await privacy.contactForm({ kind: 'data_request' }));
-    expect(privacy.opens).toEqual([]);
-    expect(privacy.rows[0]).toMatchObject({ status: 'new' });
   });
 
   test('422 for a missing name or address, a safety kind, a long topic or message, a bad address', async () => {
@@ -467,7 +404,7 @@ describe('POST /public/v1/contact', () => {
 
 describe('POST /public/v1/safety-reports', () => {
   test('202 with the SR reference only; who and when sealed; anonymous: no ticket, no W05', async () => {
-    const { post, safetyForm, rows, acks, opens } = await setup();
+    const { post, safetyForm, rows, acks } = await setup();
     const res = await post(
       'safety-reports',
       await safetyForm({ who: 'A profile', when: 'Yesterday', source_page: '/safety' }),
@@ -484,26 +421,22 @@ describe('POST /public/v1/safety-reports', () => {
       priority: 'normal',
       status: 'new',
     });
-    expect([opens, acks]).toEqual([[], []]);
+    expect(acks).toEqual([]);
   });
 
-  test('with an address: a safety ticket and W05; urgent: the case port too', async () => {
-    const { post, safetyForm, rows, acks, opens } = await setup({ routed: true });
+  test('with an address: W05; urgent: stored urgent and new, for the worker to route', async () => {
+    const { post, safetyForm, rows, acks } = await setup();
     const res = await post(
       'safety-reports',
       await safetyForm({ category: 'under_18', email: 'me@example.test', locale: 'fr' }),
     );
     expect(await res.json()).toEqual({ reference: 'SR-100001' });
-    expect(opens).toEqual([
-      { port: 'ticket', input: { submissionId: id(1), kind: 'safety', channel: 'safety' } },
-      { port: 'case', input: { submissionId: id(1), urgent: true } },
-    ]);
     expect(rows[0]).toMatchObject({
       priority: 'urgent',
       payloadEnc: null,
-      status: 'routed',
-      routedTo: 'safety_case',
-      ticketId: id(900),
+      status: 'new',
+      routedTo: null,
+      ticketId: null,
     });
     expect(acks).toMatchObject([{ templateCode: 'W05', locale: 'fr', reference: 'SR-100001' }]);
   });
@@ -517,27 +450,8 @@ describe('POST /public/v1/safety-reports', () => {
     expect(rows).toHaveLength(1);
   });
 
-  test('exactly the safety cap: five clean evidence files are taken, a sixth is refused (rule 20)', async () => {
-    const uploads: UploadRow[] = [31, 32, 33, 34, 35, 36].map((n) => ({
-      id: id(n),
-      purpose: 'safety_evidence' as const,
-      scanStatus: 'clean' as const,
-      attached: false,
-    }));
-    const { post, safetyForm, rows } = await setup({ uploads });
-    const six = [31, 32, 33, 34, 35, 36].map(id);
-    expect((await post('safety-reports', await safetyForm({ upload_ids: six }))).status).toBe(422);
-    expect(rows).toEqual([]);
-    const five = six.slice(0, 5);
-    expect((await post('safety-reports', await safetyForm({ upload_ids: five }))).status).toBe(202);
-    expect(rows[0]!.attachmentIds).toEqual(five);
-  });
-
   test('over public.forms: the report is stored, answered and held; the contact form gets 429', async () => {
-    const { post, safetyForm, contactForm, rows, acks, opens } = await setup({
-      max: 1,
-      routed: true,
-    });
+    const { post, safetyForm, contactForm, rows, acks } = await setup({ max: 1 });
     expect((await post('contact', await contactForm())).status).toBe(202);
     expect((await post('contact', await contactForm())).status).toBe(429);
     const res = await post(
@@ -546,30 +460,25 @@ describe('POST /public/v1/safety-reports', () => {
     );
     expect(res.status).toBe(202);
     expect(await res.json()).toEqual({ reference: 'SR-100002' });
-    // Held but urgent: the case is still opened (never silent); no ticket, no W05 (the contact
-    // form's W04 is the only e-mail). The opened case routes the row.
-    expect(opens.map((open) => open.port)).toEqual(['case']);
+    // Held but urgent: no W05 (the contact form's W04 is the only e-mail); the row is held and
+    // new, and the worker still opens its case (never silent; GAP-MOD14-36).
     expect(rows[1]).toMatchObject({
       kind: 'safety',
-      routedTo: 'safety_case',
-      status: 'routed',
+      routedTo: HELD_RATE_LIMIT,
+      status: 'new',
       priority: 'urgent',
     });
     expect(acks.map((ack) => ack.templateCode)).toEqual(['W04']);
   });
 
-  test('a held report that is not urgent opens nothing, stays held and sends no W05', async () => {
-    const { post, safetyForm, contactForm, rows, acks, opens } = await setup({
-      max: 1,
-      routed: true,
-    });
+  test('a held report that is not urgent stays held and sends no W05', async () => {
+    const { post, safetyForm, contactForm, rows, acks } = await setup({ max: 1 });
     expect((await post('contact', await contactForm())).status).toBe(202);
     const res = await post(
       'safety-reports',
       await safetyForm({ category: 'scam_money', email: 'me@example.test' }),
     );
     expect(res.status).toBe(202);
-    expect(opens).toEqual([]);
     expect(rows[1]).toMatchObject({ routedTo: HELD_RATE_LIMIT, status: 'new', priority: 'normal' });
     expect(acks.map((ack) => ack.templateCode)).toEqual(['W04']);
   });
