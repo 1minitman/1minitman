@@ -146,11 +146,6 @@ import {
   registerPrivacyExecutors,
 } from './modules/privacy';
 import {
-  createAdminExportStore,
-  createMemberExports,
-  postgresMemberExportStore,
-} from './modules/privacy';
-import {
   createConfigAdminRepository,
   createConfigBootstrapModule,
   createPlatformConfigModule,
@@ -267,7 +262,7 @@ import {
 } from './platform/auth';
 import { createRedisIdempotencyStore } from './platform/idempotency';
 import { createLogger } from './platform/logger';
-import { createR2Storage, DEFAULT_DOWNLOAD_URL_SECONDS, r2ConfigFromEnv } from './platform/storage';
+import { createR2Storage, r2ConfigFromEnv } from './platform/storage';
 import { createTranslationsModule, snapshotStoreFromEnv, icuProblem } from './modules/translations';
 import { createPlans, postgresPlansStore } from './modules/billing-plans';
 import {
@@ -1298,19 +1293,6 @@ const app = createApp({
           }),
         }
       : {}),
-    // MOD-16-API-03 (P-0627): the data export; its links are signed in the `exports` bucket for
-    // at most DEFAULT_DOWNLOAD_URL_SECONDS (ruling Q1); without storage the link answers 503.
-    memberExports: createMemberExports({
-      store: postgresMemberExportStore(database),
-      sign: exportsStorage
-        ? (key, seconds) =>
-            exportsStorage.presignDownload(
-              { bucket: 'exports', key },
-              { expiresInSeconds: seconds },
-            )
-        : null,
-      linkSeconds: DEFAULT_DOWNLOAD_URL_SECONDS,
-    }),
     // MOD-06-API-02: B0 and B7.
     memberBadge: postgresBadgeStore(database, pendingReplay),
     // MOD-06-API-05: submit, status and fix; payment is the sandbox fake outside production and
@@ -1580,8 +1562,6 @@ const app = createApp({
     privacyConsents: createAdminConsentReads(adminDatabase),
     // MOD-16-API-04 (P-0624): A36 Deletions with the hold state.
     privacyDeletions: createAdminDeletionReads(adminDatabase),
-    // MOD-16-API-03 (P-0627): A36 Exports; never the storage key.
-    privacyExports: createAdminExportStore(adminDatabase),
     notificationTemplates: {
       repository: createTemplateRepository(adminDatabase),
       // MOD-11-API-04b: preview and the e-mail test send, through the API's e-mail sender. Both
@@ -1609,7 +1589,8 @@ const app = createApp({
     },
     // MOD-05-API-03a: Member 360 and the row-level reveal on the admin pool.
     member360: {
-      reads: createMember360Store(adminDatabase),
+      // GAP-MOD05-14 (P-0674): media renditions signed for the console, as the member side.
+      reads: createMember360Store(adminDatabase, variantSigner ? { signer: variantSigner } : {}),
       rowReveals: createRowReveals({ store: createRowRevealStore(adminDatabase) }),
     },
     configAdmin: {
