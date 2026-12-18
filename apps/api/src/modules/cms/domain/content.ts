@@ -67,6 +67,9 @@ const CODE_OF_REASON: Readonly<Record<string, FieldCode>> = {
   job_closes_at: 'required',
   too_many_ink_bands: 'out_of_range',
   h1_source: 'out_of_range',
+  // Site settings and redirects (MOD-15-API-04, P-0579): a missing value or verification.
+  required: 'required',
+  unverified_number: 'required',
 };
 
 /** An issue with its registry code; the reason stays in the message. */
