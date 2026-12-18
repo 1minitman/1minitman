@@ -4541,6 +4541,12 @@ export interface components {
             /** Format: date-time */
             last_active_at: string | null;
             has_photo: boolean;
+            photo: {
+                /** Format: uri */
+                url: string | null;
+                /** Format: date-time */
+                url_expires_at: string | null;
+            };
             banners: {
                 /** @enum {string} */
                 kind: "restricted" | "suspended" | "banned" | "deletion_pending" | "role_drift";
@@ -4739,6 +4745,10 @@ export interface components {
                     items: {
                         /** Format: uuid */
                         media_id: string;
+                        /** Format: uri */
+                        url: string | null;
+                        /** Format: date-time */
+                        url_expires_at: string | null;
                         kind: string;
                         status: string;
                         face_match: string;
@@ -4765,6 +4775,10 @@ export interface components {
                     items: {
                         /** Format: uuid */
                         id: string;
+                        /** Format: uri */
+                        url: string | null;
+                        /** Format: date-time */
+                        url_expires_at: string | null;
                         kind: string;
                         status: string;
                         face_match: string;
@@ -4804,6 +4818,10 @@ export interface components {
                         voice: {
                             /** Format: uuid */
                             media_id: string;
+                            /** Format: uri */
+                            url: string | null;
+                            /** Format: date-time */
+                            url_expires_at: string | null;
                             duration_ms: number | null;
                             status: string | null;
                             moderation_status: string | null;
@@ -4832,6 +4850,10 @@ export interface components {
                         voice: {
                             /** Format: uuid */
                             media_id: string;
+                            /** Format: uri */
+                            url: string | null;
+                            /** Format: date-time */
+                            url_expires_at: string | null;
                             duration_ms: number | null;
                             status: string | null;
                             moderation_status: string | null;
