@@ -1,3 +1,4 @@
+import { postgresIncidents } from './modules/network-incidents';
 import {
   createMemberStatus,
   createPresenceWriter,
@@ -1104,6 +1105,8 @@ const app = createApp({
       analytics: postgresAdminAnalytics(adminDatabase),
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
     },
+    // MOD-17-API-05 (P-0656, TRX-437): the security incidents register.
+    networkIncidents: postgresIncidents(adminDatabase),
     safetyReports: {
       reports: safetyReports,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
