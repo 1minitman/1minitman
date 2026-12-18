@@ -29,6 +29,8 @@ import { createBackupsDump } from './backups-dump';
 import { createExportsAdminBuild } from './exports-admin-build';
 import { createExportsAdminPurge } from './exports-admin-purge';
 import { createExportBuild } from './export-build';
+import { deletionRemind } from './deletion-remind';
+import { sensitiveErase } from './sensitive-erase';
 import { createExportsPurge } from './exports-purge';
 import { createI18nPublishCheck, snapshotSourceFromProcess } from './i18n-publish';
 import { messagesPurge } from './messages-purge';
@@ -155,6 +157,9 @@ export const jobs: JobDefinition[] = [
     storage: exportStorageFromProcess,
     appEnv: process.env.APP_ENV ?? 'local',
   }),
+  // Deletion and erasure (MOD-16-WRK-02, P-0692): the day-7 reminder and the sensitive answers.
+  deletionRemind,
+  sensitiveErase,
   // Member data exports (MOD-16-WRK-01, P-0691): the archive and its purge.
   createExportBuild({ storage: exportStorageFromProcess, media: mediaStorageFromProcess }),
   createExportsPurge({
