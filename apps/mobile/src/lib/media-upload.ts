@@ -1,0 +1,245 @@
+import type { MediaAssetStateSchema, MediaUploadSchema } from '@1minitman/contracts';
+import type { z } from 'zod';
+import { AppError, clientError } from './errors';
+
+/**
+ * The member app's upload client (MOD-04-MOB-02b, P-0669), for PM2's photos and clips: prepare
+ * the file, check it against the public limits, hash it, ask for an upload URL, `PUT` the bytes
+ * to it, and finish the upload. Every side effect is a port, so the pipeline runs in tests
+ * without a device; the picker and the resizer arrive with the native modules (P-0668).
+ *
+ * Client policy (coordinator, 18 Dec 2026): a photo's long edge is at most 2048 px, re-encoded
+ * as JPEG at 0.85, which turns HEIC into JPEG and drops EXIF. A clip is sent as picked, at most
+ * 30 s (the `media_assets` check).
+ *
+ * Retry and resume: a failed `PUT` or finish, or no connection, is tried again after 1, 2, 4 and
+ * 8 seconds, waiting for the connection first, when its retry class is `backoff` (no
+ * connection, a timeout, a 5xx). An expired URL is asked for again (the same file's hash keeps
+ * the same asset). An upload whose stored bytes do not match (409 `upload_mismatch`) is sent once
+ * more. Any other refusal is final: the member acts on it (1MM-STD-13 §6.1: by reason and retry
+ * class, never by status).
+ * Foreground only: uploading in the background stays RES-01's spike.
+ */
+
+export type UploadKind = 'photo' | 'clip';
+export type MediaUpload = z.infer<typeof MediaUploadSchema>;
+export type MediaAssetState = z.infer<typeof MediaAssetStateSchema>;
+
+/** A file the member picked, as the picker describes it. */
+export interface PickedFile {
+  uri: string;
+  kind: UploadKind;
+  mimeType: string;
+  width?: number;
+  height?: number;
+  durationMs?: number;
+}
+
+/** A file ready to send: what is declared to the API, and where the bytes are. */
+export interface PreparedFile {
+  uri: string;
+  kind: UploadKind;
+  mimeType: string;
+  bytes: number;
+  durationMs?: number;
+}
+
+/** The resize a photo gets before it is sent (the client policy above). */
+export const PHOTO_LONG_EDGE = 2048;
+export const PHOTO_QUALITY = 0.85;
+/** `media_assets`: a clip is at most 30 s. */
+export const CLIP_MAX_MS = 30_000;
+
+export interface PhotoResize {
+  /** The new size, or null when the photo is small enough already. */
+  resize: { width: number } | { height: number } | null;
+  format: 'jpeg';
+  compress: number;
+}
+
+/** How a photo is resized: its long edge to 2048 px at most, always re-encoded as JPEG. */
+export const photoResize = (width?: number, height?: number): PhotoResize => {
+  const long = Math.max(width ?? 0, height ?? 0);
+  const resize =
+    long <= PHOTO_LONG_EDGE
+      ? null
+      : (width ?? 0) >= (height ?? 0)
+        ? { width: PHOTO_LONG_EDGE }
+        : { height: PHOTO_LONG_EDGE };
+  return { resize, format: 'jpeg', compress: PHOTO_QUALITY };
+};
+
+/** The public limits PM2 checks before asking (`media.upload.mime_types`, `media.upload.max_bytes`). */
+export interface UploadLimits {
+  mimeTypes: Record<UploadKind, readonly string[]>;
+  maxBytes: Record<UploadKind, number>;
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** The limits from `GET /v1/config`'s `config`; null when either key is missing or malformed. */
+export const limitsFromConfig = (config: Record<string, unknown>): UploadLimits | null => {
+  const types = config['media.upload.mime_types'];
+  const sizes = config['media.upload.max_bytes'];
+  if (!isRecord(types) || !isRecord(sizes)) return null;
+  const kinds: UploadKind[] = ['photo', 'clip'];
+  for (const kind of kinds) {
+    const list = types[kind];
+    const max = sizes[kind];
+    if (!Array.isArray(list) || !list.every((t) => typeof t === 'string')) return null;
+    if (typeof max !== 'number' || !Number.isInteger(max) || max <= 0) return null;
+  }
+  return {
+    mimeTypes: { photo: types.photo as string[], clip: types.clip as string[] },
+    maxBytes: { photo: sizes.photo as number, clip: sizes.clip as number },
+  };
+};
+
+export type Refusal =
+  /** The file could not be read or re-encoded on the device: pick another. */
+  | { reason: 'unreadable' }
+  | { reason: 'unsupported_type' }
+  | { reason: 'too_large'; limit: number }
+  | { reason: 'too_long'; limit: number };
+
+/** Why a prepared file would be refused, checked before any call; null when it may go. */
+export const checkFile = (file: PreparedFile, limits: UploadLimits): Refusal | null => {
+  if (!limits.mimeTypes[file.kind].includes(file.mimeType)) return { reason: 'unsupported_type' };
+  if (file.bytes > limits.maxBytes[file.kind]) {
+    return { reason: 'too_large', limit: limits.maxBytes[file.kind] };
+  }
+  if (file.kind === 'clip' && (file.durationMs ?? 0) > CLIP_MAX_MS) {
+    return { reason: 'too_long', limit: CLIP_MAX_MS };
+  }
+  return null;
+};
+
+/** 64 lower-case hex characters of a SHA-256 digest. */
+export const toHex = (digest: ArrayBuffer): string =>
+  Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+
+/** What the pipeline needs from the device and the API. */
+export interface UploadPorts {
+  /** Resize and re-encode a photo (`resize`); describe a clip as picked (`resize` null). */
+  prepare: (file: PickedFile, resize: PhotoResize | null) => Promise<PreparedFile>;
+  readBytes: (uri: string) => Promise<ArrayBuffer>;
+  sha256: (bytes: ArrayBuffer) => Promise<ArrayBuffer>;
+  /** `POST /v1/media/upload-url`. */
+  requestUpload: (body: {
+    kind: UploadKind;
+    mime_type: string;
+    bytes: number;
+    sha256: string;
+  }) => Promise<MediaUpload>;
+  /** The `PUT` to the presigned URL; rejects on a network failure or a non-2xx answer. */
+  put: (
+    upload: MediaUpload,
+    bytes: ArrayBuffer,
+    onProgress: (sent: number) => void,
+  ) => Promise<void>;
+  /** `POST /v1/media/{id}/complete`. */
+  complete: (mediaId: string) => Promise<MediaAssetState>;
+  online: () => boolean;
+  waitOnline: () => Promise<void>;
+  sleep: (ms: number) => Promise<void>;
+  now: () => number;
+}
+
+export type UploadState =
+  | { phase: 'preparing' }
+  | { phase: 'uploading'; progress: number }
+  | { phase: 'finishing' }
+  | { phase: 'done'; asset: MediaAssetState }
+  | { phase: 'refused'; refusal: Refusal }
+  | { phase: 'failed'; error: AppError };
+
+export const RETRY_DELAYS_MS = [1000, 2000, 4000, 8000] as const;
+
+/** A rejection that is not the API's: the `PUT` or the network failed before an answer. */
+const asAppError = (thrown: unknown): AppError =>
+  thrown instanceof AppError ? thrown : clientError('no_connection');
+
+/** Runs `step`, again after each delay while it fails with something worth trying again. */
+const withRetry = async <T>(ports: UploadPorts, step: () => Promise<T>): Promise<T> => {
+  for (let attempt = 0; ; attempt += 1) {
+    if (!ports.online()) await ports.waitOnline();
+    try {
+      return await step();
+    } catch (thrown) {
+      const error = asAppError(thrown);
+      const delay = RETRY_DELAYS_MS[attempt];
+      if (error.retry !== 'backoff' || delay === undefined) throw error;
+      await ports.sleep(delay);
+    }
+  }
+};
+
+/**
+ * Uploads one picked file, reporting each state to `onState`. Resolves with the last state:
+ * `done` with the asset (a photo or clip in its slot, `processing` until the check ends),
+ * `refused` before any call, or `failed` with the API's or the network's error.
+ */
+export const uploadMedia = async (
+  picked: PickedFile,
+  limits: UploadLimits,
+  ports: UploadPorts,
+  onState: (state: UploadState) => void = () => {},
+): Promise<UploadState> => {
+  const report = (state: UploadState) => {
+    onState(state);
+    return state;
+  };
+  report({ phase: 'preparing' });
+  try {
+    let file: PreparedFile;
+    try {
+      file = await ports.prepare(
+        picked,
+        picked.kind === 'photo' ? photoResize(picked.width, picked.height) : null,
+      );
+    } catch {
+      return report({ phase: 'refused', refusal: { reason: 'unreadable' } });
+    }
+    const refusal = checkFile(file, limits);
+    if (refusal) return report({ phase: 'refused', refusal });
+    const bytes = await ports.readBytes(file.uri);
+    const sha256 = toHex(await ports.sha256(bytes));
+    const declare = {
+      kind: file.kind,
+      mime_type: file.mimeType,
+      bytes: file.bytes,
+      sha256,
+    };
+
+    let upload = await withRetry(ports, () => ports.requestUpload(declare));
+    let resent = false;
+    for (;;) {
+      report({ phase: 'uploading', progress: 0 });
+      await withRetry(ports, async () => {
+        // A URL past its time is asked for again: the same hash keeps the same asset.
+        if (Date.parse(upload.expires_at) <= ports.now()) {
+          upload = await ports.requestUpload(declare);
+        }
+        await ports.put(upload, bytes, (sent) =>
+          onState({ phase: 'uploading', progress: Math.min(1, sent / file.bytes) }),
+        );
+      });
+      report({ phase: 'finishing' });
+      try {
+        const asset = await withRetry(ports, () => ports.complete(upload.media_id));
+        return report({ phase: 'done', asset });
+      } catch (thrown) {
+        const error = asAppError(thrown);
+        // The stored object did not match what was declared: send it once more.
+        if (error.reason === 'upload_mismatch' && !resent) {
+          resent = true;
+          continue;
+        }
+        throw error;
+      }
+    }
+  } catch (thrown) {
+    return report({ phase: 'failed', error: asAppError(thrown) });
+  }
+};

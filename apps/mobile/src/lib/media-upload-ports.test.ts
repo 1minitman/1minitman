@@ -1,0 +1,171 @@
+import { digest } from 'expo-crypto';
+import type { AppError } from './errors';
+import { createUploadPorts, xhrPut, type UploadClient } from './media-upload-ports';
+import { useNetworkStore } from './network';
+
+// MOD-04-MOB-02b (P-0669): the device ports, with the API, the PUT, fetch and the hash stood in.
+jest.mock('expo-crypto', () => ({
+  CryptoDigestAlgorithm: { SHA256: 'SHA-256' },
+  digest: jest.fn(async () => new Uint8Array([1]).buffer),
+}));
+
+const ID = '0190f0f0-0000-7000-8000-0000000000c1';
+const UPLOAD = {
+  media_id: ID,
+  url: 'https://r2.example.test/quarantine/x',
+  headers: { 'Content-Type': 'image/jpeg', 'Content-Length': '4' },
+  expires_at: '2026-12-18T10:10:00.000Z',
+};
+const ASSET = {
+  media_id: ID,
+  kind: 'photo',
+  status: 'processing',
+  face_match: 'pending',
+  moderation_status: 'pending',
+  slot: null,
+};
+
+/** A stand-in XMLHttpRequest: each test decides how the request ends. */
+class FakeXhr {
+  static last: FakeXhr;
+  method = '';
+  url = '';
+  headers: Record<string, string> = {};
+  status = 0;
+  body: unknown;
+  upload: { onprogress: ((event: { loaded: number }) => void) | null } = { onprogress: null };
+  onload: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  ontimeout: (() => void) | null = null;
+  constructor() {
+    FakeXhr.last = this;
+  }
+  open(method: string, url: string) {
+    this.method = method;
+    this.url = url;
+  }
+  setRequestHeader(name: string, value: string) {
+    this.headers[name] = value;
+  }
+  send(body: unknown) {
+    this.body = body;
+  }
+}
+const realXhr = global.XMLHttpRequest;
+beforeAll(() => {
+  global.XMLHttpRequest = FakeXhr as unknown as typeof XMLHttpRequest;
+});
+afterAll(() => {
+  global.XMLHttpRequest = realXhr;
+});
+
+describe('xhrPut', () => {
+  const body = new Uint8Array([1, 2, 3, 4]).buffer;
+
+  test('sends the signed headers but the length, with progress; 2xx resolves', async () => {
+    const sent: number[] = [];
+    const done = xhrPut(UPLOAD.url, UPLOAD.headers, body, (n) => sent.push(n));
+    const request = FakeXhr.last;
+    expect([request.method, request.url, request.headers, request.body]).toEqual([
+      'PUT',
+      UPLOAD.url,
+      { 'Content-Type': 'image/jpeg' },
+      body,
+    ]);
+    request.upload.onprogress!({ loaded: 2 });
+    request.status = 200;
+    request.onload!();
+    await expect(done).resolves.toBeUndefined();
+    expect(sent).toEqual([2]);
+  });
+
+  test('a 5xx or a dropped connection may be tried again; a 4xx or unreadable may not', async () => {
+    const ends = async (finish: (request: FakeXhr) => void) => {
+      const done = xhrPut(UPLOAD.url, {}, body, () => {});
+      finish(FakeXhr.last);
+      return done.catch((error: AppError) => [error.reason, error.retry, error.status]);
+    };
+    expect(await ends((r) => ((r.status = 503), r.onload!()))).toEqual([
+      'no_connection',
+      'backoff',
+      503,
+    ]);
+    expect(await ends((r) => ((r.status = 403), r.onload!()))).toEqual([
+      'bad_response',
+      'never',
+      403,
+    ]);
+    expect(await ends((r) => r.onerror!())).toEqual(['no_connection', 'backoff', null]);
+    expect(await ends((r) => r.ontimeout!())).toEqual(['timeout', 'backoff', null]);
+  });
+});
+
+describe('createUploadPorts', () => {
+  const client = (data: unknown) =>
+    ({ POST: jest.fn(async () => ({ data })) }) satisfies UploadClient;
+
+  test('the upload URL and the finish go through the member API', async () => {
+    const asking = client(UPLOAD);
+    const body = {
+      kind: 'photo' as const,
+      mime_type: 'image/jpeg',
+      bytes: 4,
+      sha256: 'ab'.repeat(32),
+    };
+    expect(await createUploadPorts(asking).requestUpload(body)).toEqual(UPLOAD);
+    expect(asking.POST).toHaveBeenCalledWith('/v1/media/upload-url', { body });
+
+    const finishing = client(ASSET);
+    expect(await createUploadPorts(finishing).complete(ID)).toEqual(ASSET);
+    expect(finishing.POST).toHaveBeenCalledWith('/v1/media/{id}/complete', {
+      params: { path: { id: ID } },
+    });
+  });
+
+  test('the PUT, the bytes and the hash', async () => {
+    const put = jest.fn(async () => {});
+    const ports = createUploadPorts(client(null), put);
+    const progress = jest.fn();
+    await ports.put(UPLOAD, new ArrayBuffer(4), progress);
+    expect(put).toHaveBeenCalledWith(UPLOAD.url, UPLOAD.headers, new ArrayBuffer(4), progress);
+
+    const bytes = new Uint8Array([9]).buffer;
+    global.fetch = jest.fn(async () => ({
+      arrayBuffer: async () => bytes,
+    })) as unknown as typeof fetch;
+    expect(await ports.readBytes('file:///p.jpg')).toBe(bytes);
+    expect(global.fetch).toHaveBeenCalledWith('file:///p.jpg');
+    await ports.sha256(bytes);
+    expect(digest).toHaveBeenCalledWith('SHA-256', bytes);
+  });
+
+  test('until the native modules land, preparing refuses', async () => {
+    const ports = createUploadPorts(client(null));
+    await expect(
+      ports.prepare({ uri: 'u', kind: 'photo', mimeType: 'image/jpeg' }, null),
+    ).rejects.toThrow('P-0668');
+  });
+
+  test('online follows the network store, and waiting resolves when it is back', async () => {
+    const ports = createUploadPorts(client(null));
+    useNetworkStore.setState({ online: false });
+    expect(ports.online()).toBe(false);
+    const back = ports.waitOnline();
+    useNetworkStore.setState({ online: false });
+    useNetworkStore.setState({ online: true });
+    await expect(back).resolves.toBeUndefined();
+    expect(ports.online()).toBe(true);
+    useNetworkStore.setState({ online: null });
+    expect(ports.online()).toBe(true);
+  });
+
+  test('sleep waits, and now is the clock', async () => {
+    jest.useFakeTimers();
+    const ports = createUploadPorts(client(null));
+    const slept = ports.sleep(1000);
+    jest.advanceTimersByTime(1000);
+    await expect(slept).resolves.toBeUndefined();
+    jest.useRealTimers();
+    expect(Math.abs(ports.now() - Date.now())).toBeLessThan(1000);
+  });
+});
