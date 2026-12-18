@@ -279,7 +279,7 @@ const fakeDeletion = (options: FakeOptions = {}) => {
 };
 
 const ASK = { reasons: ['met' as const, 'cost' as const], reasonNote: NOTE, storyOptIn: true };
-const PRINCIPAL = { memberId: MEMBER, sessionId: SESSION };
+const PRINCIPAL = { memberId: MEMBER, sessionId: SESSION, clientKind: 'app' as const };
 
 describe('request and Keep (rules 13–17)', () => {
   test('rule 14: in one transaction, scheduled with the method, sessions denied then revoked, N20 queued', async () => {
@@ -386,7 +386,11 @@ const memberApp = (
   const ports: MemberAuthPorts = {
     tokens: {
       verify: (token) =>
-        Promise.resolve(token === 'good' ? { memberId: MEMBER, sessionId: SESSION } : null),
+        Promise.resolve(
+          token === 'good'
+            ? { memberId: MEMBER, sessionId: SESSION, clientKind: 'app' as const }
+            : null,
+        ),
     },
     denyList: { isDenied: () => Promise.resolve(false) },
     recentAuth: { isRecent: () => Promise.resolve(options.recent ?? true) },
