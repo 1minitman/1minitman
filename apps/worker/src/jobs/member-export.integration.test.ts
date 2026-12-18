@@ -1,0 +1,304 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createDatabase, type Database } from '@1minitman/db';
+import { getObjectBytes } from '@1minitman/storage';
+import { startLocalS3 } from '@1minitman/storage/testing';
+import postgres from 'postgres';
+import type { ExportStorage } from '../exports/settings';
+import type { MediaStorage } from '../media/settings';
+import {
+  databaseTestsReady,
+  locked,
+  LOCK_WAIT_MS,
+  migrationUrl,
+  workerUrl,
+} from '../platform/test-database';
+import { recordingLogger } from '../platform/test-support';
+import { createExportBuild, MEMBER_EXPORT_LEASE_MS, memberExportKey } from './export-build';
+import { createExportsPurge } from './exports-purge';
+
+// export.build and exports.purge on PostgreSQL with an S3 double (MOD-16-WRK-01, P-0691; TRX-468;
+// MOD-16 rules 11 and 12). Fixtures are written by the owner login; each test works on its own
+// members, and members are removed under the shared lock. The archive is opened with `unzip`, a
+// reader independent of the one that wrote it.
+
+const lit = (ids: readonly string[]) => `{${ids.join(',')}}`;
+
+describe.skipIf(!databaseTestsReady || !migrationUrl)('member data exports', () => {
+  let worker: Database;
+  const owner = postgres(migrationUrl ?? '', { max: 1, onnotice: () => {} });
+  const s3 = startLocalS3();
+  const target = (bucket: string) => ({
+    endpoint: s3.endpoint,
+    credentials: { ...s3.credentials, region: 'auto' },
+    bucket,
+  });
+  const exportsStorage = (): ExportStorage => ({ ok: true, target: target('exports') });
+  const media = (): MediaStorage => ({
+    ok: true,
+    targets: {
+      quarantine: target('media-quarantine'),
+      originals: target('media-originals'),
+      variants: target('media-variants'),
+    },
+  });
+  const run = crypto.randomUUID().slice(0, 8);
+  const users: string[] = [];
+  const dirs: string[] = [];
+  let n = 0;
+
+  beforeAll(() => {
+    worker = createDatabase({ url: workerUrl ?? '', surface: 'worker', appEnv: 'local', max: 2 });
+  });
+
+  afterAll(async () => {
+    if (users.length > 0) {
+      await locked(async () => {
+        await owner`DELETE FROM users WHERE id = ANY (${lit(users)}::uuid[])`;
+      });
+    }
+    for (const dir of dirs) await rm(dir, { recursive: true, force: true });
+    await owner.end();
+    await worker.close();
+    await s3.stop();
+  }, LOCK_WAIT_MS);
+
+  const member = async (status = 'active') => {
+    const [row] = await owner<{ id: string }[]>`
+      INSERT INTO users (email, first_name, status, onboarding_step)
+      VALUES (${`p0691.${run}.${(n += 1)}@example.invalid`}, 'Synthetic', ${status}::account_status_t, 10)
+      RETURNING id::text AS id`;
+    users.push(row!.id);
+    return row!.id;
+  };
+
+  const exportRow = async (userId: string, status = 'requested', daysAgo = 0) => {
+    const [row] = await owner<{ id: string }[]>`
+      INSERT INTO data_export_requests (user_id, status, requested_on, requested_at)
+      VALUES (${userId}::uuid, ${status}::export_status_t, CURRENT_DATE - ${daysAgo}::int,
+              now() - make_interval(days => ${daysAgo}::int))
+      RETURNING id::text AS id`;
+    return row!.id;
+  };
+
+  const rowOf = async (id: string) =>
+    (
+      await owner<
+        {
+          status: string;
+          storage_key: string | null;
+          error: string | null;
+          link_days: number | null;
+          bytes: string | null;
+        }[]
+      >`
+        SELECT status::text AS status, storage_key, error, bytes::text AS bytes,
+               round(extract(epoch FROM link_expires_at - ready_at) / 86400)::int AS link_days
+          FROM data_export_requests WHERE id = ${id}::uuid`
+    )[0] ?? null;
+
+  const build = (deps: Partial<Parameters<typeof createExportBuild>[0]> = {}) => {
+    const logger = recordingLogger();
+    return createExportBuild({ storage: exportsStorage, media, ...deps })
+      .handle({}, { database: worker, logger })
+      .then(() => logger);
+  };
+
+  const unzip = async (bytes: Uint8Array) => {
+    const dir = await mkdtemp(join(tmpdir(), 'p0691-'));
+    dirs.push(dir);
+    const path = join(dir, 'export.zip');
+    await writeFile(path, bytes);
+    const read = (name: string) => Bun.spawnSync(['unzip', '-p', path, name]).stdout.toString();
+    return {
+      list: Bun.spawnSync(['unzip', '-l', path]).stdout.toString(),
+      tested: Bun.spawnSync(['unzip', '-t', path]).exitCode,
+      read,
+      raw: (name: string) => new Uint8Array(Bun.spawnSync(['unzip', '-p', path, name]).stdout),
+    };
+  };
+
+  test("a member's archive: every file, opened by an independent reader; the other person only as a pseudonym", async () => {
+    const me = await member();
+    const other = await member();
+    const [low, high] = [me, other].sort() as [string, string];
+    await owner`
+      INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention)
+      VALUES (${me}::uuid, 'Ada', DATE '1995-01-01', 'woman', 'men', 'long_term')`;
+    await owner`
+      INSERT INTO devices (user_id, fingerprint_hash, platform, model)
+      VALUES (${me}::uuid, decode(repeat('ab', 32), 'hex'), 'ios', 'Synthetic phone')`;
+    const photoKey = `u/${me}/${run}/photo`;
+    const photo = new Uint8Array(4096).map((_, i) => (i * 13) % 256);
+    const [asset] = await owner<{ id: string }[]>`
+      INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status, face_match,
+                                moderation_status)
+      VALUES (${me}::uuid, 'photo', ${photoKey}, 'image/jpeg', ${photo.length}, 'active',
+              'not_required', 'approved')
+      RETURNING id::text AS id`;
+    await owner`
+      INSERT INTO profile_media (user_id, media_id, kind, position, is_main)
+      VALUES (${me}::uuid, ${asset!.id}::uuid, 'photo', 1, true)`;
+    s3.seed('media-originals', photoKey, photo, 'image/jpeg');
+    const [match] = await owner<{ id: string }[]>`
+      INSERT INTO matches (user_a, user_b, kind, intro_expires_at)
+      VALUES (${low}::uuid, ${high}::uuid, 'match', now() + interval '1 day')
+      RETURNING id::text AS id`;
+    const [chat] = await owner<{ id: string }[]>`
+      INSERT INTO conversations (kind, user_a, user_b, match_id, state, opened_via)
+      VALUES ('match', ${low}::uuid, ${high}::uuid, ${match!.id}::uuid, 'open', 'both_keep')
+      RETURNING id::text AS id`;
+    await owner`
+      INSERT INTO messages (conversation_id, sender_id, body, created_at)
+      VALUES (${chat!.id}::uuid, ${me}::uuid, 'Hello from me', now() - interval '3 minutes'),
+             (${chat!.id}::uuid, ${other}::uuid, 'Hello back', now() - interval '2 minutes')`;
+    await owner`
+      INSERT INTO messages (conversation_id, sender_id, body, deleted_at, created_at)
+      VALUES (${chat!.id}::uuid, ${other}::uuid, 'Taken back', now(), now() - interval '1 minute')`;
+    await owner`
+      INSERT INTO reactions (actor_id, target_id, kind, surface, client_reaction_id)
+      VALUES (${other}::uuid, ${me}::uuid, 'like', 'for_you', ${crypto.randomUUID()}::uuid),
+             (${me}::uuid, ${other}::uuid, 'like', 'for_you', ${crypto.randomUUID()}::uuid)`;
+    const id = await exportRow(me);
+
+    const logger = await build();
+    const row = (await rowOf(id))!;
+    expect(row).toMatchObject({ status: 'ready', storage_key: memberExportKey(id), error: null });
+    expect(row.link_days).toBe(7);
+    const bytes = await getObjectBytes(target('exports'), memberExportKey(id));
+    expect(bytes).not.toBeNull();
+    expect(Number(row.bytes)).toBe(bytes!.length);
+
+    const zip = await unzip(bytes!);
+    expect(zip.tested).toBe(0);
+    for (const name of [
+      'profile.json',
+      'photos.json',
+      `photos/1-${asset!.id}.jpg`,
+      'matches.json',
+      'messages.json',
+      'payments.json',
+      'README.txt',
+    ]) {
+      expect(zip.list).toContain(name);
+    }
+    expect(zip.raw(`photos/1-${asset!.id}.jpg`)).toEqual(photo);
+
+    const profile = JSON.parse(zip.read('profile.json')) as {
+      account: { id: string };
+      profile: { nickname: string };
+      devices: unknown[];
+    };
+    expect(profile.account.id).toBe(me);
+    expect(profile.profile.nickname).toBe('Ada');
+    expect(profile.devices).toEqual([
+      expect.objectContaining({ platform: 'ios', model: 'Synthetic phone' }),
+    ]);
+    const matches = JSON.parse(zip.read('matches.json')) as {
+      matches: unknown[];
+      reactions_given: unknown[];
+      liked_you_count: number;
+    };
+    expect(matches.matches).toEqual([expect.objectContaining({ with: 'person-1' })]);
+    expect(matches.reactions_given).toEqual([
+      expect.objectContaining({ target: 'person-1', kind: 'like' }),
+    ]);
+    expect(matches.liked_you_count).toBe(1);
+    const messages = JSON.parse(zip.read('messages.json')) as {
+      conversations: { with: string; messages: { sender: string; body: string | null }[] }[];
+    };
+    expect(messages.conversations[0]!.with).toBe('person-1');
+    expect(
+      messages.conversations[0]!.messages.map((m: { sender: string; body: string | null }) => [
+        m.sender,
+        m.body,
+      ]),
+    ).toEqual([
+      ['me', 'Hello from me'],
+      ['person-1', 'Hello back'],
+      ['person-1', null],
+    ]);
+
+    // Rule 12 and the security exclusions: never the other member, an object key or a hash.
+    const everything = [
+      'profile.json',
+      'photos.json',
+      'matches.json',
+      'messages.json',
+      'payments.json',
+      'README.txt',
+    ]
+      .map((name) => zip.read(name))
+      .join('\n');
+    expect(everything).not.toContain(other);
+    expect(everything).not.toContain(photoKey);
+    expect(everything).not.toContain('fingerprint');
+    expect(everything).not.toContain('Taken back');
+
+    // Counts only in the log.
+    const logged = JSON.stringify(logger.lines);
+    expect(logged).not.toContain(me);
+    expect(logged).not.toContain(memberExportKey(id));
+  });
+
+  test('an erased member is never exported; a held request is never built', async () => {
+    const erased = await member('deleted');
+    const gone = await exportRow(erased);
+    const waiting = await member();
+    const held = await exportRow(waiting, 'held');
+    await build();
+    await build();
+    expect(await rowOf(gone)).toMatchObject({
+      status: 'failed',
+      error: 'member_erased',
+      storage_key: null,
+    });
+    expect(await rowOf(held)).toMatchObject({ status: 'held', storage_key: null });
+  });
+
+  test('a stale claim is taken over; a fresh one is left alone', async () => {
+    const stale = await exportRow(await member());
+    const fresh = await exportRow(await member());
+    await owner`UPDATE data_export_requests SET status = 'building',
+                  claimed_at = now() - make_interval(secs => ${MEMBER_EXPORT_LEASE_MS / 1000 + 60}::int)
+                WHERE id = ${stale}::uuid`;
+    await owner`UPDATE data_export_requests SET status = 'building', claimed_at = now()
+                WHERE id = ${fresh}::uuid`;
+    for (let i = 0; i < 3; i += 1) await build();
+    expect(await rowOf(stale)).toMatchObject({ status: 'ready', error: null });
+    expect((await rowOf(fresh))!.status).toBe('building');
+  });
+
+  test('a failed build is retried by the admin retry and builds again over the same key', async () => {
+    const id = await exportRow(await member());
+    await build({ storage: () => ({ ok: false, missing: ['R2_BUCKET_EXPORTS'] }) });
+    expect(await rowOf(id)).toMatchObject({ status: 'failed', error: 'storage_not_configured' });
+    // The console's retry (admin-export-store.ts): failed → requested, error cleared.
+    await owner`UPDATE data_export_requests SET status = 'requested', error = NULL WHERE id = ${id}::uuid`;
+    for (let i = 0; i < 3 && (await rowOf(id))!.status !== 'ready'; i += 1) await build();
+    expect(await rowOf(id)).toMatchObject({ status: 'ready', storage_key: memberExportKey(id) });
+  });
+
+  test('exports.purge: an expired link loses its file; a 30-day-old row goes; a second run changes nothing', async () => {
+    const me = await member();
+    const expiring = await exportRow(me, 'requested', 2);
+    for (let i = 0; i < 5 && (await rowOf(expiring))!.status !== 'ready'; i += 1) await build();
+    expect(await rowOf(expiring)).toMatchObject({ status: 'ready', error: null });
+    await owner`UPDATE data_export_requests SET ready_at = now() - interval '8 days',
+                  link_expires_at = now() - interval '1 day' WHERE id = ${expiring}::uuid`;
+    const old = await exportRow(me, 'failed', 31);
+    const purge = () =>
+      createExportsPurge({ storage: exportsStorage, appEnv: 'test' }).handle(
+        {},
+        { database: worker, logger: recordingLogger() },
+      );
+    await purge();
+    expect(await rowOf(expiring)).toMatchObject({ status: 'expired', storage_key: null });
+    expect(await getObjectBytes(target('exports'), memberExportKey(expiring))).toBeNull();
+    expect(await rowOf(old)).toBeNull();
+    await purge();
+    expect(await rowOf(expiring)).toMatchObject({ status: 'expired', storage_key: null });
+  });
+});

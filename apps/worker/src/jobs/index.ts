@@ -28,6 +28,8 @@ import { evidencePurge } from './evidence-purge';
 import { createBackupsDump } from './backups-dump';
 import { createExportsAdminBuild } from './exports-admin-build';
 import { createExportsAdminPurge } from './exports-admin-purge';
+import { createExportBuild } from './export-build';
+import { createExportsPurge } from './exports-purge';
 import { createI18nPublishCheck, snapshotSourceFromProcess } from './i18n-publish';
 import { messagesPurge } from './messages-purge';
 import { createIntroAudioPurge } from './intro-audio-purge';
@@ -150,6 +152,12 @@ export const jobs: JobDefinition[] = [
   // Console exports (MOD-01-WRK-02): settings read when each job runs.
   createExportsAdminBuild({ storage: exportStorageFromProcess }),
   createExportsAdminPurge({
+    storage: exportStorageFromProcess,
+    appEnv: process.env.APP_ENV ?? 'local',
+  }),
+  // Member data exports (MOD-16-WRK-01, P-0691): the archive and its purge.
+  createExportBuild({ storage: exportStorageFromProcess, media: mediaStorageFromProcess }),
+  createExportsPurge({
     storage: exportStorageFromProcess,
     appEnv: process.env.APP_ENV ?? 'local',
   }),

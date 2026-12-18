@@ -32,8 +32,6 @@ export const pendingJobs: readonly PendingJob[] = [
   { name: 'waitlist.purge', owner: 'MOD-15' },
   { name: 'deletion.remind', owner: 'MOD-16' },
   { name: 'erasure.run', owner: 'MOD-16' },
-  { name: 'export.build', owner: 'MOD-16' },
-  { name: 'exports.purge', owner: 'MOD-16' },
   { name: 'holds.review', owner: 'MOD-16' },
   { name: 'sensitive.erase', owner: 'MOD-16' },
   { name: 'edge.import', owner: 'MOD-17' },
