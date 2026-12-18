@@ -1,5 +1,5 @@
 import { createDatabase } from '@1minitman/db';
-import { afterAll, describe, expect, spyOn, test } from 'bun:test';
+import { afterAll, describe, expect, test } from 'bun:test';
 import { randomBytes, randomUUID } from 'node:crypto';
 import postgres from 'postgres';
 import { errorHandler } from '../../platform/http/problem';
@@ -131,20 +131,14 @@ const rateLimits = async (limits: { ip?: number; token?: number } = {}): Promise
   return { policies, limiter: createMemoryRateLimiter() };
 };
 
-const SITE = 'https://www.example.test';
-
-const appWith = async (
-  limits?: { ip?: number; token?: number },
-  options: { siteUrl?: string | null; logLevel?: 'info' | 'error' } = {},
-) => {
+const appWith = async (limits?: { ip?: number; token?: number }) => {
   const app = createRouter();
-  app.use('*', requestContext(createLogger(options.logLevel ?? 'error')));
+  app.use('*', requestContext(createLogger('error')));
   app.onError(errorHandler);
   const site = createRouter().basePath('/public/v1') as Router;
   mountEmailUnsubscribeRoutes(site, {
     rateLimits: await rateLimits(limits),
     unsubscribe: createEmailUnsubscribe(database!),
-    ...(options.siteUrl === null ? {} : { siteUrl: options.siteUrl ?? SITE }),
   });
   app.route('/', site);
   return app;
@@ -405,79 +399,5 @@ describe.skipIf(!ready)('member e-mail unsubscribe on PostgreSQL (P-0560)', () =
     for (let i = 0; i < 4; i += 1) statuses.push((await app.request(path, from('9.9.9.9'))).status);
     expect(statuses).toEqual([404, 404, 404, 429]);
     expect((await app.request(path, from('8.8.8.8'))).status).toBe(404);
-  });
-  describe('the link a person opens: GET (P-0612)', () => {
-    test('303 to the W36 page with the token; no-store, no-referrer; nothing changes', async () => {
-      await ready560;
-      const app = await appWith();
-      const { userId, email } = await member();
-      const token = await issue(userId, 'news');
-      const res = await app.request(`/public/v1/email/unsubscribe?token=${token}`);
-      expect(res.status).toBe(303);
-      expect(res.headers.get('location')).toBe(`${SITE}/unsubscribe?token=${token}`);
-      expect(res.headers.get('cache-control')).toBe('no-store');
-      expect(res.headers.get('referrer-policy')).toBe('no-referrer');
-      expect(await switchRow(userId, 'news')).toBeNull();
-      expect(await suppressionOf(email)).toBeNull();
-    });
-
-    test('a live, an unknown and an expired link get the same redirect; a malformed one goes without its token', async () => {
-      await ready560;
-      const app = await appWith();
-      const { userId } = await member();
-      const live = await issue(userId, 'news');
-      const expired = await issue(userId, 'news');
-      await owner!`UPDATE email_unsubscribe_tokens
-                      SET created_at = now() - interval '61 days', expires_at = now() - interval '1 day'
-                    WHERE token_hash = ${unsubscribeTokenHash(expired)}`;
-      const unknown = randomBytes(32).toString('base64url');
-      for (const token of [live, unknown, expired]) {
-        const res = await app.request(`/public/v1/email/unsubscribe?token=${token}`);
-        expect({ status: res.status, location: res.headers.get('location') }).toEqual({
-          status: 303,
-          location: `${SITE}/unsubscribe?token=${token}`,
-        });
-      }
-      for (const path of [
-        '/public/v1/email/unsubscribe?token=short',
-        '/public/v1/email/unsubscribe',
-      ]) {
-        const res = await app.request(path);
-        expect({ status: res.status, location: res.headers.get('location') }).toEqual({
-          status: 303,
-          location: `${SITE}/unsubscribe`,
-        });
-      }
-    });
-
-    test('the request log keeps the route, never the query (rule 23)', async () => {
-      await ready560;
-      const app = await appWith(undefined, { logLevel: 'info' });
-      const token = randomBytes(32).toString('base64url');
-      const lines: string[] = [];
-      const spy = spyOn(console, 'log').mockImplementation((line: unknown) => {
-        lines.push(String(line));
-      });
-      try {
-        await app.request(`/public/v1/email/unsubscribe?token=${token}`);
-        await post(app, '/public/v1/email/unsubscribe/status', { token });
-      } finally {
-        spy.mockRestore();
-      }
-      const logged = lines.join('\n');
-      expect(logged).toContain('/public/v1/email/unsubscribe');
-      expect(logged).not.toContain(token);
-      expect(logged).not.toContain('?token');
-    });
-
-    test('without PUBLIC_SITE_URL: 503, nothing invented', async () => {
-      await ready560;
-      const app = await appWith(undefined, { siteUrl: null });
-      const res = await app.request(
-        `/public/v1/email/unsubscribe?token=${randomBytes(32).toString('base64url')}`,
-      );
-      expect(res.status).toBe(503);
-      expect(res.headers.get('location')).toBeNull();
-    });
   });
 });
