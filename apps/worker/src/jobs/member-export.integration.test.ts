@@ -243,6 +243,56 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('member data exports', () 
     expect(logged).not.toContain(memberExportKey(id));
   });
 
+  test('a block is told only to the blocker: the member blocked reads an unmatch (MOD-09 rule 12)', async () => {
+    const blocker = await member();
+    const blocked = await member();
+    const [low, high] = [blocker, blocked].sort() as [string, string];
+    const [match] = await owner<{ id: string }[]>`
+      INSERT INTO matches (user_a, user_b, kind, intro_expires_at)
+      VALUES (${low}::uuid, ${high}::uuid, 'match', now() + interval '1 day')
+      RETURNING id::text AS id`;
+    const [chat] = await owner<{ id: string }[]>`
+      INSERT INTO conversations (kind, user_a, user_b, match_id, state, opened_via)
+      VALUES ('match', ${low}::uuid, ${high}::uuid, ${match!.id}::uuid, 'open', 'both_keep')
+      RETURNING id::text AS id`;
+    // As block finalize (0106) leaves them: the block, the match ended by the blocker, the chat closed.
+    await owner`INSERT INTO blocks (blocker_id, blocked_id, surface, undo_until)
+                VALUES (${blocker}::uuid, ${blocked}::uuid, 'chat_actions', now() - interval '1 minute')`;
+    await owner`UPDATE matches SET status = 'blocked', ended_at = now(), ended_by = ${blocker}::uuid,
+                  ended_reason = 'block' WHERE id = ${match!.id}::uuid`;
+    await owner`UPDATE conversations SET state = 'closed', closed_at = now(), closed_reason = 'blocked'
+                WHERE id = ${chat!.id}::uuid`;
+    const ofBlocker = await exportRow(blocker);
+    const ofBlocked = await exportRow(blocked);
+    for (let i = 0; i < 4; i += 1) await build();
+    const read = async (id: string) => {
+      const zip = await unzip((await getObjectBytes(target('exports'), memberExportKey(id)))!);
+      return {
+        matches: JSON.parse(zip.read('matches.json')) as {
+          matches: { status: string; ended_reason: string; ended_by: string }[];
+        },
+        messages: JSON.parse(zip.read('messages.json')) as {
+          conversations: { closed_reason: string }[];
+        },
+      };
+    };
+    const blockerView = await read(ofBlocker);
+    expect(blockerView.matches.matches[0]).toMatchObject({
+      status: 'blocked',
+      ended_reason: 'block',
+      ended_by: 'me',
+    });
+    expect(blockerView.messages.conversations[0]).toMatchObject({ closed_reason: 'blocked' });
+    const blockedView = await read(ofBlocked);
+    expect(blockedView.matches.matches[0]).toMatchObject({
+      status: 'unmatched',
+      ended_reason: 'unmatch',
+      ended_by: 'person-1',
+    });
+    expect(blockedView.messages.conversations[0]).toMatchObject({ closed_reason: 'unmatched' });
+    expect(JSON.stringify(blockedView)).not.toContain('block');
+  });
+
   test('an erased member is never exported; a held request is never built', async () => {
     const erased = await member('deleted');
     const gone = await exportRow(erased);

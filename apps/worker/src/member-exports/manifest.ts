@@ -161,7 +161,14 @@ export const photoFileName = (meta: Row) =>
 export const readMatches = async (database: Database, memberId: string, people: Pseudonyms) => {
   const matches = await rows(
     database,
-    sql`SELECT id::text AS id, kind, status, created_at, intro_expires_at, ended_at, ended_reason,
+    // A block is never told to the member blocked (MOD-09 rule 12; messaging/domain/close.ts):
+    // for anyone but the blocker, a block reads as an unmatch.
+    sql`SELECT id::text AS id, kind,
+               CASE WHEN status = 'blocked' AND ended_by IS DISTINCT FROM ${memberId}::uuid
+                    THEN 'unmatched' ELSE status::text END AS status,
+               created_at, intro_expires_at, ended_at,
+               CASE WHEN ended_reason = 'block' AND ended_by IS DISTINCT FROM ${memberId}::uuid
+                    THEN 'unmatch' ELSE ended_reason END AS ended_reason,
                user_a::text AS user_a, user_b::text AS user_b,
                completed_by::text AS completed_by, ended_by::text AS ended_by,
                CASE WHEN user_a = ${memberId}::uuid THEN seen_by_a_at ELSE seen_by_b_at END
@@ -209,8 +216,17 @@ export const readMessages = async (database: Database, memberId: string, people:
     id === null ? null : id === memberId ? 'me' : people.of(String(id));
   const conversations = await rows(
     database,
+    // As for matches: `blocked` only for the member who blocked; the member blocked reads
+    // `unmatched`, as the app tells them (messaging/domain/close.ts, MOD-09 rule 12).
     sql`SELECT c.id::text AS id, c.kind, c.match_id::text AS match_id, c.state, c.opened_via,
-               c.closed_at, c.closed_reason, c.created_at, c.last_message_at,
+               c.closed_at,
+               CASE WHEN c.closed_reason = 'blocked' AND NOT EXISTS (
+                      SELECT 1 FROM blocks b
+                       WHERE b.blocker_id = ${memberId}::uuid
+                         AND b.blocked_id = CASE WHEN c.user_a = ${memberId}::uuid THEN c.user_b
+                                                 ELSE c.user_a END)
+                    THEN 'unmatched' ELSE c.closed_reason END AS closed_reason,
+               c.created_at, c.last_message_at,
                c.user_a::text AS user_a, c.user_b::text AS user_b,
                p.muted_until, p.archived_at, p.hidden_at, p.last_read_at, p.send_read_receipts,
                p.read_only_reason, p.joined_at
