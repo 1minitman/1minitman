@@ -539,6 +539,57 @@ describe.skipIf(!url)('the security incidents register on PostgreSQL', () => {
     expect((await json(res)).links).toEqual([link]);
   });
 
+  test('P-0699: the links of a break-glass close are answered in the contract shape, and kept on an update', async () => {
+    // Written as `closeBreakGlass` (packages/db) writes them: `type`, not `kind` (TRX-477).
+    const grantId = crypto.randomUUID();
+    const from = new Date(Date.now() - 3_600_000).toISOString();
+    const to = new Date().toISOString();
+    const stored = [
+      { type: 'admin_user_role', id: grantId },
+      { type: 'admin_audit_range', admin_id: lead.adminId, from, to },
+    ];
+    const [row] = await database.db.execute<{ id: string }>(sql`
+      INSERT INTO security_incidents (title, severity, category, created_by, links)
+      VALUES (${`Break-glass ${run}`}, 1, 'other', ${lead.adminId}::uuid,
+              ${JSON.stringify(stored)}::jsonb)
+      RETURNING id::text AS id`);
+    incidentIds.push(row!.id);
+    const answered = [
+      { kind: 'admin_user_role', id: grantId },
+      { kind: 'admin_audit_range', admin_id: lead.adminId, from, to },
+    ];
+
+    const got = await call(lead, 'GET', `/network/incidents/${row!.id}`);
+    expect(got.status).toBe(200);
+    expect((await json(got)).links).toEqual(answered);
+    let listed: Json | undefined;
+    let cursor: string | null = null;
+    do {
+      const res = await call(
+        lead,
+        'GET',
+        `/network/incidents?severity=1&limit=25${cursor ? `&cursor=${cursor}` : ''}`,
+      );
+      expect(res.status).toBe(200);
+      const page = await json(res);
+      listed ??= (page.items as Json[]).find((item) => item.id === row!.id);
+      cursor = page.next_cursor as string | null;
+    } while (cursor && !listed);
+    expect(listed?.links).toEqual(answered);
+
+    // An admin's link is added beside them; the stored break-glass links are not duplicated.
+    const detectionId = await detection();
+    const res = await call(
+      lead,
+      'PATCH',
+      `/network/incidents/${row!.id}`,
+      { links: [{ kind: 'detection', id: detectionId }], reason },
+      { 'if-match': got.headers.get('etag') ?? '' },
+    );
+    expect(res.status).toBe(200);
+    expect((await json(res)).links).toEqual([...answered, { kind: 'detection', id: detectionId }]);
+  });
+
   test('rule 14: a link to an unknown row is 404 and opens nothing', async () => {
     const title = `Unlinked ${run}`;
     const res = await call(lead, 'POST', '/network/incidents', {
