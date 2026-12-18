@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { AdminPriceCreateSchema } from '@1minitman/contracts';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
 import {
   adminMfaFactors,
@@ -17,14 +16,7 @@ import { testAppDeps } from '../../platform/observability/test-support';
 import type { ObjectRef, ObjectStorage } from '../../platform/storage';
 import { createAdminAccess, type AdminAccess } from '../admin-access';
 import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
-import {
-  createAdminBillingStore,
-  createAdminBillingWrites,
-  matrixUpdateExecutor,
-  priceCreateExecutor,
-  registerBillingChangeExecutors,
-  resyncEventId,
-} from './index';
+import { createAdminBillingStore, createAdminBillingWrites, resyncEventId } from './index';
 
 // MOD-10-API-10a (P-0523; [ADM A19], [ADM A21], [ADM A22], [ADM A23]; TRX-311) on PostgreSQL,
 // through the routes with a real admin session. Every billing row is synthetic and this run's own,
@@ -32,7 +24,7 @@ import {
 
 const url = process.env.ADMIN_DATABASE_URL;
 
-type Who = { adminId: string; cookie: string; sessionId: string };
+type Who = { adminId: string; cookie: string };
 type Json = Record<string, unknown>;
 
 describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () => {
@@ -53,8 +45,6 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
   let outsider: Who;
   let ops: Who;
   let reconciler: Who;
-  let pricer: Who;
-  let approver: Who;
   let n = 0;
 
   const makeAdmin = async (label: string, permissions: string[]): Promise<Who> => {
@@ -103,17 +93,9 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
       mfaFactorId: factor!.id,
       idleMinutes: 30,
     });
-    // A21 changes need a recent re-authentication (plans.manage).
-    await withAdminTx(database, (tx) =>
-      tx
-        .update(adminSessions)
-        .set({ reauthAt: new Date() })
-        .where(eq(adminSessions.id, issued.sessionId)),
-    );
     admins.push(adminId);
     return {
       adminId,
-      sessionId: issued.sessionId,
       cookie: sessionCookie('local', issued.token, new Date(Date.now() + 3_600_000)).split(';')[0]!,
     };
   };
@@ -135,7 +117,7 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
       surfaces: {
         ...base.surfaces,
         auth: { ...base.surfaces.auth, admin: createAdminGuards(access.ports) },
-        adminAccess: { readMe: access.readMe, approvals: access.approvals },
+        adminAccess: { readMe: access.readMe },
         ...(withBilling
           ? {
               adminBilling: createAdminBillingStore(database),
@@ -150,14 +132,11 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
   beforeAll(async () => {
     database = createDatabase({ url: url ?? '', surface: 'admin', appEnv: 'local', max: 4 });
     access = createAdminAccess({ appEnv: 'local', database });
-    registerBillingChangeExecutors(access.approvalRegistry);
     finance = await makeAdmin('finance', ['billing.read']);
     analyst = await makeAdmin('analyst', ['analytics.read', 'offers.read', 'offers.publish']);
     outsider = await makeAdmin('outsider', ['media.moderate']);
     ops = await makeAdmin('ops', ['billing.read', 'billing.webhooks_replay']);
     reconciler = await makeAdmin('reconciler', ['billing.reconcile']);
-    pricer = await makeAdmin('pricer', ['billing.read', 'plans.manage']);
-    approver = await makeAdmin('approver', ['billing.read', 'plans.manage', 'approvals.decide']);
     app = makeApp(true);
     bare = makeApp(false);
   });
@@ -773,218 +752,5 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
     const [stored] = await database.db.execute<{ status: string; note: string; by: string }>(sql`
       SELECT status, note, explained_by::text AS by FROM reconciliation_items WHERE id = ${item!.id}::uuid`);
     expect({ ...stored }).toEqual({ status: 'explained', note, by: reconciler.adminId });
-  });
-
-  // ---------------------------------------------------------------- P-0528: A21 changes
-
-  const send = async (who: Who, method: string, path: string, body: unknown) => {
-    const res = await app.request(`/admin/v1${path}`, {
-      method,
-      headers: {
-        cookie: who.cookie,
-        'cf-connecting-ip': '203.0.113.9',
-        'idempotency-key': crypto.randomUUID(),
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify(body),
-    });
-    return { status: res.status, body: (await res.json()) as Json };
-  };
-  const decide = (approvalId: string) =>
-    access.approvals.approve(
-      {
-        caller: { ip: '203.0.113.9', userAgent: 'billing-test' },
-        adminId: approver.adminId,
-        sessionId: approver.sessionId,
-      },
-      approvalId,
-      null,
-    );
-  const actionsOf = async (approvalId: string) =>
-    (
-      await database.db.execute<{ action: string }>(sql`
-        SELECT action FROM admin_audit_log WHERE approval_id = ${approvalId}::uuid ORDER BY action`)
-    ).map((r) => r.action);
-  const versions = async (product: string, provider: string) =>
-    (
-      await database.db.execute<{
-        id: string;
-        version: number;
-        amount: number;
-        trial: number;
-        store: string;
-        open: boolean;
-        approval: string | null;
-      }>(sql`
-        SELECT p.id::text AS id, p.version, p.amount_usd_cents::int AS amount, p.trial_days AS trial,
-               p.provider_product_id AS store, p.valid_to IS NULL AS open, p.approval_id::text AS approval
-          FROM prices p JOIN products pr ON pr.id = p.product_id
-         WHERE pr.code = ${product} AND p.provider = ${provider}::payment_provider_t
-         ORDER BY p.version`)
-    ).map((r) => ({ ...r }));
-
-  test('A21 price change: approved by a second admin, one new version with the current store id; a retry writes nothing', async () => {
-    const before = await versions('premium_monthly', 'flutterwave');
-    const open = before.find((v) => v.open)!;
-    try {
-      // Rule 12: only Premium has a trial; the request is refused before anything is asked.
-      const gold = await send(pricer, 'POST', '/prices', {
-        product: 'gold_monthly',
-        provider: 'flutterwave',
-        amount_usd_cents: 1000,
-        trial_days: 3,
-        reason,
-      });
-      expect([gold.status, reasonOf(gold.body)]).toEqual([422, 'validation']);
-      // A trial is at most 30 days.
-      const long = await send(pricer, 'POST', '/prices', {
-        product: 'premium_monthly',
-        provider: 'flutterwave',
-        amount_usd_cents: 300,
-        trial_days: 31,
-        reason,
-      });
-      expect([long.status, reasonOf(long.body)]).toEqual([422, 'validation']);
-      // Both layers hold the cap: the request schema and the executor's own parse of the stored change.
-      const longTrial = {
-        product: 'premium_monthly',
-        provider: 'flutterwave',
-        amount_usd_cents: 300,
-        trial_days: 31,
-      };
-      expect(AdminPriceCreateSchema.safeParse({ ...longTrial, reason }).success).toBe(false);
-      expect(priceCreateExecutor.parse(longTrial)).toBeNull();
-      expect(priceCreateExecutor.parse({ ...longTrial, trial_days: 30 })).not.toBeNull();
-      const asked = await send(pricer, 'POST', '/prices', {
-        product: 'premium_monthly',
-        provider: 'flutterwave',
-        amount_usd_cents: 300,
-        trial_days: 3,
-        reason,
-      });
-      expect(asked.status).toBe(202);
-      const approvalId = asked.body.approval_id as string;
-      // Nothing changed before the approval.
-      expect(await versions('premium_monthly', 'flutterwave')).toEqual(before);
-      expect(await decide(approvalId)).toMatchObject({ ok: true });
-      const after = await versions('premium_monthly', 'flutterwave');
-      const fresh = after.find((v) => v.approval === approvalId)!;
-      expect(fresh).toMatchObject({ version: open.version + 1, amount: 300, trial: 3, open: true });
-      // The store product id is the current version's, never typed: a placeholder stays one.
-      expect(fresh.store).toBe(open.store);
-      expect(after.find((v) => v.id === open.id)!.open).toBe(false);
-      expect(after.filter((v) => v.open)).toHaveLength(1);
-      expect(await actionsOf(approvalId)).toEqual([
-        'approval.approve',
-        'approval.execute',
-        'billing.price.create',
-        'billing.price.create.request',
-      ]);
-      // A retried execution of the same approval writes no second version.
-      await withAdminTx(database, (tx) =>
-        priceCreateExecutor.execute(tx, {
-          approvalId,
-          targetId: 'premium_monthly/flutterwave',
-          change: {
-            product: 'premium_monthly',
-            provider: 'flutterwave',
-            amount_usd_cents: 300,
-            trial_days: 3,
-          },
-        } as never),
-      );
-      expect(await versions('premium_monthly', 'flutterwave')).toEqual(after);
-
-      // Closing it: approved, the version closes; closing it again is refused.
-      const close = await send(pricer, 'POST', `/prices/${fresh.id}/close`, { reason });
-      expect(close.status).toBe(202);
-      expect(await decide(close.body.approval_id as string)).toMatchObject({ ok: true });
-      expect(
-        (await versions('premium_monthly', 'flutterwave')).find((v) => v.id === fresh.id)!.open,
-      ).toBe(false);
-      const again = await send(pricer, 'POST', `/prices/${fresh.id}/close`, { reason });
-      expect([again.status, reasonOf(again.body)]).toEqual([409, 'illegal_state']);
-      // plans.manage is needed.
-      expect(
-        (
-          await send(finance, 'POST', '/prices', {
-            product: 'premium_monthly',
-            provider: 'flutterwave',
-            amount_usd_cents: 300,
-            trial_days: 0,
-            reason,
-          })
-        ).status,
-      ).toBe(403);
-    } finally {
-      // The seeded price is shared with other suites: put it back as it was.
-      await withAdminTx(database, async (tx) => {
-        await tx.execute(sql`DELETE FROM prices WHERE id IN (
-          SELECT p.id FROM prices p JOIN products pr ON pr.id = p.product_id
-           WHERE pr.code = 'premium_monthly' AND p.provider = 'flutterwave' AND p.approval_id IS NOT NULL)`);
-        await tx.execute(
-          sql`UPDATE prices SET valid_to = NULL, is_active = true WHERE id = ${open.id}::uuid`,
-        );
-      });
-    }
-  });
-
-  test('A21 matrix: approved, the cell changes and the version rises; read-only cells are 422 listing them; a retry writes nothing', async () => {
-    const cell = async () =>
-      (
-        await database.db.execute<{ value: unknown; version: number }>(sql`
-          SELECT (SELECT value FROM role_entitlements WHERE role = 'ACTIVE' AND entitlement_key = 'chat.read_receipts') AS value,
-                 (SELECT version::int FROM entitlement_matrix_version) AS version`)
-      )[0]!;
-    const start = await cell();
-    try {
-      const readOnly = await send(pricer, 'PUT', '/entitlements/matrix', {
-        changes: [
-          { role: 'SUPER', key: 'spotlight.turns_per_week', value: 5 },
-          { role: 'ACTIVE', key: 'discovery.specs_per_day', value: 60 },
-        ],
-        reason,
-      });
-      expect(readOnly.status).toBe(422);
-      expect(readOnly.body.read_only_keys).toEqual([
-        'discovery.specs_per_day',
-        'spotlight.turns_per_week',
-      ]);
-      const wrong = await send(pricer, 'PUT', '/entitlements/matrix', {
-        changes: [{ role: 'ACTIVE', key: 'chat.read_receipts', value: 3 }],
-        reason,
-      });
-      expect(wrong.status).toBe(422);
-      const asked = await send(pricer, 'PUT', '/entitlements/matrix', {
-        changes: [{ role: 'ACTIVE', key: 'chat.read_receipts', value: !start.value }],
-        reason,
-      });
-      expect(asked.status).toBe(202);
-      const approvalId = asked.body.approval_id as string;
-      expect(await decide(approvalId)).toMatchObject({ ok: true });
-      const changed = await cell();
-      expect(changed.value).toBe(!start.value);
-      expect(changed.version).toBeGreaterThan(start.version);
-      expect(await actionsOf(approvalId)).toEqual([
-        'approval.approve',
-        'approval.execute',
-        'billing.matrix.update',
-        'billing.matrix.update.request',
-      ]);
-      // A retried execution of the same approval writes nothing and raises no version.
-      await withAdminTx(database, (tx) =>
-        matrixUpdateExecutor.execute(tx, {
-          approvalId,
-          targetId: null,
-          change: { changes: [{ role: 'ACTIVE', key: 'chat.read_receipts', value: !start.value }] },
-        } as never),
-      );
-      expect(await cell()).toEqual(changed);
-    } finally {
-      await withAdminTx(database, (tx) =>
-        tx.execute(sql`UPDATE role_entitlements SET value = ${JSON.stringify(start.value)}::jsonb
-                        WHERE role = 'ACTIVE' AND entitlement_key = 'chat.read_receipts'`),
-      );
-    }
   });
 });

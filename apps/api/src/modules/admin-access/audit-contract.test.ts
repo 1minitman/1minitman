@@ -146,22 +146,6 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     writes: [[]],
     proof: `${BILLING}A22: offers are read-only; publishing is 409 offers_disabled and writes nothing`,
   },
-  // MOD-10 A21 changes (MOD-10-API-10c, P-0528, TRX-311): approval-gated (plans.manage).
-  'POST /admin/v1/prices': gated(
-    'billing.price.create',
-    `${BILLING}A21 price change: approved by a second admin, one new version with the current store id; a retry writes nothing`,
-    'MOD-10',
-  ),
-  'POST /admin/v1/prices/{id}/close': gated(
-    'billing.price.close',
-    `${BILLING}A21 price change: approved by a second admin, one new version with the current store id; a retry writes nothing`,
-    'MOD-10',
-  ),
-  'PUT /admin/v1/entitlements/matrix': gated(
-    'billing.matrix.update',
-    `${BILLING}A21 matrix: approved, the cell changes and the version rises; read-only cells are 422 listing them; a retry writes nothing`,
-    'MOD-10',
-  ),
   // MOD-10 A19 writes (MOD-10-API-10b, P-0524, TRX-311): each one audit action with the reason.
   'POST /admin/v1/billing/webhooks/{id}/replay': {
     module: 'MOD-10',
@@ -1153,8 +1137,7 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus MOD-13-API-09b's reveal (P-0588).
     // Plus MOD-10-API-10a's offer publish, refused (P-0523).
     // Plus MOD-10-API-10b's three A19 writes (P-0524).
-    // Plus MOD-10-API-10c's three A21 approval-gated changes (P-0528).
-    expect(writes.length).toBe(214);
+    expect(writes.length).toBe(211);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

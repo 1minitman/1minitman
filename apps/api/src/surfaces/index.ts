@@ -1023,7 +1023,6 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       ...(deps.invoiceStorage ? { invoices: deps.invoiceStorage } : {}),
       ...(deps.adminBillingWrites ? { writes: deps.adminBillingWrites } : {}),
       idempotency: deps.idempotency,
-      ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
     });
     mountCmsAdminRoutes(router, {
       guards: deps.auth.admin,

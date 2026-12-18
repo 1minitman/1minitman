@@ -1,7 +1,4 @@
 import {
-  adminMatrixUpdateRoute,
-  adminPriceCloseRoute,
-  adminPriceCreateRoute,
   adminBillingDriftResyncRoute,
   adminBillingDriftRoute,
   adminBillingReconciliationExplainRoute,
@@ -33,13 +30,6 @@ import type { Router } from '../../../platform/http/router';
 import { idempotent, type IdempotencyStore } from '../../../platform/idempotency';
 import type { Bucket, ObjectStorage } from '../../../platform/storage';
 import { auditContextFrom } from '../../admin-access';
-import { requestApproval, type ApprovalRequester } from '../../platform-config';
-import {
-  MATRIX_UPDATE_ACTION,
-  PRICE_CLOSE_ACTION,
-  PRICE_CREATE_ACTION,
-  priceTarget,
-} from '../infrastructure/billing-executors';
 import type { AdminBillingStore } from '../infrastructure/admin-billing-store';
 import type { AdminBillingWrites } from '../infrastructure/admin-billing-writes';
 
@@ -57,8 +47,6 @@ export interface AdminBillingReadRoutesDeps {
   /** MOD-10-API-10b (P-0524): the A19 writes. Absent, they answer 503 after their guard. */
   writes?: AdminBillingWrites;
   idempotency?: IdempotencyStore;
-  /** MOD-10-API-10c (P-0528): the approval engine for A21 changes. Absent, they answer 503. */
-  approvals?: ApprovalRequester;
 }
 
 export const mountAdminBillingReadRoutes = (
@@ -105,13 +93,6 @@ export const mountAdminBillingReadRoutes = (
     deps.guards.requireAdmin('billing.reconcile'),
     ...once,
   );
-  const manage = deps.guards.requireAdmin('plans.manage');
-  router.on('POST', ['/prices', '/prices/:id/close'], manage, ...once);
-  router.on('PUT', '/entitlements/matrix', manage, ...once);
-  const approvals = (): ApprovalRequester => {
-    if (!deps.approvals || !deps.idempotency) throw new ProblemError('dependency_unavailable');
-    return deps.approvals;
-  };
   const writes = (): AdminBillingWrites => {
     if (!deps.writes || !deps.idempotency) throw new ProblemError('dependency_unavailable');
     return deps.writes;
@@ -206,44 +187,6 @@ export const mountAdminBillingReadRoutes = (
     const { reason, note } = c.req.valid('json');
     const context = auditContextFrom(c, { permissionKey: 'billing.reconcile', reason });
     return send(c, await writes().explainReconciliation(context, c.req.valid('param').id, note));
-  });
-
-  // P-0528: A21 changes, asked for approval (202); the executors write on approval.
-  router.openapi(adminPriceCreateRoute, async (c) => {
-    const { reason, approver_id, ...change } = c.req.valid('json');
-    return c.json(
-      await requestApproval(
-        c,
-        approvals(),
-        { action: PRICE_CREATE_ACTION, targetId: priceTarget(change), change },
-        { reason, approver_id },
-      ),
-      202,
-    );
-  });
-  router.openapi(adminPriceCloseRoute, async (c) => {
-    const { reason, approver_id } = c.req.valid('json');
-    return c.json(
-      await requestApproval(
-        c,
-        approvals(),
-        { action: PRICE_CLOSE_ACTION, targetId: c.req.valid('param').id, change: {} },
-        { reason, approver_id },
-      ),
-      202,
-    );
-  });
-  router.openapi(adminMatrixUpdateRoute, async (c) => {
-    const { reason, approver_id, changes } = c.req.valid('json');
-    return c.json(
-      await requestApproval(
-        c,
-        approvals(),
-        { action: MATRIX_UPDATE_ACTION, targetId: null, change: { changes } },
-        { reason, approver_id },
-      ),
-      202,
-    );
   });
 
   return router;

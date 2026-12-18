@@ -231,12 +231,6 @@ export const NO_SUCCESS: Record<string, string> = {
     'needs a member id; the scan names no member, so it is 404 (MOD-10-API-10b, proved in admin-billing.integration.test.ts)',
   'POST /billing/reconciliation/items/{id}/explain':
     'needs an open reconciliation difference; the scan stores none (MOD-10-API-10b, proved in admin-billing.integration.test.ts)',
-  'POST /prices':
-    'A21 change (MOD-10-API-10c): plans.manage needs a recent re-authentication, which the scan does not perform; proved in admin-billing.integration.test.ts',
-  'POST /prices/{id}/close':
-    'A21 change (MOD-10-API-10c): plans.manage needs a recent re-authentication, which the scan does not perform; proved in admin-billing.integration.test.ts',
-  'PUT /entitlements/matrix':
-    'A21 change (MOD-10-API-10c): plans.manage needs a recent re-authentication, which the scan does not perform; proved in admin-billing.integration.test.ts',
   'POST /offers/{id}/publish':
     'A22 is deferred (OD-01): publishing always answers 409 offers_disabled (MOD-10-API-10a)',
   'POST /support/tickets/{id}/messages':

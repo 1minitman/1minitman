@@ -647,36 +647,3 @@ export const AdminReconciliationItemSchema = z
     explained_at: at,
   })
   .openapi('AdminReconciliationItem');
-
-// ---------------------------------------------------------------------- A21 changes (P-0528)
-
-const approvalFields = { reason: AdminReasonSchema, approver_id: uuid.optional() };
-
-export const AdminPriceCreateSchema = z
-  .object({
-    product: z.string().regex(/^[a-z_]+$/),
-    provider: z.enum(['app_store', 'google_play', 'flutterwave']),
-    amount_usd_cents: z.number().int().positive(),
-    trial_days: z.number().int().min(0).max(30),
-    ...approvalFields,
-  })
-  .openapi('AdminPriceCreate');
-
-export const AdminPriceCloseSchema = z.object(approvalFields).openapi('AdminPriceClose');
-
-export const AdminMatrixUpdateSchema = z
-  .object({
-    changes: z
-      .array(
-        z.object({
-          role: z.enum(['BASIC', 'PENDING_REVIEW', 'ACTIVE', 'CLASSIC', 'SUPER']),
-          key: z.string().regex(/^[a-z_]+\.[a-z_]+$/),
-          /** `null` is "unlimited" for an `int_or_unlimited` cell. */
-          value: z.union([z.boolean(), z.number().int().min(0), z.null()]),
-        }),
-      )
-      .min(1)
-      .max(200),
-    ...approvalFields,
-  })
-  .openapi('AdminMatrixUpdate');
