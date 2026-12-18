@@ -1589,7 +1589,8 @@ const app = createApp({
     },
     // MOD-05-API-03a: Member 360 and the row-level reveal on the admin pool.
     member360: {
-      reads: createMember360Store(adminDatabase),
+      // GAP-MOD05-14 (P-0674): media renditions signed for the console, as the member side.
+      reads: createMember360Store(adminDatabase, variantSigner ? { signer: variantSigner } : {}),
       rowReveals: createRowReveals({ store: createRowRevealStore(adminDatabase) }),
     },
     configAdmin: {
