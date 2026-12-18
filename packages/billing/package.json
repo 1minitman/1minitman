@@ -1,0 +1,19 @@
+{
+  "name": "@1minitman/billing",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Server-only billing code shared by the API and the worker: the RevenueCat client (secret key) and what its records mean. No client app may depend on it.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:",
+    "bun": "catalog:",
+    "typescript": "catalog:"
+  }
+}

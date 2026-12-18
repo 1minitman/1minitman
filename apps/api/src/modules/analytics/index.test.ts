@@ -25,6 +25,7 @@ test('the module answers 503 while no batch maximum is set', async () => {
   const member = {
     memberId: '01936f8e-0000-7000-8000-000000000001',
     sessionId: '01936f8e-0000-7000-8000-000000000002',
+    clientKind: 'app' as const,
   };
   const event = {
     id: '00000000-0000-4000-8000-000000000001',
@@ -47,6 +48,7 @@ test('a given limit replaces the default', async () => {
   const member = {
     memberId: '01936f8e-0000-7000-8000-000000000001',
     sessionId: '01936f8e-0000-7000-8000-000000000002',
+    clientKind: 'app' as const,
   };
   const event = {
     id: '00000000-0000-4000-8000-000000000001',
@@ -67,6 +69,7 @@ test('with a limit, the batch runs in the member transaction on the given databa
   const member = {
     memberId: '01936f8e-0000-7000-8000-000000000001',
     sessionId: '01936f8e-0000-7000-8000-000000000002',
+    clientKind: 'app' as const,
   };
   const event = {
     id: '00000000-0000-4000-8000-000000000001',

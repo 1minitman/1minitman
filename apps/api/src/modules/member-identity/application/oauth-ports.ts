@@ -1,3 +1,4 @@
+import type { ClientKind } from '../../../platform/auth';
 import type { OAuthProvider, ProviderIdentity } from '../domain/provider-token';
 import type { IntegrityVerdict } from '../domain/device';
 
@@ -35,6 +36,8 @@ export interface PendingLink {
     platform: 'ios' | 'android' | 'web';
     integrity: IntegrityVerdict;
     ip: string | null;
+    /** The link's starting request (P-0517); a link stored before it has none, read as app. */
+    clientKind?: ClientKind;
     /**
      * Display only, already cleaned and cut by the route (TRX-182, P-0316). Optional: a link
      * created before these were carried reads without them.

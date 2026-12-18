@@ -7,6 +7,7 @@ import {
   assertUploadDeclaration,
   DEFAULT_DOWNLOAD_URL_SECONDS,
   DEFAULT_UPLOAD_URL_SECONDS,
+  DIGEST_HEAD_BYTES,
   type Bucket,
   type ObjectDigest,
   type ObjectRef,
@@ -169,11 +170,15 @@ export const createR2Storage = (config: R2StorageConfig): ObjectStorage => {
         }
         // Chunk by chunk: the object is never held whole, and reading stops past the ceiling.
         const hash = createHash('sha256');
+        const head = new Uint8Array(DIGEST_HEAD_BYTES);
         let bytes = 0;
         const reader = (res.body as ReadableStream<Uint8Array>).getReader();
         for (;;) {
           const { done, value } = await reader.read();
           if (done) break;
+          if (bytes < DIGEST_HEAD_BYTES) {
+            head.set(value.subarray(0, DIGEST_HEAD_BYTES - bytes), bytes);
+          }
           bytes += value.byteLength;
           if (bytes > options.maxBytes) {
             await reader.cancel();
@@ -181,7 +186,12 @@ export const createR2Storage = (config: R2StorageConfig): ObjectStorage => {
           }
           hash.update(value);
         }
-        return { outcome: 'hashed', sha256: hash.digest('hex'), bytes };
+        return {
+          outcome: 'hashed',
+          sha256: hash.digest('hex'),
+          bytes,
+          head: head.slice(0, Math.min(bytes, DIGEST_HEAD_BYTES)),
+        };
       });
     },
 

@@ -4,6 +4,7 @@ export {
   createAdminGuards,
   currentAdmin,
   denyAllAdminAuthPorts,
+  requireAnyAdmin,
 } from './admin';
 export type {
   AdminAuthPorts,
@@ -31,9 +32,11 @@ export type {
   MemberGuards,
   RecentAuthCheck,
   RequireMemberOptions,
+  RestrictionReader,
+  RestrictionScope,
   SessionDenyList,
 } from './member';
-export type { AdminPrincipal, MemberPrincipal } from './principals';
+export type { AdminPrincipal, ClientKind, MemberPrincipal } from './principals';
 export {
   createRedisSessionDenyList,
   SESSION_DENY_LIST_TIMEOUT_MS,

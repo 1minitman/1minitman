@@ -6,6 +6,8 @@ import Entry from '@/app/index';
 import { AppError } from '@/lib/errors';
 import { BOOTSTRAP_STEPS, type BootstrapStep } from '@/lib/bootstrap-steps';
 import { reportError } from '@/lib/sentry';
+import { useSessionStore } from '@/stores/session';
+import { AUTH_LINKS } from '@/lib/auth/links';
 
 jest.mock('expo-router', () => {
   const { Text } = jest.requireActual<typeof ReactNative>('react-native');
@@ -27,12 +29,20 @@ const network = (isConnected: boolean) =>
 const refresh = jest.mocked(NetInfo.refresh);
 
 const startedOn = Platform.OS;
+/** The links as shipped; a test that changes them gets them back. */
+const SHIPPED_LINKS = { ...AUTH_LINKS };
+const setLinks = (links: typeof AUTH_LINKS) => {
+  for (const key of Object.keys(AUTH_LINKS) as (keyof typeof AUTH_LINKS)[]) delete AUTH_LINKS[key];
+  Object.assign(AUTH_LINKS, links);
+};
 beforeEach(() => {
   Platform.OS = startedOn;
   jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
 });
 afterEach(() => {
   mockSteps.length = 0;
+  useSessionStore.getState().clear();
+  setLinks(SHIPPED_LINKS);
   jest.restoreAllMocks();
 });
 
@@ -46,7 +56,27 @@ describe('A0 entry', () => {
     expect(screen.getByTestId('splash.slogan')).toHaveTextContent("Don't waste my time.");
   });
 
-  it('goes on to the first screen once the app has started', async () => {
+  it('keeps the tabs for a device with no session while the welcome flow leads nowhere', async () => {
+    setLinks({});
+    refresh.mockResolvedValue(network(true));
+    await render(<Entry />);
+    await waitFor(() => expect(screen.getByTestId('redirect')).toHaveTextContent('/specs'));
+  });
+
+  it('a signed-out start opens the welcome flow at A1, with the links as shipped (P-0658)', async () => {
+    refresh.mockResolvedValue(network(true));
+    await render(<Entry />);
+    await waitFor(() => expect(screen.getByTestId('redirect')).toHaveTextContent('/welcome/1'));
+  });
+
+  it('goes on to home for a signed-in active member', async () => {
+    useSessionStore.getState().setMember({
+      id: '0190a000-0000-7000-8000-000000000216',
+      status: 'active',
+      onboarding_step: 10,
+      onboarding_completed_at: '2026-12-01T00:00:00.000Z',
+      locale: 'en',
+    });
     refresh.mockResolvedValue(network(true));
     await render(<Entry />);
     await waitFor(() => expect(screen.getByTestId('redirect')).toHaveTextContent('/specs'));

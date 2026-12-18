@@ -17,6 +17,8 @@ import { testAppDeps } from '../../platform/observability/test-support';
 import { adminScopes, createAdminAccess, type AdminAccess } from '../admin-access';
 import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
 import { createVariantSigner } from '../member-profile';
+import { adminReportGetRoute } from '@1minitman/contracts/routes';
+import { expectContract } from '../../surfaces/contract-response.test-support';
 import { postgresSafetyReports, type SafetyReports } from './index';
 
 // MOD-09-API-07 on PostgreSQL (P-0491; rules 15–18; TRX-283): A14 reports triage, resolve and
@@ -322,6 +324,38 @@ describe.skipIf(!url || !ownerUrl)('A14 reports on PostgreSQL', () => {
     const evidence = await call(ghana, 'POST', `/reports/${ng.id}/evidence`, { reason });
     expect(evidence.status).toBe(404);
     expect((await auditOf(ng.id)).length).toBe(0);
+  });
+
+  test('one report by id (P-0653): the list’s item and its version; out of scope or unknown is 404; nothing audited', async () => {
+    const ng = await report({ country: 'NG' });
+    const theirs = await report({ claimedBy: other.adminId });
+    const route = adminReportGetRoute;
+    const got = await call(global, 'GET', `/reports/${ng.id}`);
+    const one = (await expectContract(route, got, 200)) as Json;
+    const listed = (
+      (await json(await call(global, 'GET', `/reports?public_ref=${await refOf(ng.id)}`)))
+        .items as Json[]
+    )[0]!;
+    expect(one).toEqual(listed);
+    // The ETag is the version a triage asks for.
+    const etag = got.headers.get('etag')!;
+    expect(
+      (
+        await call(
+          global,
+          'PATCH',
+          `/reports/${ng.id}`,
+          { severity: 2, reason },
+          { 'if-match': etag },
+        )
+      ).status,
+    ).toBe(200);
+    await expectContract(route, await call(ghana, 'GET', `/reports/${ng.id}`), 404);
+    await expectContract(route, await call(queue, 'GET', `/reports/${theirs.id}`), 404);
+    await expectContract(route, await call(global, 'GET', `/reports/${crypto.randomUUID()}`), 404);
+    await expectContract(route, await call(global, 'GET', '/reports/not-a-uuid'), 422);
+    expect((await auditOf(theirs.id)).length).toBe(0);
+    expect((await auditOf(ng.id)).map((row) => row.action)).toEqual(['report.triage']);
   });
 
   test('rule 15: a queue reviewer sees unclaimed reports and their own claims, not another’s', async () => {
@@ -675,6 +709,50 @@ describe.skipIf(!url || !ownerUrl)('A14 reports on PostgreSQL', () => {
       ['report.evidence.view', reason, 'conversations.read_reported'],
       ['report.evidence.view', 'second look at the shots', 'conversations.read_reported'],
     ]);
+  });
+
+  test('the evidence order is stable when items share their frozen time: time, then kind, then id (P-0558)', async () => {
+    const r = await report();
+    const [media] = await database.db.execute<{ id: string }>(sql`
+      INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes)
+      VALUES (${r.reporter}::uuid, 'evidence', ${`t/${run}/same-time`}, 'image/jpeg', 1000)
+      RETURNING id::text AS id`);
+    await database.db.execute(sql`
+      UPDATE media_assets SET variants = ${JSON.stringify({
+        review: { key: `u/${r.reporter}/${media!.id}/review.jpg`, mime: 'image/jpeg' },
+      })}::jsonb WHERE id = ${media!.id}::uuid`);
+    // One frozen time for all three, and ids in the reverse of the expected order (uuid_v7 is
+    // random within a millisecond, so ids never decide it): only the kind rank orders them.
+    const frozen = '2026-12-01T12:00:00+00:00';
+    const ids = [3, 2, 1].map(
+      (n) => `0190a5a0-0000-7000-8000-${run.replace(/[^0-9a-f]/g, '0')}000${n}`,
+    );
+    await owner`
+      INSERT INTO report_evidence (id, report_id, kind, media_id, snapshot, created_at) VALUES
+        (${ids[2]!}::uuid, ${r.id}::uuid, 'screenshot', ${media!.id}::uuid, NULL, ${frozen}),
+        (${ids[1]!}::uuid, ${r.id}::uuid, 'call_metadata', NULL, ${owner.json({
+          started_at: '2026-12-01T11:00:00+00:00',
+          answered_at: null,
+          ended_at: '2026-12-01T11:00:05+00:00',
+          duration_s: 0,
+        })}, ${frozen}),
+        (${ids[0]!}::uuid, ${r.id}::uuid, 'message_snapshot', NULL, ${owner.json([
+          {
+            id: crypto.randomUUID(),
+            from: 'reporter',
+            kind: 'text',
+            body: 'same time',
+            created_at: '2026-12-01T10:00:00+00:00',
+          },
+        ])}, ${frozen})`;
+    const orders: string[][] = [];
+    for (let i = 0; i < 3; i += 1) {
+      const res = await call(global, 'POST', `/reports/${r.id}/evidence`, { reason });
+      expect(res.status).toBe(200);
+      orders.push(((await json(res)).items as Json[]).map((item) => String(item.kind)));
+    }
+    const expected = ['message_snapshot', 'call_metadata', 'screenshot'];
+    expect(orders).toEqual([expected, expected, expected]);
   });
 
   test('evidence needs a step-up: a stale one is 403 reauth_required; no reason is 422; nothing audited', async () => {

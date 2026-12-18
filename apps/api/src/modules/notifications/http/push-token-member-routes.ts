@@ -1,4 +1,8 @@
-import { forgetPushTokenRoute, registerPushTokenRoute } from '@1minitman/contracts/routes';
+import {
+  forgetPushTokenRoute,
+  registerPushTokenRoute,
+  ONBOARDING_MEMBER_STATUSES,
+} from '@1minitman/contracts/routes';
 import { currentMember, type MemberGuards } from '../../../platform/auth';
 import { ProblemError } from '../../../platform/errors';
 import type { Router } from '../../../platform/http/router';
@@ -20,7 +24,7 @@ export const mountPushTokenMemberRoutes = (router: Router, deps: PushTokenMember
     return deps.pushTokens;
   };
   // C7 can ask for the permission before sign-up ends (GAP-MOD11-57).
-  const member = deps.guards.requireMember({ allow: ['onboarding', 'active', 'restricted'] });
+  const member = deps.guards.requireMember({ allow: ONBOARDING_MEMBER_STATUSES });
 
   router.on(['POST', 'DELETE'], PATH, member);
   router.openapi(registerPushTokenRoute, async (c) => {

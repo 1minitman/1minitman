@@ -1,3 +1,8 @@
+import {
+  type AccountStatus,
+  DEFAULT_MEMBER_STATUSES,
+  memberStatusRefusal,
+} from '@1minitman/contracts/routes';
 import type { Context } from 'hono';
 import { createMiddleware } from 'hono/factory';
 import { ProblemError } from '../errors';
@@ -35,9 +40,8 @@ export interface RecentAuthCheck {
   isRecent(principal: MemberPrincipal): Promise<boolean>;
 }
 
-/** `account_status_t` [SQL]. */
-export type AccountStatus =
-  'onboarding' | 'active' | 'restricted' | 'suspended' | 'banned' | 'deletion_pending' | 'deleted';
+/** `account_status_t` [SQL]; the guard's statuses and refusals live in contracts (P-0604). */
+export type { AccountStatus };
 
 /**
  * `users.status` of the signed-in member, read on every guarded request with no cache, so a
@@ -48,43 +52,47 @@ export interface AccountStatusReader {
   statusOf(memberId: string): Promise<AccountStatus | null>;
 }
 
+/** `ck_restr_scope`'s five scopes (MOD-05 rule 9). */
+export type RestrictionScope =
+  'new_conversations' | 'direct_specs' | 'group_posts' | 'discovery' | 'spotlight';
+
+/**
+ * The live restriction of a restricted member (MOD-05-API-05, TRX-214): its scopes and end, or
+ * null when none is live. Read with no cache, like the status; rejects when the database cannot
+ * answer, and the guard then fails closed with 503.
+ */
+export interface RestrictionReader {
+  liveRestriction(
+    memberId: string,
+  ): Promise<{ scope: readonly RestrictionScope[]; endsAt: string | null } | null>;
+}
+
 export interface MemberAuthPorts {
   tokens: AccessTokenVerifier;
   denyList: SessionDenyList;
   recentAuth: RecentAuthCheck;
   accountStatus: AccountStatusReader;
+  /** MOD-05: absent, a route that names a restricted scope refuses a restricted member (503). */
+  restrictions?: RestrictionReader;
 }
 
-/** What every member route accepts unless it widens the list (GAP-MOD03-62). */
-export const DEFAULT_MEMBER_STATUSES: readonly AccountStatus[] = ['active', 'restricted'];
-
 /**
- * The answer for a status a route does not accept (GAP-MOD03-62, rule 26): `onboarding` resumes
- * sign-up, `suspended` and `banned` go to H6, `deletion_pending` to AS5, and a deleted or missing
- * account ends the session. An `active` or `restricted` member outside a narrower list gets 409
- * `illegal_state`: the session is valid, so it must not be answered with a 401 that signs the
- * member out (P-0203).
+ * What every member route accepts unless it widens the list (GAP-MOD03-62), and the answer for a
+ * status a route does not accept (rule 26). Both are the contracts' own objects, so each route's
+ * declared problems (`memberGuardProblems`) and the guard's answers cannot fork (P-0604).
  */
-export const statusRefusal = (status: AccountStatus | null) => {
-  switch (status) {
-    case 'active':
-    case 'restricted':
-      return 'illegal_state' as const;
-    case 'onboarding':
-      return 'onboarding_incomplete' as const;
-    case 'suspended':
-    case 'banned':
-      return 'suspended' as const;
-    case 'deletion_pending':
-      return 'deletion_state' as const;
-    default:
-      return 'session_expired' as const;
-  }
-};
+export { DEFAULT_MEMBER_STATUSES };
+export const statusRefusal = memberStatusRefusal;
 
 export interface RequireMemberOptions {
   /** The account statuses this route accepts; default `DEFAULT_MEMBER_STATUSES`. */
   allow?: readonly AccountStatus[];
+  /**
+   * The restriction scope this route belongs to (MOD-05 rule 9): a restricted member whose live
+   * restriction covers it gets 403 `restricted` (`cause` the scope, `until` its end). Others pass,
+   * so a restricted member still replies in existing chats.
+   */
+  restrictedScope?: RestrictionScope;
 }
 
 /** Deny by default: no token verifies and no session counts as recently re-authenticated. */
@@ -148,6 +156,25 @@ export const createMemberGuards = (ports: MemberAuthPorts): MemberGuards => ({
         return problemResponse(c, 'dependency_unavailable');
       }
       if (!status || !allow.has(status)) return problemResponse(c, statusRefusal(status));
+
+      if (options.restrictedScope && status === 'restricted') {
+        let live: Awaited<ReturnType<RestrictionReader['liveRestriction']>>;
+        try {
+          if (!ports.restrictions) throw new Error('no restriction reader');
+          live = await ports.restrictions.liveRestriction(principal.memberId);
+        } catch (error) {
+          c.get('logger').error('restriction unavailable, refusing request', {
+            error: error instanceof Error ? error.message : String(error),
+          });
+          return problemResponse(c, 'dependency_unavailable');
+        }
+        if (live?.scope.includes(options.restrictedScope)) {
+          return problemResponse(c, 'restricted', {
+            cause: options.restrictedScope,
+            ...(live.endsAt ? { until: live.endsAt } : {}),
+          });
+        }
+      }
 
       c.set('member', principal);
       return next();

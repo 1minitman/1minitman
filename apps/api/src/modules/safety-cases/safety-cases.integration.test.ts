@@ -9,7 +9,8 @@ import {
   adminUsers,
   CASE_PRIORITY,
 } from '@1minitman/db/schema';
-import { withSharedTablesLock } from '@1minitman/db/test-support';
+import { withRemoteConfigForTest, withSharedTablesLock } from '@1minitman/db/test-support';
+import { SANCTION_CATEGORIES } from '@1minitman/contracts';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { createApp } from '../../app';
 import { createAdminGuards } from '../../platform/auth';
@@ -17,7 +18,12 @@ import { testAppDeps } from '../../platform/observability/test-support';
 import { adminScopes, createAdminAccess, type AdminAccess } from '../admin-access';
 import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
 import { createQueueRegistry } from '../review-queue';
-import { caseScopeSql, createSafetyCasesModule, type RestrictionPort } from './index';
+import {
+  caseScopeSql,
+  createSafetyCasesModule,
+  supportTicketCases,
+  type RestrictionPort,
+} from './index';
 
 // MOD-09-API-06 (P-0487) on PostgreSQL: A14 cases, rules 13–15 and 18–21 (TRX-279). Every row is
 // synthetic and this run's own (its members, reports and cases), removed after. Ordering tests run
@@ -44,7 +50,12 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
   const members: string[] = [];
   const published: { type: string; data: Json; permission: string }[] = [];
   const decidedHook: { caseId: string; decision: string }[] = [];
-  const applied: { action: string; memberId: string }[] = [];
+  const applied: {
+    action: string;
+    memberId: string;
+    suggested?: string;
+    offLadderReason?: string;
+  }[] = [];
   let global: Who;
   let other: Who;
   let heardIsland: Who;
@@ -191,7 +202,14 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
       adminScopes(database, adminId, permission);
     const restrictions: RestrictionPort = {
       apply: (_tx, _actor, request) => {
-        applied.push({ action: request.action, memberId: request.memberId });
+        applied.push({
+          action: request.action,
+          memberId: request.memberId,
+          ...(request.ladderSuggestion
+            ? { suggested: (request.ladderSuggestion as { step: { action: string } }).step.action }
+            : {}),
+          ...(request.offLadderReason ? { offLadderReason: request.offLadderReason } : {}),
+        });
         return Promise.resolve({ kind: 'applied', actionId: crypto.randomUUID() });
       },
     };
@@ -481,6 +499,29 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
     expect((await call(global, 'GET', `/cases/${media!.id}`)).status).toBe(404);
   });
 
+  test("a support ticket's escalation case (P-0552) lists and shows on A14, with no report", async () => {
+    const userId = await member('GH');
+    const ticketId = crypto.randomUUID();
+    const { caseRef } = await withAdminTx(database, (tx) =>
+      supportTicketCases.open(tx, { ticketId, memberId: userId }),
+    );
+    expect(await listIds(global, '&country=GH')).toContain(caseRef);
+    const res = await call(global, 'GET', `/cases/${caseRef}`);
+    expect(res.status).toBe(200);
+    expect(await json(res)).toMatchObject({
+      id: caseRef,
+      kind: 'safety_escalation',
+      status: 'queued',
+      priority: CASE_PRIORITY.highest,
+      country: 'GH',
+      subject: { user_id: userId, erased: false },
+      source_table: 'support_tickets',
+      source_id: ticketId,
+      report: null,
+      claimed_by: null,
+    });
+  });
+
   test('the list filters and the detail: member.view is written for the subject', async () => {
     const harass = await reportCase({ reason: 'harass', country: 'GH' });
     expect(await listIds(global, '&country=GH&reason_key=harass')).toContain(harass.caseId);
@@ -617,6 +658,45 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
     expect((await claim(global, kase.caseId)).status).toBe(409);
   });
 
+  test('GAP-MOD09-76: a macro_id must be an active safety macro of the same decision', async () => {
+    const tag = crypto.randomUUID().slice(0, 8);
+    const macro = async (name: string, decision: string, active: boolean) =>
+      (
+        await database.db.execute<{ id: string }>(sql`
+          INSERT INTO admin_macros (domain, name, decision, reason_code, is_active)
+          VALUES ('safety', ${`${name} ${tag}`}, ${decision}::moderation_action_t, 'harassment',
+                  ${active})
+          RETURNING id::text AS id`)
+      )[0]!.id;
+    const dismissMacro = await macro('Dismiss', 'dismiss', true);
+    const warnMacro = await macro('Warn', 'warn', true);
+    const retired = await macro('Retired dismiss', 'dismiss', false);
+    // A support macro of the same decision, active: not a safety macro.
+    const [support] = await database.db.execute<{ id: string }>(sql`
+      INSERT INTO admin_macros (domain, name, decision, reason_code, body, is_active)
+      VALUES ('support', ${`Support dismiss ${tag}`}, 'dismiss'::moderation_action_t, 'harassment',
+              '{"en": "Thanks"}'::jsonb, true)
+      RETURNING id::text AS id`);
+    const kase = await reportCase();
+    expect((await claim(global, kase.caseId)).status).toBe(200);
+    for (const macroId of [warnMacro, retired, support!.id, crypto.randomUUID()]) {
+      const refused = await decide(global, kase.caseId, { decision: 'dismiss', macro_id: macroId });
+      expect(refused.status).toBe(422);
+      expect(JSON.stringify(await json(refused))).toContain('macro_id');
+    }
+    expect(await caseOf(kase.caseId)).toMatchObject({ status: 'claimed' });
+    const res = await decide(global, kase.caseId, { decision: 'dismiss', macro_id: dismissMacro });
+    expect(res.status).toBe(200);
+    const [ledger] = await database.db.execute<{ macro_id: string }>(sql`
+      SELECT macro_id::text AS macro_id FROM moderation_actions
+       WHERE case_id = ${kase.caseId}::uuid`);
+    expect(ledger).toEqual({ macro_id: dismissMacro });
+    // The ledger keeps the used macro; the three never used go.
+    await database.db.execute(sql`
+      DELETE FROM admin_macros
+       WHERE id IN (${warnMacro}::uuid, ${retired}::uuid, ${support!.id}::uuid)`);
+  });
+
   test('GAP-MOD09-40: a sanction answers 503 without MOD-05 and changes nothing', async () => {
     const kase = await reportCase();
     expect((await claim(global, kase.caseId)).status).toBe(200);
@@ -654,6 +734,73 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
     });
     expect(await n22Of(kase.reporter)).toBeGreaterThanOrEqual(1);
     expect(await n22Of(kase.reported)).toBe(0);
+  });
+
+  test('rule 26: a sanction off the ladder needs a reason; a stale ladder version is refused', async () => {
+    const ladder = {
+      version: 9,
+      categories: Object.fromEntries(
+        SANCTION_CATEGORIES.map((category) => [
+          category,
+          {
+            lookback_days: null,
+            steps:
+              category === 'minor'
+                ? [{ action: 'ban' }]
+                : [{ action: 'warn' }, { action: 'restrict', duration_hours: 24 }],
+          },
+        ]),
+      ),
+    };
+    await withRemoteConfigForTest({ 'safety.sanctions_ladder': ladder }, async () => {
+      const kase = await reportCase();
+      expect((await claim(global, kase.caseId, sanctionApp)).status).toBe(200);
+      const restrict = {
+        decision: 'restrict',
+        member_message_key: 'sanction.harassment',
+        duration_hours: 24,
+      };
+      // No earlier sanction: the ladder suggests a warning, so a restriction needs a reason.
+      const refused = await decide(global, kase.caseId, restrict, sanctionApp);
+      expect(refused.status).toBe(422);
+      expect(JSON.stringify(await json(refused))).toContain('off_ladder_reason');
+      // A ladder that moved on since the reviewer read it.
+      expect(
+        (await decide(global, kase.caseId, { ...restrict, ladder_version: 8 }, sanctionApp)).status,
+      ).toBe(409);
+      expect(await caseOf(kase.caseId)).toMatchObject({ status: 'claimed' });
+      const ok = await decide(
+        global,
+        kase.caseId,
+        { ...restrict, ladder_version: 9, off_ladder_reason: 'threats in three chats' },
+        sanctionApp,
+      );
+      expect(ok.status).toBe(200);
+      expect(applied.at(-1)).toEqual({
+        action: 'restrict',
+        memberId: kase.reported,
+        suggested: 'warn',
+        offLadderReason: 'threats in three chats',
+      });
+      // On the ladder, no reason is asked.
+      const next = await reportCase();
+      expect((await claim(global, next.caseId, sanctionApp)).status).toBe(200);
+      expect(
+        (
+          await decide(
+            global,
+            next.caseId,
+            { decision: 'warn', member_message_key: 'sanction.harassment' },
+            sanctionApp,
+          )
+        ).status,
+      ).toBe(200);
+      expect(applied.at(-1)).toEqual({
+        action: 'warn',
+        memberId: next.reported,
+        suggested: 'warn',
+      });
+    });
   });
 
   test('GAP-MOD09-41: decisions with no owning command, and unknown reasons, are 422', async () => {
