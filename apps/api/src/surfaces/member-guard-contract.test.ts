@@ -149,6 +149,10 @@ const STATUS_REFUSALS = new Set<string>(
 const HANDLER_ANSWERS: Record<string, string> = {
   'POST /v1/me/onboarding/complete onboarding_incomplete':
     'answers 409 until every step is saved (MOD-03-API-03)',
+  'POST /v1/me/deletion deletion_state':
+    'definer refuses suspended/banned (coordinator ruling 16 Dec, routed to privacy request) (MOD-16-API-04)',
+  'DELETE /v1/me/deletion deletion_state':
+    'definer refuses when nothing is scheduled (MOD-16-API-04)',
 };
 
 describe('the member guard against every route contract (GAP-MOD19-12, P-0604)', () => {

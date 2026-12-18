@@ -6593,6 +6593,46 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
+        AdminPrivacyDeletions: {
+            items: components["schemas"]["AdminDeletionItem"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminDeletionItem: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            user_id: string;
+            status: components["schemas"]["DeletionStatus"];
+            /** @enum {string} */
+            source: "member" | "admin_duplicate" | "admin_erase" | "privacy_request";
+            /** Format: date-time */
+            requested_at: string;
+            /** Format: date-time */
+            scheduled_for: string;
+            /** Format: date-time */
+            reminder_sent_at: string | null;
+            /** Format: date-time */
+            cancelled_at: string | null;
+            /** Format: date-time */
+            executed_at: string | null;
+            store_cancel_warned: boolean;
+            /** Format: date-time */
+            web_billing_cancelled_at: string | null;
+            /** @description `has_legal_hold(user)`: a live hold, or one waiting for approval, covers the member. */
+            has_legal_hold: boolean;
+            /** @description The covering hold’s LH reference (null when none). Only for an admin who also holds `privacy.legal_holds`; absent otherwise. */
+            legal_hold_ref?: string | null;
+        };
+        /** @enum {string} */
+        DeletionStatus: "scheduled" | "cancelled" | "executed" | "failed";
+        AdminEraseNow: {
+            reason: string;
+            /** Format: uuid */
+            approver_id?: string;
+        };
         AdminPromptDecision: {
             /** Format: uuid */
             answer_id: string;
