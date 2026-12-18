@@ -517,6 +517,22 @@ describe('POST /public/v1/safety-reports', () => {
     expect(rows).toHaveLength(1);
   });
 
+  test('exactly the safety cap: five clean evidence files are taken, a sixth is refused (rule 20)', async () => {
+    const uploads: UploadRow[] = [31, 32, 33, 34, 35, 36].map((n) => ({
+      id: id(n),
+      purpose: 'safety_evidence' as const,
+      scanStatus: 'clean' as const,
+      attached: false,
+    }));
+    const { post, safetyForm, rows } = await setup({ uploads });
+    const six = [31, 32, 33, 34, 35, 36].map(id);
+    expect((await post('safety-reports', await safetyForm({ upload_ids: six }))).status).toBe(422);
+    expect(rows).toEqual([]);
+    const five = six.slice(0, 5);
+    expect((await post('safety-reports', await safetyForm({ upload_ids: five }))).status).toBe(202);
+    expect(rows[0]!.attachmentIds).toEqual(five);
+  });
+
   test('over public.forms: the report is stored, answered and held; the contact form gets 429', async () => {
     const { post, safetyForm, contactForm, rows, acks, opens } = await setup({
       max: 1,
