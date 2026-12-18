@@ -390,6 +390,46 @@ describe.skipIf(!url)('console notifications and saved views on PostgreSQL', () 
     ]);
   });
 
+  test('saved views (P-0701): the list answers the version of each view, which If-Match accepts', async () => {
+    const made = await call(ada, 'POST', '/saved-views', {
+      body: { module: MODULE, name: 'Versioned', query: 'status=open' },
+    });
+    expect(made.status).toBe(201);
+    const id = made.json.id as string;
+    // Every answer carries the version, equal to its ETag's token.
+    expect(made.etag).toBe(`"${String(made.json.version)}"`);
+    const versionInList = async () => {
+      const list = await call(ada, 'GET', `/saved-views?module=${MODULE}`);
+      const view = (list.json.items as { id: string; version: string }[]).find((v) => v.id === id);
+      return view!.version;
+    };
+    const listed = await versionInList();
+    expect(listed).toBe(made.json.version as string);
+
+    // Read from the list only (as after a reload): the change is accepted, and so is its new one.
+    const changed = await call(ada, 'PATCH', `/saved-views/${id}`, {
+      body: { query: 'status=open&order=asc' },
+      ifMatch: `"${listed}"`,
+    });
+    expect(changed.status).toBe(200);
+    expect(changed.etag).toBe(`"${String(changed.json.version)}"`);
+    const relisted = await versionInList();
+    expect(relisted).toBe(changed.json.version as string);
+    expect(relisted).not.toBe(listed);
+
+    // The version read before the change is stale: 412 on a change and on a delete.
+    for (const method of ['PATCH', 'DELETE'] as const) {
+      const res = await call(ada, method, `/saved-views/${id}`, {
+        ...(method === 'PATCH' ? { body: { name: 'Stale' } } : {}),
+        ifMatch: `"${listed}"`,
+      });
+      expect(res.status).toBe(412);
+    }
+    expect(
+      (await call(ada, 'DELETE', `/saved-views/${id}`, { ifMatch: `"${relisted}"` })).status,
+    ).toBe(204);
+  });
+
   test('saved views: a query or name holding personal data is masked in every audit row', async () => {
     const email = `someone.${run}@example.com`;
     const made = await call(ada, 'POST', '/saved-views', {

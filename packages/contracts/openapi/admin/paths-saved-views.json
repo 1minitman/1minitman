@@ -754,6 +754,10 @@
           "updated_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "version": {
+            "type": "string",
+            "pattern": "^\\d+$"
           }
         },
         "required": [
@@ -765,7 +769,8 @@
           "shared_role_id",
           "shared",
           "created_at",
-          "updated_at"
+          "updated_at",
+          "version"
         ]
       },
       "AdminSavedViewCreate": {
