@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import {
   BULK_MAX,
   isContactIdentifier,
+  isEmailShape,
   activeFilters,
   directoryQuery,
   isExactIdentifier,
@@ -146,6 +147,33 @@ describe('contact identifiers stay out of the URL (review of PR 663)', () => {
     expect(memberSearch({ q: 'ada@example.test' })).toEqual({});
     expect(memberSearch({ q: '+2348012345678' })).toEqual({});
     expect(memberSearch({ q: '3f4a5b6c' })).toEqual({ q: '3f4a5b6c' });
+  });
+});
+
+describe('isEmailShape: linear, no backtracking (CodeQL)', () => {
+  test('the shape of a full address, and what is not one', () => {
+    expect(isEmailShape('ada@example.test')).toBe(true);
+    expect(isEmailShape('a.b@mail.example.ng')).toBe(true);
+    for (const value of [
+      'ada',
+      'ada@',
+      '@example.test',
+      'ada@example',
+      'ada@.test',
+      'ada@test.',
+      'a@b@c.d',
+      'ada @x.y',
+    ]) {
+      expect({ value, email: isEmailShape(value) }).toEqual({ value, email: false });
+    }
+  });
+
+  test('an adversarial input is answered at once', () => {
+    const attack = `!@!.${'!.'.repeat(50_000)}`;
+    const started = performance.now();
+    isEmailShape(attack);
+    isContactIdentifier(attack);
+    expect(performance.now() - started).toBeLessThan(50);
   });
 });
 
