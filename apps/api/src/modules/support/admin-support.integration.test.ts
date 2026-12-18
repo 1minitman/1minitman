@@ -801,9 +801,17 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('support inbox on PostgreS
         after = { priority: Number(p), at: at!, id: page.at(-1)!.id };
       }
     };
-    // With cases.read: the safety tickets first, then the others.
+    // With cases.read: the safety tickets first, then the others. The two safety tickets share a
+    // priority, so the queue orders them by created_at, then id; a uuid_v7 made in the same
+    // millisecond does not keep the creation order, so the expected order is read by that key, not
+    // by sorting the ids (P-0672).
+    const safetyOrder = (
+      await owner<{ id: string }[]>`
+        SELECT id::text AS id FROM support_tickets WHERE id = ANY(${safety}::uuid[])
+         ORDER BY created_at, id`
+    ).map((r) => r.id);
     const seen = (await walk(actor(agent, GLOBAL, CASES_GLOBAL), 50)).flat();
-    expect(seen.map((t) => t.id)).toEqual([...[...safety].sort(), web, chat]);
+    expect(seen.map((t) => t.id)).toEqual([...safetyOrder, web, chat]);
     // Without it, and with cases.read held only where it covers no ticket.
     const outside: Scope[][] = [
       [],
