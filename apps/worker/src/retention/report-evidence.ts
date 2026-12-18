@@ -1,6 +1,7 @@
 import { withWorkerTx, type Database } from '@1minitman/db';
 import { sql, type SQL } from 'drizzle-orm';
 import type { JobContext } from '../platform/job';
+import { releaseEvidenceAssets } from './evidence-release';
 import type { RetentionPart } from './parts';
 
 // The report-evidence part of `retention.purge` (MOD-16-WRK-03, P-0652; TRX-433; coordinator,
@@ -127,21 +128,8 @@ const purgeBatch = (database: Database, months: number, scope: string | null, si
         gone.flatMap((row) => (row.kind === 'screenshot' && row.media_id ? [row.media_id] : [])),
       ),
     ];
-    if (screenshots.length === 0) return { evidence: gone.length, assetsReleased: 0 };
-    // After the delete, so this batch's own rows no longer count as references. The references
-    // other than report and appeal evidence are those 0114 lists for evidence uploads: an age
-    // check, and a report about the asset itself.
-    const released = (await tx.execute(sql`
-      UPDATE media_assets m SET status = 'deleted', deleted_at = now(), purge_after = now()
-       WHERE m.id = ANY (${uuidLiteral(screenshots)}::uuid[])
-         AND m.kind = 'evidence'
-         AND NOT EXISTS (SELECT 1 FROM report_evidence re WHERE re.media_id = m.id)
-         AND NOT EXISTS (SELECT 1 FROM appeal_evidence ae WHERE ae.media_id = m.id)
-         AND NOT EXISTS (SELECT 1 FROM age_verification_requests av WHERE av.media_id = m.id)
-         AND NOT EXISTS (SELECT 1 FROM reports rs
-                          WHERE rs.subject_type = 'media' AND rs.subject_id = m.id)
-      RETURNING m.id`)) as unknown as unknown[];
-    return { evidence: gone.length, assetsReleased: released.length };
+    // After the delete, so this batch's own rows no longer count as references (evidence-release.ts).
+    return { evidence: gone.length, assetsReleased: await releaseEvidenceAssets(tx, screenshots) };
   });
 
 /** Deletes every due evidence row, batch by batch, until a short batch or the signal aborts. */
