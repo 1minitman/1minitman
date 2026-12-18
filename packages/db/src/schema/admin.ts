@@ -387,7 +387,8 @@ export const adminNotifications = pgTable('admin_notifications', {
 
 /**
  * Security incidents: opened by MOD-01 ("This wasn't me", a broken chain, a break-glass close),
- * managed in MOD-17. `public_ref` (SI-nnnn) comes from a sequence default.
+ * managed in MOD-17. `public_ref` comes from a sequence default: SI-nnnn, at least four digits and
+ * never cut (SI-0042, SI-10000; migration 0188, GAP-MOD01-33).
  */
 export const securityIncidents = pgTable('security_incidents', {
   id: uuid().primaryKey().default(uuidV7),
@@ -410,7 +411,7 @@ export const securityIncidents = pgTable('security_incidents', {
   updatedAt: timestamp('updated_at', TIMESTAMPTZ).notNull().defaultNow(),
   publicRef: text('public_ref')
     .notNull()
-    .default(sql`('SI-'::text || lpad((nextval('security_incident_ref_seq'::regclass))::text, 4, '0'::text))`),
+    .default(sql`security_incident_ref(nextval('security_incident_ref_seq'::regclass))`),
   regulatorReference: text('regulator_reference'),
   regulatorNotice: text('regulator_notice'),
 });

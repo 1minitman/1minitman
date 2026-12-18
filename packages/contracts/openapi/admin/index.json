@@ -23,6 +23,8 @@
     "paths-cms.json",
     "paths-config.json",
     "paths-email-suppressions.json",
+    "paths-entitlements.json",
+    "paths-escalations.json",
     "paths-exports.json",
     "paths-feedback.json",
     "paths-grants.json",
@@ -38,7 +40,11 @@
     "paths-media.json",
     "paths-members.json",
     "paths-notifications.json",
+    "paths-offers.json",
     "paths-permissions.json",
+    "paths-plans.json",
+    "paths-prices.json",
+    "paths-privacy.json",
     "paths-prompts.json",
     "paths-reports.json",
     "paths-risk.json",
@@ -51,6 +57,7 @@
     "paths-spotlight.json",
     "paths-stream.json",
     "paths-support.json",
-    "paths-templates.json"
+    "paths-templates.json",
+    "paths-trials.json"
   ]
 }

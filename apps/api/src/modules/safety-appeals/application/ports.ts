@@ -7,6 +7,7 @@ import type {
 } from '@1minitman/contracts';
 import type { Tx } from '@1minitman/db';
 import type { z } from 'zod';
+import type { AuditFn } from '../../admin-access';
 import type { CaseActor } from '../../safety-cases';
 
 // The ports of A16 appeals (MOD-09-API-08, P-0494; plan §4.3 rules 21–25; TRX-284).
@@ -32,7 +33,12 @@ export interface LiftRequest {
 
 /** Lifted (its action row), or a ban's unban sent for its second admin (rule 25: 202). */
 export type LiftResult =
-  | { kind: 'lifted'; actionId: string }
+  | {
+      kind: 'lifted';
+      actionId: string;
+      /** P-0650: what waits for the appeal's commit (the account signal, billing); never rejects. */
+      afterCommit?: () => Promise<void>;
+    }
   | { kind: 'pending_approval'; approvalId: string; expiresAt: string };
 
 /**
@@ -40,7 +46,8 @@ export type LiftResult =
  * `develop` the port is `unavailableLift`: 503 `dependency_unavailable` (GAP-MOD09-56).
  */
 export interface LiftPort {
-  lift(tx: Tx, actor: AppealActor, request: LiftRequest): Promise<LiftResult>;
+  /** `audit`: the appeal transaction's own audit (P-0650); a lift needs it. */
+  lift(tx: Tx, actor: AppealActor, request: LiftRequest, audit?: AuditFn): Promise<LiftResult>;
 }
 
 /** The window a restriction kept a member out of what they paid for. */

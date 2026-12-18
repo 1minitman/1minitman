@@ -30,17 +30,17 @@
   "MOD-04": {
     "title": "Profile, media and prompts",
     "plan": "execution/1MM-EXE-MOD-04-PROFILE-MEDIA-AND-PROMPTS.md",
-    "state": "API in progress",
-    "since": "12 Dec 2026",
-    "openGaps": 8,
+    "state": "API gate passed",
+    "since": "17 Dec 2026",
+    "openGaps": 7,
     "lastEntryBefore": "P-0005"
   },
   "MOD-05": {
     "title": "Member administration",
     "plan": "execution/1MM-EXE-MOD-05-MEMBER-ADMINISTRATION.md",
-    "state": "API in progress",
-    "since": "12 Dec 2026",
-    "openGaps": 5,
+    "state": "API gate passed",
+    "since": "18 Dec 2026",
+    "openGaps": 3,
     "lastEntryBefore": "P-0005"
   },
   "MOD-06": {
@@ -54,9 +54,9 @@
   "MOD-07": {
     "title": "Discovery, reactions, matching and Spotlight",
     "plan": "execution/1MM-EXE-MOD-07-DISCOVERY-AND-MATCHING.md",
-    "state": "API in progress",
-    "since": "14 Dec 2026",
-    "openGaps": 10,
+    "state": "API gate passed",
+    "since": "18 Dec 2026",
+    "openGaps": 7,
     "lastEntryBefore": "P-0005"
   },
   "MOD-08": {

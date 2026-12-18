@@ -2,7 +2,8 @@ import { ProblemError } from '../../../platform/errors';
 
 // The rules of a website contact submission and safety report (MOD-14-API-07, P-0565; TRX-350;
 // MOD-14 plan rules 15–20; rulings of api-coordinator, 15 Dec 2026): the limits of migration 0163,
-// which uploads a form may attach, and where a stored row is routed.
+// which uploads a form may attach, and which acknowledgement a stored row gets. Routing (rule 17)
+// is the worker's `contact.route_submissions` (P-0640, TRX-424): the API only commits the row.
 
 /** The two forms: a contact submission, or a safety report (`kind = 'safety'`). */
 export type ContactForm = 'contact' | 'safety';
@@ -100,31 +101,14 @@ export const planUploads = (
   return plan;
 };
 
-/** Where a stored row goes (rule 17); `held` rows go nowhere until staff review them. */
-export interface RoutingPlan {
-  ticket: 'web_form' | 'safety' | null;
-  safetyCase: boolean;
-  ack: 'W04' | 'W05' | null;
-}
-
-export const planRouting = (input: {
+/** The acknowledgement of a stored row; a held report gets none until staff review it. */
+export const planAcknowledgement = (input: {
   form: ContactForm;
-  kind: string;
   hasEmail: boolean;
-  urgent: boolean;
   held: boolean;
-}): RoutingPlan => {
-  if (input.form === 'contact') {
-    return { ticket: input.kind === 'support' ? 'web_form' : null, safetyCase: false, ack: 'W04' };
-  }
-  // Held over `public.forms`: no ticket and no W05, but an urgent report still opens its case, so
-  // the urgent path is never silent in a flood (coordinator, 15 Dec 2026; GAP-MOD14-36).
-  if (input.held) return { ticket: null, safetyCase: input.urgent, ack: null };
-  return {
-    // A ticket needs a member or an address (support_tickets CHECK): none for an anonymous report
-    // (GAP-MOD14-32).
-    ticket: input.hasEmail ? 'safety' : null,
-    safetyCase: input.urgent,
-    ack: input.hasEmail ? 'W05' : null,
-  };
+}): 'W04' | 'W05' | null => {
+  if (input.form === 'contact') return 'W04';
+  if (input.held) return null;
+  // An anonymous report has no address to answer (rule 15).
+  return input.hasEmail ? 'W05' : null;
 };

@@ -89,8 +89,11 @@ export interface NewUpload {
  */
 export interface MediaTx {
   config(key: string): Promise<unknown>;
-  /** The newest `biometric` consent record is a grant (rule 7). */
-  biometricConsentGranted(): Promise<boolean>;
+  /**
+   * The newest `biometric` consent record is a withdrawal (rule 7: refused when withdrawn). No
+   * record at all is not a withdrawal: MOD-06 asks for the grant only after a main photo (P-0671).
+   */
+  biometricConsentWithdrawn(): Promise<boolean>;
   /** An upload of this kind and hash still in quarantine (the idempotent repeat). */
   pendingUpload(kind: string, sha256: string): Promise<MediaAssetRow | null>;
   redeclare(mediaId: string, mimeType: string, bytes: number): Promise<MediaAssetRow>;
