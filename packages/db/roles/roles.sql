@@ -539,6 +539,10 @@ GRANT EXECUTE ON FUNCTION report_message_sender(uuid, uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION request_account_deletion(uuid, text[], text, boolean, text, boolean, text) TO app_api;
 GRANT EXECUTE ON FUNCTION cancel_account_deletion(uuid) TO app_api;
 
+-- MOD-16-API-03 (P-0627, TRX-411, migration 0197): the member's own export download stamp, for
+-- the member API only (it holds no UPDATE on data_export_requests).
+GRANT EXECUTE ON FUNCTION record_export_download(uuid, uuid) TO app_api;
+
 -- MOD-10-API-05a (P-0510, migration 0118; GAP-MOD10-33): the member API reads its own billing rows
 -- (row-level security), writes none of them (no write grant, and no write policy behind it), and
 -- reads none of the vendor references, identity hashes, fees, devices, IP countries or webhook
