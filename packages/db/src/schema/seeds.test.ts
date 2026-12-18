@@ -233,13 +233,13 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // `billing.disputes_sync` by 0125 (TRX-308),
     // `web_uploads.scan` by 0138 (P-0537, TRX-322; 0164, TRX-352, finds it there), and
     // `cms.media.process` and `site.rebuild` by 0152 (TRX-058), and
-    // `contact.route_submissions` by 0198 (TRX-424).
+    // `contact.route_submissions` by 0198 (TRX-424), and `reports.urgent_notify` by 0202 (TRX-432).
     // Seeded jobs only: the API and worker tests add `test_wrk_` rows while this suite runs.
     const jobs = await admin.db
       .select()
       .from(workerJobs)
       .where(sql`NOT starts_with(${workerJobs.name}, ${TEST_JOB_PREFIX})`);
-    expect(jobs).toHaveLength(85);
+    expect(jobs).toHaveLength(86);
     expect(jobs.filter((job) => job.isDestructive && job.runNowAllowed)).toEqual([]);
   });
 
