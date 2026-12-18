@@ -26,6 +26,7 @@ import {
 } from './modules/groups';
 import { createAnalyticsModule } from './modules/analytics';
 import {
+  createDeck,
   createDiscoveryModule,
   databaseAppliedSpecConsent,
   createHideList,
@@ -37,6 +38,13 @@ import {
   postgresHiddenProfiles,
   postgresMatchReader,
   postgresSpecProfileReader,
+  postgresCandidateSource,
+  postgresDeckReader,
+  postgresSpecLedger,
+  redisDeckCache,
+  redisRefillQueue,
+  resolverDeckEntitlements,
+  specQuotaPort,
   noPendingActionCapture,
   postgresRestrictionCheck,
   redisPresence,
@@ -77,6 +85,7 @@ import { createSafetyCatalogueModule, registerReasonExecutors } from './modules/
 import {
   createCaseExtras,
   createSafetyCasesModule,
+  mod05Restrictions,
   supportTicketCases,
   watchersOnDecide,
 } from './modules/safety-cases';
@@ -85,7 +94,7 @@ import { postgresAdminAnalytics } from './modules/analytics-admin';
 import { postgresSafetyReports } from './modules/safety-reports';
 import { banRequesterFrom, createBadgeReviewModule } from './modules/verification';
 import { registerLadderExecutor } from './modules/safety-ladder';
-import { createSafetyAppealsModule } from './modules/safety-appeals';
+import { createSafetyAppealsModule, mod05Lift } from './modules/safety-appeals';
 import { createQueueRegistry, moderationCaseReassigner } from './modules/review-queue';
 import { createRangeBreachCheck, dummyPasswordHash } from './platform/passwords';
 import { createFieldCipher, fieldKeySourceFromEnv } from './platform/crypto';
@@ -95,7 +104,7 @@ import {
   createMemberOptionsSource,
   registerCatalogueExecutors,
 } from './modules/catalogues';
-import { postgresCmsStore } from './modules/cms';
+import { postgresCmsSettingsStore, postgresCmsStore, registerCmsExecutors } from './modules/cms';
 import {
   createWebCheckoutModule,
   postgresDisputeStore,
@@ -114,6 +123,7 @@ import {
   createAnnouncementRepository,
   createMemberAnnouncements,
   createMemberPushTokens,
+  createEmailUnsubscribe,
   createMemberPreferences,
   createMemberActivity,
   createNotifications,
@@ -127,6 +137,21 @@ import {
 } from './modules/notifications';
 import { createLegalRepository, registerLegalExecutors } from './modules/legal-documents';
 import {
+  createAdminConsentReads,
+  createAdminDeletionReads,
+  createMemberConsents,
+  createMemberDeletion,
+  postgresMemberConsentStore,
+  postgresMemberDeletionStore,
+  privacyVersionFrom,
+  registerPrivacyExecutors,
+} from './modules/privacy';
+import {
+  createAdminExportStore,
+  createMemberExports,
+  postgresMemberExportStore,
+} from './modules/privacy';
+import {
   createConfigAdminRepository,
   createConfigBootstrapModule,
   createPlatformConfigModule,
@@ -139,14 +164,7 @@ import {
 import { FORM_TIMING_KEYS, formTokensFor } from './modules/public-forms';
 import { parseLimits, postgresWebUploadStore, WEB_UPLOAD_KEYS } from './modules/web-uploads';
 import { NEWSLETTER_SETTING_KEYS, postgresNewsletterStore } from './modules/newsletter';
-import { postgresWaitlistStore } from './modules/waitlist';
-import {
-  CONTACT_KEYS,
-  parseContactLimits,
-  placeholderCaseOpener,
-  placeholderTicketOpener,
-  postgresContactStore,
-} from './modules/contact';
+import { CONTACT_KEYS, parseContactLimits, postgresContactStore } from './modules/contact';
 import {
   accessTokenIssuer,
   accessTokenKeysFromEnv,
@@ -162,6 +180,7 @@ import {
   createResetStore,
   createPhoneSignInModule,
   createSessionTokens,
+  entitlementCacheKey,
   createOAuthModule,
   createSignInMethodsModule,
   createSignInModule,
@@ -228,6 +247,10 @@ import {
   postgresMeetupsStore,
   postgresVenuesReader,
   venuesCodecs,
+  createEscalations,
+  escalationEvents,
+  postgresEscalationsStore,
+  escalationReassigner,
 } from './modules/meetups';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
 import { MAX_BODY_BYTES } from './platform/body-limit';
@@ -239,7 +262,7 @@ import {
 } from './platform/auth';
 import { createRedisIdempotencyStore } from './platform/idempotency';
 import { createLogger } from './platform/logger';
-import { createR2Storage, r2ConfigFromEnv } from './platform/storage';
+import { createR2Storage, DEFAULT_DOWNLOAD_URL_SECONDS, r2ConfigFromEnv } from './platform/storage';
 import { createTranslationsModule, snapshotStoreFromEnv, icuProblem } from './modules/translations';
 import { createPlans, postgresPlansStore } from './modules/billing-plans';
 import {
@@ -269,8 +292,17 @@ import { createAdminSearch, createAdminSearchRegistry } from './platform/search'
 import { createConsoleRepository } from './modules/console';
 import { postgresAgeCheckSubmitter } from './modules/safety-age-check';
 import {
+  createAccountSignal,
   createAppealService,
+  createMemberActions,
+  createSanctions,
   createStandingService,
+  noopBillingPort,
+  postgresMemberActionStore,
+  postgresMemberScope,
+  registerMemberAdminExecutors,
+  postgresRestrictionReader,
+  postgresSanctionStore,
   postgresStandingStore,
 } from './modules/member-administration';
 import {
@@ -287,7 +319,13 @@ import {
   readApplicationView,
   redisPendingPhones,
 } from './modules/verification';
-import { createMemberBillingStore, invoiceStorageFromEnv } from './modules/billing';
+import {
+  createAdminBillingStore,
+  createAdminBillingWrites,
+  registerBillingChangeExecutors,
+  createMemberBillingStore,
+  invoiceStorageFromEnv,
+} from './modules/billing';
 import {
   createMemberDirectory,
   createMemberReveals,
@@ -435,6 +473,8 @@ const memberAuthPorts = {
   ...denyAllMemberAuthPorts(),
   denyList: createRedisSessionDenyList(redis),
   accountStatus: postgresAccountStatus(database),
+  // MOD-05-API-05: the live restriction's scopes for routes that name one (rule 9).
+  restrictions: postgresRestrictionReader(database),
   ...(accessTokens && sessionTokens
     ? { tokens: accessTokens, recentAuth: sessionTokens.recentAuth }
     : {}),
@@ -555,6 +595,8 @@ const adminAccess = createAdminAccess({
 const configNews = (adminId: string, event: AdminEventInput) =>
   adminStream.publishToAdmin(adminId, event);
 registerConfigExecutors(adminAccess.approvalRegistry, configNews);
+// MOD-10-API-10c (P-0528): A21 price and matrix changes on approval.
+registerBillingChangeExecutors(adminAccess.approvalRegistry);
 // MOD-02-API-06: rate limits, vendors and markets; an approved rate-limit change tells every API
 // instance to reload its policies (rule 15).
 registerPlatformExecutors(
@@ -566,9 +608,25 @@ registerPlatformExecutors(
 registerCatalogueExecutors(adminAccess.approvalRegistry);
 // MOD-10-API-08a: refunds wait for a second admin (rule 14).
 registerBillingExecutors(adminAccess.approvalRegistry);
+// MOD-15-API-04: the site settings that change through approval (TRX-364).
+registerCmsExecutors(adminAccess.approvalRegistry);
 registerTemplateExecutors(adminAccess.approvalRegistry);
 // MOD-16-API-01 (P-0575): publishing a legal version, four eyes under legal.publish.
 registerLegalExecutors(adminAccess.approvalRegistry);
+// MOD-16-API-04 (P-0624): "Erase now", four eyes under users.erase; nothing is erased here. On
+// approval the member's sessions are deny-listed and revoked through the token service; without
+// it (no JWT key pair, local only) an approval that has sessions to end fails closed (503).
+const tokenServiceDown = () =>
+  Promise.reject(new Error('member token service is off: no JWT key pair'));
+registerPrivacyExecutors(
+  adminAccess.approvalRegistry,
+  sessionTokens
+    ? {
+        deny: (ids) => sessionTokens.deny(ids),
+        revoke: (tx, input) => sessionTokens.revoke(tx, input),
+      }
+    : { deny: tokenServiceDown, revoke: tokenServiceDown },
+);
 registerBroadcastExecutors(adminAccess.approvalRegistry);
 registerMemberExportExecutors(adminAccess.approvalRegistry);
 registerAnnouncementExecutors(adminAccess.approvalRegistry);
@@ -646,6 +704,38 @@ const metricsFlusher = startMetricsFlusher({
 // MOD-02: remote config and flags (API-01), `GET /v1/config` on the member login (API-02), and the
 // website's config behind `GET /public/v1/config` and the website form guard (API-03).
 const platformConfig = createPlatformConfigModule({ database, redis, logger });
+// MOD-05: a sanction tells the member's sockets after commit (`ent:{id}` cleared first).
+const accountSignal = createAccountSignal({
+  del: (key) => redis.del(key),
+  publishToUser: (memberId, frame) => gateway.publishToUser(memberId, frame),
+  logger,
+});
+// MOD-05-API-05: A11 restrict, suspend and lift. A suspension ends the member's sessions through
+// MOD-03's session tokens, so without the token key pair the routes answer 503. Web billing is not
+// paused until MOD-10 (GAP-MOD05-10).
+const memberSanctions = sessionTokens
+  ? createSanctions({
+      store: postgresSanctionStore({ database: adminDatabase, revoker: sessionTokens }),
+      scope: postgresMemberScope(adminDatabase),
+      durations: () => platformConfig.remoteConfig.getOr('safety.sanction_durations', {}),
+      denyList: sessionTokens,
+      billing: noopBillingPort,
+      signal: accountSignal,
+      warn: (message, fields) => logger.warn(message, fields),
+    })
+  : null;
+// MOD-05-API-06: ban, unban and duplicate resolution, executed by a second admin's approval. A ban
+// ends the member's sessions through MOD-03's session tokens, so without them the routes answer 503.
+if (sessionTokens) {
+  registerMemberAdminExecutors(adminAccess.approvalRegistry, {
+    sessions: sessionTokens,
+    deny: sessionTokens,
+    signal: accountSignal,
+    billing: noopBillingPort,
+    logger,
+    appEnv: env.APP_ENV,
+  });
+}
 // `i18n` in the bootstrap is each locale's published catalogue version (TRX-035, TRX-142).
 const configBootstrap = createConfigBootstrapModule({
   database,
@@ -734,6 +824,8 @@ const reviewQueues = createQueueRegistry();
 adminAccess.queueReassigners.register(moderationCaseReassigner);
 // MOD-14-API-03 (P-0546): a deactivated admin's open support tickets.
 adminAccess.queueReassigners.register(supportTicketReassigner);
+// MOD-13-API-09 (rule 30): a deactivated admin's open escalations go back to the desk.
+adminAccess.queueReassigners.register(escalationReassigner);
 const mediaModeration = createModerationModule({
   database: adminDatabase,
   config: platformConfig.remoteConfig,
@@ -743,15 +835,23 @@ const mediaModeration = createModerationModule({
   logger,
   registry: reviewQueues,
 });
-// MOD-09-API-06: A14 cases on the same registry. Sanctions answer 503 until MOD-05's commands
-// merge (GAP-MOD09-40).
-// MOD-09-API-08: A16 appeals on the same registry. Overturns that lift a sanction answer 503
-// until MOD-05's commands merge (GAP-MOD09-56); owed paid days until MOD-10's (GAP-MOD09-57).
+// MOD-09-API-06: A14 cases on the same registry. P-0650 (TRX-431): a case's warning, restriction
+// or suspension is MOD-05's own write in the case's transaction; a ban answers 503 until P-0681
+// (GAP-MOD09-40, partly closed). A suspension ends sessions, so without MOD-03's session tokens
+// the placeholder stays.
+// MOD-09-API-08: A16 appeals on the same registry. P-0650: an overturn lifts a restriction or a
+// suspension through MOD-05's lift; a ban's unban answers 503 until P-0681 (GAP-MOD09-56, partly
+// closed); owed paid days until MOD-10's (GAP-MOD09-57).
 const safetyAppeals = createSafetyAppealsModule({
   database: adminDatabase,
   config: platformConfig.remoteConfig,
   registry: reviewQueues,
   ...(exportsStorage ? { storage: exportsStorage } : {}),
+  lift: mod05Lift({
+    signal: accountSignal,
+    billing: noopBillingPort,
+    warn: (message, fields) => logger.warn(message, fields),
+  }),
 });
 const safetyCases = createSafetyCasesModule({
   database: adminDatabase,
@@ -762,6 +862,18 @@ const safetyCases = createSafetyCasesModule({
   // MOD-09-API-06b (P-0490): watchers hear of a decision in its own transaction.
   onDecided: watchersOnDecide,
   logger,
+  ...(sessionTokens
+    ? {
+        restrictions: mod05Restrictions({
+          revoker: sessionTokens,
+          denyList: sessionTokens,
+          signal: accountSignal,
+          billing: noopBillingPort,
+          durations: () => platformConfig.remoteConfig.getOr('safety.sanction_durations', {}),
+          warn: (message, fields) => logger.warn(message, fields),
+        }),
+      }
+    : {}),
 });
 // MOD-09-API-06b (P-0490): watch, QA and the age check. A failed age check bans through the same
 // RestrictionPort as a case decision (unavailable until MOD-05's commands merge, GAP-MOD09-40).
@@ -773,6 +885,13 @@ const safetyReports = postgresSafetyReports({
   database: adminDatabase,
   config: platformConfig.remoteConfig,
   ...(variantSigner ? { signer: variantSigner } : {}),
+});
+// MOD-13-API-09: A15, the safety desk on the admin database; a write announces
+// `escalation.updated` on the admin hub after it commits.
+const safetyDesk = createEscalations({
+  store: postgresEscalationsStore(adminDatabase),
+  events: escalationEvents(adminStream),
+  logger,
 });
 // MOD-06-API-07: A12, the Black Badge review, on the same registry and claim rules. "Also ban"
 // goes through A11's approval (`member.ban`), asked only by a decider who holds `users.ban`.
@@ -841,6 +960,34 @@ const discoveryMatchViews = createMatchViews({
   badge: unreadBadge,
   entitlements: memberEntitlements,
   onBadgeError,
+});
+
+// P-0621 (TRX-404), the deck (MOD-07-API-02 part b): rule 12's candidates from
+// `discovery_candidates()` (migration 0194), deal-breakers with Premium+, the 50 cached per tab,
+// the merged spec quota and served set, and the cards' shared adapters above.
+const deckEntitlements = resolverDeckEntitlements(memberEntitlements);
+const discoveryDeck = createDeck({
+  candidates: postgresCandidateSource(database, deckEntitlements),
+  consent: specConsent,
+  cache: redisDeckCache(redis),
+  served: discovery.servedSet,
+  reader: postgresDeckReader(database),
+  signer: cardPhotoSigner,
+  presence: redisPresence(redis),
+  restriction: postgresRestrictionCheck(database),
+  entitlements: deckEntitlements,
+  quota: specQuotaPort({
+    database,
+    quota: discovery.specQuota,
+    ledger: postgresSpecLedger(database),
+    redis,
+  }),
+  // P-0622 (TRX-405): a low list is queued for feed.refill; a queue failure only logs.
+  refill: redisRefillQueue({ redis, entitlements: deckEntitlements }),
+  onRefillError: (error) =>
+    logger.warn('feed refill request failed', {
+      error: error instanceof Error ? error.message : String(error),
+    }),
 });
 
 // Google and Apple sign-in (MOD-03-API-06a) on the same core and sign-in step. The S2 code e-mail
@@ -989,14 +1136,12 @@ const app = createApp({
       store: postgresWebUploadStore(database),
       ...(exportsStorage ? { storage: exportsStorage } : {}),
     },
-    // MOD-14-API-07 (P-0565, TRX-350): website contact submissions and safety reports. Routing
-    // runs through placeholder ports until the ticket desk and MOD-09's case port land
-    // (GAP-MOD14-31).
+    // MOD-14-API-07 (P-0565, TRX-350): website contact submissions and safety reports, stored
+    // and acknowledged here; the worker's `contact.route_submissions` opens their tickets and
+    // cases (P-0640, TRX-424).
     contact: {
       store: postgresContactStore(database),
       cipher: fieldKeys ? createFieldCipher(fieldKeys) : null,
-      tickets: placeholderTicketOpener(env.APP_ENV),
-      cases: placeholderCaseOpener(env.APP_ENV),
       limits: async () =>
         parseContactLimits({
           retentionMonths: await platformConfig.remoteConfig.getOr(
@@ -1013,12 +1158,6 @@ const app = createApp({
           ),
         }),
     },
-    // MOD-15-API-08 (P-0620, TRX-427): the website waitlist (double opt-in, W01 by the outbox).
-    waitlist: postgresWaitlistStore({
-      database,
-      cipher: fieldKeys ? createFieldCipher(fieldKeys) : null,
-      appEnv: env.APP_ENV,
-    }),
     // MOD-11-API-07 (P-0559, TRX-344): the website newsletter (double opt-in, W03 by the outbox).
     newsletter: postgresNewsletterStore({
       database,
@@ -1105,6 +1244,10 @@ const app = createApp({
       }),
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
     },
+    safetyDesk: {
+      escalations: safetyDesk,
+      scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
+    },
     badgeReview: {
       review: badgeReview,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
@@ -1141,6 +1284,46 @@ const app = createApp({
     ...(memberOAuth ? { memberOAuth } : {}),
     memberOnboarding,
     memberSetup,
+    // MOD-16-API-02 (P-0592): the consent history and the genotype and faith switches; a switch's
+    // row records the Privacy Policy version MOD-03's legal read serves (GAP-MOD16-25).
+    memberConsents: createMemberConsents({
+      store: postgresMemberConsentStore(database),
+      privacyVersion: privacyVersionFrom((kind, locale) => memberSetup.readLegal(kind, locale)),
+    }),
+    // MOD-16-API-04 (P-0624): account deletion and Keep on the token service's re-auth window and
+    // deny list; after a change the entitlement cache goes (the realtime account signal is not on
+    // this base, GAP-MOD16-33).
+    ...(sessionTokens
+      ? {
+          memberDeletion: createMemberDeletion({
+            store: postgresMemberDeletionStore(database, (tx, input) =>
+              sessionTokens.revoke(tx, input),
+            ),
+            sessions: sessionTokens,
+            logger,
+            statusChanged: async (memberId) => {
+              await withTimeout(
+                redis.del(entitlementCacheKey(memberId)),
+                REALTIME_REDIS_TIMEOUT_MS,
+                'ent clear',
+              );
+            },
+          }),
+        }
+      : {}),
+    // MOD-16-API-03 (P-0627): the data export; its links are signed in the `exports` bucket for
+    // at most DEFAULT_DOWNLOAD_URL_SECONDS (ruling Q1); without storage the link answers 503.
+    memberExports: createMemberExports({
+      store: postgresMemberExportStore(database),
+      sign: exportsStorage
+        ? (key, seconds) =>
+            exportsStorage.presignDownload(
+              { bucket: 'exports', key },
+              { expiresInSeconds: seconds },
+            )
+        : null,
+      linkSeconds: DEFAULT_DOWNLOAD_URL_SECONDS,
+    }),
     // MOD-06-API-02: B0 and B7.
     memberBadge: postgresBadgeStore(database, pendingReplay),
     // MOD-06-API-05: submit, status and fix; payment is the sandbox fake outside production and
@@ -1154,6 +1337,10 @@ const app = createApp({
     memberVerification: postgresVerificationStore(database),
     // MOD-10-API-05a: BL1 and BL2; sandbox rows never show in production (GAP-MOD10-35). Receipt
     // links are signed in R2_BUCKET_INVOICES; without it a rendered receipt answers 503.
+    // MOD-10-API-10a: A19, A21–A23 reads on the admin login.
+    adminBilling: createAdminBillingStore(adminDatabase),
+    // MOD-10-API-10b: the A19 writes (replay, resync, Mark explained).
+    adminBillingWrites: createAdminBillingWrites(adminDatabase),
     memberBilling: createMemberBillingStore(database, {
       environments: env.APP_ENV === 'production' ? ['production'] : ['production', 'sandbox'],
     }),
@@ -1223,6 +1410,8 @@ const app = createApp({
     // MOD-13-API-03 (TRX-340): meet-ups through migration 0154's definers.
     memberMeetups: createMeetups({
       store: postgresMeetupsStore(database),
+      // MOD-13-API-09: a new escalation reaches the desk (notice, `escalation.created`).
+      escalationRaised: (id) => safetyDesk.announceRaised(id),
       entitlements: createEntitlementResolver({
         source: postgresEntitlementSource(database),
         cache: redisEntitlementCache(redis),
@@ -1319,6 +1508,21 @@ const app = createApp({
     },
     // MOD-09-API-02b (TRX-281): the client abuse-rule pack.
     memberRulePack: postgresRulePackSource(database),
+    // MOD-05-API-04: needs member-identity's session tokens (revoke); off when member tokens are.
+    ...(sessionTokens
+      ? {
+          memberActions: createMemberActions({
+            store: postgresMemberActionStore({ database: adminDatabase, sessions: sessionTokens }),
+            scope: postgresMemberScope(adminDatabase),
+            sessions: sessionTokens,
+            signal: accountSignal,
+            billing: noopBillingPort,
+            logger,
+          }),
+        }
+      : {}),
+    ...(memberSanctions ? { memberSanctions } : {}),
+    ...(sessionTokens ? { memberBans: { scope: postgresMemberScope(adminDatabase) } } : {}),
     memberStanding: {
       standing: createStandingService({
         store: postgresStandingStore(database),
@@ -1333,6 +1537,8 @@ const app = createApp({
     memberAnnouncements: createMemberAnnouncements(database),
     memberPushTokens: createMemberPushTokens(database),
     memberPreferences: createMemberPreferences(database),
+    emailUnsubscribe: createEmailUnsubscribe(database),
+    publicSiteUrl: env.PUBLIC_SITE_URL,
     memberPlanChoices: createMemberPlanChoices({
       store: postgresMemberPlanChoicesStore(database, {
         // GAP-MOD10-35 (TRX-298): a production lapse only in production; testers see sandbox too.
@@ -1367,6 +1573,7 @@ const app = createApp({
       entitlements: memberEntitlements,
     }),
     // P-0618: the spec profile, the likes list and the match views.
+    discoveryDeck,
     discoverySpecProfiles,
     discoveryLikes,
     discoveryMatchViews,
@@ -1382,6 +1589,12 @@ const app = createApp({
       breakGlass: adminAccess.breakGlass,
     },
     legalDocuments: createLegalRepository(adminDatabase),
+    // MOD-16-API-02 (P-0592): A36 Consents, consent state only.
+    privacyConsents: createAdminConsentReads(adminDatabase),
+    // MOD-16-API-04 (P-0624): A36 Deletions with the hold state.
+    privacyDeletions: createAdminDeletionReads(adminDatabase),
+    // MOD-16-API-03 (P-0627): A36 Exports; never the storage key.
+    privacyExports: createAdminExportStore(adminDatabase),
     notificationTemplates: {
       repository: createTemplateRepository(adminDatabase),
       // MOD-11-API-04b: preview and the e-mail test send, through the API's e-mail sender. Both
@@ -1409,7 +1622,8 @@ const app = createApp({
     },
     // MOD-05-API-03a: Member 360 and the row-level reveal on the admin pool.
     member360: {
-      reads: createMember360Store(adminDatabase),
+      // GAP-MOD05-14 (P-0674): media renditions signed for the console, as the member side.
+      reads: createMember360Store(adminDatabase, variantSigner ? { signer: variantSigner } : {}),
       rowReveals: createRowReveals({ store: createRowRevealStore(adminDatabase) }),
     },
     configAdmin: {
@@ -1440,7 +1654,10 @@ const app = createApp({
       scopesOf: (adminId) => adminScopes(adminDatabase, adminId, SPOTLIGHT_PERMISSION),
     },
     // MOD-15-API-02: A28 pages, sections and blocks, as the admin API (never the member API, TRX-341).
-    cms: { store: postgresCmsStore(adminDatabase) },
+    cms: {
+      store: postgresCmsStore(adminDatabase),
+      settings: postgresCmsSettingsStore(adminDatabase),
+    },
   },
 });
 
