@@ -80,6 +80,13 @@ BEGIN
 END $$;
 -- An admin's own test destinations (migration 0033, GAP-MOD11-02).
 REVOKE ALL ON admin_test_destinations FROM app_api;
+-- Member e-mail unsubscribe links (migration 0192, P-0560): token hashes are reached only through
+-- issue_email_unsubscribe_token, email_unsubscribe_target and suppress_marketing_email.
+REVOKE ALL ON email_unsubscribe_tokens FROM app_api, app_admin_api, app_worker;
+-- The worker (BYPASSRLS, so it sees every row) reads it for its purge checks; it still issues
+-- links only through the definer. Removing a member needs no grant: the ON DELETE CASCADE runs as
+-- the table's owner.
+GRANT SELECT ON email_unsubscribe_tokens TO app_worker;
 -- Trust signals are never shown to members (MOD-09 rule 33, migration 0098, TRX-275): the member
 -- API only writes them; the admin API and the worker read them.
 REVOKE SELECT, UPDATE, DELETE ON trust_signals FROM app_api;
@@ -396,6 +403,11 @@ GRANT EXECUTE ON FUNCTION purge_onboarding_user(uuid) TO app_worker;
 GRANT EXECUTE ON FUNCTION waitlist_count_outside(iso_country) TO app_api;
 -- mark_likes_seen() (migration 0068, TRX-246): only the member API's likes list calls it.
 GRANT EXECUTE ON FUNCTION mark_likes_seen(uuid[]) TO app_api;
+-- The member e-mail unsubscribe (0192, P-0560): the worker issues links; the public route reads a
+-- link's target and, for marketing, suppresses the member's address in member context.
+GRANT EXECUTE ON FUNCTION issue_email_unsubscribe_token(uuid, text, sha256_hash) TO app_worker;
+GRANT EXECUTE ON FUNCTION email_unsubscribe_target(sha256_hash) TO app_api;
+GRANT EXECUTE ON FUNCTION suppress_marketing_email(uuid) TO app_api;
 -- The unattached-evidence purge (migration 0114, P-0505): the worker claims evidence nothing uses,
 -- deletes the objects, then the rows. The shared reference check is called by those two alone.
 GRANT EXECUTE ON FUNCTION claim_unattached_evidence(timestamptz, int, uuid[]) TO app_worker;

@@ -117,6 +117,7 @@ import {
   mountAnnouncementMemberRoutes,
   mountPushTokenMemberRoutes,
   mountPreferenceMemberRoutes,
+  mountEmailUnsubscribeRoutes,
   mountTemplateAdminRoutes,
   type DeliveryLogs,
   type Notifications,
@@ -126,6 +127,7 @@ import {
   type MemberAnnouncements,
   type MemberPushTokens,
   type MemberPreferences,
+  type EmailUnsubscribe,
   type MemberActivity,
   type TemplateRepository,
 } from '../modules/notifications';
@@ -335,6 +337,11 @@ export interface SurfaceDeps {
    * Absent (tests of other surfaces, the document emitter): the token route answers 503.
    */
   publicForms?: Pick<PublicFormDeps, 'tokens' | 'timings' | 'allowedOrigins'>;
+  /**
+   * P-0560 (TRX-386): the member e-mail unsubscribe, `POST /public/v1/email/unsubscribe` and
+   * `/status`. Absent (tests of other surfaces, the document emitter): both answer 503.
+   */
+  emailUnsubscribe?: EmailUnsubscribe;
   /** MOD-14-API-06 (P-0562, TRX-347): website uploads. Absent: the route answers 503. */
   webUploads?: Omit<UploadRouteDeps, 'forms'>;
   /**
@@ -974,6 +981,10 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       siteConfig: deps.siteConfig ?? unavailableSiteConfig,
       tokens: deps.publicForms?.tokens ?? null,
       timings: deps.publicForms?.timings ?? unwiredFormTimings,
+    });
+    mountEmailUnsubscribeRoutes(router, {
+      rateLimits: deps.rateLimits,
+      ...(deps.emailUnsubscribe ? { unsubscribe: deps.emailUnsubscribe } : {}),
     });
     mountPlanRoutes(router, 'public', deps.plans ?? unwiredPlans);
     // MOD-13-API-06: LG5, the trusted contact's page.

@@ -114,6 +114,7 @@ import {
   createAnnouncementRepository,
   createMemberAnnouncements,
   createMemberPushTokens,
+  createEmailUnsubscribe,
   createMemberPreferences,
   createMemberActivity,
   createNotifications,
@@ -1391,6 +1392,7 @@ const app = createApp({
     memberAnnouncements: createMemberAnnouncements(database),
     memberPushTokens: createMemberPushTokens(database),
     memberPreferences: createMemberPreferences(database),
+    emailUnsubscribe: createEmailUnsubscribe(database),
     memberPlanChoices: createMemberPlanChoices({
       store: postgresMemberPlanChoicesStore(database, {
         // GAP-MOD10-35 (TRX-298): a production lapse only in production; testers see sandbox too.
