@@ -278,8 +278,13 @@ import { createAdminSearch, createAdminSearchRegistry } from './platform/search'
 import { createConsoleRepository } from './modules/console';
 import { postgresAgeCheckSubmitter } from './modules/safety-age-check';
 import {
+  createAccountSignal,
   createAppealService,
+  createMemberActions,
   createStandingService,
+  noopBillingPort,
+  postgresMemberActionStore,
+  postgresMemberScope,
   postgresStandingStore,
 } from './modules/member-administration';
 import {
@@ -298,6 +303,8 @@ import {
 } from './modules/verification';
 import {
   createAdminBillingStore,
+  createAdminBillingWrites,
+  registerBillingChangeExecutors,
   createMemberBillingStore,
   invoiceStorageFromEnv,
 } from './modules/billing';
@@ -568,6 +575,8 @@ const adminAccess = createAdminAccess({
 const configNews = (adminId: string, event: AdminEventInput) =>
   adminStream.publishToAdmin(adminId, event);
 registerConfigExecutors(adminAccess.approvalRegistry, configNews);
+// MOD-10-API-10c (P-0528): A21 price and matrix changes on approval.
+registerBillingChangeExecutors(adminAccess.approvalRegistry);
 // MOD-02-API-06: rate limits, vendors and markets; an approved rate-limit change tells every API
 // instance to reload its policies (rule 15).
 registerPlatformExecutors(
@@ -1184,6 +1193,8 @@ const app = createApp({
     // links are signed in R2_BUCKET_INVOICES; without it a rendered receipt answers 503.
     // MOD-10-API-10a: A19, A21–A23 reads on the admin login.
     adminBilling: createAdminBillingStore(adminDatabase),
+    // MOD-10-API-10b: the A19 writes (replay, resync, Mark explained).
+    adminBillingWrites: createAdminBillingWrites(adminDatabase),
     memberBilling: createMemberBillingStore(database, {
       environments: env.APP_ENV === 'production' ? ['production'] : ['production', 'sandbox'],
     }),
@@ -1351,6 +1362,23 @@ const app = createApp({
     },
     // MOD-09-API-02b (TRX-281): the client abuse-rule pack.
     memberRulePack: postgresRulePackSource(database),
+    // MOD-05-API-04: needs member-identity's session tokens (revoke); off when member tokens are.
+    ...(sessionTokens
+      ? {
+          memberActions: createMemberActions({
+            store: postgresMemberActionStore({ database: adminDatabase, sessions: sessionTokens }),
+            scope: postgresMemberScope(adminDatabase),
+            sessions: sessionTokens,
+            signal: createAccountSignal({
+              del: (key) => redis.del(key),
+              publishToUser: gateway.publishToUser,
+              logger,
+            }),
+            billing: noopBillingPort,
+            logger,
+          }),
+        }
+      : {}),
     memberStanding: {
       standing: createStandingService({
         store: postgresStandingStore(database),

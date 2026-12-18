@@ -1562,6 +1562,29 @@ export interface components {
                 explained_at: string | null;
             }[];
         };
+        AdminWebhookReplay: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            status: "received";
+        };
+        AdminDriftResync: {
+            /** Format: uuid */
+            user_id: string;
+            role_before: string;
+            role_after: string;
+            /** @enum {string} */
+            store_resync: "requested";
+        };
+        AdminReconciliationItem: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            status: "explained";
+            note: string;
+            /** Format: date-time */
+            explained_at: string;
+        };
         AdminRefundCreate: {
             /** Format: uuid */
             transaction_id: string;
@@ -3091,6 +3114,17 @@ export interface components {
                 };
             };
         };
+        AdminMatrixUpdate: {
+            changes: {
+                /** @enum {string} */
+                role: "BASIC" | "PENDING_REVIEW" | "ACTIVE" | "CLASSIC" | "SUPER";
+                key: string;
+                value: boolean | number | null;
+            }[];
+            reason: string;
+            /** Format: uuid */
+            approver_id?: string;
+        };
         AdminEscalationsPage: {
             items: components["schemas"]["AdminEscalation"][];
             next_cursor: string | null;
@@ -4275,6 +4309,73 @@ export interface components {
             media_ids: string[];
             reason_code?: string;
             reason: string;
+        };
+        MemberActionResult: {
+            /** Format: uuid */
+            member_id: string;
+            changed: string[];
+        };
+        MemberRectify: {
+            reason: string;
+            first_name?: string;
+            last_name?: string | null;
+            /** @enum {string} */
+            locale?: "en" | "pcm" | "fr";
+            country?: string;
+        };
+        MemberReason: {
+            reason: string;
+        };
+        MemberContentClear: {
+            reason: string;
+            fields: ("bio" | "status_note" | "job_title" | "employer")[];
+            reason_code: string;
+        };
+        MemberSessionsRevoked: {
+            /** Format: uuid */
+            member_id: string;
+            revoked: number;
+        };
+        MemberBulkSessionsRevoked: {
+            results: {
+                /** Format: uuid */
+                member_id: string;
+                /** @enum {string} */
+                outcome: "revoked" | "not_found";
+                revoked: number;
+            }[];
+        };
+        MemberBulkSessionsRevoke: {
+            reason: string;
+            member_ids: string[];
+        };
+        MemberGrant: {
+            /** Format: uuid */
+            grant_id: string;
+            /** @enum {string} */
+            plan: "premium" | "gold";
+            /** Format: date-time */
+            ends_at: string;
+            role: string;
+        };
+        MemberGrantCreate: {
+            reason: string;
+            /** @enum {string} */
+            plan: "premium" | "gold";
+            /** Format: date-time */
+            ends_at: string;
+        };
+        MemberCredit: {
+            /** Format: uuid */
+            credit_id: string;
+            days: number;
+            applied: boolean;
+        };
+        MemberCreditCreate: {
+            reason: string;
+            days: number;
+            /** @enum {string} */
+            credit_reason: "service_issue" | "goodwill";
         };
         MemberReveal: {
             /** Format: uuid */
@@ -6354,6 +6455,21 @@ export interface components {
                 valid_to: string | null;
                 is_active: boolean;
             }[];
+        };
+        AdminPriceCreate: {
+            product: string;
+            /** @enum {string} */
+            provider: "app_store" | "google_play" | "flutterwave";
+            amount_usd_cents: number;
+            trial_days: number;
+            reason: string;
+            /** Format: uuid */
+            approver_id?: string;
+        };
+        AdminPriceClose: {
+            reason: string;
+            /** Format: uuid */
+            approver_id?: string;
         };
         AdminPrivacyConsents: {
             /** @description Members by their current state (`v_current_consents`), per kind, version and action; of the `kind` asked when given. Counts only. */

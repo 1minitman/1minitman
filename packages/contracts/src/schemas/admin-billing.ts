@@ -1,6 +1,7 @@
 import { z } from '@hono/zod-openapi';
 import { AdminReasonSchema } from './admin';
 import { cursorPage, directedListQuerySchema } from './pagination';
+import { boundedText } from './text';
 
 // Admin refunds (MOD-10-API-08a, P-0519; plan §4.3 A20; rules 13–15; TRX-308). Every admin refund
 // is approved by a second admin first (rule 14; `billing.refund_large`, the threshold being 0);
@@ -611,3 +612,71 @@ export const AdminOffersSchema = z
     ),
   })
   .openapi('AdminOffers');
+
+// ---------------------------------------------------------------------- A19 writes (P-0524)
+
+export const AdminBillingReasonSchema = z.object({ reason: AdminReasonSchema });
+
+export const AdminWebhookReplaySchema = z
+  .object({
+    id: uuid,
+    /** `received`: `billing.sync` applies it on its next run. */
+    status: z.literal('received'),
+  })
+  .openapi('AdminWebhookReplay');
+
+export const AdminDriftResyncSchema = z
+  .object({
+    user_id: uuid,
+    role_before: z.string(),
+    role_after: z.string(),
+    /** The RevenueCat re-read recorded for `billing.sync` (P-0511's restore path). */
+    store_resync: z.literal('requested'),
+  })
+  .openapi('AdminDriftResync');
+
+export const AdminReconciliationExplainSchema = z.object({
+  reason: AdminReasonSchema,
+  note: boundedText({ min: 1, max: 2000, multiline: true }),
+});
+export const AdminReconciliationItemSchema = z
+  .object({
+    id: uuid,
+    status: z.literal('explained'),
+    note: z.string(),
+    explained_at: at,
+  })
+  .openapi('AdminReconciliationItem');
+
+// ---------------------------------------------------------------------- A21 changes (P-0528)
+
+const approvalFields = { reason: AdminReasonSchema, approver_id: uuid.optional() };
+
+export const AdminPriceCreateSchema = z
+  .object({
+    product: z.string().regex(/^[a-z_]+$/),
+    provider: z.enum(['app_store', 'google_play', 'flutterwave']),
+    amount_usd_cents: z.number().int().positive(),
+    trial_days: z.number().int().min(0).max(30),
+    ...approvalFields,
+  })
+  .openapi('AdminPriceCreate');
+
+export const AdminPriceCloseSchema = z.object(approvalFields).openapi('AdminPriceClose');
+
+export const AdminMatrixUpdateSchema = z
+  .object({
+    changes: z
+      .array(
+        z.object({
+          role: z.enum(['BASIC', 'PENDING_REVIEW', 'ACTIVE', 'CLASSIC', 'SUPER']),
+          key: z.string().regex(/^[a-z_]+\.[a-z_]+$/),
+          /** `null` is "unlimited" for an `int_or_unlimited` cell. */
+          value: z.union([z.boolean(), z.number().int().min(0), z.null()]),
+        }),
+      )
+      .min(1)
+      .max(200),
+    ...approvalFields,
+  })
+  .openapi('AdminMatrixUpdate');

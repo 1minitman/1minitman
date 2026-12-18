@@ -42,6 +42,7 @@ import {
   mountAdminBillingReadRoutes,
   mountMemberBillingRoutes,
   type AdminBillingStore,
+  type AdminBillingWrites,
   type MemberBillingStore,
 } from '../modules/billing';
 import type { Bucket, ObjectStorage } from '../platform/storage';
@@ -232,8 +233,10 @@ import {
   type SupportStore,
 } from '../modules/support';
 import {
+  mountMemberActionRoutes,
   mountStandingRoutes,
   type AppealService,
+  type MemberActions,
   type StandingService,
 } from '../modules/member-administration';
 import { mountPromptRoutes, type Prompts } from '../modules/profile-prompts';
@@ -581,6 +584,8 @@ export interface SurfaceDeps {
   memberBilling?: MemberBillingStore;
   /** MOD-10-API-10a: the admin billing reads (A19, A21–A23). Absent, each answers 503. */
   adminBilling?: AdminBillingStore;
+  /** MOD-10-API-10b: the A19 writes. Absent, each answers 503 after its guard. */
+  adminBillingWrites?: AdminBillingWrites;
   /** The receipt PDFs' storage; absent, `GET /v1/me/invoices/{id}/pdf` answers 503. */
   invoiceStorage?: { storage: ObjectStorage; bucket: Bucket };
   /** MOD-07-API-07: D2 status. */
@@ -609,6 +614,8 @@ export interface SurfaceDeps {
   memberStanding?: { standing?: StandingService; appeals?: AppealService };
   /** MOD-09-API-05 (P-0502): the member sends their ID for an age check. Absent, it answers 503. */
   memberAgeCheck?: AgeCheckSubmitter;
+  /** MOD-05-API-04: non-sanction member actions. Absent, the routes answer 503. */
+  memberActions?: MemberActions;
   /** MOD-11-API-05c-b: the member's announcements. Absent, both routes answer 503. */
   memberAnnouncements?: MemberAnnouncements;
   memberPushTokens?: MemberPushTokens;
@@ -1011,6 +1018,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       idempotency: deps.idempotency,
       ...(deps.console?.repository ? { repository: deps.console.repository } : {}),
     });
+    mountMemberActionRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.memberActions ? { actions: deps.memberActions } : {}),
+    });
     mountSpotlightAdminRoutes(router, {
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
@@ -1023,6 +1035,9 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.admin,
       ...(deps.adminBilling ? { billing: deps.adminBilling } : {}),
       ...(deps.invoiceStorage ? { invoices: deps.invoiceStorage } : {}),
+      ...(deps.adminBillingWrites ? { writes: deps.adminBillingWrites } : {}),
+      idempotency: deps.idempotency,
+      ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
     });
     mountCmsAdminRoutes(router, {
       guards: deps.auth.admin,
