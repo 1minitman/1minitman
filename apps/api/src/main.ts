@@ -42,6 +42,7 @@ import {
   postgresDeckReader,
   postgresSpecLedger,
   redisDeckCache,
+  redisRefillQueue,
   resolverDeckEntitlements,
   specQuotaPort,
   noPendingActionCapture,
@@ -942,6 +943,12 @@ const discoveryDeck = createDeck({
     ledger: postgresSpecLedger(database),
     redis,
   }),
+  // P-0622 (TRX-405): a low list is queued for feed.refill; a queue failure only logs.
+  refill: redisRefillQueue({ redis, entitlements: deckEntitlements }),
+  onRefillError: (error) =>
+    logger.warn('feed refill request failed', {
+      error: error instanceof Error ? error.message : String(error),
+    }),
 });
 
 // Google and Apple sign-in (MOD-03-API-06a) on the same core and sign-in step. The S2 code e-mail

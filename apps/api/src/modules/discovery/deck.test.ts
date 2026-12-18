@@ -20,7 +20,11 @@ import {
   redisDeckCache,
   redisPresence,
 } from './infrastructure/redis-deck';
-import { resolverDeckEntitlements, specQuotaPort } from './infrastructure/deck-adapters';
+import {
+  redisRefillQueue,
+  resolverDeckEntitlements,
+  specQuotaPort,
+} from './infrastructure/deck-adapters';
 import type { EntitlementResolver } from '@1minitman/entitlements';
 import type { Database } from '@1minitman/db';
 
@@ -110,6 +114,8 @@ describe('sensitive specs (the coordinator’s guard)', () => {
 });
 
 interface Options {
+  /** P-0622: the refill queue; 'fail' rejects every request. */
+  refill?: 'ok' | 'fail';
   restricted?: boolean;
   international?: boolean;
   otherMarket?: boolean;
@@ -195,6 +201,19 @@ const harness = (options: Options = {}) => {
       outstanding: () => Promise.resolve(options.outstanding ?? 0),
       capProblem: (_m, used, limit) => Promise.resolve({ upsell: 'B0', limit, used }),
     },
+    ...(options.refill
+      ? {
+          refill: {
+            request: (_m: string, refillTab: string) => {
+              calls.push(`refill ${refillTab}`);
+              return options.refill === 'fail'
+                ? Promise.reject(new Error('down'))
+                : Promise.resolve();
+            },
+          },
+          onRefillError: (error: unknown) => calls.push(`refill error ${(error as Error).message}`),
+        }
+      : {}),
   };
   return { deck: createDeck(deps), calls, store, served };
 };
@@ -311,6 +330,44 @@ describe('deck', () => {
     const low = harness({ cached: cached.slice(0, 14), candidates: [candidate(99)] });
     await low.deck.deck(VIEWER, tab);
     expect(low.calls.filter((c) => c.startsWith('query'))).toHaveLength(1);
+  });
+
+  test('with feed.refill (P-0622): under 15 unserved the tab is queued and the list still serves; inline only when the page cannot be filled', async () => {
+    const cached = Array.from({ length: 25 }, (_, i) => candidate(i + 1));
+    // 14 unserved, a page of 10 fits: queued once, no query, the page served from the list.
+    const low = harness({ cached: cached.slice(0, 14), candidates: [candidate(99)], refill: 'ok' });
+    const page = (await low.deck.deck(VIEWER, tab)) as { cards: unknown[] };
+    expect(page.cards).toHaveLength(10);
+    expect(low.calls.filter((c) => c.startsWith('query') || c.startsWith('refill'))).toEqual([
+      'refill for_you',
+    ]);
+    // 15 or more unserved: neither.
+    const full = harness({ cached, refill: 'ok' });
+    await full.deck.deck(VIEWER, tab);
+    expect(full.calls.filter((c) => c.startsWith('query') || c.startsWith('refill'))).toEqual([]);
+    // 9 unserved cannot fill a page of 10: rebuilt in the request, nothing queued.
+    const short = harness({
+      cached: cached.slice(0, 9),
+      candidates: [candidate(99)],
+      refill: 'ok',
+    });
+    await short.deck.deck(VIEWER, tab);
+    expect(short.calls.filter((c) => c.startsWith('query') || c.startsWith('refill'))).toEqual([
+      'query for_you 50',
+    ]);
+    // No list at all: rebuilt in the request.
+    const none = harness({ candidates: [candidate(99)], refill: 'ok' });
+    await none.deck.deck(VIEWER, tab);
+    expect(none.calls.filter((c) => c.startsWith('query') || c.startsWith('refill'))).toEqual([
+      'query for_you 50',
+    ]);
+    // A queue that fails never fails the deck.
+    const down = harness({ cached: cached.slice(0, 14), refill: 'fail' });
+    expect(((await down.deck.deck(VIEWER, tab)) as { cards: unknown[] }).cards).toHaveLength(10);
+    expect(down.calls.filter((c) => c.startsWith('refill'))).toEqual([
+      'refill for_you',
+      'refill error down',
+    ]);
   });
 
   test('the coordinator’s guard on the card: a sensitive shared key is dropped without both consents', async () => {
@@ -504,5 +561,32 @@ describe('the deck’s entitlement and served-set reads (P-0621)', () => {
       timeoutMs: 5,
     });
     await expect(port.outstanding(VIEWER, '2026-12-17')).rejects.toThrow('served set timed out');
+  });
+
+  test('the refill queue adds <member>:<tab>:<deal-breaker flag> to feed:refill, as the worker reads it', async () => {
+    const sent: string[][] = [];
+    const queue = (premium: boolean) =>
+      redisRefillQueue({
+        redis: {
+          send: (command: string, args: string[]) => (
+            sent.push([command, ...args]),
+            Promise.resolve(1)
+          ),
+        } as never,
+        entitlements: { dealbreakers: () => Promise.resolve(premium) },
+        prefix: 'test:',
+      });
+    await queue(false).request(VIEWER, 'for_you');
+    await queue(true).request(VIEWER, 'international');
+    expect(sent).toEqual([
+      ['SADD', 'test:feed:refill', `${VIEWER}:for_you:0`],
+      ['SADD', 'test:feed:refill', `${VIEWER}:international:1`],
+    ]);
+    const slow = redisRefillQueue({
+      redis: { send: () => new Promise(() => undefined) } as never,
+      entitlements: { dealbreakers: () => Promise.resolve(false) },
+      timeoutMs: 5,
+    });
+    await expect(slow.request(VIEWER, 'for_you')).rejects.toThrow('refill queue timed out');
   });
 });
