@@ -1,17 +1,20 @@
 import { createRoute, z } from '@hono/zod-openapi';
-import type { ProblemCode } from '../errors/registry';
 import { AdminApprovalAcceptedSchema } from '../schemas/admin';
 import {
   AdminBillingIdParamSchema,
-  AdminMatrixUpdateSchema,
-  AdminPriceCloseSchema,
-  AdminPriceCreateSchema,
   AdminBillingReasonSchema,
   AdminDriftResyncSchema,
   AdminReconciliationExplainSchema,
   AdminReconciliationItemSchema,
   AdminUserIdParamSchema,
   AdminWebhookReplaySchema,
+  AdminDisputeAcceptSchema,
+  AdminDisputeDetailSchema,
+  AdminDisputeEvidenceBuildSchema,
+  AdminDisputeListSchema,
+  AdminDisputeQuerySchema,
+  AdminDisputeSchema,
+  AdminDisputeSubmitSchema,
   AdminEntitlementMatrixSchema,
   AdminInvoicePageSchema,
   AdminInvoicePdfLinkSchema,
@@ -25,6 +28,10 @@ import {
   AdminReconciliationDetailSchema,
   AdminReconciliationPageSchema,
   AdminReconciliationQuerySchema,
+  AdminRefundCreateSchema,
+  AdminRefundListSchema,
+  AdminRefundQuerySchema,
+  AdminRefundSchema,
   AdminRevenueQuerySchema,
   AdminRevenueSchema,
   AdminRoleDriftSchema,
@@ -46,14 +53,195 @@ import {
   ADMIN_SESSION_SECURITY,
 } from './admin';
 import { IdempotencyHeadersSchema } from '../schemas/headers';
-import { problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operation';
+import { RATE_LIMIT_POLICY_EXTENSION, problemResponses } from './operation';
+import type { ProblemCode } from '../errors/registry';
 
-// Admin billing reads on `/admin/v1` (MOD-10-API-10a, P-0523; plan §4.1 "Admin"; [ADM A19],
-// [ADM A21], [ADM A22], [ADM A23]; TRX-311). Every answer is `Cache-Control: no-store`. The reads
-// are global: no country scope is stated for billing (GAP-MOD10-76). The three detail reads that
-// show a member's billing (a subscription, a transaction, a webhook payload) write one audit row.
+// `/admin/v1/billing/refunds` (MOD-10-API-08a, P-0519; plan §4.3 A20; rules 13–15; TRX-308).
 
-const READ_PROBLEMS = [
+const TAG = 'Admin billing: refunds';
+const body = <T>(schema: T) => ({ 'application/json': { schema } });
+const READ_PROBLEMS = [...ADMIN_SESSION_PROBLEMS, 'permission', 'reauth_required'] as const;
+const common = (permission: string) => ({
+  tags: [TAG],
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: permission,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+});
+
+export const adminRefundCreateRoute = createRoute({
+  ...common('billing.refund'),
+  method: 'post',
+  path: '/billing/refunds',
+  summary: 'Ask for a refund (sent for approval)',
+  description:
+    "Rule 14: every admin refund waits for a second admin's approval (`billing.refund_large`); the " +
+    'requester cannot approve it. Once approved, the refund is asked of the provider and its ' +
+    'outcome recorded; Flutterwave pays back over days. Rule 15: never more than was paid less the ' +
+    'refunds already asked for or made (422). Rule 13: an App Store purchase is refunded by Apple ' +
+    '(409 `store_billed`); Google Play is refunded through RevenueCat. A paid plan kept for a ' +
+    'refund (A19: `subscription_exists`, `subscription_changed`) is refunded here.',
+  request: {
+    headers: IdempotencyHeadersSchema,
+    body: { content: body(AdminRefundCreateSchema), required: true },
+  },
+  responses: {
+    ...problemResponses(
+      ...READ_PROBLEMS,
+      'validation',
+      'not_found',
+      'store_billed',
+      'idempotency_key_required',
+      'idempotency_key_reused',
+      'idempotency_in_progress',
+      'dependency_unavailable',
+    ),
+    202: {
+      description: 'Sent for approval; nothing has been refunded yet.',
+      content: body(AdminApprovalAcceptedSchema),
+    },
+  },
+});
+
+export const adminRefundListRoute = createRoute({
+  ...common('billing.read'),
+  method: 'get',
+  path: '/billing/refunds',
+  summary: 'Refunds',
+  description: 'Newest first, at most 100; by transaction or status.',
+  request: { query: AdminRefundQuerySchema },
+  responses: {
+    ...problemResponses(...READ_PROBLEMS, 'validation'),
+    200: { description: 'The refunds.', content: body(AdminRefundListSchema) },
+  },
+});
+
+export const adminRefundGetRoute = createRoute({
+  ...common('billing.read'),
+  method: 'get',
+  path: '/billing/refunds/{id}',
+  summary: 'A refund',
+  request: { params: z.object({ id: z.uuid() }) },
+  responses: {
+    ...problemResponses(...READ_PROBLEMS, 'validation', 'not_found'),
+    200: { description: 'The refund.', content: body(AdminRefundSchema) },
+  },
+});
+
+// `/admin/v1/billing/disputes` (MOD-10-API-08b, P-0520; ADM A20; rule 23; TRX-308).
+
+const DISPUTES_TAG = 'Admin billing: disputes';
+const disputes = (permission: string) => ({ ...common(permission), tags: [DISPUTES_TAG] });
+
+export const adminDisputeListRoute = createRoute({
+  ...disputes('billing.read'),
+  method: 'get',
+  path: '/billing/disputes',
+  summary: 'Disputes',
+  description:
+    "Flutterwave's chargebacks, copied every hour; soonest due first, at most 100; by status or " +
+    'transaction. Stores handle their own.',
+  request: { query: AdminDisputeQuerySchema },
+  responses: {
+    ...problemResponses(...READ_PROBLEMS, 'validation'),
+    200: { description: 'The disputes.', content: body(AdminDisputeListSchema) },
+  },
+});
+
+export const adminDisputeGetRoute = createRoute({
+  ...disputes('billing.read'),
+  method: 'get',
+  path: '/billing/disputes/{id}',
+  summary: 'A dispute',
+  request: { params: z.object({ id: z.uuid() }) },
+  responses: {
+    ...problemResponses(...READ_PROBLEMS, 'validation', 'not_found'),
+    200: { description: 'The dispute and its payment.', content: body(AdminDisputeDetailSchema) },
+  },
+});
+
+const decision = (what: string) => ({
+  ...problemResponses(
+    ...READ_PROBLEMS,
+    'validation',
+    'not_found',
+    'already_decided',
+    'not_pending',
+    'idempotency_key_required',
+    'idempotency_key_reused',
+    'idempotency_in_progress',
+  ),
+  202: {
+    description: `${what} recorded; sent to Flutterwave within about a minute.`,
+    content: body(AdminDisputeSchema),
+  },
+});
+
+export const adminDisputeAcceptRoute = createRoute({
+  ...disputes('billing.disputes'),
+  method: 'post',
+  path: '/billing/disputes/{id}/accept',
+  summary: 'Accept a chargeback',
+  description:
+    'The amount stays with the member and the dispute closes. A decision is final: a second ' +
+    'answers 409 `already_decided`; a dispute no longer open answers 409 `not_pending`.',
+  request: {
+    headers: IdempotencyHeadersSchema,
+    params: z.object({ id: z.uuid() }),
+    body: { content: body(AdminDisputeAcceptSchema), required: true },
+  },
+  responses: decision('The acceptance'),
+});
+
+export const adminDisputeSubmitRoute = createRoute({
+  ...disputes('billing.disputes'),
+  method: 'post',
+  path: '/billing/disputes/{id}/submit',
+  summary: 'Decline a chargeback',
+  description:
+    'Declines the chargeback at Flutterwave with the comment; the card issuer then reviews it. A ' +
+    'decision is final: a second answers 409 `already_decided`; a dispute no longer open answers ' +
+    '409 `not_pending`. The evidence pack sent with it is P-0525 (MOD-10-API-08c).',
+  request: {
+    headers: IdempotencyHeadersSchema,
+    params: z.object({ id: z.uuid() }),
+    body: { content: body(AdminDisputeSubmitSchema), required: true },
+  },
+  responses: decision('The decline'),
+});
+
+export const adminDisputeEvidenceRoute = createRoute({
+  ...disputes('billing.disputes'),
+  method: 'post',
+  path: '/billing/disputes/{id}/evidence-pack',
+  summary: 'Build the evidence pack',
+  description:
+    'Builds (or rebuilds) the evidence pack of an open, undecided dispute from what we hold about ' +
+    'the payment: facts and counts only, the purchase country only, support tickets by reference ' +
+    'only. The admin reviews it before declining. 409 `already_decided` once decided, ' +
+    '`not_pending` once no longer open. The PDF and its upload to Flutterwave follow ' +
+    '(GAP-MOD10-81, GAP-MOD10-82).',
+  request: {
+    headers: IdempotencyHeadersSchema,
+    params: z.object({ id: z.uuid() }),
+    body: { content: body(AdminDisputeEvidenceBuildSchema), required: true },
+  },
+  responses: {
+    ...problemResponses(
+      ...READ_PROBLEMS,
+      'validation',
+      'not_found',
+      'already_decided',
+      'not_pending',
+      'idempotency_key_required',
+      'idempotency_key_reused',
+      'idempotency_in_progress',
+    ),
+    200: { description: 'The dispute with its pack.', content: body(AdminDisputeDetailSchema) },
+  },
+});
+
+// MOD-10-API-10a (P-0523): admin billing reads.
+const ADMIN_READ_PROBLEMS = [
   ...ADMIN_SESSION_PROBLEMS,
   'permission',
   'validation',
@@ -72,7 +260,7 @@ const read = (permission: string, tag: string) => ({
 const A19 = read('billing.read', 'Admin billing (A19)');
 const A21 = read('billing.read', 'Admin plans and prices (A21)');
 const ok = <T>(description: string, schema: T, ...extra: ProblemCode[]) => ({
-  ...problemResponses(...READ_PROBLEMS, ...extra),
+  ...problemResponses(...ADMIN_READ_PROBLEMS, ...extra),
   200: { description, headers: noStore, content: json(schema) },
 });
 
@@ -265,7 +453,7 @@ export const adminOfferPublishRoute = createRoute({
 // ---------------------------------------------------------------------- A19 writes (P-0524)
 
 const WRITE_PROBLEMS = [
-  ...READ_PROBLEMS,
+  ...ADMIN_READ_PROBLEMS,
   'not_found',
   'idempotency_key_required',
   'idempotency_key_reused',
@@ -342,68 +530,16 @@ export const adminBillingReconciliationExplainRoute = createRoute({
   },
 });
 
-// ---------------------------------------------------------------------- A21 changes (P-0528)
-
-const CHANGE_PROBLEMS = [
-  ...WRITE_PROBLEMS,
-  'reauth_required',
-] as const satisfies readonly ProblemCode[];
-const change = (method: 'post' | 'put') => ({
-  tags: ['Admin plans and prices (A21)'],
-  security: ADMIN_SESSION_SECURITY,
-  [ADMIN_PERMISSION_EXTENSION]: 'plans.manage',
-  [RATE_LIMIT_POLICY_EXTENSION]: null,
-  method,
-});
-const accepted = {
-  202: {
-    description: 'Sent for approval; nothing has changed yet.',
-    content: json(AdminApprovalAcceptedSchema),
-  },
-};
-
-export const adminPriceCreateRoute = createRoute({
-  ...change('post'),
-  path: '/prices',
-  summary: 'A new price version',
-  description:
-    'Asks for a new version of a product’s price on one provider; a second `plans.manage` holder approves it after re-authentication. On approval the open version closes and the new one opens in one transaction. The store product id is copied from the current version, never typed here: a `TBD:` placeholder stays one, so the plans routes keep hiding it (GAP-MOD10-91). Only Premium has a trial (rule 12). Audited `billing.price.create.request`, then `billing.price.create`.',
-  request: {
-    headers: IdempotencyHeadersSchema,
-    body: { content: json(AdminPriceCreateSchema), required: true },
-  },
-  responses: { ...problemResponses(...CHANGE_PROBLEMS), ...accepted },
-});
-
-export const adminPriceCloseRoute = createRoute({
-  ...change('post'),
-  path: '/prices/{id}/close',
-  summary: 'Close a price version',
-  description:
-    'Asks to close an open price version (`valid_to`, inactive); approved as above. A version already closed is 409 `illegal_state`. A sold plan with no chargeable price left shows `prices: null` on the plans routes. Audited `billing.price.close.request`, then `billing.price.close`.',
-  request: {
-    params: AdminBillingIdParamSchema,
-    headers: IdempotencyHeadersSchema,
-    body: { content: json(AdminPriceCloseSchema), required: true },
-  },
-  responses: { ...problemResponses(...CHANGE_PROBLEMS, 'illegal_state'), ...accepted },
-});
-
-export const adminMatrixUpdateRoute = createRoute({
-  ...change('put'),
-  path: '/entitlements/matrix',
-  summary: 'Change entitlement cells',
-  description:
-    'Asks to change cells of the entitlement matrix (role × key), each value of the key’s type (`null` is unlimited); approved as above. The daily cap and Spotlight cells are read-only here, owned by remote config: asking for one is 422 listing `read_only_keys` (GAP-MOD10-92). On approval the matrix version rises, so cached entitlements reload (rule 18). Audited `billing.matrix.update.request`, then `billing.matrix.update`.',
-  request: {
-    headers: IdempotencyHeadersSchema,
-    body: { content: json(AdminMatrixUpdateSchema), required: true },
-  },
-  responses: { ...problemResponses(...CHANGE_PROBLEMS), ...accepted },
-});
-
 /** Every route of this file, for the surface's mount and the documents. */
 export const ADMIN_BILLING_ROUTES = [
+  adminRefundCreateRoute,
+  adminRefundListRoute,
+  adminRefundGetRoute,
+  adminDisputeListRoute,
+  adminDisputeGetRoute,
+  adminDisputeAcceptRoute,
+  adminDisputeSubmitRoute,
+  adminDisputeEvidenceRoute,
   adminBillingSubscriptionsRoute,
   adminBillingSubscriptionRoute,
   adminBillingTransactionsRoute,
@@ -426,7 +562,4 @@ export const ADMIN_BILLING_ROUTES = [
   adminBillingWebhookReplayRoute,
   adminBillingDriftResyncRoute,
   adminBillingReconciliationExplainRoute,
-  adminPriceCreateRoute,
-  adminPriceCloseRoute,
-  adminMatrixUpdateRoute,
 ] as const;
