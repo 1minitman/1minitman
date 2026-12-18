@@ -1,4 +1,4 @@
--- 0128 · MOD-10-API-10b (P-0524; TRX-311; [ADM A19] reconciliation "Mark explained").
+-- 0186 · MOD-10-API-10b (P-0524; TRX-311; [ADM A19] reconciliation "Mark explained").
 --
 -- `billing.reconcile`: marking a reconciliation difference explained, with a note. It is a write,
 -- so it does not ride on `billing.read` (coordinator, 14 Dec 2026). A reason is required; no

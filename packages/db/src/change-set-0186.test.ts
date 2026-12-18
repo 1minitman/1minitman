@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import postgres from 'postgres';
 import { databaseReady } from './test-env';
 
-// Proves migration 0128_billing_reconcile_permission.sql (MOD-10-API-10b, P-0524, TRX-311): the
+// Proves migration 0186_billing_reconcile_permission.sql (MOD-10-API-10b, P-0524, TRX-311): the
 // permission `billing.reconcile`, a reason required and no approval, held by `super_admin` alone
 // until the owner assigns it to finance roles. The route is proved in apps/api's
 // admin-billing.integration.test.ts.
@@ -14,7 +14,7 @@ afterAll(async () => {
   await owner.end();
 });
 
-describe.skipIf(!ready)('migration 0128: billing.reconcile', () => {
+describe.skipIf(!ready)('migration 0186: billing.reconcile', () => {
   test('a reason-required permission, no approval, no re-authentication', async () => {
     const [row] = await owner<
       { domain: string; reason: boolean; approval: boolean; reauth: boolean; sensitive: boolean }[]
