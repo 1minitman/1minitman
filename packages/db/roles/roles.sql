@@ -623,6 +623,32 @@ BEGIN
   END IF;
 END $$;
 
+-- MOD-17-DB-01 (P-0594, TRX-379; MOD-17 plan §4.4): the member API reads live IP rules (the rule
+-- check of MOD-17-API-02) and upserts the per-prefix rollups (the flusher of MOD-17-API-01; an
+-- upsert reads the row it updates), and nothing else of A32: detections, incidents, edge events and
+-- the incident reference sequence are the admin API's and the worker's (A32, the four jobs). The
+-- partitions carry their own grants from the blanket grant, so each existing one is taken back too;
+-- a partition made later is covered when this file runs again (as admin_audit_log above).
+REVOKE INSERT, UPDATE, DELETE ON ip_access_rules FROM app_api;
+REVOKE DELETE ON api_request_ip_rollups FROM app_api;
+REVOKE ALL ON security_detections, security_incidents, edge_security_events FROM app_api;
+REVOKE ALL ON SEQUENCE security_incident_ref_seq FROM app_api;
+DO $$
+DECLARE part record;
+BEGIN
+  FOR part IN
+    SELECT i.inhrelid::regclass AS rel, i.inhparent::regclass::text AS parent
+      FROM pg_inherits i
+     WHERE i.inhparent IN ('edge_security_events'::regclass, 'api_request_ip_rollups'::regclass)
+  LOOP
+    IF part.parent = 'edge_security_events' THEN
+      EXECUTE format('REVOKE ALL ON %s FROM app_api', part.rel);
+    ELSE
+      EXECUTE format('REVOKE DELETE ON %s FROM app_api', part.rel);
+    END IF;
+  END LOOP;
+END $$;
+
 -- Analytics: aggregates only.
 GRANT SELECT ON mv_admin_daily_kpis, mv_revenue_daily, mv_moderation_sla, v_research_summary TO app_readonly;
 GRANT SELECT ON mv_admin_daily_kpis_by_country, mv_active_users_daily, store_installs_daily, api_request_ip_rollups TO app_readonly;
