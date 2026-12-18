@@ -4541,6 +4541,12 @@ export interface components {
             /** Format: date-time */
             last_active_at: string | null;
             has_photo: boolean;
+            photo: {
+                /** Format: uri */
+                url: string | null;
+                /** Format: date-time */
+                url_expires_at: string | null;
+            };
             banners: {
                 /** @enum {string} */
                 kind: "restricted" | "suspended" | "banned" | "deletion_pending" | "role_drift";
@@ -4739,6 +4745,10 @@ export interface components {
                     items: {
                         /** Format: uuid */
                         media_id: string;
+                        /** Format: uri */
+                        url: string | null;
+                        /** Format: date-time */
+                        url_expires_at: string | null;
                         kind: string;
                         status: string;
                         face_match: string;
@@ -4765,6 +4775,10 @@ export interface components {
                     items: {
                         /** Format: uuid */
                         id: string;
+                        /** Format: uri */
+                        url: string | null;
+                        /** Format: date-time */
+                        url_expires_at: string | null;
                         kind: string;
                         status: string;
                         face_match: string;
@@ -4804,6 +4818,10 @@ export interface components {
                         voice: {
                             /** Format: uuid */
                             media_id: string;
+                            /** Format: uri */
+                            url: string | null;
+                            /** Format: date-time */
+                            url_expires_at: string | null;
                             duration_ms: number | null;
                             status: string | null;
                             moderation_status: string | null;
@@ -4832,6 +4850,10 @@ export interface components {
                         voice: {
                             /** Format: uuid */
                             media_id: string;
+                            /** Format: uri */
+                            url: string | null;
+                            /** Format: date-time */
+                            url_expires_at: string | null;
                             duration_ms: number | null;
                             status: string | null;
                             moderation_status: string | null;
@@ -6633,6 +6655,41 @@ export interface components {
             /** Format: uuid */
             approver_id?: string;
         };
+        AdminDataExportPage: {
+            items: components["schemas"]["AdminDataExport"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminDataExport: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            user_id: string;
+            status: components["schemas"]["DataExportStatus"];
+            /** Format: date */
+            requested_on: string;
+            /** Format: date-time */
+            requested_at: string;
+            /** Format: date-time */
+            ready_at: string | null;
+            bytes: string | null;
+            /** Format: date-time */
+            link_expires_at: string | null;
+            /** Format: date-time */
+            downloaded_at: string | null;
+            error: string | null;
+            /** Format: uuid */
+            privacy_request_id: string | null;
+            /** @description The linked privacy request’s public reference (`privacy_requests.public_ref`). */
+            privacy_request_ref: string | null;
+        };
+        /** @enum {string} */
+        DataExportStatus: "requested" | "building" | "held" | "ready" | "expired" | "failed";
+        AdminDataExportReason: {
+            reason: string;
+        };
         AdminPromptDecision: {
             /** Format: uuid */
             answer_id: string;
@@ -7339,7 +7396,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            author_kind: "member" | "agent" | "system";
+            author_kind: "member" | "agent" | "system" | "visitor";
             /** Format: uuid */
             author_admin_id: string | null;
             agent_display_name: string | null;

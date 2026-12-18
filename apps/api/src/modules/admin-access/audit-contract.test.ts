@@ -130,6 +130,7 @@ const BADGE = '../verification/admin-review.integration.test.ts › ';
 const LEGAL_PROOF = "MOD-16's own tests (legal-documents/legal-admin.integration.test.ts)";
 const ERASE_NOW_PROOF =
   "MOD-16's own tests (privacy/privacy-deletions.integration.test.ts › erase now: requested, refused to the requester, approved by a second admin; the member is due now and both audit rows are written)";
+const PRIVACY_EXPORTS_PROOF = "MOD-16's own tests (privacy/privacy-exports.integration.test.ts)";
 const mod06 = (proof: string[], ...writes: string[][]): Row => ({
   module: 'MOD-06',
   writes,
@@ -926,6 +927,18 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     writes: [['legal.version.native_review']],
     proof: LEGAL_PROOF,
   },
+  // MOD-16-API-03 (P-0627, TRX-411): A36 Exports, the export of a privacy request (a new row or
+  // today's row linked, ruling Q4) and the retry of a failed build; refusals write nothing.
+  'POST /admin/v1/privacy/requests/{id}/export': {
+    module: 'MOD-16',
+    writes: [['privacy.export.create']],
+    proof: PRIVACY_EXPORTS_PROOF,
+  },
+  'POST /admin/v1/privacy/exports/{id}/retry': {
+    module: 'MOD-16',
+    writes: [['privacy.export.retry']],
+    proof: PRIVACY_EXPORTS_PROOF,
+  },
 
   // MOD-11 templates (MOD-11-API-04a, TRX-152): a create, and a PATCH that is either a direct
   // edit or, for `required_channels` alone, an approval request (GAP-MOD11-17).
@@ -1253,7 +1266,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus MOD-05-API-05's four sanction writes: restrict, suspend and their lifts (P-0401).
     // Plus MOD-05-API-06's ban, unban and duplicate-resolution requests (P-0402).
     // Plus MOD-16-API-04's erase-now request (P-0624).
-    expect(writes.length).toBe(234);
+    // Plus MOD-16-API-03's export create and retry (P-0627).
+    expect(writes.length).toBe(236);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

@@ -85,6 +85,7 @@ import { createSafetyCatalogueModule, registerReasonExecutors } from './modules/
 import {
   createCaseExtras,
   createSafetyCasesModule,
+  mod05Restrictions,
   supportTicketCases,
   watchersOnDecide,
 } from './modules/safety-cases';
@@ -93,7 +94,7 @@ import { postgresAdminAnalytics } from './modules/analytics-admin';
 import { postgresSafetyReports } from './modules/safety-reports';
 import { banRequesterFrom, createBadgeReviewModule } from './modules/verification';
 import { registerLadderExecutor } from './modules/safety-ladder';
-import { createSafetyAppealsModule } from './modules/safety-appeals';
+import { createSafetyAppealsModule, mod05Lift } from './modules/safety-appeals';
 import { createQueueRegistry, moderationCaseReassigner } from './modules/review-queue';
 import { createRangeBreachCheck, dummyPasswordHash } from './platform/passwords';
 import { createFieldCipher, fieldKeySourceFromEnv } from './platform/crypto';
@@ -146,6 +147,11 @@ import {
   registerPrivacyExecutors,
 } from './modules/privacy';
 import {
+  createAdminExportStore,
+  createMemberExports,
+  postgresMemberExportStore,
+} from './modules/privacy';
+import {
   createConfigAdminRepository,
   createConfigBootstrapModule,
   createPlatformConfigModule,
@@ -158,13 +164,7 @@ import {
 import { FORM_TIMING_KEYS, formTokensFor } from './modules/public-forms';
 import { parseLimits, postgresWebUploadStore, WEB_UPLOAD_KEYS } from './modules/web-uploads';
 import { NEWSLETTER_SETTING_KEYS, postgresNewsletterStore } from './modules/newsletter';
-import {
-  CONTACT_KEYS,
-  parseContactLimits,
-  placeholderCaseOpener,
-  placeholderTicketOpener,
-  postgresContactStore,
-} from './modules/contact';
+import { CONTACT_KEYS, parseContactLimits, postgresContactStore } from './modules/contact';
 import {
   accessTokenIssuer,
   accessTokenKeysFromEnv,
@@ -262,7 +262,7 @@ import {
 } from './platform/auth';
 import { createRedisIdempotencyStore } from './platform/idempotency';
 import { createLogger } from './platform/logger';
-import { createR2Storage, r2ConfigFromEnv } from './platform/storage';
+import { createR2Storage, DEFAULT_DOWNLOAD_URL_SECONDS, r2ConfigFromEnv } from './platform/storage';
 import { createTranslationsModule, snapshotStoreFromEnv, icuProblem } from './modules/translations';
 import { createPlans, postgresPlansStore } from './modules/billing-plans';
 import {
@@ -835,15 +835,23 @@ const mediaModeration = createModerationModule({
   logger,
   registry: reviewQueues,
 });
-// MOD-09-API-06: A14 cases on the same registry. Sanctions answer 503 until MOD-05's commands
-// merge (GAP-MOD09-40).
-// MOD-09-API-08: A16 appeals on the same registry. Overturns that lift a sanction answer 503
-// until MOD-05's commands merge (GAP-MOD09-56); owed paid days until MOD-10's (GAP-MOD09-57).
+// MOD-09-API-06: A14 cases on the same registry. P-0650 (TRX-431): a case's warning, restriction
+// or suspension is MOD-05's own write in the case's transaction; a ban answers 503 until P-0681
+// (GAP-MOD09-40, partly closed). A suspension ends sessions, so without MOD-03's session tokens
+// the placeholder stays.
+// MOD-09-API-08: A16 appeals on the same registry. P-0650: an overturn lifts a restriction or a
+// suspension through MOD-05's lift; a ban's unban answers 503 until P-0681 (GAP-MOD09-56, partly
+// closed); owed paid days until MOD-10's (GAP-MOD09-57).
 const safetyAppeals = createSafetyAppealsModule({
   database: adminDatabase,
   config: platformConfig.remoteConfig,
   registry: reviewQueues,
   ...(exportsStorage ? { storage: exportsStorage } : {}),
+  lift: mod05Lift({
+    signal: accountSignal,
+    billing: noopBillingPort,
+    warn: (message, fields) => logger.warn(message, fields),
+  }),
 });
 const safetyCases = createSafetyCasesModule({
   database: adminDatabase,
@@ -854,6 +862,18 @@ const safetyCases = createSafetyCasesModule({
   // MOD-09-API-06b (P-0490): watchers hear of a decision in its own transaction.
   onDecided: watchersOnDecide,
   logger,
+  ...(sessionTokens
+    ? {
+        restrictions: mod05Restrictions({
+          revoker: sessionTokens,
+          denyList: sessionTokens,
+          signal: accountSignal,
+          billing: noopBillingPort,
+          durations: () => platformConfig.remoteConfig.getOr('safety.sanction_durations', {}),
+          warn: (message, fields) => logger.warn(message, fields),
+        }),
+      }
+    : {}),
 });
 // MOD-09-API-06b (P-0490): watch, QA and the age check. A failed age check bans through the same
 // RestrictionPort as a case decision (unavailable until MOD-05's commands merge, GAP-MOD09-40).
@@ -1116,14 +1136,12 @@ const app = createApp({
       store: postgresWebUploadStore(database),
       ...(exportsStorage ? { storage: exportsStorage } : {}),
     },
-    // MOD-14-API-07 (P-0565, TRX-350): website contact submissions and safety reports. Routing
-    // runs through placeholder ports until the ticket desk and MOD-09's case port land
-    // (GAP-MOD14-31).
+    // MOD-14-API-07 (P-0565, TRX-350): website contact submissions and safety reports, stored
+    // and acknowledged here; the worker's `contact.route_submissions` opens their tickets and
+    // cases (P-0640, TRX-424).
     contact: {
       store: postgresContactStore(database),
       cipher: fieldKeys ? createFieldCipher(fieldKeys) : null,
-      tickets: placeholderTicketOpener(env.APP_ENV),
-      cases: placeholderCaseOpener(env.APP_ENV),
       limits: async () =>
         parseContactLimits({
           retentionMonths: await platformConfig.remoteConfig.getOr(
@@ -1293,6 +1311,19 @@ const app = createApp({
           }),
         }
       : {}),
+    // MOD-16-API-03 (P-0627): the data export; its links are signed in the `exports` bucket for
+    // at most DEFAULT_DOWNLOAD_URL_SECONDS (ruling Q1); without storage the link answers 503.
+    memberExports: createMemberExports({
+      store: postgresMemberExportStore(database),
+      sign: exportsStorage
+        ? (key, seconds) =>
+            exportsStorage.presignDownload(
+              { bucket: 'exports', key },
+              { expiresInSeconds: seconds },
+            )
+        : null,
+      linkSeconds: DEFAULT_DOWNLOAD_URL_SECONDS,
+    }),
     // MOD-06-API-02: B0 and B7.
     memberBadge: postgresBadgeStore(database, pendingReplay),
     // MOD-06-API-05: submit, status and fix; payment is the sandbox fake outside production and
@@ -1562,6 +1593,8 @@ const app = createApp({
     privacyConsents: createAdminConsentReads(adminDatabase),
     // MOD-16-API-04 (P-0624): A36 Deletions with the hold state.
     privacyDeletions: createAdminDeletionReads(adminDatabase),
+    // MOD-16-API-03 (P-0627): A36 Exports; never the storage key.
+    privacyExports: createAdminExportStore(adminDatabase),
     notificationTemplates: {
       repository: createTemplateRepository(adminDatabase),
       // MOD-11-API-04b: preview and the e-mail test send, through the API's e-mail sender. Both
@@ -1589,7 +1622,8 @@ const app = createApp({
     },
     // MOD-05-API-03a: Member 360 and the row-level reveal on the admin pool.
     member360: {
-      reads: createMember360Store(adminDatabase),
+      // GAP-MOD05-14 (P-0674): media renditions signed for the console, as the member side.
+      reads: createMember360Store(adminDatabase, variantSigner ? { signer: variantSigner } : {}),
       rowReveals: createRowReveals({ store: createRowRevealStore(adminDatabase) }),
     },
     configAdmin: {

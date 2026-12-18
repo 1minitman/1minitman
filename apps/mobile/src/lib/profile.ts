@@ -1,4 +1,13 @@
-import { MediaSlotsSchema, MeEntitlementsSchema, STRENGTH_ELEMENTS } from '@1minitman/contracts';
+import {
+  MediaDeletedSchema,
+  MediaRestoredSchema,
+  MediaReviewRequestedSchema,
+  MediaSlotsSchema,
+  MeEntitlementsSchema,
+  type ProfilePatchSchema,
+  ProfileSchema,
+  STRENGTH_ELEMENTS,
+} from '@1minitman/contracts';
 import type { z } from 'zod';
 import { api, parseResponse } from './api';
 import type { Me } from './settings';
@@ -49,18 +58,42 @@ export type SlotBadge = 'main' | 'checking' | 'rejected';
 
 export const ENTITLEMENTS_KEY = ['me', 'entitlements'] as const;
 
-type Call = (path: string, init?: { body?: unknown }) => Promise<{ data?: unknown }>;
+type Call = (
+  path: string,
+  init?: {
+    body?: unknown;
+    params?: { header?: Record<string, string>; path?: Record<string, string> };
+  },
+) => Promise<{ data?: unknown }>;
 /** The verbs PM1 uses, as `api` has them (tests pass their own). */
 export interface ProfileClient {
   GET: Call;
   PATCH: Call;
+  PUT: Call;
+  POST: Call;
+  DELETE: Call;
 }
 
 export interface ProfileCalls {
   entitlements: () => Promise<MeEntitlements>;
   /** `PATCH /v1/me/media/order`: every slot once, in the new order; answers the slots. */
   reorder: (order: string[]) => Promise<MediaSlot[]>;
+  /** `PATCH /v1/me/profile` with `If-Match` on the version read (PM3, P-0665); the new profile. */
+  updateProfile: (version: number, change: ProfilePatch) => Promise<Profile>;
+  /** `PUT /v1/me/nickname` (MOD-03's, reused by PM3: ruling R12). */
+  setNickname: (nickname: string) => Promise<void>;
+  /** `PUT /v1/me/media/main` (PM2, P-0670): the slots after the change. */
+  makeMain: (mediaId: string) => Promise<MediaSlot[]>;
+  /** `DELETE /v1/me/media/{id}`: until when it can be restored. */
+  remove: (mediaId: string) => Promise<string>;
+  /** `POST /v1/me/media/{id}/restore`. */
+  restore: (mediaId: string) => Promise<void>;
+  /** `POST /v1/media/{id}/review-request`: a human looks at a "Doesn't match you". */
+  requestReview: (mediaId: string) => Promise<void>;
 }
+
+export type Profile = NonNullable<Me['profile']>;
+export type ProfilePatch = z.input<typeof ProfilePatchSchema>;
 
 export const createProfileCalls = (client: ProfileClient): ProfileCalls => ({
   entitlements: async () =>
@@ -70,7 +103,64 @@ export const createProfileCalls = (client: ProfileClient): ProfileCalls => ({
       MediaSlotsSchema,
       (await client.PATCH('/v1/me/media/order', { body: { order } })).data,
     ).media,
+  updateProfile: async (version, change) =>
+    parseResponse(
+      ProfileSchema,
+      (
+        await client.PATCH('/v1/me/profile', {
+          params: { header: { 'if-match': `"${version}"` } },
+          body: change,
+        })
+      ).data,
+    ),
+  setNickname: async (nickname) => {
+    await client.PUT('/v1/me/nickname', { body: { nickname } });
+  },
+  makeMain: async (mediaId) =>
+    parseResponse(
+      MediaSlotsSchema,
+      (await client.PUT('/v1/me/media/main', { body: { media_id: mediaId } })).data,
+    ).media,
+  remove: async (mediaId) =>
+    parseResponse(
+      MediaDeletedSchema,
+      (await client.DELETE('/v1/me/media/{id}', { params: { path: { id: mediaId } } })).data,
+    ).undo_until,
+  restore: async (mediaId) => {
+    parseResponse(
+      MediaRestoredSchema,
+      (await client.POST('/v1/me/media/{id}/restore', { params: { path: { id: mediaId } } })).data,
+    );
+  },
+  requestReview: async (mediaId) => {
+    parseResponse(
+      MediaReviewRequestedSchema,
+      (await client.POST('/v1/media/{id}/review-request', { params: { path: { id: mediaId } } }))
+        .data,
+    );
+  },
 });
+
+/**
+ * What PM2 says about a slot's face check (rule 9, P-0671): no face template yet means no check
+ * ran, so the photo is "not yet verified" rather than refused; a mismatch can be sent for review
+ * once; a review asked for is waiting.
+ */
+export type FaceStatus = 'verified' | 'notYetVerified' | 'checking' | 'noMatch' | 'inReview';
+export const faceStatus = (slot: MediaSlot): FaceStatus => {
+  switch (slot.face_match) {
+    case 'match':
+      return 'verified';
+    case 'not_required':
+      return 'notYetVerified';
+    case 'no_match':
+      return 'noMatch';
+    case 'manual_review':
+      return 'inReview';
+    default:
+      return 'checking';
+  }
+};
 
 /** The app's calls, on the signed member client. */
 export const profileCalls = createProfileCalls(api as unknown as ProfileClient);
@@ -131,3 +221,25 @@ export const dayOf = (iso: string, locale: string): string =>
     month: 'long',
     timeZone: 'UTC',
   }).format(new Date(iso));
+
+/** PM1's reads while a file is checked: from 3 s, growing to 30 s at most, for 5 minutes (P-0670). */
+export const CHECK_POLL_FIRST_MS = 3000;
+export const CHECK_POLL_MAX_MS = 30_000;
+export const CHECK_POLL_FOR_MS = 5 * 60_000;
+
+/**
+ * When PM1 reads the member again: while a slot is still being checked, the next delay (half the
+ * time checked so far, between 3 and 30 s); once nothing is checked, or after 5 minutes, false.
+ * No event says the check ended (GAP-MOD04-01). A function of the time alone: TanStack Query asks
+ * for the interval several times a cycle, so counting the calls would back off too fast.
+ */
+export const checkingInterval = (
+  media: readonly MediaSlot[],
+  since: number | null,
+  now: number,
+): number | false => {
+  if (!media.some((slot) => slotBadge(slot) === 'checking')) return false;
+  const elapsed = since === null ? 0 : now - since;
+  if (elapsed >= CHECK_POLL_FOR_MS) return false;
+  return Math.min(CHECK_POLL_MAX_MS, Math.max(CHECK_POLL_FIRST_MS, elapsed / 2));
+};

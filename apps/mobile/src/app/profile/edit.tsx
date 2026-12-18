@@ -1,17 +1,19 @@
-import { Skeleton, Text } from '@1minitman/ui-native';
+import { Button, Skeleton, Text } from '@1minitman/ui-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { useState, type ReactNode } from 'react';
-import { ScrollView, View } from 'react-native';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText } from '@/components/feedback';
+import { MediaSheet } from '@/components/profile/media-sheet';
 import { SlotGrid } from '@/components/profile/slot-grid';
 import { messageKeyFor, toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { messageOr, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import {
+  checkingInterval,
   dayOf,
   ENTITLEMENTS_KEY,
   moveSlot,
@@ -29,7 +31,8 @@ import { usePreferencesStore } from '@/stores/preferences';
  * with MAIN, CHECKING and rejected badges, reordered by a long-press drag within each kind (the
  * main photo stays first) through `PATCH /v1/me/media/order`; a refusal puts the order back. The
  * rows show the nickname with its next change date, the intention and the prompts answered.
- * Rows and slots whose screen is not built yet (PM2, PM3, PM8) are display-only: no chevron, no
+ * The nickname and intention rows open PM3 (P-0665). Rows and slots whose screen is not built yet
+ * (PM2, PM8) are display-only: no chevron, no
  * press feedback, no button role. Hidden: the premium sections (GAP-MOD07-35, under
  * GAP-MOD04-45) and the D15 upsell on a full plan (GAP-MOD04-45). Offline, nothing moves.
  */
@@ -39,7 +42,30 @@ export default function EditProfile() {
   const queryClient = useQueryClient();
   const online = useIsOnline();
   const locale = usePreferencesStore((state) => state.locale);
-  const me = useQuery({ queryKey: ME_KEY, queryFn: settingsCalls.me });
+  // While a file is being checked there is no event when it ends (GAP-MOD04-01): read again,
+  // from every 3 s growing to 30 s, for 5 minutes at most (P-0670).
+  const checkingSince = useRef<number | null>(null);
+  const me = useQuery({
+    queryKey: ME_KEY,
+    queryFn: settingsCalls.me,
+    refetchInterval: (query) => {
+      const now = Date.now();
+      const next = checkingInterval(query.state.data?.media ?? [], checkingSince.current, now);
+      checkingSince.current = next === false ? null : (checkingSince.current ?? now);
+      return next;
+    },
+  });
+  const [open, setOpen] = useState<{ kind: SlotKind; index: number } | null>(null);
+  const [deleted, setDeleted] = useState<{ kind: SlotKind; undoUntil: string; id: string } | null>(
+    null,
+  );
+  // The Undo bar goes when its window closes.
+  useEffect(() => {
+    if (!deleted) return;
+    const left = Date.parse(deleted.undoUntil) - Date.now();
+    const timer = setTimeout(() => setDeleted(null), Math.max(0, left));
+    return () => clearTimeout(timer);
+  }, [deleted]);
   const entitlements = useQuery({ queryKey: ENTITLEMENTS_KEY, queryFn: profileCalls.entitlements });
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -73,6 +99,12 @@ export default function EditProfile() {
     }
   };
 
+  const sheetSlot = open ? ((open.kind === 'photo' ? photos : clips)[open.index] ?? null) : null;
+  // The photo that becomes main if the main one is to go: the next one that is shown.
+  const nextPhoto =
+    photos.find(
+      (slot) => !slot.is_main && slot.status === 'active' && slot.moderation_status !== 'rejected',
+    ) ?? null;
   const loadError = me.error ?? entitlements.error;
   const message =
     failure ??
@@ -111,6 +143,7 @@ export default function EditProfile() {
                 cap={slotCap(entitlements.data!, 'photo')}
                 disabled={online === false || saving}
                 onMove={(from, to) => void move('photo', from, to)}
+                onOpen={(index) => setOpen({ kind: 'photo', index })}
               />
               <Text variant="caption" muted className="mt-2">
                 {t('pm1.reorderHint')}
@@ -124,6 +157,7 @@ export default function EditProfile() {
                   cap={slotCap(entitlements.data!, 'clip')}
                   disabled={online === false || saving}
                   onMove={(from, to) => void move('clip', from, to)}
+                  onOpen={(index) => setOpen({ kind: 'clip', index })}
                 />
               </Section>
             ) : null}
@@ -140,11 +174,13 @@ export default function EditProfile() {
                         })
                       : null
                   }
+                  onPress={() => router.push('/profile/about')}
                   testID="pm1.nickname"
                 />
                 <Row
                   label={t('pm1.intention')}
                   value={t(`auth.setUp.intention.${profile.intention}`)}
+                  onPress={() => router.push('/profile/about')}
                   testID="pm1.intention"
                 />
                 <Row
@@ -157,6 +193,46 @@ export default function EditProfile() {
           </>
         )}
       </ScrollView>
+      {deleted ? (
+        <View
+          className="flex-row items-center justify-between gap-3 border-t border-border bg-bg px-4 py-3"
+          testID="pm1.undo"
+          accessibilityLiveRegion="polite"
+        >
+          <Text className="shrink">{t(`pm2.deleted.${deleted.kind}`)}</Text>
+          <Button
+            label={t('pm2.undo')}
+            variant="secondary"
+            testID="pm1.undo.button"
+            disabled={online === false}
+            onPress={() =>
+              void (async () => {
+                try {
+                  await profileCalls.restore(deleted.id);
+                } catch (thrown) {
+                  setFailure(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+                }
+                setDeleted(null);
+                await queryClient.invalidateQueries({ queryKey: ME_KEY });
+              })()
+            }
+          />
+        </View>
+      ) : null}
+      {open && sheetSlot ? (
+        <MediaSheet
+          slot={sheetSlot}
+          position={open.index + 1}
+          nextPhoto={nextPhoto}
+          disabled={online === false}
+          onChanged={() => void queryClient.invalidateQueries({ queryKey: ME_KEY })}
+          onDeleted={(slot, undoUntil) => {
+            setDeleted({ kind: slot.kind, undoUntil, id: slot.media_id });
+            void queryClient.invalidateQueries({ queryKey: ME_KEY });
+          }}
+          onClose={() => setOpen(null)}
+        />
+      ) : null}
     </SafeAreaView>
   );
 }
@@ -170,29 +246,53 @@ const Section = ({ label, children }: { label: string; children: ReactNode }) =>
   </View>
 );
 
-/** A display-only row: its screen is not built yet, so it shows a value and nothing more. */
+/**
+ * A row. With `onPress` it opens its screen (a button with a chevron); without, its screen is not
+ * built yet, so it shows a value and nothing more: no chevron, no press feedback, no button role.
+ */
 const Row = ({
   label,
   value,
   note = null,
+  onPress,
   testID,
 }: {
   label: string;
   value: string;
   note?: string | null;
+  onPress?: () => void;
   testID: string;
-}) => (
-  <View className="min-h-14 justify-center border-b border-border py-2" testID={testID}>
-    <View className="flex-row items-center justify-between gap-3">
-      <Text className="font-title">{label}</Text>
-      <Text muted numberOfLines={1} className="shrink">
-        {value}
-      </Text>
+}) => {
+  const body = (
+    <>
+      <View className="flex-row items-center justify-between gap-3">
+        <Text className="font-title">{label}</Text>
+        <View className="shrink flex-row items-center gap-2">
+          <Text muted numberOfLines={1} className="shrink">
+            {value}
+          </Text>
+          {onPress ? (
+            <Text className="text-fg-3" accessibilityElementsHidden>
+              ›
+            </Text>
+          ) : null}
+        </View>
+      </View>
+      {note ? (
+        <Text variant="caption" muted testID={`${testID}.note`}>
+          {note}
+        </Text>
+      ) : null}
+    </>
+  );
+  const frame = 'min-h-14 justify-center border-b border-border py-2';
+  return onPress ? (
+    <Pressable accessibilityRole="button" onPress={onPress} className={frame} testID={testID}>
+      {body}
+    </Pressable>
+  ) : (
+    <View className={frame} testID={testID}>
+      {body}
     </View>
-    {note ? (
-      <Text variant="caption" muted testID={`${testID}.note`}>
-        {note}
-      </Text>
-    ) : null}
-  </View>
-);
+  );
+};
