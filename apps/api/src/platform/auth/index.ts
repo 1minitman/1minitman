@@ -22,6 +22,8 @@ export {
   currentMember,
   DEFAULT_MEMBER_STATUSES,
   denyAllMemberAuthPorts,
+  REAUTH_METHODS,
+  reauthMethodOf,
   statusRefusal,
 } from './member';
 export type {
@@ -30,11 +32,15 @@ export type {
   AccountStatusReader,
   MemberAuthPorts,
   MemberGuards,
+  ReauthMethod,
+  ReauthWindowMethod,
   RecentAuthCheck,
   RequireMemberOptions,
+  RestrictionReader,
+  RestrictionScope,
   SessionDenyList,
 } from './member';
-export type { AdminPrincipal, MemberPrincipal } from './principals';
+export type { AdminPrincipal, ClientKind, MemberPrincipal } from './principals';
 export {
   createRedisSessionDenyList,
   SESSION_DENY_LIST_TIMEOUT_MS,

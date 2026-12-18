@@ -15,16 +15,34 @@ export {
   type MemberConsentRoutesDeps,
 } from './http/member-consent-routes';
 export { mountAdminConsentRoutes, type AdminConsentRoutesDeps } from './http/admin-consent-routes';
-// MOD-16-API-03 (TRX-411): the member data export (`/v1/me/export`, its download link) and A36
-// Exports. Building, sending and purging the file is `export.build` / `exports.purge` (MOD-16-WRK-01).
+// MOD-16-API-04 (TRX-407): member deletion and Keep, A36 Deletions and the erase-now executor.
+// Erasure itself is `erasure.run` (MOD-16-WRK-02).
 export {
-  createMemberExports,
-  type MemberExports,
-  type MemberExportsDeps,
-  type MemberExportSigner,
-} from './application/member-exports';
-export type { AdminExportStore, MemberExportStore } from './application/ports';
-export { postgresMemberExportStore } from './infrastructure/member-export-store';
-export { createAdminExportStore } from './infrastructure/admin-export-store';
-export { mountMemberExportRoutes, type MemberExportRoutesDeps } from './http/member-export-routes';
-export { mountAdminExportRoutes, type AdminExportRoutesDeps } from './http/admin-export-routes';
+  createMemberDeletion,
+  type MemberDeletion,
+  type MemberDeletionDeps,
+} from './application/member-deletion';
+export type {
+  AdminDeletionReads,
+  DeletionSessions,
+  MemberDeletionStore,
+} from './application/ports';
+export {
+  postgresMemberDeletionStore,
+  type RevokeSessions,
+} from './infrastructure/member-deletion-store';
+export { createAdminDeletionReads } from './infrastructure/admin-deletion-store';
+export {
+  createEraseNowExecutor,
+  ERASE_NOW_ACTION,
+  registerPrivacyExecutors,
+  type EraseNowSessions,
+} from './infrastructure/erase-now-executor';
+export {
+  mountMemberDeletionRoutes,
+  type MemberDeletionRoutesDeps,
+} from './http/member-deletion-routes';
+export {
+  mountAdminDeletionRoutes,
+  type AdminDeletionRoutesDeps,
+} from './http/admin-deletion-routes';

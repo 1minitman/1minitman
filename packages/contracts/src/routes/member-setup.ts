@@ -15,6 +15,7 @@ import {
   problemResponses,
   RATE_LIMIT_POLICY_EXTENSION,
 } from './operation';
+import { memberGuardProblems, ONBOARDING_MEMBER_STATUSES } from './member-guard';
 
 // MOD-03-API-03c (MOD-03 plan §4.1, TRX-160). The member calls take the onboarding session's
 // token as well as an active member's; the routes check `users.status` (GAP-MOD03-49, -54).
@@ -35,8 +36,7 @@ export const nicknameRoute = createRoute({
   },
   responses: {
     ...problemResponses(
-      'unauthenticated',
-      'session_expired',
+      ...memberGuardProblems(ONBOARDING_MEMBER_STATUSES),
       'validation',
       'cooldown',
       'nickname_unavailable',
@@ -63,8 +63,7 @@ export const locationRoute = createRoute({
   },
   responses: {
     ...problemResponses(
-      'unauthenticated',
-      'session_expired',
+      ...memberGuardProblems(ONBOARDING_MEMBER_STATUSES),
       'validation',
       'invite_required',
       'market_waitlist',
@@ -95,8 +94,7 @@ export const consentRoute = createRoute({
   },
   responses: {
     ...problemResponses(
-      'unauthenticated',
-      'session_expired',
+      ...memberGuardProblems(ONBOARDING_MEMBER_STATUSES),
       'validation',
       'version_not_current',
       'illegal_state',

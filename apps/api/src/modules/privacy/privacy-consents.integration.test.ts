@@ -150,12 +150,15 @@ describe.skipIf(!ready)('consents and sensitive withdrawal on PostgreSQL (MOD-16
     return row!.id;
   };
 
+  // One call writes its rows in one transaction, so they share created_at, and a uuid_v7 id made
+  // in the same millisecond does not keep the write order (P-0659). The kind breaks that tie, so
+  // the rows of one call come back by kind and the order across calls is still asserted.
   const ledger = async (userId: string) =>
     (await database.db.execute(sql`
       SELECT kind::text AS kind, action::text AS action, version, screen_code,
              host(ip) AS ip, user_agent
         FROM consent_records WHERE user_id = ${userId}::uuid
-       ORDER BY created_at, id`)) as unknown as Record<string, unknown>[];
+       ORDER BY created_at, kind::text, id`)) as unknown as Record<string, unknown>[];
 
   const requests = async (userId: string) =>
     (await database.db.execute(sql`
@@ -259,8 +262,8 @@ describe.skipIf(!ready)('consents and sensitive withdrawal on PostgreSQL (MOD-16
     );
     const rows = await ledger(id);
     expect(rows.map((r) => [r.kind, r.action, r.screen_code])).toEqual([
-      ['genotype', 'granted', 'LG6'],
       ['faith', 'granted', 'LG6'],
+      ['genotype', 'granted', 'LG6'],
       ['genotype', 'withdrawn', 'LG6'],
     ]);
     for (const row of rows) {
