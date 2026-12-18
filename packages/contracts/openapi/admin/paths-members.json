@@ -6892,6 +6892,30 @@
           "has_photo": {
             "type": "boolean"
           },
+          "photo": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uri"
+              },
+              "url_expires_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "url",
+              "url_expires_at"
+            ],
+            "additionalProperties": false
+          },
           "banners": {
             "type": "array",
             "items": {
@@ -6970,6 +6994,7 @@
           "member_since",
           "last_active_at",
           "has_photo",
+          "photo",
           "banners",
           "role_drift"
         ],
@@ -7837,6 +7862,20 @@
                           "type": "string",
                           "format": "uuid"
                         },
+                        "url": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uri"
+                        },
+                        "url_expires_at": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
+                        },
                         "kind": {
                           "type": "string"
                         },
@@ -7906,6 +7945,8 @@
                       },
                       "required": [
                         "media_id",
+                        "url",
+                        "url_expires_at",
                         "kind",
                         "status",
                         "face_match",
@@ -7950,6 +7991,20 @@
                         "id": {
                           "type": "string",
                           "format": "uuid"
+                        },
+                        "url": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uri"
+                        },
+                        "url_expires_at": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
                         },
                         "kind": {
                           "type": "string"
@@ -8015,6 +8070,8 @@
                       },
                       "required": [
                         "id",
+                        "url",
+                        "url_expires_at",
                         "kind",
                         "status",
                         "face_match",
@@ -8108,6 +8165,20 @@
                               "type": "string",
                               "format": "uuid"
                             },
+                            "url": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "format": "uri"
+                            },
+                            "url_expires_at": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "format": "date-time"
+                            },
                             "duration_ms": {
                               "type": [
                                 "integer",
@@ -8129,6 +8200,8 @@
                           },
                           "required": [
                             "media_id",
+                            "url",
+                            "url_expires_at",
                             "duration_ms",
                             "status",
                             "moderation_status"
@@ -8228,6 +8301,20 @@
                               "type": "string",
                               "format": "uuid"
                             },
+                            "url": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "format": "uri"
+                            },
+                            "url_expires_at": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "format": "date-time"
+                            },
                             "duration_ms": {
                               "type": [
                                 "integer",
@@ -8249,6 +8336,8 @@
                           },
                           "required": [
                             "media_id",
+                            "url",
+                            "url_expires_at",
                             "duration_ms",
                             "status",
                             "moderation_status"

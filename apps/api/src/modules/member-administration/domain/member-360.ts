@@ -10,7 +10,14 @@ import type { Member360Tab } from '@1minitman/contracts';
  * this list with the plan and every query's FROM and JOIN with this list.
  */
 export const TAB_SOURCES = {
-  header: ['users', 'profiles', 'profile_media', 'account_restrictions', 'v_role_drift'],
+  header: [
+    'users',
+    'profiles',
+    'profile_media',
+    'media_assets',
+    'account_restrictions',
+    'v_role_drift',
+  ],
   overview: [
     'users',
     'profiles',
