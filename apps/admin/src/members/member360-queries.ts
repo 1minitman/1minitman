@@ -30,3 +30,14 @@ export const member360TabQuery = (
       ) as Promise<{ tab: string; sections: Record<string, unknown> }>,
     retry: false,
   });
+
+/** What the A11 dialogs offer for this member (P-0695): reasons with `allowed_actions`, durations. */
+export const sanctionOptionsQuery = (memberId: string) =>
+  queryOptions({
+    queryKey: ['members', '360', memberId, 'sanction-options'],
+    queryFn: () =>
+      call(
+        api.GET('/admin/v1/members/{id}/sanction-options', { params: { path: { id: memberId } } }),
+      ),
+    retry: false,
+  });

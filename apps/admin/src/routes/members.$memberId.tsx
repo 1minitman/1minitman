@@ -22,6 +22,8 @@ import { BannerBadges, SectionView, type Row, type SectionPage } from '../member
 import { ModulePlaceholder } from '../shell/module-placeholder';
 import { PageHeader } from '../shell/page-header';
 import { useOnline } from '../shell/use-online';
+import { useWide } from '../shell/use-wide';
+import { MemberActions } from '../members/action-dialogs';
 
 // Admin spec A10 `/members/{id}` (MOD-05-ADM-02, P-0689; MOD-05 plan §3.2 A10, §5). The header and
 // overview come with `GET /members/{id}` (the API writes `member.view`); each tab is read when it
@@ -66,6 +68,7 @@ function Member360Page({ memberId }: { memberId: string }) {
   const revealer = useRevealer(memberId);
   const canReveal = holds('users.pii.read') && online;
   const tabs = visibleTabs(holds);
+  const wide = useWide();
 
   if (query.isPending) return <Loading />;
   if (query.isError) {
@@ -99,14 +102,25 @@ function Member360Page({ memberId }: { memberId: string }) {
           { label: t('admin.members.title'), to: '/members' },
         ]}
         actions={
-          <Button
-            variant="ghost"
-            size="compact"
-            data-testid="member360.refresh"
-            onClick={() => void query.refetch()}
-          >
-            {t('admin.members.refresh')}
-          </Button>
+          <>
+            <MemberActions
+              memberId={memberId}
+              member={{
+                status: header.status,
+                live: overview.restrictions.map((item) => ({ id: item.id, kind: item.kind })),
+              }}
+              wide={wide}
+              online={online}
+            />
+            <Button
+              variant="ghost"
+              size="compact"
+              data-testid="member360.refresh"
+              onClick={() => void query.refetch()}
+            >
+              {t('admin.members.refresh')}
+            </Button>
+          </>
         }
       />
       <div className="mb-4 flex flex-wrap items-center gap-4" data-testid="member360.header">
