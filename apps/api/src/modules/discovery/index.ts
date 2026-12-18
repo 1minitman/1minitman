@@ -225,7 +225,6 @@ export { databaseAppliedSpecConsent, variantCardPhotoSigner } from './infrastruc
 // P-0621 (TRX-404): the deck's adapters and its route.
 export {
   postgresCandidateSource,
-  redisRefillQueue,
   resolverDeckEntitlements,
   specQuotaPort,
 } from './infrastructure/deck-adapters';

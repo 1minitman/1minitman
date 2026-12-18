@@ -9,7 +9,6 @@ import { billingSync } from './billing-sync';
 import { badgeAutodecide } from './badge-autodecide';
 import { spotlightSchedule } from './spotlight-schedule';
 import { spotlightStart } from './spotlight-start';
-import { feedRefill } from './feed-refill';
 import { checkinDue, checkinEscalate } from './checkin-jobs';
 import { dmExpire } from './dm-expire';
 import { introExpire } from './intro-expire';
@@ -48,6 +47,7 @@ import { deliverySettingsFromProcess } from '../notifications/settings';
 import { createNotificationsDeliver } from './notifications-deliver';
 import { partitionsEnsure } from './partitions-ensure';
 import { partitionsRetain } from './partitions-retain';
+import { restrictionsExpire } from './restrictions-expire';
 import { createVendorHealth } from './vendor-health';
 import { cooldownsPurge } from './cooldowns-purge';
 import { groupInvitesExpire } from './group-invites-expire';
@@ -79,9 +79,8 @@ export const jobs: JobDefinition[] = [
     storage: mediaStorageFromProcess,
     faceMatcher: placeholderFaceMatcherFromProcess,
   }) as JobDefinition,
-  // MOD-07-WRK-01 (P-0435; feed.refill P-0622, TRX-405).
+  // MOD-07-WRK-01 (P-0435): feed.refill waits for the deck's wiring follow-up (pending).
   cooldownsPurge,
-  feedRefill,
   groupInvitesExpire,
   // MOD-11-API-07 (P-0559): the website newsletter's 7- and 30-day deletions.
   newsletterPurge,
@@ -188,4 +187,6 @@ export const jobs: JobDefinition[] = [
     appEnv: process.env.APP_ENV ?? 'local',
   }),
   helpStaleReview,
+  // Ended restrictions and suspensions lifted (MOD-05-WRK-01, TRX-217).
+  restrictionsExpire,
 ];
