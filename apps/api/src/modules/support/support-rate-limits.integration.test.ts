@@ -32,13 +32,58 @@ describe.skipIf(!memberUrl || !ownerUrl)('support rate limits on PostgreSQL', ()
   let owner: postgres.Sql;
   const keys = [SUPPORT_MESSAGES_POLICY, FEEDBACK_SEND_POLICY];
 
+  /**
+   * Runs `run` with `rate_limit_policies` holding exactly `fixtures` for the two keys (none when
+   * empty), and puts back whatever rows the database held for them afterwards, even when the test
+   * fails: once the owner seeds these keys, the owner's rows are never changed or lost. An advisory
+   * lock per key makes another file changing the same keys wait.
+   */
+  const withPolicies = async <T>(
+    fixtures: { key: string; max: number; window: number; appliesTo: string }[],
+    run: () => Promise<T>,
+  ): Promise<T> => {
+    // The lock is held on a connection of its own, so the fixture writes commit and the routes'
+    // policy source (another login) reads them.
+    const locker = postgres(ownerUrl!, { max: 1, onnotice: () => {} });
+    try {
+      for (const key of keys) {
+        await locker`SELECT pg_advisory_lock(hashtextextended(${`test-rate-limit:${key}`}, 0))`;
+      }
+      const held = await owner<{ row: string }[]>`
+        SELECT row_to_json(p)::text AS row FROM rate_limit_policies p
+         WHERE key = ANY(${`{${keys.join(',')}}`}::text[])`;
+      const clear = () =>
+        owner`DELETE FROM rate_limit_policies WHERE key = ANY(${`{${keys.join(',')}}`}::text[])`;
+      try {
+        await clear();
+        for (const f of fixtures) {
+          await owner`
+            INSERT INTO rate_limit_policies (key, scope, max_requests, window_seconds, algorithm,
+                                             applies_to, description)
+            VALUES (${f.key}, 'account', ${f.max}, ${f.window}, 'fixed_window', ${f.appliesTo},
+                    'Test fixture (P-0684)')`;
+        }
+        return await run();
+      } finally {
+        await clear();
+        for (const { row } of held) {
+          await owner`
+            INSERT INTO rate_limit_policies
+            SELECT * FROM json_populate_record(NULL::rate_limit_policies, ${row}::text::json)`;
+        }
+      }
+    } finally {
+      await locker`SELECT pg_advisory_unlock_all()`;
+      await locker.end();
+    }
+  };
+
   beforeAll(() => {
     database = createDatabase({ url: memberUrl!, surface: 'member', appEnv: 'local', max: 1 });
     owner = postgres(ownerUrl!, { max: 1, onnotice: () => {} });
   });
 
   afterAll(async () => {
-    await owner`DELETE FROM rate_limit_policies WHERE key = ANY(${`{${keys.join(',')}}`}::text[])`;
     await owner.end();
     await database.close();
   });
@@ -114,36 +159,68 @@ describe.skipIf(!memberUrl || !ownerUrl)('support rate limits on PostgreSQL', ()
   const TICKET = '0190a8a4-0000-7000-8000-000000000001';
 
   test('with the two rows: the second support message and the second feedback answer 429 rate_limited', async () => {
-    await owner`
-      INSERT INTO rate_limit_policies (key, scope, max_requests, window_seconds, algorithm,
-                                       applies_to, description)
-      VALUES (${SUPPORT_MESSAGES_POLICY}, 'account', 1, 60, 'fixed_window',
-              'POST /v1/support/tickets*', 'Test fixture (P-0684)'),
-             (${FEEDBACK_SEND_POLICY}, 'account', 1, 3600, 'fixed_window',
-              'POST /v1/feedback', 'Test fixture (P-0684)')`;
-    try {
-      const { post } = await appNow();
-      expect((await post('/support/tickets', message())).status).toBe(201);
-      const limited = await post(`/support/tickets/${TICKET}/messages`, message());
-      expect(limited.status).toBe(429);
-      expect(((await limited.json()) as { type: string }).type).toContain('rate_limited');
-      expect((await post('/feedback', feedback())).status).toBe(204);
-      expect((await post('/feedback', feedback())).status).toBe(429);
-    } finally {
-      await owner`DELETE FROM rate_limit_policies WHERE key = ANY(${`{${keys.join(',')}}`}::text[])`;
-    }
+    await withPolicies(
+      [
+        {
+          key: SUPPORT_MESSAGES_POLICY,
+          max: 1,
+          window: 60,
+          appliesTo: 'POST /v1/support/tickets*',
+        },
+        { key: FEEDBACK_SEND_POLICY, max: 1, window: 3600, appliesTo: 'POST /v1/feedback' },
+      ],
+      async () => {
+        const { post } = await appNow();
+        expect((await post('/support/tickets', message())).status).toBe(201);
+        const limited = await post(`/support/tickets/${TICKET}/messages`, message());
+        expect(limited.status).toBe(429);
+        expect(((await limited.json()) as { type: string }).type).toContain('rate_limited');
+        expect((await post('/feedback', feedback())).status).toBe(204);
+        expect((await post('/feedback', feedback())).status).toBe(429);
+      },
+    );
   });
 
   test('with no row: the requests go through and the missing policy is logged by its key', async () => {
-    const { post, lines } = await appNow();
-    expect((await post('/support/tickets', message())).status).toBe(201);
-    expect((await post('/support/tickets', message())).status).toBe(201);
-    expect((await post('/feedback', feedback())).status).toBe(204);
-    const missing = lines
-      .filter(
-        (line) => line.message === 'rate-limit policy is not in rate_limit_policies, not enforced',
-      )
-      .map((line) => line.fields?.policy);
-    expect(new Set(missing)).toEqual(new Set(keys));
+    await withPolicies([], async () => {
+      const { post, lines } = await appNow();
+      expect((await post('/support/tickets', message())).status).toBe(201);
+      expect((await post('/support/tickets', message())).status).toBe(201);
+      expect((await post('/feedback', feedback())).status).toBe(204);
+      const missing = lines
+        .filter(
+          (line) =>
+            line.message === 'rate-limit policy is not in rate_limit_policies, not enforced',
+        )
+        .map((line) => line.fields?.policy);
+      expect(new Set(missing)).toEqual(new Set(keys));
+    });
+  });
+
+  test('a row the owner already seeded is put back unchanged after either test', async () => {
+    const seeded = async () =>
+      (
+        await owner<{ max: number; window: number; description: string }[]>`
+          SELECT max_requests AS max, window_seconds AS window, description
+            FROM rate_limit_policies WHERE key = ${SUPPORT_MESSAGES_POLICY}`
+      ).map((row) => ({ ...row }));
+    await owner`
+      INSERT INTO rate_limit_policies (key, scope, max_requests, window_seconds, applies_to,
+                                       description)
+      VALUES (${SUPPORT_MESSAGES_POLICY}, 'account', 30, 60, 'POST /v1/support/tickets*',
+              'Owner seed stand-in (P-0684)')
+      ON CONFLICT (key) DO NOTHING`;
+    const before = await seeded();
+    try {
+      await withPolicies(
+        [{ key: SUPPORT_MESSAGES_POLICY, max: 1, window: 60, appliesTo: 'x' }],
+        async () => expect((await seeded())[0]?.max).toBe(1),
+      );
+      await withPolicies([], async () => expect(await seeded()).toEqual([]));
+      expect(await seeded()).toEqual(before);
+    } finally {
+      await owner`DELETE FROM rate_limit_policies
+                   WHERE key = ${SUPPORT_MESSAGES_POLICY} AND description = 'Owner seed stand-in (P-0684)'`;
+    }
   });
 });
