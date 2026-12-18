@@ -151,11 +151,21 @@ describe('D14 My profile', () => {
 
   it('the gear opens Settings and Edit profile opens PM1; the hidden entries are not shown', async () => {
     await withQueries();
-    await fireEvent.press(await screen.findByTestId('me.settings'));
+    // The gear is in the loading header too: press the loaded screen's own (P-0666's lesson).
+    await screen.findByText('Ada');
+    await fireEvent.press(screen.getByTestId('me.settings'));
     expect(mockRouter.push).toHaveBeenCalledWith('/settings');
     await fireEvent.press(screen.getByTestId('me.edit'));
     expect(mockRouter.push).toHaveBeenLastCalledWith('/profile/edit');
     expect(screen.queryByText(/Preview/)).toBeNull();
+  });
+
+  it('the gear opens Settings while the profile is still loading', async () => {
+    calls.me.mockReturnValue(new Promise<Me>(() => {}));
+    await withQueries();
+    expect(screen.getByTestId('me.loading')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('me.settings'));
+    expect(mockRouter.push).toHaveBeenCalledWith('/settings');
   });
 
   it('loads with a skeleton', async () => {
