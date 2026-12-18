@@ -60,7 +60,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
   const keysOf = async (rows: Promise<{ key: string }[]>) =>
     (await rows).map((row) => row.key).sort();
 
-  test('remote_config: 175 keys, 60 public, 15 not set', async () => {
+  test('remote_config: 177 keys, 60 public, 15 not set', async () => {
     // 86 in the baseline, 11 added by 0007 (TRX change set), 13 by 0009 (admin access), 4 by
     // 0014 (admin sign-in alerts, none public); 0018 (MOD-03) removes 3 (one public,
     // login.lockout_minutes) and adds 2, neither public; 0025 (MOD-02-WRK-01) adds 3, none public;
@@ -93,7 +93,8 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // set; 0153 (P-0554, TRX-339) adds forms.min_submit_seconds and forms.token_ttl_seconds, neither
     // public; 0160 (P-0562, TRX-347) adds the four web_uploads.* limits, none public; 0163 (P-0565,
     // TRX-350) adds contact.retention_months and the two attachment caps, none public; 0164
-    // (P-0567, TRX-352) adds web_uploads.orphan_hours, not public.
+    // (P-0567, TRX-352) adds web_uploads.orphan_hours, not public; 0192 (P-0560, TRX-386) adds
+    // notifications.unsubscribe_token_days, not public.
     // Public: 41 in the baseline, 4 of the added keys, and 2 SLA keys made public by 0007 (SC-11),
     // less the one 0018 removes, plus 0030's, 0051's, 0052's two, 0055's, 0066's, 0084's two and 0111's.
     // 0113 (TRX-293) adds the three store links of GAP-MOD10-08, all public and set. 0117 (TRX-297)
@@ -108,8 +109,9 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       })
       .from(remoteConfig)
       .where(sql`NOT starts_with(${remoteConfig.key}, ${TEST_KEY_PREFIX})`);
-    // 0175 (GAP-MOD12-45) adds groups.pinned_max, public, set to 3 (coordinator-decided).
-    expect(row).toEqual({ all: 175, public: 60, notSet: 15 });
+    // 0175 (GAP-MOD12-45) adds groups.pinned_max, public, set to 3 (coordinator-decided). 0185
+    // (TRX-309) adds the two webhooks.retry settings, set and neither public.
+    expect(row).toEqual({ all: 178, public: 60, notSet: 15 });
     const [snooze] = await admin.db
       .select()
       .from(remoteConfig)

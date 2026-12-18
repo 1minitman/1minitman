@@ -80,6 +80,13 @@ BEGIN
 END $$;
 -- An admin's own test destinations (migration 0033, GAP-MOD11-02).
 REVOKE ALL ON admin_test_destinations FROM app_api;
+-- Member e-mail unsubscribe links (migration 0192, P-0560): token hashes are reached only through
+-- issue_email_unsubscribe_token, email_unsubscribe_target and suppress_marketing_email.
+REVOKE ALL ON email_unsubscribe_tokens FROM app_api, app_admin_api, app_worker;
+-- The worker (BYPASSRLS, so it sees every row) reads it for its purge checks; it still issues
+-- links only through the definer. Removing a member needs no grant: the ON DELETE CASCADE runs as
+-- the table's owner.
+GRANT SELECT ON email_unsubscribe_tokens TO app_worker;
 -- Trust signals are never shown to members (MOD-09 rule 33, migration 0098, TRX-275): the member
 -- API only writes them; the admin API and the worker read them.
 REVOKE SELECT, UPDATE, DELETE ON trust_signals FROM app_api;
@@ -107,6 +114,8 @@ REVOKE INSERT, DELETE, TRUNCATE ON invoice_counter FROM app_api, app_admin_api, 
 -- raised only by its trigger on role_entitlements.
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON entitlement_grants, role_history FROM app_api, app_admin_api, app_worker;
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON entitlement_matrix_version FROM app_api, app_admin_api, app_worker;
+-- MOD-10-API-10c (P-0528, migration 0187): the A21 matrix executor claims its approval here.
+GRANT EXECUTE ON FUNCTION claim_matrix_approval(uuid) TO app_admin_api;
 -- The biometric template reference is read by the worker alone (TRX-199, P-0382): the two API
 -- roles may read every face_templates column but the sealed `vendor_template_ref_enc`. A column
 -- grant cannot narrow a table grant, so the table's SELECT is taken back and the other columns are
@@ -341,6 +350,11 @@ END $$;
 -- M1 · Data export requests: the member files one; the worker builds and updates it.
 REVOKE INSERT, UPDATE, DELETE ON data_export_requests FROM app_api;
 GRANT INSERT (user_id, requested_on, privacy_request_id) ON data_export_requests TO app_api;
+-- Migration 0184 (P-0592, TRX-377, GAP-MOD16-29): privacy requests. A member opens only an
+-- `erase_sensitive` request from LG6 (the row policies of 0184 pick the row and its first state)
+-- and never changes or removes one; the admin API and the worker keep their table grants.
+REVOKE INSERT, UPDATE, DELETE ON privacy_requests FROM app_api;
+GRANT INSERT (user_id, kind, field, due_at, source) ON privacy_requests TO app_api;
 -- M5 · Trusted contacts: added waiting for the contact's opt-in; the descriptive fields edited;
 -- removal sets removed_at.
 REVOKE INSERT, UPDATE, DELETE ON trusted_contacts FROM app_api;
@@ -389,6 +403,11 @@ GRANT EXECUTE ON FUNCTION purge_onboarding_user(uuid) TO app_worker;
 GRANT EXECUTE ON FUNCTION waitlist_count_outside(iso_country) TO app_api;
 -- mark_likes_seen() (migration 0068, TRX-246): only the member API's likes list calls it.
 GRANT EXECUTE ON FUNCTION mark_likes_seen(uuid[]) TO app_api;
+-- The member e-mail unsubscribe (0192, P-0560): the worker issues links; the public route reads a
+-- link's target and, for marketing, suppresses the member's address in member context.
+GRANT EXECUTE ON FUNCTION issue_email_unsubscribe_token(uuid, text, sha256_hash) TO app_worker;
+GRANT EXECUTE ON FUNCTION email_unsubscribe_target(sha256_hash) TO app_api;
+GRANT EXECUTE ON FUNCTION suppress_marketing_email(uuid) TO app_api;
 -- The unattached-evidence purge (migration 0114, P-0505): the worker claims evidence nothing uses,
 -- deletes the objects, then the rows. The shared reference check is called by those two alone.
 GRANT EXECUTE ON FUNCTION claim_unattached_evidence(timestamptz, int, uuid[]) TO app_worker;
@@ -615,6 +634,54 @@ BEGIN
       FOR SELECT TO app_api USING (user_id = app_current_user_id());
   END IF;
 END $$;
+
+-- MOD-17-DB-01 (P-0594, TRX-379; MOD-17 plan §4.4): the member API reads live IP rules (the rule
+-- check of MOD-17-API-02) and upserts the per-prefix rollups (the flusher of MOD-17-API-01; an
+-- upsert reads the row it updates), and nothing else of A32: detections, incidents, edge events and
+-- the incident reference sequence are the admin API's and the worker's (A32, the four jobs).
+REVOKE ALL ON security_detections, security_incidents, edge_security_events FROM app_api;
+REVOKE ALL ON SEQUENCE security_incident_ref_seq FROM app_api;
+-- MOD-17-DB-followup-member-grants (P-0595, TRX-380; GAP-MOD17-13, coordinator ruling 16 Dec 2026):
+-- the member API's reach into these tables is column grants only. A table REVOKE also takes back the
+-- column grants of earlier runs. Partitions: every app_api table privilege on the three partitioned
+-- parents below is gone, so L2 at the end of this file (and ensure_monthly_partitions() for a new
+-- partition) leaves app_api nothing on any partition; it reaches the rows through the parent, where
+-- the column grants are checked. No DELETE anywhere: the purges are the worker's.
+-- ip_access_rules (no row security): the IP rule check (MOD-17-API-02) reads only whether a live
+-- rule of its scopes covers the address: the range, the list, the scope, the expiry and the removal.
+-- Never the reason, label, creator, approval, detection or sync columns, nor the id.
+REVOKE ALL ON ip_access_rules FROM app_api;
+GRANT SELECT (cidr, list, scope, expires_at, removed_at) ON ip_access_rules TO app_api;
+-- api_request_ip_rollups: the flusher's per-prefix upsert (MOD-17-API-01), shaped as MOD-00's below:
+-- INSERT of every column, ON CONFLICT on the primary key, the counts merged into the stored row. The
+-- upsert reads the key (conflict target) and the merged columns, so it SELECTs every column; it
+-- never rewrites a key column.
+REVOKE ALL ON api_request_ip_rollups FROM app_api;
+GRANT SELECT (bucket_start, ip_prefix, asn, country, route_key, user_agent_family, requests, errors,
+              rate_limited, status_4xx, status_5xx, p50_ms, p95_ms, p99_ms, bytes_out)
+  ON api_request_ip_rollups TO app_api;
+GRANT INSERT (bucket_start, ip_prefix, asn, country, route_key, user_agent_family, requests, errors,
+              rate_limited, status_4xx, status_5xx, p50_ms, p95_ms, p99_ms, bytes_out)
+  ON api_request_ip_rollups TO app_api;
+GRANT UPDATE (requests, errors, rate_limited, status_4xx, status_5xx, p50_ms, p95_ms, p99_ms, bytes_out)
+  ON api_request_ip_rollups TO app_api;
+-- MOD-00's api_request_rollups and api_request_samples (MOD-00 agreed through the coordinator):
+-- postgresMetricsSink() upserts the rollups the same way (all columns read for the merge, the key
+-- never rewritten) and only inserts samples, reading none back. The sample columns are the sink's
+-- plus asn and user_agent_family, which MOD-17-API-01 fills (plan §4); `id` comes from its sequence
+-- (the blanket USAGE above), `user_hash` is written by nobody yet.
+REVOKE ALL ON api_request_rollups, api_request_samples FROM app_api;
+GRANT SELECT (bucket_start, route_key, method, status_class, platform, country, requests, errors,
+              rate_limited, p50_ms, p95_ms, p99_ms, bytes_in, bytes_out)
+  ON api_request_rollups TO app_api;
+GRANT INSERT (bucket_start, route_key, method, status_class, platform, country, requests, errors,
+              rate_limited, p50_ms, p95_ms, p99_ms, bytes_in, bytes_out)
+  ON api_request_rollups TO app_api;
+GRANT UPDATE (requests, errors, rate_limited, p50_ms, p95_ms, p99_ms, bytes_in, bytes_out)
+  ON api_request_rollups TO app_api;
+GRANT INSERT (at, request_id, route_key, method, status, latency_ms, ip_prefix, platform,
+              app_version, error_code, country, asn, user_agent_family)
+  ON api_request_samples TO app_api;
 
 -- Analytics: aggregates only.
 GRANT SELECT ON mv_admin_daily_kpis, mv_revenue_daily, mv_moderation_sla, v_research_summary TO app_readonly;

@@ -20,6 +20,12 @@ import type {
 export interface MeetupsDeps {
   store: MeetupsStore;
   entitlements: EntitlementResolver;
+  /**
+   * After an escalation is created (not merged into an open one) and has committed: the desk's
+   * notice and `escalation.created` (MOD-13-API-09, P-0587). Absent, nothing is announced; it
+   * never fails the member's request.
+   */
+  escalationRaised?: (escalationId: string) => Promise<void>;
 }
 
 export interface CreateMeetupBody {
@@ -291,6 +297,11 @@ export const createMeetups = (deps: MeetupsDeps) => {
    * route is exempt from read-only mode; a repeated `client_id`, or a press while the member's
    * escalation of that kind is open, returns that escalation (0141, 0161).
    */
+  /** The desk hears of a new escalation; a failure is the announcer's to log, never the member's. */
+  const announce = async (escalationId: string) => {
+    await deps.escalationRaised?.(escalationId).catch(() => {});
+  };
+
   const help = async (
     memberId: string,
     body: {
@@ -306,6 +317,7 @@ export const createMeetups = (deps: MeetupsDeps) => {
       clientId: body.client_id,
     });
     if (!raised.ok) throw problemFor(raised.refusal);
+    if (raised.value.created) await announce(raised.value.id);
     return { public_ref: raised.value.publicRef, status: raised.value.status };
   };
 
@@ -316,6 +328,7 @@ export const createMeetups = (deps: MeetupsDeps) => {
   const raiseEscalation = async (input: RaiseEscalationInput) => {
     const raised = await deps.store.raise(input);
     if (!raised.ok) throw problemFor(raised.refusal);
+    if (raised.value.created) await announce(raised.value.id);
     return raised.value;
   };
 

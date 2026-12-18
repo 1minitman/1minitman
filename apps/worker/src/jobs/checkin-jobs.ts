@@ -1,7 +1,14 @@
-import { enqueueNotification, raiseEscalation, withWorkerTx, type Database } from '@1minitman/db';
+import {
+  enqueueNotification,
+  raiseEscalation,
+  readEscalationRow,
+  withWorkerTx,
+  type Database,
+} from '@1minitman/db';
 import { sql, type SQL } from 'drizzle-orm';
 import { defineJob } from '../platform/job';
 import type { Logger } from '../platform/logger';
+import { adminEventsFromProcess, type AdminEvents } from '../realtime/admin-events';
 
 // MOD-13-WRK-02 (P-0564; MOD-13 plan §4.2, rules 9–11; TRX-349): `checkin.due` and
 // `checkin.escalate`, every minute (0141). Both are idempotent per check-in: a row is claimed
@@ -33,6 +40,8 @@ export interface CheckinJobOptions {
   onlyIds?: readonly string[];
   /** Tests only: rows per transaction (default CHECKIN_BATCH_SIZE). */
   batchSize?: number;
+  /** `escalation.created` after each batch commits (P-0587); null or absent: none is sent. */
+  events?: Pick<AdminEvents, 'escalationCreated'> | null;
 }
 
 const scopeOf = (options: CheckinJobOptions): SQL =>
@@ -101,6 +110,9 @@ export const escalateMissedCheckins = async (
   // one; it never fails the batch (review of #555: one bad row must not hold every other alert).
   const failedIds: string[] = [];
   for (;;) {
+    // Escalations this batch created; announced once it has committed (an event never names a
+    // rolled-back escalation). A savepoint that fails takes its id back out.
+    const createdIds: string[] = [];
     const batch = await withWorkerTx(database, async (tx) => {
       const skip = failedIds.length
         ? sql`AND c.id <> ALL(${`{${failedIds.join(',')}}`}::uuid[])`
@@ -115,6 +127,7 @@ export const escalateMissedCheckins = async (
          LIMIT ${options.batchSize ?? CHECKIN_BATCH_SIZE}
            FOR UPDATE SKIP LOCKED`);
       for (const row of rows) {
+        const rowCreatedFrom = createdIds.length;
         try {
           // Each check-in in its own savepoint: a failure undoes that row's writes only.
           noticed += await tx.transaction(async (one) => {
@@ -129,6 +142,7 @@ export const escalateMissedCheckins = async (
             });
             if (!raised.ok)
               throw new Error(`missed check-in escalation refused: ${raised.refusal}`);
+            if (raised.value.created) createdIds.push(raised.value.id);
             const notices = await one.execute<{ admin_id: string }>(sql`
               INSERT INTO admin_notifications (admin_id, type, priority, title, link, dedupe_key)
               SELECT DISTINCT u.id, ${ESCALATION_NOTICE_TYPE}, 1,
@@ -170,6 +184,7 @@ export const escalateMissedCheckins = async (
           escalated += 1;
         } catch (error) {
           failedIds.push(row.id);
+          createdIds.splice(rowCreatedFrom);
           // The check-in id only: never a phone, a name or a location (rule 28).
           options.logger.error('missed check-in not escalated', {
             checkin_id: row.id,
@@ -179,9 +194,35 @@ export const escalateMissedCheckins = async (
       }
       return rows.length;
     });
+    await announceCreated(database, options, createdIds);
     if (batch < (options.batchSize ?? CHECKIN_BATCH_SIZE)) break;
   }
   return { escalated, noticed, contacted, failed: failedIds.length };
+};
+
+/**
+ * `escalation.created` for each escalation a committed batch created (P-0587; plan §4.2: the desk
+ * sees a missed check-in within seconds). A failure is logged by id and never fails the run: the
+ * notice row is written and the desk refreshes every 30 seconds.
+ */
+const announceCreated = async (
+  database: Database,
+  options: CheckinJobOptions,
+  ids: readonly string[],
+): Promise<void> => {
+  const events = options.events;
+  if (!events || ids.length === 0) return;
+  for (const id of ids) {
+    try {
+      const found = await withWorkerTx(database, (tx) => readEscalationRow(tx, id));
+      if (found) await events.escalationCreated(found.row, found.country);
+    } catch (error) {
+      options.logger.warn('escalation.created not sent', {
+        escalation_id: id,
+        error: error instanceof Error ? error.name : 'unknown',
+      });
+    }
+  }
 };
 
 /** `checkin.due`: every minute (`worker_jobs.cron`, migration 0141). */
@@ -196,13 +237,22 @@ export const createCheckinDue = (deps: { run?: Pick<CheckinJobOptions, 'onlyIds'
 
 /** `checkin.escalate`: every minute (`worker_jobs.cron`, migration 0141). */
 export const createCheckinEscalate = (
-  deps: { run?: Pick<CheckinJobOptions, 'onlyIds' | 'now'> } = {},
+  deps: {
+    run?: Pick<CheckinJobOptions, 'onlyIds' | 'now'>;
+    /** `escalation.created` (P-0587): a Redis connection per run, closed after; null without it. */
+    events?: () => AdminEvents | null;
+  } = {},
 ) =>
   defineJob({
     name: 'checkin.escalate',
     async handle(_payload, { database, logger }) {
-      const outcome = await escalateMissedCheckins(database, { ...deps.run, logger });
-      logger.info('missed check-ins escalated', { ...outcome });
+      const events = (deps.events ?? adminEventsFromProcess)();
+      try {
+        const outcome = await escalateMissedCheckins(database, { ...deps.run, logger, events });
+        logger.info('missed check-ins escalated', { ...outcome });
+      } finally {
+        events?.close();
+      }
     },
   });
 
