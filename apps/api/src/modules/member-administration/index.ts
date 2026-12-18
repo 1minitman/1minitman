@@ -132,6 +132,7 @@ export {
   createSanctionInTx,
   liftSanctionInTx,
   liveKinds,
+  MINOR_CATEGORY,
   postgresSanctionStore,
   settleAccountStatus,
   unhideProfile,

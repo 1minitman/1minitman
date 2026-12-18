@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import { ProblemError } from '../../../platform/errors';
 import {
   createSanctionInTx,
+  MINOR_CATEGORY,
   parseSanctionDurations,
   type AccountSignal,
   type BillingPort,
@@ -62,7 +63,7 @@ const followUps =
  * restriction or a suspension is MOD-05's own write (`createSanctionInTx`) in the case's
  * transaction, its `moderation_actions` row naming the case and the ladder (rule 26); a warning
  * is a `moderation_actions` row only. Rule 15 holds here as on A11: a reason of the `minor`
- * category is refused for anything but a ban. A ban answers 503 until P-0681 files its approval
+ * category is refused for anything but a ban, a warning included. A ban answers 503 until P-0681 files its approval
  * in the case's transaction. Sessions denied, the account signal and billing run after commit.
  */
 export const mod05Restrictions = (deps: CaseRestrictionDeps): RestrictionPort => ({
@@ -80,6 +81,22 @@ export const mod05Restrictions = (deps: CaseRestrictionDeps): RestrictionPort =>
     };
     const reason = request.note ?? `Case ${request.caseId}`;
     if (request.action === 'warn') {
+      // Rule 15: an under-18 finding is a ban, so a warning refuses a `minor`-category reason as a
+      // restriction and a suspension do (coordinator, 18 Dec 2026).
+      const [catalogued] = await tx.execute<{ category: string | null }>(sql`
+        SELECT category FROM decision_reasons
+         WHERE domain = 'sanction' AND code = ${request.reasonCode}`);
+      if (catalogued?.category === MINOR_CATEGORY) {
+        throw new ProblemError('validation', {
+          errors: [
+            {
+              path: 'reason_code',
+              code: 'not_allowed',
+              message: 'An under-18 finding is a ban, never a warning',
+            },
+          ],
+        });
+      }
       // A warning changes no account state: the ledger row only (coordinator, 18 Dec 2026).
       const [row] = await tx.execute<{ id: string }>(sql`
         INSERT INTO moderation_actions (case_id, actor_kind, admin_id, target_user_id, target_type,

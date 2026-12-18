@@ -187,7 +187,7 @@ describe.skipIf(!url)('MOD-05 sanctions from MOD-09 cases and appeals (P-0650)',
     const { memberId, caseId } = await memberWithCase();
     const before = { denied: denied.length, signals: signals.length, billing: billing.length };
     for (const action of ['restrict', 'suspend'] as const) {
-      expect(
+      await expect(
         decide(
           {
             caseId,
@@ -201,7 +201,6 @@ describe.skipIf(!url)('MOD-05 sanctions from MOD-09 cases and appeals (P-0650)',
         ),
       ).rejects.toThrow('the case write failed after the sanction');
     }
-    await new Promise((resolve) => setTimeout(resolve, 50));
     expect(await stateOf(memberId)).toEqual({
       status: 'active',
       restrictions: 0,
@@ -233,7 +232,7 @@ describe.skipIf(!url)('MOD-05 sanctions from MOD-09 cases and appeals (P-0650)',
     expect(signals).toContain(`${memberId}:suspended`);
     // A suspension is offered in whole days: 36 hours is refused and nothing is written.
     const other = await memberWithCase();
-    expect(
+    await expect(
       decide({
         caseId: other.caseId,
         memberId: other.memberId,
@@ -244,24 +243,24 @@ describe.skipIf(!url)('MOD-05 sanctions from MOD-09 cases and appeals (P-0650)',
     ).rejects.toMatchObject({ code: 'validation' });
   });
 
-  test('rule 15 on the case path: an under-18 reason restricts or suspends nobody (422 reason_code); a ban waits for P-0681 (503)', async () => {
+  test('rule 15 on the case path: an under-18 reason warns, restricts or suspends nobody (422 reason_code); a ban waits for P-0681 (503)', async () => {
     const { memberId, caseId } = await memberWithCase();
     for (const [action, reasonCode] of [
       ['restrict', 'minor'],
       ['suspend', 'permanent_minor'],
+      ['warn', 'minor'],
+      ['warn', 'permanent_minor'],
     ] as const) {
       const refused = decide({ caseId, memberId, action, reasonCode });
-      expect(refused).rejects.toMatchObject({
+      await expect(refused).rejects.toMatchObject({
         code: 'validation',
         details: {
           errors: [expect.objectContaining({ path: 'reason_code', code: 'not_allowed' })],
         },
       });
-      await refused.catch(() => undefined);
     }
     const ban = decide({ caseId, memberId, action: 'ban', reasonCode: 'minor' });
-    expect(ban).rejects.toMatchObject({ code: 'dependency_unavailable' });
-    await ban.catch(() => undefined);
+    await expect(ban).rejects.toMatchObject({ code: 'dependency_unavailable' });
     expect(await stateOf(memberId)).toMatchObject({
       status: 'active',
       restrictions: 0,
@@ -355,7 +354,6 @@ describe.skipIf(!url)('MOD-05 sanctions from MOD-09 cases and appeals (P-0650)',
         audit,
       ),
     );
-    expect(ban).rejects.toMatchObject({ code: 'dependency_unavailable' });
-    await ban.catch(() => undefined);
+    await expect(ban).rejects.toMatchObject({ code: 'dependency_unavailable' });
   });
 });
