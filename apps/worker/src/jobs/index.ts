@@ -46,6 +46,7 @@ import { createMediaTranscribe } from './media-transcribe';
 import { createRetentionPurge } from './retention-purge';
 import { mediaRetentionPart } from '../media/purge';
 import type { RetentionPart } from '../retention/parts';
+import { appealEvidenceRetentionPart } from '../retention/appeal-evidence';
 import { reportEvidenceRetentionPart } from '../retention/report-evidence';
 import { unsubscribeTokensRetentionPart } from '../notifications/unsubscribe-tokens-retention';
 import { placeholderTranscriber } from '../media/transcriber';
@@ -81,6 +82,7 @@ export const retentionParts: RetentionPart[] = [
   }),
   unsubscribeTokensRetentionPart(),
   reportEvidenceRetentionPart(),
+  appealEvidenceRetentionPart(),
 ];
 
 /**
