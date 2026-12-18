@@ -253,6 +253,22 @@ describe.skipIf(!url)('ban, unban and duplicates on PostgreSQL (MOD-05-API-06)',
     );
   });
 
+  test('rule 15: an under-18 finding is a ban: the minor reason is accepted and runs as a ban', async () => {
+    const id = await newMember();
+    const approvalId = await ask('member.ban', id, { reason_code: 'minor' });
+    await approve(approvalId);
+    const [ban] = await database.db.execute<Record<string, unknown>>(sql`
+      SELECT r.ends_at, r.reason_code, r.member_message_key, u.status::text AS status
+        FROM account_restrictions r JOIN users u ON u.id = r.user_id
+       WHERE r.user_id = ${id}::uuid AND r.kind = 'banned'`);
+    expect(ban).toEqual({
+      ends_at: null,
+      reason_code: 'minor',
+      member_message_key: 'sanction.minor',
+      status: 'banned',
+    });
+  });
+
   test('an account already banned, or an inactive reason, refuses the request', async () => {
     const id = await newMember();
     await approve(await ask('member.ban', id, { reason_code: 'harassment' }));
