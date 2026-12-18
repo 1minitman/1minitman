@@ -2,6 +2,12 @@ import { createRoute, z } from '@hono/zod-openapi';
 import { AdminApprovalAcceptedSchema } from '../schemas/admin';
 import {
   AdminBillingIdParamSchema,
+  AdminBillingReasonSchema,
+  AdminDriftResyncSchema,
+  AdminReconciliationExplainSchema,
+  AdminReconciliationItemSchema,
+  AdminUserIdParamSchema,
+  AdminWebhookReplaySchema,
   AdminDisputeAcceptSchema,
   AdminDisputeDetailSchema,
   AdminDisputeEvidenceBuildSchema,
@@ -41,12 +47,12 @@ import {
   AdminWebhookPageSchema,
   AdminWebhooksQuerySchema,
 } from '../schemas/admin-billing';
-import { IdempotencyHeadersSchema } from '../schemas/headers';
 import {
   ADMIN_PERMISSION_EXTENSION,
   ADMIN_SESSION_PROBLEMS,
   ADMIN_SESSION_SECURITY,
 } from './admin';
+import { IdempotencyHeadersSchema } from '../schemas/headers';
 import { RATE_LIMIT_POLICY_EXTENSION, problemResponses } from './operation';
 import type { ProblemCode } from '../errors/registry';
 
@@ -444,6 +450,87 @@ export const adminOfferPublishRoute = createRoute({
   },
 });
 
+// ---------------------------------------------------------------------- A19 writes (P-0524)
+
+const WRITE_PROBLEMS = [
+  ...ADMIN_READ_PROBLEMS,
+  'not_found',
+  'idempotency_key_required',
+  'idempotency_key_reused',
+  'idempotency_in_progress',
+] as const satisfies readonly ProblemCode[];
+const write = (permission: string) => ({
+  tags: ['Admin billing (A19)'],
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: permission,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  method: 'post' as const,
+});
+
+export const adminBillingWebhookReplayRoute = createRoute({
+  ...write('billing.webhooks_replay'),
+  path: '/billing/webhooks/{id}/replay',
+  summary: 'Replay a failed billing webhook',
+  description:
+    'A correctly signed billing event whose processing failed goes back to `received`, and `billing.sync` applies it on its next run (a refusal marked permanent included). Any other event is 409 `illegal_state`: an event already processed is not applied twice; to correct a member whose state is wrong, resync them (`/billing/drift/{user_id}/resync`). Audited `billing.webhook.replay` with the reason.',
+  request: {
+    params: AdminBillingIdParamSchema,
+    headers: IdempotencyHeadersSchema,
+    body: { content: json(AdminBillingReasonSchema), required: true },
+  },
+  responses: {
+    ...problemResponses(...WRITE_PROBLEMS, 'illegal_state'),
+    200: {
+      description: 'Queued for billing.sync.',
+      headers: noStore,
+      content: json(AdminWebhookReplaySchema),
+    },
+  },
+});
+
+export const adminBillingDriftResyncRoute = createRoute({
+  ...write('billing.webhooks_replay'),
+  path: '/billing/drift/{user_id}/resync',
+  summary: 'Resync a member',
+  description:
+    'Recomputes the member’s role from their grants now (`refresh_member_role`), and records a RevenueCat re-read of their store purchases for `billing.sync` (as a restore does). A member with no purchase keeps their role. Audited `billing.drift.resync` with the reason.',
+  request: {
+    params: AdminUserIdParamSchema,
+    headers: IdempotencyHeadersSchema,
+    body: { content: json(AdminBillingReasonSchema), required: true },
+  },
+  responses: {
+    ...problemResponses(...WRITE_PROBLEMS),
+    200: {
+      description: 'The role before and after.',
+      headers: noStore,
+      content: json(AdminDriftResyncSchema),
+    },
+  },
+});
+
+export const adminBillingReconciliationExplainRoute = createRoute({
+  ...write('billing.reconcile'),
+  path: '/billing/reconciliation/items/{id}/explain',
+  summary: 'Mark a difference explained',
+  description:
+    'An open reconciliation difference becomes `explained` with the note (up to 2000 characters). One already explained or resolved is 409 `illegal_state`. Audited `billing.reconciliation.explain` with the reason.',
+  request: {
+    params: AdminBillingIdParamSchema,
+    headers: IdempotencyHeadersSchema,
+    body: { content: json(AdminReconciliationExplainSchema), required: true },
+  },
+  responses: {
+    ...problemResponses(...WRITE_PROBLEMS, 'illegal_state'),
+    200: {
+      description: 'The explained difference.',
+      headers: noStore,
+      content: json(AdminReconciliationItemSchema),
+    },
+  },
+});
+
+/** Every route of this file, for the surface's mount and the documents. */
 export const ADMIN_BILLING_ROUTES = [
   adminRefundCreateRoute,
   adminRefundListRoute,
@@ -472,4 +559,7 @@ export const ADMIN_BILLING_ROUTES = [
   adminRevenueReportRoute,
   adminOffersRoute,
   adminOfferPublishRoute,
+  adminBillingWebhookReplayRoute,
+  adminBillingDriftResyncRoute,
+  adminBillingReconciliationExplainRoute,
 ] as const;

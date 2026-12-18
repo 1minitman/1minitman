@@ -1562,6 +1562,29 @@ export interface components {
                 explained_at: string | null;
             }[];
         };
+        AdminWebhookReplay: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            status: "received";
+        };
+        AdminDriftResync: {
+            /** Format: uuid */
+            user_id: string;
+            role_before: string;
+            role_after: string;
+            /** @enum {string} */
+            store_resync: "requested";
+        };
+        AdminReconciliationItem: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            status: "explained";
+            note: string;
+            /** Format: date-time */
+            explained_at: string;
+        };
         AdminRefundCreate: {
             /** Format: uuid */
             transaction_id: string;

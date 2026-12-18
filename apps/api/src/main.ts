@@ -298,6 +298,7 @@ import {
 } from './modules/verification';
 import {
   createAdminBillingStore,
+  createAdminBillingWrites,
   createMemberBillingStore,
   invoiceStorageFromEnv,
 } from './modules/billing';
@@ -1182,6 +1183,8 @@ const app = createApp({
     // links are signed in R2_BUCKET_INVOICES; without it a rendered receipt answers 503.
     // MOD-10-API-10a: A19, A21–A23 reads on the admin login.
     adminBilling: createAdminBillingStore(adminDatabase),
+    // MOD-10-API-10b: the A19 writes (replay, resync, Mark explained).
+    adminBillingWrites: createAdminBillingWrites(adminDatabase),
     memberBilling: createMemberBillingStore(database, {
       environments: env.APP_ENV === 'production' ? ['production'] : ['production', 'sandbox'],
     }),
