@@ -16,6 +16,8 @@ import { useMenuStore } from '@/stores/menu';
 // MOD-07-MOB-01 (P-0676): D1 against a stand-in API.
 jest.mock('@/components/set-up/first-run-coach', () => ({ FirstRunCoach: () => null }));
 jest.mock('@/lib/sentry', () => ({ reportError: jest.fn() }));
+const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn() };
+jest.mock('expo-router', () => ({ useRouter: () => mockRouter }));
 jest.mock('@/lib/discovery', () => ({
   ...jest.requireActual('@/lib/discovery'),
   discoveryCalls: { deck: jest.fn(), react: jest.fn(), undo: jest.fn() },
@@ -70,7 +72,8 @@ const open = async () => {
 beforeEach(() => {
   jest.clearAllMocks();
   // Reset these, not only clear: a test's unused one-off answers must not reach the next test.
-  for (const mock of [reactTo, calls.deck, calls.react, calls.undo]) mock.mockReset();
+  for (const mock of [reactTo, calls.deck, calls.react, calls.undo, mockRouter.push])
+    mock.mockReset();
   jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
   useNetworkStore.setState({ online: true });
   calls.deck.mockResolvedValue(deckOf([card(1), card(2), card(3), card(4), card(5)]));
@@ -154,21 +157,48 @@ describe('D1 My Specs', () => {
     expect(await screen.findByText('Amaka, 26')).toBeOnTheScreen();
   });
 
-  it('a match is announced until D5 exists', async () => {
+  it('a match opens D5 (P-0677)', async () => {
     reactTo.mockResolvedValue({
       sent: true,
       result: {
         reaction_id: 'r',
         replayed: false,
-        match: { id: card(9).user_id, kind: 'match', intro_session_id: null },
+        match: { id: card(5).user_id, kind: 'match', intro_session_id: null },
       },
     });
     await open();
     await screen.findByText('Amaka, 26');
     await fireEvent.press(screen.getByTestId('deck.react.like'));
-    expect(await screen.findByTestId('deck.notice.match')).toHaveTextContent(
-      "It's a match with Amaka.",
-    );
+    await waitFor(() => expect(mockRouter.push).toHaveBeenCalledWith(`/match/${card(5).user_id}`));
+  });
+
+  it('a next page that failed is asked for again with the next reaction', async () => {
+    calls.deck
+      .mockResolvedValueOnce(deckOf([card(1), card(2)], { next_cursor: 'c2' }))
+      .mockRejectedValueOnce(problem('dependency_unavailable', 503))
+      .mockResolvedValueOnce(deckOf([card(3)], { next_cursor: null }));
+    await open();
+    await screen.findByText('Amaka, 26');
+    await waitFor(() => expect(calls.deck).toHaveBeenCalledTimes(2));
+    await fireEvent.press(screen.getByTestId('deck.react.like'));
+    await waitFor(() => expect(calls.deck).toHaveBeenCalledTimes(3));
+    expect(calls.deck).toHaveBeenLastCalledWith('for_you', 'c2');
+  });
+
+  it('with no card left and the next page failed: the error with Try again, not ES1', async () => {
+    calls.deck
+      .mockResolvedValueOnce(deckOf([card(1)], { next_cursor: 'c2' }))
+      .mockRejectedValueOnce(problem('dependency_unavailable', 503))
+      .mockRejectedValueOnce(problem('dependency_unavailable', 503))
+      .mockResolvedValueOnce(deckOf([card(2)], { next_cursor: null }));
+    await open();
+    await screen.findByText('Amaka, 26');
+    await waitFor(() => expect(calls.deck).toHaveBeenCalledTimes(2));
+    await fireEvent.press(screen.getByTestId('deck.react.like'));
+    expect(await screen.findByTestId('deck.pageFailed')).toBeOnTheScreen();
+    expect(screen.queryByTestId('deck.empty')).toBeNull();
+    await fireEvent.press(screen.getByTestId('deck.pageRetry'));
+    expect(await screen.findByText('Bisi, 27')).toBeOnTheScreen();
   });
 
   it('offline: kept and said so; if it cannot be kept, said so too', async () => {
