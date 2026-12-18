@@ -146,22 +146,6 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     writes: [[]],
     proof: `${BILLING}A22: offers are read-only; publishing is 409 offers_disabled and writes nothing`,
   },
-  // MOD-10 A19 writes (MOD-10-API-10b, P-0524, TRX-311): each one audit action with the reason.
-  'POST /admin/v1/billing/webhooks/{id}/replay': {
-    module: 'MOD-10',
-    writes: [['billing.webhook.replay']],
-    proof: `${BILLING}A19 replay: a failed signed event goes back to received, audited; any other is 409 and unchanged`,
-  },
-  'POST /admin/v1/billing/drift/{user_id}/resync': {
-    module: 'MOD-10',
-    writes: [['billing.drift.resync']],
-    proof: `${BILLING}A19 resync: the role is recomputed and one store re-read recorded per request; no purchase keeps the role`,
-  },
-  'POST /admin/v1/billing/reconciliation/items/{id}/explain': {
-    module: 'MOD-10',
-    writes: [['billing.reconciliation.explain']],
-    proof: `${BILLING}A19 explain: an open difference is explained with its note once; billing.reconcile is required`,
-  },
   // MOD-14-API-03 (P-0546): the support inbox (ADM A27's events; no reason, no approval).
   'POST /admin/v1/support/tickets/{id}/messages': {
     module: 'MOD-14',
@@ -1136,8 +1120,7 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus MOD-13-API-09's three safety-desk writes (P-0587).
     // Plus MOD-13-API-09b's reveal (P-0588).
     // Plus MOD-10-API-10a's offer publish, refused (P-0523).
-    // Plus MOD-10-API-10b's three A19 writes (P-0524).
-    expect(writes.length).toBe(211);
+    expect(writes.length).toBe(208);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

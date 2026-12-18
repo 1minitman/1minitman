@@ -1,8 +1,5 @@
 import {
-  adminBillingDriftResyncRoute,
   adminBillingDriftRoute,
-  adminBillingReconciliationExplainRoute,
-  adminBillingWebhookReplayRoute,
   adminBillingInvoicePdfRoute,
   adminBillingInvoicesRoute,
   adminBillingPendingFulfilmentRoute,
@@ -27,11 +24,9 @@ import type { AdminGuards } from '../../../platform/auth/admin';
 import { ProblemError } from '../../../platform/errors';
 import type { AppEnv } from '../../../platform/http/context';
 import type { Router } from '../../../platform/http/router';
-import { idempotent, type IdempotencyStore } from '../../../platform/idempotency';
 import type { Bucket, ObjectStorage } from '../../../platform/storage';
 import { auditContextFrom } from '../../admin-access';
 import type { AdminBillingStore } from '../infrastructure/admin-billing-store';
-import type { AdminBillingWrites } from '../infrastructure/admin-billing-writes';
 
 // `/admin/v1` billing reads (MOD-10-API-10a, P-0523; [ADM A19], [ADM A21], [ADM A22], [ADM A23];
 // TRX-311). Each route's guard holds its permission (A19 and A21 `billing.read`, A23
@@ -44,9 +39,6 @@ export interface AdminBillingReadRoutesDeps {
   billing?: AdminBillingStore;
   /** The receipts bucket (P-0510); absent, a rendered receipt's link answers 503. */
   invoices?: { storage: ObjectStorage; bucket: Bucket };
-  /** MOD-10-API-10b (P-0524): the A19 writes. Absent, they answer 503 after their guard. */
-  writes?: AdminBillingWrites;
-  idempotency?: IdempotencyStore;
 }
 
 export const mountAdminBillingReadRoutes = (
@@ -79,24 +71,6 @@ export const mountAdminBillingReadRoutes = (
   router.on('GET', '/reports/revenue', deps.guards.requireAdmin('analytics.read'));
   router.on('GET', '/offers', deps.guards.requireAdmin('offers.read'));
   router.on('POST', '/offers/:id/publish', deps.guards.requireAdmin('offers.publish'));
-  const once = deps.idempotency ? [idempotent(deps.idempotency)] : [];
-  const replay = deps.guards.requireAdmin('billing.webhooks_replay');
-  router.on(
-    'POST',
-    ['/billing/webhooks/:id/replay', '/billing/drift/:user_id/resync'],
-    replay,
-    ...once,
-  );
-  router.on(
-    'POST',
-    '/billing/reconciliation/items/:id/explain',
-    deps.guards.requireAdmin('billing.reconcile'),
-    ...once,
-  );
-  const writes = (): AdminBillingWrites => {
-    if (!deps.writes || !deps.idempotency) throw new ProblemError('dependency_unavailable');
-    return deps.writes;
-  };
 
   const store = (): AdminBillingStore => {
     if (!deps.billing) throw new ProblemError('dependency_unavailable');
@@ -169,24 +143,6 @@ export const mountAdminBillingReadRoutes = (
   // A22 is deferred (OD-01): publishing is refused while `offers.enabled` is false, and it is.
   router.openapi(adminOfferPublishRoute, () => {
     throw new ProblemError('offers_disabled');
-  });
-
-  // P-0524: the A19 writes, each audited with the admin's reason.
-  router.openapi(adminBillingWebhookReplayRoute, async (c) => {
-    const { reason } = c.req.valid('json');
-    const context = auditContextFrom(c, { permissionKey: 'billing.webhooks_replay', reason });
-    return send(c, await writes().replayWebhook(context, c.req.valid('param').id));
-  });
-  router.openapi(adminBillingDriftResyncRoute, async (c) => {
-    const { reason } = c.req.valid('json');
-    const context = auditContextFrom(c, { permissionKey: 'billing.webhooks_replay', reason });
-    const key = c.req.valid('header')['idempotency-key'];
-    return send(c, await writes().resyncMember(context, c.req.valid('param').user_id, key));
-  });
-  router.openapi(adminBillingReconciliationExplainRoute, async (c) => {
-    const { reason, note } = c.req.valid('json');
-    const context = auditContextFrom(c, { permissionKey: 'billing.reconcile', reason });
-    return send(c, await writes().explainReconciliation(context, c.req.valid('param').id, note));
   });
 
   return router;
