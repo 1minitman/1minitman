@@ -1,9 +1,10 @@
 import {
+  LIVE_MEMBER_STATUSES,
   myExportDownloadLinkRoute,
   myExportRequestRoute,
   myExportRoute,
 } from '@1minitman/contracts/routes';
-import { currentMember, type AccountStatus, type MemberGuards } from '../../../platform/auth';
+import { currentMember, type MemberGuards } from '../../../platform/auth';
 import { ProblemError } from '../../../platform/errors';
 import type { Router } from '../../../platform/http/router';
 import { idempotent, type IdempotencyStore } from '../../../platform/idempotency';
@@ -17,15 +18,11 @@ import type { MemberExports } from '../application/member-exports';
 // `Idempotency-Key`, the download link does not (coordinator ruling, 16 Dec 2026).
 // Nothing here logs an answer: the link is a bearer credential for the member's archive.
 
-/** Every account status but `deleted` (TRX-005; the list MOD-03's account routes use). */
-export const EXPORT_MEMBER_STATUSES: readonly AccountStatus[] = [
-  'onboarding',
-  'active',
-  'restricted',
-  'suspended',
-  'banned',
-  'deletion_pending',
-];
+/**
+ * Every account status but `deleted` (TRX-005): the contracts' list MOD-03's account routes use,
+ * which the routes' contract also declares (P-0604).
+ */
+export const EXPORT_MEMBER_STATUSES = LIVE_MEMBER_STATUSES;
 
 /** `rate_limit_policies` key of the export request (plan §3.1: 1 per 86,400 s, account). */
 export const EXPORT_RATE_POLICY = 'export.user';

@@ -224,7 +224,9 @@ describe.skipIf(!ready)(
         tokens: {
           verify: (token) =>
             Promise.resolve(
-              users.includes(token) ? { memberId: token, sessionId: crypto.randomUUID() } : null,
+              users.includes(token)
+                ? { memberId: token, sessionId: crypto.randomUUID(), clientKind: 'app' }
+                : null,
             ),
         },
         denyList: { isDenied: () => Promise.resolve(false) },

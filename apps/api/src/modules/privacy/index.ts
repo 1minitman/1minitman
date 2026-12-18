@@ -46,3 +46,16 @@ export {
   mountAdminDeletionRoutes,
   type AdminDeletionRoutesDeps,
 } from './http/admin-deletion-routes';
+// MOD-16-API-03 (TRX-411): the member data export (`/v1/me/export`, its download link) and A36
+// Exports. Building, sending and purging the file is `export.build` / `exports.purge` (MOD-16-WRK-01).
+export {
+  createMemberExports,
+  type MemberExports,
+  type MemberExportsDeps,
+  type MemberExportSigner,
+} from './application/member-exports';
+export type { AdminExportStore, MemberExportStore } from './application/ports';
+export { postgresMemberExportStore } from './infrastructure/member-export-store';
+export { createAdminExportStore } from './infrastructure/admin-export-store';
+export { mountMemberExportRoutes, type MemberExportRoutesDeps } from './http/member-export-routes';
+export { mountAdminExportRoutes, type AdminExportRoutesDeps } from './http/admin-export-routes';

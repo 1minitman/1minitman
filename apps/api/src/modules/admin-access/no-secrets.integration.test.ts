@@ -92,7 +92,11 @@ import { createEscalations, postgresEscalationsStore } from '../meetups';
 import { createBadgeReviewModule } from '../verification';
 import { createSafetyAppealsModule } from '../safety-appeals';
 import { createLegalRepository } from '../legal-documents';
-import { createAdminConsentReads, createAdminDeletionReads } from '../privacy';
+import {
+  createAdminConsentReads,
+  createAdminDeletionReads,
+  createAdminExportStore,
+} from '../privacy';
 import { newRecoveryCodes } from './domain/recovery-codes';
 import { base32Decode, base32Encode, generateTotpSecret, totpCode, totpStep } from './domain/totp';
 import {
@@ -231,6 +235,8 @@ const A15_WRITE =
 
 const ERASE_NOW_WRITE =
   'a MOD-16 erase-now request: it needs a reason and a member with no legal hold, and files an approval request under users.erase; the scan sends neither; its answer carries approval fields only, never session, factor or credential data (MOD-16-API-04’s own tests drive it to success)';
+const A36_EXPORT_WRITE =
+  'a MOD-16 A36 export write: creating one needs a privacy request of kind access or export naming a member, and a retry needs a failed export, neither of which the scan creates; their answers carry export and request-reference fields only, never the storage key or session, factor or credential data (MOD-16-API-03’s own tests drive each to success); it answers here with 404';
 
 /**
  * The write operations the scan does not drive to a 2xx, each with the reason. The gate checks
@@ -388,6 +394,9 @@ export const NO_SUCCESS: Record<string, string> = {
   'POST /legal/{id}/native-review': LEGAL_WRITE,
   // MOD-16-API-04 (P-0624): "Erase now" files an approval request.
   'POST /privacy/deletions/{user_id}/erase-now': ERASE_NOW_WRITE,
+  // MOD-16-API-03 (P-0627): A36 Exports.
+  'POST /privacy/requests/{id}/export': A36_EXPORT_WRITE,
+  'POST /privacy/exports/{id}/retry': A36_EXPORT_WRITE,
   'POST /escalations/{id}/acknowledge': A15_WRITE,
   'PATCH /escalations/{id}': A15_WRITE,
   'POST /escalations/{id}/assign': A15_WRITE,
@@ -725,6 +734,9 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
     // MOD-16-API-02 (P-0592): A36 Consents of the scan member, whose consent record carries an
     // address and a user agent that are needles (masked in the answer).
     if (path === '/privacy/consents') return memberId ? `?user_id=${memberId}` : '';
+    // MOD-16-API-03 (P-0627): A36 Exports, ready rows first among them the scan member's, whose
+    // storage key is a needle.
+    if (path === '/privacy/exports') return '?status=ready&limit=100';
     // A rotation week's Monday and a city id; with no turns there the list is empty or a 404.
     if (path === '/spotlight') return '?week=2026-12-14&city_id=1';
     // The A34 analytics tabs (MOD-18-API-04b, P-0607) read a range of UTC days (rule 15: at most 90).
@@ -1054,6 +1066,9 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       privacyConsents: createAdminConsentReads(database),
       // MOD-16-API-04 (P-0624): A36 Deletions on the real store.
       privacyDeletions: createAdminDeletionReads(database),
+      // MOD-16-API-03 (P-0627): A36 Exports on the real store; the scan member's export below
+      // carries a storage key that no answer may show.
+      privacyExports: createAdminExportStore(database),
       // MOD-06-API-07: A12 on the real store.
       badgeReview: {
         review: createBadgeReviewModule({
@@ -1846,6 +1861,9 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
             livenessRef: `liveness-scan-${run}-${letters}`,
             templateRef: new Uint8Array(randomBytes(48)),
             fingerprint: new Uint8Array(randomBytes(32)),
+            // MOD-16-API-03 (P-0627): the object key of a ready data export; A36 Exports lists the
+            // row and must never show it.
+            exportKey: `exports/scan-${run}-${letters}-archive.zip`,
           };
           const scanDevice = await withAdminTx(database, async (tx) => {
             const id = sql`${memberId}::uuid`;
@@ -1876,6 +1894,13 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
                 INSERT INTO consent_records (user_id, kind, action, version, screen_code, ip, user_agent)
                 VALUES (${id}, 'terms', 'granted', '0.9', 'C5', ${scan.consentIp}::inet, ${scan.userAgent})`);
             }
+            // Requested the day before: MOD-05-API-03b's tabs (below) file today's export for the same
+            // member, and one member files at most one a day (UNIQUE (user_id, requested_on)).
+            await tx.execute(sql`
+              INSERT INTO data_export_requests (user_id, status, requested_on, ready_at, storage_key,
+                                                bytes, link_expires_at)
+              VALUES (${id}, 'ready', CURRENT_DATE - 1, now(), ${scan.exportKey}, 4096,
+                      now() + interval '1 day')`);
             return device!.id;
           });
           add('MOD-05 member secrets: password hash, push token, liveness reference', [
@@ -1887,6 +1912,7 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
             ...byteForms(scan.templateRef),
             ...byteForms(scan.fingerprint),
           ]);
+          add('MOD-16 member data export storage key', [scan.exportKey]);
           add('MOD-05 member location and consent address', [
             '3.412345',
             '6.454321',
