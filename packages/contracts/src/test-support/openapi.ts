@@ -1,7 +1,11 @@
-// Reads the committed OpenAPI documents (the output of `pnpm contracts:generate`).
+// Reads the committed OpenAPI documents (the output of `pnpm contracts:generate`), whole: a
+// document committed as parts is assembled (openapi-parts.mjs, P-0573).
+import { fileURLToPath } from 'node:url';
+import { readOpenApiDocument } from '../../scripts/openapi-parts.mjs';
 import { PROBLEM_CODES_EXTENSION } from '../routes/operation';
 import { SURFACE_NAMES, type SurfaceName } from '../surfaces';
-import { readRepoFile } from './sources';
+
+const OPENAPI_DIR = fileURLToPath(new URL('../../openapi', import.meta.url));
 
 const METHODS = ['get', 'put', 'post', 'delete', 'patch', 'head', 'options'] as const;
 
@@ -29,9 +33,10 @@ export const openApiOperations = (): {
   operation: OpenApiOperation;
 }[] =>
   [...SURFACE_NAMES, ...PLANNED_DOCUMENTS].flatMap((surface) => {
-    const doc = JSON.parse(readRepoFile(`packages/contracts/openapi/${surface}.json`)) as {
+    const doc = readOpenApiDocument(OPENAPI_DIR, surface) as {
       paths: Record<string, Partial<Record<(typeof METHODS)[number], OpenApiOperation>>>;
-    };
+    } | null;
+    if (!doc) throw new Error(`No OpenAPI document ${surface} in packages/contracts/openapi`);
     return Object.entries(doc.paths).flatMap(([path, item]) =>
       METHODS.flatMap((method) => {
         const operation = item[method];

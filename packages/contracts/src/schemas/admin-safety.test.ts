@@ -36,8 +36,11 @@ describe('admin safety routes', () => {
       'DELETE /cases/{id}/watch': 'cases.read',
       'POST /cases/{id}/age-check': 'cases.claim',
       'POST /age-checks/{id}/decide': 'cases.claim',
+      // P-0490 (GAP-MOD09-23): the ID open has its own key (migration 0102).
+      'POST /age-checks/{id}/document': 'age_checks.view_document',
       'POST /cases/{id}/qa': 'cases.assign',
       'GET /reports': 'reports.read',
+      'GET /reports/{id}': 'reports.read',
       'PATCH /reports/{id}': 'reports.action',
       'POST /reports/{id}/resolve': 'reports.action',
       'POST /reports/{id}/duplicate': 'reports.action',

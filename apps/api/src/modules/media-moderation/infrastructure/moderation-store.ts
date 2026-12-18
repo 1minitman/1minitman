@@ -227,16 +227,26 @@ const takeCases = async (
   return taken;
 };
 
-/** The reason code is an active `media_reject` reason (rule 17). */
-const checkRejectReason = async (tx: Tx, code: string) => {
-  const [found] = await tx.execute<{ ok: boolean }>(sql`
-    SELECT true AS ok FROM decision_reasons
-     WHERE domain = 'media_reject' AND code = ${code} AND is_active`);
+/** A reason's member message key, when the reason exists and has one (P-0646). */
+const reasonRow = async (tx: Tx, domain: string, code: string) => {
+  const [found] = await tx.execute<{ member_message_key: string | null }>(sql`
+    SELECT member_message_key FROM decision_reasons
+     WHERE domain = ${domain} AND code = ${code} AND is_active`);
+  return found;
+};
+
+/**
+ * The reason code is an active `media_reject` reason (rule 17); answers its member message key,
+ * which the member's notice carries.
+ */
+const checkRejectReason = async (tx: Tx, code: string): Promise<string | null> => {
+  const found = await reasonRow(tx, 'media_reject', code);
   if (!found) {
     throw new ProblemError('validation', {
       errors: [{ path: 'reason_code', code: 'not_allowed', message: 'Unknown reject reason' }],
     });
   }
+  return found.member_message_key;
 };
 
 const effectsOf = (
@@ -598,7 +608,7 @@ export const postgresModerationStore = (
         faceMatch: input.face_match,
         reasonCode: input.reason_code,
       });
-      if (input.reason_code) await checkRejectReason(tx, input.reason_code);
+      const messageKey = input.reason_code ? await checkRejectReason(tx, input.reason_code) : null;
       const taken = await takeCases(tx, actor, row, open, timeoutMinutes);
       const closed = await applyMediaPlan(
         tx,
@@ -619,7 +629,11 @@ export const postgresModerationStore = (
         effects: effectsOf(row, closed, {
           notify:
             plan.notify && input.reason_code
-              ? { kind: 'media_rejected', reasonCode: input.reason_code }
+              ? {
+                  kind: 'media_rejected',
+                  reasonCode: input.reason_code,
+                  memberMessageKey: messageKey,
+                }
               : null,
         }),
       };
@@ -628,7 +642,7 @@ export const postgresModerationStore = (
 
   bulkDecide(actor, input, timeoutMinutes) {
     return withAuditedAdminTx(database, actor.context, async (tx, audit) => {
-      if (input.reason_code) await checkRejectReason(tx, input.reason_code);
+      const messageKey = input.reason_code ? await checkRejectReason(tx, input.reason_code) : null;
       const ids = [...new Set(input.media_ids)].sort();
       // Every member's media lock first, in one order, so two bulk decisions never deadlock.
       for (const owner of await ownersOf(tx, ids)) await lockMemberMedia(tx, owner);
@@ -662,7 +676,11 @@ export const postgresModerationStore = (
           effectsOf(row, closed, {
             notify:
               plan.notify && input.reason_code
-                ? { kind: 'media_rejected', reasonCode: input.reason_code }
+                ? {
+                    kind: 'media_rejected',
+                    reasonCode: input.reason_code,
+                    memberMessageKey: messageKey,
+                  }
                 : null,
           }),
         );
@@ -746,7 +764,14 @@ export const postgresModerationStore = (
           queues: [PROMPT_QUEUE],
           notify:
             plan.remove && input.reason_code
-              ? { kind: 'prompt_removed', reasonCode: input.reason_code }
+              ? {
+                  kind: 'prompt_removed',
+                  reasonCode: input.reason_code,
+                  // No prompt_remove reasons are seeded yet (GAP-MOD04-12): null until they are.
+                  memberMessageKey:
+                    (await reasonRow(tx, 'prompt_remove', input.reason_code))?.member_message_key ??
+                    null,
+                }
               : null,
         },
       };

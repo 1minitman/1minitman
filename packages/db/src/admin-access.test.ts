@@ -220,7 +220,7 @@ describe.skipIf(!ready)('admin access schema (migration 0009) and seed', () => {
   // The full role-permission matrix of [TR §7.3] (89 keys, and `audit.verify_chain` from migration
   // 0040, TRX-181) is checked here by count and, for the 12 keys MOD-01 owns, row by row; each later module's DB task checks the flags and holders of
   // its own keys (MOD-01 plan section 8, row 1).
-  test('[TR §7.3] seed: ten system roles, super_admin capped at two holders, 90 permissions', async () => {
+  test('[TR §7.3] seed: ten system roles, super_admin capped at two holders, 92 permissions', async () => {
     const roles = await admin.db
       .select({
         key: adminRoles.key,
@@ -245,7 +245,9 @@ describe.skipIf(!ready)('admin access schema (migration 0009) and seed', () => {
     ]);
     expect(roles.find((r) => r.key === 'super_admin')?.maxHolders).toBe(2);
     const [count] = await admin.db.select({ n: sql<number>`count(*)::int` }).from(adminPermissions);
-    expect(count?.n).toBe(90);
+    // 91: 0102 (P-0490, GAP-MOD09-45) adds age_checks.view_document.
+    // 92: 0186 (P-0524) adds billing.reconcile.
+    expect(count?.n).toBe(92);
   });
 
   test('MOD-01 section 3.1: the admin-access permissions carry their flags and seeded holders', async () => {

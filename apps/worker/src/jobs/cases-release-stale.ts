@@ -1,4 +1,9 @@
-import { claimTimeoutMinutes, releaseStaleClaims, type Database } from '@1minitman/db';
+import {
+  claimTimeoutMinutes,
+  expireAgeChecks,
+  releaseStaleClaims,
+  type Database,
+} from '@1minitman/db';
 import { defineJob } from '../platform/job';
 import type { Logger } from '../platform/logger';
 
@@ -26,8 +31,19 @@ export const claimReleaseStep: ReleaseStep = {
   },
 };
 
-/** The steps in run order. */
-export const RELEASE_STEPS: readonly ReleaseStep[] = [claimReleaseStep];
+/**
+ * Age checks past `due_at` with no ID sent expire and reopen their case (MOD-09-WRK-01 part,
+ * P-0619; `expireAgeChecks`): A14's queue sees them on its next poll; the profile stays hidden.
+ */
+export const ageCheckExpiryStep: ReleaseStep = {
+  name: 'age_checks',
+  async run(database) {
+    return (await expireAgeChecks(database.sql)).length;
+  },
+};
+
+/** The steps in run order: MOD-04's claim release, then MOD-09's age-check expiry. */
+export const RELEASE_STEPS: readonly ReleaseStep[] = [claimReleaseStep, ageCheckExpiryStep];
 
 /** Runs each step in order; a step's failure is logged and the next step still runs. */
 export const runReleaseSteps = async (

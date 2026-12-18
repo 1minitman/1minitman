@@ -60,7 +60,12 @@ jobs:
           tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
           "$RUNNER_TEMP/gitleaks" git --redact --no-banner
       - run: pnpm format:check
+      # Type-aware lint holds a TypeScript program per workspace in each ESLint worker; at the
+      # default heap (about 4 GB) a worker intermittently ran out of memory (P-0660). Workers
+      # inherit NODE_OPTIONS.
       - run: pnpm lint
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
       - run: pnpm check:banned-terms
       - name: Workflow and workspace rules
         run: pnpm check:repo
