@@ -95,6 +95,8 @@ const cmsResource = (path: string, noun: 'page' | 'block') => ({
 // MOD-05-API-04's proofs: its member-action tests, which read each action's audit rows.
 const MEMBER_ACTIONS = '../member-administration/member-actions.integration.test.ts';
 const mod05 = (proof: string, ...writes: string[][]): Row => ({ module: 'MOD-05', writes, proof });
+// MOD-05-API-05's proofs: its sanction tests, which read each write's audit rows.
+const SANCTIONS = '../member-administration/sanctions.integration.test.ts';
 const DESK = '../meetups/escalations.integration.test.ts';
 const mod13 = (title: string, ...writes: string[][]): Row => ({
   module: 'MOD-13',
@@ -1085,6 +1087,23 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     `${MEMBER_ACTIONS} › a credit is recorded unapplied`,
     ['member.credit.create'],
   ),
+  // MOD-05 sanctions (MOD-05-API-05, P-0401, TRX-214): one row per write, in its transaction.
+  'POST /admin/v1/members/{id}/restrictions': mod05(
+    `${SANCTIONS} › restrict: the row, its ledger action, the status, N21 and one audit row; the guard reads the scope (rule 9)`,
+    ['member.restriction.create'],
+  ),
+  'POST /admin/v1/members/{id}/restrictions/{rid}/lift': mod05(
+    `${SANCTIONS} › lift a restriction with credit days: back to active (rule 10)`,
+    ['member.restriction.lift'],
+  ),
+  'POST /admin/v1/members/{id}/suspensions': mod05(
+    `${SANCTIONS} › suspend: sessions ended, profile hidden, web billing paused, N36 (rule 11)`,
+    ['member.suspension.create'],
+  ),
+  'POST /admin/v1/members/{id}/suspensions/{rid}/lift': mod05(
+    `${SANCTIONS} › lift a suspension: status from what is still live, profile shown, billing resumed, lost days credited, N35 (rule 12)`,
+    ['member.suspension.lift'],
+  ),
 };
 
 /**
@@ -1193,7 +1212,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus MOD-10-API-10b's three A19 writes (P-0524).
     // Plus MOD-10-API-10c's three A21 approval-gated changes (P-0528).
     // Plus MOD-05-API-04's eight member actions (P-0399).
-    expect(writes.length).toBe(222);
+    // Plus MOD-05-API-05's four sanction writes: restrict, suspend and their lifts (P-0401).
+    expect(writes.length).toBe(226);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

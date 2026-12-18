@@ -64,9 +64,11 @@ import {
   createRevealStore,
   createRowReveals,
   createMemberActions,
+  createSanctions,
   noopBillingPort,
   postgresMemberActionStore,
   postgresMemberScope,
+  postgresSanctionStore,
   createRowRevealStore,
 } from '../member-administration';
 import { createSessionTokens } from '../member-identity';
@@ -230,6 +232,10 @@ const A15_WRITE =
  * stops succeeding, fails the gate until it is driven to success or named here.
  */
 export const NO_SUCCESS: Record<string, string> = {
+  'POST /members/{id}/restrictions/{rid}/lift':
+    'a MOD-05 lift: it needs the id of a sanction the scan creates in the same run, which the static list cannot name; its answer has the shape of the create, which the scan drives to success, and carries no admin, session or factor data; it answers here with 404',
+  'POST /members/{id}/suspensions/{rid}/lift':
+    'a MOD-05 lift: as the restriction lift; it answers here with 404',
   'POST /billing/webhooks/{id}/replay':
     'needs a failed, signed billing webhook event; the scan stores none (MOD-10-API-10b, proved in admin-billing.integration.test.ts)',
   'POST /billing/drift/{user_id}/resync':
@@ -919,6 +925,18 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
         billing: noopBillingPort,
         logger: { warn: () => undefined },
       }),
+      // MOD-05-API-05: sanctions against the same synthetic member.
+      memberSanctions: createSanctions({
+        store: postgresSanctionStore({
+          database,
+          revoker: createSessionTokens({ database, redis: {} as never, access: {} as never }),
+        }),
+        scope: postgresMemberScope(database),
+        durations: () => Promise.resolve({}),
+        denyList: { deny: () => Promise.resolve() },
+        billing: noopBillingPort,
+        signal: { changed: () => Promise.resolve(), entitlementsChanged: () => Promise.resolve() },
+      }),
       // MOD-04-API-05: A13 on the real store; config at its fallbacks, no stream, no storage.
       mediaModeration: {
         moderation: createModerationModule({
@@ -1581,6 +1599,21 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
               `/members/${member}/credits`,
               session,
               { days: 1, credit_reason: 'goodwill' },
+            ],
+            // MOD-05-API-05, last: a suspension ends the member's sessions.
+            [
+              'POST /members/{id}/restrictions',
+              'POST',
+              `/members/${member}/restrictions`,
+              session,
+              { reason_code: 'harassment', duration_hours: 24, reason: 'no-secrets scan' },
+            ],
+            [
+              'POST /members/{id}/suspensions',
+              'POST',
+              `/members/${member}/suspensions`,
+              session,
+              { reason_code: 'harassment', days: 7, reason: 'no-secrets scan' },
             ],
           ];
           const asked = new Map<string, string>();
