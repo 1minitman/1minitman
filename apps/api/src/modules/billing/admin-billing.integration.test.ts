@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { AdminPriceCreateSchema } from '@1minitman/contracts';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
 import {
   adminMfaFactors,
@@ -9,13 +10,21 @@ import {
   adminUsers,
 } from '@1minitman/db/schema';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import postgres from 'postgres';
 import { createApp } from '../../app';
 import { createAdminGuards } from '../../platform/auth';
 import { testAppDeps } from '../../platform/observability/test-support';
 import type { ObjectRef, ObjectStorage } from '../../platform/storage';
 import { createAdminAccess, type AdminAccess } from '../admin-access';
 import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
-import { createAdminBillingStore } from './index';
+import {
+  createAdminBillingStore,
+  createAdminBillingWrites,
+  matrixUpdateExecutor,
+  priceCreateExecutor,
+  registerBillingChangeExecutors,
+  resyncEventId,
+} from './index';
 
 // MOD-10-API-10a (P-0523; [ADM A19], [ADM A21], [ADM A22], [ADM A23]; TRX-311) on PostgreSQL,
 // through the routes with a real admin session. Every billing row is synthetic and this run's own,
@@ -23,7 +32,7 @@ import { createAdminBillingStore } from './index';
 
 const url = process.env.ADMIN_DATABASE_URL;
 
-type Who = { adminId: string; cookie: string };
+type Who = { adminId: string; cookie: string; sessionId: string };
 type Json = Record<string, unknown>;
 
 describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () => {
@@ -42,6 +51,10 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
   let finance: Who;
   let analyst: Who;
   let outsider: Who;
+  let ops: Who;
+  let reconciler: Who;
+  let pricer: Who;
+  let approver: Who;
   let n = 0;
 
   const makeAdmin = async (label: string, permissions: string[]): Promise<Who> => {
@@ -90,9 +103,17 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
       mfaFactorId: factor!.id,
       idleMinutes: 30,
     });
+    // A21 changes need a recent re-authentication (plans.manage).
+    await withAdminTx(database, (tx) =>
+      tx
+        .update(adminSessions)
+        .set({ reauthAt: new Date() })
+        .where(eq(adminSessions.id, issued.sessionId)),
+    );
     admins.push(adminId);
     return {
       adminId,
+      sessionId: issued.sessionId,
       cookie: sessionCookie('local', issued.token, new Date(Date.now() + 3_600_000)).split(';')[0]!,
     };
   };
@@ -114,10 +135,11 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
       surfaces: {
         ...base.surfaces,
         auth: { ...base.surfaces.auth, admin: createAdminGuards(access.ports) },
-        adminAccess: { readMe: access.readMe },
+        adminAccess: { readMe: access.readMe, approvals: access.approvals },
         ...(withBilling
           ? {
               adminBilling: createAdminBillingStore(database),
+              adminBillingWrites: createAdminBillingWrites(database),
               invoiceStorage: { storage, bucket: 'exports' as const },
             }
           : {}),
@@ -128,9 +150,14 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
   beforeAll(async () => {
     database = createDatabase({ url: url ?? '', surface: 'admin', appEnv: 'local', max: 4 });
     access = createAdminAccess({ appEnv: 'local', database });
+    registerBillingChangeExecutors(access.approvalRegistry);
     finance = await makeAdmin('finance', ['billing.read']);
     analyst = await makeAdmin('analyst', ['analytics.read', 'offers.read', 'offers.publish']);
     outsider = await makeAdmin('outsider', ['media.moderate']);
+    ops = await makeAdmin('ops', ['billing.read', 'billing.webhooks_replay']);
+    reconciler = await makeAdmin('reconciler', ['billing.reconcile']);
+    pricer = await makeAdmin('pricer', ['billing.read', 'plans.manage']);
+    approver = await makeAdmin('approver', ['billing.read', 'plans.manage', 'approvals.decide']);
     app = makeApp(true);
     bare = makeApp(false);
   });
@@ -151,6 +178,11 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
         await tx.execute(
           sql`DELETE FROM reconciliation_runs WHERE id = ANY(${`{${runs.join(',')}}`}::uuid[])`,
         );
+      }
+      if (members.length > 0) {
+        await tx.execute(sql`DELETE FROM webhook_events
+                              WHERE provider = 'revenuecat'
+                                AND event_id LIKE ANY(${`{${members.map((m) => `restore:${m}:%`).join(',')}}`}::text[])`);
       }
       if (webhooks.length > 0) {
         await tx.execute(
@@ -228,6 +260,7 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
       failure?: string;
       pending?: boolean;
       environment?: string;
+      kind?: string;
     } = {},
   ) => {
     n += 1;
@@ -239,7 +272,7 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
                                 amount_usd_cents, payment_method, failure_code,
                                 fulfilment_pending_at, environment, occurred_at)
       VALUES (${user}::uuid, ${over.subscription ?? null}::uuid, ${p.product_id}, ${p.id}::uuid,
-              ${provider}::payment_provider_t, ${`txn-${run}-${n}`}, ${`k-${run}-${n}`}, 'purchase',
+              ${provider}::payment_provider_t, ${`txn-${run}-${n}`}, ${`k-${run}-${n}`}, ${over.kind ?? 'purchase'}::transaction_kind_t,
               'succeeded', 975, ${provider === 'flutterwave' ? 'card' : 'store'}::pay_method_t,
               ${over.failure ?? null}, ${over.pending ? sql`now() - make_interval(mins => ${n})` : sql`NULL`},
               ${over.environment ?? 'production'}, now() + make_interval(secs => ${n}))
@@ -335,6 +368,7 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
                     expiry: '09/32',
                   },
                   ip: '203.0.113.7',
+                  contacts: [{ email: 'second@example.test', role: 'billing' }],
                   subscriber_attributes: {
                     $email: { value: 'synthetic@example.test' },
                     $displayName: { value: 'Syn' },
@@ -394,6 +428,7 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
             expiry: '[masked]',
           },
           ip: '[masked]',
+          contacts: [{ email: '[masked]', role: 'billing' }],
           subscriber_attributes: {
             $email: '[masked]',
             $displayName: '[masked]',
@@ -430,6 +465,13 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
       product: 'black_badge',
       provider: 'google_play',
     });
+    // A Black Badge row with a code A19 does not know is shown as `other`, never as a badge.
+    const unknown = await payment(user, {
+      pending: true,
+      product: 'black_badge',
+      provider: 'google_play',
+      failure: 'provider_mismatch',
+    });
     await payment(user); // settled: not listed
     const found: Json[] = [];
     let cursor: string | null = null;
@@ -443,6 +485,7 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
     } while (cursor);
     const mine = found.filter((r) => (r.transaction as Json).user_id === user);
     expect(mine.map((r) => [(r.transaction as Json).id, r.cause, r.refund_path])).toEqual([
+      [unknown, 'other', '/admin/v1/billing/refunds'],
       [badge, 'badge_unfulfilled', '/admin/v1/billing/refunds'],
       [changed, 'subscription_changed', '/admin/v1/billing/refunds'],
       [doubled, 'subscription_exists', '/admin/v1/billing/refunds'],
@@ -520,6 +563,8 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
   test('A23 revenue: the daily view, or the ledger with sandbox rows', async () => {
     const user = await member();
     await payment(user, { environment: 'sandbox' });
+    // A sandbox chargeback counts in the ledger's refunds column, beside the purchase.
+    await payment(user, { environment: 'sandbox', kind: 'chargeback' });
     const today = new Date().toISOString().slice(0, 10);
     const view = await get(analyst, `/reports/revenue?from=${today}&to=${today}`);
     expect(view.status).toBe(200);
@@ -528,7 +573,9 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
       analyst,
       `/reports/revenue?from=${today}&to=${today}&include_sandbox=true`,
     );
-    expect((ledger.body.rows as Json[]).some((r) => r.product === 'gold_monthly')).toBe(true);
+    const gold = (ledger.body.rows as Json[]).filter((r) => r.product === 'gold_monthly');
+    expect(gold.length).toBeGreaterThan(0);
+    expect(gold.some((r) => Number(r.refunds_usd_cents) >= 975)).toBe(true);
     const wide = await get(analyst, '/reports/revenue?from=2025-01-01&to=2026-12-31');
     expect(wide.status).toBe(422);
   });
@@ -551,5 +598,393 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
     expect((await get(finance, '/reports/revenue?from=2026-12-01&to=2026-12-02')).status).toBe(403);
     expect((await get(finance, '/offers')).status).toBe(403);
     expect((await get(analyst, '/billing/subscriptions')).status).toBe(403);
+  });
+
+  // ---------------------------------------------------------------- P-0524: the A19 writes
+
+  const post = async (who: Who, path: string, body: unknown, key = crypto.randomUUID()) => {
+    const res = await app.request(`/admin/v1${path}`, {
+      method: 'POST',
+      headers: {
+        cookie: who.cookie,
+        'cf-connecting-ip': '203.0.113.9',
+        'idempotency-key': key,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    });
+    return { status: res.status, body: (await res.json()) as Json };
+  };
+  const reason = 'checked against the provider dashboard';
+  const statusOf = async (id: string) =>
+    (
+      await database.db.execute<{ status: string; log: Json[] }>(sql`
+        SELECT status, attempt_log AS log FROM webhook_events WHERE id = ${id}::uuid`)
+    )[0]!;
+
+  test('A19 replay: a failed signed event goes back to received, audited; any other is 409 and unchanged', async () => {
+    const failed = await webhook({ permanent: true });
+    const done = await post(ops, `/billing/webhooks/${failed}/replay`, { reason });
+    expect(done).toEqual({ status: 200, body: { id: failed, status: 'received' } });
+    const after = await statusOf(failed);
+    expect(after.status).toBe('received');
+    // The new last attempt carries no permanent mark, so the retry and the admin agree.
+    expect(after.log.at(-1)).toMatchObject({ replayed_by: ops.adminId });
+    expect(after.log.at(-1)).not.toHaveProperty('permanent');
+    expect(await auditOf(failed)).toEqual(['billing.webhook.replay']);
+
+    const others: [string, string][] = [];
+    for (const [label, status, signed] of [
+      ['processed', 'processed', true],
+      ['ignored', 'ignored', true],
+      ['unsigned', 'failed', false],
+      ['in flight', 'received', true],
+    ] as const) {
+      const [row] = await database.db.execute<{ id: string }>(sql`
+        INSERT INTO webhook_events (provider, event_id, event_type, signature_valid, payload, status)
+        VALUES ('revenuecat', ${`rp-${run}-${crypto.randomUUID()}`}, 'RENEWAL', ${signed}, '{}'::jsonb, ${status})
+        RETURNING id::text AS id`);
+      webhooks.push(row!.id);
+      others.push([label, row!.id]);
+    }
+    for (const [label, id] of others) {
+      const refused = await post(ops, `/billing/webhooks/${id}/replay`, { reason });
+      expect({ label, status: refused.status, reason: reasonOf(refused.body) }).toEqual({
+        label,
+        status: 409,
+        reason: 'illegal_state',
+      });
+      expect(await auditOf(id)).toEqual([]);
+    }
+    // A failed, signed event of another provider is not a billing event: 404, unchanged.
+    const [foreign] = await database.db.execute<{ id: string }>(sql`
+      INSERT INTO webhook_events (provider, event_id, event_type, signature_valid, payload, status)
+      VALUES ('resend', ${`rp-${run}-${crypto.randomUUID()}`}, 'email.bounced', true, '{}'::jsonb, 'failed')
+      RETURNING id::text AS id`);
+    webhooks.push(foreign!.id);
+    expect((await post(ops, `/billing/webhooks/${foreign!.id}/replay`, { reason })).status).toBe(
+      404,
+    );
+    expect((await statusOf(foreign!.id)).status).toBe('failed');
+    const processed = await post(ops, `/billing/webhooks/${others[0]![1]}/replay`, { reason });
+    expect(String(processed.body.detail)).toContain('resync');
+    expect((await statusOf(others[0]![1])).status).toBe('processed');
+    expect(
+      (await post(ops, `/billing/webhooks/${crypto.randomUUID()}/replay`, { reason })).status,
+    ).toBe(404);
+    // A replay needs billing.webhooks_replay and a reason.
+    expect((await post(finance, `/billing/webhooks/${failed}/replay`, { reason })).status).toBe(
+      403,
+    );
+    expect((await post(ops, `/billing/webhooks/${failed}/replay`, {})).status).toBe(422);
+  });
+
+  test('A19 resync: the role is recomputed and one store re-read recorded per request; no purchase keeps the role', async () => {
+    const user = await member();
+    const key = crypto.randomUUID();
+    const first = await post(ops, `/billing/drift/${user}/resync`, { reason }, key);
+    expect(first.status).toBe(200);
+    expect(first.body).toMatchObject({ user_id: user, store_resync: 'requested' });
+    expect(first.body.role_after).toBe(first.body.role_before);
+    // The same request again: the same answer, still one re-read and one audit row.
+    const again = await post(ops, `/billing/drift/${user}/resync`, { reason }, key);
+    expect(again).toEqual(first);
+    const reads = await database.db.execute<{ event_id: string; status: string }>(sql`
+      SELECT event_id, status FROM webhook_events
+       WHERE provider = 'revenuecat' AND event_id LIKE ${`restore:${user}:%`}`);
+    expect([...reads].map((r) => ({ ...r }))).toEqual([
+      { event_id: resyncEventId(user, key), status: 'received' },
+    ]);
+    expect(await auditOf(user)).toEqual(['billing.drift.resync']);
+    expect(
+      (await post(ops, `/billing/drift/${crypto.randomUUID()}/resync`, { reason })).status,
+    ).toBe(404);
+    // Another request (another key) records its own re-read.
+    await post(ops, `/billing/drift/${user}/resync`, { reason }, crypto.randomUUID());
+    const [count] = await database.db.execute<{ n: number }>(sql`
+      SELECT count(*)::int AS n FROM webhook_events
+       WHERE provider = 'revenuecat' AND event_id LIKE ${`restore:${user}:%`}`);
+    expect(count!.n).toBe(2);
+  });
+
+  test('A19 resync corrects a drifted role; an erased member is 404 and writes nothing', async () => {
+    const owner = postgres(process.env.DATABASE_MIGRATION_URL ?? '', {
+      max: 1,
+      onnotice: () => {},
+    });
+    try {
+      const drifted = await member();
+      // The cached plan says gold while no grant backs it: the drift A19 lists.
+      await owner`UPDATE users SET plan = 'gold' WHERE id = ${drifted}::uuid`;
+      const [computed] = await database.db.execute<{ role: string; plan: string }>(sql`
+        SELECT computed_role::text AS role, cached_plan::text AS plan FROM v_role_drift
+         WHERE user_id = ${drifted}::uuid`);
+      expect(computed).toMatchObject({ plan: 'gold' });
+      const fixed = await post(ops, `/billing/drift/${drifted}/resync`, { reason });
+      expect(fixed.status).toBe(200);
+      expect(fixed.body).toMatchObject({ role_after: computed!.role });
+      const [plan] = await database.db.execute<{ plan: string }>(sql`
+        SELECT plan::text AS plan FROM users WHERE id = ${drifted}::uuid`);
+      expect(plan!.plan).toBe('free');
+      const [left] = await database.db.execute<{ n: number }>(sql`
+        SELECT count(*)::int AS n FROM v_role_drift WHERE user_id = ${drifted}::uuid`);
+      expect(left!.n).toBe(0);
+
+      const erased = await member();
+      await owner`UPDATE users SET deleted_at = now() WHERE id = ${erased}::uuid`;
+      const gone = await post(ops, `/billing/drift/${erased}/resync`, { reason });
+      expect(gone.status).toBe(404);
+      expect(await auditOf(erased)).toEqual([]);
+      const [reads] = await database.db.execute<{ n: number }>(sql`
+        SELECT count(*)::int AS n FROM webhook_events WHERE event_id LIKE ${`restore:${erased}:%`}`);
+      expect(reads!.n).toBe(0);
+    } finally {
+      await owner.end();
+    }
+  });
+
+  test('A19 explain: an open difference is explained with its note once; billing.reconcile is required', async () => {
+    const [runRow] = await database.db.execute<{ id: string }>(sql`
+      INSERT INTO reconciliation_runs (provider, range_from, range_to, status, finished_at)
+      VALUES ('flutterwave', now() - interval '1 day', now(), 'completed', now())
+      RETURNING id::text AS id`);
+    runs.push(runRow!.id);
+    const [item] = await database.db.execute<{ id: string }>(sql`
+      INSERT INTO reconciliation_items (first_run_id, provider, kind, provider_transaction_id)
+      VALUES (${runRow!.id}::uuid, 'flutterwave', 'amount_mismatch', ${`fx-${run}`})
+      RETURNING id::text AS id`);
+    const note = 'Flutterwave fee shown gross on their side';
+    expect(
+      (await post(ops, `/billing/reconciliation/items/${item!.id}/explain`, { reason, note }))
+        .status,
+    ).toBe(403);
+    const done = await post(reconciler, `/billing/reconciliation/items/${item!.id}/explain`, {
+      reason,
+      note,
+    });
+    expect(done.status).toBe(200);
+    expect(done.body).toMatchObject({ id: item!.id, status: 'explained', note });
+    expect(await auditOf(item!.id)).toEqual(['billing.reconciliation.explain']);
+    const twice = await post(reconciler, `/billing/reconciliation/items/${item!.id}/explain`, {
+      reason,
+      note,
+    });
+    expect([twice.status, reasonOf(twice.body)]).toEqual([409, 'illegal_state']);
+    const [stored] = await database.db.execute<{ status: string; note: string; by: string }>(sql`
+      SELECT status, note, explained_by::text AS by FROM reconciliation_items WHERE id = ${item!.id}::uuid`);
+    expect({ ...stored }).toEqual({ status: 'explained', note, by: reconciler.adminId });
+  });
+
+  // ---------------------------------------------------------------- P-0528: A21 changes
+
+  const send = async (who: Who, method: string, path: string, body: unknown) => {
+    const res = await app.request(`/admin/v1${path}`, {
+      method,
+      headers: {
+        cookie: who.cookie,
+        'cf-connecting-ip': '203.0.113.9',
+        'idempotency-key': crypto.randomUUID(),
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    });
+    return { status: res.status, body: (await res.json()) as Json };
+  };
+  const decide = (approvalId: string) =>
+    access.approvals.approve(
+      {
+        caller: { ip: '203.0.113.9', userAgent: 'billing-test' },
+        adminId: approver.adminId,
+        sessionId: approver.sessionId,
+      },
+      approvalId,
+      null,
+    );
+  const actionsOf = async (approvalId: string) =>
+    (
+      await database.db.execute<{ action: string }>(sql`
+        SELECT action FROM admin_audit_log WHERE approval_id = ${approvalId}::uuid ORDER BY action`)
+    ).map((r) => r.action);
+  const versions = async (product: string, provider: string) =>
+    (
+      await database.db.execute<{
+        id: string;
+        version: number;
+        amount: number;
+        trial: number;
+        store: string;
+        open: boolean;
+        approval: string | null;
+      }>(sql`
+        SELECT p.id::text AS id, p.version, p.amount_usd_cents::int AS amount, p.trial_days AS trial,
+               p.provider_product_id AS store, p.valid_to IS NULL AS open, p.approval_id::text AS approval
+          FROM prices p JOIN products pr ON pr.id = p.product_id
+         WHERE pr.code = ${product} AND p.provider = ${provider}::payment_provider_t
+         ORDER BY p.version`)
+    ).map((r) => ({ ...r }));
+
+  test('A21 price change: approved by a second admin, one new version with the current store id; a retry writes nothing', async () => {
+    const before = await versions('premium_monthly', 'flutterwave');
+    const open = before.find((v) => v.open)!;
+    try {
+      // Rule 12: only Premium has a trial; the request is refused before anything is asked.
+      const gold = await send(pricer, 'POST', '/prices', {
+        product: 'gold_monthly',
+        provider: 'flutterwave',
+        amount_usd_cents: 1000,
+        trial_days: 3,
+        reason,
+      });
+      expect([gold.status, reasonOf(gold.body)]).toEqual([422, 'validation']);
+      // A trial is at most 30 days.
+      const long = await send(pricer, 'POST', '/prices', {
+        product: 'premium_monthly',
+        provider: 'flutterwave',
+        amount_usd_cents: 300,
+        trial_days: 31,
+        reason,
+      });
+      expect([long.status, reasonOf(long.body)]).toEqual([422, 'validation']);
+      // Both layers hold the cap: the request schema and the executor's own parse of the stored change.
+      const longTrial = {
+        product: 'premium_monthly',
+        provider: 'flutterwave',
+        amount_usd_cents: 300,
+        trial_days: 31,
+      };
+      expect(AdminPriceCreateSchema.safeParse({ ...longTrial, reason }).success).toBe(false);
+      expect(priceCreateExecutor.parse(longTrial)).toBeNull();
+      expect(priceCreateExecutor.parse({ ...longTrial, trial_days: 30 })).not.toBeNull();
+      const asked = await send(pricer, 'POST', '/prices', {
+        product: 'premium_monthly',
+        provider: 'flutterwave',
+        amount_usd_cents: 300,
+        trial_days: 3,
+        reason,
+      });
+      expect(asked.status).toBe(202);
+      const approvalId = asked.body.approval_id as string;
+      // Nothing changed before the approval.
+      expect(await versions('premium_monthly', 'flutterwave')).toEqual(before);
+      expect(await decide(approvalId)).toMatchObject({ ok: true });
+      const after = await versions('premium_monthly', 'flutterwave');
+      const fresh = after.find((v) => v.approval === approvalId)!;
+      expect(fresh).toMatchObject({ version: open.version + 1, amount: 300, trial: 3, open: true });
+      // The store product id is the current version's, never typed: a placeholder stays one.
+      expect(fresh.store).toBe(open.store);
+      expect(after.find((v) => v.id === open.id)!.open).toBe(false);
+      expect(after.filter((v) => v.open)).toHaveLength(1);
+      expect(await actionsOf(approvalId)).toEqual([
+        'approval.approve',
+        'approval.execute',
+        'billing.price.create',
+        'billing.price.create.request',
+      ]);
+      // A retried execution of the same approval writes no second version.
+      await withAdminTx(database, (tx) =>
+        priceCreateExecutor.execute(tx, {
+          approvalId,
+          targetId: 'premium_monthly/flutterwave',
+          change: {
+            product: 'premium_monthly',
+            provider: 'flutterwave',
+            amount_usd_cents: 300,
+            trial_days: 3,
+          },
+        } as never),
+      );
+      expect(await versions('premium_monthly', 'flutterwave')).toEqual(after);
+
+      // Closing it: approved, the version closes; closing it again is refused.
+      const close = await send(pricer, 'POST', `/prices/${fresh.id}/close`, { reason });
+      expect(close.status).toBe(202);
+      expect(await decide(close.body.approval_id as string)).toMatchObject({ ok: true });
+      expect(
+        (await versions('premium_monthly', 'flutterwave')).find((v) => v.id === fresh.id)!.open,
+      ).toBe(false);
+      const again = await send(pricer, 'POST', `/prices/${fresh.id}/close`, { reason });
+      expect([again.status, reasonOf(again.body)]).toEqual([409, 'illegal_state']);
+      // plans.manage is needed.
+      expect(
+        (
+          await send(finance, 'POST', '/prices', {
+            product: 'premium_monthly',
+            provider: 'flutterwave',
+            amount_usd_cents: 300,
+            trial_days: 0,
+            reason,
+          })
+        ).status,
+      ).toBe(403);
+    } finally {
+      // The seeded price is shared with other suites: put it back as it was.
+      await withAdminTx(database, async (tx) => {
+        await tx.execute(sql`DELETE FROM prices WHERE id IN (
+          SELECT p.id FROM prices p JOIN products pr ON pr.id = p.product_id
+           WHERE pr.code = 'premium_monthly' AND p.provider = 'flutterwave' AND p.approval_id IS NOT NULL)`);
+        await tx.execute(
+          sql`UPDATE prices SET valid_to = NULL, is_active = true WHERE id = ${open.id}::uuid`,
+        );
+      });
+    }
+  });
+
+  test('A21 matrix: approved, the cell changes and the version rises; read-only cells are 422 listing them; a retry writes nothing', async () => {
+    const cell = async () =>
+      (
+        await database.db.execute<{ value: unknown; version: number }>(sql`
+          SELECT (SELECT value FROM role_entitlements WHERE role = 'ACTIVE' AND entitlement_key = 'chat.read_receipts') AS value,
+                 (SELECT version::int FROM entitlement_matrix_version) AS version`)
+      )[0]!;
+    const start = await cell();
+    try {
+      const readOnly = await send(pricer, 'PUT', '/entitlements/matrix', {
+        changes: [
+          { role: 'SUPER', key: 'spotlight.turns_per_week', value: 5 },
+          { role: 'ACTIVE', key: 'discovery.specs_per_day', value: 60 },
+        ],
+        reason,
+      });
+      expect(readOnly.status).toBe(422);
+      expect(readOnly.body.read_only_keys).toEqual([
+        'discovery.specs_per_day',
+        'spotlight.turns_per_week',
+      ]);
+      const wrong = await send(pricer, 'PUT', '/entitlements/matrix', {
+        changes: [{ role: 'ACTIVE', key: 'chat.read_receipts', value: 3 }],
+        reason,
+      });
+      expect(wrong.status).toBe(422);
+      const asked = await send(pricer, 'PUT', '/entitlements/matrix', {
+        changes: [{ role: 'ACTIVE', key: 'chat.read_receipts', value: !start.value }],
+        reason,
+      });
+      expect(asked.status).toBe(202);
+      const approvalId = asked.body.approval_id as string;
+      expect(await decide(approvalId)).toMatchObject({ ok: true });
+      const changed = await cell();
+      expect(changed.value).toBe(!start.value);
+      expect(changed.version).toBeGreaterThan(start.version);
+      expect(await actionsOf(approvalId)).toEqual([
+        'approval.approve',
+        'approval.execute',
+        'billing.matrix.update',
+        'billing.matrix.update.request',
+      ]);
+      // A retried execution of the same approval writes nothing and raises no version.
+      await withAdminTx(database, (tx) =>
+        matrixUpdateExecutor.execute(tx, {
+          approvalId,
+          targetId: null,
+          change: { changes: [{ role: 'ACTIVE', key: 'chat.read_receipts', value: !start.value }] },
+        } as never),
+      );
+      expect(await cell()).toEqual(changed);
+    } finally {
+      await withAdminTx(database, (tx) =>
+        tx.execute(sql`UPDATE role_entitlements SET value = ${JSON.stringify(start.value)}::jsonb
+                        WHERE role = 'ACTIVE' AND entitlement_key = 'chat.read_receipts'`),
+      );
+    }
   });
 });
