@@ -137,9 +137,13 @@ import {
 import { createLegalRepository, registerLegalExecutors } from './modules/legal-documents';
 import {
   createAdminConsentReads,
+  createAdminDeletionReads,
   createMemberConsents,
+  createMemberDeletion,
   postgresMemberConsentStore,
+  postgresMemberDeletionStore,
   privacyVersionFrom,
+  registerPrivacyExecutors,
 } from './modules/privacy';
 import {
   createConfigAdminRepository,
@@ -176,6 +180,7 @@ import {
   createResetStore,
   createPhoneSignInModule,
   createSessionTokens,
+  entitlementCacheKey,
   createOAuthModule,
   createSignInMethodsModule,
   createSignInModule,
@@ -608,6 +613,20 @@ registerCmsExecutors(adminAccess.approvalRegistry);
 registerTemplateExecutors(adminAccess.approvalRegistry);
 // MOD-16-API-01 (P-0575): publishing a legal version, four eyes under legal.publish.
 registerLegalExecutors(adminAccess.approvalRegistry);
+// MOD-16-API-04 (P-0624): "Erase now", four eyes under users.erase; nothing is erased here. On
+// approval the member's sessions are deny-listed and revoked through the token service; without
+// it (no JWT key pair, local only) an approval that has sessions to end fails closed (503).
+const tokenServiceDown = () =>
+  Promise.reject(new Error('member token service is off: no JWT key pair'));
+registerPrivacyExecutors(
+  adminAccess.approvalRegistry,
+  sessionTokens
+    ? {
+        deny: (ids) => sessionTokens.deny(ids),
+        revoke: (tx, input) => sessionTokens.revoke(tx, input),
+      }
+    : { deny: tokenServiceDown, revoke: tokenServiceDown },
+);
 registerBroadcastExecutors(adminAccess.approvalRegistry);
 registerMemberExportExecutors(adminAccess.approvalRegistry);
 registerAnnouncementExecutors(adminAccess.approvalRegistry);
@@ -1253,6 +1272,27 @@ const app = createApp({
       store: postgresMemberConsentStore(database),
       privacyVersion: privacyVersionFrom((kind, locale) => memberSetup.readLegal(kind, locale)),
     }),
+    // MOD-16-API-04 (P-0624): account deletion and Keep on the token service's re-auth window and
+    // deny list; after a change the entitlement cache goes (the realtime account signal is not on
+    // this base, GAP-MOD16-33).
+    ...(sessionTokens
+      ? {
+          memberDeletion: createMemberDeletion({
+            store: postgresMemberDeletionStore(database, (tx, input) =>
+              sessionTokens.revoke(tx, input),
+            ),
+            sessions: sessionTokens,
+            logger,
+            statusChanged: async (memberId) => {
+              await withTimeout(
+                redis.del(entitlementCacheKey(memberId)),
+                REALTIME_REDIS_TIMEOUT_MS,
+                'ent clear',
+              );
+            },
+          }),
+        }
+      : {}),
     // MOD-06-API-02: B0 and B7.
     memberBadge: postgresBadgeStore(database, pendingReplay),
     // MOD-06-API-05: submit, status and fix; payment is the sandbox fake outside production and
@@ -1520,6 +1560,8 @@ const app = createApp({
     legalDocuments: createLegalRepository(adminDatabase),
     // MOD-16-API-02 (P-0592): A36 Consents, consent state only.
     privacyConsents: createAdminConsentReads(adminDatabase),
+    // MOD-16-API-04 (P-0624): A36 Deletions with the hold state.
+    privacyDeletions: createAdminDeletionReads(adminDatabase),
     notificationTemplates: {
       repository: createTemplateRepository(adminDatabase),
       // MOD-11-API-04b: preview and the e-mail test send, through the API's e-mail sender. Both

@@ -128,6 +128,8 @@ const testTitles = async (file: string): Promise<Set<string>> => {
 
 const BADGE = '../verification/admin-review.integration.test.ts › ';
 const LEGAL_PROOF = "MOD-16's own tests (legal-documents/legal-admin.integration.test.ts)";
+const ERASE_NOW_PROOF =
+  "MOD-16's own tests (privacy/privacy-deletions.integration.test.ts › erase now: requested, refused to the requester, approved by a second admin; the member is due now and both audit rows are written)";
 const mod06 = (proof: string[], ...writes: string[][]): Row => ({
   module: 'MOD-06',
   writes,
@@ -896,6 +898,12 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     proof: LEGAL_PROOF,
   },
   'POST /admin/v1/legal/{id}/publish': gated('legal.publish', LEGAL_PROOF, 'MOD-16'),
+  // MOD-16-API-04 (P-0624, TRX-407): "Erase now" under `users.erase` (four eyes, step-up).
+  'POST /admin/v1/privacy/deletions/{user_id}/erase-now': gated(
+    'privacy.erase_now',
+    ERASE_NOW_PROOF,
+    'MOD-16',
+  ),
   // MOD-15 A28 pages, sections and blocks (MOD-15-API-02, P-0571, TRX-356).
   ...cmsResource('/cms/pages', 'page'),
   'PUT /admin/v1/cms/pages/{id}/sections': mod15('cms.page.update'),
@@ -1244,7 +1252,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus MOD-15-API-04's four settings and redirect writes (P-0579).
     // Plus MOD-05-API-05's four sanction writes: restrict, suspend and their lifts (P-0401).
     // Plus MOD-05-API-06's ban, unban and duplicate-resolution requests (P-0402).
-    expect(writes.length).toBe(233);
+    // Plus MOD-16-API-04's erase-now request (P-0624).
+    expect(writes.length).toBe(234);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

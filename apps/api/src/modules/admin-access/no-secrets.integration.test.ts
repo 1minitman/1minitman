@@ -92,7 +92,7 @@ import { createEscalations, postgresEscalationsStore } from '../meetups';
 import { createBadgeReviewModule } from '../verification';
 import { createSafetyAppealsModule } from '../safety-appeals';
 import { createLegalRepository } from '../legal-documents';
-import { createAdminConsentReads } from '../privacy';
+import { createAdminConsentReads, createAdminDeletionReads } from '../privacy';
 import { newRecoveryCodes } from './domain/recovery-codes';
 import { base32Decode, base32Encode, generateTotpSecret, totpCode, totpStep } from './domain/totp';
 import {
@@ -228,6 +228,9 @@ const A28_WRITES = Object.fromEntries(
 );
 const A15_WRITE =
   'a MOD-13 A15 desk write: it needs a member’s open safety escalation, which the scan does not create; its answer is the queue row (no name, number, place, admin, session or factor data), and MOD-13’s own tests drive each to success (meetups/escalations.integration.test.ts); it answers here with 404';
+
+const ERASE_NOW_WRITE =
+  'a MOD-16 erase-now request: it needs a reason and a member with no legal hold, and files an approval request under users.erase; the scan sends neither; its answer carries approval fields only, never session, factor or credential data (MOD-16-API-04’s own tests drive it to success)';
 
 /**
  * The write operations the scan does not drive to a 2xx, each with the reason. The gate checks
@@ -383,6 +386,8 @@ export const NO_SUCCESS: Record<string, string> = {
   'DELETE /cms/redirects/{id}': A28_SETTINGS_WRITE,
   // MOD-16-API-01b (P-0583): the native review of a pcm or fr draft.
   'POST /legal/{id}/native-review': LEGAL_WRITE,
+  // MOD-16-API-04 (P-0624): "Erase now" files an approval request.
+  'POST /privacy/deletions/{user_id}/erase-now': ERASE_NOW_WRITE,
   'POST /escalations/{id}/acknowledge': A15_WRITE,
   'PATCH /escalations/{id}': A15_WRITE,
   'POST /escalations/{id}/assign': A15_WRITE,
@@ -1047,6 +1052,8 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       },
       // MOD-16-API-02 (P-0592): A36 Consents on the real store.
       privacyConsents: createAdminConsentReads(database),
+      // MOD-16-API-04 (P-0624): A36 Deletions on the real store.
+      privacyDeletions: createAdminDeletionReads(database),
       // MOD-06-API-07: A12 on the real store.
       badgeReview: {
         review: createBadgeReviewModule({
