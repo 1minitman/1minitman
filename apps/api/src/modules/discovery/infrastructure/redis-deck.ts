@@ -1,4 +1,4 @@
-import type { DeckCandidate } from '../domain/deck';
+import { LAST_ACTIVE_BUCKETS, type DeckCandidate } from '../domain/deck';
 import type { DeckCache, DeckTab, PresenceReader } from '../application/deck-ports';
 import { isActiveNow } from '../application/presence';
 import type { Presence } from '../domain/status';
@@ -41,12 +41,15 @@ const isCandidate = (value: unknown): value is DeckCandidate => {
     typeof c.spotlight === 'boolean' &&
     Array.isArray(c.sharedSpecs) &&
     c.sharedSpecs.every((key) => typeof key === 'string') &&
-    (c.lastActiveAt === null || typeof c.lastActiveAt === 'string') &&
-    (c.distanceKm === null || typeof c.distanceKm === 'number')
+    (LAST_ACTIVE_BUCKETS as readonly unknown[]).includes(c.lastActive) &&
+    (c.distanceBand === null || typeof c.distanceBand === 'string')
   );
 };
 
-/** A list that does not parse is treated as absent: the deck is rebuilt, never served from junk. */
+/**
+ * A list that does not parse is treated as absent: the deck is rebuilt, never served from junk (a
+ * list cached before P-0621, with timestamps and kilometres, is rebuilt so).
+ */
 export const redisDeckCache = (redis: DeckRedis, timeoutMs = DECK_REDIS_TIMEOUT_MS): DeckCache => ({
   async get(memberId, tab) {
     const raw = await timed(redis.get(deckCacheKey(memberId, tab)), timeoutMs);

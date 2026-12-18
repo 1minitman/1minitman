@@ -15,7 +15,7 @@ export interface paths {
         };
         /**
          * The support inbox
-         * @description Tickets within the admin’s `support.tickets` scope (the member’s country), highest priority then oldest first (rule 12); by status, assignee, channel or priority.
+         * @description Tickets within the admin’s `support.tickets` scope (the member’s country), highest priority then oldest first (rule 12); by status, assignee, channel or priority. Access: `support.tickets`, or `cases.read` for safety-channel tickets only. A ticket on channel `safety` is seen only under `cases.read` in a scope covering it (global, or the member’s country; a contact’s is global-only; a city or queue grant covers none), by that scope alone: `support.tickets` and its scope neither narrow nor widen it. Any other ticket is seen only under `support.tickets` in a scope covering it. A ticket the admin may not see is left out of the queue and answers 404 on every route, as a missing one; an admin holding neither permission is refused with 403 `permission` (`support.tickets`).
          */
         get: {
             parameters: {
@@ -50,7 +50,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required; `permission`: Permission required; `reauth_required`: Re-authentication required */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -114,7 +114,7 @@ export interface paths {
         };
         /**
          * A ticket and its conversation
-         * @description Notes included, for staff. 404 outside scope. `ETag` names the version a PATCH sends.
+         * @description Notes included, for staff. 404 outside scope. `ETag` names the version a PATCH sends. Access: `support.tickets`, or `cases.read` for safety-channel tickets only. A ticket on channel `safety` is seen only under `cases.read` in a scope covering it (global, or the member’s country; a contact’s is global-only; a city or queue grant covers none), by that scope alone: `support.tickets` and its scope neither narrow nor widen it. Any other ticket is seen only under `support.tickets` in a scope covering it. A ticket the admin may not see is left out of the queue and answers 404 on every route, as a missing one; an admin holding neither permission is refused with 403 `permission` (`support.tickets`).
          */
         get: {
             parameters: {
@@ -145,7 +145,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required; `permission`: Permission required; `reauth_required`: Re-authentication required */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -208,7 +208,7 @@ export interface paths {
         head?: never;
         /**
          * Change a ticket
-         * @description Status, priority, assignee (an active admin holding `support.tickets` in a scope covering the ticket, or null; otherwise 422 `not_allowed` on `assigned_admin_id`) and topic, with `If-Match` (412 when another change came first). Solving sets `solved_at`.
+         * @description Status, priority, assignee (an active admin who could open the ticket: `cases.read` in a scope covering a safety ticket, with or without `support.tickets`; `support.tickets` in a scope covering any other; or null; otherwise 422 `not_allowed` on `assigned_admin_id`) and topic, with `If-Match` (412 when another change came first). Solving sets `solved_at`. Access: `support.tickets`, or `cases.read` for safety-channel tickets only. A ticket on channel `safety` is seen only under `cases.read` in a scope covering it (global, or the member’s country; a contact’s is global-only; a city or queue grant covers none), by that scope alone: `support.tickets` and its scope neither narrow nor widen it. Any other ticket is seen only under `support.tickets` in a scope covering it. A ticket the admin may not see is left out of the queue and answers 404 on every route, as a missing one; an admin holding neither permission is refused with 403 `permission` (`support.tickets`).
          */
         patch: {
             parameters: {
@@ -236,6 +236,15 @@ export interface paths {
                         "application/json": components["schemas"]["AdminSupportTicket"];
                     };
                 };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
                 401: {
                     headers: {
@@ -245,7 +254,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required; `permission`: Permission required; `reauth_required`: Re-authentication required */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -332,7 +341,7 @@ export interface paths {
         put?: never;
         /**
          * Reply to the member
-         * @description Sent as the agent’s display name (rule 7); the first reply sets `first_response_at` (rule 4) and the ticket then waits for the member (rule 8). The member is told: `support.message.new` and N30. A closed or merged ticket answers 409 `ticket_closed`.
+         * @description Sent as the agent’s display name (rule 7); the first reply sets `first_response_at` (rule 4) and the ticket then waits for the member (rule 8). The member is told: `support.message.new` and N30. A closed or merged ticket answers 409 `ticket_closed`. Access: `support.tickets`, or `cases.read` for safety-channel tickets only. A ticket on channel `safety` is seen only under `cases.read` in a scope covering it (global, or the member’s country; a contact’s is global-only; a city or queue grant covers none), by that scope alone: `support.tickets` and its scope neither narrow nor widen it. Any other ticket is seen only under `support.tickets` in a scope covering it. A ticket the admin may not see is left out of the queue and answers 404 on every route, as a missing one; an admin holding neither permission is refused with 403 `permission` (`support.tickets`).
          */
         post: {
             parameters: {
@@ -360,7 +369,7 @@ export interface paths {
                         "application/json": components["schemas"]["AdminSupportMessage"];
                     };
                 };
-                /** @description `idempotency_key_required`: Idempotency-Key required */
+                /** @description `idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -378,7 +387,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required; `permission`: Permission required; `reauth_required`: Re-authentication required */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -460,7 +469,7 @@ export interface paths {
         put?: never;
         /**
          * Add an internal note
-         * @description Staff only: never shown or sent to the member (rule 5).
+         * @description Staff only: never shown or sent to the member (rule 5). Access: `support.tickets`, or `cases.read` for safety-channel tickets only. A ticket on channel `safety` is seen only under `cases.read` in a scope covering it (global, or the member’s country; a contact’s is global-only; a city or queue grant covers none), by that scope alone: `support.tickets` and its scope neither narrow nor widen it. Any other ticket is seen only under `support.tickets` in a scope covering it. A ticket the admin may not see is left out of the queue and answers 404 on every route, as a missing one; an admin holding neither permission is refused with 403 `permission` (`support.tickets`).
          */
         post: {
             parameters: {
@@ -488,7 +497,7 @@ export interface paths {
                         "application/json": components["schemas"]["AdminSupportMessage"];
                     };
                 };
-                /** @description `idempotency_key_required`: Idempotency-Key required */
+                /** @description `idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -506,7 +515,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required; `permission`: Permission required; `reauth_required`: Re-authentication required */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -588,7 +597,7 @@ export interface paths {
         put?: never;
         /**
          * Merge into another ticket
-         * @description Rule 9: the same member, never into itself; this ticket closes with `merged_into_id` set. 409 `ticket_closed` when either ticket is already merged or the target is closed.
+         * @description Rule 9: the same member, never into itself; this ticket closes with `merged_into_id` set. 409 `ticket_closed` when either ticket is already merged or the target is closed. Access: `support.tickets`, or `cases.read` for safety-channel tickets only. A ticket on channel `safety` is seen only under `cases.read` in a scope covering it (global, or the member’s country; a contact’s is global-only; a city or queue grant covers none), by that scope alone: `support.tickets` and its scope neither narrow nor widen it. Any other ticket is seen only under `support.tickets` in a scope covering it. A ticket the admin may not see is left out of the queue and answers 404 on every route, as a missing one; an admin holding neither permission is refused with 403 `permission` (`support.tickets`).
          */
         post: {
             parameters: {
@@ -616,7 +625,7 @@ export interface paths {
                         "application/json": components["schemas"]["AdminSupportTicket"];
                     };
                 };
-                /** @description `idempotency_key_required`: Idempotency-Key required */
+                /** @description `idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -634,7 +643,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required; `permission`: Permission required; `reauth_required`: Re-authentication required */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -716,7 +725,7 @@ export interface paths {
         put?: never;
         /**
          * Escalate to trust and safety
-         * @description Opens or reuses the member's trust-and-safety case for this ticket (rule 10; one case per ticket), reopening a closed one. Each escalation is audited; the ticket is unchanged.
+         * @description Opens or reuses the member's trust-and-safety case for this ticket (rule 10; one case per ticket), reopening a closed one. Each escalation is audited; the ticket is unchanged. Access: `support.tickets`, or `cases.read` for safety-channel tickets only. A ticket on channel `safety` is seen only under `cases.read` in a scope covering it (global, or the member’s country; a contact’s is global-only; a city or queue grant covers none), by that scope alone: `support.tickets` and its scope neither narrow nor widen it. Any other ticket is seen only under `support.tickets` in a scope covering it. A ticket the admin may not see is left out of the queue and answers 404 on every route, as a missing one; an admin holding neither permission is refused with 403 `permission` (`support.tickets`).
          */
         post: {
             parameters: {
@@ -758,7 +767,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required; `permission`: Permission required; `reauth_required`: Re-authentication required */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -869,7 +878,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required; `permission`: Permission required; `reauth_required`: Re-authentication required */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -946,7 +955,7 @@ export interface paths {
                         "application/json": components["schemas"]["SupportMacro"];
                     };
                 };
-                /** @description `idempotency_key_required`: Idempotency-Key required */
+                /** @description `idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -964,7 +973,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required; `permission`: Permission required; `reauth_required`: Re-authentication required */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1064,7 +1073,7 @@ export interface paths {
                     };
                     content?: never;
                 };
-                /** @description `idempotency_key_required`: Idempotency-Key required */
+                /** @description `idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -1082,7 +1091,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required; `permission`: Permission required; `reauth_required`: Re-authentication required */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1180,6 +1189,15 @@ export interface paths {
                         "application/json": components["schemas"]["SupportMacro"];
                     };
                 };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
                 401: {
                     headers: {
@@ -1189,7 +1207,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required; `permission`: Permission required; `reauth_required`: Re-authentication required */
                 403: {
                     headers: {
                         [name: string]: unknown;

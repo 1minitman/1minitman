@@ -1,0 +1,135 @@
+import {
+  DeckSchema,
+  ReactionResultSchema,
+  ReactionUndoneSchema,
+  type DECK_TABS,
+  type REACTION_KINDS,
+} from '@1minitman/contracts';
+import type { z } from 'zod';
+import { api, parseResponse } from './api';
+import { AppError } from './errors';
+import { uuidv7 } from './id';
+import { outbox as appOutbox, type Outbox } from './outbox';
+
+/**
+ * D1 My Specs (MOD-07-MOB-01, P-0676): the deck and the reactions. Nearby and New are not
+ * offered: their rules do not exist yet (GAP-MOD07-32, GAP-MOD07-33; the API answers 422).
+ *
+ * A reaction is sent at once with a client id made on the device. If no answer comes (no
+ * connection, a timeout, a 5xx), it is kept in the outbox with that same id, so when it is sent
+ * again the server's replay check (`client_id`) keeps it to one reaction, even when the first
+ * try had reached it (P-0676, coordinator 18 Dec 2026).
+ */
+
+type DeckTab = (typeof DECK_TABS)[number];
+export type ReactionKind = (typeof REACTION_KINDS)[number];
+export type Deck = z.infer<typeof DeckSchema>;
+export type SpecCard = Deck['cards'][number];
+export type ReactionResult = z.infer<typeof ReactionResultSchema>;
+
+/** The tabs D1 offers. */
+export const OFFERED_TABS = ['for_you', 'international'] as const satisfies readonly DeckTab[];
+export type OfferedTab = (typeof OFFERED_TABS)[number];
+
+export const deckKey = (tab: OfferedTab) => ['discovery', 'deck', tab] as const;
+export const REACTION_OUTBOX_KIND = 'discovery.reaction';
+
+type Call = (
+  path: string,
+  init?: { body?: unknown; params?: { query?: Record<string, string> } },
+) => Promise<{ data?: unknown }>;
+export interface DiscoveryClient {
+  GET: Call;
+  POST: Call;
+}
+
+export interface ReactionRequest {
+  target_id: string;
+  kind: ReactionKind;
+  client_id: string;
+  surface: OfferedTab;
+}
+
+export interface DiscoveryCalls {
+  deck: (tab: OfferedTab, cursor?: string) => Promise<Deck>;
+  react: (request: ReactionRequest) => Promise<ReactionResult>;
+  /** `POST /v1/reactions/undo`: inside the Pass's `undo_until` only. */
+  undo: (targetId: string) => Promise<void>;
+}
+
+export const createDiscoveryCalls = (client: DiscoveryClient): DiscoveryCalls => ({
+  deck: async (tab, cursor) =>
+    parseResponse(
+      DeckSchema,
+      (
+        await client.GET('/v1/discovery/deck', {
+          params: { query: cursor ? { tab, cursor } : { tab } },
+        })
+      ).data,
+    ),
+  react: async (request) =>
+    parseResponse(
+      ReactionResultSchema,
+      (await client.POST('/v1/reactions', { body: request })).data,
+    ),
+  undo: async (targetId) => {
+    parseResponse(
+      ReactionUndoneSchema,
+      (await client.POST('/v1/reactions/undo', { body: { target_id: targetId } })).data,
+    );
+  },
+});
+
+export const discoveryCalls = createDiscoveryCalls(api as unknown as DiscoveryClient);
+
+/** No answer came: sending again may succeed (the retry class `backoff`). */
+const unanswered = (error: unknown) => !(error instanceof AppError) || error.retry === 'backoff';
+
+export type ReactOutcome =
+  { sent: true; result: ReactionResult } | { sent: false; queued: boolean };
+
+/**
+ * Sends a reaction now; with no answer, keeps it in the outbox under the same client id. A
+ * refusal (the cap, an entitlement, a block) is thrown: the member must act on it.
+ */
+export const react = async (
+  card: Pick<SpecCard, 'user_id'>,
+  kind: ReactionKind,
+  surface: OfferedTab,
+  deps: { calls?: DiscoveryCalls; outbox?: Outbox; id?: () => string } = {},
+): Promise<ReactOutcome> => {
+  const calls = deps.calls ?? discoveryCalls;
+  const box = deps.outbox ?? appOutbox;
+  const clientId = (deps.id ?? uuidv7)();
+  try {
+    return {
+      sent: true,
+      result: await calls.react({ target_id: card.user_id, kind, client_id: clientId, surface }),
+    };
+  } catch (thrown) {
+    if (!unanswered(thrown)) throw thrown;
+    const item = box.enqueue(
+      REACTION_OUTBOX_KIND,
+      { target_id: card.user_id, kind, surface },
+      clientId,
+    );
+    return { sent: false, queued: item !== null };
+  }
+};
+
+/** Sends kept reactions with their own id as the client id; called once at start-up. */
+export const registerReactionSender = (
+  box: Outbox = appOutbox,
+  calls: DiscoveryCalls = discoveryCalls,
+): (() => void) =>
+  box.registerSender(REACTION_OUTBOX_KIND, {
+    visible: true,
+    send: async (item) => {
+      await calls.react({
+        target_id: String(item.payload.target_id),
+        kind: item.payload.kind as ReactionKind,
+        surface: item.payload.surface as OfferedTab,
+        client_id: item.id,
+      });
+    },
+  });

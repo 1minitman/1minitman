@@ -17,7 +17,7 @@ export interface paths {
         put?: never;
         /**
          * Ask for an upload URL (PM1, PM2, PM8, P4, GD4)
-         * @description Checks, in order: the `media.upload` rate limit (429); the type against `media.upload.mime_types` for the kind, and one whose file signature is known (415 `unsupported_media_type`); in production, PDF evidence until it can be sanitised (422 `validation` on `mime_type`, GAP-MOD04-43); the size against `media.upload.max_bytes` (413 `payload_too_large`, with `limit`); for a photo or clip, the member's biometric consent (403 `consent_missing`, rule 7); for a photo or clip, the plan's cap, counting the slots and the uploads not yet completed (403 `entitlement` with the `upsell` target, rule 6). Answers a presigned `PUT` to the quarantine bucket (rule 8) that accepts exactly the declared `Content-Type` and `Content-Length`, the headers to send, and when the URL expires (`media.upload.url_ttl_seconds`). The same kind and `sha256` while that upload is not completed returns the same `media_id` with a fresh URL.
+         * @description Checks, in order: the `media.upload` rate limit (429); the type against `media.upload.mime_types` for the kind, and one whose file signature is known (415 `unsupported_media_type`); in production, PDF evidence until it can be sanitised (422 `validation` on `mime_type`, GAP-MOD04-43); the size against `media.upload.max_bytes` (413 `payload_too_large`, with `limit`); for a photo or clip, the member's biometric consent when the newest record is a withdrawal (403 `consent_missing`, rule 7; no record yet is allowed, P-0671); for a photo or clip, the plan's cap, counting the slots and the uploads not yet completed (403 `entitlement` with the `upsell` target, rule 6). Answers a presigned `PUT` to the quarantine bucket (rule 8) that accepts exactly the declared `Content-Type` and `Content-Length`, the headers to send, and when the URL expires (`media.upload.url_ttl_seconds`). The same kind and `sha256` while that upload is not completed returns the same `media_id` with a fresh URL.
          */
         post: {
             parameters: {
@@ -39,6 +39,15 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["MediaUpload"];
+                    };
+                };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
@@ -113,7 +122,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `dependency_unavailable`: Dependency unavailable */
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -226,7 +235,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `dependency_unavailable`: Dependency unavailable */
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -339,7 +348,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `dependency_unavailable`: Dependency unavailable */
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
                 503: {
                     headers: {
                         [name: string]: unknown;

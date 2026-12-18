@@ -128,7 +128,11 @@ export {
   postgresCaseStore,
   queueReportReviewedNotice,
 } from './infrastructure/case-store';
-export { unavailableRestrictions } from './infrastructure/restrictions';
+export {
+  mod05Restrictions,
+  unavailableRestrictions,
+  type CaseRestrictionDeps,
+} from './infrastructure/restrictions';
 export { supportTicketCases } from './infrastructure/support-escalation';
 export type {
   AgeCheckDecideAnswer,

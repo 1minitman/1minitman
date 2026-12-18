@@ -10,7 +10,12 @@ export type AuthLink =
 
 export type AuthLinks = Partial<Record<AuthLink, string>>;
 
-export const AUTH_LINKS: AuthLinks = {};
+// P-0658 (GAP-MOD03-91): the screens on develop. Google and Apple join with MOD-03-MOB-04; the legal
+// pages and the language screen once built.
+export const AUTH_LINKS: AuthLinks = {
+  signIn: '/sign-in',
+  emailSignUp: '/email',
+};
 
 /** The route a link opens, or null while its screen is not built yet. */
 export const linkFor = (link: AuthLink, links: AuthLinks = AUTH_LINKS) => links[link] ?? null;

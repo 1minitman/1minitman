@@ -23,10 +23,23 @@ export {
   supportTicketReassigner,
   unwiredSupportEscalation,
   type AdminActor,
+  type AdminReader,
   type AdminSupportStore,
   type SupportEscalation,
   type SupportEscalationCase,
 } from './infrastructure/admin-support-store';
+export {
+  caseScopeCoversTicket,
+  SAFETY_CHANNEL,
+  SAFETY_TICKET_PERMISSION,
+  safetyTicketVisible,
+  SUPPORT_TICKETS_PERMISSION,
+  ticketPermission,
+  ticketVisible,
+  type InboxTicketTarget,
+  type SafetyTicketTarget,
+} from './domain/safety-visibility';
+export { caseScopesCoverSql, isSafetyChannelSql } from './infrastructure/safety-visibility-sql';
 export {
   createSupportReplyAnnouncer,
   n30CollapseKey,

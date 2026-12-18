@@ -1142,4 +1142,50 @@ describe.skipIf(!url || !ownerUrl)('Member 360 tabs of MOD-05-API-03b on Postgre
     expect(await auditRows(revealer.adminId, MEMBER_PII_REVEAL_ACTION, unknown)).toHaveLength(0);
     expect(await auditRows(ghanaRevealer.adminId, MEMBER_PII_REVEAL_ACTION)).toHaveLength(0);
   });
+
+  // GAP-MOD14-55 (P-0641): a member's ticket on channel `safety` reaches the support tab only for an
+  // admin whose `cases.read` covers it by the support inbox's rule (global or the member's country;
+  // a city grant covers none).
+  test('support tab: a safety ticket only with cases.read covering the member', async () => {
+    const owner = postgres(ownerUrl ?? '', { max: 1, onnotice: () => {} });
+    try {
+      const [ticket] = await owner<{ ref: string }[]>`
+        INSERT INTO support_tickets (user_id, channel, subject, status)
+        VALUES (${nigerian.id}::uuid, 'safety', 'Safety report', 'pending_agent')
+        RETURNING public_ref AS ref`;
+      const supportRole = await role('sfsupport', ['users.read', 'support.tickets']);
+      const casesRole = await role('sfcases', ['cases.read']);
+      const cityCases = await makeAdmin('m360b-city-cases', [
+        global(supportRole),
+        { roleId: casesRole, kind: 'city', value: '1' },
+      ]);
+      const ngCases = await makeAdmin('m360b-ng-cases', [
+        global(supportRole),
+        { roleId: casesRole, kind: 'country', value: 'NG' },
+      ]);
+      const ghCases = await makeAdmin('m360b-gh-cases', [global(supportRole), ghana(casesRole)]);
+      const refs = async (who: Who) => {
+        const { text, body } = await tabBody(who, 'support');
+        const items = (body.sections.tickets as unknown as { items: { public_ref: string }[] })
+          .items;
+        return { listed: items.some((t) => t.public_ref === ticket!.ref), text };
+      };
+      for (const who of [support, cityCases, ghCases]) {
+        const seen = await refs(who);
+        expect(seen.listed).toBe(false);
+        expect(seen.text).not.toContain(ticket!.ref);
+      }
+      for (const who of [wide, ngCases]) expect((await refs(who)).listed).toBe(true);
+      // The other tickets are listed for everyone, as before.
+      const { body } = await tabBody(support, 'support');
+      expect(
+        (body.sections.tickets as unknown as { items: { channel: string }[] }).items.some(
+          (t) => t.channel === 'email',
+        ),
+      ).toBe(true);
+      await owner`DELETE FROM support_tickets WHERE public_ref = ${ticket!.ref}`;
+    } finally {
+      await owner.end();
+    }
+  });
 });

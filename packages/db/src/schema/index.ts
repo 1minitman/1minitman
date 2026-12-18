@@ -12,6 +12,7 @@ export * from './identity';
 export * from './meetups';
 export * from './messaging';
 export * from './moderation';
+export * from './network';
 export * from './notifications';
 export * from './platform';
 export * from './profile';

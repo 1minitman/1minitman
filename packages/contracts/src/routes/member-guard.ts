@@ -48,6 +48,32 @@ export const SIGNED_IN_MEMBER_STATUSES: readonly AccountStatus[] = [
 ];
 
 /**
+ * `POST /v1/me/deletion` (MOD-16-API-04, P-0624): the two statuses that may ask, and the ones whose
+ * request the database answers instead of the guard. A suspended or banned account gets
+ * `deletion_state` and uses the privacy request route, which respects legal holds (coordinator
+ * ruling of 16 Dec 2026). A `deletion_pending` resend with the same `Idempotency-Key` is answered
+ * from the idempotency store, and a new key is refused with `deletion_state`.
+ */
+export const DELETION_MEMBER_STATUSES: readonly AccountStatus[] = [
+  'active',
+  'restricted',
+  'suspended',
+  'banned',
+  'deletion_pending',
+];
+
+/**
+ * `DELETE /v1/me/deletion`, Keep (AS5, MOD-16-API-04): a scheduled deletion, and the active or
+ * restricted member whose "nothing scheduled" the database answers `deletion_state`, as the plan
+ * words it, rather than the guard's `illegal_state`.
+ */
+export const KEEP_MEMBER_STATUSES: readonly AccountStatus[] = [
+  'deletion_pending',
+  'active',
+  'restricted',
+];
+
+/**
  * The answer for a status a route does not accept (GAP-MOD03-62, rule 26): `onboarding` resumes
  * sign-up, `suspended` and `banned` go to H6, `deletion_pending` to AS5, and a deleted or missing
  * account ends the session. An `active` or `restricted` member outside a narrower list gets 409

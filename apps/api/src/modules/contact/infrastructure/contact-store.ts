@@ -4,14 +4,13 @@ import { HELD_RATE_LIMIT, type ContactStore, type SubmissionTx } from '../applic
 import type { UploadRow } from '../domain/rules';
 
 // `contact_submissions` on the member API login (MOD-14-API-07, P-0565; TRX-350): no row-level
-// security on it, `web_uploads` or `notifications`. The row is written first; its uploads, routing
-// and acknowledgement in the same transaction.
+// security on it, `web_uploads` or `notifications`. The row is written first; its uploads and
+// acknowledgement in the same transaction. Routing is the worker's (P-0640, TRX-424).
 
 /** A `{a,b}` array literal: the ids are UUIDs the contract has checked. */
 const uuidList = (ids: readonly string[]) => `{${ids.join(',')}}`;
 
 const statements = (tx: Tx): SubmissionTx => ({
-  tx,
   async newId() {
     const rows = await tx.execute<{ id: string }>(sql`SELECT uuid_v7()::text AS id`);
     return rows[0]!.id;
@@ -49,13 +48,6 @@ const statements = (tx: Tx): SubmissionTx => ({
   async hold(submissionId) {
     await tx.execute(sql`
       UPDATE contact_submissions SET routed_to = ${HELD_RATE_LIMIT} WHERE id = ${submissionId}::uuid`);
-  },
-  async route(submissionId, outcome) {
-    await tx.execute(sql`
-      UPDATE contact_submissions
-         SET routed_to = ${outcome.routedTo}, status = 'routed',
-             ticket_id = COALESCE(${outcome.ticketId ?? null}::uuid, ticket_id)
-       WHERE id = ${submissionId}::uuid`);
   },
   async queueAck(input) {
     const recipient = {

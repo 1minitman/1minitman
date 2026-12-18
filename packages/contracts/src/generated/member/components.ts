@@ -1714,6 +1714,122 @@ export interface components {
             /** @description Sign-up in a beta city while `markets.beta_requires_invite` is on (GAP-MOD03-57). Redeemed once; an unknown, used or expired code is 422 on `invite_code`. */
             invite_code?: string | null;
         };
+        MyConsents: {
+            current: components["schemas"]["CurrentConsent"][];
+            items: components["schemas"]["ConsentHistoryItem"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        CurrentConsent: {
+            kind: components["schemas"]["ConsentRecordKind"];
+            action: components["schemas"]["ConsentAction"];
+            version: string;
+            /** @description The legal document the consent names, when it names one. */
+            document: {
+                kind: string;
+                version: string;
+                locale: string;
+            } | null;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description Genotype and faith only: while an `erase_sensitive` request opened by a withdrawal is open, the date by which `sensitive.erase` erases the answers given before it (its `due_at`, from `privacy.sla_days.erase_sensitive`); otherwise null.
+             */
+            erase_by: string | null;
+        };
+        /** @enum {string} */
+        ConsentRecordKind: "age_18" | "terms" | "privacy" | "guidelines" | "biometric" | "genotype" | "faith" | "marketing" | "research" | "location" | "push" | "analytics" | "cross_border_safety" | "trusted_contact";
+        /** @enum {string} */
+        ConsentAction: "granted" | "withdrawn";
+        ConsentHistoryItem: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["ConsentRecordKind"];
+            action: components["schemas"]["ConsentAction"];
+            version: string;
+            /** @description The legal document the consent names, when it names one. */
+            document: {
+                kind: string;
+                version: string;
+                locale: string;
+            } | null;
+            screen_code: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        SensitiveConsents: {
+            genotype: components["schemas"]["SensitiveConsentState"];
+            faith: components["schemas"]["SensitiveConsentState"];
+        };
+        SensitiveConsentState: {
+            /** @description The newest row of the kind is a grant. */
+            granted: boolean;
+            /**
+             * Format: date-time
+             * @description Genotype and faith only: while an `erase_sensitive` request opened by a withdrawal is open, the date by which `sensitive.erase` erases the answers given before it (its `due_at`, from `privacy.sla_days.erase_sensitive`); otherwise null.
+             */
+            erase_by: string | null;
+        };
+        /** @description LG6 switches: `true` grants the consent, `false` withdraws it. A switch already in the state asked writes nothing. Answers are never sent here. */
+        SensitiveConsentsRequest: {
+            genotype?: boolean;
+            faith?: boolean;
+        };
+        DeletionScheduled: {
+            /**
+             * Format: date-time
+             * @description When erasure runs: the request time + 14 days. Keep before then cancels it.
+             */
+            scheduled_for: string;
+        };
+        /** @description AS2 reasons (the member set: `duplicate` is the console’s), an optional note and the story opt-in. The typed confirmation of AS3 is checked by the client and not sent. */
+        DeletionRequest: {
+            /** @default [] */
+            reasons: components["schemas"]["MemberDeletionReason"][];
+            reason_note?: string | null;
+            /** @default false */
+            story_opt_in: boolean;
+        };
+        /** @enum {string} */
+        MemberDeletionReason: "cost" | "met" | "few" | "break" | "unsafe" | "other";
+        MemberDataExport: {
+            /** Format: uuid */
+            id: string;
+            status: components["schemas"]["DataExportStatus"];
+            /**
+             * Format: date
+             * @description The day of the request: one export a day (`UNIQUE (user_id, requested_on)`).
+             */
+            requested_on: string;
+            /** Format: date-time */
+            requested_at: string;
+            /** Format: date-time */
+            ready_at: string | null;
+            /**
+             * Format: date-time
+             * @description While ready: when the file stops being downloadable (`export.link_valid_days` after it was ready, at most 7 days).
+             */
+            link_expires_at: string | null;
+            /**
+             * Format: date-time
+             * @description The first download, once.
+             */
+            downloaded_at: string | null;
+        };
+        /** @enum {string} */
+        DataExportStatus: "requested" | "building" | "held" | "ready" | "expired" | "failed";
+        MemberDataExportLink: {
+            /** Format: uri */
+            url: string;
+            /**
+             * Format: date-time
+             * @description When the link ends: at most 5 minutes from now, and never after `link_expires_at`.
+             */
+            expires_at: string;
+        };
         TrustedContacts: {
             items: components["schemas"]["TrustedContact"][];
         };
