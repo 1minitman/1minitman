@@ -901,7 +901,7 @@ export interface paths {
         put?: never;
         /**
          * Send the website contact form
-         * @description Stored first, then routed: `support` opens a ticket when the support desk is wired; other kinds wait in the contact inbox. An acknowledgement (W04) goes to the address given. Uploads must be clean (409 `media_not_ready` otherwise).
+         * @description Stored, then routed in the background: `support` opens a support ticket within minutes; other kinds wait in the contact inbox. An acknowledgement (W04) goes to the address given. Uploads must be clean (409 `media_not_ready` otherwise).
          */
         post: {
             parameters: {

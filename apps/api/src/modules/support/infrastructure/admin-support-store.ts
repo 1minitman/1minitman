@@ -59,7 +59,7 @@ export interface AdminTicket {
 
 export interface AdminMessage {
   id: string;
-  author_kind: 'member' | 'agent' | 'system';
+  author_kind: 'member' | 'agent' | 'system' | 'visitor';
   author_admin_id: string | null;
   agent_display_name: string | null;
   body: string;
@@ -190,7 +190,8 @@ const TICKET_COLUMNS = sql`
   t.channel::text AS channel, t.status::text AS status, t.priority::int AS priority, t.topic_key,
   t.subject, t.assigned_admin_id::text AS assigned_admin_id, t.merged_into_id::text AS merged_into_id,
   ${iso(sql`(SELECT max(m.created_at) FROM support_messages m
-              WHERE m.ticket_id = t.id AND m.author_kind = 'member')`)} AS last_member_message_at,
+              WHERE m.ticket_id = t.id
+                AND m.author_kind IN ('member', 'visitor'))`)} AS last_member_message_at,
   ${iso(sql`t.reply_due_at`)} AS reply_due_at, ${iso(sql`t.first_response_at`)} AS first_response_at,
   ${iso(sql`t.solved_at`)} AS solved_at, ${iso(sql`t.created_at`)} AS created_at,
   ${iso(sql`t.updated_at`)} AS updated_at`;

@@ -4,8 +4,6 @@ import postgres from 'postgres';
 import type { FieldCipher } from '../../platform/crypto';
 import {
   HELD_RATE_LIMIT,
-  placeholderCaseOpener,
-  placeholderTicketOpener,
   postgresContactStore,
   submit,
   type ContactDeps,
@@ -15,6 +13,7 @@ import {
 // Website contact submissions and safety reports on PostgreSQL, as the member API login writes
 // them (MOD-14-API-07, P-0565; TRX-350; rules 15–21): the trigger's reference, priority and SLA,
 // retention from config, the truncated address only, uploads attached, W04 and W05 in the outbox.
+// The row is left `new` and unrouted: the worker's `contact.route_submissions` routes it (P-0640).
 
 const memberUrl = process.env.DATABASE_URL;
 const ownerUrl = process.env.DATABASE_MIGRATION_URL;
@@ -108,8 +107,6 @@ describe.skipIf(!memberUrl || !ownerUrl)('contact submissions on PostgreSQL', ()
     deps = {
       store: postgresContactStore(database),
       cipher,
-      tickets: placeholderTicketOpener('local'),
-      cases: placeholderCaseOpener('local'),
       limits: () =>
         Promise.resolve({ retentionMonths: 24, maxAttachments: 3, safetyMaxAttachments: 5 }),
     };
@@ -139,7 +136,7 @@ describe.skipIf(!memberUrl || !ownerUrl)('contact submissions on PostgreSQL', ()
       priority: 'normal',
       sla: false,
       status: 'new',
-      routed_to: 'placeholder',
+      routed_to: null,
       ip_prefix: '203.0.113.0/24',
       ip: null,
       user_agent: null,
@@ -180,7 +177,7 @@ describe.skipIf(!memberUrl || !ownerUrl)('contact submissions on PostgreSQL', ()
       priority: 'urgent',
       sla: true,
       status: 'new',
-      routed_to: 'placeholder',
+      routed_to: null,
       attachments: [clean],
     });
     const attached = await owner<{ id: string }[]>`
