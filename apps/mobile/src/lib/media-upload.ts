@@ -15,8 +15,9 @@ import { AppError, clientError } from './errors';
  * Retry and resume: a failed `PUT` or finish, or no connection, is tried again after 1, 2, 4 and
  * 8 seconds, waiting for the connection first, when its retry class is `backoff` (no
  * connection, a timeout, a 5xx). An expired URL is asked for again (the same file's hash keeps
- * the same asset). An upload whose stored bytes do not match (409 `upload_mismatch`) is sent once
- * more. Any other refusal is final: the member acts on it (1MM-STD-13 §6.1: by reason and retry
+ * the same asset), and a `PUT` the store refuses with 403 (a device clock behind the expiry) gets
+ * one fresh URL. An upload whose stored bytes do not match (409 `upload_mismatch`) is sent once
+ * more. The size declared and checked is the bytes as read. Any other refusal is final: the member acts on it (1MM-STD-13 §6.1: by reason and retry
  * class, never by status).
  * Foreground only: uploading in the background stays RES-01's spike.
  */
@@ -201,30 +202,44 @@ export const uploadMedia = async (
     } catch {
       return report({ phase: 'refused', refusal: { reason: 'unreadable' } });
     }
-    const refusal = checkFile(file, limits);
-    if (refusal) return report({ phase: 'refused', refusal });
+    // What is declared, checked, hashed and sent is the bytes as read: the size `prepare`
+    // reported is only an estimate, and a signed `PUT` must carry exactly the declared length.
     const bytes = await ports.readBytes(file.uri);
+    const size = bytes.byteLength;
+    const refusal = checkFile({ ...file, bytes: size }, limits);
+    if (refusal) return report({ phase: 'refused', refusal });
     const sha256 = toHex(await ports.sha256(bytes));
     const declare = {
       kind: file.kind,
       mime_type: file.mimeType,
-      bytes: file.bytes,
+      bytes: size,
       sha256,
     };
 
     let upload = await withRetry(ports, () => ports.requestUpload(declare));
     let resent = false;
+    let reasked = false;
     for (;;) {
       report({ phase: 'uploading', progress: 0 });
-      await withRetry(ports, async () => {
-        // A URL past its time is asked for again: the same hash keeps the same asset.
-        if (Date.parse(upload.expires_at) <= ports.now()) {
-          upload = await ports.requestUpload(declare);
+      try {
+        await withRetry(ports, async () => {
+          // A URL past its time is asked for again: the same hash keeps the same asset.
+          if (Date.parse(upload.expires_at) <= ports.now()) {
+            upload = await ports.requestUpload(declare);
+          }
+          await ports.put(upload, bytes, (sent) =>
+            onState({ phase: 'uploading', progress: Math.min(1, sent / size) }),
+          );
+        });
+      } catch (thrown) {
+        // The store refused the URL (a device clock behind the expiry): one fresh URL, then on.
+        if (asAppError(thrown).status === 403 && !reasked) {
+          reasked = true;
+          upload = await withRetry(ports, () => ports.requestUpload(declare));
+          continue;
         }
-        await ports.put(upload, bytes, (sent) =>
-          onState({ phase: 'uploading', progress: Math.min(1, sent / file.bytes) }),
-        );
-      });
+        throw thrown;
+      }
       report({ phase: 'finishing' });
       try {
         const asset = await withRetry(ports, () => ports.complete(upload.media_id));

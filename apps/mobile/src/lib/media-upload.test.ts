@@ -185,7 +185,7 @@ describe('uploadMedia', () => {
     expect(ports.prepare).toHaveBeenCalledWith(clip, null);
   });
 
-  test('a file the limits refuse makes no call', async () => {
+  test('a file the limits refuse is neither hashed nor declared', async () => {
     const ports = portsWith({
       prepare: jest.fn(async () => ({
         uri: 'u',
@@ -196,7 +196,7 @@ describe('uploadMedia', () => {
     });
     const { last } = await run(ports);
     expect(last).toEqual({ phase: 'refused', refusal: { reason: 'unsupported_type' } });
-    expect(ports.readBytes).not.toHaveBeenCalled();
+    expect(ports.sha256).not.toHaveBeenCalled();
     expect(ports.requestUpload).not.toHaveBeenCalled();
   });
 
@@ -262,6 +262,48 @@ describe('uploadMedia', () => {
 
     const twice = portsWith({ complete: jest.fn().mockRejectedValue(mismatch) });
     expect((await run(twice)).last).toEqual({ phase: 'failed', error: mismatch });
+    expect(twice.put).toHaveBeenCalledTimes(2);
+  });
+
+  test('the size declared and checked is the bytes as read, not what prepare reported', async () => {
+    const ports = portsWith({
+      prepare: jest.fn(async () => ({
+        uri: 'u',
+        kind: 'photo' as const,
+        mimeType: 'image/jpeg',
+        bytes: 999,
+      })),
+    });
+    expect((await run(ports)).last.phase).toBe('done');
+    expect(ports.requestUpload.mock.calls[0]![0].bytes).toBe(4);
+
+    const big = portsWith({
+      prepare: jest.fn(async () => ({
+        uri: 'u',
+        kind: 'photo' as const,
+        mimeType: 'image/jpeg',
+        bytes: 1,
+      })),
+      readBytes: jest.fn(async () => new ArrayBuffer(15_728_641)),
+    });
+    expect((await run(big)).last).toEqual({
+      phase: 'refused',
+      refusal: { reason: 'too_large', limit: 15_728_640 },
+    });
+    expect(big.requestUpload).not.toHaveBeenCalled();
+  });
+
+  test('a PUT the store refuses (403, a clock behind the expiry) gets one fresh URL', async () => {
+    const refused = clientError('bad_response', { status: 403 });
+    const once = portsWith({
+      put: jest.fn().mockRejectedValueOnce(refused).mockResolvedValue(undefined),
+    });
+    expect((await run(once)).last.phase).toBe('done');
+    expect(once.requestUpload).toHaveBeenCalledTimes(2);
+
+    const twice = portsWith({ put: jest.fn().mockRejectedValue(refused) });
+    expect((await run(twice)).last).toEqual({ phase: 'failed', error: refused });
+    expect(twice.requestUpload).toHaveBeenCalledTimes(2);
     expect(twice.put).toHaveBeenCalledTimes(2);
   });
 

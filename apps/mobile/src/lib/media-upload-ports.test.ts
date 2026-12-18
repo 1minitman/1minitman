@@ -159,6 +159,12 @@ describe('createUploadPorts', () => {
     expect(ports.online()).toBe(true);
   });
 
+  test('waiting resolves at once when the connection is already back', async () => {
+    const ports = createUploadPorts(client(null));
+    useNetworkStore.setState({ online: true });
+    await expect(ports.waitOnline()).resolves.toBeUndefined();
+  });
+
   test('sleep waits, and now is the clock', async () => {
     jest.useFakeTimers();
     const ports = createUploadPorts(client(null));

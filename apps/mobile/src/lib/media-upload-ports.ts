@@ -77,6 +77,11 @@ export const createUploadPorts = (
           resolve();
         }
       });
+      // Back between the caller's check and the subscription: no change will come to wake it.
+      if (useNetworkStore.getState().online !== false) {
+        stop();
+        resolve();
+      }
     }),
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   now: () => Date.now(),
