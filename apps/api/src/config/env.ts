@@ -101,8 +101,9 @@ const EnvSchema = z
      */
     R2_BUCKET_I18N_SNAPSHOTS: z.string().default(''),
     /**
-     * The R2 bucket for invoice PDFs (`<env>-invoice-documents`, P-0515). Only the name for now:
-     * MOD-10's invoice task reads it; empty locally.
+     * The private bucket for receipt PDFs (`<env>-invoice-documents`, no expiry; GAP-MOD10-36,
+     * P-0510). Set, the receipt route signs links there with the `R2_*` credentials above; empty,
+     * it answers 503 for a rendered receipt.
      */
     R2_BUCKET_INVOICES: z.string().default(''),
     /**
@@ -126,6 +127,17 @@ const EnvSchema = z
     TERMII_BASE_URL: z.union([z.literal(''), z.url()]).default(''),
     /** The account's secret key: Termii signs its delivery receipts with it. */
     TERMII_SECRET_KEY: z.string().default(''),
+    // MOD-10-API-03 (GAP-MOD10-25, PLACEHOLDER): the Authorization value RevenueCat sends with each
+    // webhook. Unset, /webhooks/revenuecat answers 503 and accepts nothing.
+    REVENUECAT_WEBHOOK_AUTH: z.string().default(''),
+    // MOD-10-API-04a (GAP-MOD10-25, PLACEHOLDER): Flutterwave's secret key and webhook hash, and
+    // where checkout sends the member back. Unset, web checkout and its webhook answer 503.
+    FLUTTERWAVE_SECRET_KEY: z.string().default(''),
+    FLUTTERWAVE_WEBHOOK_HASH: z.string().default(''),
+    BILLING_WEB_URL: z.string().default(''),
+    // MOD-10-API-06 (P-0513, TRX-300 keyed): the trial identity HMAC key. Unset in production the
+    // web trial answers 503; elsewhere the unkeyed fallback (GAP-MOD10-96).
+    TRIAL_IDENTITY_KEY: z.string().default(''),
     /**
      * Twilio Programmable Messaging (GAP-MOD11-18, TRX-156): the SMS sender when Termii's settings
      * are not set. The Messaging Service is preferred and is the only sender production accepts
@@ -163,6 +175,14 @@ const EnvSchema = z
       .default('')
       .refine((v) => v === '' || URL.canParse(v), { message: 'must be a URL' }),
     /**
+     * The API's public origin as vendors call it (MOD-13-API-07, P-0586): Twilio signs the full
+     * URL of `/webhooks/twilio-sms`, so the check rebuilds it from this. Empty: that route is off.
+     */
+    PUBLIC_API_URL: z
+      .string()
+      .default('')
+      .refine((v) => v === '' || URL.canParse(v), { message: 'must be a URL' }),
+    /**
      * Member access tokens (MOD-03-API-02, [TR §8.1]): the Ed25519 key pair as PEM, line breaks
      * written as `\n` (`.env.example` has the openssl steps). Set on the host only, never in the
      * repository. Empty on `local`: member sign-in is off and `/v1` routes answer 401 or 503.
@@ -189,6 +209,18 @@ const EnvSchema = z
      * Empty: `_enc` writes and reads refuse (503), so sign-in factors cannot be enrolled.
      */
     FIELD_ENCRYPTION_KEY: z
+      .string()
+      .default('')
+      .refine((v) => v === '' || Buffer.from(v, 'base64').byteLength === 32, {
+        message: 'must be 32 bytes in base64 (openssl rand -base64 32)',
+      }),
+    /**
+     * The key that signs website form tokens (MOD-14-API-05, P-0554, TRX-339): 32 bytes in base64
+     * (`openssl rand -base64 32`), set on the host only (an owner item). Empty: outside `local`
+     * every website form answers 503 `dependency_unavailable`; `local` uses a fixed development
+     * key, never another environment.
+     */
+    PUBLIC_FORM_TOKEN_KEY: z
       .string()
       .default('')
       .refine((v) => v === '' || Buffer.from(v, 'base64').byteLength === 32, {

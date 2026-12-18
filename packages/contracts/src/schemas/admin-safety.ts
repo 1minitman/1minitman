@@ -527,6 +527,8 @@ export const AdminSanctionReasonSchema = z
     is_permanent: z.boolean(),
     is_active: z.boolean(),
     sort: z.number().int(),
+    /** The `If-Match` value of a change (a hash of the row's fields; GAP-MOD09-73). */
+    etag: z.string(),
   })
   .openapi('AdminSanctionReason');
 export const AdminSanctionReasonListSchema = z

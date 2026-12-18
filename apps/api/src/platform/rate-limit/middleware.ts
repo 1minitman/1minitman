@@ -49,8 +49,9 @@ export const normaliseIdentity = (scope: RateLimitPolicy['scope'], identity: str
  * `account` or `account_ip` when no one is signed in yet (for example the e-mail typed at an
  * admin sign-in). A supplied identity is normalised first (`normaliseIdentity`). Without one,
  * `account` uses the signed-in member or staff member id (a UUID, kept as it is), and `ip` the
- * caller's address. Phone numbers, e-mail addresses, a supplied `account` identity and
- * `account_ip` pairs are stored hashed, so no direct identifier sits in a Redis key. Returns
+ * caller's address. Phone numbers, e-mail addresses, the caller's address (P-0554, TRX-339), a
+ * supplied `account` identity and `account_ip` pairs are stored hashed, so no direct identifier
+ * sits in a Redis key. Returns
  * undefined when the scope cannot be resolved.
  */
 export const resolveSubject = (
@@ -65,7 +66,7 @@ export const resolveSubject = (
   const signedIn = c.get('member')?.memberId ?? c.get('admin')?.adminId;
   switch (policy.scope) {
     case 'ip':
-      return clientIp(c);
+      return sha256(clientIp(c));
     case 'account':
       return supplied === undefined ? signedIn : sha256(supplied);
     case 'account_ip': {
@@ -138,6 +139,53 @@ export interface RateLimitOptions {
 }
 
 /**
+ * Counts one hit of `policyKey` for this request and answers as `rateLimit()` does: undefined to
+ * go on (with the RateLimit headers set), or the 429, 423 or 503 response to return. For a handler
+ * that can name the subject only after it has read the request (a token in the body):
+ *   const refused = await enforceRateLimit(c, deps.rateLimits, 'public.unsubscribe.token', id);
+ *   if (refused) return refused;
+ * A scope that cannot be resolved is a programming error and fails.
+ */
+export const enforceRateLimit = async (
+  c: Context<AppEnv>,
+  rateLimits: RateLimits,
+  policyKey: string,
+  identity?: string,
+): Promise<Response | undefined> => {
+  const policy = rateLimits.policies.get(policyKey);
+  let subject = 'unused';
+  if (policy?.isActive) {
+    const resolved = resolveSubject(policy, c, identity);
+    if (resolved === undefined) {
+      throw new Error(`rate-limit policy ${policyKey} (scope ${policy.scope}) has no subject`);
+    }
+    subject = resolved;
+  }
+  const check = await checkRateLimit(rateLimits, policyKey, subject, c.get('logger'));
+  switch (check.outcome) {
+    case 'skipped':
+      return undefined;
+    case 'unavailable':
+      return check.refuse ? problemResponse(c, 'dependency_unavailable') : undefined;
+    case 'allowed':
+      c.header('RateLimit-Limit', String(check.policy.maxRequests));
+      c.header('RateLimit-Remaining', String(check.remaining));
+      return undefined;
+    case 'limited':
+      c.header('RateLimit-Limit', String(check.policy.maxRequests));
+      c.header('RateLimit-Remaining', '0');
+      return problemResponse(c, 'rate_limited', {
+        retry_after_seconds: check.retryAfterSeconds,
+      });
+    case 'locked':
+      c.header('Retry-After', String(check.retryAfterSeconds));
+      return problemResponse(c, 'locked', {
+        until: new Date(Date.now() + check.retryAfterSeconds * 1000).toISOString(),
+      });
+  }
+};
+
+/**
  * Attach to a route or a group of routes with a key seeded in `rate_limit_policies`:
  *   router.use('/auth/password/login', rateLimit(deps.rateLimits, 'login.ip'))
  * Limits, window, scope, algorithm and lockout come only from the table, and an edit there
@@ -150,37 +198,7 @@ export const rateLimit = (
   policyKey: string,
   options: RateLimitOptions = {},
 ) =>
-  createMiddleware<AppEnv>(async (c, next) => {
-    const logger = c.get('logger');
-    const policy = rateLimits.policies.get(policyKey);
-    let subject = 'unused';
-    if (policy?.isActive) {
-      const resolved = resolveSubject(policy, c, options.identity?.(c));
-      if (resolved === undefined) {
-        throw new Error(`rate-limit policy ${policyKey} (scope ${policy.scope}) has no subject`);
-      }
-      subject = resolved;
-    }
-    const check = await checkRateLimit(rateLimits, policyKey, subject, logger);
-    switch (check.outcome) {
-      case 'skipped':
-        return next();
-      case 'unavailable':
-        return check.refuse ? problemResponse(c, 'dependency_unavailable') : next();
-      case 'allowed':
-        c.header('RateLimit-Limit', String(check.policy.maxRequests));
-        c.header('RateLimit-Remaining', String(check.remaining));
-        return next();
-      case 'limited':
-        c.header('RateLimit-Limit', String(check.policy.maxRequests));
-        c.header('RateLimit-Remaining', '0');
-        return problemResponse(c, 'rate_limited', {
-          retry_after_seconds: check.retryAfterSeconds,
-        });
-      case 'locked':
-        c.header('Retry-After', String(check.retryAfterSeconds));
-        return problemResponse(c, 'locked', {
-          until: new Date(Date.now() + check.retryAfterSeconds * 1000).toISOString(),
-        });
-    }
-  });
+  createMiddleware<AppEnv>(
+    async (c, next) =>
+      (await enforceRateLimit(c, rateLimits, policyKey, options.identity?.(c))) ?? next(),
+  );

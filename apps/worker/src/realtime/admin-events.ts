@@ -1,4 +1,5 @@
 import { EventTypeSchema, TimestampSchema } from '@1minitman/contracts';
+import type { EscalationQueueRow } from '@1minitman/db';
 import { RedisClient } from 'bun';
 
 // Admin stream events from the worker (MOD-01-WRK-followup-expiry-sse, GAP-MOD01-30). The admin
@@ -13,6 +14,31 @@ export const ADMIN_EVENT_TIMEOUT_MS = 1_000;
 
 /** The API's `adminChannel` (apps/api/src/platform/realtime/channels.ts). */
 export const adminChannel = (adminId: string) => `ch:admin:${adminId}`;
+
+/** The API's `ADMIN_ALL_CHANNEL`: events for every admin whose permission the filter accepts. */
+export const ADMIN_ALL_CHANNEL = 'ch:admin:all';
+
+/** The API's `escalation.created` (MOD-13-API-09, P-0587; plan §4.2). */
+export const ESCALATION_CREATED_EVENT = 'escalation.created';
+export const ESCALATION_PERMISSION = 'safety.escalations';
+
+/**
+ * `escalation.created` as the API's hub publishes it to `ch:admin:all`: the A15 queue row (no
+ * name, number or place), to holders of `safety.escalations`, scoped by the member's country.
+ * The hub's filter does not match scope yet (GAP-MOD01-20): global holders receive it.
+ */
+export const escalationCreatedMessage = (
+  row: EscalationQueueRow,
+  country: string | null,
+  at: Date,
+) =>
+  JSON.stringify({
+    type: EventTypeSchema.parse(ESCALATION_CREATED_EVENT),
+    data: row,
+    permission: ESCALATION_PERMISSION,
+    scope: country ? { country } : {},
+    at: TimestampSchema.parse(at.toISOString()),
+  });
 
 /** The API's `APPROVAL_DECIDED_EVENT` (admin-access `approval-announcer.ts`). */
 export const APPROVAL_DECIDED_EVENT = 'approval.decided';
@@ -39,6 +65,8 @@ export interface AdminEventRedis {
 export interface AdminEvents {
   /** `approval.decided` to one admin's open tabs, on every API instance. */
   approvalDecided(adminId: string, approvalId: string, status: string): Promise<void>;
+  /** `escalation.created` to the desk, on every API instance (`checkin.escalate`). */
+  escalationCreated(row: EscalationQueueRow, country: string | null): Promise<void>;
   close(): void;
 }
 
@@ -66,6 +94,12 @@ export const createAdminEvents = (
   async approvalDecided(adminId, approvalId, status) {
     await withTimeout(
       redis.publish(adminChannel(adminId), approvalDecidedMessage(approvalId, status, now())),
+      timeoutMs,
+    );
+  },
+  async escalationCreated(row, country) {
+    await withTimeout(
+      redis.publish(ADMIN_ALL_CHANNEL, escalationCreatedMessage(row, country, now())),
       timeoutMs,
     );
   },

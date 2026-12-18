@@ -1,5 +1,7 @@
-import type { DeckCandidate } from '../domain/deck';
+import { LAST_ACTIVE_BUCKETS, type DeckCandidate } from '../domain/deck';
 import type { DeckCache, DeckTab, PresenceReader } from '../application/deck-ports';
+import { isActiveNow } from '../application/presence';
+import type { Presence } from '../domain/status';
 
 // Redis side of the deck (MOD-07-API-02; [DD §14]): `feed:{user_id}:{tab}` holds the ranked
 // candidates for 15 minutes; `presence:{user_id}` (MOD-00's transport, 120 s) says who is present.
@@ -39,12 +41,15 @@ const isCandidate = (value: unknown): value is DeckCandidate => {
     typeof c.spotlight === 'boolean' &&
     Array.isArray(c.sharedSpecs) &&
     c.sharedSpecs.every((key) => typeof key === 'string') &&
-    (c.lastActiveAt === null || typeof c.lastActiveAt === 'string') &&
-    (c.distanceKm === null || typeof c.distanceKm === 'number')
+    (LAST_ACTIVE_BUCKETS as readonly unknown[]).includes(c.lastActive) &&
+    (c.distanceBand === null || typeof c.distanceBand === 'string')
   );
 };
 
-/** A list that does not parse is treated as absent: the deck is rebuilt, never served from junk. */
+/**
+ * A list that does not parse is treated as absent: the deck is rebuilt, never served from junk (a
+ * list cached before P-0621, with timestamps and kilometres, is rebuilt so).
+ */
 export const redisDeckCache = (redis: DeckRedis, timeoutMs = DECK_REDIS_TIMEOUT_MS): DeckCache => ({
   async get(memberId, tab) {
     const raw = await timed(redis.get(deckCacheKey(memberId, tab)), timeoutMs);
@@ -69,7 +74,11 @@ export const redisDeckCache = (redis: DeckRedis, timeoutMs = DECK_REDIS_TIMEOUT_
   },
 });
 
-/** Present when `presence:{user_id}` exists; a Redis failure shows nobody as present. */
+/**
+ * Present when `presence:{user_id}` holds `online` (TRX-238's `isActiveNow`: never `away` or `dnd`).
+ * P-0618: it read only whether the key existed, so away and do-not-disturb members showed as active
+ * on the deck's cards and the match views. A Redis failure shows nobody as present.
+ */
 export const redisPresence = (
   redis: DeckRedis,
   timeoutMs = DECK_REDIS_TIMEOUT_MS,
@@ -78,7 +87,8 @@ export const redisPresence = (
     const present = new Set<string>();
     for (const id of ids) {
       try {
-        if (await timed(redis.exists(presenceKey(id)), timeoutMs)) present.add(id);
+        const value = await timed(redis.get(presenceKey(id)), timeoutMs);
+        if (isActiveNow(value as Presence | null)) present.add(id);
       } catch {
         // Presence is a nicety on a card: missing it never fails the deck.
       }
