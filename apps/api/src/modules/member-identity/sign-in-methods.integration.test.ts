@@ -2,6 +2,8 @@ import { createDatabase, withMemberTx, type Database } from '@1minitman/db';
 import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { RedisClient } from 'bun';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { addSignInMethodRoute, removeSignInMethodRoute } from '@1minitman/contracts/routes';
+import { expectContract } from '../../surfaces/contract-response.test-support';
 import { sql } from 'drizzle-orm';
 import { createHash, generateKeyPairSync, randomBytes, randomInt, sign } from 'node:crypto';
 import { createMemberGuards, createRedisSessionDenyList } from '../../platform/auth';
@@ -196,7 +198,8 @@ describe.skipIf(!ready)('sign-in methods through the routes (MOD-03-API-06b)', (
     bearer: string | null,
     body?: unknown,
   ) => {
-    const res = await app.request(`/v1/me/sign-in-methods${path}`, {
+    // Full paths at each call site, so the freeze scan reads each operation (P-0603).
+    const res = await app.request(path, {
       method,
       headers: {
         'content-type': 'application/json',
@@ -265,9 +268,9 @@ describe.skipIf(!ready)('sign-in methods through the routes (MOD-03-API-06b)', (
   });
 
   test('the list needs a session but no re-auth; the only method is not removable', async () => {
-    expect((await call('GET', '', null)).status).toBe(401);
+    expect((await call('GET', '/v1/me/sign-in-methods', null)).status).toBe(401);
     const one = await member({ password: true }, { recent: false });
-    const res = await call('GET', '', one.token);
+    const res = await call('GET', '/v1/me/sign-in-methods', one.token);
     expect(res.status).toBe(200);
     expect(res.body.methods).toEqual([
       { method: 'password', added_at: expect.any(String), removable: false },
@@ -277,7 +280,7 @@ describe.skipIf(!ready)('sign-in methods through the routes (MOD-03-API-06b)', (
   test('every method in a fixed order, with masked hints, all removable', async () => {
     const sub = fresh('sub');
     const many = await member({ password: true, apple: sub, google: fresh('sub'), phone: true });
-    const res = await call('GET', '', many.token);
+    const res = await call('GET', '/v1/me/sign-in-methods', many.token);
     expect(kinds(res.body)).toEqual(['password', 'google', 'apple', 'phone']);
     const [, google, , phone] = res.body.methods!;
     expect(google!.email_hint).toBe(`m•••@example.test`);
@@ -289,20 +292,25 @@ describe.skipIf(!ready)('sign-in methods through the routes (MOD-03-API-06b)', (
     const one = await member({ password: true, phone: true });
     await admin.db.execute(sql`
       UPDATE phone_numbers SET sign_in_enabled = false WHERE user_id = ${one.id}::uuid`);
-    expect(kinds((await call('GET', '', one.token)).body)).toEqual(['password']);
+    expect(kinds((await call('GET', '/v1/me/sign-in-methods', one.token)).body)).toEqual([
+      'password',
+    ]);
   });
 
   test('writes need re-auth in the last five minutes (rule 25)', async () => {
     const one = await member({ password: true, google: fresh('sub') }, { recent: false });
-    const add = await call('POST', '', one.token, { method: 'password', password: 'x'.repeat(12) });
+    const add = await call('POST', '/v1/me/sign-in-methods', one.token, {
+      method: 'password',
+      password: 'x'.repeat(12),
+    });
     expect(add.status).toBe(403);
     expect(add.body.reason).toBe('reauth_required');
-    expect((await call('DELETE', '/google', one.token)).status).toBe(403);
+    expect((await call('DELETE', '/v1/me/sign-in-methods/google', one.token)).status).toBe(403);
   });
 
   test('an account still in onboarding is refused (GAP-MOD03-73)', async () => {
     const one = await member({ password: true }, { status: 'onboarding' });
-    const res = await call('GET', '', one.token);
+    const res = await call('GET', '/v1/me/sign-in-methods', one.token);
     expect(res.status).toBe(409);
     expect(res.body.reason).toBe('onboarding_incomplete');
   });
@@ -311,18 +319,24 @@ describe.skipIf(!ready)('sign-in methods through the routes (MOD-03-API-06b)', (
     const one = await member({ password: true });
     const sub = fresh('sub');
     const proof = token('google', sub, one.email);
-    const res = await call('POST', '', one.token, { method: 'google', ...proof });
+    const res = await call('POST', '/v1/me/sign-in-methods', one.token, {
+      method: 'google',
+      ...proof,
+    });
     expect(res.status).toBe(200);
     expect(kinds(res.body)).toEqual(['password', 'google']);
     expect(await identities(one.id)).toEqual([
       { provider: 'google', linked_via: 'settings', live: true },
     ]);
 
-    const replay = await call('POST', '', one.token, { method: 'google', ...proof });
+    const replay = await call('POST', '/v1/me/sign-in-methods', one.token, {
+      method: 'google',
+      ...proof,
+    });
     expect(replay.status).toBe(401);
     expect(replay.body.reason).toBe('provider_token_invalid');
 
-    const again = await call('POST', '', one.token, {
+    const again = await call('POST', '/v1/me/sign-in-methods', one.token, {
       method: 'google',
       ...token('google', fresh('sub')),
     });
@@ -334,7 +348,10 @@ describe.skipIf(!ready)('sign-in methods through the routes (MOD-03-API-06b)', (
     const sub = fresh('sub');
     await member({ password: true, apple: sub });
     const other = await member({ password: true });
-    const res = await call('POST', '', other.token, { method: 'apple', ...token('apple', sub) });
+    const res = await call('POST', '/v1/me/sign-in-methods', other.token, {
+      method: 'apple',
+      ...token('apple', sub),
+    });
     expect(res.status).toBe(409);
     expect(res.body.reason).toBe('provider_conflict');
     expect(await identities(other.id)).toEqual([]);
@@ -343,11 +360,14 @@ describe.skipIf(!ready)('sign-in methods through the routes (MOD-03-API-06b)', (
   test('unlinking and linking the same identity again reuses its row (GAP-MOD03-30)', async () => {
     const sub = fresh('sub');
     const one = await member({ password: true, google: sub });
-    expect((await call('DELETE', '/google', one.token)).status).toBe(204);
+    expect((await call('DELETE', '/v1/me/sign-in-methods/google', one.token)).status).toBe(204);
     expect(await identities(one.id)).toEqual([
       { provider: 'google', linked_via: 'signup', live: false },
     ]);
-    const res = await call('POST', '', one.token, { method: 'google', ...token('google', sub) });
+    const res = await call('POST', '/v1/me/sign-in-methods', one.token, {
+      method: 'google',
+      ...token('google', sub),
+    });
     expect(res.status).toBe(200);
     expect(await identities(one.id)).toEqual([
       { provider: 'google', linked_via: 'settings', live: true },
@@ -356,22 +376,25 @@ describe.skipIf(!ready)('sign-in methods through the routes (MOD-03-API-06b)', (
 
   test('a provider-only member adds a first password, once, by the sign-up rules', async () => {
     const one = await member({ apple: fresh('sub') });
-    const short = await call('POST', '', one.token, { method: 'password', password: 'short' });
+    const short = await call('POST', '/v1/me/sign-in-methods', one.token, {
+      method: 'password',
+      password: 'short',
+    });
     expect(short.status).toBe(422);
-    const breached = await call('POST', '', one.token, {
+    const breached = await call('POST', '/v1/me/sign-in-methods', one.token, {
       method: 'password',
       password: 'a breached passphrase',
     });
     expect(breached.status).toBe(422);
     expect(breached.body.errors).toEqual([expect.objectContaining({ code: 'breached' })]);
 
-    const res = await call('POST', '', one.token, {
+    const res = await call('POST', '/v1/me/sign-in-methods', one.token, {
       method: 'password',
       password: 'a new synthetic passphrase',
     });
     expect(res.status).toBe(200);
     expect(kinds(res.body)).toEqual(['password', 'apple']);
-    const again = await call('POST', '', one.token, {
+    const again = await call('POST', '/v1/me/sign-in-methods', one.token, {
       method: 'password',
       password: 'another synthetic passphrase',
     });
@@ -381,23 +404,25 @@ describe.skipIf(!ready)('sign-in methods through the routes (MOD-03-API-06b)', (
 
   test('removing: the password, then the phone keeps its number, never the last', async () => {
     const one = await member({ password: true, phone: true, google: fresh('sub') });
-    expect((await call('DELETE', '/password', one.token)).status).toBe(204);
+    expect((await call('DELETE', '/v1/me/sign-in-methods/password', one.token)).status).toBe(204);
     const [pwd] = await admin.db.execute<{ count: number }>(sql`
       SELECT count(*)::int AS count FROM password_credentials WHERE user_id = ${one.id}::uuid`);
     expect(pwd!.count).toBe(0);
 
-    expect((await call('DELETE', '/phone', one.token)).status).toBe(204);
+    expect((await call('DELETE', '/v1/me/sign-in-methods/phone', one.token)).status).toBe(204);
     const [phone] = await admin.db.execute<{ enabled: boolean; released: boolean }>(sql`
       SELECT sign_in_enabled AS enabled, released_at IS NOT NULL AS released
         FROM phone_numbers WHERE user_id = ${one.id}::uuid`);
     expect(phone).toEqual({ enabled: false, released: false });
 
-    const missing = await call('DELETE', '/apple', one.token);
+    const missing = await call('DELETE', '/v1/me/sign-in-methods/apple', one.token);
     expect(missing.status).toBe(404);
-    const last = await call('DELETE', '/google', one.token);
+    const last = await call('DELETE', '/v1/me/sign-in-methods/google', one.token);
     expect(last.status).toBe(409);
     expect(last.body.reason).toBe('last_method');
-    expect(kinds((await call('GET', '', one.token)).body)).toEqual(['google']);
+    expect(kinds((await call('GET', '/v1/me/sign-in-methods', one.token)).body)).toEqual([
+      'google',
+    ]);
   });
 
   test('two removals at once leave one method (rule 17)', async () => {
@@ -419,23 +444,25 @@ describe.skipIf(!ready)('sign-in methods through the routes (MOD-03-API-06b)', (
     app = appWith(true, fetchKeys, barrier);
     try {
       const results = await Promise.all([
-        call('DELETE', '/password', one.token),
-        call('DELETE', '/google', one.token),
+        call('DELETE', '/v1/me/sign-in-methods/password', one.token),
+        call('DELETE', '/v1/me/sign-in-methods/google', one.token),
       ]);
       expect(results.map((r) => r.status).sort()).toEqual([204, 409]);
       expect(results.find((r) => r.status === 409)!.body.reason).toBe('last_method');
     } finally {
       app = appWith(true);
     }
-    expect(kinds((await call('GET', '', one.token)).body)).toHaveLength(1);
+    expect(kinds((await call('GET', '/v1/me/sign-in-methods', one.token)).body)).toHaveLength(1);
   });
 
   test('a released phone is neither listed nor counted (GAP-MOD03-67)', async () => {
     const one = await member({ password: true, phone: true });
     await admin.db.execute(sql`
       UPDATE phone_numbers SET released_at = now() WHERE user_id = ${one.id}::uuid`);
-    expect(kinds((await call('GET', '', one.token)).body)).toEqual(['password']);
-    const last = await call('DELETE', '/password', one.token);
+    expect(kinds((await call('GET', '/v1/me/sign-in-methods', one.token)).body)).toEqual([
+      'password',
+    ]);
+    const last = await call('DELETE', '/v1/me/sign-in-methods/password', one.token);
     expect([last.status, last.body.reason]).toEqual([409, 'last_method']);
   });
 
@@ -443,7 +470,7 @@ describe.skipIf(!ready)('sign-in methods through the routes (MOD-03-API-06b)', (
     const one = await member({ password: true, phone: true, google: fresh('sub') });
     await admin.db.execute(sql`
       UPDATE phone_numbers SET released_at = now() WHERE user_id = ${one.id}::uuid`);
-    expect((await call('DELETE', '/phone', one.token)).status).toBe(404);
+    expect((await call('DELETE', '/v1/me/sign-in-methods/phone', one.token)).status).toBe(404);
     // The route refuses on the method list first; the store's own filter is held here directly.
     const store = createSignInMethodsStore();
     expect(await admin.db.transaction((tx) => store.disablePhone(tx, one.id))).toBe(false);
@@ -472,8 +499,8 @@ describe.skipIf(!ready)('sign-in methods through the routes (MOD-03-API-06b)', (
 
   test('removing Google leaves Apple linked', async () => {
     const one = await member({ google: fresh('sub'), apple: fresh('sub') });
-    expect((await call('DELETE', '/google', one.token)).status).toBe(204);
-    expect(kinds((await call('GET', '', one.token)).body)).toEqual(['apple']);
+    expect((await call('DELETE', '/v1/me/sign-in-methods/google', one.token)).status).toBe(204);
+    expect(kinds((await call('GET', '/v1/me/sign-in-methods', one.token)).body)).toEqual(['apple']);
     const rows = await admin.db.execute<{ provider: string; unlinked: boolean }>(sql`
       SELECT provider::text AS provider, unlinked_at IS NOT NULL AS unlinked
         FROM oauth_identities WHERE user_id = ${one.id}::uuid ORDER BY provider`);
@@ -485,14 +512,14 @@ describe.skipIf(!ready)('sign-in methods through the routes (MOD-03-API-06b)', (
 
   test('an unknown method is a validation error', async () => {
     const one = await member({ password: true });
-    expect((await call('DELETE', '/email', one.token)).status).toBe(422);
+    expect((await call('DELETE', '/v1/me/sign-in-methods/email', one.token)).status).toBe(422);
   });
 
   test('provider keys out of reach are 502 provider_error', async () => {
     const one = await member({ password: true });
     app = appWith(true, keysDown);
     try {
-      const res = await call('POST', '', one.token, {
+      const res = await call('POST', '/v1/me/sign-in-methods', one.token, {
         method: 'apple',
         ...token('apple', fresh('sub')),
       });
@@ -507,10 +534,127 @@ describe.skipIf(!ready)('sign-in methods through the routes (MOD-03-API-06b)', (
     const one = await member({ password: true });
     app = appWith(false);
     try {
-      expect((await call('GET', '', one.token)).status).toBe(503);
-      expect((await call('DELETE', '/password', one.token)).status).toBe(503);
+      expect((await call('GET', '/v1/me/sign-in-methods', one.token)).status).toBe(503);
+      expect((await call('DELETE', '/v1/me/sign-in-methods/password', one.token)).status).toBe(503);
     } finally {
       app = appWith(true);
     }
+  });
+
+  // MOD-19-QA-followup-route-coverage-1 (P-0603, TRX-388): both routes against their contracts,
+  // every declared status but 500 (the error handler's one test) and 429 (the rate-limit suite):
+  // each body as declared, each problem code one the route declares for its status. An account
+  // still in onboarding gets the guard's 409 onboarding_incomplete, which the routes do not
+  // declare (GAP-MOD19-12, P-0604).
+  const send = (
+    target: ReturnType<typeof appWith>,
+    method: 'POST' | 'DELETE',
+    path: string,
+    bearer: string | null,
+    body?: unknown,
+  ) =>
+    target.request(path, {
+      method,
+      headers: {
+        'content-type': 'application/json',
+        'cf-connecting-ip': IP,
+        ...(bearer ? { authorization: `Bearer ${bearer}` } : {}),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+
+  test('POST /v1/me/sign-in-methods: 200, 401, 403, 409, 422, 502, 503 (contract)', async () => {
+    const route = addSignInMethodRoute;
+    const one = await member({ password: true });
+    const google = (sub = fresh('sub')) => ({
+      method: 'google',
+      ...token('google', sub, one.email),
+    });
+    await expectContract(
+      route,
+      await send(app, 'POST', '/v1/me/sign-in-methods', one.token, google()),
+      200,
+    );
+    await expectContract(
+      route,
+      await send(app, 'POST', '/v1/me/sign-in-methods', null, google()),
+      401,
+    );
+    const stale = await member({ password: true }, { recent: false });
+    await expectContract(
+      route,
+      await send(app, 'POST', '/v1/me/sign-in-methods', stale.token, {
+        method: 'password',
+        password: 'x'.repeat(12),
+      }),
+      403,
+    );
+    await expectContract(
+      route,
+      await send(app, 'POST', '/v1/me/sign-in-methods', one.token, google()),
+      409,
+    );
+    await expectContract(
+      route,
+      await send(app, 'POST', '/v1/me/sign-in-methods', one.token, { method: 'carrier-pigeon' }),
+      422,
+    );
+    const two = await member({ password: true });
+    await expectContract(
+      route,
+      await send(appWith(true, keysDown), 'POST', '/v1/me/sign-in-methods', two.token, {
+        method: 'apple',
+        ...token('apple', fresh('sub')),
+      }),
+      502,
+    );
+    await expectContract(
+      route,
+      await send(appWith(false), 'POST', '/v1/me/sign-in-methods', two.token, google()),
+      503,
+    );
+  });
+
+  test('DELETE /v1/me/sign-in-methods/{method}: 204, 401, 403, 404, 409, 422, 503 (contract)', async () => {
+    const route = removeSignInMethodRoute;
+    const one = await member({ password: true, google: fresh('sub') });
+    await expectContract(
+      route,
+      await send(app, 'DELETE', '/v1/me/sign-in-methods/password', one.token),
+      204,
+    );
+    await expectContract(
+      route,
+      await send(app, 'DELETE', '/v1/me/sign-in-methods/google', null),
+      401,
+    );
+    const stale = await member({ password: true, google: fresh('sub') }, { recent: false });
+    await expectContract(
+      route,
+      await send(app, 'DELETE', '/v1/me/sign-in-methods/google', stale.token),
+      403,
+    );
+    await expectContract(
+      route,
+      await send(app, 'DELETE', '/v1/me/sign-in-methods/apple', one.token),
+      404,
+    );
+    await expectContract(
+      route,
+      await send(app, 'DELETE', '/v1/me/sign-in-methods/google', one.token),
+      409,
+    );
+    await expectContract(
+      route,
+      await send(app, 'DELETE', '/v1/me/sign-in-methods/email', one.token),
+      422,
+    );
+    // A recent sign-in, so the recent-auth check (403) passes and the unwired port answers.
+    const recent = await member({ password: true, google: fresh('sub') });
+    await expectContract(
+      route,
+      await send(appWith(false), 'DELETE', '/v1/me/sign-in-methods/password', recent.token),
+      503,
+    );
   });
 });

@@ -50,8 +50,9 @@
             }
           },
           "403": {
-            "description": "`entitlement`: Entitlement required; `restricted`: Account restricted",
+            "description": "`suspended`: Account suspended; `entitlement`: Entitlement required; `restricted`: Account restricted",
             "x-problem-codes": [
+              "suspended",
               "entitlement",
               "restricted"
             ],
@@ -77,8 +78,10 @@
             }
           },
           "409": {
-            "description": "`already_decided`: Already decided",
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `already_decided`: Already decided",
             "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state",
               "already_decided"
             ],
             "content": {
@@ -102,10 +105,37 @@
               }
             }
           },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "500": {
             "description": "`internal`: Internal error",
             "x-problem-codes": [
               "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
+            "x-problem-codes": [
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -163,6 +193,19 @@
               }
             }
           },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
             "x-problem-codes": [
@@ -178,8 +221,9 @@
             }
           },
           "403": {
-            "description": "`entitlement`: Entitlement required",
+            "description": "`suspended`: Account suspended; `entitlement`: Entitlement required",
             "x-problem-codes": [
+              "suspended",
               "entitlement"
             ],
             "content": {
@@ -204,8 +248,10 @@
             }
           },
           "409": {
-            "description": "`already_sent`: Already sent; `conversation_not_live`: Conversation not live",
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `already_sent`: Already sent; `conversation_not_live`: Conversation not live",
             "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state",
               "already_sent",
               "conversation_not_live"
             ],
@@ -248,6 +294,20 @@
             "description": "`internal`: Internal error",
             "x-problem-codes": [
               "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
+            "x-problem-codes": [
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -305,6 +365,19 @@
               }
             }
           },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
             "x-problem-codes": [
@@ -320,8 +393,9 @@
             }
           },
           "403": {
-            "description": "`entitlement`: Entitlement required",
+            "description": "`suspended`: Account suspended; `entitlement`: Entitlement required",
             "x-problem-codes": [
+              "suspended",
               "entitlement"
             ],
             "content": {
@@ -346,8 +420,10 @@
             }
           },
           "409": {
-            "description": "`intro_not_ended`: Intro not ended",
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `intro_not_ended`: Intro not ended",
             "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state",
               "intro_not_ended"
             ],
             "content": {
@@ -375,6 +451,20 @@
             "description": "`internal`: Internal error",
             "x-problem-codes": [
               "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
+            "x-problem-codes": [
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -437,8 +527,9 @@
             }
           },
           "403": {
-            "description": "`entitlement`: Entitlement required; `conversation_limit`: Conversation limit",
+            "description": "`suspended`: Account suspended; `entitlement`: Entitlement required; `conversation_limit`: Conversation limit",
             "x-problem-codes": [
+              "suspended",
               "entitlement",
               "conversation_limit"
             ],
@@ -464,9 +555,24 @@
             }
           },
           "409": {
-            "description": "`already_decided`: Already decided",
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `already_decided`: Already decided",
             "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state",
               "already_decided"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
             ],
             "content": {
               "application/problem+json": {
@@ -480,6 +586,20 @@
             "description": "`internal`: Internal error",
             "x-problem-codes": [
               "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
+            "x-problem-codes": [
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {

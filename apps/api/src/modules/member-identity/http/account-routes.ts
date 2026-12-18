@@ -9,14 +9,11 @@ import {
   meSessionsListRoute,
   meSettingsGetRoute,
   meSettingsPutRoute,
+  LIVE_MEMBER_STATUSES,
 } from '@1minitman/contracts/routes';
 import type { EntitlementResolver } from '@1minitman/entitlements';
 import type { Context } from 'hono';
-import {
-  currentMember,
-  type AccountStatus,
-  type MemberGuards,
-} from '../../../platform/auth/member';
+import { currentMember, type MemberGuards } from '../../../platform/auth/member';
 import { setETag } from '../../../platform/concurrency/if-match';
 import { ProblemError } from '../../../platform/errors';
 import type { AppEnv } from '../../../platform/http/context';
@@ -69,14 +66,7 @@ const found = <T>(value: T | null): T => {
 };
 
 /** Every account status but `deleted` (GAP-MOD03-75). */
-export const ANY_LIVE_STATUS: readonly AccountStatus[] = [
-  'onboarding',
-  'active',
-  'restricted',
-  'suspended',
-  'banned',
-  'deletion_pending',
-];
+export const ANY_LIVE_STATUS = LIVE_MEMBER_STATUSES;
 
 /** `GET /v1/me`, entitlements, settings, sessions, sign-out and password (MOD-03-API-08). */
 export const mountAccountRoutes = (router: Router, deps: AccountRoutesDeps): Router => {

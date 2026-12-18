@@ -61,6 +61,28 @@ interface TabBody {
   sections: Record<string, Section>;
 }
 
+/**
+ * Every string value of a parsed JSON answer with the key it sits under (P-0597). A contact's
+ * phone is text, so a leak is a string; numbers (counts, confidences) and key names are not
+ * member text.
+ */
+const jsonStrings = (value: unknown, key = ''): [string, string][] => {
+  if (typeof value === 'string') return [[key, value]];
+  if (Array.isArray(value)) return value.flatMap((inner) => jsonStrings(inner, key));
+  if (value !== null && typeof value === 'object')
+    return Object.entries(value as Record<string, unknown>).flatMap(([name, inner]) =>
+      jsonStrings(inner, name),
+    );
+  return [];
+};
+// Generated text that four random digits can turn up in by chance: ids and timestamps are cut
+// out of each value (a space, so the halves cannot join into new digits) before the tail check,
+// and generated references and cursors are skipped by key.
+const UUID_IN = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+const ISO_TIME_IN = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})?/g;
+const GENERATED_KEYS = new Set(['public_ref', 'next_cursor']);
+const withoutGenerated = (value: string) => value.replace(UUID_IN, ' ').replace(ISO_TIME_IN, ' ');
+
 describe.skipIf(!url || !ownerUrl)('Member 360 tabs of MOD-05-API-03b on PostgreSQL', () => {
   let database: Database;
   let access: AdminAccess;
@@ -106,7 +128,9 @@ describe.skipIf(!url || !ownerUrl)('Member 360 tabs of MOD-05-API-03b on Postgre
     customerId: `cus_${run}${letters}WXYZ`,
     cardBrand: `Synthcard${letters}`,
     trustedName: `Trustedname${letters}`,
-    trustedPhone: `+2348099${String(Math.floor(Math.random() * 100_000)).padStart(5, '0')}`,
+    // A fixed sentinel (P-0597): unique per member, so no run collides; the response is checked
+    // value by value for it and for its last four digits.
+    trustedPhone: '+2348099771717',
     checkinForms: [] as string[],
     chatText: `Chat message text ${run} ${letters}`,
     introText: `Intro message text ${run} ${letters}`,
@@ -901,12 +925,25 @@ describe.skipIf(!url || !ownerUrl)('Member 360 tabs of MOD-05-API-03b on Postgre
   });
 
   test('trusted contacts are never present, to any role: a count only', async () => {
-    for (const who of [reader, trust, wide]) {
+    const phone = seeded.trustedPhone;
+    const tail = phone.slice(-4);
+    for (const [role, who] of [
+      ['reader', reader],
+      ['trust', trust],
+      ['wide', wide],
+    ] as const) {
       const { text, body } = await tabBody(who, 'safety');
       expect(body.sections.trusted_contacts!.items).toEqual([{ count: 1 }]);
-      for (const value of [seeded.trustedName, seeded.trustedPhone, seeded.trustedPhone.slice(-4)])
+      for (const value of [seeded.trustedName, phone, phone.slice(1), 'sister'])
         expect(text).not.toContain(value);
-      expect(text).not.toContain('sister');
+      // P-0597: every string of the parsed answer; the full phone anywhere, the last four digits
+      // once ids and timestamps are cut out, and never in a generated reference or cursor.
+      const leaks = jsonStrings(body).filter(
+        ([key, value]) =>
+          value.includes(phone.slice(1)) ||
+          (!GENERATED_KEYS.has(key) && withoutGenerated(value).includes(tail)),
+      );
+      expect({ role, leaks }).toEqual({ role, leaks: [] });
     }
   });
 
@@ -1104,5 +1141,51 @@ describe.skipIf(!url || !ownerUrl)('Member 360 tabs of MOD-05-API-03b on Postgre
     }
     expect(await auditRows(revealer.adminId, MEMBER_PII_REVEAL_ACTION, unknown)).toHaveLength(0);
     expect(await auditRows(ghanaRevealer.adminId, MEMBER_PII_REVEAL_ACTION)).toHaveLength(0);
+  });
+
+  // GAP-MOD14-55 (P-0641): a member's ticket on channel `safety` reaches the support tab only for an
+  // admin whose `cases.read` covers it by the support inbox's rule (global or the member's country;
+  // a city grant covers none).
+  test('support tab: a safety ticket only with cases.read covering the member', async () => {
+    const owner = postgres(ownerUrl ?? '', { max: 1, onnotice: () => {} });
+    try {
+      const [ticket] = await owner<{ ref: string }[]>`
+        INSERT INTO support_tickets (user_id, channel, subject, status)
+        VALUES (${nigerian.id}::uuid, 'safety', 'Safety report', 'pending_agent')
+        RETURNING public_ref AS ref`;
+      const supportRole = await role('sfsupport', ['users.read', 'support.tickets']);
+      const casesRole = await role('sfcases', ['cases.read']);
+      const cityCases = await makeAdmin('m360b-city-cases', [
+        global(supportRole),
+        { roleId: casesRole, kind: 'city', value: '1' },
+      ]);
+      const ngCases = await makeAdmin('m360b-ng-cases', [
+        global(supportRole),
+        { roleId: casesRole, kind: 'country', value: 'NG' },
+      ]);
+      const ghCases = await makeAdmin('m360b-gh-cases', [global(supportRole), ghana(casesRole)]);
+      const refs = async (who: Who) => {
+        const { text, body } = await tabBody(who, 'support');
+        const items = (body.sections.tickets as unknown as { items: { public_ref: string }[] })
+          .items;
+        return { listed: items.some((t) => t.public_ref === ticket!.ref), text };
+      };
+      for (const who of [support, cityCases, ghCases]) {
+        const seen = await refs(who);
+        expect(seen.listed).toBe(false);
+        expect(seen.text).not.toContain(ticket!.ref);
+      }
+      for (const who of [wide, ngCases]) expect((await refs(who)).listed).toBe(true);
+      // The other tickets are listed for everyone, as before.
+      const { body } = await tabBody(support, 'support');
+      expect(
+        (body.sections.tickets as unknown as { items: { channel: string }[] }).items.some(
+          (t) => t.channel === 'email',
+        ),
+      ).toBe(true);
+      await owner`DELETE FROM support_tickets WHERE public_ref = ${ticket!.ref}`;
+    } finally {
+      await owner.end();
+    }
   });
 });

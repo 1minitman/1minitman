@@ -258,6 +258,170 @@
           "maybe"
         ]
       },
+      "VenueCategory": {
+        "type": "string",
+        "enum": [
+          "cafe",
+          "restaurant",
+          "gallery",
+          "park",
+          "mall",
+          "culture",
+          "other_public"
+        ]
+      },
+      "VenuePoint": {
+        "type": "object",
+        "properties": {
+          "latitude": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90
+          },
+          "longitude": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
+          }
+        },
+        "required": [
+          "latitude",
+          "longitude"
+        ]
+      },
+      "GroupInvite": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "group_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "group_name": {
+            "type": "string"
+          },
+          "inviter_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "invitee_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "$ref": "#/components/schemas/GroupInviteStatus"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "responded_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "group_id",
+          "group_name",
+          "inviter_id",
+          "invitee_id",
+          "status",
+          "created_at",
+          "responded_at",
+          "expires_at"
+        ]
+      },
+      "GroupInviteStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "accepted",
+          "declined",
+          "expired",
+          "revoked"
+        ]
+      },
+      "GroupMembership": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/GroupMemberStatus"
+          },
+          "role": {
+            "$ref": "#/components/schemas/GroupRole"
+          },
+          "muted": {
+            "type": "boolean"
+          },
+          "unread_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "last_read_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "joined_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "requested_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "status",
+          "role",
+          "muted",
+          "unread_count",
+          "last_read_at",
+          "joined_at",
+          "requested_at"
+        ]
+      },
+      "GroupMemberStatus": {
+        "type": "string",
+        "enum": [
+          "active",
+          "pending_approval",
+          "invited",
+          "left",
+          "removed",
+          "banned"
+        ]
+      },
+      "GroupRole": {
+        "type": "string",
+        "enum": [
+          "owner",
+          "admin",
+          "member"
+        ]
+      },
       "MessageReaction": {
         "type": "object",
         "properties": {
@@ -470,48 +634,6 @@
           "direct"
         ]
       },
-      "IntroStatus": {
-        "type": "string",
-        "enum": [
-          "waiting",
-          "live",
-          "ended",
-          "decided",
-          "expired"
-        ]
-      },
-      "FairUseNotice": {
-        "type": "object",
-        "properties": {
-          "key": {
-            "type": "string",
-            "enum": [
-              "chat.fair_use"
-            ]
-          }
-        },
-        "required": [
-          "key"
-        ]
-      },
-      "DmKind": {
-        "type": "string",
-        "enum": [
-          "direct_spec",
-          "group_member"
-        ]
-      },
-      "DmStatus": {
-        "type": "string",
-        "enum": [
-          "pending",
-          "accepted",
-          "declined",
-          "blocked",
-          "expired",
-          "filtered"
-        ]
-      },
       "SpecCard": {
         "type": "object",
         "properties": {
@@ -562,6 +684,52 @@
           "distance_band",
           "shared_specs",
           "active_now"
+        ]
+      },
+      "IntroStatus": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "enum": [
+          "waiting",
+          "live",
+          "ended",
+          "decided",
+          "expired",
+          null
+        ]
+      },
+      "FairUseNotice": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "enum": [
+              "chat.fair_use"
+            ]
+          }
+        },
+        "required": [
+          "key"
+        ]
+      },
+      "DmKind": {
+        "type": "string",
+        "enum": [
+          "direct_spec",
+          "group_member"
+        ]
+      },
+      "DmStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "accepted",
+          "declined",
+          "blocked",
+          "expired",
+          "filtered"
         ]
       },
       "CallJoin": {

@@ -175,6 +175,14 @@ const EnvSchema = z
       .default('')
       .refine((v) => v === '' || URL.canParse(v), { message: 'must be a URL' }),
     /**
+     * The API's public origin as vendors call it (MOD-13-API-07, P-0586): Twilio signs the full
+     * URL of `/webhooks/twilio-sms`, so the check rebuilds it from this. Empty: that route is off.
+     */
+    PUBLIC_API_URL: z
+      .string()
+      .default('')
+      .refine((v) => v === '' || URL.canParse(v), { message: 'must be a URL' }),
+    /**
      * Member access tokens (MOD-03-API-02, [TR §8.1]): the Ed25519 key pair as PEM, line breaks
      * written as `\n` (`.env.example` has the openssl steps). Set on the host only, never in the
      * repository. Empty on `local`: member sign-in is off and `/v1` routes answer 401 or 503.
@@ -201,6 +209,18 @@ const EnvSchema = z
      * Empty: `_enc` writes and reads refuse (503), so sign-in factors cannot be enrolled.
      */
     FIELD_ENCRYPTION_KEY: z
+      .string()
+      .default('')
+      .refine((v) => v === '' || Buffer.from(v, 'base64').byteLength === 32, {
+        message: 'must be 32 bytes in base64 (openssl rand -base64 32)',
+      }),
+    /**
+     * The key that signs website form tokens (MOD-14-API-05, P-0554, TRX-339): 32 bytes in base64
+     * (`openssl rand -base64 32`), set on the host only (an owner item). Empty: outside `local`
+     * every website form answers 503 `dependency_unavailable`; `local` uses a fixed development
+     * key, never another environment.
+     */
+    PUBLIC_FORM_TOKEN_KEY: z
       .string()
       .default('')
       .refine((v) => v === '' || Buffer.from(v, 'base64').byteLength === 32, {

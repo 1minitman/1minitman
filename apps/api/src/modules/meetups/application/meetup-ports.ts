@@ -1,0 +1,121 @@
+import type {
+  MeetupRefusal,
+  MeetupWrite,
+  RaisedEscalation,
+  RaiseEscalationInput,
+  RespondMeetupResult,
+  RsvpAnswer,
+} from '@1minitman/db';
+
+export interface MeetupVenueRow {
+  id: string;
+  name: string;
+  area: string | null;
+  category: string;
+  busyHoursNote: string | null;
+  latitude: number;
+  longitude: number;
+}
+
+export interface MeetupRow {
+  id: string;
+  kind: 'date' | 'group';
+  title: string;
+  costNote: string | null;
+  createdBy: string;
+  conversationId: string | null;
+  groupId: string | null;
+  venue: MeetupVenueRow;
+  startsAt: string;
+  endsAt: string;
+  capacity: number | null;
+  joinRule: string;
+  status: string;
+  shareWithTrusted: boolean;
+  inviteExpiresAt: string | null;
+  cancelledAt: string | null;
+  cancelReasonCode: string | null;
+}
+
+export interface RsvpRow {
+  userId: string;
+  status: string;
+  addedToCalendar: boolean;
+  respondedAt: string | null;
+}
+
+export interface ProposalRow {
+  id: string;
+  proposedBy: string;
+  startsAt: string;
+  status: string;
+  createdAt: string;
+}
+
+export interface CheckinRow {
+  status: string;
+  dueAt: string;
+  respondBy: string;
+  snoozeCount: number;
+  respondedAt: string | null;
+  response: string | null;
+}
+
+/** What the member reads of one meet-up under 0142's row security (0150's group rule). */
+export interface MeetupDetailRow extends MeetupRow {
+  /** The RSVPs the member may read (never one blocked with them, rule 19). */
+  rsvps: RsvpRow[];
+  goingCount: number;
+  maybeCount: number;
+  proposals: ProposalRow[];
+  myCheckin: CheckinRow | null;
+}
+
+export interface CreateMeetupRequest {
+  kind: 'date' | 'group';
+  title: string;
+  costNote: string | null;
+  venueId: string;
+  startsAt: Date;
+  endsAt: Date | null;
+  conversationId: string | null;
+  groupId: string | null;
+  capacity: number | null;
+  joinRule: 'any_member' | 'approve' | 'verified_only' | null;
+  shareWithTrusted: boolean;
+  slotLimit: number | null;
+}
+
+/** Meet-up reads and 0154's writes, each in the member's own transaction. */
+export interface MeetupsStore {
+  create(memberId: string, input: CreateMeetupRequest): Promise<MeetupWrite<string>>;
+  /** Null: no such meet-up, or not one the member may read (404). */
+  read(memberId: string, meetupId: string): Promise<MeetupRow | null>;
+  detail(memberId: string, meetupId: string): Promise<MeetupDetailRow | null>;
+  respond(
+    memberId: string,
+    meetupId: string,
+    status: RsvpAnswer,
+    addedToCalendar: boolean,
+  ): Promise<MeetupWrite<RespondMeetupResult>>;
+  propose(memberId: string, meetupId: string, startsAt: Date): Promise<MeetupWrite<string>>;
+  cancel(memberId: string, meetupId: string, note: string | null): Promise<MeetupWrite<void>>;
+  /** Rule 29: the open dates between the member and `otherId`, in the member's request. */
+  cancelForPair(memberId: string, otherId: string): Promise<MeetupWrite<number>>;
+  /** The member's own RSVP row and the proposal written, after a write (null when not readable). */
+  rsvp(memberId: string, meetupId: string): Promise<RsvpRow | null>;
+  proposal(memberId: string, proposalId: string): Promise<ProposalRow | null>;
+  /** 0161: the member's own check-in (rules 10, 12). */
+  answerCheckin(
+    memberId: string,
+    meetupId: string,
+    response: 'ok' | 'need_help',
+  ): Promise<MeetupWrite<string>>;
+  snoozeCheckin(memberId: string, meetupId: string): Promise<MeetupWrite<string>>;
+  /** The member's own check-in for a meet-up, read under row security. */
+  checkin(memberId: string, meetupId: string): Promise<CheckinRow | null>;
+  /** 0161 `raise_escalation()`, in the member's transaction: their own only. */
+  raise(input: RaiseEscalationInput): Promise<MeetupWrite<RaisedEscalation>>;
+}
+
+export type { MeetupRefusal };
