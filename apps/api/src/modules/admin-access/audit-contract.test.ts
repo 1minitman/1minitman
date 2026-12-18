@@ -92,6 +92,9 @@ const cmsResource = (path: string, noun: 'page' | 'block') => ({
   [`POST /admin/v1${path}/{id}/native-review`]: mod15(`cms.${noun}.native_review`),
   [`POST /admin/v1${path}/{id}/revisions/{rev}/restore`]: mod15(`cms.${noun}.restore`),
 });
+// MOD-05-API-04's proofs: its member-action tests, which read each action's audit rows.
+const MEMBER_ACTIONS = '../member-administration/member-actions.integration.test.ts';
+const mod05 = (proof: string, ...writes: string[][]): Row => ({ module: 'MOD-05', writes, proof });
 const DESK = '../meetups/escalations.integration.test.ts';
 const mod13 = (title: string, ...writes: string[][]): Row => ({
   module: 'MOD-13',
@@ -145,6 +148,38 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     module: 'MOD-10',
     writes: [[]],
     proof: `${BILLING}A22: offers are read-only; publishing is 409 offers_disabled and writes nothing`,
+  },
+  // MOD-10 A21 changes (MOD-10-API-10c, P-0528, TRX-311): approval-gated (plans.manage).
+  'POST /admin/v1/prices': gated(
+    'billing.price.create',
+    `${BILLING}A21 price change: approved by a second admin, one new version with the current store id; a retry writes nothing`,
+    'MOD-10',
+  ),
+  'POST /admin/v1/prices/{id}/close': gated(
+    'billing.price.close',
+    `${BILLING}A21 price change: approved by a second admin, one new version with the current store id; a retry writes nothing`,
+    'MOD-10',
+  ),
+  'PUT /admin/v1/entitlements/matrix': gated(
+    'billing.matrix.update',
+    `${BILLING}A21 matrix: approved, the cell changes and the version rises; read-only cells are 422 listing them; a retry writes nothing`,
+    'MOD-10',
+  ),
+  // MOD-10 A19 writes (MOD-10-API-10b, P-0524, TRX-311): each one audit action with the reason.
+  'POST /admin/v1/billing/webhooks/{id}/replay': {
+    module: 'MOD-10',
+    writes: [['billing.webhook.replay']],
+    proof: `${BILLING}A19 replay: a failed signed event goes back to received, audited; any other is 409 and unchanged`,
+  },
+  'POST /admin/v1/billing/drift/{user_id}/resync': {
+    module: 'MOD-10',
+    writes: [['billing.drift.resync']],
+    proof: `${BILLING}A19 resync: the role is recomputed and one store re-read recorded per request; no purchase keeps the role`,
+  },
+  'POST /admin/v1/billing/reconciliation/items/{id}/explain': {
+    module: 'MOD-10',
+    writes: [['billing.reconciliation.explain']],
+    proof: `${BILLING}A19 explain: an open difference is explained with its note once; billing.reconcile is required`,
   },
   // MOD-14-API-03 (P-0546): the support inbox (ADM A27's events; no reason, no approval).
   'POST /admin/v1/support/tickets/{id}/messages': {
@@ -862,17 +897,6 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   'PUT /admin/v1/cms/pages/{id}/sections': mod15('cms.page.update'),
   ...cmsResource('/cms/blocks', 'block'),
   'DELETE /admin/v1/cms/blocks/{id}': mod15('cms.block.delete'),
-  // MOD-15 A28 site settings and redirects (MOD-15-API-04, P-0579, TRX-364): a settings change is
-  // direct, or for maintenance and emergency_numbers a request the engine executes.
-  'PUT /admin/v1/cms/settings/{key}': {
-    module: 'MOD-15',
-    writes: [['cms.settings.update'], ['cms.settings.update.request'], []],
-    executes: 'cms.settings.update',
-    proof: "MOD-15's own tests (cms/cms-settings.integration.test.ts)",
-  },
-  'POST /admin/v1/cms/redirects': mod15('cms.redirect.create'),
-  'PATCH /admin/v1/cms/redirects/{id}': mod15('cms.redirect.update'),
-  'DELETE /admin/v1/cms/redirects/{id}': mod15('cms.redirect.delete'),
   // MOD-16-API-01b (P-0583, TRX-368; GAP-MOD16-18): the native review of a pcm or fr draft.
   'POST /admin/v1/legal/{id}/native-review': {
     module: 'MOD-16',
@@ -1026,6 +1050,41 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     writes: [['spotlight.turn.cancel']],
     proof: "MOD-07's gate",
   },
+  // MOD-05 member actions (MOD-05-API-04, P-0399): one row per change, in its transaction (rule 7);
+  // the bulk revoke writes one per member it reaches, none when it reaches none.
+  'PATCH /admin/v1/members/{id}': mod05(
+    `${MEMBER_ACTIONS} › rectify changes only account fields, audited with names masked`,
+    ['member.update'],
+  ),
+  'POST /admin/v1/members/{id}/nickname/reset': mod05(
+    `${MEMBER_ACTIONS} › nickname reset: first name as nickname, old one held for nickname.hold_days`,
+    ['member.nickname.reset'],
+  ),
+  'POST /admin/v1/members/{id}/content/clear': mod05(
+    `${MEMBER_ACTIONS} › rule 8: content clear only empties fields, with a remove_content action`,
+    ['member.content.clear'],
+  ),
+  'POST /admin/v1/members/{id}/profile/hide': mod05(
+    `${MEMBER_ACTIONS} › hide sets restricted once; an already hidden profile keeps its reason`,
+    ['member.profile.hide'],
+  ),
+  'POST /admin/v1/members/{id}/sessions/revoke': mod05(
+    `${MEMBER_ACTIONS} › sessions revoke ends every live session with reason admin and denies them after commit`,
+    ['member.sessions.revoke'],
+  ),
+  'POST /admin/v1/members/sessions/revoke': mod05(
+    '../member-administration/member-actions.test.ts › bulk revoke: at most admin.bulk_action_max, duplicates once, out of scope and unknown are not_found',
+    [],
+    ['member.sessions.revoke'],
+  ),
+  'POST /admin/v1/members/{id}/grants': mod05(
+    `${MEMBER_ACTIONS} › rule 17: a comp grant ends, recomputes the role and leaves no drift`,
+    ['member.entitlement.grant'],
+  ),
+  'POST /admin/v1/members/{id}/credits': mod05(
+    `${MEMBER_ACTIONS} › a credit is recorded unapplied`,
+    ['member.credit.create'],
+  ),
 };
 
 /**
@@ -1131,8 +1190,10 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus MOD-13-API-09's three safety-desk writes (P-0587).
     // Plus MOD-13-API-09b's reveal (P-0588).
     // Plus MOD-10-API-10a's offer publish, refused (P-0523).
-    // Plus MOD-15-API-04's four settings and redirect writes (P-0579).
-    expect(writes.length).toBe(212);
+    // Plus MOD-10-API-10b's three A19 writes (P-0524).
+    // Plus MOD-10-API-10c's three A21 approval-gated changes (P-0528).
+    // Plus MOD-05-API-04's eight member actions (P-0399).
+    expect(writes.length).toBe(222);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
