@@ -1,0 +1,555 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
+import {
+  adminMfaFactors,
+  adminRolePermissions,
+  adminRoles,
+  adminSessions,
+  adminUserRoles,
+  adminUsers,
+} from '@1minitman/db/schema';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { createApp } from '../../app';
+import { createAdminGuards } from '../../platform/auth';
+import { testAppDeps } from '../../platform/observability/test-support';
+import type { ObjectRef, ObjectStorage } from '../../platform/storage';
+import { createAdminAccess, type AdminAccess } from '../admin-access';
+import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
+import { createAdminBillingStore } from './index';
+
+// MOD-10-API-10a (P-0523; [ADM A19], [ADM A21], [ADM A22], [ADM A23]; TRX-311) on PostgreSQL,
+// through the routes with a real admin session. Every billing row is synthetic and this run's own,
+// read back by id or by its member; the audit log is append-only, so its rows stay.
+
+const url = process.env.ADMIN_DATABASE_URL;
+
+type Who = { adminId: string; cookie: string };
+type Json = Record<string, unknown>;
+
+describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () => {
+  let database: Database;
+  let access: AdminAccess;
+  let app: ReturnType<typeof createApp>;
+  let bare: ReturnType<typeof createApp>;
+  const run = crypto.randomUUID().slice(0, 8);
+  const letters = run.replace(/[0-9]/g, (digit) => 'abcdefghij'[Number(digit)] ?? 'a');
+  const admins: string[] = [];
+  const roleIds: string[] = [];
+  const members: string[] = [];
+  const webhooks: string[] = [];
+  const runs: string[] = [];
+  const signed: ObjectRef[] = [];
+  let finance: Who;
+  let analyst: Who;
+  let outsider: Who;
+  let n = 0;
+
+  const makeAdmin = async (label: string, permissions: string[]): Promise<Who> => {
+    const adminId = await withAdminTx(database, async (tx) => {
+      const [role] = await tx
+        .insert(adminRoles)
+        .values({
+          key: `t_bill_${label}_${letters}`,
+          name: `Test ${label}`,
+          description: 'A19 test role',
+        })
+        .returning({ id: adminRoles.id });
+      roleIds.push(role!.id);
+      for (const permissionKey of permissions) {
+        await tx.insert(adminRolePermissions).values({ roleId: role!.id, permissionKey });
+      }
+      const [user] = await tx
+        .insert(adminUsers)
+        .values({
+          email: `bill.${label}.${run}@1minit.com`,
+          fullName: 'Synthetic Finance',
+          displayName: `Finance ${label}`,
+          status: 'active',
+          passwordHash: 'synthetic-not-a-real-hash',
+          passwordSetAt: new Date(),
+        })
+        .returning({ id: adminUsers.id });
+      await tx
+        .insert(adminUserRoles)
+        .values({ adminId: user!.id, roleId: role!.id, scopeKind: 'global' });
+      await tx.insert(adminMfaFactors).values({
+        adminId: user!.id,
+        kind: 'totp',
+        label: 'test',
+        totpSecretEnc: new Uint8Array([1]),
+        confirmedAt: new Date(),
+      });
+      return user!.id;
+    });
+    const [factor] = await database.db
+      .select({ id: adminMfaFactors.id })
+      .from(adminMfaFactors)
+      .where(eq(adminMfaFactors.adminId, adminId));
+    const issued = await access.sessions.issue({
+      adminId,
+      mfaFactorId: factor!.id,
+      idleMinutes: 30,
+    });
+    admins.push(adminId);
+    return {
+      adminId,
+      cookie: sessionCookie('local', issued.token, new Date(Date.now() + 3_600_000)).split(';')[0]!,
+    };
+  };
+
+  const storage = {
+    presignDownload: (ref: ObjectRef) => {
+      signed.push(ref);
+      return {
+        url: 'https://r2.test.invalid/receipt',
+        expiresAt: new Date('2027-01-01T00:05:00Z'),
+      };
+    },
+  } as unknown as ObjectStorage;
+
+  const makeApp = (withBilling: boolean) => {
+    const base = testAppDeps();
+    return createApp({
+      ...base,
+      surfaces: {
+        ...base.surfaces,
+        auth: { ...base.surfaces.auth, admin: createAdminGuards(access.ports) },
+        adminAccess: { readMe: access.readMe },
+        ...(withBilling
+          ? {
+              adminBilling: createAdminBillingStore(database),
+              invoiceStorage: { storage, bucket: 'exports' as const },
+            }
+          : {}),
+      },
+    });
+  };
+
+  beforeAll(async () => {
+    database = createDatabase({ url: url ?? '', surface: 'admin', appEnv: 'local', max: 4 });
+    access = createAdminAccess({ appEnv: 'local', database });
+    finance = await makeAdmin('finance', ['billing.read']);
+    analyst = await makeAdmin('analyst', ['analytics.read', 'offers.read', 'offers.publish']);
+    outsider = await makeAdmin('outsider', ['media.moderate']);
+    app = makeApp(true);
+    bare = makeApp(false);
+  });
+
+  afterAll(async () => {
+    await withAdminTx(database, async (tx) => {
+      const ids = sql`${`{${members.join(',')}}`}::uuid[]`;
+      if (members.length > 0) {
+        await tx.execute(sql`DELETE FROM invoices WHERE user_id = ANY(${ids})`);
+        await tx.execute(sql`DELETE FROM subscription_events WHERE subscription_id IN
+                               (SELECT id FROM subscriptions WHERE user_id = ANY(${ids}))`);
+        await tx.execute(sql`DELETE FROM trials WHERE user_id = ANY(${ids})`);
+        await tx.execute(sql`DELETE FROM transactions WHERE user_id = ANY(${ids})`);
+        await tx.execute(sql`DELETE FROM subscriptions WHERE user_id = ANY(${ids})`);
+        await tx.execute(sql`DELETE FROM users WHERE id = ANY(${ids})`);
+      }
+      if (runs.length > 0) {
+        await tx.execute(
+          sql`DELETE FROM reconciliation_runs WHERE id = ANY(${`{${runs.join(',')}}`}::uuid[])`,
+        );
+      }
+      if (webhooks.length > 0) {
+        await tx.execute(
+          sql`DELETE FROM webhook_events WHERE id = ANY(${`{${webhooks.join(',')}}`}::uuid[])`,
+        );
+      }
+      await tx.delete(adminUserRoles).where(inArray(adminUserRoles.adminId, admins));
+      await tx.delete(adminRolePermissions).where(inArray(adminRolePermissions.roleId, roleIds));
+      await tx.delete(adminRoles).where(inArray(adminRoles.id, roleIds));
+      await tx
+        .update(adminSessions)
+        .set({ revokedAt: new Date() })
+        .where(and(inArray(adminSessions.adminId, admins), isNull(adminSessions.revokedAt)));
+    });
+    await database.close();
+  });
+
+  const call = (who: Who, method: string, path: string, on = app) =>
+    on.request(`/admin/v1${path}`, {
+      method,
+      headers: {
+        cookie: who.cookie,
+        'cf-connecting-ip': '203.0.113.9',
+        ...(method === 'GET' ? {} : { 'idempotency-key': crypto.randomUUID() }),
+      },
+    });
+  const get = async (who: Who, path: string, on = app) => {
+    const res = await call(who, 'GET', path, on);
+    return {
+      status: res.status,
+      cache: res.headers.get('cache-control'),
+      body: (await res.json()) as Json,
+    };
+  };
+  const reasonOf = (body: Json) => String(body.type).split(':').pop();
+  const auditOf = async (targetId: string) =>
+    (
+      await database.db.execute<{ action: string }>(sql`
+        SELECT action FROM admin_audit_log WHERE target_id = ${targetId} ORDER BY id`)
+    ).map((r) => r.action);
+
+  const member = async () => {
+    n += 1;
+    const [row] = await database.db.execute<{ id: string }>(sql`
+      INSERT INTO users (email) VALUES (${`bill.${run}.${n}@example.test`}) RETURNING id::text AS id`);
+    members.push(row!.id);
+    return row!.id;
+  };
+  const priceOf = async (product: string, provider: string) => {
+    const [row] = await database.db.execute<{ id: string; product_id: number }>(sql`
+      SELECT pr.id::text AS id, pr.product_id FROM prices pr JOIN products p ON p.id = pr.product_id
+       WHERE p.code = ${product} AND pr.provider = ${provider}::payment_provider_t
+       ORDER BY pr.version DESC LIMIT 1`);
+    return row!;
+  };
+  const subscription = async (user: string, provider = 'flutterwave') => {
+    const p = await priceOf('gold_monthly', provider);
+    const [row] = await database.db.execute<{ id: string }>(sql`
+      INSERT INTO subscriptions (user_id, plan_code, price_id, provider, provider_subscription_id,
+                                 status, current_period_start, current_period_end)
+      VALUES (${user}::uuid, 'gold', ${p.id}::uuid, ${provider}::payment_provider_t,
+              ${`sub-${run}-${n}`}, 'active', now() - interval '5 days', now() + interval '25 days')
+      RETURNING id::text AS id`);
+    await database.db.execute(sql`
+      INSERT INTO subscription_events (subscription_id, event, to_plan, occurred_at)
+      VALUES (${row!.id}::uuid, 'created', 'gold', now() - interval '5 days')`);
+    return row!.id;
+  };
+  const payment = async (
+    user: string,
+    over: {
+      product?: string;
+      provider?: string;
+      subscription?: string;
+      failure?: string;
+      pending?: boolean;
+      environment?: string;
+    } = {},
+  ) => {
+    n += 1;
+    const provider = over.provider ?? 'flutterwave';
+    const p = await priceOf(over.product ?? 'gold_monthly', provider);
+    const [row] = await database.db.execute<{ id: string }>(sql`
+      INSERT INTO transactions (user_id, subscription_id, product_id, price_id, provider,
+                                provider_transaction_id, idempotency_key, kind, status,
+                                amount_usd_cents, payment_method, failure_code,
+                                fulfilment_pending_at, environment, occurred_at)
+      VALUES (${user}::uuid, ${over.subscription ?? null}::uuid, ${p.product_id}, ${p.id}::uuid,
+              ${provider}::payment_provider_t, ${`txn-${run}-${n}`}, ${`k-${run}-${n}`}, 'purchase',
+              'succeeded', 975, ${provider === 'flutterwave' ? 'card' : 'store'}::pay_method_t,
+              ${over.failure ?? null}, ${over.pending ? sql`now() - make_interval(mins => ${n})` : sql`NULL`},
+              ${over.environment ?? 'production'}, now() + make_interval(secs => ${n}))
+      RETURNING id::text AS id`);
+    return row!.id;
+  };
+  const invoice = async (user: string, transaction: string, rendered: boolean) => {
+    n += 1;
+    const [row] = await database.db.execute<{ id: string }>(sql`
+      INSERT INTO invoices (user_id, transaction_id, number, line_description, subtotal_usd_cents,
+                            total_usd_cents, billed_via, pdf_storage_key)
+      VALUES (${user}::uuid, ${transaction}::uuid, ${`1MM-2026-R${String(Date.now()).slice(-6)}${n}`},
+              'Gold, one month', 975, 975, 'flutterwave',
+              ${rendered ? `invoices/${run}/${n}.pdf` : null})
+      RETURNING id::text AS id`);
+    return row!.id;
+  };
+
+  test('A19 lists: subscriptions, transactions, receipts and webhooks, newest first, never cached', async () => {
+    const user = await member();
+    const sub = await subscription(user);
+    const older = await payment(user, { subscription: sub });
+    const newer = await payment(user, { subscription: sub, environment: 'sandbox' });
+    await invoice(user, older, true);
+    const subs = await get(finance, `/billing/subscriptions?user_id=${user}`);
+    expect(subs.status).toBe(200);
+    expect(subs.cache).toBe('no-store');
+    expect((subs.body.items as Json[]).map((s) => s.id)).toEqual([sub]);
+    expect((subs.body.items as Json[])[0]).toMatchObject({
+      plan: 'gold',
+      provider: 'flutterwave',
+      environment: 'production',
+      provider_subscription_id: expect.stringMatching(/^sub-/),
+    });
+    const money = await get(finance, `/billing/transactions?user_id=${user}`);
+    // Newest first; the sandbox row is shown and labelled.
+    expect((money.body.items as Json[]).map((t) => [t.id, t.environment])).toEqual([
+      [newer, 'sandbox'],
+      [older, 'production'],
+    ]);
+    const receipts = await get(finance, `/billing/invoices?user_id=${user}`);
+    expect((receipts.body.items as Json[]).map((i) => [i.transaction_id, i.rendered])).toEqual([
+      [older, true],
+    ]);
+    const event = await webhook({ permanent: true });
+    const [other] = await database.db.execute<{ id: string }>(sql`
+      INSERT INTO webhook_events (provider, event_id, event_type, signature_valid, payload, status)
+      VALUES ('resend', ${`ab-${run}-${crypto.randomUUID()}`}, 'email.bounced', true, '{}'::jsonb, 'failed')
+      RETURNING id::text AS id`);
+    webhooks.push(other!.id);
+    // Billing events only: another provider's event is never listed.
+    const all: Json[] = [];
+    let cursor: string | null = null;
+    do {
+      const page: { body: Json } = await get(
+        finance,
+        `/billing/webhooks?status=failed&limit=100${cursor ? `&cursor=${cursor}` : ''}`,
+      );
+      all.push(...(page.body.items as Json[]));
+      cursor = page.body.next_cursor as string | null;
+    } while (cursor);
+    expect(all.some((e) => e.id === other!.id)).toBe(false);
+    expect(all.some((e) => e.id === event)).toBe(true);
+    const events = await get(
+      finance,
+      '/billing/webhooks?provider=revenuecat&status=failed&limit=100',
+    );
+    expect((events.body.items as Json[]).find((e) => e.id === event)).toMatchObject({
+      status: 'failed',
+      last_error: 'unknown_member',
+      permanent: true,
+    });
+  });
+
+  const webhook = async (over: { permanent?: boolean } = {}) => {
+    const [row] = await database.db.execute<{ id: string }>(sql`
+      INSERT INTO webhook_events (provider, event_id, event_type, signature_valid, payload, status,
+                                  attempts, attempt_log)
+      VALUES ('revenuecat', ${`ab-${run}-${crypto.randomUUID()}`}, 'RENEWAL', true,
+              ${JSON.stringify({
+                event: { type: 'RENEWAL', app_user_id: 'synthetic', price: 9.75 },
+                data: {
+                  customer: {
+                    email: 'synthetic@example.test',
+                    phone_number: '+2340000000',
+                    name: 'Synthetic Person',
+                  },
+                  card: {
+                    first_6digits: '539983',
+                    last_4digits: '4242',
+                    type: 'MASTERCARD',
+                    token: 'x'.repeat(8),
+                    expiry: '09/32',
+                  },
+                  ip: '203.0.113.7',
+                  subscriber_attributes: {
+                    $email: { value: 'synthetic@example.test' },
+                    $displayName: { value: 'Syn' },
+                    $idfa: { value: 'idfa-synthetic' },
+                    $idfv: { value: 'idfv-synthetic' },
+                    $gpsAdId: { value: 'gps-synthetic' },
+                    $androidId: { value: 'android-synthetic' },
+                    $ip: { value: '203.0.113.8' },
+                  },
+                },
+              })}::text::jsonb,
+              'failed', 1,
+              ${JSON.stringify([{ at: new Date().toISOString(), error: 'unknown_member', ...(over.permanent ? { permanent: true } : {}) }])}::text::jsonb)
+      RETURNING id::text AS id`);
+    webhooks.push(row!.id);
+    return row!.id;
+  };
+
+  test('A19 detail reads: each writes exactly one view row; an unknown id is 404 and writes none', async () => {
+    const user = await member();
+    const sub = await subscription(user);
+    const paid = await payment(user, { subscription: sub });
+    const receipt = await invoice(user, paid, false);
+    const event = await webhook();
+
+    const one = await get(finance, `/billing/subscriptions/${sub}`);
+    expect(one.status).toBe(200);
+    expect(one.body).toMatchObject({
+      subscription: { id: sub },
+      events: [{ event: 'created', to_plan: 'gold' }],
+      transactions: [{ id: paid }],
+      trial: null,
+    });
+    expect(await auditOf(sub)).toEqual(['billing.subscription.view']);
+
+    const money = await get(finance, `/billing/transactions/${paid}`);
+    expect(money.body).toMatchObject({
+      transaction: { id: paid },
+      invoice: { id: receipt, rendered: false },
+      refunds: [],
+    });
+    expect(await auditOf(paid)).toEqual(['billing.transaction.view']);
+
+    const hook = await get(finance, `/billing/webhooks/${event}`);
+    expect(hook.body).toMatchObject({
+      webhook: { id: event },
+      // Personal fields are masked; identifiers, types and amounts stay (review of #513).
+      payload: {
+        event: { type: 'RENEWAL', app_user_id: 'synthetic', price: 9.75 },
+        data: {
+          customer: { email: '[masked]', phone_number: '[masked]', name: '[masked]' },
+          card: {
+            first_6digits: '[masked]',
+            last_4digits: '[masked]',
+            type: 'MASTERCARD',
+            token: '[masked]',
+            expiry: '[masked]',
+          },
+          ip: '[masked]',
+          subscriber_attributes: {
+            $email: '[masked]',
+            $displayName: '[masked]',
+            $idfa: '[masked]',
+            $idfv: '[masked]',
+            $gpsAdId: '[masked]',
+            $androidId: '[masked]',
+            $ip: '[masked]',
+          },
+        },
+      },
+      attempt_log: [{ error: 'unknown_member' }],
+    });
+    expect(await auditOf(event)).toEqual(['billing.webhook.view']);
+
+    const unknown = crypto.randomUUID();
+    for (const path of ['subscriptions', 'transactions', 'webhooks']) {
+      const res = await get(finance, `/billing/${path}/${unknown}`);
+      expect({ path, status: res.status, reason: reasonOf(res.body) }).toEqual({
+        path,
+        status: 404,
+        reason: 'not_found',
+      });
+    }
+    expect(await auditOf(unknown)).toEqual([]);
+  });
+
+  test('A19 pending fulfilment: each waiting payment with its cause and the refund form', async () => {
+    const user = await member();
+    const doubled = await payment(user, { pending: true, failure: 'subscription_exists' });
+    const changed = await payment(user, { pending: true, failure: 'subscription_changed' });
+    const badge = await payment(user, {
+      pending: true,
+      product: 'black_badge',
+      provider: 'google_play',
+    });
+    await payment(user); // settled: not listed
+    const found: Json[] = [];
+    let cursor: string | null = null;
+    do {
+      const page: { body: Json } = await get(
+        finance,
+        `/billing/pending-fulfilment?limit=100${cursor ? `&cursor=${cursor}` : ''}`,
+      );
+      found.push(...(page.body.items as Json[]));
+      cursor = page.body.next_cursor as string | null;
+    } while (cursor);
+    const mine = found.filter((r) => (r.transaction as Json).user_id === user);
+    expect(mine.map((r) => [(r.transaction as Json).id, r.cause, r.refund_path])).toEqual([
+      [badge, 'badge_unfulfilled', '/admin/v1/billing/refunds'],
+      [changed, 'subscription_changed', '/admin/v1/billing/refunds'],
+      [doubled, 'subscription_exists', '/admin/v1/billing/refunds'],
+    ]);
+  });
+
+  test('A19 receipt link: a rendered receipt is signed; unrendered 409; no bucket 503', async () => {
+    const user = await member();
+    const rendered = await invoice(user, await payment(user), true);
+    const waiting = await invoice(user, await payment(user), false);
+    signed.length = 0;
+    const link = await get(finance, `/billing/invoices/${rendered}/pdf`);
+    expect(link.body).toEqual({
+      url: 'https://r2.test.invalid/receipt',
+      expires_at: '2027-01-01T00:05:00.000Z',
+    });
+    expect(signed).toEqual([{ bucket: 'exports', key: expect.stringMatching(/^invoices\//) }]);
+    const early = await get(finance, `/billing/invoices/${waiting}/pdf`);
+    expect([early.status, reasonOf(early.body)]).toEqual([409, 'not_rendered']);
+    expect((await get(finance, `/billing/invoices/${crypto.randomUUID()}/pdf`)).status).toBe(404);
+    expect((await get(finance, `/billing/invoices/${rendered}/pdf`, bare)).status).toBe(503);
+  });
+
+  test('A19 drift and reconciliation: the drift list and a run with its differences', async () => {
+    const drift = await get(finance, '/billing/drift');
+    expect(drift.status).toBe(200);
+    expect(Array.isArray(drift.body.items)).toBe(true);
+    const [row] = await database.db.execute<{ id: string }>(sql`
+      INSERT INTO reconciliation_runs (provider, range_from, range_to, status, matched, missing_ours,
+                                       finished_at)
+      VALUES ('flutterwave', now() - interval '1 day', now(), 'completed', 3, 1, now())
+      RETURNING id::text AS id`);
+    runs.push(row!.id);
+    await database.db.execute(sql`
+      INSERT INTO reconciliation_items (first_run_id, provider, kind, provider_transaction_id)
+      VALUES (${row!.id}::uuid, 'flutterwave', 'missing_ours', ${`fw-${run}`})`);
+    const list = await get(finance, '/billing/reconciliation?limit=100');
+    expect((list.body.items as Json[]).find((r) => r.id === row!.id)).toMatchObject({
+      matched: 3,
+      missing_ours: 1,
+      status: 'completed',
+    });
+    const one = await get(finance, `/billing/reconciliation/${row!.id}`);
+    expect(one.body).toMatchObject({
+      run: { id: row!.id },
+      items: [{ kind: 'missing_ours', provider_transaction_id: `fw-${run}`, status: 'open' }],
+    });
+    expect((await get(finance, `/billing/reconciliation/${crypto.randomUUID()}`)).status).toBe(404);
+  });
+
+  test('A21: plans, current prices and every version, the matrix and trials', async () => {
+    const plans = await get(finance, '/plans');
+    expect((plans.body.items as Json[]).map((p) => p.code)).toEqual(['free', 'premium', 'gold']);
+    const current = await get(finance, '/prices');
+    const all = await get(finance, '/prices?history=true');
+    const currentItems = current.body.items as Json[];
+    expect(currentItems.length).toBeGreaterThan(0);
+    expect(currentItems.every((p) => p.valid_to === null)).toBe(true);
+    expect((all.body.items as Json[]).length).toBeGreaterThanOrEqual(currentItems.length);
+    const matrix = await get(finance, '/entitlements/matrix');
+    expect(matrix.body.version).toEqual(expect.any(Number));
+    expect((matrix.body.entitlements as Json[]).length).toBeGreaterThan(0);
+    expect(Object.keys(matrix.body.values as Json)).toContain('SUPER');
+    const user = await member();
+    const [trial] = await database.db.execute<{ id: string }>(sql`
+      INSERT INTO trials (user_id, identity_key_hash, provider, ends_at)
+      VALUES (${user}::uuid, decode(md5(${user}) || md5(${run}), 'hex'), 'app_store', now() + interval '3 days')
+      RETURNING id::text AS id`);
+    const trials = await get(finance, `/trials?user_id=${user}`);
+    expect((trials.body.items as Json[]).map((t) => [t.id, t.plan, t.provider])).toEqual([
+      [trial!.id, 'premium', 'app_store'],
+    ]);
+  });
+
+  test('A23 revenue: the daily view, or the ledger with sandbox rows', async () => {
+    const user = await member();
+    await payment(user, { environment: 'sandbox' });
+    const today = new Date().toISOString().slice(0, 10);
+    const view = await get(analyst, `/reports/revenue?from=${today}&to=${today}`);
+    expect(view.status).toBe(200);
+    expect(view.body.include_sandbox).toBe(false);
+    const ledger = await get(
+      analyst,
+      `/reports/revenue?from=${today}&to=${today}&include_sandbox=true`,
+    );
+    expect((ledger.body.rows as Json[]).some((r) => r.product === 'gold_monthly')).toBe(true);
+    const wide = await get(analyst, '/reports/revenue?from=2025-01-01&to=2026-12-31');
+    expect(wide.status).toBe(422);
+  });
+
+  test('A22: offers are read-only; publishing is 409 offers_disabled and writes nothing', async () => {
+    const offers = await get(analyst, '/offers');
+    expect(offers.status).toBe(200);
+    expect(offers.body.enabled).toBe(false);
+    const target = crypto.randomUUID();
+    const res = await call(analyst, 'POST', `/offers/${target}/publish`);
+    expect(res.status).toBe(409);
+    expect(reasonOf((await res.json()) as Json)).toBe('offers_disabled');
+    expect(await auditOf(target)).toEqual([]);
+  });
+
+  test('each read needs its own permission', async () => {
+    for (const path of ['/billing/subscriptions', '/plans', '/billing/drift']) {
+      expect({ path, status: (await get(outsider, path)).status }).toEqual({ path, status: 403 });
+    }
+    expect((await get(finance, '/reports/revenue?from=2026-12-01&to=2026-12-02')).status).toBe(403);
+    expect((await get(finance, '/offers')).status).toBe(403);
+    expect((await get(analyst, '/billing/subscriptions')).status).toBe(403);
+  });
+});

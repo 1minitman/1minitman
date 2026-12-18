@@ -7,6 +7,7 @@ import {
   postgresSupportMacroStore,
 } from '../help-admin';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
+import { createAdminBillingStore } from '../billing';
 import { insertFaceTemplateFixture, withSharedTablesLock } from '@1minitman/db/test-support';
 import {
   adminApprovals,
@@ -224,6 +225,8 @@ const A15_WRITE =
  * stops succeeding, fails the gate until it is driven to success or named here.
  */
 export const NO_SUCCESS: Record<string, string> = {
+  'POST /offers/{id}/publish':
+    'A22 is deferred (OD-01): publishing always answers 409 offers_disabled (MOD-10-API-10a)',
   'POST /support/tickets/{id}/messages':
     'needs a support ticket within scope, which the scan does not make; the support integration test proves the 2xx (MOD-14-API-03)',
   'POST /support/tickets/{id}/notes':
@@ -674,6 +677,10 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
     }
     // Search needs a term of 2 to 100 characters; with no provider registered it answers
     // `{ groups: [] }`, which is still scanned.
+    // A23 revenue (MOD-10-API-10a): a range of dates, at most 366 days.
+    if (path === '/reports/revenue') {
+      return `?from=${day.toISOString().slice(0, 10)}&to=${now.toISOString().slice(0, 10)}`;
+    }
     if (path === '/search') return '?q=scan';
     if (path === '/saved-views') return '?module=A98';
     // A17 related accounts are read per member; an unknown member answers 404.
@@ -871,6 +878,8 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       },
       console: { repository: createConsoleRepository(database) },
       // MOD-12-API-09: A18 Groups on the real store (no frames: nobody is connected).
+      // MOD-10-API-10a: the admin billing reads, scanned like every other read.
+      adminBilling: createAdminBillingStore(database),
       adminGroups: {
         groups: createGroupsAdmin({
           store: postgresGroupsAdminStore(database),

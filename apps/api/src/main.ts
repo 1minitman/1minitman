@@ -296,7 +296,11 @@ import {
   readApplicationView,
   redisPendingPhones,
 } from './modules/verification';
-import { createMemberBillingStore, invoiceStorageFromEnv } from './modules/billing';
+import {
+  createAdminBillingStore,
+  createMemberBillingStore,
+  invoiceStorageFromEnv,
+} from './modules/billing';
 import {
   createMemberDirectory,
   createMemberReveals,
@@ -1176,6 +1180,8 @@ const app = createApp({
     memberVerification: postgresVerificationStore(database),
     // MOD-10-API-05a: BL1 and BL2; sandbox rows never show in production (GAP-MOD10-35). Receipt
     // links are signed in R2_BUCKET_INVOICES; without it a rendered receipt answers 503.
+    // MOD-10-API-10a: A19, A21–A23 reads on the admin login.
+    adminBilling: createAdminBillingStore(adminDatabase),
     memberBilling: createMemberBillingStore(database, {
       environments: env.APP_ENV === 'production' ? ['production'] : ['production', 'sandbox'],
     }),
