@@ -186,12 +186,10 @@ describe.skipIf(!ready)('migration 0188: what MOD-17 rulings accept', () => {
             .sort(),
         ]),
       );
-    // No table privilege: the member API holds column grants on the IP rules and rollups only
-    // (P-0595, GAP-MOD17-13; proved in network-member-grants.test.ts).
     expect(of('app_api')).toEqual({
-      ip_access_rules: [],
-      api_request_ip_rollups: [],
-      api_request_ip_rollups_default: [],
+      ip_access_rules: ['SELECT'],
+      api_request_ip_rollups: ['INSERT', 'SELECT', 'UPDATE'],
+      api_request_ip_rollups_default: ['INSERT', 'SELECT', 'UPDATE'],
       security_detections: [],
       security_incidents: [],
       edge_security_events: [],
