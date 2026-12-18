@@ -86,6 +86,7 @@ import { createCaseExtras, createSafetyCasesModule } from '../safety-cases';
 import { createSafetyRulesModule } from '../safety-rules';
 import { postgresSafetyRisk, registerRiskExecutors } from '../safety-risk';
 import { postgresAdminAnalytics } from '../analytics-admin';
+import { postgresIncidents } from '../network-incidents';
 import { postgresSafetyReports } from '../safety-reports';
 import { postgresCmsSettingsStore, postgresCmsStore } from '../cms';
 import { createEscalations, postgresEscalationsStore } from '../meetups';
@@ -1069,6 +1070,8 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       // MOD-16-API-03 (P-0627): A36 Exports on the real store; the scan member's export below
       // carries a storage key that no answer may show.
       privacyExports: createAdminExportStore(database),
+      // MOD-17-API-05 (P-0656): A32 incidents on the real store; one is opened and contained below.
+      networkIncidents: postgresIncidents(database),
       // MOD-06-API-07: A12 on the real store.
       badgeReview: {
         review: createBadgeReviewModule({
@@ -2192,6 +2195,32 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
             await withTag('DELETE', viewPath, changed.headers.get('etag') ?? ''),
           );
           expect(removed.status).toBe(204);
+
+          // A32 incidents (MOD-17-API-05, P-0656): one opened and moved to contained behind its
+          // ETag, so the sweep reads both write answers for secrets.
+          const incident = await call(
+            'POST /network/incidents',
+            'POST',
+            '/network/incidents',
+            session,
+            {
+              title: `Scan incident ${run}`,
+              severity: 3,
+              category: 'scraping',
+              reason: 'The scan of every admin answer',
+            },
+          );
+          expect(incident.status).toBe(201);
+          const contained = await call(
+            'PATCH /network/incidents/{id}',
+            'PATCH',
+            `/network/incidents/${String(incident.json.id)}`,
+            session,
+            { status: 'contained', reason: 'The scan of every admin answer' },
+            false,
+            { 'if-match': incident.res.headers.get('etag') ?? '' },
+          );
+          expect(contained.status).toBe(200);
 
           // A12 (MOD-06-API-07): a synthetic member's paid, submitted application with its case,
           // a liveness session and a check whose vendor references are needles (rule 19: never in
