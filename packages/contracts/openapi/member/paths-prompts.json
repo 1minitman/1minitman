@@ -1,0 +1,148 @@
+{
+  "paths": {
+    "/v1/prompts": {
+      "get": {
+        "tags": [
+          "Member prompts"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "The prompt catalogue (PM8)",
+        "description": "Active prompts in their order; the words are each prompt’s `text_key`.",
+        "responses": {
+          "200": {
+            "description": "The active prompts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended",
+            "x-problem-codes": [
+              "suspended"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state",
+            "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "PromptList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Prompt"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "Prompt": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "exclusiveMinimum": 0
+          },
+          "key": {
+            "type": "string"
+          },
+          "text_key": {
+            "type": "string"
+          },
+          "allows_text": {
+            "type": "boolean"
+          },
+          "allows_voice": {
+            "type": "boolean"
+          },
+          "sort": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "text_key",
+          "allows_text",
+          "allows_voice",
+          "sort"
+        ]
+      }
+    }
+  }
+}

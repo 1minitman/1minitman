@@ -1,0 +1,321 @@
+{
+  "paths": {
+    "/v1/group-invites/{id}/accept": {
+      "post": {
+        "tags": [
+          "Groups"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Accept a group invite",
+        "description": "The invitee only (404 otherwise); 409 `not_pending` when expired or answered (rule 16); 409 `group_full`. Accepting needs what joining needs: the Black Badge (403 `entitlement`, upsell B0; GAP-MOD12-31), a group not paused (409 `group_paused`) and no ban (403 `group_banned`); the join and ask rules do not apply.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The invite and the membership.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupInviteAnswer"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `entitlement`: Entitlement required; `group_banned`: Group banned",
+            "x-problem-codes": [
+              "suspended",
+              "entitlement",
+              "group_banned"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`feature_disabled`: Feature disabled; `not_found`: Not found",
+            "x-problem-codes": [
+              "feature_disabled",
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `not_pending`: Not pending; `group_full`: Group full; `group_paused`: Group paused",
+            "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state",
+              "not_pending",
+              "group_full",
+              "group_paused"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
+            "x-problem-codes": [
+              "dependency_unavailable",
+              "maintenance"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/group-invites/{id}/decline": {
+      "post": {
+        "tags": [
+          "Groups"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Decline a group invite",
+        "description": "The invitee only; 409 `not_pending`.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The invite.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupInviteAnswer"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended",
+            "x-problem-codes": [
+              "suspended"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`feature_disabled`: Feature disabled; `not_found`: Not found",
+            "x-problem-codes": [
+              "feature_disabled",
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `not_pending`: Not pending",
+            "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state",
+              "not_pending"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
+            "x-problem-codes": [
+              "dependency_unavailable",
+              "maintenance"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "GroupInviteAnswer": {
+        "type": "object",
+        "properties": {
+          "invite": {
+            "$ref": "#/components/schemas/GroupInvite"
+          },
+          "membership": {
+            "$ref": "#/components/schemas/GroupMembership"
+          }
+        },
+        "required": [
+          "invite",
+          "membership"
+        ]
+      }
+    }
+  }
+}

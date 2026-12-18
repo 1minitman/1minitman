@@ -18,7 +18,12 @@ import { testAppDeps } from '../../platform/observability/test-support';
 import { adminScopes, createAdminAccess, type AdminAccess } from '../admin-access';
 import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
 import { createQueueRegistry } from '../review-queue';
-import { caseScopeSql, createSafetyCasesModule, type RestrictionPort } from './index';
+import {
+  caseScopeSql,
+  createSafetyCasesModule,
+  supportTicketCases,
+  type RestrictionPort,
+} from './index';
 
 // MOD-09-API-06 (P-0487) on PostgreSQL: A14 cases, rules 13–15 and 18–21 (TRX-279). Every row is
 // synthetic and this run's own (its members, reports and cases), removed after. Ordering tests run
@@ -494,6 +499,29 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
     expect((await call(global, 'GET', `/cases/${media!.id}`)).status).toBe(404);
   });
 
+  test("a support ticket's escalation case (P-0552) lists and shows on A14, with no report", async () => {
+    const userId = await member('GH');
+    const ticketId = crypto.randomUUID();
+    const { caseRef } = await withAdminTx(database, (tx) =>
+      supportTicketCases.open(tx, { ticketId, memberId: userId }),
+    );
+    expect(await listIds(global, '&country=GH')).toContain(caseRef);
+    const res = await call(global, 'GET', `/cases/${caseRef}`);
+    expect(res.status).toBe(200);
+    expect(await json(res)).toMatchObject({
+      id: caseRef,
+      kind: 'safety_escalation',
+      status: 'queued',
+      priority: CASE_PRIORITY.highest,
+      country: 'GH',
+      subject: { user_id: userId, erased: false },
+      source_table: 'support_tickets',
+      source_id: ticketId,
+      report: null,
+      claimed_by: null,
+    });
+  });
+
   test('the list filters and the detail: member.view is written for the subject', async () => {
     const harass = await reportCase({ reason: 'harass', country: 'GH' });
     expect(await listIds(global, '&country=GH&reason_key=harass')).toContain(harass.caseId);
@@ -628,6 +656,45 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
     // Decided: no second decision, no claim.
     expect((await decide(global, kase.caseId, { decision: 'dismiss' })).status).toBe(409);
     expect((await claim(global, kase.caseId)).status).toBe(409);
+  });
+
+  test('GAP-MOD09-76: a macro_id must be an active safety macro of the same decision', async () => {
+    const tag = crypto.randomUUID().slice(0, 8);
+    const macro = async (name: string, decision: string, active: boolean) =>
+      (
+        await database.db.execute<{ id: string }>(sql`
+          INSERT INTO admin_macros (domain, name, decision, reason_code, is_active)
+          VALUES ('safety', ${`${name} ${tag}`}, ${decision}::moderation_action_t, 'harassment',
+                  ${active})
+          RETURNING id::text AS id`)
+      )[0]!.id;
+    const dismissMacro = await macro('Dismiss', 'dismiss', true);
+    const warnMacro = await macro('Warn', 'warn', true);
+    const retired = await macro('Retired dismiss', 'dismiss', false);
+    // A support macro of the same decision, active: not a safety macro.
+    const [support] = await database.db.execute<{ id: string }>(sql`
+      INSERT INTO admin_macros (domain, name, decision, reason_code, body, is_active)
+      VALUES ('support', ${`Support dismiss ${tag}`}, 'dismiss'::moderation_action_t, 'harassment',
+              '{"en": "Thanks"}'::jsonb, true)
+      RETURNING id::text AS id`);
+    const kase = await reportCase();
+    expect((await claim(global, kase.caseId)).status).toBe(200);
+    for (const macroId of [warnMacro, retired, support!.id, crypto.randomUUID()]) {
+      const refused = await decide(global, kase.caseId, { decision: 'dismiss', macro_id: macroId });
+      expect(refused.status).toBe(422);
+      expect(JSON.stringify(await json(refused))).toContain('macro_id');
+    }
+    expect(await caseOf(kase.caseId)).toMatchObject({ status: 'claimed' });
+    const res = await decide(global, kase.caseId, { decision: 'dismiss', macro_id: dismissMacro });
+    expect(res.status).toBe(200);
+    const [ledger] = await database.db.execute<{ macro_id: string }>(sql`
+      SELECT macro_id::text AS macro_id FROM moderation_actions
+       WHERE case_id = ${kase.caseId}::uuid`);
+    expect(ledger).toEqual({ macro_id: dismissMacro });
+    // The ledger keeps the used macro; the three never used go.
+    await database.db.execute(sql`
+      DELETE FROM admin_macros
+       WHERE id IN (${warnMacro}::uuid, ${retired}::uuid, ${support!.id}::uuid)`);
   });
 
   test('GAP-MOD09-40: a sanction answers 503 without MOD-05 and changes nothing', async () => {

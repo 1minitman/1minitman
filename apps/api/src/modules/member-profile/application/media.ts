@@ -15,6 +15,10 @@ import {
 import {
   isSlotted,
   MAX_SLOTS,
+  limitsOfKind,
+  hasSignature,
+  matchesSignature,
+  pdfEvidenceRefused,
   parseUploadLimits,
   planMain,
   planOrder,
@@ -52,6 +56,8 @@ export interface MediaServiceDeps {
   queue: MediaJobQueue;
   logger: Logger;
   now?: () => Date;
+  /** `APP_ENV`: in production PDF evidence is refused until GAP-MOD04-43 closes. */
+  appEnv?: string;
 }
 
 export interface UploadRequest {
@@ -133,18 +139,47 @@ export const createMediaService = (deps: MediaServiceDeps) => {
     const cap = isSlotted(request.kind) ? await capOf(memberId, request.kind) : null;
     const { asset, ttlSeconds } = await deps.store.inTransaction(memberId, async (tx) => {
       const limits = await limitsOf(tx);
-      if (!limits.mimeTypes[request.kind].includes(mimeType)) {
+      const own = limitsOfKind(limits, request.kind);
+      if (!own) {
+        // P-0503 (PLACEHOLDER): no evidence limit is invented; an owner sets them.
+        throw new ProblemError('dependency_unavailable', {
+          detail: 'evidence upload limits are not set',
+        });
+      }
+      if (!own.mimeTypes.includes(mimeType)) {
         throw new ProblemError('unsupported_media_type', {
           detail: `this type is not accepted for a ${request.kind}`,
         });
       }
-      const maxBytes = limits.maxBytes[request.kind];
+      // An allowed type the complete step cannot recognise would fail after the upload: refuse it
+      // now (an admin added it to media.upload.mime_types without a signature; P-0518).
+      if (!hasSignature(mimeType)) {
+        throw new ProblemError('unsupported_media_type', {
+          detail: 'this type cannot be checked yet; ask support',
+        });
+      }
+      // GAP-MOD04-43: a PDF reaches a person only once a sanitiser cleans it; not in production yet.
+      if (pdfEvidenceRefused(deps.appEnv, request.kind, mimeType)) {
+        throw new ProblemError('validation', {
+          errors: [
+            {
+              path: 'mime_type',
+              code: 'not_allowed',
+              message: 'PDF evidence is not accepted yet; send a photo of the document',
+            },
+          ],
+        });
+      }
+      const maxBytes = own.maxBytes;
       if (request.bytes > maxBytes) {
         throw new ProblemError('payload_too_large', { limit: maxBytes });
       }
-      if (isSlotted(request.kind) && !(await tx.biometricConsentGranted())) {
+      // Rule 7 (P-0671, TRX-451): refused only while the newest biometric consent is a withdrawal.
+      // A member with no record yet may upload: MOD-06 asks for the grant (B3) after a main photo,
+      // and the worker matches a face only against a live template, which needs that grant.
+      if (isSlotted(request.kind) && (await tx.biometricConsentWithdrawn())) {
         throw new ProblemError('consent_missing', {
-          detail: 'photos and clips need biometric consent',
+          detail: 'photos and clips are refused while biometric consent is withdrawn',
         });
       }
       // The same file again while its upload is open: the same asset, a fresh URL.
@@ -220,7 +255,7 @@ export const createMediaService = (deps: MediaServiceDeps) => {
       return {
         asset: own,
         slots: own.status === 'quarantine' ? [] : await tx.slots(),
-        maxBytes: limits?.maxBytes[own.kind as MediaUploadKind] ?? 0,
+        maxBytes: limits ? (limitsOfKind(limits, own.kind as MediaUploadKind)?.maxBytes ?? 0) : 0,
       };
     });
     if (asset.status !== 'quarantine') return stateOf(asset, slotOf(slots, asset.id));
@@ -250,6 +285,12 @@ export const createMediaService = (deps: MediaServiceDeps) => {
     if (digest.sha256 !== asset.sha256) {
       await discard(asset.storage_key);
       throw mismatch('hash_mismatch');
+    }
+    // Every upload's first bytes must be those of its declared type, so a renamed file is refused
+    // here and never reaches the transcoder or a person (GAP-MOD04-43; P-0518, TRX-304).
+    if (!matchesSignature(asset.mime_type, digest.head)) {
+      await discard(asset.storage_key);
+      throw mismatch('type_mismatch');
     }
 
     const plan = isSlotted(asset.kind) ? await planOf(memberId) : null;

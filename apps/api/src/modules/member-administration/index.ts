@@ -45,3 +45,104 @@ export { createRowReveals } from './application/row-reveal';
 export { createMember360Store, SECTION_SPECS } from './infrastructure/member-360-store';
 export { createRowRevealStore } from './infrastructure/row-reveal-store';
 export { mountMember360Routes, type Member360RoutesDeps } from './http/member-360-routes';
+// MOD-05-API-03b (TRX-218): the remaining tabs' view rules, the reference catalogues and the
+// denied-reveal audit.
+export { MEMBER_PII_REVEAL_DENIED_ACTION, type RevealDeniedCause } from './application/reveal';
+export {
+  NARROW_VIEW,
+  REFERENCE_CATALOGUES,
+  TIMELINE_SKIPPED_ACTIONS,
+  VIEW_FLAGS,
+  VIEW_PERMISSIONS,
+  type TabView,
+} from './domain/member-360';
+export { memberScope } from './infrastructure/member-scope';
+export { recordRevealDenied } from './infrastructure/reveal-store';
+// MOD-05-API-07: the member's standing and appeals, and the account signal.
+export {
+  createStandingService,
+  type AccountStanding,
+  type StandingService,
+  type StandingServiceDeps,
+} from './application/standing';
+export {
+  createAppealService,
+  type AppealService,
+  type AppealServiceDeps,
+} from './application/appeals';
+export type { AccountSignal } from './application/account-signal';
+export type {
+  LegalPendingItem,
+  LegalPendingPort,
+  StandingStore,
+  StandingTx,
+} from './application/standing-ports';
+export { postgresStandingStore, standingTx } from './infrastructure/standing-store';
+export { createAccountSignal, type AccountSignalDeps } from './infrastructure/account-signal';
+export {
+  mountStandingRoutes,
+  STANDING_STATUSES,
+  type StandingRoutesDeps,
+} from './http/member-standing-routes';
+
+// MOD-05-API-04: non-sanction member actions (rectify, nickname reset, content clear, hide,
+// sessions revoke, comp grant, credit).
+export {
+  createMemberActions,
+  type MemberActionDeps,
+  type MemberActions,
+} from './application/member-actions';
+export type {
+  BillingPort,
+  MemberActionStore,
+  MemberScope,
+  SessionDenyList,
+} from './application/member-actions-ports';
+export {
+  postgresMemberActionStore,
+  type MemberActionStoreDeps,
+} from './infrastructure/member-actions-store';
+export { noopBillingPort } from './infrastructure/billing-port';
+export { postgresMemberScope } from './infrastructure/action-scope';
+export { mountMemberActionRoutes, type MemberActionRoutesDeps } from './http/member-action-routes';
+// MOD-05-API-02: the member directory and "export selected" (P-0396; TRX-211, GAP-MOD05-08).
+export { directoryScope, searchOf, type DirectoryFilters } from './domain/directory';
+export {
+  createMemberDirectory,
+  DIRECTORY_PERMISSION,
+  IDENTIFIER_SEARCH_ACTION,
+  type MemberDirectory,
+} from './infrastructure/directory-store';
+export {
+  MEMBER_EXPORT_ACTION,
+  memberExportExecutor,
+  registerMemberExportExecutors,
+} from './infrastructure/member-export-executor';
+export { mountMemberDirectoryRoutes, type DirectoryRoutesDeps } from './http/directory-routes';
+// MOD-05-API-05: restrict, suspend and lift; the guard's restriction reader; the billing port.
+export { createSanctions, type Sanctions, type SanctionsDeps } from './application/sanctions';
+export type { MemberSessionRevoker, SanctionActor } from './application/sanction-ports';
+export {
+  DEFAULT_SANCTION_DURATIONS,
+  parseSanctionDurations,
+  recomputedStatus,
+} from './domain/sanctions';
+export {
+  liveKinds,
+  postgresSanctionStore,
+  settleAccountStatus,
+  unhideProfile,
+  type SanctionStore,
+} from './infrastructure/sanction-store';
+export { postgresRestrictionReader } from './infrastructure/restriction-reader';
+export { mountSanctionRoutes, type SanctionRoutesDeps } from './http/sanction-routes';
+
+// MOD-05-API-06: ban, unban and duplicate resolution through approvals.
+export {
+  memberBanExecutor,
+  memberDuplicateExecutor,
+  memberUnbanExecutor,
+  registerMemberAdminExecutors,
+  type BanExecutorDeps,
+} from './infrastructure/ban-executors';
+export { mountBanRoutes, type BanRoutesDeps } from './http/ban-routes';

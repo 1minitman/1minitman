@@ -5,9 +5,9 @@
   "main": "expo-router/entry",
   "description": "Member app for iOS and Android: Expo, Expo Router, NativeWind. Talks to /v1.",
   "scripts": {
-    "dev": "dotenv -e ../../.env.development -- expo start",
-    "ios": "dotenv -e ../../.env.development -- expo start --ios",
-    "android": "dotenv -e ../../.env.development -- expo start --android",
+    "dev": "dotenv -e ../../.env.development -- expo start --dev-client",
+    "ios": "dotenv -e ../../.env.development -- expo start --dev-client --ios",
+    "android": "dotenv -e ../../.env.development -- expo start --dev-client --android",
     "typecheck": "tsc --noEmit",
     "test": "jest --coverage && node --test \"scripts/**/*.test.mjs\"",
     "test:watch": "jest --watch",

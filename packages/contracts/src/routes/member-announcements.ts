@@ -5,12 +5,11 @@ import {
   MemberAnnouncementQuerySchema,
 } from '../schemas/announcements';
 import { MEMBER_TOKEN_SECURITY, problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operation';
+import { memberGuardProblems } from './member-guard';
 
 // A member's in-app announcements (MOD-11-API-05c-b; D1 banner, D16 card; TRX-037, TRX-174;
 // GAP-MOD11-04, -41, -46, -47).
 
-/** Refusals of the member guard (GAP-MOD03-62) that the catalogue words today. */
-const MEMBER_GUARD = ['unauthenticated', 'session_expired', 'suspended'] as const;
 const member = {
   tags: ['Member announcements'],
   security: MEMBER_TOKEN_SECURITY,
@@ -29,7 +28,7 @@ export const listMemberAnnouncementsRoute = createRoute({
     "member's locale, else `en` (rule 14). A member who is not `active` sees none (GAP-MOD11-46).",
   request: { query: MemberAnnouncementQuerySchema },
   responses: {
-    ...problemResponses('validation', ...MEMBER_GUARD, 'dependency_unavailable'),
+    ...problemResponses('validation', ...memberGuardProblems(), 'dependency_unavailable'),
     200: {
       description: 'The announcements, possibly none.',
       content: { 'application/json': { schema: MemberAnnouncementListSchema } },
@@ -50,7 +49,7 @@ export const dismissMemberAnnouncementRoute = createRoute({
   responses: {
     ...problemResponses(
       'validation',
-      ...MEMBER_GUARD,
+      ...memberGuardProblems(),
       'not_found',
       'illegal_state',
       'dependency_unavailable',

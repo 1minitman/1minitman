@@ -73,13 +73,21 @@ export {
   type PushTokenMemberDeps,
 } from './http/push-token-member-routes';
 export { createMemberPushTokens, type MemberPushTokens } from './infrastructure/member-push-tokens';
+// P-0560: the member e-mail unsubscribe under /public/v1.
+export {
+  mountEmailUnsubscribeRoutes,
+  type EmailUnsubscribeDeps,
+} from './http/email-unsubscribe-routes';
 // MOD-11-API-03: NT1 preferences and the D16 inbox.
 export {
   mountPreferenceMemberRoutes,
   type PreferenceMemberDeps,
 } from './http/preference-member-routes';
 export {
+  createEmailUnsubscribe,
   createMemberPreferences,
+  unsubscribeTokenHash,
+  type EmailUnsubscribe,
   type MemberPreferences,
 } from './infrastructure/member-preferences';
 export { createMemberActivity, type MemberActivity } from './infrastructure/member-activity';

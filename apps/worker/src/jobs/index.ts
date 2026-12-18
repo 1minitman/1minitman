@@ -3,18 +3,26 @@ import type { JobDefinition } from '../platform/job';
 import { adminBreakGlassExpire } from './admin-break-glass-expire';
 import { adminGrantsExpireAudit } from './admin-grants-expire-audit';
 import { approvalsExpire } from './approvals-expire';
+import { billingGrace, billingTrialReminder, webhooksRetry } from './billing-jobs';
+import { billingDisputesSync } from './billing-disputes-sync';
+import { billingSync } from './billing-sync';
 import { badgeAutodecide } from './badge-autodecide';
 import { spotlightSchedule } from './spotlight-schedule';
 import { spotlightStart } from './spotlight-start';
+import { feedRefill } from './feed-refill';
+import { checkinDue, checkinEscalate } from './checkin-jobs';
 import { dmExpire } from './dm-expire';
 import { introExpire } from './intro-expire';
 import { auditVerifyChain } from './audit-verify-chain';
+import { blocksFinalize } from './blocks-finalize';
 import { badgeReminders } from './badge-reminders';
+import { meetupReminders } from './meetup-reminders';
 import { badgeRefundsFromProcess, createBadgeRefund } from './badge-refund';
 import { casesReleaseStale } from './cases-release-stale';
 import { createLivenessPurge, livenessVendorFromProcess } from './liveness-purge';
 import { authDeviceChallengesExpire } from './auth-device-challenges-expire';
 import { authOnboardingPurge } from './auth-onboarding-purge';
+import { evidencePurge } from './evidence-purge';
 import { createBackupsDump } from './backups-dump';
 import { createExportsAdminBuild } from './exports-admin-build';
 import { createExportsAdminPurge } from './exports-admin-purge';
@@ -35,14 +43,24 @@ import { livenessTemplateSettingsFromProcess } from '../verification/liveness-te
 import { createMediaTranscribe } from './media-transcribe';
 import { createRetentionPurge } from './retention-purge';
 import { mediaRetentionPart } from '../media/purge';
+import { unsubscribeTokensRetentionPart } from '../notifications/unsubscribe-tokens-retention';
 import { placeholderTranscriber } from '../media/transcriber';
 import { deliverySettingsFromProcess } from '../notifications/settings';
 import { createNotificationsDeliver } from './notifications-deliver';
 import { partitionsEnsure } from './partitions-ensure';
 import { partitionsRetain } from './partitions-retain';
+import { restrictionsExpire } from './restrictions-expire';
 import { createVendorHealth } from './vendor-health';
 import { cooldownsPurge } from './cooldowns-purge';
+import { groupInvitesExpire } from './group-invites-expire';
+import { newsletterPurge } from './newsletter-purge';
 import { quotaReset } from './quota-reset';
+import { createContactRetention } from './contact-retention';
+import { helpStaleReview } from './help-stale-review';
+import { createWebUploadsPurge } from './web-uploads-purge';
+import { createWebUploadsScan } from './web-uploads-scan';
+import { placeholderUploadScanner } from '../web-uploads/scanner';
+import { webUploadStorageFromProcess } from '../web-uploads/storage';
 
 export { pendingJobs } from './pending';
 
@@ -63,8 +81,12 @@ export const jobs: JobDefinition[] = [
     storage: mediaStorageFromProcess,
     faceMatcher: placeholderFaceMatcherFromProcess,
   }) as JobDefinition,
-  // MOD-07-WRK-01 (P-0435): feed.refill waits for the deck's wiring follow-up (pending).
+  // MOD-07-WRK-01 (P-0435; feed.refill P-0622, TRX-405).
   cooldownsPurge,
+  feedRefill,
+  groupInvitesExpire,
+  // MOD-11-API-07 (P-0559): the website newsletter's 7- and 30-day deletions.
+  newsletterPurge,
   quotaReset,
   partitionsEnsure,
   partitionsRetain,
@@ -75,6 +97,15 @@ export const jobs: JobDefinition[] = [
   }),
   auditVerifyChain,
   approvalsExpire,
+  // MOD-10-API-03 (P-0508, TRX-296): RevenueCat events, polled every minute (0116).
+  billingSync,
+  // MOD-10-WRK-01 (P-0521, TRX-309): grace reminders and lapse, store trial reminders, and the
+  // retry of failed billing webhook events.
+  billingGrace,
+  billingTrialReminder,
+  webhooksRetry,
+  // MOD-10-API-08b (P-0520): Flutterwave chargebacks, hourly, with the due alerts.
+  billingDisputesSync,
   // MOD-06-WRK-01 (P-0418, TRX-230): the Black Badge auto-decision sweep.
   badgeAutodecide,
   // MOD-07-WRK-02 (P-0436, TRX-240): Spotlight planning and turns.
@@ -83,9 +114,14 @@ export const jobs: JobDefinition[] = [
   // MOD-08-WRK-01 and -03 (P-0440, P-0441, TRX-242, TRX-245): intro and DM request expiry.
   introExpire,
   dmExpire,
+  // MOD-13-WRK-02 (P-0564, TRX-349): the safety check-in at its time, and the missed check-in.
+  checkinDue,
+  checkinEscalate,
   // Member auth (MOD-03-WRK-01).
   authDeviceChallengesExpire,
   authOnboardingPurge,
+  // Evidence uploads nothing uses, once media.evidence_unattached_days is set (P-0505, GAP-MOD04-28).
+  evidencePurge,
   // Console exports (MOD-01-WRK-02): settings read when each job runs.
   createExportsAdminBuild({ storage: exportStorageFromProcess }),
   createExportsAdminPurge({
@@ -111,6 +147,9 @@ export const jobs: JobDefinition[] = [
   badgeReminders,
   createBadgeRefund({ refunds: badgeRefundsFromProcess }),
   createLivenessPurge({ vendor: livenessVendorFromProcess }),
+  // MOD-13-WRK-01 (P-0623, TRX-406): group event reminders (N08), date invite expiry and meet-up
+  // completion.
+  meetupReminders,
   // MOD-08-WRK-04 (TRX-268): the message purge; held messages kept (migration 0093).
   messagesPurge,
   // MOD-08-WRK-02 (TRX-269): the intro purge; the media buckets are read when each run starts, so
@@ -131,5 +170,27 @@ export const jobs: JobDefinition[] = [
       storage: mediaStorageFromProcess,
       appEnv: process.env.APP_ENV ?? 'local',
     }),
+    unsubscribeTokensRetentionPart(),
   ]),
+  // Deferred block effects after the undo window (MOD-09-WRK-02, TRX-286).
+  blocksFinalize,
+  // MOD-14-WRK-01 (P-0567, TRX-352): website uploads and submissions. The scan runs the
+  // PLACEHOLDER scanner (GAP-MOD14-37) until the owner-reserved ClamAV PR (DEC-036); the quarantine
+  // bucket is read when each run starts.
+  createWebUploadsScan({
+    storage: webUploadStorageFromProcess,
+    scanner: placeholderUploadScanner(process.env.APP_ENV ?? 'local'),
+    appEnv: process.env.APP_ENV ?? 'local',
+  }),
+  createWebUploadsPurge({
+    storage: webUploadStorageFromProcess,
+    appEnv: process.env.APP_ENV ?? 'local',
+  }),
+  createContactRetention({
+    storage: webUploadStorageFromProcess,
+    appEnv: process.env.APP_ENV ?? 'local',
+  }),
+  helpStaleReview,
+  // Ended restrictions and suspensions lifted (MOD-05-WRK-01, TRX-217).
+  restrictionsExpire,
 ];

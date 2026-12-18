@@ -10,7 +10,7 @@ import {
   timestamp,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { bytea, citext, TIMESTAMPTZ } from './types';
+import { bytea, citext, sha256Hash, TIMESTAMPTZ } from './types';
 
 // Notifications [TR §4.2]. Constraints, indexes and foreign keys are owned by the SQL
 // migrations; models carry only what queries need: names, types, nullability, defaults.
@@ -149,6 +149,19 @@ export const emailSuppressions = pgTable('email_suppressions', {
 });
 
 /**
+ * Member e-mail unsubscribe links (migration 0192, P-0560): the SHA-256 of the token only, one
+ * member and category each, valid until `expires_at`. No app role reads it: the functions
+ * `issue_email_unsubscribe_token` and `email_unsubscribe_target` are the only way in.
+ */
+export const emailUnsubscribeTokens = pgTable('email_unsubscribe_tokens', {
+  tokenHash: sha256Hash('token_hash').primaryKey(),
+  userId: uuid('user_id').notNull(),
+  categoryKey: text('category_key').notNull(),
+  createdAt: timestamp('created_at', TIMESTAMPTZ).notNull().defaultNow(),
+  expiresAt: timestamp('expires_at', TIMESTAMPTZ).notNull(),
+});
+
+/**
  * MOD-13's messages to trusted contacts and their replies; bodies are not stored [SQL]. Read
  * here only, for the A26 log (GAP-MOD11-25).
  */
@@ -163,6 +176,11 @@ export const trustedContactMessages = pgTable('trusted_contact_messages', {
   status: deliveryStatus().notNull().default('queued'),
   createdAt: timestamp('created_at', TIMESTAMPTZ).notNull().defaultNow(),
   channel: notifChannel(),
+  // The sender's retry state (migration 0176, P-0582, TRX-367).
+  attempts: smallint().notNull().default(0),
+  nextAttemptAt: timestamp('next_attempt_at', TIMESTAMPTZ),
+  leaseUntil: timestamp('lease_until', TIMESTAMPTZ),
+  lastError: text('last_error'),
 });
 
 /**

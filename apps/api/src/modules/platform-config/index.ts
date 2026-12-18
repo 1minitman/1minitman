@@ -186,3 +186,4 @@ export {
   type ConfigKind,
   type ConfigNews,
 } from './infrastructure/config-news';
+export { requestApproval, type ApprovalRequester } from './http/approval-request';

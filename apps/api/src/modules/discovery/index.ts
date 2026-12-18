@@ -11,8 +11,11 @@ import type { PublishToUser, ReactionOutbox } from './application/ports';
 import { createReactions, type Reactions } from './application/reactions';
 import type { ServedSet } from './application/served-set';
 import type { RestrictionCheck } from './application/shared-ports';
+import { createSpecQuota, type SpecQuota } from './application/spec-quota';
 import { postgresReactionStore } from './infrastructure/postgres-reaction-store';
 import { postgresRestrictionCheck } from './infrastructure/postgres-restriction-check';
+import { postgresSpecLedger } from './infrastructure/postgres-spec-ledger';
+import { redisQuotaCache } from './infrastructure/redis-quota-cache';
 import { redisServedSet } from './infrastructure/redis-served-set';
 
 // MOD-07-API-04: reactions, undo, rewind; the served set
@@ -55,6 +58,32 @@ export {
   servedKey,
 } from './infrastructure/redis-served-set';
 
+// MOD-07-API-03: the daily spec-view quota. The deck reads `remaining()` and answers 402 with
+// `capPayload()`; spending happens only on a reaction (no spend is exported).
+export {
+  capPayload,
+  createSpecQuota,
+  QUOTA_BLACK_BADGE_UPSELL,
+  QUOTA_PREMIUM_UPSELL,
+  quotaState,
+  quotaUpsell,
+  type QuotaCache,
+  type QuotaExhaustedDetails,
+  type QuotaSnapshot,
+  type QuotaState,
+  type SpecQuota,
+  type SpecQuotaDeps,
+  type SpecViewLedger,
+  unverifiedRole,
+} from './application/spec-quota';
+export { postgresSpecLedger } from './infrastructure/postgres-spec-ledger';
+export {
+  QUOTA_TIMEOUT_MS,
+  quotaExpiresAt,
+  quotaKey,
+  redisQuotaCache,
+} from './infrastructure/redis-quota-cache';
+
 export interface DiscoveryModuleDeps {
   database: Database;
   redis: Pick<RedisClient, 'send'>;
@@ -71,10 +100,13 @@ export interface DiscoveryModuleDeps {
 
 export const createDiscoveryModule = (
   deps: DiscoveryModuleDeps,
-): { reactions: Reactions; servedSet: ServedSet } => {
+): { reactions: Reactions; servedSet: ServedSet; specQuota: SpecQuota } => {
   const servedSet = deps.servedSet ?? redisServedSet(deps.redis);
+  const specLedger = postgresSpecLedger(deps.database);
+  const quotaCache = redisQuotaCache(deps.redis);
   return {
     servedSet,
+    specQuota: createSpecQuota({ ledger: specLedger, cache: quotaCache, logger: deps.logger }),
     reactions: createReactions({
       store: postgresReactionStore(deps.database),
       servedSet,
@@ -83,6 +115,8 @@ export const createDiscoveryModule = (
       outbox: deps.outbox,
       publish: deps.publish,
       logger: deps.logger,
+      specLedger,
+      quotaCache,
     }),
   };
 };
@@ -109,7 +143,6 @@ export {
   DECK_REFILL_BELOW,
   distanceBand,
   parseDistanceBands,
-  rankCandidates,
   type DeckCandidate,
 } from './domain/deck';
 export { postgresDeckReader } from './infrastructure/deck-reader';
@@ -186,3 +219,50 @@ export {
   unreadBadgeKey,
 } from './infrastructure/likes-store';
 export { postgresMatchReader } from './infrastructure/match-store';
+// P-0618 (TRX-403): the cards' photo signer and consent check, shared by the spec profile, the
+// likes list and the match views (and the deck, P-0621).
+export { databaseAppliedSpecConsent, variantCardPhotoSigner } from './infrastructure/card-ports';
+// P-0621 (TRX-404): the deck's adapters and its route.
+export {
+  postgresCandidateSource,
+  redisRefillQueue,
+  resolverDeckEntitlements,
+  specQuotaPort,
+} from './infrastructure/deck-adapters';
+export { mountDeckRoute, type DeckRouteDeps } from './http/deck-routes';
+
+// MOD-07-API-07 (P-0433, TRX-236): D2 status.
+export {
+  blockedNoteCode,
+  effectivePresence,
+  INVISIBLE_ENTITLEMENT,
+  INVISIBLE_UPSELL,
+  PRESENCE_VALUES,
+  type MemberStatus,
+  type MemberStatusView,
+  type Presence,
+} from './domain/status';
+export {
+  createMemberStatus,
+  type MemberStatusDeps,
+  type MemberStatusService,
+  type StatusStore,
+} from './application/status';
+export { postgresStatusStore } from './infrastructure/status-store';
+export { mountStatusRoutes, type StatusRoutesDeps } from './http/status-routes';
+
+// P-0437 (TRX-238): the live presence writer on the socket heartbeat.
+export {
+  createPresenceWriter,
+  isActiveNow,
+  PRESENCE_PREF_TTL_SECONDS,
+  PRESENCE_TTL_SECONDS,
+  type LivePresenceStore,
+  type PreferenceSource,
+  type PresenceWriter,
+} from './application/presence';
+export {
+  postgresPreferenceSource,
+  presencePrefKey,
+  redisLivePresence,
+} from './infrastructure/presence-store';

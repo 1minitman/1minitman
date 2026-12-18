@@ -17,6 +17,8 @@ import { testAppDeps } from '../../platform/observability/test-support';
 import { adminScopes, createAdminAccess, type AdminAccess } from '../admin-access';
 import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
 import { createVariantSigner } from '../member-profile';
+import { adminReportGetRoute } from '@1minitman/contracts/routes';
+import { expectContract } from '../../surfaces/contract-response.test-support';
 import { postgresSafetyReports, type SafetyReports } from './index';
 
 // MOD-09-API-07 on PostgreSQL (P-0491; rules 15–18; TRX-283): A14 reports triage, resolve and
@@ -322,6 +324,38 @@ describe.skipIf(!url || !ownerUrl)('A14 reports on PostgreSQL', () => {
     const evidence = await call(ghana, 'POST', `/reports/${ng.id}/evidence`, { reason });
     expect(evidence.status).toBe(404);
     expect((await auditOf(ng.id)).length).toBe(0);
+  });
+
+  test('one report by id (P-0653): the list’s item and its version; out of scope or unknown is 404; nothing audited', async () => {
+    const ng = await report({ country: 'NG' });
+    const theirs = await report({ claimedBy: other.adminId });
+    const route = adminReportGetRoute;
+    const got = await call(global, 'GET', `/reports/${ng.id}`);
+    const one = (await expectContract(route, got, 200)) as Json;
+    const listed = (
+      (await json(await call(global, 'GET', `/reports?public_ref=${await refOf(ng.id)}`)))
+        .items as Json[]
+    )[0]!;
+    expect(one).toEqual(listed);
+    // The ETag is the version a triage asks for.
+    const etag = got.headers.get('etag')!;
+    expect(
+      (
+        await call(
+          global,
+          'PATCH',
+          `/reports/${ng.id}`,
+          { severity: 2, reason },
+          { 'if-match': etag },
+        )
+      ).status,
+    ).toBe(200);
+    await expectContract(route, await call(ghana, 'GET', `/reports/${ng.id}`), 404);
+    await expectContract(route, await call(queue, 'GET', `/reports/${theirs.id}`), 404);
+    await expectContract(route, await call(global, 'GET', `/reports/${crypto.randomUUID()}`), 404);
+    await expectContract(route, await call(global, 'GET', '/reports/not-a-uuid'), 422);
+    expect((await auditOf(theirs.id)).length).toBe(0);
+    expect((await auditOf(ng.id)).map((row) => row.action)).toEqual(['report.triage']);
   });
 
   test('rule 15: a queue reviewer sees unclaimed reports and their own claims, not another’s', async () => {

@@ -387,4 +387,6 @@ export const blocks = pgTable('blocks', {
     .default(sql`(now() + '00:00:06'::interval)`),
   unblockedAt: timestamp('unblocked_at', TIMESTAMPTZ),
   unblockVia: text('unblock_via').$type<UnblockVia>(),
+  /** When `finalize_block()` applied the block's irreversible effects (migration 0106, P-0497). */
+  finalizedAt: timestamp('finalized_at', TIMESTAMPTZ),
 });
