@@ -3,12 +3,13 @@ import type { JobDefinition } from '../platform/job';
 import { adminBreakGlassExpire } from './admin-break-glass-expire';
 import { adminGrantsExpireAudit } from './admin-grants-expire-audit';
 import { approvalsExpire } from './approvals-expire';
+import { billingGrace, billingTrialReminder, webhooksRetry } from './billing-jobs';
 import { billingDisputesSync } from './billing-disputes-sync';
 import { billingSync } from './billing-sync';
 import { badgeAutodecide } from './badge-autodecide';
 import { spotlightSchedule } from './spotlight-schedule';
 import { spotlightStart } from './spotlight-start';
-import { reportsUrgentNotify } from './reports-urgent-notify';
+import { feedRefill } from './feed-refill';
 import { checkinDue, checkinEscalate } from './checkin-jobs';
 import { dmExpire } from './dm-expire';
 import { introExpire } from './intro-expire';
@@ -42,17 +43,20 @@ import { livenessTemplateSettingsFromProcess } from '../verification/liveness-te
 import { createMediaTranscribe } from './media-transcribe';
 import { createRetentionPurge } from './retention-purge';
 import { mediaRetentionPart } from '../media/purge';
+import { unsubscribeTokensRetentionPart } from '../notifications/unsubscribe-tokens-retention';
 import { placeholderTranscriber } from '../media/transcriber';
 import { deliverySettingsFromProcess } from '../notifications/settings';
 import { createNotificationsDeliver } from './notifications-deliver';
 import { partitionsEnsure } from './partitions-ensure';
 import { partitionsRetain } from './partitions-retain';
+import { restrictionsExpire } from './restrictions-expire';
 import { createVendorHealth } from './vendor-health';
 import { cooldownsPurge } from './cooldowns-purge';
 import { groupInvitesExpire } from './group-invites-expire';
 import { newsletterPurge } from './newsletter-purge';
 import { quotaReset } from './quota-reset';
 import { createContactRetention } from './contact-retention';
+import { contactRoute } from './contact-route';
 import { helpStaleReview } from './help-stale-review';
 import { createWebUploadsPurge } from './web-uploads-purge';
 import { createWebUploadsScan } from './web-uploads-scan';
@@ -78,8 +82,9 @@ export const jobs: JobDefinition[] = [
     storage: mediaStorageFromProcess,
     faceMatcher: placeholderFaceMatcherFromProcess,
   }) as JobDefinition,
-  // MOD-07-WRK-01 (P-0435): feed.refill waits for the deck's wiring follow-up (pending).
+  // MOD-07-WRK-01 (P-0435; feed.refill P-0622, TRX-405).
   cooldownsPurge,
+  feedRefill,
   groupInvitesExpire,
   // MOD-11-API-07 (P-0559): the website newsletter's 7- and 30-day deletions.
   newsletterPurge,
@@ -95,12 +100,15 @@ export const jobs: JobDefinition[] = [
   approvalsExpire,
   // MOD-10-API-03 (P-0508, TRX-296): RevenueCat events, polled every minute (0116).
   billingSync,
+  // MOD-10-WRK-01 (P-0521, TRX-309): grace reminders and lapse, store trial reminders, and the
+  // retry of failed billing webhook events.
+  billingGrace,
+  billingTrialReminder,
+  webhooksRetry,
   // MOD-10-API-08b (P-0520): Flutterwave chargebacks, hourly, with the due alerts.
   billingDisputesSync,
   // MOD-06-WRK-01 (P-0418, TRX-230): the Black Badge auto-decision sweep.
   badgeAutodecide,
-  // MOD-09 rule 2 (P-0651, TRX-432): urgent reports ring the safety desk's bell.
-  reportsUrgentNotify,
   // MOD-07-WRK-02 (P-0436, TRX-240): Spotlight planning and turns.
   spotlightSchedule,
   spotlightStart,
@@ -163,6 +171,7 @@ export const jobs: JobDefinition[] = [
       storage: mediaStorageFromProcess,
       appEnv: process.env.APP_ENV ?? 'local',
     }),
+    unsubscribeTokensRetentionPart(),
   ]),
   // Deferred block effects after the undo window (MOD-09-WRK-02, TRX-286).
   blocksFinalize,
@@ -183,4 +192,9 @@ export const jobs: JobDefinition[] = [
     appEnv: process.env.APP_ENV ?? 'local',
   }),
   helpStaleReview,
+  // Ended restrictions and suspensions lifted (MOD-05-WRK-01, TRX-217).
+  restrictionsExpire,
+  // P-0640 (TRX-424, migration 0198): a website submission's ticket and safety case, every minute
+  // (plan rule 17; GAP-MOD14-31).
+  contactRoute,
 ];
