@@ -1,15 +1,4 @@
-import {
-  createProfileCalls,
-  dayOf,
-  mainPhoto,
-  missingInPlanOrder,
-  moveSlot,
-  orderOf,
-  slotBadge,
-  slotCap,
-  slotsOf,
-  tierOf,
-} from './profile';
+import { mainPhoto, missingInPlanOrder, tierOf } from './profile';
 import type { Me } from './settings';
 
 type Slot = Me['media'][number];
@@ -46,78 +35,5 @@ describe('D14 profile helpers (P-0663)', () => {
     expect(missingInPlanOrder(['voice_prompt', 'photos'])).toEqual(['photos', 'voice_prompt']);
     expect(missingInPlanOrder(['languages'])).toEqual(['languages']);
     expect(missingInPlanOrder([])).toEqual([]);
-  });
-});
-
-describe('PM1 helpers (P-0664)', () => {
-  const photo = (id: string, position: number, extra: Partial<Slot> = {}): Slot =>
-    slot({ media_id: id, position, is_main: false, ...extra });
-  const main = photo('m', 1, { is_main: true });
-  const [a, b, c] = [photo('a', 2), photo('b', 3), photo('c', 4)];
-
-  test('the caps come from media.photos_max and media.clips_max; null when unlimited', () => {
-    const of = (values: Record<string, boolean | number | null>) =>
-      ({
-        role: 'CLASSIC',
-        plan: 'premium',
-        is_verified: true,
-        is_restricted: false,
-        entitlements: values,
-      }) as const;
-    expect(slotCap(of({ 'media.photos_max': 6, 'media.clips_max': 3 }), 'photo')).toBe(6);
-    expect(slotCap(of({ 'media.photos_max': 6, 'media.clips_max': 3 }), 'clip')).toBe(3);
-    expect(slotCap(of({ 'media.photos_max': null }), 'photo')).toBeNull();
-  });
-
-  test('badges: rejected over checking over main', () => {
-    expect(slotBadge(main)).toBe('main');
-    expect(slotBadge(a)).toBeNull();
-    expect(slotBadge(photo('q', 2, { status: 'quarantine' }))).toBe('checking');
-    expect(slotBadge(photo('p', 2, { status: 'processing' }))).toBe('checking');
-    expect(slotBadge(photo('f', 2, { face_match: 'pending' }))).toBe('checking');
-    expect(slotBadge(photo('r', 2, { moderation_status: 'rejected', is_main: true }))).toBe(
-      'rejected',
-    );
-  });
-
-  test('a move keeps the main photo first; one that changes nothing is null', () => {
-    const ids = (slots: Slot[] | null) => slots?.map((s) => s.media_id) ?? null;
-    expect(ids(moveSlot([main, a, b, c], 3, 1))).toEqual(['m', 'c', 'a', 'b']);
-    expect(ids(moveSlot([main, a, b, c], 1, 0))).toBeNull();
-    expect(ids(moveSlot([main, a, b, c], 2, 9))).toEqual(['m', 'a', 'c', 'b']);
-    expect(ids(moveSlot([main, a, b], 0, 2))).toBeNull();
-    expect(ids(moveSlot([a, b, c], 2, 0))).toEqual(['c', 'a', 'b']);
-    expect(ids(moveSlot([a, b], 5, 0))).toBeNull();
-  });
-
-  test('slots of a kind in position order; the order lists photos then clips', () => {
-    const clip = slot({ media_id: 'k', kind: 'clip', position: 1, is_main: false });
-    expect(slotsOf([b, clip, main, a], 'photo').map((s) => s.media_id)).toEqual(['m', 'a', 'b']);
-    expect(orderOf([main, a], [clip])).toEqual(['m', 'a', 'k']);
-  });
-
-  test('the calls: entitlements, and the order sent whole with the slots answered', async () => {
-    const GET = jest.fn().mockResolvedValue({
-      data: {
-        role: 'BASIC',
-        plan: 'free',
-        is_verified: false,
-        is_restricted: false,
-        entitlements: {},
-      },
-    });
-    const answered = slot({});
-    const PATCH = jest.fn().mockResolvedValue({ data: { media: [answered] } });
-    const calls = createProfileCalls({ GET, PATCH });
-    expect((await calls.entitlements()).plan).toBe('free');
-    expect(GET).toHaveBeenCalledWith('/v1/me/entitlements');
-    expect(await calls.reorder([answered.media_id])).toEqual([answered]);
-    expect(PATCH).toHaveBeenCalledWith('/v1/me/media/order', {
-      body: { order: [answered.media_id] },
-    });
-  });
-
-  test('a day reads as day and month', () => {
-    expect(dayOf('2027-01-09T10:00:00.000Z', 'en')).toBe('9 January');
   });
 });

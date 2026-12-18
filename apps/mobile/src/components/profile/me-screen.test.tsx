@@ -149,15 +149,14 @@ describe('D14 My profile', () => {
     expect(screen.queryByTestId('me.strength.hint')).toBeNull();
   });
 
-  it('the gear opens Settings and Edit profile opens PM1; the hidden entries are not shown', async () => {
+  it('the gear opens Settings; the hidden entries are not shown', async () => {
     await withQueries();
     // The gear is in the loading header too: press the loaded screen's own (P-0666's lesson).
     await screen.findByText('Ada');
     await fireEvent.press(screen.getByTestId('me.settings'));
     expect(mockRouter.push).toHaveBeenCalledWith('/settings');
-    await fireEvent.press(screen.getByTestId('me.edit'));
-    expect(mockRouter.push).toHaveBeenLastCalledWith('/profile/edit');
     expect(screen.queryByText(/Preview/)).toBeNull();
+    expect(screen.queryByText(/Edit profile/)).toBeNull();
   });
 
   it('the gear opens Settings while the profile is still loading', async () => {

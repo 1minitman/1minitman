@@ -24,7 +24,7 @@ const RING_COLOUR = {
  * D14 My profile (MOD-04-MOB-01, P-0663): the main photo in its tier ring, the nickname, the tier
  * name, and profile strength with what is missing, from `GET /v1/me`. The gear opens D17
  * Settings. Loading shows a skeleton, a failed read says so with a retry, and offline shows the
- * cached profile. Edit profile opens PM1 (P-0664). Hidden for now: "Preview as others"
+ * cached profile. Hidden for now: Edit profile until PM1 is built (P-0664), "Preview as others"
  * (no self-preview endpoint, GAP-MOD04-44), and the D15 / BL1 plan entries until those screens
  * exist (GAP-MOD04-45). The photo uses React Native's Image; expo-image waits for the next
  * dev-client rebuild.
@@ -113,14 +113,6 @@ export default function MyProfile() {
           <Text variant="body-sm" muted testID="me.tier">
             {t(`me.tier.${tier}`)}
           </Text>
-        </View>
-        <View className="mt-4">
-          <Button
-            label={t('me.edit')}
-            variant="secondary"
-            testID="me.edit"
-            onPress={() => router.push('/profile/edit')}
-          />
         </View>
 
         {profile ? (
