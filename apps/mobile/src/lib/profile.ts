@@ -1,4 +1,6 @@
-import { STRENGTH_ELEMENTS } from '@1minitman/contracts';
+import { MediaSlotsSchema, MeEntitlementsSchema, STRENGTH_ELEMENTS } from '@1minitman/contracts';
+import type { z } from 'zod';
+import { api, parseResponse } from './api';
 import type { Me } from './settings';
 
 /**
@@ -38,3 +40,94 @@ export const mainPhoto = (media: readonly MediaSlot[]): MediaSlot | null =>
  */
 export const missingInPlanOrder = (hint: readonly StrengthElement[]): StrengthElement[] =>
   STRENGTH_ELEMENTS.filter((element) => hint.includes(element));
+
+// ---- PM1 Edit profile (MOD-04-MOB-01b, P-0664) ----
+
+export type MeEntitlements = z.infer<typeof MeEntitlementsSchema>;
+export type SlotKind = MediaSlot['kind'];
+export type SlotBadge = 'main' | 'checking' | 'rejected';
+
+export const ENTITLEMENTS_KEY = ['me', 'entitlements'] as const;
+
+type Call = (path: string, init?: { body?: unknown }) => Promise<{ data?: unknown }>;
+/** The verbs PM1 uses, as `api` has them (tests pass their own). */
+export interface ProfileClient {
+  GET: Call;
+  PATCH: Call;
+}
+
+export interface ProfileCalls {
+  entitlements: () => Promise<MeEntitlements>;
+  /** `PATCH /v1/me/media/order`: every slot once, in the new order; answers the slots. */
+  reorder: (order: string[]) => Promise<MediaSlot[]>;
+}
+
+export const createProfileCalls = (client: ProfileClient): ProfileCalls => ({
+  entitlements: async () =>
+    parseResponse(MeEntitlementsSchema, (await client.GET('/v1/me/entitlements')).data),
+  reorder: async (order) =>
+    parseResponse(
+      MediaSlotsSchema,
+      (await client.PATCH('/v1/me/media/order', { body: { order } })).data,
+    ).media,
+});
+
+/** The app's calls, on the signed member client. */
+export const profileCalls = createProfileCalls(api as unknown as ProfileClient);
+
+/** A kind's slot cap from the entitlements (`media.photos_max`, `media.clips_max`); null: none. */
+export const slotCap = (entitlements: MeEntitlements, kind: SlotKind): number | null => {
+  const value =
+    entitlements.entitlements[kind === 'photo' ? 'media.photos_max' : 'media.clips_max'];
+  return typeof value === 'number' ? value : null;
+};
+
+/**
+ * A slot's badge: MAIN for the main photo; CHECKING while the file is in quarantine or processing
+ * or its face check is pending; rejected when moderation refused it. Otherwise none.
+ */
+export const slotBadge = (slot: MediaSlot): SlotBadge | null => {
+  if (slot.moderation_status === 'rejected') return 'rejected';
+  if (
+    slot.status === 'quarantine' ||
+    slot.status === 'processing' ||
+    slot.face_match === 'pending'
+  ) {
+    return 'checking';
+  }
+  return slot.is_main ? 'main' : null;
+};
+
+/** One kind's slots in position order. */
+export const slotsOf = (media: readonly MediaSlot[], kind: SlotKind): MediaSlot[] =>
+  media.filter((slot) => slot.kind === kind).sort((a, b) => a.position - b.position);
+
+/**
+ * Moves a slot within its kind. The main photo stays first (rule 11): nothing moves into its
+ * place and it does not move. Returns null when the move changes nothing.
+ */
+export const moveSlot = (
+  slots: readonly MediaSlot[],
+  from: number,
+  to: number,
+): MediaSlot[] | null => {
+  const pinned = slots[0]?.is_main ? 1 : 0;
+  const target = Math.min(Math.max(to, pinned), slots.length - 1);
+  if (from < pinned || from === target || from >= slots.length) return null;
+  const next = [...slots];
+  const [moved] = next.splice(from, 1);
+  next.splice(target, 0, moved!);
+  return next;
+};
+
+/** The order `PATCH /v1/me/media/order` takes: every slot once, photos then clips. */
+export const orderOf = (photos: readonly MediaSlot[], clips: readonly MediaSlot[]): string[] =>
+  [...photos, ...clips].map((slot) => slot.media_id);
+
+/** A day as the member reads it, e.g. "9 January" (PM1's next nickname change). */
+export const dayOf = (iso: string, locale: string): string =>
+  new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : locale, {
+    day: 'numeric',
+    month: 'long',
+    timeZone: 'UTC',
+  }).format(new Date(iso));
