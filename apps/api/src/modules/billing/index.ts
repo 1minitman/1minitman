@@ -115,3 +115,8 @@ export {
   mountAdminBillingReadRoutes,
   type AdminBillingReadRoutesDeps,
 } from './http/admin-billing-routes';
+export {
+  createAdminBillingWrites,
+  resyncEventId,
+  type AdminBillingWrites,
+} from './infrastructure/admin-billing-writes';

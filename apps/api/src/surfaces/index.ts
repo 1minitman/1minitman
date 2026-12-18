@@ -42,6 +42,7 @@ import {
   mountAdminBillingReadRoutes,
   mountMemberBillingRoutes,
   type AdminBillingStore,
+  type AdminBillingWrites,
   type MemberBillingStore,
 } from '../modules/billing';
 import type { Bucket, ObjectStorage } from '../platform/storage';
@@ -576,6 +577,8 @@ export interface SurfaceDeps {
   memberBilling?: MemberBillingStore;
   /** MOD-10-API-10a: the admin billing reads (A19, A21–A23). Absent, each answers 503. */
   adminBilling?: AdminBillingStore;
+  /** MOD-10-API-10b: the A19 writes. Absent, each answers 503 after its guard. */
+  adminBillingWrites?: AdminBillingWrites;
   /** The receipt PDFs' storage; absent, `GET /v1/me/invoices/{id}/pdf` answers 503. */
   invoiceStorage?: { storage: ObjectStorage; bucket: Bucket };
   /** MOD-07-API-07: D2 status. */
@@ -1018,6 +1021,8 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.admin,
       ...(deps.adminBilling ? { billing: deps.adminBilling } : {}),
       ...(deps.invoiceStorage ? { invoices: deps.invoiceStorage } : {}),
+      ...(deps.adminBillingWrites ? { writes: deps.adminBillingWrites } : {}),
+      idempotency: deps.idempotency,
     });
     mountCmsAdminRoutes(router, {
       guards: deps.auth.admin,
