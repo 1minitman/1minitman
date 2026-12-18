@@ -42,6 +42,7 @@ import { createMediaTranscribe } from './media-transcribe';
 import { createRetentionPurge } from './retention-purge';
 import { mediaRetentionPart } from '../media/purge';
 import type { RetentionPart } from '../retention/parts';
+import { appealEvidenceRetentionPart } from '../retention/appeal-evidence';
 import { reportEvidenceRetentionPart } from '../retention/report-evidence';
 import { placeholderTranscriber } from '../media/transcriber';
 import { deliverySettingsFromProcess } from '../notifications/settings';
@@ -73,6 +74,7 @@ export const retentionParts: RetentionPart[] = [
     appEnv: process.env.APP_ENV ?? 'local',
   }),
   reportEvidenceRetentionPart(),
+  appealEvidenceRetentionPart(),
 ];
 
 /**

@@ -39,10 +39,11 @@ test('no job is both handled and pending, and none is listed twice', () => {
   expect(names).toHaveLength(84);
 });
 
-test('retention.purge runs the media part, then report evidence (P-0652, TRX-433)', () => {
+test('retention.purge runs the media part, then report evidence, then appeal evidence (P-0652, P-0655)', () => {
   expect(retentionParts.map((part) => [part.name, part.owner])).toEqual([
     ['media', 'MOD-04'],
     ['report-evidence', 'MOD-09'],
+    ['appeal-evidence', 'MOD-09'],
   ]);
   expect(jobs.filter((job) => job.name === 'retention.purge')).toHaveLength(1);
 });
