@@ -48,3 +48,24 @@ test('retention.purge runs media, unsubscribe tokens, report evidence, then appe
   ]);
   expect(jobs.filter((job) => job.name === 'retention.purge')).toHaveLength(1);
 });
+
+// P-0708 (review of #677): the registered erasure.run reads APP_ENV when it runs and fails closed:
+// unset or empty is refused like production, before it touches the database.
+test('the registered erasure.run refuses to run when APP_ENV is unset or empty', async () => {
+  const job = jobs.find((j) => j.name === 'erasure.run');
+  expect(job).toBeDefined();
+  const saved = process.env.APP_ENV;
+  const context = {
+    database: {} as never,
+    logger: { debug() {}, info() {}, warn() {}, error() {} },
+  } as unknown as Parameters<NonNullable<typeof job>['handle']>[1];
+  try {
+    delete process.env.APP_ENV;
+    await expect(job!.handle({}, context)).rejects.toThrow('erasure.run refuses to run');
+    process.env.APP_ENV = '';
+    await expect(job!.handle({}, context)).rejects.toThrow('erasure.run refuses to run');
+  } finally {
+    if (saved === undefined) delete process.env.APP_ENV;
+    else process.env.APP_ENV = saved;
+  }
+});

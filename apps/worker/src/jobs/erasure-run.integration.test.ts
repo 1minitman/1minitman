@@ -14,6 +14,7 @@ import {
 } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
 import { createErasureRun, ErasureRefusedError, runErasure } from './erasure-run';
+import { createExportBuild, memberExportKey } from './export-build';
 
 // erasure.run on PostgreSQL with an S3 double, as app_worker (MOD-16-WRK-02 part two, P-0697;
 // TRX-474; 1MM-DB-06 §6.3–§6.4; MOD-16 rule 19). Fixtures are written by the owner login; every run
@@ -429,6 +430,57 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('erasure.run', () => {
     }
   });
 
+  // P-0708 (TRX-486): an export build and an erasure of the same member, interleaved both ways.
+  test('a build that finishes after the erasure deleted its row removes its own archive', async () => {
+    const { userId: me, deletionId } = await dueMember();
+    const [request] = await owner<{ id: string }[]>`
+      INSERT INTO data_export_requests (user_id, status, requested_on, requested_at)
+      VALUES (${me}::uuid, 'requested', CURRENT_DATE, now() - interval '1 day')
+      RETURNING id::text AS id`;
+    const logger = recordingLogger();
+    let erased = 0;
+    await createExportBuild({
+      storage: () => exportsOk,
+      media: () => media,
+      // The erasure runs after the archive is stored and before the build ends its claim.
+      beforeFinish: async () => {
+        erased = (await runErasure(worker, storage, { onlyIds: [deletionId] })).executed;
+      },
+    }).handle({}, { database: worker, logger });
+
+    expect(erased).toBe(1);
+    expect(
+      await owner`SELECT 1 FROM data_export_requests WHERE id = ${request!.id}::uuid`.then(
+        (r) => r.length,
+      ),
+    ).toBe(0);
+    expect(await headObject(exportsOk.target, memberExportKey(request!.id))).toBeNull();
+    expect(logger.lines.some((line) => line.message.includes('archive removed'))).toBe(true);
+  });
+
+  test('an archive recorded after the erasure deleted the ones it saw is deleted after the transaction', async () => {
+    const { userId: me, deletionId } = await dueMember();
+    const [request] = await owner<{ id: string }[]>`
+      INSERT INTO data_export_requests (user_id, status, requested_on, requested_at, claimed_at)
+      VALUES (${me}::uuid, 'building', CURRENT_DATE, now(), now())
+      RETURNING id::text AS id`;
+    const key = memberExportKey(request!.id);
+
+    const counts = await runErasure(worker, storage, {
+      onlyIds: [deletionId],
+      // A build finishes between the archive deletes and the transaction.
+      afterArchives: async () => {
+        await put(exportsOk.target, key, new Uint8Array([7, 8, 9]));
+        await owner`
+          UPDATE data_export_requests SET status = 'ready', storage_key = ${key}, bytes = 3,
+                 ready_at = now(), link_expires_at = now() + interval '7 days'
+           WHERE id = ${request!.id}::uuid`;
+      },
+    });
+    expect(counts).toEqual(expect.objectContaining({ executed: 1, exports: 1 }));
+    expect(await headObject(exportsOk.target, key)).toBeNull();
+  });
+
   test('a held member is skipped and counted; a deletion not yet due is left alone', async () => {
     const held = await dueMember();
     const image = await photo(held.userId);
@@ -483,7 +535,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('erasure.run', () => {
       createErasureRun({
         media: () => (configured ? media : { ok: false, missing: ['R2_BUCKET_ORIGINALS'] }),
         exports: () => (configured ? exportsOk : { ok: false, missing: ['R2_BUCKET_EXPORTS'] }),
-        appEnv,
+        appEnv: () => appEnv,
       });
     const aborted = AbortSignal.abort();
     await expect(

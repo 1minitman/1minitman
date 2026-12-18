@@ -37,6 +37,7 @@ export const NAMED_STEP_TABLES: Readonly<Record<string, string>> = {
   story_consents: 'stories',
   face_templates: 'faceTemplate',
   media_assets: 'media',
+  data_export_requests: 'exports',
   safety_escalations: 'safety',
   age_verification_requests: 'ageChecks',
   reports: 'detach',
@@ -66,6 +67,7 @@ export const NAMED_DELETES: ReadonlySet<string> = new Set([
   'media_assets',
   'entitlement_grants',
   'role_history',
+  'data_export_requests',
 ]);
 
 /** A row a named step handles: every non-delete row, and the deletes of NAMED_DELETES. */
@@ -302,7 +304,7 @@ const billing = async (tx: Tx, member: string) => {
 export const eraseMemberRows = async (
   tx: Tx,
   input: { deletionId: string; member: string; keepFaceFingerprint: boolean },
-): Promise<StepCounts> => {
+): Promise<{ counts: StepCounts; exportKeys: string[] }> => {
   const { member } = input;
   // MOD-10's erasure port (GAP-MOD10-72): the member's web plan is cancelled through billing.sync's
   // hand-off, once per subscription (a second call adds nothing); a store plan keeps billing.
@@ -343,10 +345,23 @@ export const eraseMemberRows = async (
     rows += deleted.length;
   }
   counts.rows = rows;
+  // The export rows go last and hand back their archive keys (P-0708): a build that finished after
+  // the job deleted the archives it could see has recorded a key since, and the job deletes that
+  // object once this transaction commits. A build still running finds its row gone and deletes its
+  // own archive (export-build.ts).
+  const exportKeys = (
+    await rowsOf<{ storage_key: string | null }>(
+      tx,
+      sql`DELETE FROM data_export_requests WHERE user_id = ${member}::uuid RETURNING storage_key`,
+    )
+  )
+    .map((r) => r.storage_key)
+    .filter((key): key is string => key !== null);
+  counts.exports = exportKeys.length;
   // The proof of erasure stays (DB-06 §6.3), without the member's own words.
   await tx.execute(sql`
     UPDATE account_deletions SET status = 'executed', executed_at = now(), reason_note = NULL,
            error = NULL
      WHERE id = ${input.deletionId}::uuid`);
-  return counts;
+  return { counts, exportKeys };
 };
