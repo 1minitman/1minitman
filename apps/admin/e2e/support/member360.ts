@@ -179,3 +179,65 @@ export const answerMember360 = (console: FakeConsole, reads: string[] = []) => {
     };
   });
 };
+
+export const RESTRICTION_ID = '0191a2b3-c4d5-7e6f-8a9b-bbbbbbbbbbbb';
+export const BAN_APPROVAL = '0191a2b3-c4d5-7e6f-8a9b-cccccccccccc';
+
+/** A11 (P-0690): the member's sanction options (P-0695) and the writes the dialogs send. */
+export const answerMemberActions = (console: FakeConsole) => {
+  console.answer(`GET /admin/v1/members/${M360}/sanction-options`, () => ({
+    status: 200,
+    json: {
+      reasons: [
+        {
+          code: 'harassment',
+          category: 'harass',
+          label_key: 'reason.sanction.harassment',
+          member_message_key: 'sanction.harassment',
+          is_permanent: false,
+          allowed_actions: ['restrict', 'suspend', 'ban'],
+          suggestion: { step: { action: 'restrict', duration_hours: 24 }, prior: 0 },
+        },
+        {
+          code: 'minor',
+          category: 'minor',
+          label_key: 'reason.sanction.minor',
+          member_message_key: 'sanction.minor',
+          is_permanent: false,
+          allowed_actions: ['ban'],
+          suggestion: { step: { action: 'ban' }, prior: 0 },
+        },
+      ],
+      durations: { restrict_hours: [24, 168], suspend_days: [7, 30] },
+    },
+  }));
+  console.answer(`POST /admin/v1/members/${M360}/restrictions`, (body) => ({
+    status: 200,
+    json: {
+      id: RESTRICTION_ID,
+      member_id: M360,
+      kind: 'restricted',
+      scope: (body as { scope?: string[] }).scope ?? [],
+      reason_code: (body as { reason_code: string }).reason_code,
+      member_message_key: 'sanction.harassment',
+      starts_at: new Date().toISOString(),
+      ends_at: null,
+      lifted_at: null,
+      lifted_by: null,
+      paid_days_credited: 0,
+      account_status: 'restricted',
+    },
+  }));
+  console.answer(`POST /admin/v1/members/${M360}/bans`, () => ({
+    status: 202,
+    json: {
+      approval_id: BAN_APPROVAL,
+      status: 'pending',
+      expires_at: new Date(Date.now() + 72 * 3_600_000).toISOString(),
+    },
+  }));
+  console.answer(`POST /admin/v1/members/${M360}/sessions/revoke`, () => ({
+    status: 200,
+    json: { revoked: 2 },
+  }));
+};
