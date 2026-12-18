@@ -65,3 +65,4 @@ export * from './legal-admin';
 export * from './privacy-consents';
 export * from './plans';
 export * from './admin-cms';
+export * from './admin-cms-settings';
