@@ -7296,6 +7296,7 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             updated_at: string;
+            version: string;
         };
         AdminSavedViewCreate: {
             /** @description The console module whose list the view filters, as `A09`. */
