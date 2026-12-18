@@ -23,7 +23,8 @@ import { messageOr, useTranslate } from '@/lib/i18n';
  * D5 It's a match (MOD-07-MOB-07, P-0677), opened from D1 when a reaction completes a match.
  * The pair mark comes in (still, with reduced motion), a success haptic plays once, and the
  * other member's photo and name show with the time left for the intro (`intro_expires_at`),
- * as text a screen reader reads, updated each minute. "Keep browsing" goes back to the deck.
+ * updated each minute. It is plain text a screen reader reads on focus, not a live region, so
+ * it is not announced every minute. "Keep browsing" goes back to the deck.
  * Not here yet: the `match-chime` (an audio module, with the native batch after the reset;
  * GAP-MOD07-38), "Skip intro, open chat" (MOD-08's chat) and the maybe match's two sides (MF1,
  * MOD-07-MOB-08); a maybe reads as one here.
@@ -113,7 +114,7 @@ export default function MatchScreen() {
         ) : null}
         <Text variant="h3">{`${other.nickname}, ${other.age}`}</Text>
       </View>
-      <Text muted accessibilityLiveRegion="polite" testID="match.countdown">
+      <Text muted testID="match.countdown">
         {fillMessage(t('match.countdown'), left)}
       </Text>
       <Button
