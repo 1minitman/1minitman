@@ -1,0 +1,243 @@
+import { Button, Skeleton, Text } from '@1minitman/ui-native';
+import { useQuery } from '@tanstack/react-query';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useState } from 'react';
+import { Image, Modal, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { AuthHeader } from '@/components/auth/auth-header';
+import { ErrorText } from '@/components/feedback';
+import {
+  discoveryCalls,
+  OFFERED_TABS,
+  react,
+  type OfferedTab,
+  type ReactionKind,
+} from '@/lib/discovery';
+import { messageKeyFor, toAppError } from '@/lib/errors';
+import { fillMessage } from '@/lib/format';
+import { useHaptic } from '@/lib/haptics';
+import { messageOr, useTranslate } from '@/lib/i18n';
+import { useDeckStore } from '@/stores/deck';
+
+/**
+ * D4 a spec profile (MOD-07-MOB-05, P-0678), opened from a D1 card. What `GET /v1/specs/{id}`
+ * returns for the viewer's role, and nothing else (rule 18): a photo pager ("Photo 2 of 4"),
+ * nickname and age, the verified mark, intention, the distance band as the API words it, bio,
+ * interests and shared specs. The reaction bar reacts from here (on the tab the card came from)
+ * and goes back to the deck without the card; a match opens D5. The actions sheet has Hide (the
+ * member is not told, rule 22). Block and Report are MOD-09's screens, not shown until then.
+ * Without the Black Badge the API answers 403: the copy says to verify, with no button while
+ * B0 is not built (GAP-MOD07-37). A profile that is not available (404) says so.
+ */
+export default function SpecProfileScreen() {
+  const t = useTranslate();
+  const router = useRouter();
+  const tap = useHaptic('selection');
+  const { width } = useWindowDimensions();
+  const params = useLocalSearchParams<{ id: string; tab?: string }>();
+  const tab: OfferedTab = OFFERED_TABS.includes(params.tab as OfferedTab)
+    ? (params.tab as OfferedTab)
+    : 'for_you';
+  const done = useDeckStore((state) => state.done);
+  const spec = useQuery({
+    queryKey: ['discovery', 'spec', params.id],
+    queryFn: () => discoveryCalls.spec(params.id),
+  });
+  const [photo, setPhoto] = useState(0);
+  const [actions, setActions] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+
+  const onReact = async (kind: ReactionKind) => {
+    if (busy || !spec.data) return;
+    tap();
+    setBusy(true);
+    setFailure(null);
+    try {
+      const outcome = await react(spec.data, kind, tab);
+      done(spec.data.user_id);
+      if (outcome.sent && outcome.result.match) router.replace(`/match/${outcome.result.match.id}`);
+      else router.back();
+    } catch (thrown) {
+      setFailure(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const hide = async () => {
+    if (!spec.data) return;
+    setActions(false);
+    try {
+      await discoveryCalls.hide(spec.data.user_id);
+      done(spec.data.user_id);
+      router.back();
+    } catch (thrown) {
+      setFailure(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+    }
+  };
+
+  if (!spec.data) {
+    const error = spec.error ? toAppError(spec.error) : null;
+    return (
+      <SafeAreaView className="flex-1 bg-bg px-4" testID="screen.D4">
+        <AuthHeader onBack={() => router.back()} title="" />
+        {error === null ? (
+          <View className="mt-3 gap-3" testID="spec.loading">
+            <Skeleton className="aspect-[3/4] w-full rounded" />
+          </View>
+        ) : (
+          <View className="mt-3 gap-2" testID="spec.unavailable">
+            <Text variant="h3">
+              {error.reason === 'entitlement'
+                ? t('spec.verifyToSee')
+                : error.reason === 'not_found'
+                  ? t('spec.notFound')
+                  : messageOr(t, messageKeyFor(error), 'error.internal')}
+            </Text>
+          </View>
+        )}
+      </SafeAreaView>
+    );
+  }
+
+  const profile = spec.data;
+  const photos = profile.photo_urls;
+  return (
+    <SafeAreaView className="flex-1 bg-bg" testID="screen.D4">
+      <View className="flex-row items-center justify-between px-4">
+        <AuthHeader onBack={() => router.back()} title="" />
+        <Button
+          label={t('spec.more')}
+          variant="ghost"
+          testID="spec.more"
+          onPress={() => setActions(true)}
+        />
+      </View>
+      <ScrollView contentContainerClassName="pb-6">
+        {photos.length > 0 ? (
+          <View>
+            <ScrollView
+              horizontal
+              pagingEnabled
+              showsHorizontalScrollIndicator={false}
+              onMomentumScrollEnd={(event) =>
+                setPhoto(Math.round(event.nativeEvent.contentOffset.x / Math.max(1, width)))
+              }
+              testID="spec.photos"
+            >
+              {photos.map((url, index) => (
+                <Image
+                  key={url}
+                  source={{ uri: url }}
+                  accessibilityLabel={fillMessage(t('spec.photo'), {
+                    position: index + 1,
+                    count: photos.length,
+                  })}
+                  style={{ width, height: (width * 4) / 3 }}
+                  testID={`spec.photo.${index}`}
+                />
+              ))}
+            </ScrollView>
+            {photos.length > 1 ? (
+              <Text variant="caption" muted className="px-4 pt-1" testID="spec.photoCount">
+                {fillMessage(t('spec.photo'), { position: photo + 1, count: photos.length })}
+              </Text>
+            ) : null}
+          </View>
+        ) : null}
+        <View className="gap-2 px-4 pt-3">
+          <View className="flex-row items-center gap-2">
+            <Text variant="h2">{`${profile.nickname}, ${profile.age}`}</Text>
+            {profile.is_verified ? (
+              <Text
+                className="text-fg-2"
+                accessibilityLabel={t('deck.card.verified')}
+                testID="spec.verified"
+              >
+                {t('deck.card.verifiedMark')}
+              </Text>
+            ) : null}
+          </View>
+          {profile.distance_band ? (
+            <Text muted testID="spec.distance">
+              {profile.distance_band}
+            </Text>
+          ) : null}
+          {profile.intention ? (
+            <Text testID="spec.intention">{t(`auth.setUp.intention.${profile.intention}`)}</Text>
+          ) : null}
+          {profile.bio ? <Text testID="spec.bio">{profile.bio}</Text> : null}
+          <Chips label={t('spec.shared')} items={profile.shared_specs} testID="spec.shared" />
+          <Chips label={t('spec.interests')} items={profile.interests} testID="spec.interests" />
+          {failure ? <ErrorText testID="spec.failure">{failure}</ErrorText> : null}
+        </View>
+      </ScrollView>
+      <View className="flex-row gap-2 border-t border-border px-4 py-3" testID="spec.reactions">
+        {(['pass', 'somewhat', 'like'] as const).map((kind) => (
+          <View key={kind} className="flex-1">
+            <Button
+              label={t(`deck.button.${kind}`)}
+              accessibilityLabel={fillMessage(t(`deck.react.${kind}`), { name: profile.nickname })}
+              variant={kind === 'like' ? 'primary' : 'secondary'}
+              testID={`spec.react.${kind}`}
+              disabled={busy}
+              onPress={() => void onReact(kind)}
+            />
+          </View>
+        ))}
+      </View>
+      {actions ? (
+        <Modal transparent animationType="slide" visible onRequestClose={() => setActions(false)}>
+          <Pressable
+            className="flex-1 bg-black/40"
+            accessibilityLabel={t('pm2.close')}
+            onPress={() => setActions(false)}
+            testID="spec.actions.backdrop"
+          />
+          <View className="gap-2 rounded-t-lg bg-bg px-4 pb-8 pt-4" testID="spec.actions">
+            <Button
+              label={fillMessage(t('spec.hide'), { name: profile.nickname })}
+              variant="secondary"
+              testID="spec.hide"
+              onPress={() => void hide()}
+            />
+            <Text variant="caption" muted>
+              {t('spec.hideNote')}
+            </Text>
+            <Button
+              label={t('pm2.close')}
+              variant="ghost"
+              testID="spec.actions.close"
+              onPress={() => setActions(false)}
+            />
+          </View>
+        </Modal>
+      ) : null}
+    </SafeAreaView>
+  );
+}
+
+const Chips = ({
+  label,
+  items,
+  testID,
+}: {
+  label: string;
+  items: readonly string[];
+  testID: string;
+}) =>
+  items.length === 0 ? null : (
+    <View className="mt-2 gap-1.5" testID={testID}>
+      <Text variant="label" className="text-fg-2">
+        {label}
+      </Text>
+      <View className="flex-row flex-wrap gap-1.5">
+        {items.map((item) => (
+          <Text key={item} variant="caption" className="rounded-sm border border-border px-1.5">
+            {item}
+          </Text>
+        ))}
+      </View>
+    </View>
+  );

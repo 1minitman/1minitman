@@ -2,6 +2,7 @@ import {
   DeckSchema,
   MatchSummarySchema,
   ReactionResultSchema,
+  SpecProfileSchema,
   ReactionUndoneSchema,
   type DECK_TABS,
   type REACTION_KINDS,
@@ -61,7 +62,13 @@ export interface DiscoveryCalls {
   undo: (targetId: string) => Promise<void>;
   /** `GET /v1/matches/{id}` (D5, P-0677): the match, the other member's card, the intro deadline. */
   match: (id: string) => Promise<MatchSummary>;
+  /** `GET /v1/specs/{userId}` (D4, P-0678): the profile as the viewer's role may see it. */
+  spec: (userId: string) => Promise<SpecProfile>;
+  /** `POST /v1/specs/{userId}/hide`: out of My Specs; the member is not told (rule 22). */
+  hide: (userId: string) => Promise<void>;
 }
+
+export type SpecProfile = z.infer<typeof SpecProfileSchema>;
 
 export type MatchSummary = z.infer<typeof MatchSummarySchema>;
 
@@ -85,6 +92,14 @@ export const createDiscoveryCalls = (client: DiscoveryClient): DiscoveryCalls =>
       MatchSummarySchema,
       (await client.GET('/v1/matches/{id}', { params: { path: { id } } })).data,
     ),
+  spec: async (userId) =>
+    parseResponse(
+      SpecProfileSchema,
+      (await client.GET('/v1/specs/{userId}', { params: { path: { userId } } })).data,
+    ),
+  hide: async (userId) => {
+    await client.POST('/v1/specs/{userId}/hide', { params: { path: { userId } } });
+  },
   undo: async (targetId) => {
     parseResponse(
       ReactionUndoneSchema,

@@ -2,6 +2,7 @@ import { QueryClient } from '@tanstack/react-query';
 import * as SecureStore from 'expo-secure-store';
 import { usePreferencesStore } from '@/stores/preferences';
 import { useSessionStore } from '@/stores/session';
+import { useDeckStore } from '@/stores/deck';
 import { useMenuStore } from '@/stores/menu';
 import { outbox, useOutboxStore } from './outbox';
 import { clearLocalData } from './sign-out';
@@ -35,6 +36,12 @@ describe('clearLocalData', () => {
     expect(queryClient.getQueryData(['v1', 'me'])).toBeUndefined();
     expect(kv.get(CACHED)).toBe('none');
     expect(usePreferencesStore.getState().hapticsEnabled).toBe(true);
+  });
+
+  it("forgets the members this member's deck skipped (P-0678)", async () => {
+    useDeckStore.getState().done('0190f0f0-0000-7000-8000-0000000000d1');
+    await clearLocalData(new QueryClient());
+    expect(useDeckStore.getState().gone.size).toBe(0);
   });
 
   it('closes the menu, where sign-out is pressed', async () => {
