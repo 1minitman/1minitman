@@ -338,6 +338,43 @@ describe('requireAnyAdmin (MOD-16-API-01: privacy.requests or analytics.read)', 
     expect(calls.filter((c) => c === 'permission')).toHaveLength(1);
   });
 
+  test('scoped is passed to every permission’s pipeline; without it, none is scoped', async () => {
+    for (const scoped of [true, undefined]) {
+      const seen: boolean[] = [];
+      const guards = createAdminGuards(
+        recordingPorts([], {
+          permission: (input) => {
+            seen.push(input.scoped);
+            return Promise.resolve({
+              allow: false,
+              code: 'permission',
+              details: { permission: input.permission },
+            });
+          },
+        }),
+      );
+      const app = createRouter().basePath('/admin/v1');
+      app.use('*', requestContext(createLogger('error')));
+      app.onError(errorHandler);
+      app.get(
+        '/either',
+        requireAnyAdmin(
+          guards,
+          ['cases.read', 'support.tickets'],
+          scoped === undefined ? undefined : { scoped },
+        ),
+        (c) => c.json(currentAdmin(c)),
+      );
+      const body = await expectProblem(
+        await app.request('/admin/v1/either', cookie),
+        403,
+        'permission',
+      );
+      expect(body.permission).toBe('support.tickets');
+      expect(seen).toEqual(scoped ? [true, true] : [false, false]);
+    }
+  });
+
   test('needs at least one permission', () => {
     expect(() => requireAnyAdmin(createAdminGuards(denyAllAdminAuthPorts()), [])).toThrow();
   });
