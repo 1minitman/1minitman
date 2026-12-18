@@ -2,7 +2,7 @@ import { Skeleton, Text } from '@1minitman/ui-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useState, type ReactNode } from 'react';
-import { ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText } from '@/components/feedback';
@@ -29,7 +29,8 @@ import { usePreferencesStore } from '@/stores/preferences';
  * with MAIN, CHECKING and rejected badges, reordered by a long-press drag within each kind (the
  * main photo stays first) through `PATCH /v1/me/media/order`; a refusal puts the order back. The
  * rows show the nickname with its next change date, the intention and the prompts answered.
- * Rows and slots whose screen is not built yet (PM2, PM3, PM8) are display-only: no chevron, no
+ * The nickname and intention rows open PM3 (P-0665). Rows and slots whose screen is not built yet
+ * (PM2, PM8) are display-only: no chevron, no
  * press feedback, no button role. Hidden: the premium sections (GAP-MOD07-35, under
  * GAP-MOD04-45) and the D15 upsell on a full plan (GAP-MOD04-45). Offline, nothing moves.
  */
@@ -140,11 +141,13 @@ export default function EditProfile() {
                         })
                       : null
                   }
+                  onPress={() => router.push('/profile/about')}
                   testID="pm1.nickname"
                 />
                 <Row
                   label={t('pm1.intention')}
                   value={t(`auth.setUp.intention.${profile.intention}`)}
+                  onPress={() => router.push('/profile/about')}
                   testID="pm1.intention"
                 />
                 <Row
@@ -170,29 +173,53 @@ const Section = ({ label, children }: { label: string; children: ReactNode }) =>
   </View>
 );
 
-/** A display-only row: its screen is not built yet, so it shows a value and nothing more. */
+/**
+ * A row. With `onPress` it opens its screen (a button with a chevron); without, its screen is not
+ * built yet, so it shows a value and nothing more: no chevron, no press feedback, no button role.
+ */
 const Row = ({
   label,
   value,
   note = null,
+  onPress,
   testID,
 }: {
   label: string;
   value: string;
   note?: string | null;
+  onPress?: () => void;
   testID: string;
-}) => (
-  <View className="min-h-14 justify-center border-b border-border py-2" testID={testID}>
-    <View className="flex-row items-center justify-between gap-3">
-      <Text className="font-title">{label}</Text>
-      <Text muted numberOfLines={1} className="shrink">
-        {value}
-      </Text>
+}) => {
+  const body = (
+    <>
+      <View className="flex-row items-center justify-between gap-3">
+        <Text className="font-title">{label}</Text>
+        <View className="shrink flex-row items-center gap-2">
+          <Text muted numberOfLines={1} className="shrink">
+            {value}
+          </Text>
+          {onPress ? (
+            <Text className="text-fg-3" accessibilityElementsHidden>
+              ›
+            </Text>
+          ) : null}
+        </View>
+      </View>
+      {note ? (
+        <Text variant="caption" muted testID={`${testID}.note`}>
+          {note}
+        </Text>
+      ) : null}
+    </>
+  );
+  const frame = 'min-h-14 justify-center border-b border-border py-2';
+  return onPress ? (
+    <Pressable accessibilityRole="button" onPress={onPress} className={frame} testID={testID}>
+      {body}
+    </Pressable>
+  ) : (
+    <View className={frame} testID={testID}>
+      {body}
     </View>
-    {note ? (
-      <Text variant="caption" muted testID={`${testID}.note`}>
-        {note}
-      </Text>
-    ) : null}
-  </View>
-);
+  );
+};

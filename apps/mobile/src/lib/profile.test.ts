@@ -108,13 +108,46 @@ describe('PM1 helpers (P-0664)', () => {
     });
     const answered = slot({});
     const PATCH = jest.fn().mockResolvedValue({ data: { media: [answered] } });
-    const calls = createProfileCalls({ GET, PATCH });
+    const PUT = jest.fn().mockResolvedValue({ data: undefined });
+    const calls = createProfileCalls({ GET, PATCH, PUT });
     expect((await calls.entitlements()).plan).toBe('free');
     expect(GET).toHaveBeenCalledWith('/v1/me/entitlements');
     expect(await calls.reorder([answered.media_id])).toEqual([answered]);
     expect(PATCH).toHaveBeenCalledWith('/v1/me/media/order', {
       body: { order: [answered.media_id] },
     });
+  });
+
+  test('PM3 calls: the profile with If-Match on the version read; the nickname (P-0665)', async () => {
+    const profile = {
+      nickname: 'Ada',
+      nickname_is_default: false,
+      nickname_changed_at: null,
+      nickname_next_change_at: null,
+      intention: 'friends',
+      bio: 'Reading',
+      height_cm: null,
+      relationship_history: null,
+      job_title: null,
+      employer: null,
+      show_employer: false,
+      industry_id: null,
+      languages: [],
+      profile_strength: 40,
+      strength_hint: [],
+      premium_sections_done: [],
+      version: 8,
+    };
+    const PATCH = jest.fn().mockResolvedValue({ data: profile });
+    const PUT = jest.fn().mockResolvedValue({ data: undefined });
+    const calls = createProfileCalls({ GET: jest.fn(), PATCH, PUT });
+    expect(await calls.updateProfile(7, { bio: 'Reading', intention: 'friends' })).toEqual(profile);
+    expect(PATCH).toHaveBeenCalledWith('/v1/me/profile', {
+      params: { header: { 'if-match': '"7"' } },
+      body: { bio: 'Reading', intention: 'friends' },
+    });
+    await calls.setNickname('Adaeze');
+    expect(PUT).toHaveBeenCalledWith('/v1/me/nickname', { body: { nickname: 'Adaeze' } });
   });
 
   test('a day reads as day and month', () => {
