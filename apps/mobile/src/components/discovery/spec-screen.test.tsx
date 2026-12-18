@@ -1,0 +1,204 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { AccessibilityInfo } from 'react-native';
+import SpecProfileScreen from '@/app/spec/[id]';
+import { discoveryCalls, react, type SpecProfile } from '@/lib/discovery';
+import { AppError } from '@/lib/errors';
+import { useDeckStore } from '@/stores/deck';
+
+// MOD-07-MOB-05 (P-0678): D4 against a stand-in API and router.
+const ID = '0190f0f0-0000-7000-8000-0000000000d1';
+const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn() };
+let mockParams: Record<string, string> = { id: ID, tab: 'international' };
+jest.mock('expo-router', () => ({
+  useRouter: () => mockRouter,
+  useLocalSearchParams: () => mockParams,
+}));
+jest.mock('@/lib/sentry', () => ({ reportError: jest.fn() }));
+jest.mock('@/lib/discovery', () => ({
+  ...jest.requireActual('@/lib/discovery'),
+  discoveryCalls: {
+    deck: jest.fn(),
+    react: jest.fn(),
+    undo: jest.fn(),
+    match: jest.fn(),
+    spec: jest.fn(),
+    hide: jest.fn(),
+  },
+  react: jest.fn(),
+}));
+
+const calls = jest.mocked(discoveryCalls);
+const reactTo = jest.mocked(react);
+const PROFILE: SpecProfile = {
+  user_id: ID,
+  nickname: 'Amaka',
+  age: 27,
+  is_verified: true,
+  intention: 'long_term',
+  photo_urls: ['https://media.example.test/1.webp', 'https://media.example.test/2.webp'],
+  interests: ['Afrobeats'],
+  bio: 'Books and jollof.',
+  distance_band: 'Within 5 km',
+  shared_specs: ['Books'],
+};
+const refusal = (reason: string, status: number) =>
+  new AppError({
+    reason,
+    status,
+    requestId: 'req-1',
+    retry: 'never',
+    fields: [],
+    upsell: null,
+    until: null,
+    retryAfterSeconds: null,
+  });
+
+const open = async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  await render(
+    <QueryClientProvider client={client}>
+      <SpecProfileScreen />
+    </QueryClientProvider>,
+  );
+};
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  for (const mock of [calls.spec, calls.hide, reactTo]) mock.mockReset();
+  mockParams = { id: ID, tab: 'international' };
+  useDeckStore.setState({ gone: new Set() });
+  jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+  calls.spec.mockResolvedValue(PROFILE);
+});
+
+describe('D4 a spec profile', () => {
+  it('shows what the API returns: photos, name, verified, band, intention, bio, shared, interests', async () => {
+    await open();
+    expect(await screen.findByText('Amaka, 27')).toBeOnTheScreen();
+    expect(calls.spec).toHaveBeenCalledWith(ID);
+    expect(screen.getByTestId('spec.photo.0').props.accessibilityLabel).toBe('Photo 1 of 2');
+    expect(screen.getByTestId('spec.photoCount')).toHaveTextContent('Photo 1 of 2');
+    expect(screen.getByTestId('spec.verified')).toBeOnTheScreen();
+    expect(screen.getByTestId('spec.distance')).toHaveTextContent('Within 5 km');
+    expect(screen.getByText('Long-term')).toBeOnTheScreen();
+    expect(screen.getByText('Books and jollof.')).toBeOnTheScreen();
+    expect(screen.getByText('Books')).toBeOnTheScreen();
+    expect(screen.getByText('Afrobeats')).toBeOnTheScreen();
+    expect(screen.queryByText(/Block|Report/)).toBeNull();
+  });
+
+  it('a sparse profile shows only what it has', async () => {
+    calls.spec.mockResolvedValue({
+      ...PROFILE,
+      photo_urls: [PROFILE.photo_urls[0]!],
+      intention: null,
+      bio: null,
+      interests: [],
+      shared_specs: [],
+      distance_band: null,
+      is_verified: false,
+    });
+    await open();
+    await screen.findByText('Amaka, 27');
+    for (const id of [
+      'spec.photoCount',
+      'spec.verified',
+      'spec.distance',
+      'spec.intention',
+      'spec.bio',
+      'spec.shared',
+      'spec.interests',
+    ]) {
+      expect(screen.queryByTestId(id)).toBeNull();
+    }
+  });
+
+  it('a reaction from here uses the tab the card came from, and goes back without the card', async () => {
+    reactTo.mockResolvedValue({ sent: true, result: { reaction_id: 'r', replayed: false } });
+    await open();
+    await screen.findByText('Amaka, 27');
+    expect(screen.getByTestId('spec.react.like').props.accessibilityLabel).toBe('Like Amaka');
+    await fireEvent.press(screen.getByTestId('spec.react.like'));
+    await waitFor(() => expect(reactTo).toHaveBeenCalledWith(PROFILE, 'like', 'international'));
+    expect(mockRouter.back).toHaveBeenCalled();
+    expect(useDeckStore.getState().gone.has(ID)).toBe(true);
+  });
+
+  it('a match from here opens D5 in its place', async () => {
+    reactTo.mockResolvedValue({
+      sent: true,
+      result: {
+        reaction_id: 'r',
+        replayed: false,
+        match: { id: 'm1', kind: 'match', intro_session_id: null },
+      },
+    });
+    mockParams = { id: ID };
+    await open();
+    await screen.findByText('Amaka, 27');
+    await fireEvent.press(screen.getByTestId('spec.react.somewhat'));
+    await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/match/m1'));
+    expect(reactTo).toHaveBeenCalledWith(PROFILE, 'somewhat', 'for_you');
+  });
+
+  it('a refused reaction stays here and says why', async () => {
+    reactTo.mockRejectedValue(refusal('quota_exhausted', 402));
+    await open();
+    await screen.findByText('Amaka, 27');
+    await fireEvent.press(screen.getByTestId('spec.react.like'));
+    expect(await screen.findByTestId('spec.failure')).toBeOnTheScreen();
+    expect(mockRouter.back).not.toHaveBeenCalled();
+  });
+
+  it('Hide, from the actions sheet: out of the deck, back, the member not told', async () => {
+    calls.hide.mockResolvedValue();
+    await open();
+    await screen.findByText('Amaka, 27');
+    await fireEvent.press(screen.getByTestId('spec.more'));
+    expect(
+      screen.getByText("They won't show in My Specs again. They aren't told."),
+    ).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('spec.hide'));
+    await waitFor(() => expect(calls.hide).toHaveBeenCalledWith(ID));
+    expect(useDeckStore.getState().gone.has(ID)).toBe(true);
+    expect(mockRouter.back).toHaveBeenCalled();
+  });
+
+  it('a refused hide says why; the sheet closes', async () => {
+    calls.hide.mockRejectedValue(refusal('dependency_unavailable', 503));
+    await open();
+    await screen.findByText('Amaka, 27');
+    await fireEvent.press(screen.getByTestId('spec.more'));
+    await fireEvent.press(screen.getByTestId('spec.actions.close'));
+    expect(screen.queryByTestId('spec.actions')).toBeNull();
+    await fireEvent.press(screen.getByTestId('spec.more'));
+    await fireEvent.press(screen.getByTestId('spec.hide'));
+    expect(await screen.findByTestId('spec.failure')).toBeOnTheScreen();
+  });
+
+  it('without the Black Badge: verify to see, with no button (GAP-MOD07-37)', async () => {
+    calls.spec.mockRejectedValue(refusal('entitlement', 403));
+    await open();
+    expect(await screen.findByText('Verify to see full profiles.')).toBeOnTheScreen();
+    expect(screen.queryByTestId('spec.reactions')).toBeNull();
+  });
+
+  it('a profile not available says so; another failure shows its message', async () => {
+    calls.spec.mockRejectedValueOnce(refusal('not_found', 404));
+    await open();
+    expect(await screen.findByText("This profile isn't available.")).toBeOnTheScreen();
+  });
+
+  it('another failure shows its message', async () => {
+    calls.spec.mockRejectedValueOnce(refusal('dependency_unavailable', 503));
+    await open();
+    expect(await screen.findByTestId('spec.unavailable')).toBeOnTheScreen();
+  });
+
+  it('loads with a skeleton', async () => {
+    calls.spec.mockReturnValue(new Promise<SpecProfile>(() => {}));
+    await open();
+    expect(screen.getByTestId('spec.loading')).toBeOnTheScreen();
+  });
+});

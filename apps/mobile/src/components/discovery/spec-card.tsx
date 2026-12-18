@@ -1,5 +1,5 @@
 import { Text } from '@1minitman/ui-native';
-import { Image, View } from 'react-native';
+import { Image, Pressable, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import type { ReactionKind, SpecCard } from '@/lib/discovery';
 import { fillMessage } from '@/lib/format';
@@ -14,7 +14,7 @@ export const SWIPE_DISTANCE = 120;
  * a place or a last-seen time (rule 15), and nothing consent-gated: the API shapes the card.
  * A horizontal swipe likes (right) or passes (left), but swiping is never the only way: the card
  * carries the actions Like, Somewhat and Pass for screen readers and switch control, and the
- * reaction bar under it has the same buttons.
+ * reaction bar under it has the same buttons. A tap (or the "View profile" action) opens D4.
  */
 export const SpecCardView = ({
   card,
@@ -22,6 +22,7 @@ export const SpecCardView = ({
   count,
   disabled,
   onReact,
+  onOpen,
 }: {
   card: SpecCard;
   /** Its place among the cards shown, from 1. */
@@ -29,6 +30,8 @@ export const SpecCardView = ({
   count: number;
   disabled: boolean;
   onReact: (kind: ReactionKind) => void;
+  /** Opens the full profile, D4 (P-0678). */
+  onOpen: () => void;
 }) => {
   const t = useTranslate();
   const swipe = Gesture.Pan()
@@ -52,19 +55,27 @@ export const SpecCardView = ({
 
   return (
     <GestureDetector gesture={swipe}>
-      <View
+      <Pressable
         testID="deck.card"
         accessible
+        accessibilityRole="button"
         accessibilityLabel={summary}
-        accessibilityActions={
-          disabled
+        accessibilityHint={t('deck.card.openHint')}
+        onPress={onOpen}
+        accessibilityActions={[
+          ...(disabled
             ? []
             : (['like', 'somewhat', 'pass'] as const).map((name) => ({
                 name,
                 label: fillMessage(t(`deck.react.${name}`), { name: card.nickname }),
-              }))
-        }
-        onAccessibilityAction={(event) => onReact(event.nativeEvent.actionName as ReactionKind)}
+              }))),
+          { name: 'viewProfile', label: t('deck.card.viewProfile') },
+        ]}
+        onAccessibilityAction={(event) => {
+          const action = event.nativeEvent.actionName;
+          if (action === 'viewProfile' || action === 'activate') onOpen();
+          else onReact(action as ReactionKind);
+        }}
         className="overflow-hidden rounded border border-border bg-bg"
       >
         <View className="aspect-[3/4] w-full bg-border">
@@ -107,7 +118,7 @@ export const SpecCardView = ({
             </View>
           ) : null}
         </View>
-      </View>
+      </Pressable>
     </GestureDetector>
   );
 };
