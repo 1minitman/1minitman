@@ -47,8 +47,9 @@ import { useOnline } from '../shell/use-online';
 // URL parameter. Rows carry no contact detail and only the age (rule 3); a scoped admin's list
 // holds only their scope's members (rule 2), decided by the API; an identifier search is audited
 // by the API with the query masked (rule 4). The shell refuses the page without `users.read`.
-// A row opens the member's A10 screen (P-0689); Ctrl or Cmd opens it in a new tab. The API
-// sorts by sign-up only (GAP-MOD05-16); "Add to saved list" is not offered (GAP-MOD05-17).
+// Rows open nothing until the A10 screen lands
+// (P-0689). The API sorts by sign-up only (GAP-MOD05-16); "Add to saved list" is not offered
+// (GAP-MOD05-17).
 
 export const Route = createFileRoute('/members/')({
   validateSearch: memberSearch,
@@ -386,14 +387,6 @@ function MemberDirectory() {
                 }
               : {})}
             labels={dataTableLabels<MemberRow>(search.limit ?? DEFAULT_PAGE_SIZE)}
-            onOpenRow={(row, { newTab }) => {
-              if (row.erased_at) return;
-              if (newTab) {
-                window.open(`/members/${row.id}`, '_blank', 'noopener');
-                return;
-              }
-              void navigate({ to: '/members/$memberId', params: { memberId: row.id } });
-            }}
             data-testid="members.table"
             {...(page && (page.next_cursor || page.prev_cursor)
               ? {
