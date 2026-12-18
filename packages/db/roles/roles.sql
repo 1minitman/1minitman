@@ -107,6 +107,8 @@ REVOKE INSERT, DELETE, TRUNCATE ON invoice_counter FROM app_api, app_admin_api, 
 -- raised only by its trigger on role_entitlements.
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON entitlement_grants, role_history FROM app_api, app_admin_api, app_worker;
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON entitlement_matrix_version FROM app_api, app_admin_api, app_worker;
+-- MOD-10-API-10c (P-0528, migration 0187): the A21 matrix executor claims its approval here.
+GRANT EXECUTE ON FUNCTION claim_matrix_approval(uuid) TO app_admin_api;
 -- The biometric template reference is read by the worker alone (TRX-199, P-0382): the two API
 -- roles may read every face_templates column but the sealed `vendor_template_ref_enc`. A column
 -- grant cannot narrow a table grant, so the table's SELECT is taken back and the other columns are
@@ -341,6 +343,11 @@ END $$;
 -- M1 · Data export requests: the member files one; the worker builds and updates it.
 REVOKE INSERT, UPDATE, DELETE ON data_export_requests FROM app_api;
 GRANT INSERT (user_id, requested_on, privacy_request_id) ON data_export_requests TO app_api;
+-- Migration 0184 (P-0592, TRX-377, GAP-MOD16-29): privacy requests. A member opens only an
+-- `erase_sensitive` request from LG6 (the row policies of 0184 pick the row and its first state)
+-- and never changes or removes one; the admin API and the worker keep their table grants.
+REVOKE INSERT, UPDATE, DELETE ON privacy_requests FROM app_api;
+GRANT INSERT (user_id, kind, field, due_at, source) ON privacy_requests TO app_api;
 -- M5 · Trusted contacts: added waiting for the contact's opt-in; the descriptive fields edited;
 -- removal sets removed_at.
 REVOKE INSERT, UPDATE, DELETE ON trusted_contacts FROM app_api;
@@ -614,6 +621,32 @@ BEGIN
     CREATE POLICY age_check_member_read ON age_verification_requests
       FOR SELECT TO app_api USING (user_id = app_current_user_id());
   END IF;
+END $$;
+
+-- MOD-17-DB-01 (P-0594, TRX-379; MOD-17 plan §4.4): the member API reads live IP rules (the rule
+-- check of MOD-17-API-02) and upserts the per-prefix rollups (the flusher of MOD-17-API-01; an
+-- upsert reads the row it updates), and nothing else of A32: detections, incidents, edge events and
+-- the incident reference sequence are the admin API's and the worker's (A32, the four jobs). The
+-- partitions carry their own grants from the blanket grant, so each existing one is taken back too;
+-- a partition made later is covered when this file runs again (as admin_audit_log above).
+REVOKE INSERT, UPDATE, DELETE ON ip_access_rules FROM app_api;
+REVOKE DELETE ON api_request_ip_rollups FROM app_api;
+REVOKE ALL ON security_detections, security_incidents, edge_security_events FROM app_api;
+REVOKE ALL ON SEQUENCE security_incident_ref_seq FROM app_api;
+DO $$
+DECLARE part record;
+BEGIN
+  FOR part IN
+    SELECT i.inhrelid::regclass AS rel, i.inhparent::regclass::text AS parent
+      FROM pg_inherits i
+     WHERE i.inhparent IN ('edge_security_events'::regclass, 'api_request_ip_rollups'::regclass)
+  LOOP
+    IF part.parent = 'edge_security_events' THEN
+      EXECUTE format('REVOKE ALL ON %s FROM app_api', part.rel);
+    ELSE
+      EXECUTE format('REVOKE DELETE ON %s FROM app_api', part.rel);
+    END IF;
+  END LOOP;
 END $$;
 
 -- Analytics: aggregates only.
