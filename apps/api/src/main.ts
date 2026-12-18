@@ -26,6 +26,7 @@ import {
 } from './modules/groups';
 import { createAnalyticsModule } from './modules/analytics';
 import {
+  createDeck,
   createDiscoveryModule,
   databaseAppliedSpecConsent,
   createHideList,
@@ -37,6 +38,12 @@ import {
   postgresHiddenProfiles,
   postgresMatchReader,
   postgresSpecProfileReader,
+  postgresCandidateSource,
+  postgresDeckReader,
+  postgresSpecLedger,
+  redisDeckCache,
+  resolverDeckEntitlements,
+  specQuotaPort,
   noPendingActionCapture,
   postgresRestrictionCheck,
   redisPresence,
@@ -114,6 +121,7 @@ import {
   createAnnouncementRepository,
   createMemberAnnouncements,
   createMemberPushTokens,
+  createEmailUnsubscribe,
   createMemberPreferences,
   createMemberActivity,
   createNotifications,
@@ -281,10 +289,14 @@ import {
   createAccountSignal,
   createAppealService,
   createMemberActions,
+  createSanctions,
   createStandingService,
   noopBillingPort,
   postgresMemberActionStore,
   postgresMemberScope,
+  registerMemberAdminExecutors,
+  postgresRestrictionReader,
+  postgresSanctionStore,
   postgresStandingStore,
 } from './modules/member-administration';
 import {
@@ -455,6 +467,8 @@ const memberAuthPorts = {
   ...denyAllMemberAuthPorts(),
   denyList: createRedisSessionDenyList(redis),
   accountStatus: postgresAccountStatus(database),
+  // MOD-05-API-05: the live restriction's scopes for routes that name one (rule 9).
+  restrictions: postgresRestrictionReader(database),
   ...(accessTokens && sessionTokens
     ? { tokens: accessTokens, recentAuth: sessionTokens.recentAuth }
     : {}),
@@ -670,6 +684,38 @@ const metricsFlusher = startMetricsFlusher({
 // MOD-02: remote config and flags (API-01), `GET /v1/config` on the member login (API-02), and the
 // website's config behind `GET /public/v1/config` and the website form guard (API-03).
 const platformConfig = createPlatformConfigModule({ database, redis, logger });
+// MOD-05: a sanction tells the member's sockets after commit (`ent:{id}` cleared first).
+const accountSignal = createAccountSignal({
+  del: (key) => redis.del(key),
+  publishToUser: (memberId, frame) => gateway.publishToUser(memberId, frame),
+  logger,
+});
+// MOD-05-API-05: A11 restrict, suspend and lift. A suspension ends the member's sessions through
+// MOD-03's session tokens, so without the token key pair the routes answer 503. Web billing is not
+// paused until MOD-10 (GAP-MOD05-10).
+const memberSanctions = sessionTokens
+  ? createSanctions({
+      store: postgresSanctionStore({ database: adminDatabase, revoker: sessionTokens }),
+      scope: postgresMemberScope(adminDatabase),
+      durations: () => platformConfig.remoteConfig.getOr('safety.sanction_durations', {}),
+      denyList: sessionTokens,
+      billing: noopBillingPort,
+      signal: accountSignal,
+      warn: (message, fields) => logger.warn(message, fields),
+    })
+  : null;
+// MOD-05-API-06: ban, unban and duplicate resolution, executed by a second admin's approval. A ban
+// ends the member's sessions through MOD-03's session tokens, so without them the routes answer 503.
+if (sessionTokens) {
+  registerMemberAdminExecutors(adminAccess.approvalRegistry, {
+    sessions: sessionTokens,
+    deny: sessionTokens,
+    signal: accountSignal,
+    billing: noopBillingPort,
+    logger,
+    appEnv: env.APP_ENV,
+  });
+}
 // `i18n` in the bootstrap is each locale's published catalogue version (TRX-035, TRX-142).
 const configBootstrap = createConfigBootstrapModule({
   database,
@@ -874,6 +920,28 @@ const discoveryMatchViews = createMatchViews({
   badge: unreadBadge,
   entitlements: memberEntitlements,
   onBadgeError,
+});
+
+// P-0621 (TRX-404), the deck (MOD-07-API-02 part b): rule 12's candidates from
+// `discovery_candidates()` (migration 0194), deal-breakers with Premium+, the 50 cached per tab,
+// the merged spec quota and served set, and the cards' shared adapters above.
+const deckEntitlements = resolverDeckEntitlements(memberEntitlements);
+const discoveryDeck = createDeck({
+  candidates: postgresCandidateSource(database, deckEntitlements),
+  consent: specConsent,
+  cache: redisDeckCache(redis),
+  served: discovery.servedSet,
+  reader: postgresDeckReader(database),
+  signer: cardPhotoSigner,
+  presence: redisPresence(redis),
+  restriction: postgresRestrictionCheck(database),
+  entitlements: deckEntitlements,
+  quota: specQuotaPort({
+    database,
+    quota: discovery.specQuota,
+    ledger: postgresSpecLedger(database),
+    redis,
+  }),
 });
 
 // Google and Apple sign-in (MOD-03-API-06a) on the same core and sign-in step. The S2 code e-mail
@@ -1369,16 +1437,14 @@ const app = createApp({
             store: postgresMemberActionStore({ database: adminDatabase, sessions: sessionTokens }),
             scope: postgresMemberScope(adminDatabase),
             sessions: sessionTokens,
-            signal: createAccountSignal({
-              del: (key) => redis.del(key),
-              publishToUser: gateway.publishToUser,
-              logger,
-            }),
+            signal: accountSignal,
             billing: noopBillingPort,
             logger,
           }),
         }
       : {}),
+    ...(memberSanctions ? { memberSanctions } : {}),
+    ...(sessionTokens ? { memberBans: { scope: postgresMemberScope(adminDatabase) } } : {}),
     memberStanding: {
       standing: createStandingService({
         store: postgresStandingStore(database),
@@ -1393,6 +1459,8 @@ const app = createApp({
     memberAnnouncements: createMemberAnnouncements(database),
     memberPushTokens: createMemberPushTokens(database),
     memberPreferences: createMemberPreferences(database),
+    emailUnsubscribe: createEmailUnsubscribe(database),
+    publicSiteUrl: env.PUBLIC_SITE_URL,
     memberPlanChoices: createMemberPlanChoices({
       store: postgresMemberPlanChoicesStore(database, {
         // GAP-MOD10-35 (TRX-298): a production lapse only in production; testers see sandbox too.
@@ -1427,6 +1495,7 @@ const app = createApp({
       entitlements: memberEntitlements,
     }),
     // P-0618: the spec profile, the likes list and the match views.
+    discoveryDeck,
     discoverySpecProfiles,
     discoveryLikes,
     discoveryMatchViews,

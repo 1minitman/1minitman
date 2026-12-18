@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from 'node:crypto';
 import type { Tx } from '@1minitman/db';
 import {
   argumentsOf,
@@ -100,6 +101,13 @@ export interface DeliveryDeps {
   consoleOrigin?: string;
   /** `PUBLIC_SITE_URL`: the base of every other web link (GAP-MOD11-14). */
   siteUrl?: string;
+  /**
+   * `PUBLIC_API_URL`: the base of the `List-Unsubscribe` link (P-0612, GAP-MOD11-07). Absent, member
+   * marketing and optional e-mail goes without the header and `unsubscribeBaseMissing` is called.
+   */
+  apiUrl?: string;
+  /** Called for each e-mail that would carry `List-Unsubscribe` but has no `apiUrl`. */
+  unsubscribeBaseMissing?: () => void;
   /** "Now" for claims and throttles; the database's when absent (tests move it, TRX-192 (8)). */
   clock?: () => Date;
   /** The bound on waiting for a recipient's throttle lock; RECIPIENT_LOCK_TIMEOUT_MS when absent. */
@@ -175,6 +183,11 @@ interface Row {
   default_push: boolean;
   bypass_quiet_hours: boolean;
   is_marketing: boolean;
+  /**
+   * The member may switch this category's e-mail off (P-0612): not transactional, and no active
+   * template of the category requires e-mail, as `issue_email_unsubscribe_token` decides (0192).
+   */
+  unsubscribable: boolean;
   /** Set on a queued SMS row once its send was marked (TRX-158). */
   provider: string | null;
   status: 'queued' | 'batched' | 'throttled';
@@ -211,7 +224,12 @@ const claim = (
                coalesce(b.deep_link, t.deep_link, '') AS deep_link,
                coalesce(t.required_channels::text[], '{}') AS required, c.default_email,
                c.default_push, coalesce(t.bypass_quiet_hours, false) AS bypass_quiet_hours,
-               c.is_marketing, n.provider, n.status::text AS status, n.created_at::text AS created_at,
+               c.is_marketing,
+               (NOT c.is_transactional AND NOT EXISTS (
+                  SELECT 1 FROM notification_templates rt
+                   WHERE rt.category_key = c.key AND rt.is_active
+                     AND 'email'::notif_channel_t = ANY (rt.required_channels))) AS unsubscribable,
+               n.provider, n.status::text AS status, n.created_at::text AS created_at,
                n.recipient_hash, n.collapse_key, n.dedupe_key, t.throttle
           FROM notifications n
           LEFT JOIN notification_templates t ON t.code = n.template_code
@@ -592,15 +610,49 @@ const deliverEmail = async (
   const message = await render(tx, deps, row, content);
   if (!message.ok) return settle(tx, row, done, message.outcome);
   const html = await htmlOf(tx, row, message.value);
+  const headers = await unsubscribeHeaders(tx, deps, row);
   return attempt(tx, row, done, () =>
     deps.sender.send({
       to: address.value,
       subject: message.value.subject,
       text: message.value.text,
       html,
+      ...(headers ? { headers } : {}),
       idempotencyKey: `notification:${row.id}`,
     }),
   );
+};
+
+/**
+ * RFC 2369 and RFC 8058 headers for a member's marketing or optional e-mail (MOD-11 rule 21;
+ * P-0612, GAP-MOD11-07, TRX-397): a link with a fresh token for this member and category, one per
+ * e-mail, issued in this transaction (only its SHA-256 is stored, 0192). The token is in the header
+ * and nowhere else: never logged, never stored. Transactional, security and safety mail, a required
+ * e-mail, and mail to non-members or staff carry no header and get no token. Without `apiUrl` the
+ * mail goes without the header.
+ */
+const unsubscribeHeaders = async (tx: Tx, deps: DeliveryDeps, row: Row) => {
+  // A member row is exactly one with a `user_id` (`ck_notifications_recipient`): staff and other
+  // non-member mail has none, so it never gets the header.
+  if (row.user_id === null || !row.unsubscribable) {
+    return undefined;
+  }
+  if (!deps.apiUrl) {
+    deps.unsubscribeBaseMissing?.();
+    return undefined;
+  }
+  const token = randomBytes(32).toString('base64url');
+  const hash = createHash('sha256').update(token).digest();
+  await tx.execute(
+    sql`SELECT issue_email_unsubscribe_token(${row.user_id}::uuid, ${row.category_key},
+                                             ${hash}::sha256_hash)`,
+  );
+  const link = new URL('/public/v1/email/unsubscribe', deps.apiUrl);
+  link.searchParams.set('token', token);
+  return {
+    'List-Unsubscribe': `<${link.toString()}>`,
+    'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+  };
 };
 
 /** The second step of an SMS or a push: the send, after the marker committed (TRX-158, TRX-191). */

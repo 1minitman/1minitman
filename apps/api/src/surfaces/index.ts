@@ -68,12 +68,14 @@ import { mountEventRoutes, type EventIngest } from '../modules/analytics';
 import { mountCallRoutes, type CallRoutesDeps } from '../modules/calls';
 import {
   mountHideRoutes,
+  mountDeckRoute,
   mountLikesListRoute,
   mountLikesRoutes,
   mountMatchViewRoute,
   mountReactionRoutes,
   mountSpecProfileRoute,
   type HideList,
+  type Deck,
   type Likes,
   type LikesSettings,
   type MatchViews,
@@ -122,6 +124,7 @@ import {
   mountAnnouncementMemberRoutes,
   mountPushTokenMemberRoutes,
   mountPreferenceMemberRoutes,
+  mountEmailUnsubscribeRoutes,
   mountTemplateAdminRoutes,
   type DeliveryLogs,
   type Notifications,
@@ -131,6 +134,7 @@ import {
   type MemberAnnouncements,
   type MemberPushTokens,
   type MemberPreferences,
+  type EmailUnsubscribe,
   type MemberActivity,
   type TemplateRepository,
 } from '../modules/notifications';
@@ -234,9 +238,13 @@ import {
 } from '../modules/support';
 import {
   mountMemberActionRoutes,
+  mountBanRoutes,
+  mountSanctionRoutes,
+  type MemberScope,
   mountStandingRoutes,
   type AppealService,
   type MemberActions,
+  type Sanctions,
   type StandingService,
 } from '../modules/member-administration';
 import { mountPromptRoutes, type Prompts } from '../modules/profile-prompts';
@@ -340,6 +348,13 @@ export interface SurfaceDeps {
    * Absent (tests of other surfaces, the document emitter): the token route answers 503.
    */
   publicForms?: Pick<PublicFormDeps, 'tokens' | 'timings' | 'allowedOrigins'>;
+  /**
+   * P-0560 (TRX-386): the member e-mail unsubscribe, `POST /public/v1/email/unsubscribe` and
+   * `/status`. Absent (tests of other surfaces, the document emitter): both answer 503.
+   */
+  emailUnsubscribe?: EmailUnsubscribe;
+  /** P-0612: `PUBLIC_SITE_URL`, where the unsubscribe link's GET sends a person. */
+  publicSiteUrl?: string;
   /** MOD-14-API-06 (P-0562, TRX-347): website uploads. Absent: the route answers 503. */
   webUploads?: Omit<UploadRouteDeps, 'forms'>;
   /**
@@ -616,6 +631,10 @@ export interface SurfaceDeps {
   memberAgeCheck?: AgeCheckSubmitter;
   /** MOD-05-API-04: non-sanction member actions. Absent, the routes answer 503. */
   memberActions?: MemberActions;
+  /** MOD-05-API-05: A11 restrict, suspend and lift. Absent, the routes answer 503. */
+  memberSanctions?: Sanctions;
+  /** MOD-05-API-06: the member scope for ban, unban and duplicate requests; absent, they answer 503. */
+  memberBans?: { scope: MemberScope };
   /** MOD-11-API-05c-b: the member's announcements. Absent, both routes answer 503. */
   memberAnnouncements?: MemberAnnouncements;
   memberPushTokens?: MemberPushTokens;
@@ -661,6 +680,8 @@ export interface SurfaceDeps {
   discoverySpecProfiles?: SpecProfiles;
   discoveryLikes?: Likes;
   discoveryMatchViews?: MatchViews;
+  /** P-0621 (TRX-404): the deck (`GET /v1/discovery/deck`, MOD-07-API-02). Absent, it answers 503. */
+  discoveryDeck?: Deck;
 }
 
 /** Without a flag reader, calls read as off (MOD-08-API-11). */
@@ -835,6 +856,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.member,
       ...(deps.discoveryLikesSettings ? { settings: deps.discoveryLikesSettings } : {}),
     });
+    // P-0621: the deck.
+    mountDeckRoute(router, {
+      guards: deps.auth.member,
+      ...(deps.discoveryDeck ? { deck: deps.discoveryDeck } : {}),
+    });
     // P-0618: the spec profile, the likes list and the match views (the deck's wiring follow-up).
     mountSpecProfileRoute(router, {
       guards: deps.auth.member,
@@ -980,6 +1006,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       tokens: deps.publicForms?.tokens ?? null,
       timings: deps.publicForms?.timings ?? unwiredFormTimings,
     });
+    mountEmailUnsubscribeRoutes(router, {
+      rateLimits: deps.rateLimits,
+      ...(deps.emailUnsubscribe ? { unsubscribe: deps.emailUnsubscribe } : {}),
+      ...(deps.publicSiteUrl ? { siteUrl: deps.publicSiteUrl } : {}),
+    });
     mountPlanRoutes(router, 'public', deps.plans ?? unwiredPlans);
     // MOD-13-API-06: LG5, the trusted contact's page.
     mountShareRoutes(router, {
@@ -1114,6 +1145,18 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
       ...(deps.notificationLogs ? { logs: deps.notificationLogs } : {}),
+    });
+    mountBanRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.memberBans && deps.adminAccess.approvals
+        ? { approvals: deps.adminAccess.approvals, scope: deps.memberBans.scope }
+        : {}),
+    });
+    mountSanctionRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.memberSanctions ? { sanctions: deps.memberSanctions } : {}),
     });
     mountModerationRoutes(router, {
       guards: deps.auth.admin,

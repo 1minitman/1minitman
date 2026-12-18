@@ -106,8 +106,7 @@
         ],
         "x-rate-limit-policy": null,
         "summary": "The discovery deck (D1)",
-        "description": "Up to 10 cards for the tab, the daily counter, and the scarcity, empty or opening-soon block when it applies (rules 12–17). At the daily cap: 402 `quota_exhausted` with `limit`, `used` and `upsell` (`B0` for unverified, `D15` Premium for verified Free; rule 11). `international` needs `discovery.international` (Gold).",
-        "x-1mm-status": "not-built",
+        "description": "Up to 10 cards for the tab, the daily counter, and the scarcity, empty or opening-soon block when it applies (rules 12–17). At the daily cap: 402 `quota_exhausted` with `limit`, `used` and `upsell` (`B0` for unverified, `D15` Premium for verified Free; rule 11). `international` needs `discovery.international` (Gold). `nearby` and `new` have no rule yet (GAP-MOD07-32, GAP-MOD07-33): 422 `validation` with `tab` `not_allowed`.",
         "parameters": [
           {
             "schema": {
@@ -166,10 +165,25 @@
             }
           },
           "403": {
-            "description": "`entitlement`: Entitlement required; `restricted`: Account restricted",
+            "description": "`suspended`: Account suspended; `entitlement`: Entitlement required; `restricted`: Account restricted",
             "x-problem-codes": [
+              "suspended",
               "entitlement",
               "restricted"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state",
+            "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state"
             ],
             "content": {
               "application/problem+json": {
@@ -196,6 +210,19 @@
             "description": "`internal`: Internal error",
             "x-problem-codes": [
               "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
             ],
             "content": {
               "application/problem+json": {

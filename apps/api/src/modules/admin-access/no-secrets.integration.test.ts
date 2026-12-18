@@ -64,10 +64,13 @@ import {
   createRevealStore,
   createRowReveals,
   createMemberActions,
+  createSanctions,
   noopBillingPort,
   postgresMemberActionStore,
   postgresMemberScope,
+  postgresSanctionStore,
   createRowRevealStore,
+  registerMemberAdminExecutors,
 } from '../member-administration';
 import { createSessionTokens } from '../member-identity';
 import postgres from 'postgres';
@@ -232,6 +235,12 @@ const A15_WRITE =
  * stops succeeding, fails the gate until it is driven to success or named here.
  */
 export const NO_SUCCESS: Record<string, string> = {
+  'POST /members/{id}/restrictions/{rid}/lift':
+    'a MOD-05 lift: it needs the id of a sanction the scan creates in the same run, which the static list cannot name; its answer has the shape of the create, which the scan drives to success, and carries no admin, session or factor data; it answers here with 404',
+  'POST /members/{id}/bans/{rid}/lift':
+    'a MOD-05 unban: it needs an executed ban, which a second admin must approve; the scan asks for a ban and approves none; it answers here with 404',
+  'POST /members/{id}/suspensions/{rid}/lift':
+    'a MOD-05 lift: as the restriction lift; it answers here with 404',
   'POST /billing/webhooks/{id}/replay':
     'needs a failed, signed billing webhook event; the scan stores none (MOD-10-API-10b, proved in admin-billing.integration.test.ts)',
   'POST /billing/drift/{user_id}/resync':
@@ -790,6 +799,15 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
     registerConfigExecutors(access.approvalRegistry);
     registerPlatformExecutors(access.approvalRegistry);
     registerCatalogueExecutors(access.approvalRegistry);
+    // MOD-05-API-06: the scan asks for a ban and a duplicate resolution; nothing is approved.
+    registerMemberAdminExecutors(access.approvalRegistry, {
+      sessions: createSessionTokens({ database, redis: {} as never, access: {} as never }),
+      deny: { deny: () => Promise.resolve() },
+      signal: { changed: () => Promise.resolve(), entitlementsChanged: () => Promise.resolve() },
+      billing: noopBillingPort,
+      logger: { warn: () => undefined },
+      appEnv: 'local',
+    });
     registerTemplateExecutors(access.approvalRegistry);
     registerBroadcastExecutors(access.approvalRegistry);
     registerRiskExecutors(access.approvalRegistry);
@@ -914,6 +932,7 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       },
       // MOD-05-API-04: the member actions, against the scan's synthetic member (revocation only
       // touches rows, so the token side needs no keys or Redis).
+      memberBans: { scope: postgresMemberScope(database) },
       memberActions: createMemberActions({
         store: postgresMemberActionStore({
           database,
@@ -924,6 +943,18 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
         signal: { changed: () => Promise.resolve(), entitlementsChanged: () => Promise.resolve() },
         billing: noopBillingPort,
         logger: { warn: () => undefined },
+      }),
+      // MOD-05-API-05: sanctions against the same synthetic member.
+      memberSanctions: createSanctions({
+        store: postgresSanctionStore({
+          database,
+          revoker: createSessionTokens({ database, redis: {} as never, access: {} as never }),
+        }),
+        scope: postgresMemberScope(database),
+        durations: () => Promise.resolve({}),
+        denyList: { deny: () => Promise.resolve() },
+        billing: noopBillingPort,
+        signal: { changed: () => Promise.resolve(), entitlementsChanged: () => Promise.resolve() },
       }),
       // MOD-04-API-05: A13 on the real store; config at its fallbacks, no stream, no storage.
       mediaModeration: {
@@ -1128,6 +1159,7 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
           .set({ revokedAt: new Date(), revokeReason: 'test_cleanup' })
           .where(and(inArray(adminSessions.adminId, ids), isNull(adminSessions.revokedAt)));
       }
+      await tx.execute(sql`DELETE FROM users WHERE email = ${`scan.keep.${run}@example.test`}`);
       // MOD-05-API-04's synthetic member stays: its content clear wrote a `moderation_actions`
       // row, which is append-only (a deleted member would null its target). Tagged with the run.
       const roles = [roleId, ...roleIds].filter(Boolean);
@@ -1392,6 +1424,12 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
           await database.db.execute(sql`
             INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention, bio)
             VALUES (${member}::uuid, 'ScanNick', DATE '1995-01-01', 'woman', 'men', 'long_term', 'Scan bio')`);
+          // MOD-05-API-06: the account a duplicate request keeps.
+          const [scanKeep] = await database.db.execute<{ id: string }>(sql`
+            INSERT INTO users (email, first_name, last_name, status, onboarding_step, country)
+            VALUES (${`scan.keep.${run}@example.test`}, 'Scankeep', 'Synthetic', 'active', 10, 'NG')
+            RETURNING id::text AS id`);
+          const keep = scanKeep!.id;
           const custom = await throwawayRole('custom');
           const retired = await throwawayRole('retired', true);
           const held = await throwawayRole('held');
@@ -1587,6 +1625,36 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
               `/members/${member}/credits`,
               session,
               { days: 1, credit_reason: 'goodwill' },
+            ],
+            // MOD-05-API-06: asked only (202); the scan approves neither, and cancels them.
+            [
+              'POST /members/{id}/bans',
+              'POST',
+              `/members/${member}/bans`,
+              session,
+              { reason_code: 'harassment' },
+            ],
+            [
+              'POST /members/duplicates/resolve',
+              'POST',
+              '/members/duplicates/resolve',
+              session,
+              { keep_id: keep, close_id: member, outcome: 'innocent' },
+            ],
+            // MOD-05-API-05, last: a suspension ends the member's sessions.
+            [
+              'POST /members/{id}/restrictions',
+              'POST',
+              `/members/${member}/restrictions`,
+              session,
+              { reason_code: 'harassment', duration_hours: 24, reason: 'no-secrets scan' },
+            ],
+            [
+              'POST /members/{id}/suspensions',
+              'POST',
+              `/members/${member}/suspensions`,
+              session,
+              { reason_code: 'harassment', days: 7, reason: 'no-secrets scan' },
             ],
           ];
           const asked = new Map<string, string>();

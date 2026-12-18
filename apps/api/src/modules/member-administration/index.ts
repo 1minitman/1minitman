@@ -119,3 +119,30 @@ export {
   registerMemberExportExecutors,
 } from './infrastructure/member-export-executor';
 export { mountMemberDirectoryRoutes, type DirectoryRoutesDeps } from './http/directory-routes';
+// MOD-05-API-05: restrict, suspend and lift; the guard's restriction reader; the billing port.
+export { createSanctions, type Sanctions, type SanctionsDeps } from './application/sanctions';
+export type { MemberSessionRevoker, SanctionActor } from './application/sanction-ports';
+export {
+  DEFAULT_SANCTION_DURATIONS,
+  parseSanctionDurations,
+  recomputedStatus,
+} from './domain/sanctions';
+export {
+  liveKinds,
+  postgresSanctionStore,
+  settleAccountStatus,
+  unhideProfile,
+  type SanctionStore,
+} from './infrastructure/sanction-store';
+export { postgresRestrictionReader } from './infrastructure/restriction-reader';
+export { mountSanctionRoutes, type SanctionRoutesDeps } from './http/sanction-routes';
+
+// MOD-05-API-06: ban, unban and duplicate resolution through approvals.
+export {
+  memberBanExecutor,
+  memberDuplicateExecutor,
+  memberUnbanExecutor,
+  registerMemberAdminExecutors,
+  type BanExecutorDeps,
+} from './infrastructure/ban-executors';
+export { mountBanRoutes, type BanRoutesDeps } from './http/ban-routes';

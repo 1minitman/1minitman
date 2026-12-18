@@ -42,11 +42,13 @@ import { livenessTemplateSettingsFromProcess } from '../verification/liveness-te
 import { createMediaTranscribe } from './media-transcribe';
 import { createRetentionPurge } from './retention-purge';
 import { mediaRetentionPart } from '../media/purge';
+import { unsubscribeTokensRetentionPart } from '../notifications/unsubscribe-tokens-retention';
 import { placeholderTranscriber } from '../media/transcriber';
 import { deliverySettingsFromProcess } from '../notifications/settings';
 import { createNotificationsDeliver } from './notifications-deliver';
 import { partitionsEnsure } from './partitions-ensure';
 import { partitionsRetain } from './partitions-retain';
+import { restrictionsExpire } from './restrictions-expire';
 import { createVendorHealth } from './vendor-health';
 import { cooldownsPurge } from './cooldowns-purge';
 import { groupInvitesExpire } from './group-invites-expire';
@@ -166,6 +168,7 @@ export const jobs: JobDefinition[] = [
       storage: mediaStorageFromProcess,
       appEnv: process.env.APP_ENV ?? 'local',
     }),
+    unsubscribeTokensRetentionPart(),
   ]),
   // Deferred block effects after the undo window (MOD-09-WRK-02, TRX-286).
   blocksFinalize,
@@ -186,4 +189,6 @@ export const jobs: JobDefinition[] = [
     appEnv: process.env.APP_ENV ?? 'local',
   }),
   helpStaleReview,
+  // Ended restrictions and suspensions lifted (MOD-05-WRK-01, TRX-217).
+  restrictionsExpire,
 ];

@@ -174,9 +174,12 @@ export const createMediaService = (deps: MediaServiceDeps) => {
       if (request.bytes > maxBytes) {
         throw new ProblemError('payload_too_large', { limit: maxBytes });
       }
-      if (isSlotted(request.kind) && !(await tx.biometricConsentGranted())) {
+      // Rule 7 (P-0671, TRX-451): refused only while the newest biometric consent is a withdrawal.
+      // A member with no record yet may upload: MOD-06 asks for the grant (B3) after a main photo,
+      // and the worker matches a face only against a live template, which needs that grant.
+      if (isSlotted(request.kind) && (await tx.biometricConsentWithdrawn())) {
         throw new ProblemError('consent_missing', {
-          detail: 'photos and clips need biometric consent',
+          detail: 'photos and clips are refused while biometric consent is withdrawn',
         });
       }
       // The same file again while its upload is open: the same asset, a fresh URL.

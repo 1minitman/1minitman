@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { EntitlementResolver } from '@1minitman/entitlements';
 import {
+  discoveryDeckRoute,
   likesListRoute,
   matchesListRoute,
   matchViewRoute,
@@ -13,6 +14,7 @@ import { testAppDeps } from '../../platform/observability/test-support';
 import { expectContract } from '../../surfaces/contract-response.test-support';
 import type { MatchReader, MatchRow } from './application/match-view';
 import {
+  createDeck,
   createMatchViews,
   createSpecProfiles,
   type CardPhotoSigner,
@@ -23,7 +25,7 @@ import {
 } from './index';
 
 // P-0618 (TRX-403), the deck's wiring follow-up: the spec profile, the likes list and the match
-// views mounted on the real member surface (`createApp`), each answer against its contract
+// views (and, P-0621, TRX-404, the deck itself) mounted on the real member surface (`createApp`), each answer against its contract
 // (#596's expectContract): 200, 401 without a token, 403 entitlement, 404, 422 and 503 unwired.
 // The services run on fake ports (as their unit tests do); the adapters are tested on PostgreSQL in
 // card-ports.integration.test.ts. Every request names its whole path.
@@ -118,7 +120,66 @@ const likes = (refuse: boolean): Likes => ({
       : Promise.resolve({ items: [], count: 0, next_cursor: null, has_more: false }),
 });
 
+/** The deck on fake ports (as deck.test.ts drives it); its adapters are tested on PostgreSQL. */
+const deck = (
+  opts: { restricted?: boolean; remaining?: number | null; international?: boolean } = {},
+) =>
+  createDeck({
+    candidates: {
+      candidates: () =>
+        Promise.resolve([
+          {
+            userId: ADA,
+            spotlight: false,
+            sharedSpecs: [],
+            lastActive: 'today',
+            distanceBand: '5',
+          },
+        ]),
+    },
+    consent,
+    cache: { get: () => Promise.resolve(null), set: () => Promise.resolve() },
+    served: { has: () => Promise.resolve(false), add: () => Promise.resolve() },
+    reader: {
+      localDay: () => Promise.resolve('2026-12-17'),
+      cityOf: () => Promise.resolve(null),
+      filters: () => Promise.resolve({ max_distance_km: 25, age_min: 25, age_max: 40 }),
+      cards: (_viewer, ids) =>
+        Promise.resolve(
+          ids.map((userId) => ({
+            userId,
+            nickname: 'Ada',
+            age: 29,
+            isVerified: true,
+            mainPhotoMediaId: 'm-ada',
+            invisible: false,
+          })),
+        ),
+      joinedThisWeek: () => Promise.resolve(0),
+      otherMarketOpen: () => Promise.resolve(true),
+      waitlistCount: () => Promise.resolve(0),
+      config: () => Promise.resolve(null),
+    },
+    signer,
+    presence: { present: () => Promise.resolve(new Set<string>()) },
+    restriction: { restrictedFrom: () => Promise.resolve(opts.restricted ?? false) },
+    entitlements: { international: () => Promise.resolve(opts.international ?? false) },
+    quota: {
+      remaining: () => {
+        const remaining = opts.remaining === undefined ? 20 : opts.remaining;
+        return Promise.resolve({
+          used: 5,
+          limit: remaining === null ? null : 5 + remaining,
+          remaining,
+        });
+      },
+      outstanding: () => Promise.resolve(0),
+      capProblem: (_m, used, limit) => Promise.resolve({ upsell: 'B0', used, limit }),
+    },
+  });
+
 const appWith = (deps: {
+  deck?: ReturnType<typeof deck>;
   specs?: ReturnType<typeof specs>;
   likes?: Likes;
   matches?: ReturnType<typeof matches>;
@@ -142,6 +203,7 @@ const appWith = (deps: {
     surfaces: {
       ...base.surfaces,
       auth: { ...base.surfaces.auth, member },
+      ...(deps.deck ? { discoveryDeck: deps.deck } : {}),
       ...(deps.specs ? { discoverySpecProfiles: deps.specs } : {}),
       ...(deps.likes ? { discoveryLikes: deps.likes } : {}),
       ...(deps.matches ? { discoveryMatchViews: deps.matches } : {}),
@@ -153,6 +215,48 @@ const as = (token: string | null): RequestInit => ({
 });
 
 describe('the discovery reads on the member surface against their contracts (P-0618)', () => {
+  test('GET /v1/discovery/deck (P-0621): 200, 402 at the cap, 403 entitlement and restricted, 422, 401, 503', async () => {
+    const route = discoveryDeckRoute;
+    const page = (await expectContract(
+      route,
+      await appWith({ deck: deck() }).request('/v1/discovery/deck?tab=for_you', as(TOKEN)),
+      200,
+    )) as { cards: { user_id: string; distance_band: string | null }[] };
+    expect(page.cards.map((card) => [card.user_id, card.distance_band])).toEqual([[ADA, '5']]);
+    await expectContract(
+      route,
+      await appWith({ deck: deck({ remaining: 0 }) }).request('/v1/discovery/deck', as(TOKEN)),
+      402,
+    );
+    await expectContract(
+      route,
+      await appWith({ deck: deck() }).request('/v1/discovery/deck?tab=international', as(TOKEN)),
+      403,
+    );
+    await expectContract(
+      route,
+      await appWith({ deck: deck({ restricted: true }) }).request('/v1/discovery/deck', as(TOKEN)),
+      403,
+    );
+    // Nearby and New have no rule yet (GAP-MOD07-32/33): the tab is refused; an unknown tab too.
+    for (const tab of ['nearby', 'new', 'bogus']) {
+      const problem = (await expectContract(
+        route,
+        await appWith({ deck: deck() }).request(`/v1/discovery/deck?tab=${tab}`, as(TOKEN)),
+        422,
+      )) as { errors: { path: string; code: string }[] };
+      expect(problem.errors.map((error) => [error.path, error.code])).toEqual([
+        ['tab', tab === 'bogus' ? 'invalid_format' : 'not_allowed'],
+      ]);
+    }
+    await expectContract(
+      route,
+      await appWith({ deck: deck() }).request('/v1/discovery/deck', as(null)),
+      401,
+    );
+    await expectContract(route, await appWith({}).request('/v1/discovery/deck', as(TOKEN)), 503);
+  });
+
   test('GET /v1/specs/{userId}: 200, 403 below the full-profile roles, 404, 422, 401, 503', async () => {
     const route = specProfileRoute;
     await expectContract(
