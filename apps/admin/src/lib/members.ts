@@ -213,7 +213,14 @@ export const isExactIdentifier = (value: string) => {
  */
 export const isContactIdentifier = (value: string) => {
   const trimmed = value.trim();
-  return isEmailShape(trimmed) || E164.test(trimmed.replace(/[\s-]/g, ''));
+  // Fails closed (review of PR 663): anything with an "@" or a leading "+", or a full email or
+  // E.164 phone, stays out of the URL, even when it is not quite one of them.
+  return (
+    trimmed.includes('@') ||
+    trimmed.startsWith('+') ||
+    isEmailShape(trimmed) ||
+    E164.test(trimmed.replace(/[\s-]/g, ''))
+  );
 };
 
 /** Removes one filter from the search. */

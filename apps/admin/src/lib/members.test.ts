@@ -141,6 +141,10 @@ describe('contact identifiers stay out of the URL (review of PR 663)', () => {
     expect(isContactIdentifier('0191a2b3-c4d5-7e6f-8a9b-0c1d2e3f4a5b')).toBe(false);
     expect(isContactIdentifier('3f4a5b6c')).toBe(false);
     expect(isContactIdentifier('Adaeze')).toBe(false);
+    // Fails closed: not quite an address or a phone, still kept out of the URL.
+    for (const value of ['a@b.c.', 'a@.b.c', 'ada@', '+23']) {
+      expect({ value, contact: isContactIdentifier(value) }).toEqual({ value, contact: true });
+    }
   });
 
   test('memberSearch never reads one from the URL either', () => {
