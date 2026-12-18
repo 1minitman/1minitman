@@ -1,0 +1,139 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { AccessibilityInfo } from 'react-native';
+import LikesScreen from '@/app/(tabs)/likes';
+import { AppError } from '@/lib/errors';
+import { likesCalls, type LikeItem, type LikesPage } from '@/lib/likes';
+
+// MOD-07-MOB-06 (P-0679): D7 against a stand-in API.
+jest.mock('@/lib/likes', () => ({
+  ...jest.requireActual('@/lib/likes'),
+  likesCalls: { page: jest.fn(), summary: jest.fn() },
+}));
+
+const calls = jest.mocked(likesCalls);
+const AT = '2026-12-18T10:00:00.000Z';
+const seen = (n: number, kind: 'like' | 'somewhat' | 'direct' = 'like'): LikeItem => ({
+  blurred: false,
+  user_id: `0190f0f0-0000-7000-8000-00000000000${n}`,
+  nickname: ['Amaka', 'Bisi', 'Chidi'][n - 1]!,
+  age: 25 + n,
+  photo_url: null,
+  kind,
+  created_at: AT,
+});
+const hidden: LikeItem = {
+  blurred: true,
+  blurred_photo_url: 'https://media.example.test/blur.webp',
+  kind: 'somewhat',
+  created_at: AT,
+};
+const pageOf = (items: LikeItem[], extra: Partial<LikesPage> = {}): LikesPage => ({
+  items,
+  count: items.length,
+  next_cursor: null,
+  has_more: false,
+  ...extra,
+});
+const problem = (reason: string, status: number) =>
+  new AppError({
+    reason,
+    status,
+    requestId: 'req-1',
+    retry: 'backoff',
+    fields: [],
+    upsell: null,
+    until: null,
+    retryAfterSeconds: null,
+  });
+
+const open = async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  await render(
+    <QueryClientProvider client={client}>
+      <LikesScreen />
+    </QueryClientProvider>,
+  );
+};
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  for (const mock of [calls.page, calls.summary]) mock.mockReset();
+  jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+  calls.summary.mockResolvedValue({ new_likes: 2, counts: { like: 1, somewhat: 1, direct: 0 } });
+  calls.page.mockImplementation(async (direction) =>
+    direction === 'received' ? pageOf([seen(1), seen(2, 'somewhat')]) : pageOf([seen(3, 'direct')]),
+  );
+});
+
+describe('D7 Likes', () => {
+  it('shows who liked the member, with the kind; the new-likes line from the summary', async () => {
+    await open();
+    expect(await screen.findByText('Amaka, 26')).toBeOnTheScreen();
+    expect(calls.page).toHaveBeenCalledWith('received');
+    expect(screen.getByTestId('likes.item.1').props.accessibilityLabel).toBe('Bisi, 27, Somewhat');
+    expect(await screen.findByTestId('likes.new')).toHaveTextContent('2 new');
+    expect(screen.getByTestId('likes.tab.received').props.accessibilityState).toMatchObject({
+      selected: true,
+    });
+  });
+
+  it('the other tab shows whom the member liked', async () => {
+    await open();
+    await screen.findByText('Amaka, 26');
+    await fireEvent.press(screen.getByTestId('likes.tab.sent'));
+    expect(await screen.findByText('Chidi, 28')).toBeOnTheScreen();
+    expect(screen.getByText('Direct Spec')).toBeOnTheScreen();
+    expect(calls.page).toHaveBeenCalledWith('sent');
+  });
+
+  it('a blurred like shows its kind and blurred image only, never who; the note has no button', async () => {
+    calls.page.mockResolvedValue(pageOf([hidden]));
+    await open();
+    const tile = await screen.findByTestId('likes.item.0');
+    expect(tile.props.accessibilityLabel).toBe('Someone sent you a Somewhat');
+    expect(screen.getByTestId('likes.blurredNote')).toBeOnTheScreen();
+    expect(screen.queryByText(/,\s\d\d/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /Verify|Upgrade/ })).toBeNull();
+  });
+
+  it('Load more adds the next page; a failure there says so and keeps what is shown', async () => {
+    calls.page
+      .mockResolvedValueOnce(pageOf([seen(1)], { next_cursor: 'c2', has_more: true }))
+      .mockRejectedValueOnce(problem('dependency_unavailable', 503))
+      .mockResolvedValueOnce(pageOf([seen(2)]));
+    await open();
+    await screen.findByText('Amaka, 26');
+    await fireEvent.press(screen.getByTestId('likes.more'));
+    expect(await screen.findByTestId('likes.moreFailed')).toBeOnTheScreen();
+    expect(screen.getByText('Amaka, 26')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('likes.more'));
+    expect(await screen.findByText('Bisi, 27')).toBeOnTheScreen();
+    expect(calls.page).toHaveBeenLastCalledWith('received', 'c2');
+    await waitFor(() => expect(screen.queryByTestId('likes.more')).toBeNull());
+  });
+
+  it('empty: ES2, by tab', async () => {
+    calls.page.mockResolvedValue(pageOf([]));
+    calls.summary.mockResolvedValue({ new_likes: 0, counts: { like: 0, somewhat: 0, direct: 0 } });
+    await open();
+    expect(await screen.findByText('No likes yet.')).toBeOnTheScreen();
+    expect(screen.queryByTestId('likes.new')).toBeNull();
+    await fireEvent.press(screen.getByTestId('likes.tab.sent'));
+    expect(await screen.findByText("You haven't liked anyone yet.")).toBeOnTheScreen();
+  });
+
+  it('a failed read says so and can be tried again', async () => {
+    calls.page.mockRejectedValueOnce(problem('dependency_unavailable', 503));
+    await open();
+    expect(await screen.findByTestId('likes.error')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('likes.retry'));
+    expect(await screen.findByText('Amaka, 26')).toBeOnTheScreen();
+  });
+
+  it('loads with a skeleton', async () => {
+    calls.page.mockReturnValue(new Promise<LikesPage>(() => {}));
+    await open();
+    expect(screen.getByTestId('likes.loading')).toBeOnTheScreen();
+  });
+});
