@@ -306,7 +306,7 @@ describe.skipIf(!ready)('migration 0139: support row-level security', () => {
           tx`INSERT INTO help_article_votes (article_id, user_id, anon_device_hash, helpful)
              VALUES (${w.article}, ${w.A}, ${Buffer.alloc(32, 3)}, true)`.then(() => 'ok'),
         ),
-        // No hash and no member: refused by the write-time rule's trigger (23514), which since 0207
+        // No hash and no member: refused by the write-time rule's trigger (23514), which since 0206
         // runs before the policy; `withMember` above passes that rule and is refused by the policy.
         noHash: await visitor(() =>
           tx`INSERT INTO help_article_votes (article_id, helpful)
@@ -328,7 +328,7 @@ describe.skipIf(!ready)('migration 0139: support row-level security', () => {
     });
     expect(outcome).toEqual({
       withMember: '42501',
-      // Refused either way: since 0207 (P-0682) the vote's write-time rule (a member or a device)
+      // Refused either way: since 0206 (P-0682) the vote's write-time rule (a member or a device)
       // is a BEFORE trigger, which runs before the visitor policy's check (42501 until then).
       noHash: '23514',
       otherVote: 0,
