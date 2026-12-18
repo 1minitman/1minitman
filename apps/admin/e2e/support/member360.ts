@@ -8,6 +8,7 @@ export const GONE = '0191a2b3-c4d5-7e6f-8a9b-999999999999';
 export const EMAIL = 'adaeze.okafor@example.test';
 export const DEVICE_ID = '0191a2b3-c4d5-7e6f-8a9b-777777777777';
 export const MEDIA_ID = '0191a2b3-c4d5-7e6f-8a9b-888888888888';
+export const OTHER = '0191a2b3-c4d5-7e6f-8a9b-1111aaaa2222';
 
 const at = '2026-12-01T09:00:00.000Z';
 const page = (items: unknown[]) => ({ items, next_cursor: null });
@@ -51,6 +52,31 @@ export const answerMember360 = (console: FakeConsole, reads: string[] = []) => {
         entitlements: null,
         restrictions: [],
         open_reports: 1,
+        open_cases: 0,
+        timeline: [],
+        timeline_limit: 10,
+      },
+    },
+  }));
+  console.answer(`GET /admin/v1/members/${OTHER}`, () => ({
+    status: 200,
+    json: {
+      header: { ...header(), id: OTHER, nickname: 'Kofi', banners: [] },
+      overview: {
+        summary: {
+          email: 'k***@e***.test',
+          first_name: 'K***',
+          last_name: 'M***',
+          locale: 'en',
+          signup_path: 'email',
+          onboarding_step: 10,
+          onboarding_completed_at: at,
+          email_verified_at: at,
+        },
+        profile_strength: 60,
+        entitlements: null,
+        restrictions: [],
+        open_reports: 0,
         open_cases: 0,
         timeline: [],
         timeline_limit: 10,

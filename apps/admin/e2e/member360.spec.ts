@@ -3,7 +3,7 @@ import { answerApprovals } from './support/approvals';
 import { WIDTHS, violations } from './support/axe';
 import { fakeConsoleApi, forwardClock, type FakeState } from './support/console-api';
 import { fontsReady } from './support/fonts';
-import { EMAIL, GONE, M360, answerMember360 } from './support/member360';
+import { EMAIL, GONE, M360, OTHER, answerMember360 } from './support/member360';
 import { MEMBER_ADA, answerMembers } from './support/members';
 import { answerRbac } from './support/rbac';
 import { mockSystem } from './support/shell';
@@ -109,6 +109,25 @@ test.describe('member 360', () => {
     await forwardClock(page, 301_000);
     await expect(page.getByTestId('member360.panel')).not.toContainText(EMAIL);
     await expect(page.getByTestId('member360.panel')).toContainText('a***@e***.test');
+  });
+
+  test('a value revealed on one member never shows on another member opened in the same page', async ({
+    page,
+  }) => {
+    await open(page, `/members/${M360}`, { permissions: [...READER, 'users.pii.read'] });
+    await page.getByRole('button', { name: 'Reveal email' }).click();
+    await page.getByRole('textbox', { name: /Reason/ }).fill('Checking a safety report');
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Reveal' }).click();
+    await expect(page.getByTestId('member360.panel')).toContainText(EMAIL);
+    // In-app navigation (no reload): the router keeps the route, only the member changes.
+    await page.evaluate((id) => {
+      window.history.pushState({}, '', `/members/${id}`);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    }, OTHER);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Kofi');
+    await expect(page.getByTestId('member360.panel')).toContainText('k***@e***.test');
+    await expect(page.locator('main')).not.toContainText(EMAIL);
+    await expect(page.getByRole('button', { name: 'Reveal email' })).toBeVisible();
   });
 
   test('without users.pii.read there is no Reveal button', async ({ page }) => {

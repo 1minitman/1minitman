@@ -42,11 +42,15 @@ const TAB_LABEL = (tab: ScreenTab) =>
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** A member id is a UUID; anything else is a sibling module's path (`/members/privacy`). */
+/**
+ * A member id is a UUID; anything else is a sibling module's path (`/members/privacy`). The page is
+ * keyed by the member, so moving to another member drops every revealed value with the old page
+ * (review of #666: a reveal must never show on another member's record).
+ */
 function Member360Route() {
   const { memberId } = Route.useParams();
   return UUID.test(memberId) ? (
-    <Member360Page memberId={memberId} />
+    <Member360Page key={memberId} memberId={memberId} />
   ) : (
     <ModulePlaceholder path={`/members/${memberId}`} />
   );
