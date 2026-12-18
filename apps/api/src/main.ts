@@ -85,6 +85,7 @@ import { createSafetyCatalogueModule, registerReasonExecutors } from './modules/
 import {
   createCaseExtras,
   createSafetyCasesModule,
+  mod05Restrictions,
   supportTicketCases,
   watchersOnDecide,
 } from './modules/safety-cases';
@@ -93,7 +94,7 @@ import { postgresAdminAnalytics } from './modules/analytics-admin';
 import { postgresSafetyReports } from './modules/safety-reports';
 import { banRequesterFrom, createBadgeReviewModule } from './modules/verification';
 import { registerLadderExecutor } from './modules/safety-ladder';
-import { createSafetyAppealsModule } from './modules/safety-appeals';
+import { createSafetyAppealsModule, mod05Lift } from './modules/safety-appeals';
 import { createQueueRegistry, moderationCaseReassigner } from './modules/review-queue';
 import { createRangeBreachCheck, dummyPasswordHash } from './platform/passwords';
 import { createFieldCipher, fieldKeySourceFromEnv } from './platform/crypto';
@@ -835,15 +836,23 @@ const mediaModeration = createModerationModule({
   logger,
   registry: reviewQueues,
 });
-// MOD-09-API-06: A14 cases on the same registry. Sanctions answer 503 until MOD-05's commands
-// merge (GAP-MOD09-40).
-// MOD-09-API-08: A16 appeals on the same registry. Overturns that lift a sanction answer 503
-// until MOD-05's commands merge (GAP-MOD09-56); owed paid days until MOD-10's (GAP-MOD09-57).
+// MOD-09-API-06: A14 cases on the same registry. P-0650 (TRX-431): a case's warning, restriction
+// or suspension is MOD-05's own write in the case's transaction; a ban answers 503 until P-0681
+// (GAP-MOD09-40, partly closed). A suspension ends sessions, so without MOD-03's session tokens
+// the placeholder stays.
+// MOD-09-API-08: A16 appeals on the same registry. P-0650: an overturn lifts a restriction or a
+// suspension through MOD-05's lift; a ban's unban answers 503 until P-0681 (GAP-MOD09-56, partly
+// closed); owed paid days until MOD-10's (GAP-MOD09-57).
 const safetyAppeals = createSafetyAppealsModule({
   database: adminDatabase,
   config: platformConfig.remoteConfig,
   registry: reviewQueues,
   ...(exportsStorage ? { storage: exportsStorage } : {}),
+  lift: mod05Lift({
+    signal: accountSignal,
+    billing: noopBillingPort,
+    warn: (message, fields) => logger.warn(message, fields),
+  }),
 });
 const safetyCases = createSafetyCasesModule({
   database: adminDatabase,
@@ -854,6 +863,18 @@ const safetyCases = createSafetyCasesModule({
   // MOD-09-API-06b (P-0490): watchers hear of a decision in its own transaction.
   onDecided: watchersOnDecide,
   logger,
+  ...(sessionTokens
+    ? {
+        restrictions: mod05Restrictions({
+          revoker: sessionTokens,
+          denyList: sessionTokens,
+          signal: accountSignal,
+          billing: noopBillingPort,
+          durations: () => platformConfig.remoteConfig.getOr('safety.sanction_durations', {}),
+          warn: (message, fields) => logger.warn(message, fields),
+        }),
+      }
+    : {}),
 });
 // MOD-09-API-06b (P-0490): watch, QA and the age check. A failed age check bans through the same
 // RestrictionPort as a case decision (unavailable until MOD-05's commands merge, GAP-MOD09-40).
