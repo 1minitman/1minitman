@@ -1,4 +1,9 @@
-import { emailUnsubscribeRoute, emailUnsubscribeStatusRoute } from '@1minitman/contracts/routes';
+import {
+  emailUnsubscribeLinkRoute,
+  emailUnsubscribeRoute,
+  emailUnsubscribeStatusRoute,
+} from '@1minitman/contracts/routes';
+import { EmailUnsubscribeTokenSchema } from '@1minitman/contracts';
 import { ProblemError } from '../../../platform/errors';
 import type { Router } from '../../../platform/http/router';
 import type { Context } from 'hono';
@@ -19,6 +24,8 @@ export interface EmailUnsubscribeDeps {
   rateLimits: RateLimits;
   /** Absent (documents, tests of other modules): the routes refuse with 503. */
   unsubscribe?: EmailUnsubscribe;
+  /** `PUBLIC_SITE_URL`: where the link's GET sends a person (the W36 page). Absent: 503. */
+  siteUrl?: string;
 }
 
 const mediaType = (header: string | undefined) =>
@@ -37,6 +44,7 @@ export const mountEmailUnsubscribeRoutes = (router: Router, deps: EmailUnsubscri
   const ceiling = rateLimit(deps.rateLimits, 'public.unsubscribe.ip');
   router.on('POST', '/email/unsubscribe', ceiling);
   router.on('POST', '/email/unsubscribe/status', ceiling);
+  router.on('GET', '/email/unsubscribe', ceiling);
   // The account scope is used for the unsubscribe token (a link stands for one member and
   // category): its SHA-256 is the identity, hashed again by the limiter, under a key that carries
   // the policy name, so it never meets a real account's counter.
@@ -73,6 +81,20 @@ export const mountEmailUnsubscribeRoutes = (router: Router, deps: EmailUnsubscri
     if (!state) throw new ProblemError('not_found');
     c.header('Cache-Control', 'no-store');
     return c.json(state, 200);
+  });
+  // The link a person opens (P-0612, TRX-397): nothing changes; the website's page reads /status
+  // and posts the choice. Every token gets the same redirect, so it says nothing about the link;
+  // a malformed one is simply not passed on.
+  router.openapi(emailUnsubscribeLinkRoute, (c) => {
+    if (!deps.siteUrl) throw new ProblemError('dependency_unavailable');
+    const page = new URL('/unsubscribe', deps.siteUrl);
+    const { token } = c.req.valid('query');
+    if (token !== undefined && EmailUnsubscribeTokenSchema.safeParse(token).success) {
+      page.searchParams.set('token', token);
+    }
+    c.header('Cache-Control', 'no-store');
+    c.header('Referrer-Policy', 'no-referrer');
+    return c.redirect(page.toString(), 303);
   });
   return router;
 };

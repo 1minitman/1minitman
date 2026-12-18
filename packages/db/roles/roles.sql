@@ -83,10 +83,10 @@ REVOKE ALL ON admin_test_destinations FROM app_api;
 -- Member e-mail unsubscribe links (migration 0192, P-0560): token hashes are reached only through
 -- issue_email_unsubscribe_token, email_unsubscribe_target and suppress_marketing_email.
 REVOKE ALL ON email_unsubscribe_tokens FROM app_api, app_admin_api, app_worker;
--- The worker (BYPASSRLS, so it sees every row) reads it for its purge checks; it still issues
--- links only through the definer. Removing a member needs no grant: the ON DELETE CASCADE runs as
--- the table's owner.
-GRANT SELECT ON email_unsubscribe_tokens TO app_worker;
+-- The worker (BYPASSRLS, so it sees every row) reads it for its purge checks and deletes expired
+-- links in `retention.purge` (P-0612); it still issues links only through the definer. Removing a
+-- member needs no grant: the ON DELETE CASCADE runs as the table's owner.
+GRANT SELECT, DELETE ON email_unsubscribe_tokens TO app_worker;
 -- Trust signals are never shown to members (MOD-09 rule 33, migration 0098, TRX-275): the member
 -- API only writes them; the admin API and the worker read them.
 REVOKE SELECT, UPDATE, DELETE ON trust_signals FROM app_api;

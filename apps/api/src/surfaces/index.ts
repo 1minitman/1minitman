@@ -351,6 +351,8 @@ export interface SurfaceDeps {
    * `/status`. Absent (tests of other surfaces, the document emitter): both answer 503.
    */
   emailUnsubscribe?: EmailUnsubscribe;
+  /** P-0612: `PUBLIC_SITE_URL`, where the unsubscribe link's GET sends a person. */
+  publicSiteUrl?: string;
   /** MOD-14-API-06 (P-0562, TRX-347): website uploads. Absent: the route answers 503. */
   webUploads?: Omit<UploadRouteDeps, 'forms'>;
   /**
@@ -1003,6 +1005,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountEmailUnsubscribeRoutes(router, {
       rateLimits: deps.rateLimits,
       ...(deps.emailUnsubscribe ? { unsubscribe: deps.emailUnsubscribe } : {}),
+      ...(deps.publicSiteUrl ? { siteUrl: deps.publicSiteUrl } : {}),
     });
     mountPlanRoutes(router, 'public', deps.plans ?? unwiredPlans);
     // MOD-13-API-06: LG5, the trusted contact's page.
