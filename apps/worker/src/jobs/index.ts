@@ -56,6 +56,7 @@ import { groupInvitesExpire } from './group-invites-expire';
 import { newsletterPurge } from './newsletter-purge';
 import { quotaReset } from './quota-reset';
 import { createContactRetention } from './contact-retention';
+import { contactRoute } from './contact-route';
 import { helpStaleReview } from './help-stale-review';
 import { createWebUploadsPurge } from './web-uploads-purge';
 import { createWebUploadsScan } from './web-uploads-scan';
@@ -193,4 +194,7 @@ export const jobs: JobDefinition[] = [
   helpStaleReview,
   // Ended restrictions and suspensions lifted (MOD-05-WRK-01, TRX-217).
   restrictionsExpire,
+  // P-0640 (TRX-424, migration 0198): a website submission's ticket and safety case, every minute
+  // (plan rule 17; GAP-MOD14-31).
+  contactRoute,
 ];
