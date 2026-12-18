@@ -176,7 +176,20 @@ export const directoryQuery = (search: MemberSearch, cursor?: string) => {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SHORT_ID = /^[0-9a-f]{8}$/i;
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+/**
+ * A full email address's shape, checked in one pass with no regular expression (CodeQL: a regex
+ * here backtracked polynomially on input like "!@!." followed by many "!."): one "@" with text on
+ * both sides, no whitespace, and a dot inside the domain that is neither its first nor last
+ * character. The API decides what an identifier is; this only keeps it out of the URL.
+ */
+export const isEmailShape = (value: string) => {
+  if (value.length > 254 || /\s/.test(value)) return false;
+  const at = value.indexOf('@');
+  if (at <= 0 || at !== value.lastIndexOf('@')) return false;
+  const domain = value.slice(at + 1);
+  const dot = domain.indexOf('.');
+  return dot > 0 && domain.lastIndexOf('.') < domain.length - 1;
+};
 const E164 = /^\+[1-9]\d{6,14}$/;
 
 /**
@@ -189,7 +202,7 @@ export const isExactIdentifier = (value: string) => {
   return (
     UUID.test(trimmed) ||
     SHORT_ID.test(trimmed) ||
-    EMAIL.test(trimmed) ||
+    isEmailShape(trimmed) ||
     E164.test(trimmed.replace(/[\s-]/g, ''))
   );
 };
@@ -200,7 +213,14 @@ export const isExactIdentifier = (value: string) => {
  */
 export const isContactIdentifier = (value: string) => {
   const trimmed = value.trim();
-  return EMAIL.test(trimmed) || E164.test(trimmed.replace(/[\s-]/g, ''));
+  // Fails closed (review of PR 663): anything with an "@" or a leading "+", or a full email or
+  // E.164 phone, stays out of the URL, even when it is not quite one of them.
+  return (
+    trimmed.includes('@') ||
+    trimmed.startsWith('+') ||
+    isEmailShape(trimmed) ||
+    E164.test(trimmed.replace(/[\s-]/g, ''))
+  );
 };
 
 /** Removes one filter from the search. */
