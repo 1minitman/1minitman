@@ -150,6 +150,12 @@ import {
   type MemberDeletion,
 } from '../modules/privacy';
 import {
+  mountAdminExportRoutes,
+  mountMemberExportRoutes,
+  type AdminExportStore,
+  type MemberExports,
+} from '../modules/privacy';
+import {
   mountConfigAdminRoutes,
   mountConfigRoute,
   mountPlatformAdminRoutes,
@@ -209,6 +215,7 @@ import {
 import { mountUploadRoute, type UploadRouteDeps } from '../modules/web-uploads';
 import { mountContactRoutes, type ContactDeps } from '../modules/contact';
 import { mountNewsletterRoutes, type NewsletterStore } from '../modules/newsletter';
+import { mountWaitlistRoutes, type WaitlistStore } from '../modules/waitlist';
 import {
   mountActionsRoutes,
   mountChatListRoutes,
@@ -368,6 +375,8 @@ export interface SurfaceDeps {
   contact?: ContactDeps;
   /** MOD-11-API-07 (P-0559, TRX-344): the website newsletter. Absent: its routes answer 503. */
   newsletter?: NewsletterStore;
+  /** MOD-15-API-08 (P-0620, TRX-427): the website waitlist. Absent: its routes answer 503. */
+  waitlist?: WaitlistStore;
   // Absent in tests of other surfaces and in the document emitter: the route answers 503.
   /** MOD-01: what the admin-access routes read (`GET /admin/v1/me`). */
   adminAccess: {
@@ -496,6 +505,8 @@ export interface SurfaceDeps {
    * "Erase now" files its request with `adminAccess.approvals`.
    */
   privacyDeletions?: AdminDeletionReads;
+  /** MOD-16-API-03: A36 Exports (`/admin/v1/privacy/exports`, …); absent, they answer 503. */
+  privacyExports?: AdminExportStore;
   /** MOD-11 admin templates; absent, the routes answer 503. */
   notificationTemplates?: { repository?: TemplateRepository; preview?: TemplatePreview };
   /** MOD-11-API-06: the A26 logs and e-mail suppressions; absent, the routes answer 503. */
@@ -563,6 +574,8 @@ export interface SurfaceDeps {
   memberConsents?: MemberConsents;
   /** MOD-16-API-04: `POST` and `DELETE /v1/me/deletion`. Absent, both answer 503 after their guard. */
   memberDeletion?: MemberDeletion;
+  /** MOD-16-API-03: `/v1/me/export` and its download link. Absent, they answer 503. */
+  memberExports?: MemberExports;
   /** MOD-08-API-05: the chat reads (list and search mounted). */
   memberChat?: ChatReads;
   /** MOD-12-API-02: the Groups list and read. */
@@ -783,6 +796,13 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       idempotency: deps.idempotency,
       ...(deps.memberDeletion ? { deletion: deps.memberDeletion } : {}),
     });
+    // MOD-16-API-03 (P-0627): the member data export and its download link.
+    mountMemberExportRoutes(router, {
+      guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
+      idempotency: deps.idempotency,
+      ...(deps.memberExports ? { exports: deps.memberExports } : {}),
+    });
     mountReactionRoutes(router, {
       guards: deps.auth.member,
       rateLimits: deps.rateLimits,
@@ -966,6 +986,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     });
     mountSupportRoutes(router, {
       guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
       ...(deps.memberSupport ? { store: deps.memberSupport } : {}),
     });
     mountStandingRoutes(router, { ...deps.memberStanding, guards: deps.auth.member });
@@ -1013,6 +1034,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountNewsletterRoutes(router, {
       forms,
       ...(deps.newsletter ? { store: deps.newsletter } : {}),
+    });
+    // MOD-15-API-08 (P-0620): W25's join and confirmation (double opt-in, W01 by the outbox).
+    mountWaitlistRoutes(router, {
+      forms,
+      ...(deps.waitlist ? { store: deps.waitlist } : {}),
     });
     // MOD-16-API-01 (P-0575; GAP-MOD16-19, TRX-021): W35's version list.
     mountPublicLegalRoutes(router, { ...(deps.memberSetup ? { setup: deps.memberSetup } : {}) });
@@ -1164,6 +1190,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       idempotency: deps.idempotency,
       ...(deps.privacyDeletions ? { reads: deps.privacyDeletions } : {}),
       ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+    });
+    // MOD-16-API-03 (P-0627): A36 Exports, the export of a privacy request and the retry.
+    mountAdminExportRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.privacyExports ? { store: deps.privacyExports } : {}),
     });
     mountLogAdminRoutes(router, {
       guards: deps.auth.admin,

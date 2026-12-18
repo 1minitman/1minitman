@@ -2230,7 +2230,8 @@
             "enum": [
               "member",
               "agent",
-              "system"
+              "system",
+              "visitor"
             ]
           },
           "author_admin_id": {

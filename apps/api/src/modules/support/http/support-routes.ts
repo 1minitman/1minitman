@@ -10,16 +10,26 @@ import { currentMember, type MemberGuards } from '../../../platform/auth/member'
 import { ProblemError } from '../../../platform/errors';
 import type { Router } from '../../../platform/http/router';
 import { createCursorCodec } from '../../../platform/pagination';
+import { rateLimit, type RateLimits } from '../../../platform/rate-limit';
 import type { Position, SupportStore } from '../infrastructure/support-store';
 
 // `/v1/support` and `/v1/feedback` (MOD-14-API-02, P-0544; plan §4.1, rules 4–8; TRX-329). Signed-in
 // members only; another member's ticket answers 404 (rule 6), in the database as well (0139, 0143).
+// A member's support messages (a new ticket's first one and each reply) count against
+// `support.messages`, and feedback against `feedback.send`, per account (plan §4.1's 429;
+// GAP-MOD14-09; P-0684). The values are the owner's to seed: with no row, the platform limiter
+// logs the missing policy and lets the request through.
 
 export interface SupportRoutesDeps {
   guards: MemberGuards;
+  rateLimits: RateLimits;
   /** Absent (documents, other modules' tests): every route answers 503. */
   store?: SupportStore;
 }
+
+/** `rate_limit_policies` keys (GAP-MOD14-09; the owner seeds their values). */
+export const SUPPORT_MESSAGES_POLICY = 'support.messages';
+export const FEEDBACK_SEND_POLICY = 'feedback.send';
 
 export const SUPPORT_TICKET_PAGE = 25;
 export const SUPPORT_MESSAGE_PAGE = 50;
@@ -63,6 +73,11 @@ export const mountSupportRoutes = (router: Router, deps: SupportRoutesDeps): Rou
   router.use('/support/tickets', member);
   router.use('/support/tickets/*', member);
   router.use('/feedback', member);
+  // After the guard, so the account scope counts the signed-in member.
+  const messages = rateLimit(deps.rateLimits, SUPPORT_MESSAGES_POLICY);
+  router.on('POST', '/support/tickets', messages);
+  router.on('POST', '/support/tickets/:id/messages', messages);
+  router.on('POST', '/feedback', rateLimit(deps.rateLimits, FEEDBACK_SEND_POLICY));
 
   router.openapi(supportTicketCreateRoute, async (c) => {
     const body = c.req.valid('json');

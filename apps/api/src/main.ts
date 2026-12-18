@@ -147,6 +147,11 @@ import {
   registerPrivacyExecutors,
 } from './modules/privacy';
 import {
+  createAdminExportStore,
+  createMemberExports,
+  postgresMemberExportStore,
+} from './modules/privacy';
+import {
   createConfigAdminRepository,
   createConfigBootstrapModule,
   createPlatformConfigModule,
@@ -159,13 +164,8 @@ import {
 import { FORM_TIMING_KEYS, formTokensFor } from './modules/public-forms';
 import { parseLimits, postgresWebUploadStore, WEB_UPLOAD_KEYS } from './modules/web-uploads';
 import { NEWSLETTER_SETTING_KEYS, postgresNewsletterStore } from './modules/newsletter';
-import {
-  CONTACT_KEYS,
-  parseContactLimits,
-  placeholderCaseOpener,
-  placeholderTicketOpener,
-  postgresContactStore,
-} from './modules/contact';
+import { postgresWaitlistStore } from './modules/waitlist';
+import { CONTACT_KEYS, parseContactLimits, postgresContactStore } from './modules/contact';
 import {
   accessTokenIssuer,
   accessTokenKeysFromEnv,
@@ -263,7 +263,7 @@ import {
 } from './platform/auth';
 import { createRedisIdempotencyStore } from './platform/idempotency';
 import { createLogger } from './platform/logger';
-import { createR2Storage, r2ConfigFromEnv } from './platform/storage';
+import { createR2Storage, DEFAULT_DOWNLOAD_URL_SECONDS, r2ConfigFromEnv } from './platform/storage';
 import { createTranslationsModule, snapshotStoreFromEnv, icuProblem } from './modules/translations';
 import { createPlans, postgresPlansStore } from './modules/billing-plans';
 import {
@@ -1137,14 +1137,12 @@ const app = createApp({
       store: postgresWebUploadStore(database),
       ...(exportsStorage ? { storage: exportsStorage } : {}),
     },
-    // MOD-14-API-07 (P-0565, TRX-350): website contact submissions and safety reports. Routing
-    // runs through placeholder ports until the ticket desk and MOD-09's case port land
-    // (GAP-MOD14-31).
+    // MOD-14-API-07 (P-0565, TRX-350): website contact submissions and safety reports, stored
+    // and acknowledged here; the worker's `contact.route_submissions` opens their tickets and
+    // cases (P-0640, TRX-424).
     contact: {
       store: postgresContactStore(database),
       cipher: fieldKeys ? createFieldCipher(fieldKeys) : null,
-      tickets: placeholderTicketOpener(env.APP_ENV),
-      cases: placeholderCaseOpener(env.APP_ENV),
       limits: async () =>
         parseContactLimits({
           retentionMonths: await platformConfig.remoteConfig.getOr(
@@ -1161,6 +1159,12 @@ const app = createApp({
           ),
         }),
     },
+    // MOD-15-API-08 (P-0620, TRX-427): the website waitlist (double opt-in, W01 by the outbox).
+    waitlist: postgresWaitlistStore({
+      database,
+      cipher: fieldKeys ? createFieldCipher(fieldKeys) : null,
+      appEnv: env.APP_ENV,
+    }),
     // MOD-11-API-07 (P-0559, TRX-344): the website newsletter (double opt-in, W03 by the outbox).
     newsletter: postgresNewsletterStore({
       database,
@@ -1314,6 +1318,19 @@ const app = createApp({
           }),
         }
       : {}),
+    // MOD-16-API-03 (P-0627): the data export; its links are signed in the `exports` bucket for
+    // at most DEFAULT_DOWNLOAD_URL_SECONDS (ruling Q1); without storage the link answers 503.
+    memberExports: createMemberExports({
+      store: postgresMemberExportStore(database),
+      sign: exportsStorage
+        ? (key, seconds) =>
+            exportsStorage.presignDownload(
+              { bucket: 'exports', key },
+              { expiresInSeconds: seconds },
+            )
+        : null,
+      linkSeconds: DEFAULT_DOWNLOAD_URL_SECONDS,
+    }),
     // MOD-06-API-02: B0 and B7.
     memberBadge: postgresBadgeStore(database, pendingReplay),
     // MOD-06-API-05: submit, status and fix; payment is the sandbox fake outside production and
@@ -1583,6 +1600,8 @@ const app = createApp({
     privacyConsents: createAdminConsentReads(adminDatabase),
     // MOD-16-API-04 (P-0624): A36 Deletions with the hold state.
     privacyDeletions: createAdminDeletionReads(adminDatabase),
+    // MOD-16-API-03 (P-0627): A36 Exports; never the storage key.
+    privacyExports: createAdminExportStore(adminDatabase),
     notificationTemplates: {
       repository: createTemplateRepository(adminDatabase),
       // MOD-11-API-04b: preview and the e-mail test send, through the API's e-mail sender. Both

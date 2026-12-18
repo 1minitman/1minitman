@@ -53,8 +53,12 @@ export const TICKET_CHANNELS = ['in_app_chat', 'email', 'web_form', 'feedback', 
 export type TicketChannel = (typeof TICKET_CHANNELS)[number];
 export const ticketChannel = pgEnum('ticket_channel_t', TICKET_CHANNELS);
 
-/** Enum `author_kind_t` [SQL]: an `agent` row names its admin; only an agent writes a note. */
-export const AUTHOR_KINDS = ['member', 'agent', 'system'] as const;
+/**
+ * Enum `author_kind_t` [SQL]: an `agent` row names its admin; only an agent writes a note. A
+ * `visitor` row is a website visitor's routed message and names no one (0198,
+ * `ck_support_messages_visitor`; P-0640).
+ */
+export const AUTHOR_KINDS = ['member', 'agent', 'system', 'visitor'] as const;
 export type AuthorKind = (typeof AUTHOR_KINDS)[number];
 export const authorKind = pgEnum('author_kind_t', AUTHOR_KINDS);
 
