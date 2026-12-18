@@ -103,14 +103,16 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)(
       const later = await deletion('member', 10);
       const console = await deletion('admin_erase', 1);
       const cancelled = await deletion('member', 5);
+      // Already due: erasure.run's, not a reminder's (review of #673).
+      const pastDue = await deletion('member', -1);
       await owner`UPDATE account_deletions SET status = 'cancelled', cancelled_at = now()
                 WHERE id = ${cancelled.id}::uuid`;
-      const scope = [soon.id, later.id, console.id, cancelled.id];
+      const scope = [soon.id, later.id, console.id, cancelled.id, pastDue.id];
 
       expect(await runDeletionRemind(worker, { onlyIds: scope })).toBe(1);
       expect(await reminders(soon.userId)).toEqual([expect.stringMatching(/^n20:.+:day7:email$/)]);
       expect(await sentAt(soon.id)).toBe(true);
-      for (const other of [later, console, cancelled]) {
+      for (const other of [later, console, cancelled, pastDue]) {
         expect(await reminders(other.userId)).toEqual([]);
         expect(await sentAt(other.id)).toBe(false);
       }

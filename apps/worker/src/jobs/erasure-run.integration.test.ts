@@ -1,0 +1,503 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { createDatabase, type Database } from '@1minitman/db';
+import { headObject, putObject } from '@1minitman/storage';
+import { startLocalS3 } from '@1minitman/storage/testing';
+import postgres from 'postgres';
+import type { ExportStorage } from '../exports/settings';
+import type { MediaStorage } from '../media/settings';
+import {
+  databaseTestsReady,
+  locked,
+  LOCK_WAIT_MS,
+  migrationUrl,
+  workerUrl,
+} from '../platform/test-database';
+import { recordingLogger } from '../platform/test-support';
+import { createErasureRun, ErasureRefusedError, runErasure } from './erasure-run';
+
+// erasure.run on PostgreSQL with an S3 double, as app_worker (MOD-16-WRK-02 part two, P-0697;
+// TRX-474; 1MM-DB-06 §6.3–§6.4; MOD-16 rule 19). Fixtures are written by the owner login; every run
+// is limited to this file's deletions; members, groups and reports are removed under the shared
+// lock (consent rows are append-only, so they go in replica mode).
+
+const lit = (ids: readonly string[]) => `{${ids.join(',')}}`;
+/** A small object in the S3 double. */
+const put = (target: Parameters<typeof putObject>[0], key: string, bytes: Uint8Array) =>
+  putObject(target, key, {
+    file: new Blob([bytes]),
+    sha256: new Bun.CryptoHasher('sha256').update(bytes).digest('hex'),
+    contentType: 'application/octet-stream',
+  });
+const LETTERS = 'abcdefghijklmnopqrstuvwxyz';
+const word = () =>
+  Array.from({ length: 6 }, () => LETTERS[Math.floor(Math.random() * LETTERS.length)]).join('');
+
+describe.skipIf(!databaseTestsReady || !migrationUrl)('erasure.run', () => {
+  let worker: Database;
+  const owner = postgres(migrationUrl ?? '', { max: 1, onnotice: () => {} });
+  const s3 = startLocalS3();
+  const target = (bucket: string) => ({
+    endpoint: s3.endpoint,
+    credentials: { ...s3.credentials, region: 'auto' },
+    bucket,
+  });
+  const media: MediaStorage = {
+    ok: true,
+    targets: {
+      quarantine: target('media-quarantine'),
+      originals: target('media-originals'),
+      variants: target('media-variants'),
+    },
+  };
+  const exportsOk: ExportStorage = { ok: true, target: target('exports') };
+  const storage = { media, exports: exportsOk };
+  const run = crypto.randomUUID().slice(0, 8);
+  const users: string[] = [];
+  const groups: string[] = [];
+  const reports: string[] = [];
+  const cases: string[] = [];
+  let admin = '';
+  let n = 0;
+
+  beforeAll(async () => {
+    worker = createDatabase({ url: workerUrl ?? '', surface: 'worker', appEnv: 'local', max: 2 });
+    const [a] = await owner<{ id: string }[]>`
+      INSERT INTO admin_users (email, full_name, display_name, status, password_hash)
+      VALUES (${`p0697.${run}@example.com`}, 'Test Admin', 'hold', 'active', 'not-a-real-hash')
+      RETURNING id::text AS id`;
+    admin = a!.id;
+  });
+
+  afterAll(async () => {
+    await locked(async () => {
+      await owner.begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = replica`;
+        if (users.length > 0) {
+          await tx`DELETE FROM consent_records WHERE user_id = ANY (${lit(users)}::uuid[])`;
+        }
+      });
+      await owner.begin(async (tx) => {
+        await tx`DELETE FROM legal_holds WHERE requested_by = ${admin}::uuid`;
+        if (reports.length > 0)
+          await tx`DELETE FROM reports WHERE id = ANY (${lit(reports)}::uuid[])`;
+        if (cases.length > 0) {
+          await tx`DELETE FROM moderation_cases WHERE id = ANY (${lit(cases)}::uuid[])`;
+        }
+        if (groups.length > 0) await tx`DELETE FROM groups WHERE id = ANY (${lit(groups)}::uuid[])`;
+        if (users.length > 0) await tx`DELETE FROM users WHERE id = ANY (${lit(users)}::uuid[])`;
+      });
+    });
+    if (admin) await owner`DELETE FROM admin_users WHERE id = ${admin}::uuid`;
+    await owner.end();
+    await worker.close();
+    await s3.stop();
+  }, LOCK_WAIT_MS);
+
+  const member = async (status = 'active') => {
+    const [row] = await owner<{ id: string }[]>`
+      INSERT INTO users (email, first_name, status, onboarding_step)
+      VALUES (${`p0697.${run}.${(n += 1)}@example.invalid`}, 'Synthetic', ${status}::account_status_t, 10)
+      RETURNING id::text AS id`;
+    users.push(row!.id);
+    return row!.id;
+  };
+
+  /** A member whose own deletion was due `ago` hours ago (negative: not yet due). */
+  const dueMember = async (agoHours = 1) => {
+    const userId = await member();
+    const [row] = await owner<{ id: string }[]>`
+      INSERT INTO account_deletions (user_id, source, reauth_method, reason_note, requested_at, scheduled_for)
+      VALUES (${userId}::uuid, 'member', 'password', 'My own words',
+              now() - interval '14 days' - make_interval(hours => ${agoHours}::int),
+              now() - make_interval(hours => ${agoHours}::int))
+      RETURNING id::text AS id`;
+    await owner`UPDATE users SET status = 'deletion_pending',
+                       deletion_scheduled_for = now() - make_interval(hours => ${agoHours}::int)
+                 WHERE id = ${userId}::uuid`;
+    return { userId, deletionId: row!.id };
+  };
+
+  const pair = async (a: string, b: string) => {
+    const [low, high] = a < b ? [a, b] : [b, a];
+    const [match] = await owner<{ id: string }[]>`
+      INSERT INTO matches (user_a, user_b, kind, intro_expires_at)
+      VALUES (${low}::uuid, ${high}::uuid, 'match', now() + interval '1 day')
+      RETURNING id::text AS id`;
+    const [chat] = await owner<{ id: string }[]>`
+      INSERT INTO conversations (kind, user_a, user_b, match_id, state, opened_via)
+      VALUES ('match', ${low}::uuid, ${high}::uuid, ${match!.id}::uuid, 'open', 'both_keep')
+      RETURNING id::text AS id`;
+    await owner`
+      INSERT INTO messages (conversation_id, sender_id, body)
+      VALUES (${chat!.id}::uuid, ${a}::uuid, 'Hello'), (${chat!.id}::uuid, ${b}::uuid, 'Hello back')`;
+    await owner`UPDATE conversations SET last_sender_id = ${a}::uuid, last_message_preview = 'Hello'
+                 WHERE id = ${chat!.id}::uuid`;
+    return { matchId: match!.id, chatId: chat!.id };
+  };
+
+  /** An open report by `reporter` about `reported`, with its case. */
+  const report = async (reporter: string, reported: string) => {
+    const reportId = crypto.randomUUID();
+    const [kase] = await owner<{ id: string }[]>`
+      INSERT INTO moderation_cases (kind, source_table, source_id, subject_user_id, country, priority, sla_due_at)
+      VALUES ('report', 'reports', ${reportId}, ${reported}::uuid, 'GH', 5, now() + interval '60 minutes')
+      RETURNING id::text AS id`;
+    cases.push(kase!.id);
+    await owner`
+      INSERT INTO reports (id, reporter_id, reported_user_id, subject_type, context, reason_key, severity,
+                           sla_due_at, status, case_id)
+      VALUES (${reportId}, ${reporter}::uuid, ${reported}::uuid, 'user', 'chat_actions', 'harass', 5,
+              now() + interval '60 minutes', 'open', ${kase!.id}::uuid)`;
+    reports.push(reportId);
+    return reportId;
+  };
+
+  const group = async (
+    ownerId: string,
+    others: { userId: string; role: string; joined: string }[],
+  ) => {
+    const [row] = await owner<{ id: string }[]>`
+      INSERT INTO groups (owner_id, name, status, guidelines_accepted_at)
+      VALUES (${ownerId}::uuid, ${`Erasure ${word()}`}, 'active', now())
+      RETURNING id::text AS id`;
+    groups.push(row!.id);
+    await owner`
+      INSERT INTO group_members (group_id, user_id, role, status, joined_at)
+      VALUES (${row!.id}::uuid, ${ownerId}::uuid, 'owner', 'active', now() - interval '30 days')
+      ON CONFLICT (group_id, user_id) DO NOTHING`;
+    for (const other of others) {
+      await owner`
+        INSERT INTO group_members (group_id, user_id, role, status, joined_at)
+        VALUES (${row!.id}::uuid, ${other.userId}::uuid, ${other.role}::group_role_t, 'active',
+                ${other.joined}::timestamptz)`;
+    }
+    return row!.id;
+  };
+
+  const photo = async (userId: string) => {
+    const key = `u/${userId}/${crypto.randomUUID()}`;
+    await put(media.targets.originals, key, new Uint8Array([1, 2, 3]));
+    const [row] = await owner<{ id: string }[]>`
+      INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status, face_match,
+                                moderation_status)
+      VALUES (${userId}::uuid, 'photo', ${key}, 'image/jpeg', 3, 'active', 'not_required', 'approved')
+      RETURNING id::text AS id`;
+    return { id: row!.id, key };
+  };
+
+  const archive = async (userId: string, target = exportsOk) => {
+    const key = `data-exports/${crypto.randomUUID()}.zip`;
+    if (target.ok && target === exportsOk) {
+      await put(target.target, key, new Uint8Array([4, 5, 6]));
+    }
+    await owner`
+      INSERT INTO data_export_requests (user_id, status, requested_on, requested_at, storage_key)
+      VALUES (${userId}::uuid, 'ready', CURRENT_DATE, now(), ${key})`;
+    return key;
+  };
+
+  const deletionRow = async (id: string) =>
+    (
+      await owner<
+        {
+          status: string;
+          executed: boolean;
+          reason_note: string | null;
+          held_count: number;
+          held: boolean;
+          attempts: number;
+          error: string | null;
+        }[]
+      >`SELECT status::text AS status, executed_at IS NOT NULL AS executed, reason_note, held_count,
+               last_held_at IS NOT NULL AS held, attempts, error
+          FROM account_deletions WHERE id = ${id}::uuid`
+    ).map((r) => ({ ...r }))[0];
+
+  test('a due deletion: the tombstone, the rows, the objects; a held conversation, its match and the report stay', async () => {
+    const { userId: me, deletionId } = await dueMember();
+    const [friend, reporter, heir, plain] = [
+      await member(),
+      await member(),
+      await member(),
+      await member(),
+    ];
+    const gone = await pair(me, friend);
+    const held = await pair(me, reporter);
+    const reportId = await report(reporter, me);
+    const transferred = await group(me, [
+      { userId: plain, role: 'member', joined: '2026-11-01T00:00:00Z' },
+      { userId: heir, role: 'admin', joined: '2026-12-01T00:00:00Z' },
+    ]);
+    const lonely = await group(me, []);
+    const image = await photo(me);
+    const zip = await archive(me);
+    await owner`INSERT INTO consent_records (user_id, kind, action, version, screen_code)
+                VALUES (${me}::uuid, 'terms', 'granted', 'v1', 'C1')`;
+    await owner`INSERT INTO login_attempts (user_id, identifier_hash, method, success)
+                VALUES (${me}::uuid, sha256(convert_to(${me}, 'UTF8')), 'password', true)`;
+
+    const counts = await runErasure(worker, storage, { onlyIds: [deletionId] });
+    expect(counts).toEqual({ executed: 1, held: 0, failed: 0, media: 1, exports: 1 });
+
+    const [tomb] = await owner<Record<string, unknown>[]>`
+      SELECT status::text AS status, deleted_at IS NOT NULL AS deleted, deletion_scheduled_for,
+             email::text AS email, first_name, last_name, role::text AS role, plan::text AS plan
+        FROM users WHERE id = ${me}::uuid`;
+    expect({ ...tomb }).toEqual({
+      status: 'deleted',
+      deleted: true,
+      deletion_scheduled_for: null,
+      email: `erased-${me}@erased.invalid`,
+      first_name: 'Erased',
+      last_name: null,
+      role: 'BASIC',
+      plan: 'free',
+    });
+    expect(await deletionRow(deletionId)).toEqual(
+      expect.objectContaining({ status: 'executed', executed: true, reason_note: null }),
+    );
+    // The plain conversation and its match went; the reported one stays, with both messages.
+    const chats = await owner<
+      { id: string; last_sender_id: string | null; preview: string | null }[]
+    >`
+      SELECT id::text AS id, last_sender_id::text AS last_sender_id, last_message_preview AS preview
+        FROM conversations WHERE id = ANY (${lit([gone.chatId, held.chatId])}::uuid[])`;
+    expect(chats.map((c) => ({ ...c }))).toEqual([
+      { id: held.chatId, last_sender_id: null, preview: null },
+    ]);
+    const [{ messages }] = (await owner<{ messages: number }[]>`
+      SELECT count(*)::int AS messages FROM messages WHERE conversation_id = ${held.chatId}::uuid`) as unknown as [
+      { messages: number },
+    ];
+    expect(messages).toBe(2);
+    const matches = await owner<{ id: string }[]>`
+      SELECT id::text AS id FROM matches WHERE id = ANY (${lit([gone.matchId, held.matchId])}::uuid[])`;
+    expect(matches.map((m) => m.id)).toEqual([held.matchId]);
+    // The report stays, without the member (0105's rule, tombstone variant).
+    const [kept] = await owner<{ reported: string | null; reporter: string | null }[]>`
+      SELECT reported_user_id::text AS reported, reporter_id::text AS reporter
+        FROM reports WHERE id = ${reportId}::uuid`;
+    expect({ ...kept }).toEqual({ reported: null, reporter });
+    // Groups: the admin inherits one; the other, with no one left, is closed.
+    const owned = await owner<{ id: string; owner_id: string; status: string }[]>`
+      SELECT id::text AS id, owner_id::text AS owner_id, status::text AS status FROM groups
+       WHERE id = ANY (${lit([transferred, lonely])}::uuid[]) ORDER BY id = ${transferred}::uuid DESC`;
+    expect(owned.map((g) => ({ ...g }))).toEqual([
+      { id: transferred, owner_id: heir, status: 'active' },
+      { id: lonely, owner_id: me, status: 'deleted' },
+    ]);
+    const [{ role }] = (await owner<{ role: string }[]>`
+      SELECT role::text AS role FROM group_members
+       WHERE group_id = ${transferred}::uuid AND user_id = ${heir}::uuid`) as unknown as [
+      { role: string },
+    ];
+    expect(role).toBe('owner');
+    expect(
+      await owner`SELECT 1 FROM group_members WHERE user_id = ${me}::uuid`.then((r) => r.length),
+    ).toBe(0);
+    // Objects and their rows are gone; consent stays on the tombstone; the log loses the member.
+    expect(await headObject(media.targets.originals, image.key)).toBeNull();
+    expect(await headObject(exportsOk.target, zip)).toBeNull();
+    expect(
+      await owner`SELECT 1 FROM media_assets WHERE id = ${image.id}::uuid`.then((r) => r.length),
+    ).toBe(0);
+    expect(
+      await owner`SELECT 1 FROM data_export_requests WHERE user_id = ${me}::uuid`.then(
+        (r) => r.length,
+      ),
+    ).toBe(0);
+    expect(
+      await owner`SELECT 1 FROM consent_records WHERE user_id = ${me}::uuid`.then((r) => r.length),
+    ).toBe(1);
+    expect(
+      await owner`SELECT 1 FROM login_attempts WHERE user_id = ${me}::uuid`.then((r) => r.length),
+    ).toBe(0);
+
+    // A second run finds nothing due.
+    expect(await runErasure(worker, storage, { onlyIds: [deletionId] })).toEqual({
+      executed: 0,
+      held: 0,
+      failed: 0,
+      media: 0,
+      exports: 0,
+    });
+  });
+
+  test('what must stay does: an open escalation, an open age check and its photo, a post under a held report, an empty held conversation', async () => {
+    const { userId: me, deletionId } = await dueMember();
+    const other = await member();
+    await owner`
+      INSERT INTO safety_escalations (user_id, kind, status)
+      VALUES (${me}::uuid, 'need_help', 'open'), (${me}::uuid, 'need_help', 'resolved')`;
+    const ageCheck = await photo(me);
+    await owner`
+      INSERT INTO age_verification_requests (user_id, status, media_id)
+      VALUES (${me}::uuid, 'open', ${ageCheck.id}::uuid)`;
+    await owner`
+      INSERT INTO age_verification_requests (user_id, status, decided_at)
+      VALUES (${me}::uuid, 'passed', now())`;
+    const room = await group(other, [
+      { userId: me, role: 'member', joined: '2026-11-01T00:00:00Z' },
+    ]);
+    const posts = await owner<{ id: string }[]>`
+      INSERT INTO group_messages (group_id, sender_id, kind, body)
+      VALUES (${room}::uuid, ${me}::uuid, 'text', 'Kept as evidence'),
+             (${room}::uuid, ${me}::uuid, 'text', 'Ordinary post')
+      RETURNING id::text AS id`;
+    const [heldPost, plainPost] = [posts[0]!.id, posts[1]!.id];
+    const [kase] = await owner<{ id: string }[]>`
+      INSERT INTO moderation_cases (kind, source_table, source_id, subject_user_id, country, priority, sla_due_at)
+      VALUES ('report', 'reports', ${crypto.randomUUID()}, ${me}::uuid, 'GH', 5, now() + interval '60 minutes')
+      RETURNING id::text AS id`;
+    cases.push(kase!.id);
+    // A resolved report: only its own legal hold keeps the post.
+    const [postReport] = await owner<{ id: string }[]>`
+      INSERT INTO reports (reporter_id, reported_user_id, subject_type, subject_id, context, reason_key,
+                           severity, sla_due_at, status, case_id)
+      VALUES (${other}::uuid, ${me}::uuid, 'group_message', ${heldPost}::uuid, 'group_info', 'harass', 5,
+              now() + interval '60 minutes', 'actioned', ${kase!.id}::uuid)
+      RETURNING id::text AS id`;
+    reports.push(postReport!.id);
+    await owner`INSERT INTO legal_holds (scope_kind, scope_id, reason, requested_by, review_at, status)
+                VALUES ('report', ${postReport!.id}::uuid, 'Synthetic hold', ${admin}::uuid,
+                        now() + interval '30 days', 'live')`;
+    // A conversation with no messages, under its own hold.
+    const [low, high] = me < other ? [me, other] : [other, me];
+    const [match] = await owner<{ id: string }[]>`
+      INSERT INTO matches (user_a, user_b, kind, intro_expires_at)
+      VALUES (${low}::uuid, ${high}::uuid, 'match', now() + interval '1 day') RETURNING id::text AS id`;
+    const [chat] = await owner<{ id: string }[]>`
+      INSERT INTO conversations (kind, user_a, user_b, match_id, state, opened_via)
+      VALUES ('match', ${low}::uuid, ${high}::uuid, ${match!.id}::uuid, 'open', 'both_keep')
+      RETURNING id::text AS id`;
+    await owner`INSERT INTO legal_holds (scope_kind, scope_id, reason, requested_by, review_at, status)
+                VALUES ('conversation', ${chat!.id}::uuid, 'Synthetic hold', ${admin}::uuid,
+                        now() + interval '30 days', 'live')`;
+
+    expect(await runErasure(worker, storage, { onlyIds: [deletionId] })).toEqual(
+      expect.objectContaining({ executed: 1, failed: 0 }),
+    );
+    const escalations = await owner<{ status: string }[]>`
+      SELECT status FROM safety_escalations WHERE user_id = ${me}::uuid`;
+    expect(escalations.map((e) => e.status)).toEqual(['open']);
+    const checks = await owner<{ status: string; media: string | null }[]>`
+      SELECT status, media_id::text AS media FROM age_verification_requests WHERE user_id = ${me}::uuid`;
+    expect(checks.map((c) => ({ ...c }))).toEqual([{ status: 'open', media: ageCheck.id }]);
+    const [asset] = await owner<{ deleted: boolean }[]>`
+      SELECT deleted_at IS NOT NULL AS deleted FROM media_assets WHERE id = ${ageCheck.id}::uuid`;
+    expect(asset?.deleted).toBe(false);
+    expect(await headObject(media.targets.originals, ageCheck.key)).not.toBeNull();
+    const left = await owner<{ id: string }[]>`
+      SELECT id::text AS id FROM group_messages WHERE id = ANY (${lit([heldPost, plainPost])}::uuid[])`;
+    expect(left.map((p) => p.id)).toEqual([heldPost]);
+    expect(
+      await owner`SELECT 1 FROM conversations WHERE id = ${chat!.id}::uuid`.then((r) => r.length),
+    ).toBe(1);
+    expect(
+      await owner`SELECT 1 FROM matches WHERE id = ${match!.id}::uuid`.then((r) => r.length),
+    ).toBe(1);
+  });
+
+  test('erase_member_entitlements acts only on a tombstone whose deletion is scheduled and due (55000)', async () => {
+    const asWorker = postgres(workerUrl ?? '', { max: 1, onnotice: () => {} });
+    try {
+      const call = (userId: string) =>
+        asWorker`SELECT * FROM erase_member_entitlements(${userId}::uuid)`;
+      // A live member, though the deletion is due.
+      const live = await dueMember();
+      await expect(call(live.userId)).rejects.toMatchObject({ code: '55000' });
+      // A tombstone whose deletion is not yet due.
+      const early = await dueMember(-24);
+      await owner`UPDATE users SET status = 'deleted', deletion_scheduled_for = NULL, deleted_at = now()
+                   WHERE id = ${early.userId}::uuid`;
+      await expect(call(early.userId)).rejects.toMatchObject({ code: '55000' });
+      // A tombstone whose deletion is due but no longer scheduled.
+      const cancelled = await dueMember();
+      await owner`UPDATE account_deletions SET status = 'cancelled', cancelled_at = now()
+                   WHERE id = ${cancelled.deletionId}::uuid`;
+      await owner`UPDATE users SET status = 'deleted', deletion_scheduled_for = NULL, deleted_at = now()
+                   WHERE id = ${cancelled.userId}::uuid`;
+      await expect(call(cancelled.userId)).rejects.toMatchObject({ code: '55000' });
+      // The one case it accepts.
+      const due = await dueMember();
+      await owner`UPDATE users SET status = 'deleted', deletion_scheduled_for = NULL, deleted_at = now()
+                   WHERE id = ${due.userId}::uuid`;
+      const [counts] = await call(due.userId);
+      expect({ ...counts }).toEqual({ o_grants: 0, o_history: 0 });
+    } finally {
+      await asWorker.end();
+    }
+  });
+
+  test('a held member is skipped and counted; a deletion not yet due is left alone', async () => {
+    const held = await dueMember();
+    const image = await photo(held.userId);
+    await owner`INSERT INTO legal_holds (scope_kind, scope_id, reason, requested_by, review_at, status)
+                VALUES ('user', ${held.userId}::uuid, 'Synthetic hold', ${admin}::uuid,
+                        now() + interval '30 days', 'pending_approval')`;
+    const early = await dueMember(-24);
+
+    const counts = await runErasure(worker, storage, {
+      onlyIds: [held.deletionId, early.deletionId],
+    });
+    expect(counts).toEqual({ executed: 0, held: 1, failed: 0, media: 0, exports: 0 });
+    expect(await deletionRow(held.deletionId)).toEqual(
+      expect.objectContaining({ status: 'scheduled', held: true, held_count: 1 }),
+    );
+    expect(await deletionRow(early.deletionId)).toEqual(
+      expect.objectContaining({ status: 'scheduled', held: false, held_count: 0 }),
+    );
+    expect(await headObject(media.targets.originals, image.key)).not.toBeNull();
+    const [user] = await owner<{ status: string }[]>`
+      SELECT status::text AS status FROM users WHERE id = ${held.userId}::uuid`;
+    expect(user!.status).toBe('deletion_pending');
+  });
+
+  test('a failing object store leaves every row and records the attempt, with no member data', async () => {
+    const failing = await dueMember();
+    await archive(failing.userId);
+    const unreachable: ExportStorage = {
+      ok: true,
+      target: { ...exportsOk.target, endpoint: 'http://127.0.0.1:9' },
+    };
+    const logger = recordingLogger();
+
+    const counts = await runErasure(
+      worker,
+      { media, exports: unreachable },
+      { onlyIds: [failing.deletionId], logger },
+    );
+    expect(counts).toEqual({ executed: 0, held: 0, failed: 1, media: 0, exports: 0 });
+    const row = await deletionRow(failing.deletionId);
+    expect(row).toEqual(expect.objectContaining({ status: 'scheduled', attempts: 1 }));
+    expect(row!.error).not.toContain(failing.userId);
+    expect(logger.lines.some((line) => line.message.includes('erasure failed'))).toBe(true);
+    const [user] = await owner<{ status: string }[]>`
+      SELECT status::text AS status FROM users WHERE id = ${failing.userId}::uuid`;
+    expect(user!.status).toBe('deletion_pending');
+  });
+
+  test('production is refused until the tombstone is ruled and counsel signs; elsewhere storage is required', async () => {
+    const quiet = recordingLogger();
+    const job = (appEnv: string, configured: boolean) =>
+      createErasureRun({
+        media: () => (configured ? media : { ok: false, missing: ['R2_BUCKET_ORIGINALS'] }),
+        exports: () => (configured ? exportsOk : { ok: false, missing: ['R2_BUCKET_EXPORTS'] }),
+        appEnv,
+      });
+    const aborted = AbortSignal.abort();
+    await expect(
+      job('production', true).handle({}, { database: worker, logger: quiet, signal: aborted }),
+    ).rejects.toBeInstanceOf(ErasureRefusedError);
+    // A missing APP_ENV is refused like production (fail closed).
+    await expect(
+      job('', true).handle({}, { database: worker, logger: quiet, signal: aborted }),
+    ).rejects.toBeInstanceOf(ErasureRefusedError);
+    await expect(
+      job('staging', false).handle({}, { database: worker, logger: quiet, signal: aborted }),
+    ).rejects.toThrow('erasure.run is not configured: set R2_BUCKET_ORIGINALS, R2_BUCKET_EXPORTS');
+    // Local without storage: a warning, then a run (stopped at once here: the run is cancelled).
+    await job('local', false).handle({}, { database: worker, logger: quiet, signal: aborted });
+    expect(quiet.lines.some((line) => line.message.includes('objects skipped'))).toBe(true);
+  });
+});

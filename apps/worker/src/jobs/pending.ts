@@ -30,7 +30,6 @@ export const pendingJobs: readonly PendingJob[] = [
   { name: 'stories.withdraw', owner: 'MOD-15' },
   { name: 'waitlist.notify_launch', owner: 'MOD-15' },
   { name: 'waitlist.purge', owner: 'MOD-15' },
-  { name: 'erasure.run', owner: 'MOD-16' },
   { name: 'holds.review', owner: 'MOD-16' },
   { name: 'edge.import', owner: 'MOD-17' },
   { name: 'ip_rollups.purge', owner: 'MOD-17' },

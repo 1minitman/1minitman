@@ -16,6 +16,11 @@ export interface ErasureManifestRow {
   table: string;
   /** The columns that refer to the member (`users.id`); empty for the `users` row itself. */
   columns: readonly string[];
+  /**
+   * Columns that hold a member's id with no foreign key (polymorphic references, logs, partitioned
+   * tables): the catalogue cannot list them by key, so the completeness test finds them by name.
+   */
+  unkeyed?: readonly string[];
   action: ErasureAction;
   /** What the action means for this table, from the review table. */
   note: string;
@@ -1010,7 +1015,146 @@ export const ERASURE_MANIFEST: readonly ErasureManifestRow[] = [
     counsel: true,
     counselSigned: false,
   },
+  // Member ids with no foreign key (review of #673, 18 Dec 2026): found by name in the catalogue.
+  {
+    table: 'analytics_events',
+    columns: [],
+    unkeyed: ['user_id'],
+    action: 'delete',
+    note: "delete (MOD-18 rule 10: stored on consent; the same statement as MOD-18's AnalyticsErasure port)",
+    source: 'MOD-18 rule 10 (GAP-MOD18-20)',
+    counsel: false,
+    counselSigned: false,
+  },
+  {
+    table: 'feed_impressions',
+    columns: [],
+    unkeyed: ['user_id', 'target_id'],
+    action: 'delete',
+    note: 'delete (impressions the member saw and impressions of the member)',
+    source: 'proposal',
+    counsel: false,
+    counselSigned: false,
+  },
+  {
+    table: 'reaction_history',
+    columns: [],
+    unkeyed: ['actor_id', 'target_id'],
+    action: 'delete',
+    note: 'delete (as reactions)',
+    source: 'proposal',
+    counsel: false,
+    counselSigned: false,
+  },
+  {
+    table: 'message_client_ids',
+    columns: [],
+    unkeyed: ['sender_id'],
+    action: 'delete',
+    note: 'delete (idempotency keys)',
+    source: 'proposal',
+    counsel: false,
+    counselSigned: false,
+  },
+  {
+    table: 'group_message_client_ids',
+    columns: [],
+    unkeyed: ['sender_id'],
+    action: 'delete',
+    note: 'delete (idempotency keys)',
+    source: 'proposal',
+    counsel: false,
+    counselSigned: false,
+  },
+  {
+    table: 'conversations',
+    columns: [],
+    unkeyed: ['last_sender_id'],
+    action: 'detach',
+    note: 'detach, with last_message_preview, on a conversation kept for its held messages (else the conversation is deleted)',
+    source: 'proposal',
+    counsel: false,
+    counselSigned: false,
+  },
+  {
+    table: 'admin_saved_views',
+    columns: [],
+    unkeyed: ['member_ids'],
+    action: 'anonymise',
+    note: "anonymise (the member's id leaves the staff member's saved list)",
+    source: 'proposal',
+    counsel: false,
+    counselSigned: false,
+  },
+  {
+    table: 'abuse_rule_hits',
+    columns: [],
+    unkeyed: ['subject_ref'],
+    action: 'keep',
+    note: 'keep (the subject the rule fired on; kept with the row, as user_id is detached)',
+    source: 'proposal',
+    counsel: true,
+    counselSigned: false,
+  },
+  {
+    table: 'moderation_actions',
+    columns: [],
+    unkeyed: ['target_id'],
+    action: 'keep',
+    note: 'keep 7 years (ledger, append-only)',
+    source: 'DD §9',
+    counsel: true,
+    counselSigned: false,
+  },
+  {
+    table: 'reports',
+    columns: [],
+    unkeyed: ['subject_id'],
+    action: 'keep',
+    note: 'keep (a report of a person keeps its subject id, which names the tombstone; reported_user_id is detached)',
+    source: 'proposal',
+    counsel: true,
+    counselSigned: false,
+  },
+  {
+    table: 'pending_actions',
+    columns: [],
+    unkeyed: ['target_ref'],
+    action: 'delete',
+    note: "(covered: the member's own rows and those targeting them are deleted)",
+    source: 'proposal',
+    counsel: false,
+    counselSigned: false,
+  },
+  {
+    table: 'support_client_ids',
+    columns: [],
+    unkeyed: ['target_id'],
+    action: 'delete',
+    note: "(covered: the member's rows are deleted)",
+    source: 'proposal',
+    counsel: false,
+    counselSigned: false,
+  },
 ];
+
+/**
+ * Columns the name sweep finds that hold no member's id, with the reason. The completeness test
+ * fails on any other unkeyed column it finds that is not in the manifest.
+ */
+export const NOT_MEMBER_COLUMNS: Readonly<Record<string, string>> = {
+  'consent_records.subject_pseudonym':
+    'a pseudonym of an onboarding account purged earlier (0022), never a users.id',
+  'scheduled_exports.recipient_admin_ids': 'staff members (admin_users), not members',
+  'notifications.recipient_ref_id':
+    "the non-member recipient's own row (waitlist, newsletter, contact …); a member recipient is user_id",
+};
+
+/**
+ * The tombstone (GAP-DB06-01, TRX-094): which `users` columns erasure overwrites, and with what,
+ * waits on counsel. Until the owner records the ruling, `erasure.run` refuses to run in production.
+ */
+export const TOMBSTONE_RULED = false;
 
 /** The rows counsel must still sign; `erasure.run` refuses to run in production while any remains. */
 export const unsignedCounselRows = (manifest: readonly ErasureManifestRow[] = ERASURE_MANIFEST) =>
