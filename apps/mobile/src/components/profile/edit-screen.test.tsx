@@ -27,7 +27,14 @@ jest.mock('@/lib/settings', () => ({
 }));
 jest.mock('@/lib/profile', () => ({
   ...jest.requireActual('@/lib/profile'),
-  profileCalls: { entitlements: jest.fn(), reorder: jest.fn() },
+  profileCalls: {
+    entitlements: jest.fn(),
+    reorder: jest.fn(),
+    makeMain: jest.fn(),
+    remove: jest.fn(),
+    restore: jest.fn(),
+    requestReview: jest.fn(),
+  },
 }));
 
 const me = jest.mocked(settingsCalls.me);
@@ -116,7 +123,9 @@ describe('PM1 Edit profile', () => {
     expect(screen.getAllByTestId(/^pm1\.empty\.photo\./)).toHaveLength(3);
     expect(screen.getAllByTestId(/^pm1\.empty\.clip\./)).toHaveLength(2);
     expect(screen.getByTestId('pm1.slot.photo.1').props.accessibilityLabel).toBe('Photo 2');
-    expect(screen.getByTestId('pm1.slot.photo.0').props.accessibilityRole).toBeUndefined();
+    // A filled slot opens its PM2 sheet (P-0670); an empty one opens nothing until P-0668.
+    expect(screen.getByTestId('pm1.slot.photo.0').props.accessibilityRole).toBe('button');
+    expect(screen.getByTestId('pm1.empty.photo.0').props.accessibilityRole).toBeUndefined();
   });
 
   it('a plan with no clips shows no clip section', async () => {
@@ -241,6 +250,45 @@ describe('PM1 Edit profile', () => {
     await drag('pm1.drag.photo.2', -112);
     expect(calls.reorder).not.toHaveBeenCalled();
   });
+
+  it('a slot opens its PM2 sheet, which closes again (P-0670)', async () => {
+    await withQueries();
+    await fireEvent.press(await screen.findByTestId('pm1.slot.photo.1'));
+    expect(screen.getByTestId('pm2')).toBeOnTheScreen();
+    expect(screen.getByText('Photo 2')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('pm2.close'));
+    expect(screen.queryByTestId('pm2')).toBeNull();
+  });
+
+  it('a delete shows Undo until its window closes; Undo restores', async () => {
+    jest.useFakeTimers({ now: Date.parse('2026-12-18T10:00:00.000Z') });
+    calls.remove.mockResolvedValue('2026-12-18T10:00:10.000Z');
+    calls.restore.mockResolvedValue();
+    await withQueries();
+    await fireEvent.press(await screen.findByTestId('pm1.slot.photo.1'));
+    await fireEvent.press(screen.getByTestId('pm2.delete'));
+    expect(await screen.findByTestId('pm1.undo')).toHaveTextContent(/Photo deleted\./);
+    await fireEvent.press(screen.getByTestId('pm1.undo.button'));
+    await waitFor(() => expect(calls.restore).toHaveBeenCalledWith(MEDIA[1]!.media_id));
+    await waitFor(() => expect(screen.queryByTestId('pm1.undo')).toBeNull());
+
+    await fireEvent.press(screen.getByTestId('pm1.slot.photo.1'));
+    await fireEvent.press(screen.getByTestId('pm2.delete'));
+    expect(await screen.findByTestId('pm1.undo')).toBeOnTheScreen();
+    await act(async () => {
+      jest.advanceTimersByTime(10_000);
+    });
+    expect(screen.queryByTestId('pm1.undo')).toBeNull();
+    jest.useRealTimers();
+  });
+
+  // Real time: TanStack Query keeps the timers it loaded with, so fake ones never reach it.
+  it('while a file is being checked the member is read again', async () => {
+    await withQueries();
+    await screen.findByTestId('pm1.badge.photo.2');
+    expect(me).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(me).toHaveBeenCalledTimes(2), { timeout: 6000 });
+  }, 10_000);
 
   it('loads with a skeleton; a failed read says so', async () => {
     let answer: (value: Me) => void = () => {};
