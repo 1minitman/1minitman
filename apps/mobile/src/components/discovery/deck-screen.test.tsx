@@ -11,7 +11,6 @@ import SpecsScreen from '@/app/(tabs)/specs';
 import { discoveryCalls, react, type Deck, type SpecCard } from '@/lib/discovery';
 import { AppError } from '@/lib/errors';
 import { useNetworkStore } from '@/lib/network';
-import { useDeckStore } from '@/stores/deck';
 import { useMenuStore } from '@/stores/menu';
 
 // MOD-07-MOB-01 (P-0676): D1 against a stand-in API.
@@ -77,7 +76,6 @@ beforeEach(() => {
     mock.mockReset();
   jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
   useNetworkStore.setState({ online: true });
-  useDeckStore.setState({ gone: new Set() });
   calls.deck.mockResolvedValue(deckOf([card(1), card(2), card(3), card(4), card(5)]));
   reactTo.mockResolvedValue({ sent: true, result: { reaction_id: 'r', replayed: false } });
 });
@@ -117,31 +115,11 @@ describe('D1 My Specs', () => {
       'Like Amaka',
       'Somewhat Amaka',
       'Pass Amaka',
-      'View profile',
     ]);
     await act(async () => {
       fireEvent(shown, 'accessibilityAction', { nativeEvent: { actionName: 'somewhat' } });
     });
     await waitFor(() => expect(reactTo).toHaveBeenCalledWith(card(1), 'somewhat', 'for_you'));
-  });
-
-  it('a tap or "View profile" opens D4 on the tab the card is in (P-0678)', async () => {
-    await open();
-    const shown = await screen.findByTestId('deck.card');
-    await fireEvent.press(shown);
-    expect(mockRouter.push).toHaveBeenLastCalledWith(`/spec/${card(1).user_id}?tab=for_you`);
-    await act(async () => {
-      fireEvent(shown, 'accessibilityAction', { nativeEvent: { actionName: 'viewProfile' } });
-    });
-    expect(mockRouter.push).toHaveBeenCalledTimes(2);
-  });
-
-  it('a member dealt with from D4 is no longer in the deck', async () => {
-    await open();
-    await screen.findByText('Amaka, 26');
-    await act(async () => useDeckStore.getState().done(card(1).user_id));
-    expect(await screen.findByText('Bisi, 27')).toBeOnTheScreen();
-    expect(screen.queryByText('Amaka, 26')).toBeNull();
   });
 
   it('a swipe right likes and a swipe left passes; a nudge does nothing', async () => {

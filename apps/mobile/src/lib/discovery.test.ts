@@ -65,8 +65,6 @@ const server = () => {
     deck: jest.fn(),
     undo: jest.fn(),
     match: jest.fn(),
-    spec: jest.fn(),
-    hide: jest.fn(),
     react: jest.fn(async (request: ReactionRequest): Promise<ReactionResult> => {
       if (state.offline) throw clientError('no_connection');
       const replayed = recorded.has(request.client_id);
@@ -133,34 +131,6 @@ describe('D5 (P-0677)', () => {
     expect(timeLeft('2026-12-19T09:41:30.000Z', now)).toEqual({ hours: 23, minutes: 41 });
     expect(timeLeft('2026-12-18T10:05:00.000Z', now)).toEqual({ hours: 0, minutes: 5 });
     expect(timeLeft('2026-12-18T09:00:00.000Z', now)).toEqual({ hours: 0, minutes: 0 });
-  });
-});
-
-describe('D4 (P-0678)', () => {
-  test('the profile by member id, and hide', async () => {
-    const profile = {
-      user_id: TARGET,
-      nickname: 'Amaka',
-      age: 27,
-      is_verified: true,
-      intention: null,
-      photo_urls: [],
-      interests: [],
-      bio: null,
-      distance_band: null,
-      shared_specs: [],
-    };
-    const GET = jest.fn(async () => ({ data: profile }));
-    const POST = jest.fn(async () => ({ data: undefined }));
-    const calls = createDiscoveryCalls({ GET, POST });
-    expect(await calls.spec(TARGET)).toEqual(profile);
-    expect(GET).toHaveBeenCalledWith('/v1/specs/{userId}', {
-      params: { path: { userId: TARGET } },
-    });
-    await calls.hide(TARGET);
-    expect(POST).toHaveBeenCalledWith('/v1/specs/{userId}/hide', {
-      params: { path: { userId: TARGET } },
-    });
   });
 });
 

@@ -22,7 +22,6 @@ import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
 import { messageOr, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
-import { useDeckStore } from '@/stores/deck';
 import { useMenuStore } from '@/stores/menu';
 
 /** Fetch the next page when this many cards are left (10 are served a page, rule 13). */
@@ -49,8 +48,6 @@ export default function SpecsScreen() {
   const online = useIsOnline();
   const tap = useHaptic('selection');
   const showMenu = useMenuStore((state) => state.show);
-  // Reacted to or hidden from D4: no longer in the deck (P-0678).
-  const gone = useDeckStore((state) => state.gone);
   const [tab, setTab] = useState<OfferedTab>('for_you');
   const deck = useQuery({ queryKey: deckKey(tab), queryFn: () => discoveryCalls.deck(tab) });
   // The queue is derived: the page read, the pages fetched after it, less what was reacted to.
@@ -70,7 +67,7 @@ export default function SpecsScreen() {
   const base = deck.data ?? null;
   const extra = more && more.base === base ? more : null;
   const queue = (base ? [...base.cards, ...(extra?.cards ?? [])] : []).filter(
-    (item) => !removed.has(item.user_id) && !gone.has(item.user_id),
+    (item) => !removed.has(item.user_id),
   );
   const cursor = extra ? extra.cursor : (base?.next_cursor ?? null);
   const capped = cappedOn !== null && cappedOn === base;
@@ -208,7 +205,6 @@ export default function SpecsScreen() {
             count={queue.length}
             disabled={busy}
             onReact={(kind) => void onReact(kind)}
-            onOpen={() => router.push(`/spec/${card.user_id}?tab=${tab}`)}
           />
           <View className="mt-3 flex-row gap-2" testID="deck.reactions">
             {(['pass', 'somewhat', 'like'] as const).map((kind) => (
