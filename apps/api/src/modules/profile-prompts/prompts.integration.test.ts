@@ -274,6 +274,20 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       });
     });
 
+    // P-0633 (MOD-04 gate, rule 15): voice prompts are open to every plan, the lowest included.
+    test('rule 15: a BASIC member records a voice prompt', async () => {
+      const { id, pair } = await member();
+      await admin.db.execute(sql`UPDATE users SET role = 'BASIC' WHERE id = ${id}::uuid`);
+      const media = await upload(id);
+      const res = await call(pair, 'PUT', '/me/prompts/1', {
+        prompt_id: await promptId('perfect_sunday'),
+        kind: 'voice',
+        media_id: media,
+      });
+      expect(res.status).toBe(200);
+      expect(await json(res)).toMatchObject({ kind: 'voice', media_id: media });
+    });
+
     test('remove gives an undo window; restore brings the answer back within it', async () => {
       const { pair } = await member();
       const prompt = await promptId('get_along_if');

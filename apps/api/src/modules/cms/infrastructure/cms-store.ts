@@ -1,3 +1,4 @@
+import type { FieldError } from '@1minitman/contracts';
 import type { CmsWorkflowStep } from '@1minitman/contracts';
 import type { Database, Tx } from '@1minitman/db';
 import { sql, type SQL } from 'drizzle-orm';
@@ -9,10 +10,10 @@ import {
   sectionIssues,
   statusAfterEdit,
   STEPS,
-  type ContentIssue,
   type ContentStatus,
   type ContentTable,
   type SectionForCheck,
+  fieldErrorsOf,
 } from '../domain/content';
 import {
   validatePublish,
@@ -43,7 +44,8 @@ export type StoreResult<T> =
         | 'validation'
         | 'duplicate';
       detail?: string;
-      errors?: ContentIssue[];
+      /** As `FieldErrorSchema` declares them (P-0631). */
+      errors?: FieldError[];
     };
 
 /** The fields an editor may set on a page, and on a block. */
@@ -599,7 +601,8 @@ export const postgresCmsStore = (database: Database): CmsStore => {
       run(database, context, async (tx, audit) => {
         if (table === 'site_blocks') {
           const issues = blockIssues(String(input.kind), input.content);
-          if (issues.length > 0) refuse({ ok: false, code: 'validation', errors: issues });
+          if (issues.length > 0)
+            refuse({ ok: false, code: 'validation', errors: fieldErrorsOf(issues) });
         }
         const columns = Object.keys(input);
         const rows = (await tx.execute(sql`
@@ -637,7 +640,8 @@ export const postgresCmsStore = (database: Database): CmsStore => {
         const row = await lockCurrent(tx, table, id, token);
         if (table === 'site_blocks' && fields.content !== undefined) {
           const issues = blockIssues(String(row.kind), fields.content);
-          if (issues.length > 0) refuse({ ok: false, code: 'validation', errors: issues });
+          if (issues.length > 0)
+            refuse({ ok: false, code: 'validation', errors: fieldErrorsOf(issues) });
         }
         return serialise(await applyEdit(tx, audit, context, table, row, fields));
       }),
@@ -652,7 +656,8 @@ export const postgresCmsStore = (database: Database): CmsStore => {
       run(database, context, async (tx, audit) => {
         const page = await lockCurrent(tx, 'site_pages', pageId, token);
         const issues = sectionIssues(await sectionsForCheck(tx, sections));
-        if (issues.length > 0) refuse({ ok: false, code: 'validation', errors: issues });
+        if (issues.length > 0)
+          refuse({ ok: false, code: 'validation', errors: fieldErrorsOf(issues) });
         await tx.execute(sql`DELETE FROM site_page_sections WHERE page_id = ${pageId}::uuid`);
         for (const [position, s] of sections.entries()) {
           await tx.execute(sql`
@@ -694,7 +699,8 @@ export const postgresCmsStore = (database: Database): CmsStore => {
         }
         if (step === 'publish') {
           const issues = validatePublish(await publishFacts(tx, table, row));
-          if (issues.length > 0) refuse({ ok: false, code: 'validation', errors: issues });
+          if (issues.length > 0)
+            refuse({ ok: false, code: 'validation', errors: fieldErrorsOf(issues) });
         }
         const set: SQL[] = [sql`status = ${rule.to}::content_status_t`];
         if (step === 'approve') set.push(sql`approved_by = ${adminOf(context) ?? null}::uuid`);
@@ -774,7 +780,8 @@ export const postgresCmsStore = (database: Database): CmsStore => {
         const fields = editable(table, data);
         if (table === 'site_blocks' && fields.content !== undefined) {
           const issues = blockIssues(String(row.kind), fields.content);
-          if (issues.length > 0) refuse({ ok: false, code: 'validation', errors: issues });
+          if (issues.length > 0)
+            refuse({ ok: false, code: 'validation', errors: fieldErrorsOf(issues) });
         }
         const after = await applyEdit(tx, audit, context, table, row, fields, {
           forceDraft: true,

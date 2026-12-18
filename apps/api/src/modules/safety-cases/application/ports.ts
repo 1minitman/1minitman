@@ -7,7 +7,7 @@ import type {
 } from '@1minitman/contracts';
 import type { Tx } from '@1minitman/db';
 import type { z } from 'zod';
-import type { AuditContext, Scope } from '../../admin-access';
+import type { AuditContext, AuditFn, Scope } from '../../admin-access';
 
 // The ports of A14 cases (MOD-09-API-06, P-0487; TRX-279). `MOD-09-API-06b` (P-0490) adds its
 // watch, age-check and QA routes beside these and imports `CaseActor`, `caseInScope` and the
@@ -44,7 +44,16 @@ export interface SanctionRequest {
 
 /** What MOD-05's command answers: done (its action row), or sent for a second admin (rule 20). */
 export type SanctionResult =
-  | { kind: 'applied'; actionId: string }
+  | {
+      kind: 'applied';
+      actionId: string;
+      /**
+       * P-0650 (TRX-431): what waits for the case's commit (sessions denied, the account signal,
+       * billing). The store runs it after its transaction commits, never inside it; it never
+       * rejects (a failure is logged, the sanction stands).
+       */
+      afterCommit?: () => Promise<void>;
+    }
   | { kind: 'pending_approval'; approvalId: string; expiresAt: string };
 
 /**
@@ -54,7 +63,16 @@ export type SanctionResult =
  * P-0490's failed age check bans through this port with reason `minor` (rule 19).
  */
 export interface RestrictionPort {
-  apply(tx: Tx, actor: CaseActor, request: SanctionRequest): Promise<SanctionResult>;
+  /**
+   * `audit`: the case transaction's own audit (P-0650), so the sanction's audit row is announced
+   * with the case's. A restrict or suspend needs it; a ban (P-0681) does not yet.
+   */
+  apply(
+    tx: Tx,
+    actor: CaseActor,
+    request: SanctionRequest,
+    audit?: AuditFn,
+  ): Promise<SanctionResult>;
 }
 
 /** Stream events after commit, and the in-transaction decide hook. */

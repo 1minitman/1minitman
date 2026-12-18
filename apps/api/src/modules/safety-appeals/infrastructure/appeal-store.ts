@@ -372,13 +372,15 @@ export const postgresAppealStore = (deps: AppealStoreDeps): AppealStore => {
      * suspension through MOD-05's lift with its owed paid days credited first; a ban through the
      * unban approval (202). The member gets N28 once the decision is final.
      */
-    decide(
+    async decide(
       actor: AppealActor,
       appealId: string,
       input: AppealDecideInput,
       slaHours: number,
     ): Promise<AppealDecided> {
-      return withAuditedAdminTx(database, actor.context, async (tx, audit) => {
+      // P-0650: a lift's follow-ups wait for this transaction's commit.
+      let afterCommit: (() => Promise<void>) | undefined;
+      const answer = await withAuditedAdminTx(database, actor.context, async (tx, audit) => {
         const row = await inScope(tx, actor, appealId, slaHours, true);
         if (row.original_admin === actor.adminId) originalDecider();
         if (row.status !== 'in_review' || !row.case_id) {
@@ -441,15 +443,21 @@ export const postgresAppealStore = (deps: AppealStoreDeps): AppealStore => {
           endsAt: row.lifted_at ?? new Date().toISOString(),
         };
         const days = await deps.credits.owedDays(tx, window);
-        const lifted = await deps.lift.lift(tx, actor, {
-          appealId: row.id,
-          caseId: row.case_id,
-          memberId: row.user_id,
-          restrictionId: row.restriction_id,
-          kind: row.kind!,
-          reversesActionId: row.restriction_action_id,
-          reason: input.reason,
-        });
+        const lifted = await deps.lift.lift(
+          tx,
+          actor,
+          {
+            appealId: row.id,
+            caseId: row.case_id,
+            memberId: row.user_id,
+            restrictionId: row.restriction_id,
+            kind: row.kind!,
+            reversesActionId: row.restriction_action_id,
+            reason: input.reason,
+          },
+          audit,
+        );
+        if (lifted.kind === 'lifted') afterCommit = lifted.afterCommit;
         if (lifted.kind === 'pending_approval') {
           // The credit belongs to the unban's execution: booked now, a denied or expired approval
           // would leave it for a ban that stands. Until the unban carries it, a ban overturn that
@@ -492,6 +500,8 @@ export const postgresAppealStore = (deps: AppealStoreDeps): AppealStore => {
         }
         return close('overturned', row.kind === 'banned' ? 'unban' : 'lift_restriction');
       });
+      await afterCommit?.();
+      return answer;
     },
 
     /** Frozen screenshots only, signed for 5 minutes; every open writes `appeal.evidence.view`. */

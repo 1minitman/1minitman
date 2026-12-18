@@ -247,8 +247,11 @@ export interface components {
         };
         AppealCreate: {
             /** Format: uuid */
-            restriction_id: string;
+            restriction_id?: string;
+            /** Format: uuid */
+            moderation_action_id?: string;
             text: string;
+            evidence_media_ids?: string[];
         };
         TokenPair: {
             /** @enum {string} */
@@ -704,7 +707,7 @@ export interface components {
             action: "granted" | "withdrawn";
             /**
              * Format: uuid
-             * @description The document shown, for `terms`, `privacy` and `guidelines`. `age_18` and `location` name none and take the current Terms and Privacy versions (GAP-MOD03-59, -61).
+             * @description The document shown, for `terms`, `privacy` and `guidelines`: the version in effect, or a published version in its re-accept window (`reaccept_from` passed, `effective_at` not yet; MOD-16-API-01b); any other is 422 `version_not_current`. `age_18` and `location` name none and take the current Terms and Privacy versions (GAP-MOD03-59, -61).
              */
             document_id?: string | null;
             /** @description The version shown; when it is no longer current, 422 `version_not_current`. */
@@ -1711,6 +1714,122 @@ export interface components {
             /** @description Sign-up in a beta city while `markets.beta_requires_invite` is on (GAP-MOD03-57). Redeemed once; an unknown, used or expired code is 422 on `invite_code`. */
             invite_code?: string | null;
         };
+        MyConsents: {
+            current: components["schemas"]["CurrentConsent"][];
+            items: components["schemas"]["ConsentHistoryItem"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        CurrentConsent: {
+            kind: components["schemas"]["ConsentRecordKind"];
+            action: components["schemas"]["ConsentAction"];
+            version: string;
+            /** @description The legal document the consent names, when it names one. */
+            document: {
+                kind: string;
+                version: string;
+                locale: string;
+            } | null;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description Genotype and faith only: while an `erase_sensitive` request opened by a withdrawal is open, the date by which `sensitive.erase` erases the answers given before it (its `due_at`, from `privacy.sla_days.erase_sensitive`); otherwise null.
+             */
+            erase_by: string | null;
+        };
+        /** @enum {string} */
+        ConsentRecordKind: "age_18" | "terms" | "privacy" | "guidelines" | "biometric" | "genotype" | "faith" | "marketing" | "research" | "location" | "push" | "analytics" | "cross_border_safety" | "trusted_contact";
+        /** @enum {string} */
+        ConsentAction: "granted" | "withdrawn";
+        ConsentHistoryItem: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["ConsentRecordKind"];
+            action: components["schemas"]["ConsentAction"];
+            version: string;
+            /** @description The legal document the consent names, when it names one. */
+            document: {
+                kind: string;
+                version: string;
+                locale: string;
+            } | null;
+            screen_code: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        SensitiveConsents: {
+            genotype: components["schemas"]["SensitiveConsentState"];
+            faith: components["schemas"]["SensitiveConsentState"];
+        };
+        SensitiveConsentState: {
+            /** @description The newest row of the kind is a grant. */
+            granted: boolean;
+            /**
+             * Format: date-time
+             * @description Genotype and faith only: while an `erase_sensitive` request opened by a withdrawal is open, the date by which `sensitive.erase` erases the answers given before it (its `due_at`, from `privacy.sla_days.erase_sensitive`); otherwise null.
+             */
+            erase_by: string | null;
+        };
+        /** @description LG6 switches: `true` grants the consent, `false` withdraws it. A switch already in the state asked writes nothing. Answers are never sent here. */
+        SensitiveConsentsRequest: {
+            genotype?: boolean;
+            faith?: boolean;
+        };
+        DeletionScheduled: {
+            /**
+             * Format: date-time
+             * @description When erasure runs: the request time + 14 days. Keep before then cancels it.
+             */
+            scheduled_for: string;
+        };
+        /** @description AS2 reasons (the member set: `duplicate` is the console’s), an optional note and the story opt-in. The typed confirmation of AS3 is checked by the client and not sent. */
+        DeletionRequest: {
+            /** @default [] */
+            reasons: components["schemas"]["MemberDeletionReason"][];
+            reason_note?: string | null;
+            /** @default false */
+            story_opt_in: boolean;
+        };
+        /** @enum {string} */
+        MemberDeletionReason: "cost" | "met" | "few" | "break" | "unsafe" | "other";
+        MemberDataExport: {
+            /** Format: uuid */
+            id: string;
+            status: components["schemas"]["DataExportStatus"];
+            /**
+             * Format: date
+             * @description The day of the request: one export a day (`UNIQUE (user_id, requested_on)`).
+             */
+            requested_on: string;
+            /** Format: date-time */
+            requested_at: string;
+            /** Format: date-time */
+            ready_at: string | null;
+            /**
+             * Format: date-time
+             * @description While ready: when the file stops being downloadable (`export.link_valid_days` after it was ready, at most 7 days).
+             */
+            link_expires_at: string | null;
+            /**
+             * Format: date-time
+             * @description The first download, once.
+             */
+            downloaded_at: string | null;
+        };
+        /** @enum {string} */
+        DataExportStatus: "requested" | "building" | "held" | "ready" | "expired" | "failed";
+        MemberDataExportLink: {
+            /** Format: uri */
+            url: string;
+            /**
+             * Format: date-time
+             * @description When the link ends: at most 5 minutes from now, and never after `link_expires_at`.
+             */
+            expires_at: string;
+        };
         TrustedContacts: {
             items: components["schemas"]["TrustedContact"][];
         };
@@ -1905,18 +2024,6 @@ export interface components {
             presence: components["schemas"]["Presence"];
             note?: string | null;
         };
-        AgeCheck: {
-            /** @enum {string} */
-            status: "open" | "passed" | "failed" | "expired";
-            /** Format: date-time */
-            due_at: string | null;
-            /** Format: date-time */
-            submitted_at: string | null;
-        };
-        AgeCheckSubmit: {
-            /** Format: uuid */
-            media_id: string;
-        };
         SignInMethods: {
             methods: components["schemas"]["SignInMethod"][];
         };
@@ -2001,6 +2108,50 @@ export interface components {
             appeal_reply_hours: number;
             credited_days: number;
             actions: ("appeal" | "export" | "help" | "sign_out")[];
+            age_check: components["schemas"]["AgeCheck"];
+            warnings: {
+                /** Format: uuid */
+                id: string;
+                /** Format: date-time */
+                created_at: string;
+                message_key: string | null;
+                appeal: {
+                    public_ref: string;
+                    /** @enum {string} */
+                    status: "submitted" | "in_review" | "upheld" | "overturned" | "withdrawn";
+                } | null;
+                can_appeal: boolean;
+                /** Format: date-time */
+                appeal_until: string;
+            }[];
+            legal: components["schemas"]["AccountStatusLegal"];
+        };
+        AgeCheck: {
+            /** @enum {string} */
+            status: "open" | "passed" | "failed" | "expired";
+            /** Format: date-time */
+            due_at: string | null;
+            /** Format: date-time */
+            submitted_at: string | null;
+        } | null;
+        /** @description The legal versions to accept; null when they could not be checked just now. */
+        AccountStatusLegal: {
+            pending: components["schemas"]["LegalPending"][];
+        } | null;
+        LegalPending: {
+            /** @enum {string} */
+            kind: "terms" | "privacy" | "guidelines";
+            version: string;
+            /** Format: date-time */
+            reaccept_from: string;
+            /** Format: date-time */
+            effective_at: string | null;
+            /** @description True once the version is in effect (`effective_at` passed, or none set): the client shows the blocking re-accept screen. Advisory: the API refuses nothing else because of it, and no account state changes. */
+            blocking: boolean;
+        };
+        AgeCheckSubmit: {
+            /** Format: uuid */
+            media_id: string;
         };
         MemberAnnouncementList: {
             items: components["schemas"]["MemberAnnouncement"][];

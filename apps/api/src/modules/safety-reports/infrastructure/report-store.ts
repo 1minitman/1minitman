@@ -276,6 +276,12 @@ export const postgresSafetyReports = (deps: ReportStoreDeps): SafetyReports => (
     return page.toResponse([...rows], reportView);
   },
 
+  async get(actor, reportId) {
+    // A read: no audit row, as the list writes none (rule 16 audits the evidence, not the report).
+    const row = await deps.database.db.transaction((tx) => reportInScope(tx, actor, reportId));
+    return { report: reportView(row), version: row.updated_at };
+  },
+
   async triage(actor, reportId, input, expected) {
     if (
       input.severity === undefined &&

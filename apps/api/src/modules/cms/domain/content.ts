@@ -2,6 +2,7 @@ import {
   checkBlockContent,
   type CmsBlockRefusal,
   type CmsWorkflowStep,
+  type FieldCode,
 } from '@1minitman/contracts';
 
 /*
@@ -44,9 +45,44 @@ export const contentToken = (row: { version: number; status: string }): string =
 /** One problem of a block or a set of sections, as a field error. */
 export interface ContentIssue {
   path: string;
-  code: string;
+  /** A registry field code (`FieldErrorSchema`), never an ad-hoc one (P-0631). */
+  code: FieldCode;
+  /** The check's own name for what failed, kept in `message` too; tests assert on it. */
+  reason: string;
   message: string;
 }
+
+/**
+ * The registry field code for each content reason (P-0631, `api-coordinator` 16 Dec 2026): a
+ * missing value is `required`, a malformed one `invalid_format`, a count out of bounds
+ * `out_of_range`; every other content rule refuses a value as `not_allowed`.
+ */
+const CODE_OF_REASON: Readonly<Record<string, FieldCode>> = {
+  invalid: 'invalid_format',
+  raw_html: 'invalid_format',
+  fallback_missing: 'required',
+  media_alt: 'required',
+  media_consent: 'required',
+  story_consent: 'required',
+  job_closes_at: 'required',
+  too_many_ink_bands: 'out_of_range',
+  h1_source: 'out_of_range',
+  // Site settings and redirects (MOD-15-API-04, P-0579): a missing value or verification.
+  required: 'required',
+  unverified_number: 'required',
+};
+
+/** An issue with its registry code; the reason stays in the message. */
+export const contentIssue = (path: string, reason: string, message: string): ContentIssue => ({
+  path,
+  code: CODE_OF_REASON[reason] ?? 'not_allowed',
+  reason,
+  message: `${message} [${reason}]`,
+});
+
+/** Issues as the API sends them: `FieldErrorSchema`'s path, code and message only. */
+export const fieldErrorsOf = (issues: readonly ContentIssue[]) =>
+  issues.map(({ path, code, message }) => ({ path, code, message }));
 
 const refusalMessage: Record<Exclude<CmsBlockRefusal, 'invalid'>, string> = {
   unknown_kind: 'Not a block kind',
@@ -59,13 +95,11 @@ export const blockIssues = (kind: string, content: unknown, prefix = 'content'):
   const result = checkBlockContent(kind, content);
   if (result.ok) return [];
   if (result.reason !== 'invalid') {
-    return [{ path: 'kind', code: result.reason, message: refusalMessage[result.reason] }];
+    return [contentIssue('kind', result.reason, refusalMessage[result.reason])];
   }
-  return (result.issues ?? []).map((issue) => ({
-    path: [prefix, ...issue.path.map(String)].join('.'),
-    code: 'invalid',
-    message: issue.message,
-  }));
+  return (result.issues ?? []).map((issue) =>
+    contentIssue([prefix, ...issue.path.map(String)].join('.'), 'invalid', issue.message),
+  );
 };
 
 /** The block kinds that give a page its h1 ([WEB §6.4] rule 3). */
@@ -89,7 +123,7 @@ export const sectionIssues = (sections: readonly SectionForCheck[]): ContentIssu
   const issues: ContentIssue[] = [];
   sections.forEach((section, i) => {
     if (section.kind === null) {
-      issues.push({ path: `sections.${i}.block_id`, code: 'not_found', message: 'No such block' });
+      issues.push(contentIssue(`sections.${i}.block_id`, 'not_found', 'No such block'));
     } else if (section.inline !== undefined) {
       issues.push(
         ...blockIssues(section.kind, section.inline, `sections.${i}.inline_content.content`),
@@ -98,21 +132,17 @@ export const sectionIssues = (sections: readonly SectionForCheck[]): ContentIssu
   });
   const inkBands = sections.filter((section) => section.surface === 'ink_band').length;
   if (inkBands > MAX_INK_BANDS) {
-    issues.push({
-      path: 'sections',
-      code: 'too_many_ink_bands',
-      message: `At most ${MAX_INK_BANDS} ink_band sections`,
-    });
+    issues.push(
+      contentIssue('sections', 'too_many_ink_bands', `At most ${MAX_INK_BANDS} ink_band sections`),
+    );
   }
   const h1 = sections.filter(
     (section) => section.kind !== null && (H1_KINDS as readonly string[]).includes(section.kind),
   ).length;
   if (h1 !== 1) {
-    issues.push({
-      path: 'sections',
-      code: 'h1_source',
-      message: 'Exactly one page_header or hero_promise section',
-    });
+    issues.push(
+      contentIssue('sections', 'h1_source', 'Exactly one page_header or hero_promise section'),
+    );
   }
   return issues;
 };
