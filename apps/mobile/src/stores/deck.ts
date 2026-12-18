@@ -8,9 +8,12 @@ import { create } from 'zustand';
 interface DeckState {
   gone: ReadonlySet<string>;
   done: (userId: string) => void;
+  /** At sign-out: the next member starts with nothing skipped. */
+  reset: () => void;
 }
 
 export const useDeckStore = create<DeckState>()((set) => ({
   gone: new Set(),
   done: (userId) => set((state) => ({ gone: new Set(state.gone).add(userId) })),
+  reset: () => set({ gone: new Set() }),
 }));
