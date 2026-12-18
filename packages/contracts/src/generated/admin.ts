@@ -26,6 +26,7 @@ import type { paths as paths_catalogues } from './admin/paths-catalogues';
 import type { paths as paths_cms } from './admin/paths-cms';
 import type { paths as paths_config } from './admin/paths-config';
 import type { paths as paths_email_suppressions } from './admin/paths-email-suppressions';
+import type { paths as paths_escalations } from './admin/paths-escalations';
 import type { paths as paths_exports } from './admin/paths-exports';
 import type { paths as paths_feedback } from './admin/paths-feedback';
 import type { paths as paths_grants } from './admin/paths-grants';
@@ -40,9 +41,9 @@ import type { paths as paths_matrix } from './admin/paths-matrix';
 import type { paths as paths_me } from './admin/paths-me';
 import type { paths as paths_media } from './admin/paths-media';
 import type { paths as paths_members } from './admin/paths-members';
-import type { paths as paths_network } from './admin/paths-network';
 import type { paths as paths_notifications } from './admin/paths-notifications';
 import type { paths as paths_permissions } from './admin/paths-permissions';
+import type { paths as paths_privacy } from './admin/paths-privacy';
 import type { paths as paths_prompts } from './admin/paths-prompts';
 import type { paths as paths_reports } from './admin/paths-reports';
 import type { paths as paths_risk } from './admin/paths-risk';
@@ -80,6 +81,7 @@ export interface paths
     paths_cms,
     paths_config,
     paths_email_suppressions,
+    paths_escalations,
     paths_exports,
     paths_feedback,
     paths_grants,
@@ -94,9 +96,9 @@ export interface paths
     paths_me,
     paths_media,
     paths_members,
-    paths_network,
     paths_notifications,
     paths_permissions,
+    paths_privacy,
     paths_prompts,
     paths_reports,
     paths_risk,
