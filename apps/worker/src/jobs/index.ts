@@ -10,6 +10,7 @@ import { badgeAutodecide } from './badge-autodecide';
 import { spotlightSchedule } from './spotlight-schedule';
 import { spotlightStart } from './spotlight-start';
 import { feedRefill } from './feed-refill';
+import { reportsUrgentNotify } from './reports-urgent-notify';
 import { checkinDue, checkinEscalate } from './checkin-jobs';
 import { dmExpire } from './dm-expire';
 import { introExpire } from './intro-expire';
@@ -56,6 +57,7 @@ import { groupInvitesExpire } from './group-invites-expire';
 import { newsletterPurge } from './newsletter-purge';
 import { quotaReset } from './quota-reset';
 import { createContactRetention } from './contact-retention';
+import { contactRoute } from './contact-route';
 import { helpStaleReview } from './help-stale-review';
 import { createWebUploadsPurge } from './web-uploads-purge';
 import { createWebUploadsScan } from './web-uploads-scan';
@@ -108,6 +110,8 @@ export const jobs: JobDefinition[] = [
   billingDisputesSync,
   // MOD-06-WRK-01 (P-0418, TRX-230): the Black Badge auto-decision sweep.
   badgeAutodecide,
+  // MOD-09 rule 2 (P-0651, TRX-432): urgent reports ring the safety desk's bell.
+  reportsUrgentNotify,
   // MOD-07-WRK-02 (P-0436, TRX-240): Spotlight planning and turns.
   spotlightSchedule,
   spotlightStart,
@@ -193,4 +197,7 @@ export const jobs: JobDefinition[] = [
   helpStaleReview,
   // Ended restrictions and suspensions lifted (MOD-05-WRK-01, TRX-217).
   restrictionsExpire,
+  // P-0640 (TRX-424, migration 0198): a website submission's ticket and safety case, every minute
+  // (plan rule 17; GAP-MOD14-31).
+  contactRoute,
 ];

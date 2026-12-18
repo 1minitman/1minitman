@@ -28,7 +28,13 @@ const REPO = join(import.meta.dir, '../../../../..');
  * Enqueuers known to miss arguments, each with its gap. The test fails when one starts passing,
  * so the entry is removed with the fix.
  */
-const KNOWN_MISSING: Record<string, { missing: string[]; gap: string }> = {};
+const KNOWN_MISSING: Record<string, { missing: string[]; gap: string }> = {
+  // W01's `code` is the phone path's 6-digit code (P-0620): the e-mail sends the link only.
+  'apps/api/src/modules/waitlist/infrastructure/waitlist-store.ts W01': {
+    missing: ['code'],
+    gap: 'GAP-MOD15-23',
+  },
+};
 
 type Site = { where: string; code: string | null; params: string[] | null; line: number };
 

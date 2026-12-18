@@ -32,7 +32,7 @@ export const AdminSupportTicketSchema = z
     subject: z.string().nullable(),
     assigned_admin_id: z.uuid().nullable(),
     merged_into_id: z.uuid().nullable(),
-    /** The last member message, for "waiting since". */
+    /** The last member (or website visitor) message, for "waiting since". */
     last_member_message_at: z.iso.datetime({ offset: true }).nullable(),
     reply_due_at: z.iso.datetime({ offset: true }).nullable(),
     first_response_at: z.iso.datetime({ offset: true }).nullable(),
@@ -53,7 +53,8 @@ export const AdminSupportQueueSchema = z
 export const AdminSupportMessageSchema = z
   .object({
     id: z.uuid(),
-    author_kind: z.enum(['member', 'agent', 'system']),
+    /** `visitor`: a website visitor's message, routed from the contact or safety form. */
+    author_kind: z.enum(['member', 'agent', 'system', 'visitor']),
     author_admin_id: z.uuid().nullable(),
     agent_display_name: z.string().nullable(),
     body: z.string(),
