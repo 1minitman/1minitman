@@ -98,9 +98,11 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('support inbox on PostgreS
       VALUES (${`sup.${run}.${local}@example.test`}, 'email', 'Contact') RETURNING id::text AS id`;
     return row!.id;
   };
-  const actor = (adminId: string, scopes: Scope[] = GLOBAL) => ({
+  /** `caseScopes` are `cases.read`'s: none by default, so no safety ticket is seen (P-0641). */
+  const actor = (adminId: string, scopes: Scope[] = GLOBAL, caseScopes: Scope[] = []) => ({
     adminId,
     scopes,
+    caseScopes,
     context: { actorKind: 'admin', adminId, permissionKey: 'support.tickets' } as AuditContext,
   });
   const store = (escalation?: SupportEscalation) =>
@@ -552,12 +554,12 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('support inbox on PostgreS
     const NG: Scope[] = [{ kind: 'country', value: 'NG' }];
     const GH: Scope[] = [{ kind: 'country', value: 'GH' }];
     const ids = async (scopes: Scope[]) =>
-      (await store().queue({ adminId: agent, scopes }, {}, 500)).map((t) => t.id);
+      (await store().queue({ adminId: agent, scopes, caseScopes: [] }, {}, 500)).map((t) => t.id);
     expect(await ids(NG)).toContain(ticket.id);
     expect(await ids(NG)).not.toContain(contact);
     expect(await ids(GH)).not.toContain(ticket.id);
     expect(await ids(GLOBAL)).toEqual(expect.arrayContaining([ticket.id, contact]));
-    expect(await store().detail({ adminId: agent, scopes: GH }, ticket.id)).toBeNull();
+    expect(await store().detail(actor(agent, GH), ticket.id)).toBeNull();
     expect(await codeOf(store().reply(actor(agent, GH), ticket.id, 'x'))).toBe('not_found');
     // The member moves: the ticket moves with them.
     await owner`UPDATE users SET country = 'GH' WHERE id = ${ng}::uuid`;
@@ -574,8 +576,7 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('support inbox on PostgreS
     const b = await memberTicket(m, 'Second');
     await owner`UPDATE support_tickets SET priority = 5, assigned_admin_id = ${agent}::uuid WHERE id = ${b.id}::uuid`;
     const KE: Scope[] = [{ kind: 'country', value: 'KE' }];
-    const q = (filter = {}, limit = 50) =>
-      store().queue({ adminId: agent, scopes: KE }, filter, limit);
+    const q = (filter = {}, limit = 50) => store().queue(actor(agent, KE), filter, limit);
     expect((await q()).map((t) => t.id)).toEqual([b.id, a.id]);
     expect((await q({ status: 'solved' })).map((t) => t.id)).toEqual([a.id]);
     expect((await q({ assigned: 'me' })).map((t) => t.id)).toEqual([b.id]);
@@ -729,5 +730,356 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('support inbox on PostgreS
     expect(
       await codeOf(store().patch(actor(agent), ticket.id, '1', { priority: now.priority })),
     ).toBe('precondition_failed');
+  });
+
+  // P-0641 (rule 10, TRX-425): a ticket on channel `safety` is trust and safety's. Only a reader who
+  // also holds `cases.read` in a scope covering it sees it; for anyone else it is absent from the
+  // queue (in SQL, before the page's LIMIT) and every route answers 404, as for a missing id.
+  const SAFETY_BODY = 'SAFETY REPORT DETAIL';
+  /** A website safety report's ticket (as P-0640's job opens one), with its message. */
+  const safetyTicket = async (
+    local: string,
+    options: { memberId?: string; priority?: number; email?: string } = {},
+  ) => {
+    const [row] = await owner<{ id: string }[]>`
+      INSERT INTO support_tickets (user_id, contact_email, channel, subject, status, priority)
+      VALUES (${options.memberId ?? null}::uuid,
+              ${options.memberId ? null : (options.email ?? `sup.${run}.${local}@example.test`)},
+              'safety', 'Safety report', 'pending_agent', ${options.priority ?? 3})
+      RETURNING id::text AS id`;
+    await owner`
+      INSERT INTO support_messages (ticket_id, author_kind, body)
+      VALUES (${row!.id}::uuid, 'system', ${SAFETY_BODY})`;
+    return row!.id;
+  };
+  const webFormTicket = async (local: string, email = `sup.${run}.${local}@example.test`) => {
+    const [row] = await owner<{ id: string }[]>`
+      INSERT INTO support_tickets (contact_email, channel, subject, status)
+      VALUES (${email}, 'web_form', 'Website question', 'pending_agent')
+      RETURNING id::text AS id`;
+    return row!.id;
+  };
+  const messageCount = async (id: string) =>
+    Number(
+      (
+        await owner<{ n: string }[]>`
+          SELECT count(*)::text AS n FROM support_messages WHERE ticket_id = ${id}::uuid`
+      )[0]!.n,
+    );
+  const CASES_GLOBAL: Scope[] = [{ kind: 'global', value: null }];
+  const permissionsOf = async (id: string) =>
+    (
+      await owner<{ key: string }[]>`
+        SELECT permission_key AS key FROM admin_audit_log
+         WHERE target_type = 'support_tickets' AND target_id = ${id} ORDER BY created_at, id`
+    ).map((r) => r.key);
+
+  test('safety: the queue leaves them out without cases.read, before the LIMIT; every page, position and cursor is the one a dataset without them gives', async () => {
+    const agent = await newAdmin();
+    // The run's own dataset, found by its assignee, so other tests' tickets do not move the pages.
+    const holder = await newAdmin('Ada', GLOBAL[0]!, 'admin');
+    const web = await webFormTicket('qweb');
+    const chat = (await memberTicket(await newMember('NG'))).id;
+    // Urgent, so with rule 12's order they would lead every page.
+    const safety = [
+      await safetyTicket('qs1', { priority: 5 }),
+      await safetyTicket('qs2', { priority: 5 }),
+    ];
+    await owner`UPDATE support_tickets SET assigned_admin_id = ${holder}::uuid
+                 WHERE id = ANY(${[web, chat, ...safety]}::uuid[])`;
+    const filter = { assigned: holder };
+    /** Every page of `limit`, walked by position as the route does; each row with its position. */
+    const walk = async (reader: ReturnType<typeof actor>, limit: number) => {
+      const pages: { id: string; channel: string; position: string }[][] = [];
+      let after: { priority: number; at: string; id: string } | undefined;
+      for (;;) {
+        const rows = await store().queue(reader, after ? { ...filter, after } : filter, limit);
+        const page = rows.slice(0, limit);
+        pages.push(page.map(({ id, channel, position }) => ({ id, channel, position })));
+        if (rows.length <= limit) return pages;
+        const [p, at] = page.at(-1)!.position.split(':');
+        after = { priority: Number(p), at: at!, id: page.at(-1)!.id };
+      }
+    };
+    // With cases.read: the safety tickets first, then the others.
+    const seen = (await walk(actor(agent, GLOBAL, CASES_GLOBAL), 50)).flat();
+    expect(seen.map((t) => t.id)).toEqual([...[...safety].sort(), web, chat]);
+    // Without it, and with cases.read held only where it covers no ticket.
+    const outside: Scope[][] = [
+      [],
+      [{ kind: 'country', value: 'GH' }],
+      [{ kind: 'city', value: 'Lagos' }],
+      [{ kind: 'queue', value: 'safety_escalation' }],
+    ];
+    const blind = await walk(actor(agent), 1);
+    for (const caseScopes of outside) {
+      expect(await walk(actor(agent, GLOBAL, caseScopes), 1)).toEqual(blind);
+    }
+    expect(blind.flat().map((t) => t.id)).toEqual([web, chat]);
+    // A page of one holds a visible ticket, not an empty or short page: the filter runs before the
+    // LIMIT. The channel filter finds nothing either.
+    expect(blind[0]).toHaveLength(1);
+    expect(await store().queue(actor(agent), { ...filter, channel: 'safety' }, 50)).toEqual([]);
+    // The same dataset with no safety ticket at all: the same pages, positions and cursors.
+    await owner`DELETE FROM support_tickets WHERE id = ANY(${safety}::uuid[])`;
+    expect(await walk(actor(agent), 1)).toEqual(blind);
+    expect(await walk(actor(agent, GLOBAL, CASES_GLOBAL), 1)).toEqual(blind);
+  });
+
+  test('safety: a holder of cases.read opens one, its messages included, and works it', async () => {
+    const agent = await newAdmin();
+    const id = await safetyTicket('open');
+    const reader = actor(agent, GLOBAL, CASES_GLOBAL);
+    const detail = (await store().detail(reader, id))!;
+    expect(detail.ticket).toMatchObject({ id, channel: 'safety' });
+    expect(detail.messages.map((m) => m.body)).toEqual([SAFETY_BODY]);
+    expect((await store().reply(reader, id, 'We are looking into this')).author_kind).toBe('agent');
+    expect((await store().note(reader, id, 'Checked')).is_internal_note).toBe(true);
+    const { version } = (await store().detail(reader, id))!;
+    expect((await store().patch(reader, id, version, { priority: 5 })).ticket.priority).toBe(5);
+    expect((await audits(id)).map((a) => a.action)).toEqual([
+      'support.reply',
+      'support.note',
+      'support.status.update',
+    ]);
+    // Each row under the permission a safety ticket needs.
+    expect(await permissionsOf(id)).toEqual(['cases.read', 'cases.read', 'cases.read']);
+  });
+
+  test('safety: without cases.read every route answers 404 as for a missing id, and writes nothing', async () => {
+    const agent = await newAdmin();
+    const id = await safetyTicket('hidden');
+    const missing = crypto.randomUUID();
+    const { version } = (await store().detail(actor(agent, GLOBAL, CASES_GLOBAL), id))!;
+    const before = await ticketJson(id);
+    const opened: unknown[] = [];
+    const recorded: SupportEscalation = {
+      open: (_tx, input) => {
+        opened.push(input);
+        return Promise.resolve({ caseRef: 'SE-1', reopened: false });
+      },
+    };
+    const other = await webFormTicket('hidden-other');
+    for (const caseScopes of [[], [{ kind: 'country', value: 'NG' }] as Scope[]]) {
+      const reader = actor(agent, GLOBAL, caseScopes);
+      for (const target of [id, missing]) {
+        expect(await store().detail(reader, target)).toBeNull();
+        const codes = [
+          await codeOf(store().reply(reader, target, 'Hello')),
+          await codeOf(store().note(reader, target, 'Note')),
+          await codeOf(store().patch(reader, target, version, { priority: 1 })),
+          await codeOf(store().patch(reader, target, version, { assigned_admin_id: agent })),
+          await codeOf(store().merge(reader, target, other)),
+          await codeOf(store().merge(reader, other, target)),
+          await codeOf(store(recorded).escalate(reader, target)),
+        ];
+        expect(codes).toEqual(Array(codes.length).fill('not_found'));
+      }
+    }
+    expect(opened).toEqual([]);
+    expect(await audits(id)).toEqual([]);
+    expect(await audits(other)).toEqual([]);
+    expect(await messageCount(id)).toBe(1);
+    expect(await ticketJson(id)).toEqual(before);
+  });
+
+  test('safety: merge never pulls one into a visible ticket of the same contact, nor the reverse, without cases.read; with it, it runs', async () => {
+    const agent = await newAdmin();
+    const email = `sup.${run}.merge-safety@example.test`;
+    const web = await webFormTicket('merge-web', email);
+    const safety = await safetyTicket('merge-safety', { email });
+    for (const [from, into] of [
+      [safety, web],
+      [web, safety],
+    ] as const) {
+      expect(await codeOf(store().merge(actor(agent), from, into))).toBe('not_found');
+    }
+    expect(await ticketRow(web)).toMatchObject({ merged: null, status: 'pending_agent' });
+    expect(await ticketRow(safety)).toMatchObject({ merged: null, status: 'pending_agent' });
+    expect([...(await audits(web)), ...(await audits(safety))]).toEqual([]);
+    const target = await store().merge(actor(agent, GLOBAL, CASES_GLOBAL), web, safety);
+    expect(target).toMatchObject({ id: safety, channel: 'safety' });
+    expect(await ticketRow(web)).toMatchObject({ merged: safety, status: 'closed' });
+    // Into a safety ticket: the merge is audited under cases.read, not support.tickets.
+    expect(await permissionsOf(web)).toEqual(['cases.read']);
+    // And the reverse, a safety ticket into a web_form one: cases.read too.
+    const backEmail = `sup.${run}.merge-safety-back@example.test`;
+    const backWeb = await webFormTicket('merge-back-web', backEmail);
+    const backSafety = await safetyTicket('merge-back-safety', { email: backEmail });
+    await store().merge(actor(agent, GLOBAL, CASES_GLOBAL), backSafety, backWeb);
+    expect(await ticketRow(backSafety)).toMatchObject({ merged: backWeb, status: 'closed' });
+    expect(await permissionsOf(backSafety)).toEqual(['cases.read']);
+  });
+
+  test('safety: cases.read held out of scope is not held; a country grant covers its own members only', async () => {
+    const agent = await newAdmin();
+    const ng = await safetyTicket('scope-ng', { memberId: await newMember('NG') });
+    const contact = await safetyTicket('scope-contact');
+    const sees = async (caseScopes: Scope[]) => {
+      const ids = (await store().queue(actor(agent, GLOBAL, caseScopes), {}, 500)).map((t) => t.id);
+      return {
+        ng:
+          ids.includes(ng) && (await store().detail(actor(agent, GLOBAL, caseScopes), ng)) !== null,
+        contact:
+          ids.includes(contact) &&
+          (await store().detail(actor(agent, GLOBAL, caseScopes), contact)) !== null,
+      };
+    };
+    expect(await sees([{ kind: 'country', value: 'NG' }])).toEqual({ ng: true, contact: false });
+    expect(await sees([{ kind: 'country', value: 'GH' }])).toEqual({ ng: false, contact: false });
+    expect(await sees([{ kind: 'city', value: 'Lagos' }])).toEqual({ ng: false, contact: false });
+    expect(await sees([{ kind: 'queue', value: 'safety_escalation' }])).toEqual({
+      ng: false,
+      contact: false,
+    });
+    expect(await sees(CASES_GLOBAL)).toEqual({ ng: true, contact: true });
+    // A safety ticket is cases.read's alone: support.tickets' scope neither narrows nor opens it,
+    // and cases.read opens no other ticket.
+    const GH: Scope[] = [{ kind: 'country', value: 'GH' }];
+    expect(await store().detail(actor(agent, GH, CASES_GLOBAL), ng)).not.toBeNull();
+    expect(await store().detail(actor(agent, GH, []), ng)).toBeNull();
+    const chat = (await memberTicket(await newMember('NG'))).id;
+    expect(await store().detail(actor(agent, GH, CASES_GLOBAL), chat)).toBeNull();
+  });
+
+  test('safety: trust and safety (cases.read, no support.tickets) lists and works safety tickets only; every other ticket is 404', async () => {
+    const lead = await newAdmin('Lead', GLOBAL[0]!, 'trust_safety_lead');
+    const tns = actor(lead, [], CASES_GLOBAL);
+    const email = `sup.${run}.tns@example.test`;
+    const [first, second] = [
+      await safetyTicket('tns-1', { email }),
+      await safetyTicket('tns-2', { email }),
+    ];
+    const web = await webFormTicket('tns-web', email);
+    const chat = (await memberTicket(await newMember('NG'))).id;
+    const listed = await store().queue(tns, {}, 500);
+    expect(listed.every((t) => t.channel === 'safety')).toBe(true);
+    expect(listed.map((t) => t.id)).toEqual(expect.arrayContaining([first, second]));
+    expect(await store().queue(tns, { channel: 'web_form' }, 500)).toEqual([]);
+    // Opens one and acts on it: reply, note, patch, assign to themself, escalate.
+    expect((await store().detail(tns, first))!.messages.map((m) => m.body)).toEqual([SAFETY_BODY]);
+    await store().reply(tns, first, 'We are on it');
+    await store().note(tns, first, 'Seen');
+    const { version } = (await store().detail(tns, first))!;
+    const changed = await store().patch(tns, first, version, {
+      priority: 5,
+      assigned_admin_id: lead,
+    });
+    expect(changed.ticket).toMatchObject({ priority: 5, assigned_admin_id: lead });
+    const opened: unknown[] = [];
+    const recorded: SupportEscalation = {
+      open: (_tx, input) => {
+        opened.push(input);
+        return Promise.resolve({ caseRef: 'SE-2', reopened: false });
+      },
+    };
+    expect(await store(recorded).escalate(tns, first)).toEqual({ case_ref: 'SE-2' });
+    expect(await permissionsOf(first)).toEqual(Array(5).fill('cases.read'));
+    // Merge: between two safety tickets of the same contact, yes; with a ticket it cannot see, 404.
+    for (const [from, into] of [
+      [second, web],
+      [web, second],
+    ] as const) {
+      expect(await codeOf(store().merge(tns, from, into))).toBe('not_found');
+    }
+    expect((await store().merge(tns, second, first)).id).toBe(first);
+    // A web_form and a member's ticket: 404 on every route, exactly as a missing id; no write.
+    const before = [await ticketJson(web), await ticketJson(chat)];
+    for (const target of [web, chat, crypto.randomUUID()]) {
+      expect(await store().detail(tns, target)).toBeNull();
+      const codes = [
+        await codeOf(store().reply(tns, target, 'Hello')),
+        await codeOf(store().note(tns, target, 'Note')),
+        await codeOf(store().patch(tns, target, version, { priority: 1 })),
+        await codeOf(store().merge(tns, target, first)),
+        await codeOf(store(recorded).escalate(tns, target)),
+      ];
+      expect(codes).toEqual(Array(codes.length).fill('not_found'));
+    }
+    expect(opened).toHaveLength(1);
+    expect([await ticketJson(web), await ticketJson(chat)]).toEqual(before);
+    expect([...(await audits(web)), ...(await audits(chat))]).toEqual([]);
+  });
+
+  test('safety: a support agent without cases.read sees no safety ticket; an admin with both sees every kind', async () => {
+    const agent = await newAdmin();
+    const ids = [
+      await safetyTicket('kinds-safety'),
+      await webFormTicket('kinds-web'),
+      (await memberTicket(await newMember('NG'))).id,
+    ];
+    const seen = async (scopes: Scope[], caseScopes: Scope[]) => {
+      const listed = (await store().queue(actor(agent, scopes, caseScopes), {}, 500)).map(
+        (t) => t.id,
+      );
+      const opened = await Promise.all(
+        ids.map(
+          async (id) => (await store().detail(actor(agent, scopes, caseScopes), id)) !== null,
+        ),
+      );
+      return ids.map((id, i) => listed.includes(id) && opened[i]);
+    };
+    expect(await seen(GLOBAL, [])).toEqual([false, true, true]);
+    expect(await seen([], CASES_GLOBAL)).toEqual([true, false, false]);
+    expect(await seen(GLOBAL, CASES_GLOBAL)).toEqual([true, true, true]);
+    expect(await seen([], [])).toEqual([false, false, false]);
+  });
+
+  test('safety: the assignee must hold cases.read covering it, with or without support.tickets; the reassigner sends it back to the queue otherwise', async () => {
+    const agent = await newAdmin();
+    const [supportOnly, both, lead, ghLead] = [
+      await newAdmin('Tobi'),
+      await newAdmin('Ada', GLOBAL[0]!, 'admin'),
+      await newAdmin('Lead', GLOBAL[0]!, 'trust_safety_lead'),
+      await newAdmin('Kofi', { kind: 'country', value: 'GH' }, 'trust_safety_lead'),
+    ];
+    const id = await safetyTicket('assign');
+    const reader = actor(agent, GLOBAL, CASES_GLOBAL);
+    const { version } = (await store().detail(reader, id))!;
+    expect(
+      await codeOf(store().patch(reader, id, version, { assigned_admin_id: supportOnly })),
+    ).toBe('validation');
+    expect((await ticketRow(id)).assigned).toBeNull();
+    // A contact's safety ticket is global-only: a GH trust-and-safety lead does not cover it.
+    expect(await codeOf(store().patch(reader, id, version, { assigned_admin_id: ghLead }))).toBe(
+      'validation',
+    );
+    // A trust-and-safety lead (cases.read, no support.tickets) qualifies; so does an admin.
+    const toLead = await store().patch(reader, id, version, { assigned_admin_id: lead });
+    expect((await ticketRow(id)).assigned).toBe(lead);
+    await store().patch(reader, id, toLead.version, { assigned_admin_id: both });
+    expect((await ticketRow(id)).assigned).toBe(both);
+    // Another channel is as before: the support-only admin may take it, the lead may not.
+    const web = await webFormTicket('assign-web');
+    const w = (await store().detail(reader, web))!;
+    expect(await codeOf(store().patch(reader, web, w.version, { assigned_admin_id: lead }))).toBe(
+      'validation',
+    );
+    await store().patch(reader, web, w.version, { assigned_admin_id: supportOnly });
+    expect((await ticketRow(web)).assigned).toBe(supportOnly);
+    await owner`UPDATE support_tickets SET assigned_admin_id = ${both}::uuid
+                 WHERE id = ANY(${[id, web]}::uuid[])`;
+    const moved = await withAdminTx(admin, (tx) =>
+      supportTicketReassigner.reassign(tx, {
+        adminId: both,
+        reassignTo: supportOnly,
+        approvalId: crypto.randomUUID(),
+      }),
+    );
+    expect(moved).toBe(2);
+    expect((await ticketRow(id)).assigned).toBeNull();
+    expect((await ticketRow(web)).assigned).toBe(supportOnly);
+    // To the lead: the safety ticket goes to them, the web_form ticket back to the queue.
+    await owner`UPDATE support_tickets SET assigned_admin_id = ${both}::uuid
+                 WHERE id = ANY(${[id, web]}::uuid[])`;
+    await withAdminTx(admin, (tx) =>
+      supportTicketReassigner.reassign(tx, {
+        adminId: both,
+        reassignTo: lead,
+        approvalId: crypto.randomUUID(),
+      }),
+    );
+    expect((await ticketRow(id)).assigned).toBe(lead);
+    expect((await ticketRow(web)).assigned).toBeNull();
   });
 });

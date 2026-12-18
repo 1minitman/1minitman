@@ -168,11 +168,21 @@ export const createAdminGuards = (ports: AdminAuthPorts): AdminGuards => ({
  * or `analytics.read`, MOD-16 plan §4.1). Each permission's full pipeline runs in turn, step-up
  * included for a permission that needs it; the first that passes lets the request through. When
  * none does, the answer is the last one's refusal: list the permission the route documents in
- * `x-admin-permission` last, so a caller with none of them is told that one.
+ * `x-admin-permission` last, so a caller with none of them is told that one. `scoped` is passed to
+ * each permission's guard, as `requireAdmin`'s: the route then filters by every permission's
+ * scopes itself (the support inbox, P-0641).
  */
-export const requireAnyAdmin = (guards: AdminGuards, permissions: readonly string[]) => {
+export const requireAnyAdmin = (
+  guards: AdminGuards,
+  permissions: readonly string[],
+  options?: { scoped?: boolean },
+) => {
   if (permissions.length === 0) throw new Error('requireAnyAdmin needs a permission key');
-  const each = permissions.map((permission) => guards.requireAdmin(permission));
+  const each = permissions.map((permission) =>
+    options?.scoped === undefined
+      ? guards.requireAdmin(permission)
+      : guards.requireAdmin(permission, { scoped: options.scoped }),
+  );
   return createMiddleware<AppEnv>(async (c, next) => {
     let refusal: Response | void = undefined;
     for (const guard of each) {

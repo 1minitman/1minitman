@@ -171,10 +171,13 @@ export const JOIN_KEY_ONLY = ['users'] as const;
  * scope covering the member (rule 2): `cases.read` shows the members behind blocks and identity
  * links (rule 5: never to support roles); `privacy.requests` shows the data requests whole;
  * `billing.read` and `audit.read` let the timeline carry billing and admin-action items, as the
- * billing and audit tabs would.
+ * billing and audit tabs would. `safetyTickets` lets the support tab list the member's tickets on
+ * channel `safety`: `cases.read` in a scope covering them by the support module's rule (global or
+ * the member's country only, `safetyTicketVisible`; GAP-MOD14-55, P-0641).
  */
 export interface TabView {
   casesRead: boolean;
+  safetyTickets: boolean;
   privacyRequests: boolean;
   billingRead: boolean;
   auditRead: boolean;
@@ -183,6 +186,7 @@ export interface TabView {
 /** The permission behind each `TabView` flag. */
 export const VIEW_PERMISSIONS: Record<keyof TabView, string> = {
   casesRead: 'cases.read',
+  safetyTickets: 'cases.read',
   privacyRequests: 'privacy.requests',
   billingRead: 'billing.read',
   auditRead: 'audit.read',
@@ -192,6 +196,7 @@ export const VIEW_PERMISSIONS: Record<keyof TabView, string> = {
 export const VIEW_FLAGS: Partial<Record<Member360Part, readonly (keyof TabView)[]>> = {
   overview: ['billingRead', 'auditRead'],
   safety: ['casesRead'],
+  support: ['safetyTickets'],
   'data-requests': ['privacyRequests'],
   timeline: ['billingRead', 'auditRead'],
 };
@@ -199,6 +204,7 @@ export const VIEW_FLAGS: Partial<Record<Member360Part, readonly (keyof TabView)[
 /** A view with nothing beyond the tab's own permission. */
 export const NARROW_VIEW: TabView = {
   casesRead: false,
+  safetyTickets: false,
   privacyRequests: false,
   billingRead: false,
   auditRead: false,
