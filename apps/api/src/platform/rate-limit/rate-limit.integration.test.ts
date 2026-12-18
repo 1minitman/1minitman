@@ -88,6 +88,9 @@ const SEEDED: [string, string, number, number, number | null][] = [
   ['share.read', 'ip', 30, 3600, null],
   ['trusted_contacts.add', 'account', 5, 86400, null],
   ['safety.help', 'account', 5, 3600, null],
+  // Migration 0193 (P-0610): the member e-mail unsubscribe, per link and per address.
+  ['public.unsubscribe.token', 'account', 10, 60, null],
+  ['public.unsubscribe.ip', 'ip', 600, 3600, null],
 ];
 
 describe.skipIf(!ready)('policies from PostgreSQL', () => {

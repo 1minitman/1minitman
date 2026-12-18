@@ -139,6 +139,16 @@ describe('outbox', () => {
     await expect(outbox.flush()).resolves.toMatchObject({ sent: 1, left: 0 });
   });
 
+  it('keeps the id it is given, so a replay carries the client id already tried (P-0676)', async () => {
+    const outbox = make();
+    const tried = '0190f0f0-0000-7000-8000-0000000000f1';
+    expect(outbox.enqueue('test.reaction', { target: 'a' }, tried)?.id).toBe(tried);
+    const sent: string[] = [];
+    outbox.registerSender('test.reaction', { send: async (item) => void sent.push(item.id) });
+    await outbox.flush();
+    expect(sent).toEqual([tried]);
+  });
+
   it('gives each item an id of its own, which the caller gets back', () => {
     const outbox = make();
     const first = outbox.enqueue('test.reaction', { target: 'a' });

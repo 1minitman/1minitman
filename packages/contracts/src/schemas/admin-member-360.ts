@@ -13,6 +13,15 @@ import { CursorSchema } from './primitives';
 
 const At = z.iso.datetime();
 const AtOrNull = At.nullable();
+
+/**
+ * A processed rendition signed for the console (GAP-MOD05-14, P-0674, TRX-454): P-0407's signed
+ * GET, audience `admin`, living at most 5 minutes [ADM A01]; both null while nothing is processed.
+ */
+const SignedUrl = {
+  url: z.url().nullable(),
+  url_expires_at: AtOrNull,
+};
 /** A masked personal value (rule 3): `a***@g***.com`, `102.89.*.*`, `Chrome on Android`. */
 const Masked = z.string().nullable();
 /** `admin_audit_log.id` and `login_attempts.id`: 64-bit numbers sent as text. */
@@ -200,11 +209,14 @@ export const Member360HeaderSchema = z
     verified_at: AtOrNull,
     member_since: At,
     last_active_at: AtOrNull,
-    /**
-     * A main photo is set (`profile_media.is_main`). No URL: the header never points at a stored
-     * object, and a quarantined one is never shown.
-     */
+    /** A main photo is set (`profile_media.is_main`). */
     has_photo: z.boolean(),
+    /**
+     * The main photo's processed rendition (GAP-MOD05-14, P-0674): a signed GET of the variants
+     * bucket for at most 5 minutes [ADM A01], never the stored object or the quarantine bucket;
+     * nulls while nothing is processed.
+     */
+    photo: z.object(SignedUrl).strict(),
     banners: z.array(
       z
         .object({
@@ -469,6 +481,7 @@ export const Member360ProfileTabSchema = tabSchema('profile', {
 
 const MediaReview = {
   media_id: z.uuid(),
+  ...SignedUrl,
   kind: z.string(),
   status: z.string(),
   face_match: z.string(),
@@ -482,7 +495,10 @@ const MediaReview = {
   uploaded_at: At,
 };
 
-/** Never a storage key or a URL: a quarantined object is never pointed at. */
+/**
+ * Never a storage key, and never the quarantine bucket: `url` is a processed rendition signed for
+ * the console (GAP-MOD05-14, P-0674), null while nothing is processed.
+ */
 export const Member360MediaTabSchema = tabSchema('media', {
   slots: z
     .object({
@@ -514,10 +530,11 @@ const PromptAnswer = {
   position: z.number().int(),
   kind: z.string(),
   text_answer: z.string().nullable(),
-  /** The voice note's metadata; playback is not part of this answer. */
+  /** The voice note's metadata, and its processed rendition signed for playback (P-0674). */
   voice: z
     .object({
       media_id: z.uuid(),
+      ...SignedUrl,
       duration_ms: z.number().int().nullable(),
       status: z.string().nullable(),
       moderation_status: z.string().nullable(),

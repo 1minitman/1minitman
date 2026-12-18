@@ -1,6 +1,7 @@
 export {
   checkRateLimit,
   clientIp,
+  enforceRateLimit,
   normaliseIdentity,
   rateLimit,
   rateLimitKeys,

@@ -49,8 +49,10 @@ describe('routeFor', () => {
   });
 
   it('opens the welcome flow at A1 once A5 has a way in (MOD-03-MOB-02)', () => {
-    expect(routeFor({ area: 'welcome' })).toBeNull();
+    expect(routeFor({ area: 'welcome' }, {})).toBeNull();
     expect(routeFor({ area: 'welcome' }, { emailSignUp: '/email' })).toBe('/welcome/1');
+    // As shipped (P-0658): sign-in and e-mail sign-up are linked.
+    expect(routeFor({ area: 'welcome' })).toBe('/welcome/1');
   });
 
   // GAP-MOD03-91: these screens come with MOD-03-MOB-02 to -07 and MOD-05; each is one line in

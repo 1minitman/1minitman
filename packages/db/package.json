@@ -13,6 +13,7 @@
     "migrate": "bun --env-file=../../.env.development src/cli/migrate.ts up",
     "status": "bun --env-file=../../.env.development src/cli/migrate.ts status",
     "roles": "bun --env-file=../../.env.development src/cli/roles.ts",
+    "bench:deck": "bun --env-file=../../.env.development src/cli/bench-deck.ts",
     "lint:schema": "bun --env-file=../../.env.development src/cli/lint-schema.ts",
     "config-keys": "bun --env-file=../../.env.development src/cli/config-keys.ts",
     "seed:legal-drafts": "bun --env-file=../../.env.development src/cli/seed-legal-drafts.ts",

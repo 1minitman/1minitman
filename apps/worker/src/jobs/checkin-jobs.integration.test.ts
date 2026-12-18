@@ -189,6 +189,47 @@ describe.skipIf(!databaseTestsReady)('the check-in jobs', () => {
     expect(count!.n).toBe(1);
   });
 
+  test('escalation.created (P-0587): one per escalation the run created, after it commits, with the queue row; none for a merged one; a failed publish is logged by id', async () => {
+    const fresh = await acceptedDate(-30);
+    const merged = await acceptedDate(-30);
+    await db.db.execute(sql`
+      INSERT INTO safety_escalations (user_id, kind, meetup_id)
+      VALUES (${merged.a}::uuid, 'missed_checkin', ${merged.meetup}::uuid)`);
+    const sent: {
+      row: { id: string; kind: string; status: string; member: unknown };
+      country: string | null;
+    }[] = [];
+    const logger = recordingLogger();
+    await escalateMissedCheckins(db, {
+      logger,
+      now: NOW,
+      onlyIds: [fresh.checkins[0]!, merged.checkins[0]!],
+      events: {
+        escalationCreated: (row, country) => {
+          sent.push({ row, country });
+          return Promise.resolve();
+        },
+      },
+    });
+    const [created] = await db.db.execute<{ id: string }>(sql`
+      SELECT id::text AS id FROM safety_escalations WHERE checkin_id = ${fresh.checkins[0]!}::uuid`);
+    expect(sent.map((e) => [e.row.id, e.row.kind, e.row.status])).toEqual([
+      [created!.id, 'missed_checkin', 'open'],
+    ]);
+    // A publish that fails: the escalation stands, the failure is logged by id only.
+    const again = await acceptedDate(-30);
+    await escalateMissedCheckins(db, {
+      logger,
+      now: NOW,
+      onlyIds: [again.checkins[0]!],
+      events: { escalationCreated: () => Promise.reject(new TypeError('redis')) },
+    });
+    const [raised] = await db.db.execute<{ id: string }>(sql`
+      SELECT id::text AS id FROM safety_escalations WHERE checkin_id = ${again.checkins[0]!}::uuid`);
+    expect(raised).toBeDefined();
+    expect(JSON.stringify(logger.lines)).toContain(raised!.id);
+  });
+
   test('the job wrappers run as checkin.due and checkin.escalate and log counts only', async () => {
     const date = await acceptedDate(-30);
     const logger = recordingLogger();
