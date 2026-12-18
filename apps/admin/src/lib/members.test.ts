@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import {
   BULK_MAX,
+  isContactIdentifier,
   activeFilters,
   directoryQuery,
   isExactIdentifier,
@@ -129,6 +130,22 @@ describe('isExactIdentifier: searched at once, however short', () => {
     for (const value of ['ad', 'ada@', 'example.test', '0801234', '+23', 'Adaeze']) {
       expect({ value, exact: isExactIdentifier(value) }).toEqual({ value, exact: false });
     }
+  });
+});
+
+describe('contact identifiers stay out of the URL (review of PR 663)', () => {
+  test('a full email or phone is a contact identifier; an id, last-8 id or nickname is not', () => {
+    expect(isContactIdentifier('ada@example.test')).toBe(true);
+    expect(isContactIdentifier('+234 801 234 5678')).toBe(true);
+    expect(isContactIdentifier('0191a2b3-c4d5-7e6f-8a9b-0c1d2e3f4a5b')).toBe(false);
+    expect(isContactIdentifier('3f4a5b6c')).toBe(false);
+    expect(isContactIdentifier('Adaeze')).toBe(false);
+  });
+
+  test('memberSearch never reads one from the URL either', () => {
+    expect(memberSearch({ q: 'ada@example.test' })).toEqual({});
+    expect(memberSearch({ q: '+2348012345678' })).toEqual({});
+    expect(memberSearch({ q: '3f4a5b6c' })).toEqual({ q: '3f4a5b6c' });
   });
 });
 

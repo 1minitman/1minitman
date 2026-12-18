@@ -27,6 +27,7 @@ import {
   PAGE_SIZES,
   YES_NO_FILTERS,
   activeFilters,
+  isContactIdentifier,
   isExactIdentifier,
   lastEight,
   memberSearch,
@@ -93,10 +94,13 @@ function MemberDirectory() {
   const { holds } = useHolds();
   const online = useOnline();
   const [cursor, setCursor] = useState<string | undefined>();
+  // A full email or phone is searched from memory only, never put in the URL (review of #663).
+  const [contactQuery, setContactQuery] = useState<string | undefined>();
+  const searched: MemberSearch = contactQuery ? { ...search, q: contactQuery } : search;
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [blur, setBlur] = useState(readBlur);
   const query = useQuery({
-    ...memberDirectoryQuery(search, cursor),
+    ...memberDirectoryQuery(searched, cursor),
     placeholderData: keepPreviousData,
   });
 
@@ -304,10 +308,12 @@ function MemberDirectory() {
           className="mb-4"
           label={t('admin.members.filters_label')}
           search={{
-            value: search.q ?? '',
+            value: searched.q ?? '',
             onChange: (value) => {
               const { q: _q, ...rest } = search;
-              update(value ? { ...rest, q: value } : rest);
+              const contact = value !== '' && isContactIdentifier(value);
+              setContactQuery(contact ? value : undefined);
+              update(value && !contact ? { ...rest, q: value } : rest);
             },
             label: t('admin.members.search_label'),
             placeholder: t('admin.members.search_placeholder'),
@@ -315,7 +321,10 @@ function MemberDirectory() {
           }}
           chips={chips}
           onRemoveChip={(id) => update(withoutFilter(search, id as keyof MemberSearch))}
-          onClearAll={() => update(pagingOnly(search))}
+          onClearAll={() => {
+            setContactQuery(undefined);
+            update(pagingOnly(search));
+          }}
           moreFilters={{
             title: t('admin.members.more_filters'),
             content: (
@@ -349,8 +358,15 @@ function MemberDirectory() {
         ) : rows.length === 0 ? (
           <div data-testid="members.empty">
             <EmptyState title={t('admin.members.empty')} body={t('admin.members.empty_hint')} />
-            {chips.length > 0 || search.q ? (
-              <Button variant="secondary" size="compact" onClick={() => update(pagingOnly(search))}>
+            {chips.length > 0 || searched.q ? (
+              <Button
+                variant="secondary"
+                size="compact"
+                onClick={() => {
+                  setContactQuery(undefined);
+                  update(pagingOnly(search));
+                }}
+              >
                 {t('admin.members.clear_filters')}
               </Button>
             ) : null}

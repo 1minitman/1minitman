@@ -60,8 +60,10 @@ test.describe('member directory', () => {
     const console = await open(page, '/members');
     const search = page.getByRole('searchbox', { name: 'Search members' });
     await search.fill(ADA_EMAIL);
-    await expect(page).toHaveURL(/q=ada%40example\.test/);
     await expect(page.getByTestId('members.table').getByRole('row')).toHaveCount(2);
+    // The email is searched but never put in the URL or the browser history.
+    expect(page.url()).not.toContain('example.test');
+    expect(page.url()).not.toContain('q=');
     expect(
       directoryCalls(console).some((call) => call.query.includes('q=ada%40example.test')),
     ).toBe(true);

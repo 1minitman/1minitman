@@ -119,7 +119,8 @@ const pick = <V extends string>(value: unknown, allowed: readonly V[]): V[] | un
 export const memberSearch = (raw: Record<string, unknown>): MemberSearch => {
   const search: MemberSearch = {};
   const q = text(raw.q);
-  if (q && [...q].length <= TEXT_MAX) search.q = q;
+  // A contact identifier is never read from the URL either (isContactIdentifier).
+  if (q && [...q].length <= TEXT_MAX && !isContactIdentifier(q)) search.q = q;
   for (const key of Object.keys(MULTI_FILTERS) as MultiFilter[]) {
     const chosen = pick(raw[key], MULTI_FILTERS[key] as readonly string[]);
     if (chosen) (search as Record<string, unknown>)[key] = chosen;
@@ -191,6 +192,15 @@ export const isExactIdentifier = (value: string) => {
     EMAIL.test(trimmed) ||
     E164.test(trimmed.replace(/[\s-]/g, ''))
   );
+};
+
+/**
+ * A full email or E.164 phone: searched like any identifier, but never written to the URL, so it
+ * does not land in browser history or a shared link (review of #663). Ids and nicknames may.
+ */
+export const isContactIdentifier = (value: string) => {
+  const trimmed = value.trim();
+  return EMAIL.test(trimmed) || E164.test(trimmed.replace(/[\s-]/g, ''));
 };
 
 /** Removes one filter from the search. */
