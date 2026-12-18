@@ -19,30 +19,48 @@ const sources = (dir: string): string[] =>
     return entry.name.endsWith('.ts') && !entry.name.endsWith('.test.ts') ? [path] : [];
   });
 
-/** Report evidence and member chats: the tables the inbox must never read. */
-const EVIDENCE_AND_CHATS = [
-  'report_evidence',
-  'reports',
-  'appeal_evidence',
-  'conversations',
-  'messages',
-  'groups',
-  'group_messages',
-  'calls',
+/**
+ * Every table and view the support module names, and nothing else: a new one (report evidence, a
+ * chat, a conversation) fails this test, so that adding it is a reviewed choice.
+ */
+const SUPPORT_TABLES = [
+  'admin_users',
+  'open_support_ticket',
+  'support_messages',
+  'support_ticket_messages',
+  'support_tickets',
+  'users',
+  'v_admin_effective_permissions',
 ];
 
+/** The other modules the support module may import: admin access (staff, scopes) and notifications. */
+const SUPPORT_IMPORTS = ['admin-access', 'notifications'];
+
 describe('the support inbox never reaches report evidence or member chats (rule 10)', () => {
-  test('no SQL in the support module names an evidence or chat table', () => {
+  test('the support module names only its own tables: no evidence, chat or conversation table', () => {
     const named = new Set<string>();
     for (const file of sources(MODULE)) {
       for (const m of readFileSync(file, 'utf8').matchAll(
-        /\b(?:FROM|JOIN|INTO|UPDATE)\s+([a-z_]+)\b/g,
+        /(?<!DISTINCT )\b(?:FROM|JOIN|INTO|UPDATE)\s+([a-z_]+)\b/g,
       )) {
         named.add(m[1]!);
       }
     }
-    expect(named.size).toBeGreaterThan(0);
-    expect([...named].filter((table) => EVIDENCE_AND_CHATS.includes(table))).toEqual([]);
+    expect([...named].sort()).toEqual(SUPPORT_TABLES);
+  });
+
+  test('the support module imports no other module but admin access and notifications', () => {
+    const modules = join(MODULE, '..');
+    const others = new Set<string>();
+    for (const file of sources(MODULE)) {
+      for (const m of readFileSync(file, 'utf8').matchAll(
+        /from '((?:\.\.\/)+)([a-z-]+)(?:\/[^']*)?'/g,
+      )) {
+        const target = join(file, '..', m[1]!, m[2]!);
+        if (join(target, '..') === modules && target !== MODULE) others.add(m[2]!);
+      }
+    }
+    expect([...others].sort()).toEqual(SUPPORT_IMPORTS);
   });
 
   test('no support route path leads to evidence, a report, a conversation or a chat', () => {

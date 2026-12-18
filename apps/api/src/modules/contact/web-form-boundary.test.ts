@@ -41,7 +41,7 @@ describe('a website form never changes an account or releases data (rule 19)', (
   test('the form modules import no other module but the form pipeline and the site settings', () => {
     const others = new Set<string>();
     for (const file of files) {
-      for (const m of text(file).matchAll(/from '((?:\.\.\/)+)([a-z-]+)'/g)) {
+      for (const m of text(file).matchAll(/from '((?:\.\.\/)+)([a-z-]+)(?:\/[^']*)?'/g)) {
         // A path that climbs out of its own module to `modules/<name>`.
         const target = join(file, '..', m[1]!, m[2]!);
         if (target.startsWith(ROOT) && !MODULES.some((name) => target === join(ROOT, name))) {
