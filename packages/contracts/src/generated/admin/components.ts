@@ -4234,6 +4234,73 @@ export interface components {
             reason_code?: string;
             reason: string;
         };
+        MemberActionResult: {
+            /** Format: uuid */
+            member_id: string;
+            changed: string[];
+        };
+        MemberRectify: {
+            reason: string;
+            first_name?: string;
+            last_name?: string | null;
+            /** @enum {string} */
+            locale?: "en" | "pcm" | "fr";
+            country?: string;
+        };
+        MemberReason: {
+            reason: string;
+        };
+        MemberContentClear: {
+            reason: string;
+            fields: ("bio" | "status_note" | "job_title" | "employer")[];
+            reason_code: string;
+        };
+        MemberSessionsRevoked: {
+            /** Format: uuid */
+            member_id: string;
+            revoked: number;
+        };
+        MemberBulkSessionsRevoked: {
+            results: {
+                /** Format: uuid */
+                member_id: string;
+                /** @enum {string} */
+                outcome: "revoked" | "not_found";
+                revoked: number;
+            }[];
+        };
+        MemberBulkSessionsRevoke: {
+            reason: string;
+            member_ids: string[];
+        };
+        MemberGrant: {
+            /** Format: uuid */
+            grant_id: string;
+            /** @enum {string} */
+            plan: "premium" | "gold";
+            /** Format: date-time */
+            ends_at: string;
+            role: string;
+        };
+        MemberGrantCreate: {
+            reason: string;
+            /** @enum {string} */
+            plan: "premium" | "gold";
+            /** Format: date-time */
+            ends_at: string;
+        };
+        MemberCredit: {
+            /** Format: uuid */
+            credit_id: string;
+            days: number;
+            applied: boolean;
+        };
+        MemberCreditCreate: {
+            reason: string;
+            days: number;
+            /** @enum {string} */
+            credit_reason: "service_issue" | "goodwill";
+        };
         MemberReveal: {
             /** Format: uuid */
             member_id: string;

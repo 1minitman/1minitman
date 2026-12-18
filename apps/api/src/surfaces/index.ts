@@ -228,8 +228,10 @@ import {
   type SupportStore,
 } from '../modules/support';
 import {
+  mountMemberActionRoutes,
   mountStandingRoutes,
   type AppealService,
+  type MemberActions,
   type StandingService,
 } from '../modules/member-administration';
 import { mountPromptRoutes, type Prompts } from '../modules/profile-prompts';
@@ -607,6 +609,8 @@ export interface SurfaceDeps {
   memberStanding?: { standing?: StandingService; appeals?: AppealService };
   /** MOD-09-API-05 (P-0502): the member sends their ID for an age check. Absent, it answers 503. */
   memberAgeCheck?: AgeCheckSubmitter;
+  /** MOD-05-API-04: non-sanction member actions. Absent, the routes answer 503. */
+  memberActions?: MemberActions;
   /** MOD-11-API-05c-b: the member's announcements. Absent, both routes answer 503. */
   memberAnnouncements?: MemberAnnouncements;
   memberPushTokens?: MemberPushTokens;
@@ -1008,6 +1012,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
       ...(deps.console?.repository ? { repository: deps.console.repository } : {}),
+    });
+    mountMemberActionRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.memberActions ? { actions: deps.memberActions } : {}),
     });
     mountSpotlightAdminRoutes(router, {
       guards: deps.auth.admin,
