@@ -1,10 +1,4 @@
-import {
-  MediaSlotsSchema,
-  MeEntitlementsSchema,
-  type ProfilePatchSchema,
-  ProfileSchema,
-  STRENGTH_ELEMENTS,
-} from '@1minitman/contracts';
+import { MediaSlotsSchema, MeEntitlementsSchema, STRENGTH_ELEMENTS } from '@1minitman/contracts';
 import type { z } from 'zod';
 import { api, parseResponse } from './api';
 import type { Me } from './settings';
@@ -55,29 +49,18 @@ export type SlotBadge = 'main' | 'checking' | 'rejected';
 
 export const ENTITLEMENTS_KEY = ['me', 'entitlements'] as const;
 
-type Call = (
-  path: string,
-  init?: { body?: unknown; params?: { header?: Record<string, string> } },
-) => Promise<{ data?: unknown }>;
+type Call = (path: string, init?: { body?: unknown }) => Promise<{ data?: unknown }>;
 /** The verbs PM1 uses, as `api` has them (tests pass their own). */
 export interface ProfileClient {
   GET: Call;
   PATCH: Call;
-  PUT: Call;
 }
 
 export interface ProfileCalls {
   entitlements: () => Promise<MeEntitlements>;
   /** `PATCH /v1/me/media/order`: every slot once, in the new order; answers the slots. */
   reorder: (order: string[]) => Promise<MediaSlot[]>;
-  /** `PATCH /v1/me/profile` with `If-Match` on the version read (PM3, P-0665); the new profile. */
-  updateProfile: (version: number, change: ProfilePatch) => Promise<Profile>;
-  /** `PUT /v1/me/nickname` (MOD-03's, reused by PM3: ruling R12). */
-  setNickname: (nickname: string) => Promise<void>;
 }
-
-export type Profile = NonNullable<Me['profile']>;
-export type ProfilePatch = z.input<typeof ProfilePatchSchema>;
 
 export const createProfileCalls = (client: ProfileClient): ProfileCalls => ({
   entitlements: async () =>
@@ -87,19 +70,6 @@ export const createProfileCalls = (client: ProfileClient): ProfileCalls => ({
       MediaSlotsSchema,
       (await client.PATCH('/v1/me/media/order', { body: { order } })).data,
     ).media,
-  updateProfile: async (version, change) =>
-    parseResponse(
-      ProfileSchema,
-      (
-        await client.PATCH('/v1/me/profile', {
-          params: { header: { 'if-match': `"${version}"` } },
-          body: change,
-        })
-      ).data,
-    ),
-  setNickname: async (nickname) => {
-    await client.PUT('/v1/me/nickname', { body: { nickname } });
-  },
 });
 
 /** The app's calls, on the signed member client. */

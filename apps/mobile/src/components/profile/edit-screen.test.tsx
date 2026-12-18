@@ -213,7 +213,7 @@ describe('PM1 Edit profile', () => {
     );
   });
 
-  it('the rows show the nickname with its next change, the intention and the prompts; PM3 rows open it', async () => {
+  it('the rows show the nickname with its next change, the intention and the prompts, display-only', async () => {
     await withQueries();
     expect(await screen.findByText('Ada')).toBeOnTheScreen();
     expect(screen.getByTestId('pm1.nickname.note')).toHaveTextContent(
@@ -221,16 +221,11 @@ describe('PM1 Edit profile', () => {
     );
     expect(screen.getByText('Long-term')).toBeOnTheScreen();
     expect(screen.getByText('2 of 3 answered')).toBeOnTheScreen();
-    // PM8 is not built: the prompts row is display-only.
-    expect(screen.getByTestId('pm1.prompts').props.accessibilityRole).toBeUndefined();
-    expect(screen.getByTestId('pm1.prompts').props.onPress).toBeUndefined();
-    // PM3 is: the nickname and the intention open it.
-    for (const row of ['pm1.nickname', 'pm1.intention']) {
-      expect(screen.getByTestId(row).props.accessibilityRole).toBe('button');
-      await fireEvent.press(screen.getByTestId(row));
-      expect(mockRouter.push).toHaveBeenLastCalledWith('/profile/about');
+    for (const row of ['pm1.nickname', 'pm1.intention', 'pm1.prompts']) {
+      expect(screen.getByTestId(row).props.accessibilityRole).toBeUndefined();
+      expect(screen.getByTestId(row).props.onPress).toBeUndefined();
     }
-    expect(screen.getAllByText('›', { includeHiddenElements: true })).toHaveLength(2);
+    expect(screen.queryByText('›')).toBeNull();
   });
 
   it('offline it says so and nothing moves', async () => {
