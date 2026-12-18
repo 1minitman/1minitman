@@ -39,7 +39,7 @@ describe('the erasure steps', () => {
 });
 
 describe('the production gate and the error label', () => {
-  test('production is refused for each open item; other environments run', () => {
+  test('outside local, test and staging each open item refuses; those three run', () => {
     expect(productionRefusals('production', { tombstoneRuled: false, unsignedCounsel: 3 })).toEqual(
       [
         'the tombstone (GAP-DB06-01, TRX-094) is not ruled',
@@ -53,6 +53,14 @@ describe('the production gate and the error label', () => {
     expect(productionRefusals('staging', { tombstoneRuled: false, unsignedCounsel: 3 })).toEqual(
       [],
     );
+    expect(productionRefusals('local', { tombstoneRuled: false, unsignedCounsel: 3 })).toEqual([]);
+    expect(productionRefusals('test', { tombstoneRuled: false, unsignedCounsel: 3 })).toEqual([]);
+    // Fail closed (review of #677): anything not on the list is gated like production.
+    for (const appEnv of ['', 'dev', 'demo', 'prod', 'Production']) {
+      expect(
+        productionRefusals(appEnv, { tombstoneRuled: false, unsignedCounsel: 1 }),
+      ).toHaveLength(2);
+    }
   });
 
   test('an error keeps its code and class, never its message', () => {

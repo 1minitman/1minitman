@@ -17,14 +17,22 @@ const ERROR_MAX = 200;
 
 export class ErasureRefusedError extends Error {
   constructor(reasons: readonly string[]) {
-    super(`erasure.run refuses to run in production: ${reasons.join('; ')}`);
+    super(`erasure.run refuses to run outside local, test and staging: ${reasons.join('; ')}`);
     this.name = 'ErasureRefusedError';
   }
 }
 
 /**
+/**
+ * The environments erasure may run in before counsel signs (review of #677: fail closed). Every
+ * other value — production, dev, demo, an unknown or a missing APP_ENV — is gated.
+ */
+export const ERASURE_UNGATED_ENVS: readonly string[] = ['local', 'test', 'staging'];
+
+/**
  * The production gate (coordinator, 18 Dec 2026): erasure is destructive and the tombstone and the
- * counsel rows are proposals. Answers the reasons it may not run; none outside production.
+ * counsel rows are proposals. Answers the reasons it may not run: none in an ungated environment;
+ * anywhere else, one for each open item, so an unknown environment is refused like production.
  */
 export const productionRefusals = (
   appEnv: string,
@@ -33,7 +41,7 @@ export const productionRefusals = (
     unsignedCounsel: unsignedCounselRows().length,
   },
 ): string[] => {
-  if (appEnv !== 'production') return [];
+  if (ERASURE_UNGATED_ENVS.includes(appEnv)) return [];
   const reasons: string[] = [];
   if (!gate.tombstoneRuled) reasons.push('the tombstone (GAP-DB06-01, TRX-094) is not ruled');
   if (gate.unsignedCounsel > 0)

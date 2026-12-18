@@ -323,6 +323,112 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('erasure.run', () => {
     });
   });
 
+  test('what must stay does: an open escalation, an open age check and its photo, a post under a held report, an empty held conversation', async () => {
+    const { userId: me, deletionId } = await dueMember();
+    const other = await member();
+    await owner`
+      INSERT INTO safety_escalations (user_id, kind, status)
+      VALUES (${me}::uuid, 'need_help', 'open'), (${me}::uuid, 'need_help', 'resolved')`;
+    const ageCheck = await photo(me);
+    await owner`
+      INSERT INTO age_verification_requests (user_id, status, media_id)
+      VALUES (${me}::uuid, 'open', ${ageCheck.id}::uuid)`;
+    await owner`
+      INSERT INTO age_verification_requests (user_id, status, decided_at)
+      VALUES (${me}::uuid, 'passed', now())`;
+    const room = await group(other, [
+      { userId: me, role: 'member', joined: '2026-11-01T00:00:00Z' },
+    ]);
+    const posts = await owner<{ id: string }[]>`
+      INSERT INTO group_messages (group_id, sender_id, kind, body)
+      VALUES (${room}::uuid, ${me}::uuid, 'text', 'Kept as evidence'),
+             (${room}::uuid, ${me}::uuid, 'text', 'Ordinary post')
+      RETURNING id::text AS id`;
+    const [heldPost, plainPost] = [posts[0]!.id, posts[1]!.id];
+    const [kase] = await owner<{ id: string }[]>`
+      INSERT INTO moderation_cases (kind, source_table, source_id, subject_user_id, country, priority, sla_due_at)
+      VALUES ('report', 'reports', ${crypto.randomUUID()}, ${me}::uuid, 'GH', 5, now() + interval '60 minutes')
+      RETURNING id::text AS id`;
+    cases.push(kase!.id);
+    // A resolved report: only its own legal hold keeps the post.
+    const [postReport] = await owner<{ id: string }[]>`
+      INSERT INTO reports (reporter_id, reported_user_id, subject_type, subject_id, context, reason_key,
+                           severity, sla_due_at, status, case_id)
+      VALUES (${other}::uuid, ${me}::uuid, 'group_message', ${heldPost}::uuid, 'group_info', 'harass', 5,
+              now() + interval '60 minutes', 'actioned', ${kase!.id}::uuid)
+      RETURNING id::text AS id`;
+    reports.push(postReport!.id);
+    await owner`INSERT INTO legal_holds (scope_kind, scope_id, reason, requested_by, review_at, status)
+                VALUES ('report', ${postReport!.id}::uuid, 'Synthetic hold', ${admin}::uuid,
+                        now() + interval '30 days', 'live')`;
+    // A conversation with no messages, under its own hold.
+    const [low, high] = me < other ? [me, other] : [other, me];
+    const [match] = await owner<{ id: string }[]>`
+      INSERT INTO matches (user_a, user_b, kind, intro_expires_at)
+      VALUES (${low}::uuid, ${high}::uuid, 'match', now() + interval '1 day') RETURNING id::text AS id`;
+    const [chat] = await owner<{ id: string }[]>`
+      INSERT INTO conversations (kind, user_a, user_b, match_id, state, opened_via)
+      VALUES ('match', ${low}::uuid, ${high}::uuid, ${match!.id}::uuid, 'open', 'both_keep')
+      RETURNING id::text AS id`;
+    await owner`INSERT INTO legal_holds (scope_kind, scope_id, reason, requested_by, review_at, status)
+                VALUES ('conversation', ${chat!.id}::uuid, 'Synthetic hold', ${admin}::uuid,
+                        now() + interval '30 days', 'live')`;
+
+    expect(await runErasure(worker, storage, { onlyIds: [deletionId] })).toEqual(
+      expect.objectContaining({ executed: 1, failed: 0 }),
+    );
+    const escalations = await owner<{ status: string }[]>`
+      SELECT status FROM safety_escalations WHERE user_id = ${me}::uuid`;
+    expect(escalations.map((e) => e.status)).toEqual(['open']);
+    const checks = await owner<{ status: string; media: string | null }[]>`
+      SELECT status, media_id::text AS media FROM age_verification_requests WHERE user_id = ${me}::uuid`;
+    expect(checks.map((c) => ({ ...c }))).toEqual([{ status: 'open', media: ageCheck.id }]);
+    const [asset] = await owner<{ deleted: boolean }[]>`
+      SELECT deleted_at IS NOT NULL AS deleted FROM media_assets WHERE id = ${ageCheck.id}::uuid`;
+    expect(asset?.deleted).toBe(false);
+    expect(await headObject(media.targets.originals, ageCheck.key)).not.toBeNull();
+    const left = await owner<{ id: string }[]>`
+      SELECT id::text AS id FROM group_messages WHERE id = ANY (${lit([heldPost, plainPost])}::uuid[])`;
+    expect(left.map((p) => p.id)).toEqual([heldPost]);
+    expect(
+      await owner`SELECT 1 FROM conversations WHERE id = ${chat!.id}::uuid`.then((r) => r.length),
+    ).toBe(1);
+    expect(
+      await owner`SELECT 1 FROM matches WHERE id = ${match!.id}::uuid`.then((r) => r.length),
+    ).toBe(1);
+  });
+
+  test('erase_member_entitlements acts only on a tombstone whose deletion is scheduled and due (55000)', async () => {
+    const asWorker = postgres(workerUrl ?? '', { max: 1, onnotice: () => {} });
+    try {
+      const call = (userId: string) =>
+        asWorker`SELECT * FROM erase_member_entitlements(${userId}::uuid)`;
+      // A live member, though the deletion is due.
+      const live = await dueMember();
+      await expect(call(live.userId)).rejects.toMatchObject({ code: '55000' });
+      // A tombstone whose deletion is not yet due.
+      const early = await dueMember(-24);
+      await owner`UPDATE users SET status = 'deleted', deletion_scheduled_for = NULL, deleted_at = now()
+                   WHERE id = ${early.userId}::uuid`;
+      await expect(call(early.userId)).rejects.toMatchObject({ code: '55000' });
+      // A tombstone whose deletion is due but no longer scheduled.
+      const cancelled = await dueMember();
+      await owner`UPDATE account_deletions SET status = 'cancelled', cancelled_at = now()
+                   WHERE id = ${cancelled.deletionId}::uuid`;
+      await owner`UPDATE users SET status = 'deleted', deletion_scheduled_for = NULL, deleted_at = now()
+                   WHERE id = ${cancelled.userId}::uuid`;
+      await expect(call(cancelled.userId)).rejects.toMatchObject({ code: '55000' });
+      // The one case it accepts.
+      const due = await dueMember();
+      await owner`UPDATE users SET status = 'deleted', deletion_scheduled_for = NULL, deleted_at = now()
+                   WHERE id = ${due.userId}::uuid`;
+      const [counts] = await call(due.userId);
+      expect({ ...counts }).toEqual({ o_grants: 0, o_history: 0 });
+    } finally {
+      await asWorker.end();
+    }
+  });
+
   test('a held member is skipped and counted; a deletion not yet due is left alone', async () => {
     const held = await dueMember();
     const image = await photo(held.userId);
@@ -380,10 +486,14 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('erasure.run', () => {
         appEnv,
       });
     const aborted = AbortSignal.abort();
-    expect(
+    await expect(
       job('production', true).handle({}, { database: worker, logger: quiet, signal: aborted }),
     ).rejects.toBeInstanceOf(ErasureRefusedError);
-    expect(
+    // A missing APP_ENV is refused like production (fail closed).
+    await expect(
+      job('', true).handle({}, { database: worker, logger: quiet, signal: aborted }),
+    ).rejects.toBeInstanceOf(ErasureRefusedError);
+    await expect(
       job('staging', false).handle({}, { database: worker, logger: quiet, signal: aborted }),
     ).rejects.toThrow('erasure.run is not configured: set R2_BUCKET_ORIGINALS, R2_BUCKET_EXPORTS');
     // Local without storage: a warning, then a run (stopped at once here: the run is cancelled).
