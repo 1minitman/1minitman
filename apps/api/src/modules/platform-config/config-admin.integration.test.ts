@@ -282,9 +282,13 @@ describe.skipIf(!url || !ownerUrl)('the admin config API on PostgreSQL', () => {
         }),
       url,
     );
-    await withAdminTx(owner, (tx) =>
-      tx.execute(sql`DELETE FROM remote_config WHERE key LIKE ${`test.cfg_${run}%`}`),
-    );
+    await withAdminTx(owner, async (tx) => {
+      await tx.execute(sql`DELETE FROM remote_config WHERE key LIKE ${`test.cfg_${run}%`}`);
+      // This file's approvals, so no later test's approvals list reads them (P-0661).
+      await tx.execute(
+        sql`DELETE FROM admin_approvals WHERE requested_by = ANY(${`{${admins.join(',')}}`}::uuid[])`,
+      );
+    });
     await Promise.all([
       database.close(),
       production.close(),
@@ -1047,10 +1051,13 @@ describe.skipIf(!url || !ownerUrl)('the admin config API on PostgreSQL', () => {
     // An approved approval inserted for the test, as the engine leaves one before it executes.
     const approved = async (permissionKey: string, targetType: string, targetId: string) => {
       const [row] = (await database.db.execute(
+        // The engine always stores the change as `{ before, after }` (P-0661: a row without it
+        // breaks every later approvals list a test reads).
         sql`INSERT INTO admin_approvals (permission_key, action, target_type, target_id, reason,
-                                         requested_by, status, decided_by, decided_at)
+                                         payload, requested_by, status, decided_by, decided_at)
             VALUES (${permissionKey}, 'test.rule5', ${targetType}, ${targetId}, ${reason},
-                    ${editor.adminId}::uuid, 'approved', ${decider.adminId}::uuid, now())
+                    '{"before": {}, "after": {}}'::jsonb, ${editor.adminId}::uuid, 'approved',
+                    ${decider.adminId}::uuid, now())
             RETURNING id::text AS id`,
       )) as unknown as { id: string }[];
       return row?.id ?? '';

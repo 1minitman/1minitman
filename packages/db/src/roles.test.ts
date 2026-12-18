@@ -34,6 +34,15 @@ describe.skipIf(!ready)('database roles', () => {
     await denied(api`SELECT 1 FROM schema_migrations`);
   });
 
+  test('the member API opens privacy requests but never changes or removes one (0184)', async () => {
+    await denied(api`UPDATE privacy_requests SET status = 'completed'`);
+    await denied(api`DELETE FROM privacy_requests`);
+    await denied(
+      api`INSERT INTO privacy_requests (user_id, kind, due_at, notes)
+          VALUES (gen_random_uuid(), 'erase_sensitive', now(), 'x')`,
+    );
+  });
+
   test('nobody can rewrite the audit log', async () => {
     await denied(api`DELETE FROM admin_audit_log`);
     await denied(worker`UPDATE admin_audit_log SET reason = 'x'`);
