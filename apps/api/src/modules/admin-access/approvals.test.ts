@@ -918,7 +918,11 @@ describe.skipIf(!url || !ownerUrl)('the approval engine on PostgreSQL (rules 7, 
       const ghana = await asked('waiting GH', { country: 'GH' });
       const named = await asked('waiting named', { approverId: otherDecider.adminId });
       const page = async (who: Who) => {
-        const res = await call(who, 'GET', '/approvals?tab=waiting&limit=100');
+        const res = await call(
+          who,
+          'GET',
+          `/approvals?tab=waiting&limit=100&requester_id=${requester.adminId}`,
+        );
         return (await res.json()) as { items: { id: string }[]; has_more: boolean };
       };
       // Scoped to Ghana: the Nigerian request answers 404 when opened, so it is not listed;
@@ -944,19 +948,51 @@ describe.skipIf(!url || !ownerUrl)('the approval engine on PostgreSQL (rules 7, 
 
     test('the tabs: mine, waiting for me, and all with approvals.read', async () => {
       const id = await asked('tabs');
-      expect(await ids(await call(requester, 'GET', '/approvals?tab=mine&limit=100'))).toContain(
-        id,
-      );
-      expect(await ids(await call(decider, 'GET', '/approvals?tab=waiting&limit=100'))).toContain(
-        id,
-      );
       expect(
-        await ids(await call(requester, 'GET', '/approvals?tab=waiting&limit=100')),
+        await ids(
+          await call(
+            requester,
+            'GET',
+            `/approvals?tab=mine&limit=100&requester_id=${requester.adminId}`,
+          ),
+        ),
+      ).toContain(id);
+      expect(
+        await ids(
+          await call(
+            decider,
+            'GET',
+            `/approvals?tab=waiting&limit=100&requester_id=${requester.adminId}`,
+          ),
+        ),
+      ).toContain(id);
+      expect(
+        await ids(
+          await call(
+            requester,
+            'GET',
+            `/approvals?tab=waiting&limit=100&requester_id=${requester.adminId}`,
+          ),
+        ),
       ).not.toContain(id);
-      expect(await ids(await call(bare, 'GET', '/approvals?tab=waiting&limit=100'))).not.toContain(
-        id,
-      );
-      expect(await ids(await call(reader, 'GET', '/approvals?tab=all&limit=100'))).toContain(id);
+      expect(
+        await ids(
+          await call(
+            bare,
+            'GET',
+            `/approvals?tab=waiting&limit=100&requester_id=${requester.adminId}`,
+          ),
+        ),
+      ).not.toContain(id);
+      expect(
+        await ids(
+          await call(
+            reader,
+            'GET',
+            `/approvals?tab=all&limit=100&requester_id=${requester.adminId}`,
+          ),
+        ),
+      ).toContain(id);
       const refused = await call(bare, 'GET', '/approvals?tab=all');
       expect(refused.status).toBe(403);
       const filtered = await ids(

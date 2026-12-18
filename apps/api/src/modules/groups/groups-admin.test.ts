@@ -1,4 +1,9 @@
 import { describe, expect, test } from 'bun:test';
+import {
+  AdminGroupDetailSchema,
+  AdminGroupRowSchema,
+  AdminGroupsPageSchema,
+} from '@1minitman/contracts';
 import { createMiddleware } from 'hono/factory';
 import type { AdminGuards } from '../../platform/auth/admin';
 import type { AppEnv } from '../../platform/http/context';
@@ -7,6 +12,7 @@ import { errorHandler } from '../../platform/http/problem';
 import { createRouter } from '../../platform/http/router';
 import { createMemoryIdempotencyStore } from '../../platform/idempotency';
 import type { Logger } from '../../platform/logger';
+import { sampleOf } from '../../surfaces/contract-sample.test-support';
 import { createGroupsAdmin, mountGroupsAdminRoutes } from './index';
 import type { GroupsAdminStore } from './index';
 
@@ -58,7 +64,16 @@ const appWith = (store: Partial<GroupsAdminStore> | null) => {
         ...unknown[],
       ];
       calls.push([name, actor.adminId, actor.scopes, actor.context.reason ?? null, ...rest]);
-      return Promise.resolve({ id: G, name });
+      // The answers are the contract's own shapes (P-0642): a page for the list, the group for
+      // every other route.
+      return Promise.resolve(
+        name === 'list'
+          ? {
+              ...sampleOf(AdminGroupsPageSchema),
+              items: [{ ...sampleOf(AdminGroupRowSchema), id: G, name }],
+            }
+          : { ...sampleOf(AdminGroupDetailSchema), id: G, name },
+      );
     };
   const full: GroupsAdminStore = {
     list: record('list'),

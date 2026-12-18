@@ -18,7 +18,6 @@ import {
   BUILD_STATUS_EXTENSION,
   conversationMediaRoute,
   conversationThreadRoute,
-  discoveryDeckRoute,
 } from '@1minitman/contracts/routes';
 import type { Router } from '../platform/http/router';
 
@@ -36,8 +35,6 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   // MOD-06-API-04
   badgeLivenessSessionRoute,
   badgeLivenessResultRoute,
-  // MOD-07-API-02
-  discoveryDeckRoute,
   // MOD-08-API-04
   // MOD-08-API-05
   conversationThreadRoute,

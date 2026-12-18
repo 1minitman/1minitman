@@ -801,6 +801,9 @@ export const waitlistEntries = pgTable('waitlist_entries', {
   refCode: text('ref_code'),
   src: text().$type<WaitlistEntriesSrc>(),
   ageConfirmedAt: timestamp('age_confirmed_at', TIMESTAMPTZ).notNull().defaultNow(),
+  // P-0620 (migration 0200): which consent text was accepted.
+  consentTextHash: sha256Hash('consent_text_hash'),
+  consentTextVersion: text('consent_text_version'),
 });
 
 /** `web_redirects_daily.event` CHECK [SQL]. */

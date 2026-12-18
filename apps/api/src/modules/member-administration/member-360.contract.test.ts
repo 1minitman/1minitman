@@ -316,7 +316,12 @@ describe('Member 360 rule 5 in the SQL: what is never selected', () => {
       .replace(
         /char_length\(bcu\.provider_customer_id\)|right\(bcu\.provider_customer_id, 4\)/g,
         '',
-      );
+      )
+      // GAP-MOD05-14 (P-0674): `variants` only into the signer, under a `_` name that never
+      // leaves: the two section columns and the header's `_main_photo` object (exactly these
+      // three forms; the integration test proves no key reaches an answer).
+      .replace(/\ba\.variants AS _variants\b|\bma\.variants AS _voice_variants\b/g, '')
+      .replace(/'variants', a\.variants\)/g, '');
     for (const [label, pattern] of NEVER)
       expect({ label, found: pattern.test(all) }).toEqual({ label, found: false });
   });
