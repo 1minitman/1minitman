@@ -32,6 +32,9 @@ const CONTACT = `${M}/contact/contact.test.ts`;
 const CONTACT_IT = `${M}/contact/contact.integration.test.ts`;
 const WEB_FORM_BOUNDARY = `${M}/contact/web-form-boundary.test.ts`;
 const SCAN_IT = 'apps/worker/src/jobs/web-uploads-scan.integration.test.ts';
+// The routing job of P-0640 (#625, migrations 0198 and 0199).
+const ROUTE_IT = 'apps/worker/src/jobs/contact-route.integration.test.ts';
+const ROUTING = 'apps/worker/src/contact/routing.test.ts';
 const DB = 'packages/db/src';
 
 const GATE_RULES: Record<number, Row> = {
@@ -161,10 +164,16 @@ const GATE_RULES: Record<number, Row> = {
       `${CONTACT_IT} › a safety report is due by the two SLA keys: urgent from .urgent, any other from .normal (rule 16)`,
     ],
   },
-  // Routing at submit: the worker job of #625 (P-0640, migrations 0198 and 0199).
+  // Routing at submit: the worker job `contact.route_submissions` (P-0640, #625; 0198, 0199).
   17: {
-    proof: [],
-    pending: '#625 (MOD-14-API-followup-submission-routing, P-0640): support and safety routing',
+    proof: [
+      `${ROUTE_IT} › support: one web_form ticket with the message first, linked to the submission`,
+      `${ROUTE_IT} › a safety report with an address: one safety ticket; not urgent, no case`,
+      `${ROUTE_IT} › an urgent safety report: the safety ticket and one safety_escalation case, due at its SLA`,
+      `${ROUTE_IT} › data_request and the other contact kinds stay new and unrouted (GAP-MOD14-34)`,
+      `${ROUTING} › support: a web_form ticket; every other contact kind, data_request included: nothing`,
+      `${ROUTING} › safety with an address: a safety ticket, and the case when urgent`,
+    ],
     deferred:
       'data_request → privacy_requests waits for MOD-16’s intake (GAP-MOD14-34); the urgent admin notification is the MOD-09 case port’s (GAP-MOD14-35) (coordinator, 18 Dec 2026)',
   },
@@ -240,8 +249,8 @@ describe("MOD-14's API gate: rules 1–22", () => {
   });
 
   test('the rules still open are exactly those waiting on an open pull request or deferred whole', () => {
-    expect(rulesWhere((row) => row.proof.length === 0)).toEqual([11, 17, 22]);
-    expect(rulesWhere((row) => row.pending !== undefined)).toEqual([17]);
+    expect(rulesWhere((row) => row.proof.length === 0)).toEqual([11, 22]);
+    expect(rulesWhere((row) => row.pending !== undefined)).toEqual([]);
     expect(rulesWhere((row) => row.deferred !== undefined)).toEqual([11, 17, 19, 20, 22]);
   });
 
