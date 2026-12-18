@@ -141,9 +141,13 @@ import {
 import { mountLegalAdminRoutes, type LegalRepository } from '../modules/legal-documents';
 import {
   mountAdminConsentRoutes,
+  mountAdminDeletionRoutes,
   mountMemberConsentRoutes,
+  mountMemberDeletionRoutes,
   type AdminConsentReads,
+  type AdminDeletionReads,
   type MemberConsents,
+  type MemberDeletion,
 } from '../modules/privacy';
 import {
   mountConfigAdminRoutes,
@@ -487,6 +491,11 @@ export interface SurfaceDeps {
   legalDocuments?: LegalRepository;
   /** MOD-16-API-02: A36 Consents (`GET /admin/v1/privacy/consents`); absent, it answers 503. */
   privacyConsents?: AdminConsentReads;
+  /**
+   * MOD-16-API-04: A36 Deletions (`GET /admin/v1/privacy/deletions`); absent, it answers 503.
+   * "Erase now" files its request with `adminAccess.approvals`.
+   */
+  privacyDeletions?: AdminDeletionReads;
   /** MOD-11 admin templates; absent, the routes answer 503. */
   notificationTemplates?: { repository?: TemplateRepository; preview?: TemplatePreview };
   /** MOD-11-API-06: the A26 logs and e-mail suppressions; absent, the routes answer 503. */
@@ -552,6 +561,8 @@ export interface SurfaceDeps {
    * 503 after their guard.
    */
   memberConsents?: MemberConsents;
+  /** MOD-16-API-04: `POST` and `DELETE /v1/me/deletion`. Absent, both answer 503 after their guard. */
+  memberDeletion?: MemberDeletion;
   /** MOD-08-API-05: the chat reads (list and search mounted). */
   memberChat?: ChatReads;
   /** MOD-12-API-02: the Groups list and read. */
@@ -765,6 +776,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountMemberConsentRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberConsents ? { consents: deps.memberConsents } : {}),
+    });
+    // MOD-16-API-04 (P-0624): account deletion and Keep.
+    mountMemberDeletionRoutes(router, {
+      guards: deps.auth.member,
+      idempotency: deps.idempotency,
+      ...(deps.memberDeletion ? { deletion: deps.memberDeletion } : {}),
     });
     mountReactionRoutes(router, {
       guards: deps.auth.member,
@@ -1140,6 +1157,13 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountAdminConsentRoutes(router, {
       guards: deps.auth.admin,
       ...(deps.privacyConsents ? { reads: deps.privacyConsents } : {}),
+    });
+    // MOD-16-API-04 (P-0624): A36 Deletions, and "Erase now" through the approval engine.
+    mountAdminDeletionRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.privacyDeletions ? { reads: deps.privacyDeletions } : {}),
+      ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
     });
     mountLogAdminRoutes(router, {
       guards: deps.auth.admin,

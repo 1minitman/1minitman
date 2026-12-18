@@ -1,4 +1,5 @@
 import type { DeletionReason } from '@1minitman/contracts';
+import { DELETION_MEMBER_STATUSES, KEEP_MEMBER_STATUSES } from '@1minitman/contracts/routes';
 import { ProblemError } from '../../../platform/errors';
 
 // Account deletion rules (MOD-16-API-04; MOD-16 plan rules 13–20; TRX-407; coordinator rulings of
@@ -13,22 +14,17 @@ export const DELETION_REQUEST_STATUSES = ['active', 'restricted'] as const;
  * route, which respects legal holds; erasure rights are routed, not denied). `deletion_pending` is
  * let through too, so that a resend with the same `Idempotency-Key` (from a new session: the first
  * request ended every session) is answered from the idempotency store; a new key from such an
- * account is refused by the database with `deletion_state`.
+ * account is refused by the database with `deletion_state`. The contracts' own list, which the
+ * route's contract also declares (P-0604).
  */
-export const DELETION_ROUTE_STATUSES = [
-  'active',
-  'restricted',
-  'suspended',
-  'banned',
-  'deletion_pending',
-] as const;
+export const DELETION_ROUTE_STATUSES = DELETION_MEMBER_STATUSES;
 
 /**
  * Keep (AS5): a scheduled deletion is the only reason to call it, but an active or restricted
  * member is let through so that "nothing scheduled" is answered `deletion_state` by the database,
- * as the plan words it, not the guard's `illegal_state`.
+ * as the plan words it, not the guard's `illegal_state`. The contracts' own list (P-0604).
  */
-export const KEEP_ROUTE_STATUSES = ['deletion_pending', 'active', 'restricted'] as const;
+export const KEEP_ROUTE_STATUSES = KEEP_MEMBER_STATUSES;
 
 /** `session_revoke_reason` of every session a deletion ends (`sessions.revoke_reason` CHECK). */
 export const DELETION_REVOKE_REASON = 'deletion';

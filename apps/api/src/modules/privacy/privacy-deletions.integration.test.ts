@@ -185,7 +185,12 @@ describe.skipIf(!ready)('member deletion, Keep and Erase now on PostgreSQL (MOD-
 
   const signIn = (memberId: string) =>
     withMemberTx(member, memberId, (tx) =>
-      tokens.startSession(tx, { memberId, authMethod: 'password', ip: '192.0.2.10' }),
+      tokens.startSession(tx, {
+        memberId,
+        authMethod: 'password',
+        clientKind: 'app',
+        ip: '192.0.2.10',
+      }),
     ).then((pair) => {
       redisKeys.add(reauthKey(pair.sessionId)).add(sessionDenyKey(pair.sessionId));
       return pair;

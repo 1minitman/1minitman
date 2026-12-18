@@ -40,6 +40,27 @@ export interface RecentAuthCheck {
   isRecent(principal: MemberPrincipal): Promise<boolean>;
 }
 
+/**
+ * How the member re-authenticated (MOD-03's `POST /v1/auth/reauth`, rule 25), stored as the window's value
+ * so a route that records it can read it (MOD-16-API-04, plan rule 13; ruling Q2 of 16 Dec 2026).
+ */
+export const REAUTH_METHODS = ['password', 'email_code'] as const;
+export type ReauthMethod = (typeof REAUTH_METHODS)[number];
+
+/**
+ * The method of an open window: `unknown` for a window that names none (written before the method
+ * was stored, value `1`, or opened without one), null when no window is open.
+ */
+export type ReauthWindowMethod = ReauthMethod | 'unknown';
+
+/** Reads the window's value; any value that is not a known method is `unknown`. */
+export const reauthMethodOf = (value: string | null | undefined): ReauthWindowMethod | null => {
+  if (value === null || value === undefined) return null;
+  return (REAUTH_METHODS as readonly string[]).includes(value)
+    ? (value as ReauthMethod)
+    : 'unknown';
+};
+
 /** `account_status_t` [SQL]; the guard's statuses and refusals live in contracts (P-0604). */
 export type { AccountStatus };
 
