@@ -3409,6 +3409,8 @@
   "pm1.badge.checking": "CHECKING",
   "pm1.badge.rejected": "Not approved",
   "pm1.reorderHint": "Press and hold to drag. Your main photo stays first.",
+  "pm1.moveEarlier": "Move earlier",
+  "pm1.moveLater": "Move later",
   "pm1.about": "About you",
   "pm1.nickname": "Nickname",
   "pm1.nickname.next": "You can change it again on {date}",

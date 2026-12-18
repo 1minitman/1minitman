@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { AccessibilityInfo } from 'react-native';
 import {
   GestureHandlerRootView,
@@ -151,6 +151,34 @@ describe('PM1 Edit profile', () => {
     await drag('pm1.drag.photo.1', 20);
     await drag('pm1.drag.photo.1', -112);
     expect(calls.reorder).not.toHaveBeenCalled();
+  });
+
+  it('a screen reader moves a slot with its actions; the main photo has none', async () => {
+    const moved = [MEDIA[0]!, MEDIA[2]!, MEDIA[1]!, MEDIA[3]!];
+    calls.reorder.mockResolvedValue(moved);
+    await withQueries();
+    const third = await screen.findByTestId('pm1.slot.photo.2');
+    expect(third.props.accessibilityActions).toEqual([
+      { name: 'moveEarlier', label: 'Move earlier' },
+      { name: 'moveLater', label: 'Move later' },
+    ]);
+    expect(screen.getByTestId('pm1.slot.photo.0').props.accessibilityActions).toEqual([]);
+    await act(async () => {
+      fireEvent(third, 'accessibilityAction', { nativeEvent: { actionName: 'moveEarlier' } });
+    });
+    await waitFor(() => expect(calls.reorder).toHaveBeenCalledWith(ids(moved)));
+  });
+
+  it("a slot's Move later action moves it one place on", async () => {
+    calls.reorder.mockResolvedValue(MEDIA);
+    await withQueries();
+    const second = await screen.findByTestId('pm1.slot.photo.1');
+    await act(async () => {
+      fireEvent(second, 'accessibilityAction', { nativeEvent: { actionName: 'moveLater' } });
+    });
+    await waitFor(() =>
+      expect(calls.reorder).toHaveBeenCalledWith(ids([MEDIA[0]!, MEDIA[2]!, MEDIA[1]!, MEDIA[3]!])),
+    );
   });
 
   it('a refused order goes back and says why', async () => {

@@ -9,6 +9,7 @@ import type { Me } from '@/lib/settings';
 type MediaSlot = Me['media'][number];
 
 const COLUMNS = 3;
+const MOVES = ['moveEarlier', 'moveLater'] as const;
 const TILE_W = 104;
 const TILE_H = 138;
 const GAP = 8;
@@ -17,7 +18,8 @@ const GAP = 8;
  * PM1's slots of one kind (MOD-04-MOB-01b, P-0664): each filled slot with its badge, then empty
  * slots up to the plan's cap. A long press lifts a slot and dragging drops it on another place
  * in the same kind; the main photo is pinned first and does not lift. Tapping a slot opens
- * nothing until PM2 (MOD-04-MOB-02), so a slot has no button role.
+ * nothing until PM2 (MOD-04-MOB-02), so a slot has no button role. A screen reader moves a slot
+ * with its "Move earlier" and "Move later" actions instead of the drag.
  */
 export const SlotGrid = ({
   kind,
@@ -55,10 +57,17 @@ export const SlotGrid = ({
       {slots.map((slot, index) => {
         const badge = slotBadge(slot);
         const pinned = slot.is_main && index === 0;
+        // A screen reader cannot drag: the same move as two actions on each movable slot.
+        const actions =
+          pinned || disabled ? [] : MOVES.map((name) => ({ name, label: t(`pm1.${name}`) }));
         const tile = (
           <View
             key={slot.media_id}
             testID={`pm1.slot.${kind}.${index}`}
+            accessibilityActions={actions}
+            onAccessibilityAction={(event) =>
+              onMove(index, index + (event.nativeEvent.actionName === 'moveEarlier' ? -1 : 1))
+            }
             accessibilityLabel={fillLabel(
               t(`pm1.${kind}`),
               index + 1,
