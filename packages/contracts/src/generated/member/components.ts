@@ -1778,6 +1778,23 @@ export interface components {
             genotype?: boolean;
             faith?: boolean;
         };
+        DeletionScheduled: {
+            /**
+             * Format: date-time
+             * @description When erasure runs: the request time + 14 days. Keep before then cancels it.
+             */
+            scheduled_for: string;
+        };
+        /** @description AS2 reasons (the member set: `duplicate` is the console’s), an optional note and the story opt-in. The typed confirmation of AS3 is checked by the client and not sent. */
+        DeletionRequest: {
+            /** @default [] */
+            reasons: components["schemas"]["MemberDeletionReason"][];
+            reason_note?: string | null;
+            /** @default false */
+            story_opt_in: boolean;
+        };
+        /** @enum {string} */
+        MemberDeletionReason: "cost" | "met" | "few" | "break" | "unsafe" | "other";
         TrustedContacts: {
             items: components["schemas"]["TrustedContact"][];
         };

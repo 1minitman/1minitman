@@ -26,6 +26,7 @@ import {
 } from './modules/groups';
 import { createAnalyticsModule } from './modules/analytics';
 import {
+  createDeck,
   createDiscoveryModule,
   databaseAppliedSpecConsent,
   createHideList,
@@ -37,6 +38,13 @@ import {
   postgresHiddenProfiles,
   postgresMatchReader,
   postgresSpecProfileReader,
+  postgresCandidateSource,
+  postgresDeckReader,
+  postgresSpecLedger,
+  redisDeckCache,
+  redisRefillQueue,
+  resolverDeckEntitlements,
+  specQuotaPort,
   noPendingActionCapture,
   postgresRestrictionCheck,
   redisPresence,
@@ -114,6 +122,7 @@ import {
   createAnnouncementRepository,
   createMemberAnnouncements,
   createMemberPushTokens,
+  createEmailUnsubscribe,
   createMemberPreferences,
   createMemberActivity,
   createNotifications,
@@ -128,9 +137,13 @@ import {
 import { createLegalRepository, registerLegalExecutors } from './modules/legal-documents';
 import {
   createAdminConsentReads,
+  createAdminDeletionReads,
   createMemberConsents,
+  createMemberDeletion,
   postgresMemberConsentStore,
+  postgresMemberDeletionStore,
   privacyVersionFrom,
+  registerPrivacyExecutors,
 } from './modules/privacy';
 import {
   createConfigAdminRepository,
@@ -167,6 +180,7 @@ import {
   createResetStore,
   createPhoneSignInModule,
   createSessionTokens,
+  entitlementCacheKey,
   createOAuthModule,
   createSignInMethodsModule,
   createSignInModule,
@@ -281,10 +295,14 @@ import {
   createAccountSignal,
   createAppealService,
   createMemberActions,
+  createSanctions,
   createStandingService,
   noopBillingPort,
   postgresMemberActionStore,
   postgresMemberScope,
+  registerMemberAdminExecutors,
+  postgresRestrictionReader,
+  postgresSanctionStore,
   postgresStandingStore,
 } from './modules/member-administration';
 import {
@@ -455,6 +473,8 @@ const memberAuthPorts = {
   ...denyAllMemberAuthPorts(),
   denyList: createRedisSessionDenyList(redis),
   accountStatus: postgresAccountStatus(database),
+  // MOD-05-API-05: the live restriction's scopes for routes that name one (rule 9).
+  restrictions: postgresRestrictionReader(database),
   ...(accessTokens && sessionTokens
     ? { tokens: accessTokens, recentAuth: sessionTokens.recentAuth }
     : {}),
@@ -593,6 +613,20 @@ registerCmsExecutors(adminAccess.approvalRegistry);
 registerTemplateExecutors(adminAccess.approvalRegistry);
 // MOD-16-API-01 (P-0575): publishing a legal version, four eyes under legal.publish.
 registerLegalExecutors(adminAccess.approvalRegistry);
+// MOD-16-API-04 (P-0624): "Erase now", four eyes under users.erase; nothing is erased here. On
+// approval the member's sessions are deny-listed and revoked through the token service; without
+// it (no JWT key pair, local only) an approval that has sessions to end fails closed (503).
+const tokenServiceDown = () =>
+  Promise.reject(new Error('member token service is off: no JWT key pair'));
+registerPrivacyExecutors(
+  adminAccess.approvalRegistry,
+  sessionTokens
+    ? {
+        deny: (ids) => sessionTokens.deny(ids),
+        revoke: (tx, input) => sessionTokens.revoke(tx, input),
+      }
+    : { deny: tokenServiceDown, revoke: tokenServiceDown },
+);
 registerBroadcastExecutors(adminAccess.approvalRegistry);
 registerMemberExportExecutors(adminAccess.approvalRegistry);
 registerAnnouncementExecutors(adminAccess.approvalRegistry);
@@ -670,6 +704,38 @@ const metricsFlusher = startMetricsFlusher({
 // MOD-02: remote config and flags (API-01), `GET /v1/config` on the member login (API-02), and the
 // website's config behind `GET /public/v1/config` and the website form guard (API-03).
 const platformConfig = createPlatformConfigModule({ database, redis, logger });
+// MOD-05: a sanction tells the member's sockets after commit (`ent:{id}` cleared first).
+const accountSignal = createAccountSignal({
+  del: (key) => redis.del(key),
+  publishToUser: (memberId, frame) => gateway.publishToUser(memberId, frame),
+  logger,
+});
+// MOD-05-API-05: A11 restrict, suspend and lift. A suspension ends the member's sessions through
+// MOD-03's session tokens, so without the token key pair the routes answer 503. Web billing is not
+// paused until MOD-10 (GAP-MOD05-10).
+const memberSanctions = sessionTokens
+  ? createSanctions({
+      store: postgresSanctionStore({ database: adminDatabase, revoker: sessionTokens }),
+      scope: postgresMemberScope(adminDatabase),
+      durations: () => platformConfig.remoteConfig.getOr('safety.sanction_durations', {}),
+      denyList: sessionTokens,
+      billing: noopBillingPort,
+      signal: accountSignal,
+      warn: (message, fields) => logger.warn(message, fields),
+    })
+  : null;
+// MOD-05-API-06: ban, unban and duplicate resolution, executed by a second admin's approval. A ban
+// ends the member's sessions through MOD-03's session tokens, so without them the routes answer 503.
+if (sessionTokens) {
+  registerMemberAdminExecutors(adminAccess.approvalRegistry, {
+    sessions: sessionTokens,
+    deny: sessionTokens,
+    signal: accountSignal,
+    billing: noopBillingPort,
+    logger,
+    appEnv: env.APP_ENV,
+  });
+}
 // `i18n` in the bootstrap is each locale's published catalogue version (TRX-035, TRX-142).
 const configBootstrap = createConfigBootstrapModule({
   database,
@@ -874,6 +940,34 @@ const discoveryMatchViews = createMatchViews({
   badge: unreadBadge,
   entitlements: memberEntitlements,
   onBadgeError,
+});
+
+// P-0621 (TRX-404), the deck (MOD-07-API-02 part b): rule 12's candidates from
+// `discovery_candidates()` (migration 0194), deal-breakers with Premium+, the 50 cached per tab,
+// the merged spec quota and served set, and the cards' shared adapters above.
+const deckEntitlements = resolverDeckEntitlements(memberEntitlements);
+const discoveryDeck = createDeck({
+  candidates: postgresCandidateSource(database, deckEntitlements),
+  consent: specConsent,
+  cache: redisDeckCache(redis),
+  served: discovery.servedSet,
+  reader: postgresDeckReader(database),
+  signer: cardPhotoSigner,
+  presence: redisPresence(redis),
+  restriction: postgresRestrictionCheck(database),
+  entitlements: deckEntitlements,
+  quota: specQuotaPort({
+    database,
+    quota: discovery.specQuota,
+    ledger: postgresSpecLedger(database),
+    redis,
+  }),
+  // P-0622 (TRX-405): a low list is queued for feed.refill; a queue failure only logs.
+  refill: redisRefillQueue({ redis, entitlements: deckEntitlements }),
+  onRefillError: (error) =>
+    logger.warn('feed refill request failed', {
+      error: error instanceof Error ? error.message : String(error),
+    }),
 });
 
 // Google and Apple sign-in (MOD-03-API-06a) on the same core and sign-in step. The S2 code e-mail
@@ -1178,6 +1272,27 @@ const app = createApp({
       store: postgresMemberConsentStore(database),
       privacyVersion: privacyVersionFrom((kind, locale) => memberSetup.readLegal(kind, locale)),
     }),
+    // MOD-16-API-04 (P-0624): account deletion and Keep on the token service's re-auth window and
+    // deny list; after a change the entitlement cache goes (the realtime account signal is not on
+    // this base, GAP-MOD16-33).
+    ...(sessionTokens
+      ? {
+          memberDeletion: createMemberDeletion({
+            store: postgresMemberDeletionStore(database, (tx, input) =>
+              sessionTokens.revoke(tx, input),
+            ),
+            sessions: sessionTokens,
+            logger,
+            statusChanged: async (memberId) => {
+              await withTimeout(
+                redis.del(entitlementCacheKey(memberId)),
+                REALTIME_REDIS_TIMEOUT_MS,
+                'ent clear',
+              );
+            },
+          }),
+        }
+      : {}),
     // MOD-06-API-02: B0 and B7.
     memberBadge: postgresBadgeStore(database, pendingReplay),
     // MOD-06-API-05: submit, status and fix; payment is the sandbox fake outside production and
@@ -1369,16 +1484,14 @@ const app = createApp({
             store: postgresMemberActionStore({ database: adminDatabase, sessions: sessionTokens }),
             scope: postgresMemberScope(adminDatabase),
             sessions: sessionTokens,
-            signal: createAccountSignal({
-              del: (key) => redis.del(key),
-              publishToUser: gateway.publishToUser,
-              logger,
-            }),
+            signal: accountSignal,
             billing: noopBillingPort,
             logger,
           }),
         }
       : {}),
+    ...(memberSanctions ? { memberSanctions } : {}),
+    ...(sessionTokens ? { memberBans: { scope: postgresMemberScope(adminDatabase) } } : {}),
     memberStanding: {
       standing: createStandingService({
         store: postgresStandingStore(database),
@@ -1393,6 +1506,8 @@ const app = createApp({
     memberAnnouncements: createMemberAnnouncements(database),
     memberPushTokens: createMemberPushTokens(database),
     memberPreferences: createMemberPreferences(database),
+    emailUnsubscribe: createEmailUnsubscribe(database),
+    publicSiteUrl: env.PUBLIC_SITE_URL,
     memberPlanChoices: createMemberPlanChoices({
       store: postgresMemberPlanChoicesStore(database, {
         // GAP-MOD10-35 (TRX-298): a production lapse only in production; testers see sandbox too.
@@ -1427,6 +1542,7 @@ const app = createApp({
       entitlements: memberEntitlements,
     }),
     // P-0618: the spec profile, the likes list and the match views.
+    discoveryDeck,
     discoverySpecProfiles,
     discoveryLikes,
     discoveryMatchViews,
@@ -1444,6 +1560,8 @@ const app = createApp({
     legalDocuments: createLegalRepository(adminDatabase),
     // MOD-16-API-02 (P-0592): A36 Consents, consent state only.
     privacyConsents: createAdminConsentReads(adminDatabase),
+    // MOD-16-API-04 (P-0624): A36 Deletions with the hold state.
+    privacyDeletions: createAdminDeletionReads(adminDatabase),
     notificationTemplates: {
       repository: createTemplateRepository(adminDatabase),
       // MOD-11-API-04b: preview and the e-mail test send, through the API's e-mail sender. Both

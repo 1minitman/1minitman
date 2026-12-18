@@ -43,6 +43,15 @@ describe.skipIf(!ready)('database roles', () => {
     );
   });
 
+  test('the member API never writes account deletions directly, only through the definers (0196)', async () => {
+    await denied(
+      api`INSERT INTO account_deletions (user_id, reauth_method, scheduled_for)
+          VALUES (gen_random_uuid(), 'password', now() + interval '14 days')`,
+    );
+    await denied(api`UPDATE account_deletions SET status = 'cancelled'`);
+    await denied(api`DELETE FROM account_deletions`);
+  });
+
   test('nobody can rewrite the audit log', async () => {
     await denied(api`DELETE FROM admin_audit_log`);
     await denied(worker`UPDATE admin_audit_log SET reason = 'x'`);

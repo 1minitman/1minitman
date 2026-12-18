@@ -457,6 +457,128 @@ describe.skipIf(!ready)('notifications.deliver', () => {
     }
   });
 
+  describe('List-Unsubscribe (P-0612, GAP-MOD11-07)', () => {
+    const API = 'https://api.example.test';
+    /** An optional category no seed or other template touches: e-mail, not required. */
+    const OPTIONAL = `t612_${run}`;
+    const tokensOf = async () => {
+      const [row] = await owner<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM email_unsubscribe_tokens WHERE user_id = ${memberId}`;
+      return row!.n;
+    };
+    /**
+     * N93 (e-mail, not required) moved into OPTIONAL for the test, the member's e-mail switched on
+     * for it and for news and likes; all put back after. Every test holds the shared lock.
+     */
+    const withOptional = async <T>(work: () => Promise<T>) => {
+      await owner`INSERT INTO notification_categories (key, label_key, default_email, sort)
+                  VALUES (${OPTIONAL}, 'ncat.likes', true, 99) ON CONFLICT DO NOTHING`;
+      await owner`UPDATE notification_templates SET category_key = ${OPTIONAL} WHERE code = 'N93'`;
+      await owner`INSERT INTO notification_preferences (user_id, category_key, channel, enabled)
+                  VALUES (${memberId}, 'news', 'email', true), (${memberId}, 'likes', 'email', true)`;
+      try {
+        return await work();
+      } finally {
+        await owner`DELETE FROM notification_preferences WHERE user_id = ${memberId}`;
+        await owner`DELETE FROM email_unsubscribe_tokens WHERE user_id = ${memberId}`;
+        if (made.length > 0) await owner`DELETE FROM notifications WHERE id IN ${owner(made)}`;
+        made.length = 0;
+        await owner`UPDATE notification_templates SET category_key = 'likes' WHERE code = 'N93'`;
+        await owner`DELETE FROM notification_categories WHERE key = ${OPTIONAL}`;
+      }
+    };
+
+    test('optional e-mail: one fresh link per e-mail, its hash stored, the token only in the header', async () => {
+      await withOptional(async () => {
+        const id = await forMember('N93');
+        const { emails, deps: d } = deps({ apiUrl: API });
+        expect((await deliver(d))?.outcome).toEqual({ kind: 'sent' });
+        const headers = (emails[0] as { headers?: Record<string, string> }).headers!;
+        expect(headers['List-Unsubscribe-Post']).toBe('List-Unsubscribe=One-Click');
+        const match =
+          /^<https:\/\/api\.example\.test\/public\/v1\/email\/unsubscribe\?token=([A-Za-z0-9_-]{43})>$/.exec(
+            headers['List-Unsubscribe']!,
+          );
+        expect(match).not.toBeNull();
+        const token = match![1]!;
+        const [stored] = await owner<{ category_key: string; days: number }[]>`
+          SELECT category_key, round(extract(epoch FROM expires_at - created_at) / 86400)::int AS days
+            FROM email_unsubscribe_tokens
+           WHERE token_hash = ${createHash('sha256').update(token).digest()}
+             AND user_id = ${memberId}`;
+        expect(stored).toEqual({ category_key: OPTIONAL, days: 60 });
+        // The raw token is nowhere but the header: not in the row, its params or its error.
+        const [row] = await owner<{ text: string }[]>`
+          SELECT row_to_json(n)::text AS text FROM notifications n WHERE id = ${id}`;
+        expect(row!.text).not.toContain(token);
+        // A second e-mail gets its own link.
+        await forMember('N93');
+        expect((await deliver(d))?.outcome).toEqual({ kind: 'sent' });
+        expect(await tokensOf()).toBe(2);
+        const second = (emails[1] as { headers?: Record<string, string> }).headers!;
+        expect(second['List-Unsubscribe']).not.toBe(headers['List-Unsubscribe']);
+      });
+    });
+
+    test('required and transactional e-mail: no header and no token; marketing still waits (v1)', async () => {
+      await withOptional(async () => {
+        const { emails, deps: d } = deps({ apiUrl: API });
+        // Security (transactional), its e-mail required.
+        await memberRow(FIXTURE, 'email', { name: 'Ada' });
+        expect((await deliver(d))?.outcome).toEqual({ kind: 'sent' });
+        // Likes: N99 requires e-mail, so the category's e-mail cannot be switched off by a link.
+        await forMember('N99');
+        expect((await deliver(d))?.outcome).toEqual({ kind: 'sent' });
+        expect(emails).toHaveLength(2);
+        for (const email of emails)
+          expect((email as { headers?: unknown }).headers).toBeUndefined();
+        // News (marketing) is not sent by templates in v1: it waits, and no link is minted.
+        await forMember('N94');
+        expect((await deliver(d))?.outcome).toEqual({
+          kind: 'waiting',
+          reason: 'marketing_not_in_v1',
+        });
+        expect(await tokensOf()).toBe(0);
+      });
+    });
+
+    test('a transactional category with no template requiring e-mail: no header, no token', async () => {
+      await withOptional(async () => {
+        // Only `is_transactional` can refuse it: N93 does not require e-mail and nothing else in
+        // the category does.
+        await owner`UPDATE notification_categories SET is_transactional = true WHERE key = ${OPTIONAL}`;
+        const { emails, deps: d } = deps({ apiUrl: API });
+        await forMember('N93');
+        expect((await deliver(d))?.outcome).toEqual({ kind: 'sent' });
+        expect((emails[0] as { headers?: unknown }).headers).toBeUndefined();
+        expect(await tokensOf()).toBe(0);
+      });
+    });
+
+    test('mail to a non-member gets no header', async () => {
+      await withOptional(async () => {
+        const { emails, deps: d } = deps({ apiUrl: API });
+        await other('N93', { kind: 'contact' });
+        await deliver(d);
+        expect(emails).toHaveLength(1);
+        expect((emails[0] as { headers?: unknown }).headers).toBeUndefined();
+        expect(await tokensOf()).toBe(0);
+      });
+    });
+
+    test('no PUBLIC_API_URL: sent without the header, no token, the run told', async () => {
+      await withOptional(async () => {
+        await forMember('N93');
+        let missing = 0;
+        const { emails, deps: d } = deps({ unsubscribeBaseMissing: () => (missing += 1) });
+        expect((await deliver(d))?.outcome).toEqual({ kind: 'sent' });
+        expect((emails[0] as { headers?: unknown }).headers).toBeUndefined();
+        expect(missing).toBe(1);
+        expect(await tokensOf()).toBe(0);
+      });
+    });
+  });
+
   test('the claim takes the oldest due row first', async () => {
     const later = await other('N93');
     const earlier = await other('N93');

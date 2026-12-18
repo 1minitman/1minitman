@@ -94,7 +94,11 @@ const cmsResource = (path: string, noun: 'page' | 'block') => ({
 });
 // MOD-05-API-04's proofs: its member-action tests, which read each action's audit rows.
 const MEMBER_ACTIONS = '../member-administration/member-actions.integration.test.ts';
+// MOD-05-API-06's proofs: the ban tests, which read the request and the executed action's rows.
+const BANS = '../member-administration/bans.integration.test.ts';
 const mod05 = (proof: string, ...writes: string[][]): Row => ({ module: 'MOD-05', writes, proof });
+// MOD-05-API-05's proofs: its sanction tests, which read each write's audit rows.
+const SANCTIONS = '../member-administration/sanctions.integration.test.ts';
 const DESK = '../meetups/escalations.integration.test.ts';
 const mod13 = (title: string, ...writes: string[][]): Row => ({
   module: 'MOD-13',
@@ -124,6 +128,8 @@ const testTitles = async (file: string): Promise<Set<string>> => {
 
 const BADGE = '../verification/admin-review.integration.test.ts › ';
 const LEGAL_PROOF = "MOD-16's own tests (legal-documents/legal-admin.integration.test.ts)";
+const ERASE_NOW_PROOF =
+  "MOD-16's own tests (privacy/privacy-deletions.integration.test.ts › erase now: requested, refused to the requester, approved by a second admin; the member is due now and both audit rows are written)";
 const mod06 = (proof: string[], ...writes: string[][]): Row => ({
   module: 'MOD-06',
   writes,
@@ -892,6 +898,12 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     proof: LEGAL_PROOF,
   },
   'POST /admin/v1/legal/{id}/publish': gated('legal.publish', LEGAL_PROOF, 'MOD-16'),
+  // MOD-16-API-04 (P-0624, TRX-407): "Erase now" under `users.erase` (four eyes, step-up).
+  'POST /admin/v1/privacy/deletions/{user_id}/erase-now': gated(
+    'privacy.erase_now',
+    ERASE_NOW_PROOF,
+    'MOD-16',
+  ),
   // MOD-15 A28 pages, sections and blocks (MOD-15-API-02, P-0571, TRX-356).
   ...cmsResource('/cms/pages', 'page'),
   'PUT /admin/v1/cms/pages/{id}/sections': mod15('cms.page.update'),
@@ -1096,6 +1108,39 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     `${MEMBER_ACTIONS} › a credit is recorded unapplied`,
     ['member.credit.create'],
   ),
+  // MOD-05-API-06: asked here, executed by a second admin's approval (rules 13, 14, 16).
+  'POST /admin/v1/members/{id}/bans': gated(
+    'member.ban',
+    `${BANS} › rule 13: a ban waits for a second admin, then runs the stored change`,
+    'MOD-05',
+  ),
+  'POST /admin/v1/members/{id}/bans/{rid}/lift': gated(
+    'member.unban',
+    `${BANS} › rule 14: unban lifts the ban and what it set; another ban’s device stays banned`,
+    'MOD-05',
+  ),
+  'POST /admin/v1/members/duplicates/resolve': gated(
+    'member.duplicate.resolve',
+    `${BANS} › rule 16: a ban-evasion duplicate is banned; an innocent one is scheduled for deletion`,
+    'MOD-05',
+  ),
+  // MOD-05 sanctions (MOD-05-API-05, P-0401, TRX-214): one row per write, in its transaction.
+  'POST /admin/v1/members/{id}/restrictions': mod05(
+    `${SANCTIONS} › restrict: the row, its ledger action, the status, N21 and one audit row; the guard reads the scope (rule 9)`,
+    ['member.restriction.create'],
+  ),
+  'POST /admin/v1/members/{id}/restrictions/{rid}/lift': mod05(
+    `${SANCTIONS} › lift a restriction with credit days: back to active (rule 10)`,
+    ['member.restriction.lift'],
+  ),
+  'POST /admin/v1/members/{id}/suspensions': mod05(
+    `${SANCTIONS} › suspend: sessions ended, profile hidden, web billing paused, N36 (rule 11)`,
+    ['member.suspension.create'],
+  ),
+  'POST /admin/v1/members/{id}/suspensions/{rid}/lift': mod05(
+    `${SANCTIONS} › lift a suspension: status from what is still live, profile shown, billing resumed, lost days credited, N35 (rule 12)`,
+    ['member.suspension.lift'],
+  ),
 };
 
 /**
@@ -1205,7 +1250,10 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus MOD-10-API-10c's three A21 approval-gated changes (P-0528).
     // Plus MOD-05-API-04's eight member actions (P-0399).
     // Plus MOD-15-API-04's four settings and redirect writes (P-0579).
-    expect(writes.length).toBe(226);
+    // Plus MOD-05-API-05's four sanction writes: restrict, suspend and their lifts (P-0401).
+    // Plus MOD-05-API-06's ban, unban and duplicate-resolution requests (P-0402).
+    // Plus MOD-16-API-04's erase-now request (P-0624).
+    expect(writes.length).toBe(234);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
