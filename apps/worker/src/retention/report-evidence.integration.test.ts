@@ -168,12 +168,15 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)(
     UPDATE legal_holds SET status = 'released', released_at = now(), released_by = ${admin}::uuid
      WHERE id = ${id}::uuid`;
 
-    /** A report case in `status` ('queued' is open, 'closed' is over). */
+    /** A report case in `status` ('queued' is open; 'decided' and 'closed' are over). */
     const reportCase = async (r: { id: string; reported: string }, status: string) => {
+      const decided = status === 'decided';
       const [row] = await owner<{ id: string }[]>`
-      INSERT INTO moderation_cases (kind, subject_user_id, source_table, source_id, status, sla_due_at)
+      INSERT INTO moderation_cases (kind, subject_user_id, source_table, source_id, status, sla_due_at,
+                                    decided_at, decision)
       VALUES ('report', ${r.reported}::uuid, 'reports', ${r.id}::uuid, ${status}::case_status_t,
-              now() + interval '1 day')
+              now() + interval '1 day', ${decided ? new Date() : null}::timestamptz,
+              ${decided ? 'warn' : null}::moderation_action_t)
       RETURNING id::text AS id`;
       return row!.id;
     };
@@ -426,6 +429,82 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)(
         held: 0,
       });
       expect(await exists(row)).toBe(true);
+    });
+
+    // Review of 16 Dec 2026 (holds 1–6): each test pins one term the suite above left free.
+
+    test('a decided case is over, as a closed one: its evidence is deleted', async () => {
+      const r = await report();
+      await reportCase(r, 'decided');
+      const row = await evidence(r.id);
+
+      expect(await purge([r.id])).toEqual({ evidence: 1, assetsReleased: 0, held: 0 });
+      expect(await exists(row)).toBe(false);
+    });
+
+    test('a withdrawn appeal is over, as an upheld one: its evidence is deleted', async () => {
+      const withdrawn = await report();
+      const overturned = await report();
+      await appeal(await reportCase(withdrawn, 'closed'), withdrawn.reported, 'withdrawn');
+      await appeal(await reportCase(overturned, 'closed'), overturned.reported, 'overturned');
+      const rows = [await evidence(withdrawn.id), await evidence(overturned.id)];
+
+      expect(await purge([withdrawn.id, overturned.id])).toEqual({
+        evidence: 2,
+        assetsReleased: 0,
+        held: 0,
+      });
+      for (const row of rows) expect(await exists(row)).toBe(false);
+    });
+
+    test('a screenshot asset an age check also refers to is not released', async () => {
+      const r = await report();
+      const shot = await asset(r.reporter, 'evidence');
+      await owner`
+      INSERT INTO age_verification_requests (user_id, status, media_id, submitted_at)
+      VALUES (${r.reporter}::uuid, 'open', ${shot.id}::uuid, now())`;
+      const row = await evidence(r.id, { kind: 'screenshot', mediaId: shot.id });
+
+      expect(await purge([r.id])).toEqual({ evidence: 1, assetsReleased: 0, held: 0 });
+      expect(await exists(row)).toBe(false);
+      expect(await assetState(shot.id)).toEqual({ status: 'active', deleted: false, due: false });
+    });
+
+    test('a screenshot asset that is itself the subject of a report is not released', async () => {
+      const r = await report();
+      const shot = await asset(r.reporter, 'evidence');
+      const [about] = await owner<{ id: string }[]>`
+      INSERT INTO reports (reporter_id, reported_user_id, subject_type, subject_id, context,
+                           reason_key, severity, sla_due_at)
+      VALUES (${r.reported}::uuid, ${r.reporter}::uuid, 'media', ${shot.id}::uuid, 'spec_profile',
+              ${reason}, 3, now() + interval '1 day')
+      RETURNING id::text AS id`;
+      reports.push(about!.id);
+      const row = await evidence(r.id, { kind: 'screenshot', mediaId: shot.id });
+
+      expect(await purge([r.id])).toEqual({ evidence: 1, assetsReleased: 0, held: 0 });
+      expect(await exists(row)).toBe(false);
+      expect(await assetState(shot.id)).toEqual({ status: 'active', deleted: false, due: false });
+    });
+
+    test("a screenshot row whose asset is not of kind 'evidence' leaves the asset untouched", async () => {
+      const r = await report();
+      const photo = await asset(r.reporter, 'photo');
+      const row = await evidence(r.id, { kind: 'screenshot', mediaId: photo.id });
+
+      expect(await purge([r.id])).toEqual({ evidence: 1, assetsReleased: 0, held: 0 });
+      expect(await exists(row)).toBe(false);
+      expect(await assetState(photo.id)).toEqual({ status: 'hidden', deleted: false, due: false });
+    });
+
+    test('a row that is not a screenshot never releases its evidence asset', async () => {
+      const r = await report();
+      const shot = await asset(r.reporter, 'evidence');
+      const row = await evidence(r.id, { kind: 'message_snapshot', mediaId: shot.id });
+
+      expect(await purge([r.id])).toEqual({ evidence: 1, assetsReleased: 0, held: 0 });
+      expect(await exists(row)).toBe(false);
+      expect(await assetState(shot.id)).toEqual({ status: 'active', deleted: false, due: false });
     });
 
     test('the job logs counts only: no report, evidence, asset or member id', async () => {
