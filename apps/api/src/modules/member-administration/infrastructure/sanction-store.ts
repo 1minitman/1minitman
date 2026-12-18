@@ -100,6 +100,15 @@ const lockMember = async (tx: Tx, memberId: string) => {
 export const MINOR_CATEGORY = 'minor';
 
 /**
+ * The sanctions a reason may be used for (rule 15; P-0695): a reason of the `minor` category is a
+ * ban only; any other a restriction, a suspension or a ban. The console filters by this answer.
+ */
+export const allowedSanctionActions = (
+  category: string | null,
+): ('restrict' | 'suspend' | 'ban')[] =>
+  category === MINOR_CATEGORY ? ['ban'] : ['restrict', 'suspend', 'ban'];
+
+/**
  * Rule 15: an active `sanction` reason with a message for the member. A reason of the catalogue's
  * `minor` category (`minor`, `permanent_minor`) is an under-18 finding, which is only ever a ban
  * (P-0673, TRX-453): a restriction or a suspension refuses it.

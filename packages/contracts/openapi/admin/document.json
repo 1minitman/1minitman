@@ -312,6 +312,44 @@
         ],
         "additionalProperties": false
       },
+      "SanctionsLadderStep": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "warn",
+              "restrict",
+              "suspend",
+              "ban"
+            ]
+          },
+          "duration_hours": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 87600
+          },
+          "scope": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "new_conversations",
+                "direct_specs",
+                "group_posts",
+                "discovery",
+                "spotlight"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 5
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "additionalProperties": false
+      },
       "AdminAgeCheck": {
         "type": [
           "object",

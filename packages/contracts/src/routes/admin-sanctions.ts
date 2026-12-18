@@ -4,6 +4,7 @@ import {
   AdminMemberIdParamSchema,
   AdminRestrictionCreateSchema,
   AdminSanctionLiftSchema,
+  AdminSanctionOptionsSchema,
   AdminSanctionParamSchema,
   AdminSanctionSchema,
   AdminSuspensionCreateSchema,
@@ -102,4 +103,18 @@ export const adminSuspensionLiftRoute = createRoute({
     body: json(AdminSanctionLiftSchema),
   },
   responses: answer('The lifted suspension.'),
+});
+
+export const adminSanctionOptionsRoute = createRoute({
+  ...base('users.restrict'),
+  method: 'get',
+  path: '/members/{id}/sanction-options',
+  summary: "A member's sanction options",
+  description:
+    'GAP-MOD05-19 (P-0695, TRX-472): for the A11 dialogs, the active sanction reasons with the actions each allows (a `minor` reason is a ban only, rule 15), the offered durations (`safety.sanction_durations`) and the ladder suggestion for this member per reason (rule 26). Open to a holder of any of `users.restrict`, `users.suspend` or `users.ban`; a member outside that scope, unknown or erased is 404 (rule 2). No personal data; not audited.',
+  request: { params: AdminMemberIdParamSchema },
+  responses: {
+    ...problemResponses(...ADMIN_SESSION_PROBLEMS, 'permission', 'not_found'),
+    200: { description: 'The options.', content: body(AdminSanctionOptionsSchema) },
+  },
 });

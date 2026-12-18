@@ -2,6 +2,7 @@ import { z } from '@hono/zod-openapi';
 import { AdminReasonSchema } from './admin';
 import { RESTRICTION_KINDS, RESTRICTION_SCOPES } from './safety';
 import { ACCOUNT_STATUSES } from './member-me';
+import { LadderStepSchema, SANCTION_CATEGORIES } from './sanctions-ladder';
 
 /*
  * A11 restrict, suspend and lift (MOD-05-API-05; plan §4.1, rules 9–12 and 15; TRX-026, TRX-214).
@@ -67,3 +68,43 @@ export const AdminSanctionSchema = z
     account_status: z.enum(ACCOUNT_STATUSES),
   })
   .openapi('AdminSanction');
+
+/** The sanctions a reason may be used for (P-0695, TRX-472; rule 15). */
+export const SANCTION_OPTION_ACTIONS = ['restrict', 'suspend', 'ban'] as const;
+
+/**
+ * `GET /members/{id}/sanction-options` (P-0695, TRX-472; GAP-MOD05-19): what the A11 dialogs offer
+ * for one member. `allowed_actions` is the server's: a reason of the `minor` category is a ban only
+ * (rule 15, P-0673), so the console filters by it and never by the category. A reason with no
+ * member message cannot be used for a sanction and is left out. No personal data.
+ */
+export const AdminSanctionOptionsSchema = z
+  .object({
+    reasons: z.array(
+      z
+        .object({
+          code: SanctionReasonCodeSchema,
+          category: z.enum(SANCTION_CATEGORIES),
+          label_key: z.string(),
+          member_message_key: z.string(),
+          is_permanent: z.boolean(),
+          allowed_actions: z.array(z.enum(SANCTION_OPTION_ACTIONS)).min(1),
+          /** The ladder's suggestion for this member and reason (rule 26); null without a step. */
+          suggestion: z
+            .object({ step: LadderStepSchema, prior: z.number().int().nonnegative() })
+            .strict()
+            .nullable(),
+        })
+        .strict(),
+    ),
+    /** `safety.sanction_durations`: the offered restriction hours and suspension days. */
+    durations: z
+      .object({
+        restrict_hours: z.array(z.number().int().positive()),
+        suspend_days: z.array(z.number().int().positive()),
+      })
+      .strict(),
+  })
+  .strict()
+  .openapi('AdminSanctionOptions');
+export type AdminSanctionOptions = z.infer<typeof AdminSanctionOptionsSchema>;
