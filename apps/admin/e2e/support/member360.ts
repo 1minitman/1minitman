@@ -1,0 +1,155 @@
+import type { FakeConsole } from './console-api';
+
+// A made-up Member 360 for A10 (MOD-05-ADM-02, P-0689): masked values as the API sends them, a
+// signed photo and voice note (P-0674), and a reveal that answers the asked field for a window.
+
+export const M360 = '0191a2b3-c4d5-7e6f-8a9b-0c1d2e3f4a5b';
+export const GONE = '0191a2b3-c4d5-7e6f-8a9b-999999999999';
+export const EMAIL = 'adaeze.okafor@example.test';
+export const DEVICE_ID = '0191a2b3-c4d5-7e6f-8a9b-777777777777';
+export const MEDIA_ID = '0191a2b3-c4d5-7e6f-8a9b-888888888888';
+
+const at = '2026-12-01T09:00:00.000Z';
+const page = (items: unknown[]) => ({ items, next_cursor: null });
+
+export const header = () => ({
+  id: M360,
+  nickname: 'Adaeze',
+  age: 29,
+  city_name: 'Lagos',
+  country: 'NG',
+  role: 'ACTIVE',
+  plan: 'gold',
+  status: 'restricted',
+  is_verified: true,
+  verified_at: at,
+  member_since: at,
+  last_active_at: '2026-12-17T20:00:00.000Z',
+  has_photo: true,
+  photo: { url: 'https://variants.test/photo.jpg', url_expires_at: '2099-01-01T00:00:00.000Z' },
+  banners: [{ kind: 'restricted', until: '2026-12-25T00:00:00.000Z' }],
+  role_drift: null,
+});
+
+export const answerMember360 = (console: FakeConsole, reads: string[] = []) => {
+  console.answer(`GET /admin/v1/members/${M360}`, () => ({
+    status: 200,
+    json: {
+      header: header(),
+      overview: {
+        summary: {
+          email: 'a***@e***.test',
+          first_name: 'A***',
+          last_name: 'O***',
+          locale: 'en',
+          signup_path: 'email',
+          onboarding_step: 10,
+          onboarding_completed_at: at,
+          email_verified_at: at,
+        },
+        profile_strength: 80,
+        entitlements: null,
+        restrictions: [],
+        open_reports: 1,
+        open_cases: 0,
+        timeline: [],
+        timeline_limit: 10,
+      },
+    },
+  }));
+  console.answer(`GET /admin/v1/members/${GONE}`, () => ({
+    status: 404,
+    json: { reason: 'not_found', status: 404 },
+  }));
+  console.answer(`GET /admin/v1/members/${M360}/media`, () => {
+    reads.push('media');
+    return {
+      status: 200,
+      json: {
+        tab: 'media',
+        sections: {
+          slots: page([
+            {
+              media_id: MEDIA_ID,
+              url: 'https://variants.test/slot.jpg',
+              url_expires_at: '2099-01-01T00:00:00.000Z',
+              kind: 'photo',
+              status: 'active',
+              face_match: 'match',
+              face_match_score: 0.98,
+              face_count: 1,
+              moderation_status: 'approved',
+              moderation_labels: { nudity: 0.01 },
+              colour_filter_detected: false,
+              ai_generated_score: 0.01,
+              duration_ms: null,
+              uploaded_at: at,
+              position: 1,
+              is_main: true,
+              hidden_reason: null,
+              hidden_until: null,
+            },
+          ]),
+          history: page([]),
+        },
+      },
+    };
+  });
+  console.answer(`GET /admin/v1/members/${M360}/prompts`, () => ({
+    status: 200,
+    json: {
+      tab: 'prompts',
+      sections: {
+        answers: page([
+          {
+            id: '0191a2b3-c4d5-7e6f-8a9b-aaaaaaaaaaaa',
+            prompt_key: 'green_flag',
+            prompt_text_key: 'prompt.green_flag',
+            position: 1,
+            kind: 'voice',
+            text_answer: null,
+            voice: {
+              media_id: MEDIA_ID,
+              url: 'https://variants.test/voice.ogg',
+              url_expires_at: '2099-01-01T00:00:00.000Z',
+              duration_ms: 5000,
+              status: 'active',
+              moderation_status: 'approved',
+            },
+            transcript: 'I love long walks',
+            moderation_status: 'approved',
+            moderation_labels: {},
+            created_at: at,
+            updated_at: at,
+          },
+        ]),
+        removed: page([]),
+      },
+    },
+  }));
+  console.answer(`GET /admin/v1/members/${M360}/devices`, () => ({
+    status: 200,
+    json: {
+      tab: 'devices',
+      sections: {
+        devices: page([
+          { id: DEVICE_ID, platform: 'ios', last_ip: '102.89.*.*', last_seen_at: at },
+        ]),
+      },
+    },
+  }));
+  console.answer(`POST /admin/v1/members/${M360}/pii/reveal`, (body, state) => {
+    const request = body as { fields: string[]; target?: { device_id?: string } };
+    const field = request.fields[0]!;
+    const value = field === 'email' ? EMAIL : field === 'last_ip' ? '102.89.10.20' : 'x';
+    return {
+      status: 200,
+      json: {
+        member_id: M360,
+        fields: { [field]: value },
+        ...(request.target ? { target: request.target } : {}),
+        reveal_until: new Date(Date.now() + state.clockAhead + 300_000).toISOString(),
+      },
+    };
+  });
+};
