@@ -64,11 +64,9 @@ import {
   createRevealStore,
   createRowReveals,
   createMemberActions,
-  createSanctions,
   noopBillingPort,
   postgresMemberActionStore,
   postgresMemberScope,
-  postgresSanctionStore,
   createRowRevealStore,
 } from '../member-administration';
 import { createSessionTokens } from '../member-identity';
@@ -86,7 +84,7 @@ import { createSafetyRulesModule } from '../safety-rules';
 import { postgresSafetyRisk, registerRiskExecutors } from '../safety-risk';
 import { postgresAdminAnalytics } from '../analytics-admin';
 import { postgresSafetyReports } from '../safety-reports';
-import { postgresCmsStore } from '../cms';
+import { postgresCmsSettingsStore, postgresCmsStore } from '../cms';
 import { createEscalations, postgresEscalationsStore } from '../meetups';
 import { createBadgeReviewModule } from '../verification';
 import { createSafetyAppealsModule } from '../safety-appeals';
@@ -206,6 +204,8 @@ const HELP_ADMIN_WRITE =
   'a help, macro or workflow write needs a reason and its fields in the body, which the scan’s empty body does not carry (422), and an existing category, article or macro; the help-admin integration test proves the 2xx (MOD-14-API-04)';
 const A28_WRITE =
   'a MOD-15 A28 page, section or block write: a create needs a full body and every other write an existing page or block with its ETag, which the scan does not build; its answer carries content and workflow fields only, never session, factor or credential data (MOD-15-API-02’s own tests drive each to success); it answers here with 422 or 428';
+const A28_SETTINGS_WRITE =
+  'a MOD-15 A28 settings or redirect write: it needs a value or redirect body and, to change a row, its ETag, which the scan does not build; its answer carries setting, redirect and approval fields only, never session, factor or credential data (MOD-15-API-04’s own tests drive each to success); it answers here with 422 or 428';
 const A28_WRITES = Object.fromEntries(
   (['pages', 'blocks'] as const).flatMap((kind) => [
     [`POST /cms/${kind}`, A28_WRITE],
@@ -232,10 +232,6 @@ const A15_WRITE =
  * stops succeeding, fails the gate until it is driven to success or named here.
  */
 export const NO_SUCCESS: Record<string, string> = {
-  'POST /members/{id}/restrictions/{rid}/lift':
-    'a MOD-05 lift: it needs the id of a sanction the scan creates in the same run, which the static list cannot name; its answer has the shape of the create, which the scan drives to success, and carries no admin, session or factor data; it answers here with 404',
-  'POST /members/{id}/suspensions/{rid}/lift':
-    'a MOD-05 lift: as the restriction lift; it answers here with 404',
   'POST /billing/webhooks/{id}/replay':
     'needs a failed, signed billing webhook event; the scan stores none (MOD-10-API-10b, proved in admin-billing.integration.test.ts)',
   'POST /billing/drift/{user_id}/resync':
@@ -372,6 +368,10 @@ export const NO_SUCCESS: Record<string, string> = {
   ...A28_WRITES,
   'PUT /cms/pages/{id}/sections': A28_WRITE,
   'DELETE /cms/blocks/{id}': A28_WRITE,
+  'PUT /cms/settings/{key}': A28_SETTINGS_WRITE,
+  'POST /cms/redirects': A28_SETTINGS_WRITE,
+  'PATCH /cms/redirects/{id}': A28_SETTINGS_WRITE,
+  'DELETE /cms/redirects/{id}': A28_SETTINGS_WRITE,
   // MOD-16-API-01b (P-0583): the native review of a pcm or fr draft.
   'POST /legal/{id}/native-review': LEGAL_WRITE,
   'POST /escalations/{id}/acknowledge': A15_WRITE,
@@ -925,18 +925,6 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
         billing: noopBillingPort,
         logger: { warn: () => undefined },
       }),
-      // MOD-05-API-05: sanctions against the same synthetic member.
-      memberSanctions: createSanctions({
-        store: postgresSanctionStore({
-          database,
-          revoker: createSessionTokens({ database, redis: {} as never, access: {} as never }),
-        }),
-        scope: postgresMemberScope(database),
-        durations: () => Promise.resolve({}),
-        denyList: { deny: () => Promise.resolve() },
-        billing: noopBillingPort,
-        signal: { changed: () => Promise.resolve(), entitlementsChanged: () => Promise.resolve() },
-      }),
       // MOD-04-API-05: A13 on the real store; config at its fallbacks, no stream, no storage.
       mediaModeration: {
         moderation: createModerationModule({
@@ -996,7 +984,7 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
           adminScopes(database, adminId, permission),
       },
       // MOD-15-API-02: A28 pages, sections and blocks on the real store.
-      cms: { store: postgresCmsStore(database) },
+      cms: { store: postgresCmsStore(database), settings: postgresCmsSettingsStore(database) },
       // MOD-18-API-04b (P-0607): the A34 analytics tabs on the real reads.
       adminAnalytics: {
         analytics: postgresAdminAnalytics(database),
@@ -1599,21 +1587,6 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
               `/members/${member}/credits`,
               session,
               { days: 1, credit_reason: 'goodwill' },
-            ],
-            // MOD-05-API-05, last: a suspension ends the member's sessions.
-            [
-              'POST /members/{id}/restrictions',
-              'POST',
-              `/members/${member}/restrictions`,
-              session,
-              { reason_code: 'harassment', duration_hours: 24, reason: 'no-secrets scan' },
-            ],
-            [
-              'POST /members/{id}/suspensions',
-              'POST',
-              `/members/${member}/suspensions`,
-              session,
-              { reason_code: 'harassment', days: 7, reason: 'no-secrets scan' },
             ],
           ];
           const asked = new Map<string, string>();

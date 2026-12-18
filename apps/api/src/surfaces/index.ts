@@ -58,7 +58,12 @@ import {
   type CatalogueRepository,
   type MemberOptionsSource,
 } from '../modules/catalogues';
-import { mountCmsAdminRoutes, type CmsStore } from '../modules/cms';
+import {
+  mountCmsAdminRoutes,
+  mountCmsSettingsAdminRoutes,
+  type CmsSettingsStore,
+  type CmsStore,
+} from '../modules/cms';
 import { mountEventRoutes, type EventIngest } from '../modules/analytics';
 import { mountCallRoutes, type CallRoutesDeps } from '../modules/calls';
 import {
@@ -229,11 +234,9 @@ import {
 } from '../modules/support';
 import {
   mountMemberActionRoutes,
-  mountSanctionRoutes,
   mountStandingRoutes,
   type AppealService,
   type MemberActions,
-  type Sanctions,
   type StandingService,
 } from '../modules/member-administration';
 import { mountPromptRoutes, type Prompts } from '../modules/profile-prompts';
@@ -497,7 +500,7 @@ export interface SurfaceDeps {
     scopesOf?: (adminId: string) => Promise<Scope[]>;
   };
   /** MOD-15-API-02: the A28 pages, sections and blocks store. */
-  cms?: { store?: CmsStore };
+  cms?: { store?: CmsStore; settings?: CmsSettingsStore };
   /**
    * MOD-03: the member token service (`POST /v1/auth/refresh`), member sign-in (API-04, with
    * the bound `signInMember` that API-06a and API-07 call) and password reset (API-05); each
@@ -613,8 +616,6 @@ export interface SurfaceDeps {
   memberAgeCheck?: AgeCheckSubmitter;
   /** MOD-05-API-04: non-sanction member actions. Absent, the routes answer 503. */
   memberActions?: MemberActions;
-  /** MOD-05-API-05: A11 restrict, suspend and lift. Absent, the routes answer 503. */
-  memberSanctions?: Sanctions;
   /** MOD-11-API-05c-b: the member's announcements. Absent, both routes answer 503. */
   memberAnnouncements?: MemberAnnouncements;
   memberPushTokens?: MemberPushTokens;
@@ -1043,6 +1044,13 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       idempotency: deps.idempotency,
       ...(deps.cms?.store ? { store: deps.cms.store } : {}),
     });
+    // MOD-15-API-04: A28 site settings (two keys through approval) and redirects.
+    mountCmsSettingsAdminRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.cms?.settings ? { store: deps.cms.settings } : {}),
+      ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+    });
     mountCatalogueAdminRoutes(router, {
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
@@ -1106,11 +1114,6 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
       ...(deps.notificationLogs ? { logs: deps.notificationLogs } : {}),
-    });
-    mountSanctionRoutes(router, {
-      guards: deps.auth.admin,
-      idempotency: deps.idempotency,
-      ...(deps.memberSanctions ? { sanctions: deps.memberSanctions } : {}),
     });
     mountModerationRoutes(router, {
       guards: deps.auth.admin,
