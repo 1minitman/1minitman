@@ -300,12 +300,14 @@ describe.skipIf(!ready)('migration 0139: support row-level security', () => {
       const w = await world(tx);
       const visitor = (body: () => Promise<unknown>) => as(tx, 'app_api', null, body);
       return {
-        // A member's id beside a hash: still refused (`user_id IS NULL`).
+        // A member's id beside a hash: it names someone, so the write-time rule lets it by, and the
+        // visitor policy refuses it (`user_id IS NULL`, 42501): the policy's own proof.
         withMember: await visitor(() =>
           tx`INSERT INTO help_article_votes (article_id, user_id, anon_device_hash, helpful)
              VALUES (${w.article}, ${w.A}, ${Buffer.alloc(32, 3)}, true)`.then(() => 'ok'),
         ),
-        // No hash and no member: the policy refuses it (42501), before the table's CHECK (23514).
+        // No hash and no member: refused by the write-time rule's trigger (23514), which since 0207
+        // runs before the policy; `withMember` above passes that rule and is refused by the policy.
         noHash: await visitor(() =>
           tx`INSERT INTO help_article_votes (article_id, helpful)
              VALUES (${w.article}, true)`.then(() => 'ok'),
@@ -326,7 +328,9 @@ describe.skipIf(!ready)('migration 0139: support row-level security', () => {
     });
     expect(outcome).toEqual({
       withMember: '42501',
-      noHash: '42501',
+      // Refused either way: since 0207 (P-0682) the vote's write-time rule (a member or a device)
+      // is a BEFORE trigger, which runs before the visitor policy's check (42501 until then).
+      noHash: '23514',
       otherVote: 0,
       bareUpdate: 0,
       bAnswer: false,
