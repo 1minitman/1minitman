@@ -34,6 +34,11 @@ export interface ExportBuildDeps {
   storage: () => ExportStorage;
   media: () => MediaStorage;
   now?: () => Date;
+  /**
+   * Tests only: runs after the archive is stored and before the claim is ended, the window in
+   * which an erasure can delete the row (P-0708). Never set in production wiring.
+   */
+  beforeFinish?: () => Promise<void>;
 }
 
 interface Claim {
@@ -188,6 +193,7 @@ export const createExportBuild = (deps: ExportBuildDeps) =>
           { file: Bun.file(path), sha256: archive.sha256, contentType: 'application/zip' },
           signal ? { signal } : {},
         );
+        await deps.beforeFinish?.();
         const readyAt = now();
         const ended = await finish(database, claim, {
           storageKey: key,
@@ -196,6 +202,19 @@ export const createExportBuild = (deps: ExportBuildDeps) =>
           linkExpiresAt: new Date(readyAt.getTime() + days * 86_400_000),
         });
         if (!ended) {
+          // The row is gone: the member was erased while the archive was built (P-0708; TRX-486).
+          // Nothing else would ever find the object (exports.purge and erasure.run read rows), so
+          // it goes now. A row claimed again by another build keeps the object: that build writes
+          // the same key.
+          const [row] = await database.sql<{ id: string }[]>`
+            SELECT id::text AS id FROM data_export_requests WHERE id = ${claim.id}::uuid`;
+          if (!row) {
+            await deleteObject(storage.target, key, signal ? { signal } : {});
+            logger.warn('member export row gone before it finished; archive removed', {
+              export_id: claim.id,
+            });
+            return;
+          }
           logger.warn('member export was claimed again before it finished', {
             export_id: claim.id,
           });

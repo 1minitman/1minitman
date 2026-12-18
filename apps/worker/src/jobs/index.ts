@@ -165,8 +165,8 @@ export const jobs: JobDefinition[] = [
   createErasureRun({
     media: mediaStorageFromProcess,
     exports: exportStorageFromProcess,
-    // No default: a missing APP_ENV must not read as `local` here (fail closed, review of #677).
-    appEnv: process.env.APP_ENV ?? '',
+    // Read at run time, with no default: a missing APP_ENV must not read as `local` (fail closed).
+    appEnv: () => process.env.APP_ENV,
   }),
   // Member data exports (MOD-16-WRK-01, P-0691): the archive and its purge.
   createExportBuild({ storage: exportStorageFromProcess, media: mediaStorageFromProcess }),

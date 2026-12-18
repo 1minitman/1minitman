@@ -23,7 +23,6 @@ export class ErasureRefusedError extends Error {
 }
 
 /**
-/**
  * The environments erasure may run in before counsel signs (review of #677: fail closed). Every
  * other value — production, dev, demo, an unknown or a missing APP_ENV — is gated.
  */
@@ -53,7 +52,8 @@ export interface ErasureRunDeps {
   /** Read at run time, so a worker without storage settings still starts. */
   media: () => MediaStorage;
   exports: () => ExportStorage;
-  appEnv: string;
+  /** Read when each run starts (fail closed: unset or empty is gated like production). */
+  appEnv: () => string | undefined;
 }
 
 export interface ErasureRunCounts {
@@ -117,11 +117,12 @@ const eraseOne = async (
   deps: { media: MediaStorage; exports: ExportStorage },
   due: DueDeletion,
   signal?: AbortSignal,
+  afterArchives?: () => Promise<void>,
 ): Promise<Outcome> => {
   const member = due.user_id;
   if (await isHeld(database, member)) return { kind: 'held' };
 
-  let exportsDeleted = 0;
+  const deletedKeys = new Set<string>();
   if (deps.exports.ok) {
     const archives = (await database.db.execute(sql`
       SELECT storage_key FROM data_export_requests
@@ -131,9 +132,10 @@ const eraseOne = async (
     for (const { storage_key } of archives) {
       if (await isHeld(database, member)) return { kind: 'held' };
       await deleteObject(deps.exports.target, storage_key, signal ? { signal } : {});
-      exportsDeleted += 1;
+      deletedKeys.add(storage_key);
     }
   }
+  await afterArchives?.();
 
   const result = await withWorkerTx(database, async (tx) => {
     const [row] = (await tx.execute(sql`
@@ -153,10 +155,18 @@ const eraseOne = async (
   if (result === null) return { kind: 'gone' };
   if (result === 'held') return { kind: 'held' };
 
+  // Archives recorded after step 2 by a build that finished in between (P-0708).
+  if (deps.exports.ok) {
+    for (const key of result.exportKeys) {
+      if (deletedKeys.has(key)) continue;
+      await deleteObject(deps.exports.target, key, signal ? { signal } : {});
+      deletedKeys.add(key);
+    }
+  }
   const mediaPurged = deps.media.ok
     ? await purgeMemberMedia(database, deps.media.targets, member, signal)
     : 0;
-  return { kind: 'executed', counts: result, media: mediaPurged, exports: exportsDeleted };
+  return { kind: 'executed', counts: result.counts, media: mediaPurged, exports: deletedKeys.size };
 };
 
 /** Every scheduled deletion now due, least recently held first, so held ones never starve the rest. */
@@ -167,7 +177,14 @@ export const runErasure = async (
     signal,
     logger,
     onlyIds,
-  }: { signal?: AbortSignal; logger?: Logger; onlyIds?: readonly string[] } = {},
+    afterArchives,
+  }: {
+    signal?: AbortSignal;
+    logger?: Logger;
+    onlyIds?: readonly string[];
+    /** Tests only: runs between the archive deletes and the transaction, the window of P-0708. */
+    afterArchives?: () => Promise<void>;
+  } = {},
 ): Promise<ErasureRunCounts> => {
   const scope = onlyIds ? `{${onlyIds.join(',')}}` : null;
   const due = (await database.db.execute(sql`
@@ -181,7 +198,7 @@ export const runErasure = async (
   for (const deletion of due) {
     if (signal?.aborted) break;
     try {
-      const outcome = await eraseOne(database, deps, deletion, signal);
+      const outcome = await eraseOne(database, deps, deletion, signal, afterArchives);
       if (outcome.kind === 'held') {
         await recordHeld(database, deletion.id);
         counts.held += 1;
@@ -212,12 +229,13 @@ export const createErasureRun = (deps: ErasureRunDeps) =>
   defineJob({
     name: 'erasure.run',
     async handle(_payload, { database, logger, signal }) {
-      const refusals = productionRefusals(deps.appEnv);
+      const appEnv = deps.appEnv() ?? '';
+      const refusals = productionRefusals(appEnv);
       if (refusals.length > 0) throw new ErasureRefusedError(refusals);
       const media = deps.media();
       const exports = deps.exports();
       const missing = [...(media.ok ? [] : media.missing), ...(exports.ok ? [] : exports.missing)];
-      if (missing.length > 0 && deps.appEnv !== 'local') {
+      if (missing.length > 0 && appEnv !== 'local') {
         throw new Error(`erasure.run is not configured: set ${missing.join(', ')}`);
       }
       if (missing.length > 0)
