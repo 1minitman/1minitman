@@ -1562,6 +1562,29 @@ export interface components {
                 explained_at: string | null;
             }[];
         };
+        AdminWebhookReplay: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            status: "received";
+        };
+        AdminDriftResync: {
+            /** Format: uuid */
+            user_id: string;
+            role_before: string;
+            role_after: string;
+            /** @enum {string} */
+            store_resync: "requested";
+        };
+        AdminReconciliationItem: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            status: "explained";
+            note: string;
+            /** Format: date-time */
+            explained_at: string;
+        };
         AdminRefundCreate: {
             /** Format: uuid */
             transaction_id: string;
@@ -3014,6 +3037,17 @@ export interface components {
                     [key: string]: unknown;
                 };
             };
+        };
+        AdminMatrixUpdate: {
+            changes: {
+                /** @enum {string} */
+                role: "BASIC" | "PENDING_REVIEW" | "ACTIVE" | "CLASSIC" | "SUPER";
+                key: string;
+                value: boolean | number | null;
+            }[];
+            reason: string;
+            /** Format: uuid */
+            approver_id?: string;
         };
         AdminEscalationsPage: {
             items: components["schemas"]["AdminEscalation"][];
@@ -6345,6 +6379,21 @@ export interface components {
                 valid_to: string | null;
                 is_active: boolean;
             }[];
+        };
+        AdminPriceCreate: {
+            product: string;
+            /** @enum {string} */
+            provider: "app_store" | "google_play" | "flutterwave";
+            amount_usd_cents: number;
+            trial_days: number;
+            reason: string;
+            /** Format: uuid */
+            approver_id?: string;
+        };
+        AdminPriceClose: {
+            reason: string;
+            /** Format: uuid */
+            approver_id?: string;
         };
         AdminPrivacyConsents: {
             /** @description Members by their current state (`v_current_consents`), per kind, version and action; of the `kind` asked when given. Counts only. */

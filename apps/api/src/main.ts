@@ -303,6 +303,8 @@ import {
 } from './modules/verification';
 import {
   createAdminBillingStore,
+  createAdminBillingWrites,
+  registerBillingChangeExecutors,
   createMemberBillingStore,
   invoiceStorageFromEnv,
 } from './modules/billing';
@@ -573,6 +575,8 @@ const adminAccess = createAdminAccess({
 const configNews = (adminId: string, event: AdminEventInput) =>
   adminStream.publishToAdmin(adminId, event);
 registerConfigExecutors(adminAccess.approvalRegistry, configNews);
+// MOD-10-API-10c (P-0528): A21 price and matrix changes on approval.
+registerBillingChangeExecutors(adminAccess.approvalRegistry);
 // MOD-02-API-06: rate limits, vendors and markets; an approved rate-limit change tells every API
 // instance to reload its policies (rule 15).
 registerPlatformExecutors(
@@ -1187,6 +1191,8 @@ const app = createApp({
     // links are signed in R2_BUCKET_INVOICES; without it a rendered receipt answers 503.
     // MOD-10-API-10a: A19, A21–A23 reads on the admin login.
     adminBilling: createAdminBillingStore(adminDatabase),
+    // MOD-10-API-10b: the A19 writes (replay, resync, Mark explained).
+    adminBillingWrites: createAdminBillingWrites(adminDatabase),
     memberBilling: createMemberBillingStore(database, {
       environments: env.APP_ENV === 'production' ? ['production'] : ['production', 'sandbox'],
     }),
