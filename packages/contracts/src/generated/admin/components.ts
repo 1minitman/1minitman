@@ -1303,6 +1303,288 @@ export interface components {
             verdict: "agree" | "disagree";
             reason?: string;
         };
+        AdminSubscriptionPage: {
+            items: components["schemas"]["AdminSubscription"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminSubscription: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            user_id: string;
+            /** @enum {string} */
+            plan: "free" | "premium" | "gold";
+            /** @enum {string} */
+            provider: "app_store" | "google_play" | "flutterwave" | "stripe" | "crypto";
+            /** @enum {string} */
+            environment: "production" | "sandbox";
+            status: string;
+            provider_subscription_id: string;
+            /** Format: date-time */
+            current_period_end: string;
+            cancel_at_period_end: boolean;
+            /** Format: date-time */
+            grace_ends_at: string | null;
+            /** Format: date-time */
+            trial_end: string | null;
+            /** @enum {string|null} */
+            scheduled_plan: "free" | "premium" | "gold" | null;
+            /** Format: date-time */
+            scheduled_change_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        AdminSubscriptionDetail: {
+            subscription: components["schemas"]["AdminSubscription"];
+            events: {
+                event: string;
+                /** @enum {string|null} */
+                from_plan: "free" | "premium" | "gold" | null;
+                /** @enum {string|null} */
+                to_plan: "free" | "premium" | "gold" | null;
+                /** Format: date-time */
+                occurred_at: string;
+            }[];
+            grants: {
+                /** Format: uuid */
+                id: string;
+                source: string;
+                /** @enum {string|null} */
+                plan: "free" | "premium" | "gold" | null;
+                /** Format: date-time */
+                starts_at: string;
+                /** Format: date-time */
+                ends_at: string | null;
+                /** Format: date-time */
+                revoked_at: string | null;
+            }[];
+            transactions: components["schemas"]["AdminTransaction"][];
+            trial: {
+                /** Format: uuid */
+                id: string;
+                /** Format: date-time */
+                started_at: string;
+                /** Format: date-time */
+                ends_at: string;
+                /** Format: date-time */
+                converted_at: string | null;
+                /** Format: date-time */
+                cancelled_at: string | null;
+            } | null;
+            lapse_choice: {
+                to_role: string | null;
+                /** Format: date-time */
+                hide_until: string | null;
+                /** Format: date-time */
+                created_at: string;
+            } | null;
+        };
+        AdminTransaction: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            user_id: string;
+            /** Format: uuid */
+            subscription_id: string | null;
+            product: string;
+            /** @enum {string} */
+            provider: "app_store" | "google_play" | "flutterwave" | "stripe" | "crypto";
+            provider_transaction_id: string;
+            /** @enum {string} */
+            environment: "production" | "sandbox";
+            kind: string;
+            status: string;
+            amount_usd_cents: number;
+            proration_credit_usd_cents: number;
+            charged_amount_minor: number | null;
+            charged_currency: string | null;
+            payment_method: string;
+            three_ds_required: boolean | null;
+            failure_code: string | null;
+            /** Format: date-time */
+            fulfilment_pending_at: string | null;
+            /** Format: date-time */
+            occurred_at: string;
+        };
+        AdminTransactionPage: {
+            items: components["schemas"]["AdminTransaction"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminTransactionDetail: {
+            transaction: components["schemas"]["AdminTransaction"];
+            invoice: {
+                /** Format: uuid */
+                id: string;
+                number: string;
+                total_usd_cents: number;
+                rendered: boolean;
+            } | null;
+            refunds: {
+                /** Format: uuid */
+                id: string;
+                amount_usd_cents: number;
+                status: string;
+                reason: string;
+                /** Format: date-time */
+                created_at: string;
+            }[];
+        };
+        AdminPendingFulfilmentPage: {
+            items: components["schemas"]["AdminPendingFulfilment"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminPendingFulfilment: {
+            transaction: components["schemas"]["AdminTransaction"];
+            /** @enum {string} */
+            cause: "subscription_exists" | "subscription_changed" | "badge_unfulfilled" | "other";
+            /** @enum {string} */
+            refund_path: "/admin/v1/billing/refunds";
+        };
+        AdminInvoicePage: {
+            items: components["schemas"]["AdminInvoice"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminInvoice: {
+            /** Format: uuid */
+            id: string;
+            number: string;
+            /** Format: uuid */
+            user_id: string;
+            /** Format: uuid */
+            transaction_id: string;
+            total_usd_cents: number;
+            /** @enum {string} */
+            billed_via: "app_store" | "google_play" | "flutterwave" | "stripe" | "crypto";
+            /** Format: date-time */
+            issued_at: string;
+            rendered: boolean;
+        };
+        AdminInvoicePdfLink: {
+            /** Format: uri */
+            url: string;
+            /** Format: date-time */
+            expires_at: string;
+        };
+        AdminRoleDrift: {
+            items: {
+                /** Format: uuid */
+                user_id: string;
+                cached_role: string | null;
+                computed_role: string | null;
+                /** @enum {string|null} */
+                cached_plan: "free" | "premium" | "gold" | null;
+                /** @enum {string|null} */
+                computed_plan: "free" | "premium" | "gold" | null;
+            }[];
+            truncated: boolean;
+        };
+        AdminWebhookPage: {
+            items: components["schemas"]["AdminWebhook"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminWebhook: {
+            /** Format: uuid */
+            id: string;
+            provider: string;
+            event_id: string;
+            event_type: string;
+            signature_valid: boolean;
+            status: string;
+            attempts: number;
+            last_error: string | null;
+            permanent: boolean;
+            /** Format: date-time */
+            received_at: string;
+            /** Format: date-time */
+            processed_at: string | null;
+        };
+        AdminWebhookDetail: {
+            webhook: components["schemas"]["AdminWebhook"];
+            payload?: unknown;
+            attempt_log: {
+                [key: string]: unknown;
+            }[];
+        };
+        AdminReconciliationPage: {
+            items: components["schemas"]["AdminReconciliationRun"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminReconciliationRun: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            provider: "app_store" | "google_play" | "flutterwave" | "stripe" | "crypto";
+            /** Format: date-time */
+            range_from: string;
+            /** Format: date-time */
+            range_to: string;
+            status: string;
+            matched: number;
+            missing_ours: number;
+            missing_provider: number;
+            amount_mismatch: number;
+            status_mismatch: number;
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            finished_at: string | null;
+        };
+        AdminReconciliationDetail: {
+            run: components["schemas"]["AdminReconciliationRun"];
+            items: {
+                /** Format: uuid */
+                id: string;
+                kind: string;
+                provider_transaction_id: string;
+                /** Format: uuid */
+                transaction_id: string | null;
+                status: string;
+                note: string | null;
+                /** Format: date-time */
+                explained_at: string | null;
+            }[];
+        };
+        AdminWebhookReplay: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            status: "received";
+        };
+        AdminDriftResync: {
+            /** Format: uuid */
+            user_id: string;
+            role_before: string;
+            role_after: string;
+            /** @enum {string} */
+            store_resync: "requested";
+        };
+        AdminReconciliationItem: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            status: "explained";
+            note: string;
+            /** Format: date-time */
+            explained_at: string;
+        };
         AdminRefundCreate: {
             /** Format: uuid */
             transaction_id: string;
@@ -2295,6 +2577,82 @@ export interface components {
             /** Format: date-time */
             visible_until?: string | null;
         };
+        AdminCmsSettingList: {
+            items: components["schemas"]["AdminCmsSetting"][];
+        };
+        AdminCmsSetting: {
+            key: string;
+            value?: unknown;
+            version: number;
+            etag: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** Format: uuid */
+            updated_by: string | null;
+            /** @description A change needs a second admin’s approval. */
+            approval: boolean;
+            /**
+             * Format: uuid
+             * @description A request waiting for a decision.
+             */
+            pending_approval_id: string | null;
+        };
+        AdminCmsSettingPut: {
+            value?: unknown;
+            reason: string;
+            /** Format: uuid */
+            approver_id?: string;
+        };
+        AdminCmsRedirectList: {
+            items: components["schemas"]["AdminCmsRedirect"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminCmsRedirect: {
+            /** Format: uuid */
+            id: string;
+            from_path: string;
+            to_target: string | null;
+            code: 301 | 302 | 410;
+            /** @enum {string|null} */
+            locale: "en" | "pcm" | "fr" | null;
+            /** @enum {string} */
+            source: "manual" | "slug_change" | "import";
+            /** Format: date-time */
+            expires_at: string | null;
+            hits: number;
+            /** Format: date-time */
+            last_hit_at: string | null;
+            /** Format: uuid */
+            created_by: string | null;
+            /** Format: date-time */
+            created_at: string;
+            etag: string;
+        };
+        AdminCmsRedirectCreate: {
+            from_path: string;
+            to_target: string | null;
+            code: 301 | 302 | 410;
+            /** @enum {string|null} */
+            locale?: "en" | "pcm" | "fr" | null;
+            /** Format: date-time */
+            expires_at?: string | null;
+            reason: string;
+        };
+        AdminCmsRedirectPatch: {
+            to_target?: string | null;
+            code?: 301 | 302 | 410;
+            /** @enum {string|null} */
+            locale?: "en" | "pcm" | "fr" | null;
+            /** Format: date-time */
+            expires_at?: string | null;
+            reason: string;
+        };
+        AdminCmsRedirectDelete: {
+            reason: string;
+        };
         AdminMarketLanguageList: {
             items: components["schemas"]["AdminCatalogueLanguage"][];
         };
@@ -2742,6 +3100,30 @@ export interface components {
         AdminEmailSuppressionRemove: {
             email: string;
             reason: string;
+        };
+        AdminEntitlementMatrix: {
+            version: number;
+            entitlements: {
+                key: string;
+                value_type: string;
+                description: string;
+            }[];
+            values: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        AdminMatrixUpdate: {
+            changes: {
+                /** @enum {string} */
+                role: "BASIC" | "PENDING_REVIEW" | "ACTIVE" | "CLASSIC" | "SUPER";
+                key: string;
+                value: boolean | number | null;
+            }[];
+            reason: string;
+            /** Format: uuid */
+            approver_id?: string;
         };
         AdminEscalationsPage: {
             items: components["schemas"]["AdminEscalation"][];
@@ -3928,6 +4310,132 @@ export interface components {
             reason_code?: string;
             reason: string;
         };
+        MemberActionResult: {
+            /** Format: uuid */
+            member_id: string;
+            changed: string[];
+        };
+        MemberRectify: {
+            reason: string;
+            first_name?: string;
+            last_name?: string | null;
+            /** @enum {string} */
+            locale?: "en" | "pcm" | "fr";
+            country?: string;
+        };
+        MemberReason: {
+            reason: string;
+        };
+        MemberContentClear: {
+            reason: string;
+            fields: ("bio" | "status_note" | "job_title" | "employer")[];
+            reason_code: string;
+        };
+        MemberSessionsRevoked: {
+            /** Format: uuid */
+            member_id: string;
+            revoked: number;
+        };
+        MemberBulkSessionsRevoked: {
+            results: {
+                /** Format: uuid */
+                member_id: string;
+                /** @enum {string} */
+                outcome: "revoked" | "not_found";
+                revoked: number;
+            }[];
+        };
+        MemberBulkSessionsRevoke: {
+            reason: string;
+            member_ids: string[];
+        };
+        MemberGrant: {
+            /** Format: uuid */
+            grant_id: string;
+            /** @enum {string} */
+            plan: "premium" | "gold";
+            /** Format: date-time */
+            ends_at: string;
+            role: string;
+        };
+        MemberGrantCreate: {
+            reason: string;
+            /** @enum {string} */
+            plan: "premium" | "gold";
+            /** Format: date-time */
+            ends_at: string;
+        };
+        MemberCredit: {
+            /** Format: uuid */
+            credit_id: string;
+            days: number;
+            applied: boolean;
+        };
+        MemberCreditCreate: {
+            reason: string;
+            days: number;
+            /** @enum {string} */
+            credit_reason: "service_issue" | "goodwill";
+        };
+        MemberBanRequest: {
+            reason: string;
+            reason_code: string;
+            /** Format: uuid */
+            approver_id?: string;
+        };
+        MemberUnbanRequest: {
+            reason: string;
+            /** Format: uuid */
+            approver_id?: string;
+        };
+        MemberDuplicateResolve: {
+            reason: string;
+            /** Format: uuid */
+            keep_id: string;
+            /** Format: uuid */
+            close_id: string;
+            /** @enum {string} */
+            outcome: "ban_evasion" | "innocent";
+            reason_code?: string;
+            /** Format: uuid */
+            approver_id?: string;
+        };
+        AdminSanction: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            member_id: string;
+            /** @enum {string} */
+            kind: "restricted" | "suspended" | "banned";
+            scope: ("new_conversations" | "direct_specs" | "group_posts" | "discovery" | "spotlight")[];
+            reason_code: string;
+            member_message_key: string | null;
+            starts_at: string;
+            ends_at: string | null;
+            lifted_at: string | null;
+            /** Format: uuid */
+            lifted_by: string | null;
+            paid_days_credited: number;
+            /** @enum {string} */
+            account_status: "onboarding" | "active" | "restricted" | "suspended" | "banned" | "deletion_pending" | "deleted";
+        };
+        AdminRestrictionCreate: {
+            scope?: ("new_conversations" | "direct_specs" | "group_posts" | "discovery" | "spotlight")[];
+            reason_code: string;
+            duration_hours?: number;
+            /** Format: date-time */
+            ends_at?: string;
+            reason: string;
+        };
+        AdminSanctionLift: {
+            credit_days?: number;
+            reason: string;
+        };
+        AdminSuspensionCreate: {
+            reason_code: string;
+            days?: number;
+            reason: string;
+        };
         MemberReveal: {
             /** Format: uuid */
             member_id: string;
@@ -4033,6 +4541,12 @@ export interface components {
             /** Format: date-time */
             last_active_at: string | null;
             has_photo: boolean;
+            photo: {
+                /** Format: uri */
+                url: string | null;
+                /** Format: date-time */
+                url_expires_at: string | null;
+            };
             banners: {
                 /** @enum {string} */
                 kind: "restricted" | "suspended" | "banned" | "deletion_pending" | "role_drift";
@@ -4231,6 +4745,10 @@ export interface components {
                     items: {
                         /** Format: uuid */
                         media_id: string;
+                        /** Format: uri */
+                        url: string | null;
+                        /** Format: date-time */
+                        url_expires_at: string | null;
                         kind: string;
                         status: string;
                         face_match: string;
@@ -4257,6 +4775,10 @@ export interface components {
                     items: {
                         /** Format: uuid */
                         id: string;
+                        /** Format: uri */
+                        url: string | null;
+                        /** Format: date-time */
+                        url_expires_at: string | null;
                         kind: string;
                         status: string;
                         face_match: string;
@@ -4296,6 +4818,10 @@ export interface components {
                         voice: {
                             /** Format: uuid */
                             media_id: string;
+                            /** Format: uri */
+                            url: string | null;
+                            /** Format: date-time */
+                            url_expires_at: string | null;
                             duration_ms: number | null;
                             status: string | null;
                             moderation_status: string | null;
@@ -4324,6 +4850,10 @@ export interface components {
                         voice: {
                             /** Format: uuid */
                             media_id: string;
+                            /** Format: uri */
+                            url: string | null;
+                            /** Format: date-time */
+                            url_expires_at: string | null;
                             duration_ms: number | null;
                             status: string | null;
                             moderation_status: string | null;
@@ -5873,96 +6403,6 @@ export interface components {
              */
             approver_id?: string;
         };
-        AdminIncidentPage: {
-            items: components["schemas"]["AdminIncident"][];
-            next_cursor: string | null;
-            prev_cursor: string | null;
-            has_more: boolean;
-            count_estimate?: number;
-        };
-        AdminIncident: {
-            /** Format: uuid */
-            id: string;
-            public_ref: string;
-            title: string;
-            severity: number;
-            /** @enum {string} */
-            category: "account_takeover" | "credential_stuffing" | "password_spraying" | "otp_abuse" | "scraping" | "data_breach" | "scam_wave" | "vendor_outage" | "admin_access_abuse" | "other";
-            /** @enum {string} */
-            status: "open" | "contained" | "resolved" | "post_mortem";
-            /** Format: uuid */
-            owner_admin_id: string | null;
-            /** Format: date-time */
-            aware_at: string;
-            /** Format: date-time */
-            contained_at: string | null;
-            /** Format: date-time */
-            resolved_at: string | null;
-            /** Format: date-time */
-            regulator_notified_at: string | null;
-            regulator_reference: string | null;
-            regulator_notice: string | null;
-            member_impact_count: number | null;
-            summary: string | null;
-            post_mortem_url: string | null;
-            links: components["schemas"]["IncidentLink"][];
-            timeline: components["schemas"]["IncidentTimelineEntry"][];
-            breach_clock: components["schemas"]["IncidentBreachClock"];
-            /** Format: uuid */
-            created_by: string | null;
-            /** Format: date-time */
-            created_at: string;
-            /** Format: date-time */
-            updated_at: string;
-        };
-        IncidentLink: {
-            /** @enum {string} */
-            kind: "detection" | "security_alert" | "chain_run";
-            /** Format: uuid */
-            id: string;
-        };
-        IncidentTimelineEntry: {
-            /** Format: date-time */
-            at: string;
-            /** Format: uuid */
-            admin_id: string | null;
-            note: string;
-        };
-        IncidentBreachClock: {
-            /** Format: date-time */
-            deadline: string;
-            /** Format: date-time */
-            notified_at: string | null;
-            overdue: boolean;
-        } | null;
-        AdminIncidentCreate: {
-            title: string;
-            severity: number;
-            /** @enum {string} */
-            category: "account_takeover" | "credential_stuffing" | "password_spraying" | "otp_abuse" | "scraping" | "data_breach" | "scam_wave" | "vendor_outage" | "admin_access_abuse" | "other";
-            summary?: string;
-            /** Format: date-time */
-            aware_at?: string;
-            member_impact_count?: number;
-            links?: components["schemas"]["IncidentLink"][];
-            reason: string;
-        };
-        AdminIncidentPatch: {
-            /** @enum {string} */
-            status?: "open" | "contained" | "resolved" | "post_mortem";
-            /** Format: uuid */
-            owner_admin_id?: string | null;
-            note?: string;
-            member_impact_count?: number | null;
-            summary?: string | null;
-            /** Format: date-time */
-            regulator_notified_at?: string;
-            regulator_reference?: string;
-            regulator_notice?: string;
-            post_mortem_url?: string | null;
-            links?: components["schemas"]["IncidentLink"][];
-            reason: string;
-        };
         AdminNotificationPage: {
             items: components["schemas"]["AdminNotification"][];
             next_cursor: string | null;
@@ -6040,6 +6480,20 @@ export interface components {
             status: "queued" | "batched" | "throttled" | "sent" | "delivered" | "opened" | "failed" | "suppressed";
             provider: string | null;
         };
+        AdminOffers: {
+            enabled: boolean;
+            items: {
+                /** Format: uuid */
+                id: string;
+                slug: string;
+                type: string;
+                status: string;
+                /** Format: date-time */
+                starts_at: string;
+                /** Format: date-time */
+                ends_at: string;
+            }[];
+        };
         AdminPermissionList: {
             items: components["schemas"]["AdminPermission"][];
         };
@@ -6053,6 +6507,50 @@ export interface components {
             requires_reauth: boolean;
             allowed_scopes: ("global" | "country" | "city" | "queue" | "own")[];
             depends_on: string[];
+        };
+        AdminPlans: {
+            items: {
+                /** @enum {string} */
+                code: "free" | "premium" | "gold";
+                rank: number;
+                grants_role: string | null;
+                name_key: string;
+                is_active: boolean;
+            }[];
+        };
+        AdminPrices: {
+            items: {
+                /** Format: uuid */
+                id: string;
+                product: string;
+                version: number;
+                /** @enum {string} */
+                provider: "app_store" | "google_play" | "flutterwave" | "stripe" | "crypto";
+                provider_product_id: string;
+                amount_usd_cents: number;
+                interval: string;
+                trial_days: number;
+                /** Format: date-time */
+                valid_from: string;
+                /** Format: date-time */
+                valid_to: string | null;
+                is_active: boolean;
+            }[];
+        };
+        AdminPriceCreate: {
+            product: string;
+            /** @enum {string} */
+            provider: "app_store" | "google_play" | "flutterwave";
+            amount_usd_cents: number;
+            trial_days: number;
+            reason: string;
+            /** Format: uuid */
+            approver_id?: string;
+        };
+        AdminPriceClose: {
+            reason: string;
+            /** Format: uuid */
+            approver_id?: string;
         };
         AdminPrivacyConsents: {
             /** @description Members by their current state (`v_current_consents`), per kind, version and action; of the `kind` asked when given. Counts only. */
@@ -6117,6 +6615,81 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
+        AdminPrivacyDeletions: {
+            items: components["schemas"]["AdminDeletionItem"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminDeletionItem: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            user_id: string;
+            status: components["schemas"]["DeletionStatus"];
+            /** @enum {string} */
+            source: "member" | "admin_duplicate" | "admin_erase" | "privacy_request";
+            /** Format: date-time */
+            requested_at: string;
+            /** Format: date-time */
+            scheduled_for: string;
+            /** Format: date-time */
+            reminder_sent_at: string | null;
+            /** Format: date-time */
+            cancelled_at: string | null;
+            /** Format: date-time */
+            executed_at: string | null;
+            store_cancel_warned: boolean;
+            /** Format: date-time */
+            web_billing_cancelled_at: string | null;
+            /** @description `has_legal_hold(user)`: a live hold, or one waiting for approval, covers the member. */
+            has_legal_hold: boolean;
+            /** @description The covering hold’s LH reference (null when none). Only for an admin who also holds `privacy.legal_holds`; absent otherwise. */
+            legal_hold_ref?: string | null;
+        };
+        /** @enum {string} */
+        DeletionStatus: "scheduled" | "cancelled" | "executed" | "failed";
+        AdminEraseNow: {
+            reason: string;
+            /** Format: uuid */
+            approver_id?: string;
+        };
+        AdminDataExportPage: {
+            items: components["schemas"]["AdminDataExport"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminDataExport: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            user_id: string;
+            status: components["schemas"]["DataExportStatus"];
+            /** Format: date */
+            requested_on: string;
+            /** Format: date-time */
+            requested_at: string;
+            /** Format: date-time */
+            ready_at: string | null;
+            bytes: string | null;
+            /** Format: date-time */
+            link_expires_at: string | null;
+            /** Format: date-time */
+            downloaded_at: string | null;
+            error: string | null;
+            /** Format: uuid */
+            privacy_request_id: string | null;
+            /** @description The linked privacy request’s public reference (`privacy_requests.public_ref`). */
+            privacy_request_ref: string | null;
+        };
+        /** @enum {string} */
+        DataExportStatus: "requested" | "building" | "held" | "ready" | "expired" | "failed";
+        AdminDataExportReason: {
+            reason: string;
+        };
         AdminPromptDecision: {
             /** Format: uuid */
             answer_id: string;
@@ -6129,6 +6702,19 @@ export interface components {
             decision: "approve" | "remove";
             reason_code?: string;
             reason: string;
+        };
+        AdminRevenue: {
+            rows: {
+                /** Format: date */
+                day: string;
+                provider: string;
+                product: string;
+                country: string;
+                paid_count: number;
+                gross_usd_cents: number;
+                refunds_usd_cents: number;
+            }[];
+            include_sandbox: boolean;
         };
         AdminReportPage: {
             items: components["schemas"]["AdminReport"][];
@@ -6810,7 +7396,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            author_kind: "member" | "agent" | "system";
+            author_kind: "member" | "agent" | "system" | "visitor";
             /** Format: uuid */
             author_admin_id: string | null;
             agent_display_name: string | null;
@@ -7000,6 +7586,33 @@ export interface components {
              */
             recipient_kind: "member" | "admin";
             reason: string;
+        };
+        AdminTrialPage: {
+            items: components["schemas"]["AdminTrial"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminTrial: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            user_id: string;
+            /** @enum {string} */
+            plan: "free" | "premium" | "gold";
+            /** @enum {string} */
+            provider: "app_store" | "google_play" | "flutterwave" | "stripe" | "crypto";
+            /** Format: uuid */
+            subscription_id: string | null;
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            ends_at: string;
+            /** Format: date-time */
+            converted_at: string | null;
+            /** Format: date-time */
+            cancelled_at: string | null;
         };
     };
     responses: never;
