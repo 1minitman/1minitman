@@ -6,8 +6,11 @@ import { requestContext } from '../../platform/http/middleware';
 import { errorHandler, problemResponse } from '../../platform/http/problem';
 import { createRouter } from '../../platform/http/router';
 import { createLogger } from '../../platform/logger';
+import { createMemoryRateLimiter, type RateLimits } from '../../platform/rate-limit';
+import type { RateLimitPolicy } from '../../platform/rate-limit/policies';
 import { ProblemError } from '../../platform/errors';
 import { mountSupportRoutes, SUPPORT_TICKET_PAGE, type SupportStore } from './index';
+import { FEEDBACK_SEND_POLICY, SUPPORT_MESSAGES_POLICY } from './http/support-routes';
 
 // MOD-14-API-02 (P-0544): the support routes over stub guards and a stub store (the definers, row
 // security and the isolation per route are the integration test's).
@@ -81,11 +84,33 @@ const recording = (refuse?: string) => {
   return { store, calls };
 };
 
-const appWith = (store?: SupportStore) => {
+/** The limiter with these policy rows (none: nothing is enforced, as before the owner seeds). */
+const limits = (...keys: string[]): RateLimits => {
+  const rows = new Map<string, RateLimitPolicy>(
+    keys.map((key) => [
+      key,
+      {
+        key,
+        scope: 'account',
+        maxRequests: 1,
+        windowSeconds: 60,
+        lockoutSeconds: null,
+        algorithm: 'fixed_window',
+        isActive: true,
+      } as RateLimitPolicy,
+    ]),
+  );
+  return {
+    policies: { get: (key) => rows.get(key), reload: () => Promise.resolve(), loaded: true },
+    limiter: createMemoryRateLimiter(),
+  };
+};
+
+const appWith = (store?: SupportStore, rateLimits: RateLimits = limits()) => {
   const app = createRouter().basePath('/v1');
   app.use('*', requestContext(createLogger('error')));
   app.onError(errorHandler);
-  mountSupportRoutes(app, { guards, ...(store ? { store } : {}) });
+  mountSupportRoutes(app, { guards, rateLimits, ...(store ? { store } : {}) });
   return app;
 };
 const AUTH = { authorization: 'Bearer t', 'Content-Type': 'application/json' };
@@ -203,5 +228,27 @@ describe('support routes', () => {
     expect(
       (await post(bare, '/feedback', { client_id: crypto.randomUUID(), rating: 3 })).status,
     ).toBe(503);
+  });
+
+  test('rate limits: support.messages counts a new ticket and a reply per member, feedback.send feedback; reads are never counted (P-0684)', async () => {
+    const { store } = recording();
+    const app = appWith(store, limits(SUPPORT_MESSAGES_POLICY, FEEDBACK_SEND_POLICY));
+    const message = () => ({ client_id: crypto.randomUUID(), body: 'Hello' });
+    expect((await post(app, '/support/tickets', message())).status).toBe(201);
+    const limited = await post(app, '/support/tickets', message());
+    expect(limited.status).toBe(429);
+    expect(((await limited.json()) as { type: string }).type).toContain('rate_limited');
+    expect((await post(app, `/support/tickets/${ticket(1).id}/messages`, message())).status).toBe(
+      429,
+    );
+    expect(
+      (await post(app, '/feedback', { client_id: crypto.randomUUID(), rating: 3 })).status,
+    ).toBe(204);
+    expect(
+      (await post(app, '/feedback', { client_id: crypto.randomUUID(), rating: 3 })).status,
+    ).toBe(429);
+    for (let i = 0; i < 3; i += 1) {
+      expect((await app.request('/v1/support/tickets', { headers: AUTH })).status).toBe(200);
+    }
   });
 });
