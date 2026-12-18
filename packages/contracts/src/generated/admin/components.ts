@@ -4377,6 +4377,29 @@ export interface components {
             /** @enum {string} */
             credit_reason: "service_issue" | "goodwill";
         };
+        MemberBanRequest: {
+            reason: string;
+            reason_code: string;
+            /** Format: uuid */
+            approver_id?: string;
+        };
+        MemberUnbanRequest: {
+            reason: string;
+            /** Format: uuid */
+            approver_id?: string;
+        };
+        MemberDuplicateResolve: {
+            reason: string;
+            /** Format: uuid */
+            keep_id: string;
+            /** Format: uuid */
+            close_id: string;
+            /** @enum {string} */
+            outcome: "ban_evasion" | "innocent";
+            reason_code?: string;
+            /** Format: uuid */
+            approver_id?: string;
+        };
         AdminSanction: {
             /** Format: uuid */
             id: string;

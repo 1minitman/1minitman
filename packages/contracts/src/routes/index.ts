@@ -30,6 +30,7 @@ export * from './member-signin';
 export * from './member-signup';
 export * from './member-account-status';
 export * from './member-admin-actions';
+export * from './member-bans';
 export * from './admin-sanctions';
 export * from './member-onboarding';
 export * from './member-recovery';
