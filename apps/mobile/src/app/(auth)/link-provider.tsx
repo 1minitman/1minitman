@@ -1,0 +1,199 @@
+import { Button, OtpInput, Text, TextField } from '@1minitman/ui-native';
+import { useRouter, type Href } from 'expo-router';
+import { useState } from 'react';
+import { Pressable, ScrollView, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { AuthHeader } from '@/components/auth/auth-header';
+import { ErrorText } from '@/components/feedback';
+import { oauthCalls } from '@/lib/auth/oauth';
+import { session } from '@/lib/auth/session';
+import { isCompleteCode } from '@/lib/auth/sign-in';
+import { linkFor } from '@/lib/auth/sign-in-links';
+import { messageKeyFor, toAppError } from '@/lib/errors';
+import { fillMessage } from '@/lib/format';
+import { messageOr, useTranslate } from '@/lib/i18n';
+import { useSignInStore } from '@/stores/sign-in';
+
+/**
+ * S2 Link Google or Apple to your account (MOD-03-MOB-04; board M-S2). The provider's verified
+ * e-mail belongs to an account it is not linked to: nothing is linked until the member proves the
+ * account, with its password or a code by e-mail, whichever the API offers (rule 16). Then the
+ * provider is linked and the member signed in (L4), or the device confirmed first (L2).
+ */
+export default function LinkProvider() {
+  const t = useTranslate();
+  const router = useRouter();
+  const pending = useSignInStore((state) => state.providerLink);
+  const store = useSignInStore();
+  const [password, setPassword] = useState('');
+  const [revealed, setRevealed] = useState(false);
+  const [byCode, setByCode] = useState(false);
+  const [code, setCode] = useState('');
+  const [fieldError, setFieldError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const forgot = linkFor('forgot');
+
+  if (!pending) return null;
+  const { provider, link } = pending;
+  const name = t(`auth.provider.${provider}`);
+  const withPassword = link.proofs.includes('password') && !byCode;
+  const canCode = link.proofs.includes('code');
+
+  const sendCode = async () => {
+    if (busy) return;
+    setBusy(true);
+    setFailure(null);
+    try {
+      await oauthCalls.startLinkCode(link.linkToken);
+      setByCode(true);
+    } catch (thrown) {
+      setFailure(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const confirm = async () => {
+    if (busy) return;
+    setFailure(null);
+    setFieldError(null);
+    if (withPassword && password === '') {
+      setFieldError(fillMessage(t('error.field.required'), { label: t('auth.link.password') }));
+      return;
+    }
+    setBusy(true);
+    try {
+      const result = await oauthCalls.link(link.linkToken, withPassword ? { password } : { code });
+      if (result.kind === 'confirm_device') {
+        store.confirmDevice({
+          token: result.pendingToken,
+          expiresAt: result.pendingExpiresAt,
+          channels: result.channels,
+        });
+        router.push('/verify-device');
+        return;
+      }
+      const begun = await session.begin(result.pair).then(
+        () => true,
+        () => false,
+      );
+      store.signedIn(result.newDevice);
+      router.replace(begun ? '/signed-in' : '/');
+    } catch (thrown) {
+      const error = toAppError(thrown);
+      if (error.reason === 'invalid_credentials') {
+        setPassword('');
+        setFieldError(t('auth.signIn.wrongPassword'));
+      } else {
+        setFailure(messageOr(t, messageKeyFor(error), 'error.internal'));
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <SafeAreaView className="flex-1 bg-bg" testID="linkProvider">
+      <ScrollView contentContainerClassName="grow px-4 pb-4" keyboardShouldPersistTaps="handled">
+        <AuthHeader onBack={() => router.back()} />
+        <View className="mt-5 gap-2">
+          <Text variant="h1" accessibilityRole="header">
+            {fillMessage(t('auth.link.title'), { provider: name })}
+          </Text>
+          <Text muted testID="linkProvider.body">
+            {fillMessage(t('auth.link.body'), { email: link.emailHint })}
+          </Text>
+        </View>
+
+        {withPassword ? (
+          <View className="mt-7 gap-2">
+            <TextField
+              label={t('auth.link.password')}
+              value={password}
+              onChangeText={(value) => {
+                setPassword(value);
+                setFieldError(null);
+              }}
+              secure
+              toggle={{
+                showText: t('auth.signIn.show'),
+                hideText: t('auth.signIn.hide'),
+                showLabel: t('auth.signIn.showPassword'),
+                hideLabel: t('auth.signIn.hidePassword'),
+                testID: 'linkProvider.toggle',
+              }}
+              revealed={revealed}
+              onRevealedChange={setRevealed}
+              autoComplete="current-password"
+              textContentType="password"
+              error={fieldError}
+              testID="linkProvider.password"
+            />
+            {forgot ? (
+              <Pressable
+                accessibilityRole="link"
+                testID="linkProvider.forgot"
+                onPress={() => router.push(forgot as Href)}
+              >
+                <Text variant="body-sm" className="font-title underline">
+                  {t('auth.signIn.forgot')}
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
+        {byCode ? (
+          <View className="mt-7">
+            <OtpInput
+              value={code}
+              onChangeText={setCode}
+              editable={!busy}
+              accessibilityLabel={t('auth.resetCode.label')}
+              testID="linkProvider.code"
+            />
+          </View>
+        ) : null}
+        {canCode && !byCode ? (
+          <Pressable
+            accessibilityRole="button"
+            className="mt-2 min-h-11 justify-center self-start"
+            testID="linkProvider.emailCode"
+            onPress={() => void sendCode()}
+          >
+            <Text variant="body-sm" className="font-title underline">
+              {t('auth.link.emailCode')}
+            </Text>
+          </Pressable>
+        ) : null}
+
+        <View className="mt-2 rounded bg-surface p-3">
+          <Text variant="body-sm" muted>
+            {fillMessage(t('auth.link.note'), { provider: name })}
+          </Text>
+        </View>
+        {failure ? (
+          <View className="mt-4">
+            <ErrorText testID="linkProvider.error">{failure}</ErrorText>
+          </View>
+        ) : null}
+
+        <View className="flex-1" />
+        <View className="mt-6 gap-2">
+          <Button
+            label={t('auth.link.submit')}
+            testID="linkProvider.confirm"
+            disabled={busy || (byCode && !isCompleteCode(code))}
+            onPress={() => void confirm()}
+          />
+          <Button
+            label={t('auth.link.notNow')}
+            variant="ghost"
+            testID="linkProvider.notNow"
+            onPress={() => router.back()}
+          />
+        </View>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
