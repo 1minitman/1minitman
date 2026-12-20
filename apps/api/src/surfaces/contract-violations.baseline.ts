@@ -103,8 +103,6 @@ export const CONTRACT_VIOLATIONS: Record<string, string> = {
     'measured 16 Dec 2026 (P-0616 part a); triage pending: unwired 503 not declared: contract gap',
   'member GET /legal/{kind} 200 schema:id':
     'measured 16 Dec 2026 (P-0616 part a); triage pending: 200/201 body differs from its schema: route or fixture',
-  'member GET /me/trusted-contacts 200 schema:items.*.id':
-    'measured 17 Dec 2026 (P-0616 part a, after #624): route gap: GAP-MOD13-22',
   'member PATCH /conversations/{id} 429 undeclared':
     'measured 16 Dec 2026 (P-0616 part a); triage pending: rate-limit 429 not declared on a rate-limited route: contract gap',
   'member POST /auth/device/start 422 schema:request_id':
@@ -175,10 +173,6 @@ export const CONTRACT_VIOLATIONS: Record<string, string> = {
     'measured 16 Dec 2026 (P-0616 part a); triage pending: problem code media_not_ready not declared for 409: contract gap',
   'member POST /me/security/sign-ins/{id}/answer 503 schema:request_id':
     'measured 16 Dec 2026 (P-0616 part a); triage pending: problem body from a test router without the request context (no request_id): likely harness',
-  'member POST /me/trusted-contacts 404 undeclared':
-    'measured 17 Dec 2026 (P-0616 part a, after #624): route gap: GAP-MOD13-23',
-  'member POST /meetups/{id}/cancel 503 code:maintenance':
-    'measured 17 Dec 2026 (P-0616 part a, after #624): route gap: GAP-MOD13-25',
   'member POST /reports 401 schema:request_id':
     'measured 16 Dec 2026 (P-0616 part a); triage pending: problem body from a test router without the request context (no request_id): likely harness',
   'member PUT /me/password 503 schema:request_id':
@@ -191,6 +185,4 @@ export const CONTRACT_VIOLATIONS: Record<string, string> = {
     'measured 16 Dec 2026 (P-0616 part a); triage pending: status 404 not declared: contract gap or test artefact',
   'public GET /legal/{kind}/versions 200 schema:versions.*.id':
     'measured 16 Dec 2026 (P-0616 part a); triage pending: 200/201 body differs from its schema: route or fixture',
-  'public GET /share/{token} 503 undeclared':
-    'measured 17 Dec 2026 (P-0616 part a, after #624): route gap: GAP-MOD13-24',
 };
