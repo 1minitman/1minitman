@@ -39,6 +39,7 @@
     "paths-me.json",
     "paths-media.json",
     "paths-members.json",
+    "paths-members-id.json",
     "paths-network.json",
     "paths-notifications.json",
     "paths-offers.json",

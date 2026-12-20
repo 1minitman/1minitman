@@ -54,6 +54,13 @@ describe('openapi parts', () => {
     expect(partKey('/admin/v1/me', PREFIX)).toBe('me');
     expect(partKey('/health', PREFIX)).toBe('_root');
     expect(() => partKey('/admin/v1/{id}/x', PREFIX)).toThrow('No part name');
+    // P-0711: a RECORD_PARTS segment's paths under one record are a part of their own.
+    expect(partKey('/admin/v1/members', PREFIX)).toBe('members');
+    expect(partKey('/admin/v1/members/search', PREFIX)).toBe('members');
+    expect(partKey('/admin/v1/members/sessions/revoke', PREFIX)).toBe('members');
+    expect(partKey('/admin/v1/members/{id}', PREFIX)).toBe('members-id');
+    expect(partKey('/admin/v1/members/{id}/bans/{rid}/lift', PREFIX)).toBe('members-id');
+    expect(partKey('/admin/v1/groups/{id}/members/{userId}/remove', PREFIX)).toBe('groups');
   });
 
   test('schemas go with the one part that reaches them; the rest stay shared', () => {
