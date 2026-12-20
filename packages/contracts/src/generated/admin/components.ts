@@ -6884,6 +6884,72 @@ export interface components {
             /** Format: uuid */
             approver_id?: string;
         };
+        AdminPrivacyRetention: {
+            /** @description False when the job queue cannot be read (no worker yet, or no grant): runs are then null. */
+            runs_available: boolean;
+            rules: components["schemas"]["RetentionRule"][];
+            /** @description The four compliance checks, our proposal pending the specification (GAP-MOD16-57). */
+            checks: components["schemas"]["RetentionCheck"][];
+        };
+        RetentionRule: {
+            id: string;
+            data: string;
+            kept_for: string;
+            then: string;
+            source: string;
+            jobs: components["schemas"]["RetentionJob"][];
+        };
+        RetentionJob: {
+            name: string;
+            schedule: string | null;
+            cron: string | null;
+            /**
+             * Format: date-time
+             * @description From the cron when it is a simple daily, hourly or every-n-minutes one; else null.
+             */
+            next_run: string | null;
+            last_run: components["schemas"]["RetentionRun"];
+            failures_7d: number | null;
+            /** @description Not recorded by any job yet (GAP-MOD16-56): always null. */
+            rows_affected: null;
+        };
+        RetentionRun: {
+            state: string;
+            /** Format: date-time */
+            created_on: string;
+            /** Format: date-time */
+            completed_on: string | null;
+        } | null;
+        RetentionCheck: {
+            id: string;
+            description: string;
+            threshold_source: string;
+            count: number;
+            /**
+             * @description `pass` when the count is 0.
+             * @enum {string}
+             */
+            result: "pass" | "fail";
+        };
+        AdminPrivacyBiometrics: {
+            templates: {
+                active: number;
+                deleted: number;
+                retained_for_ban: number;
+            };
+            withdrawals_30d: {
+                total: number;
+                /** @description Of those members, how many have no template left at the vendor. */
+                completed: number;
+            };
+            sessions_awaiting_video_deletion: number;
+            /** @description `privacy.ndpc_registration`; null until filed. */
+            ndpc_registration: {
+                reference: string | null;
+                filed_at: string | null;
+                tier: string | null;
+            } | null;
+        };
         AdminDataExportPage: {
             items: components["schemas"]["AdminDataExport"][];
             next_cursor: string | null;

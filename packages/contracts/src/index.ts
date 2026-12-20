@@ -73,6 +73,7 @@ export * from './schemas/legal-admin';
 export * from './schemas/privacy-consents';
 export * from './schemas/privacy-deletions';
 export * from './schemas/privacy-exports';
+export * from './schemas/privacy-retention';
 export * from './schemas/badge';
 export * from './schemas/discovery';
 export * from './schemas/messaging';

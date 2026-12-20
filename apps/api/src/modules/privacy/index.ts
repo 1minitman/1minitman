@@ -46,6 +46,15 @@ export {
   mountAdminDeletionRoutes,
   type AdminDeletionRoutesDeps,
 } from './http/admin-deletion-routes';
+// MOD-16-API-05c (TRX-482): A36 Retention (the registry, runs and checks) and Biometrics (counts).
+export {
+  createAdminRetentionReads,
+  type AdminRetentionReads,
+} from './infrastructure/admin-retention-store';
+export {
+  mountAdminRetentionRoutes,
+  type AdminRetentionRoutesDeps,
+} from './http/admin-retention-routes';
 // MOD-16-API-03 (TRX-411): the member data export (`/v1/me/export`, its download link) and A36
 // Exports. Building, sending and purging the file is `export.build` / `exports.purge` (MOD-16-WRK-01).
 export {

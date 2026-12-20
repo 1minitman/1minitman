@@ -140,6 +140,7 @@ import { createLegalRepository, registerLegalExecutors } from './modules/legal-d
 import {
   createAdminConsentReads,
   createAdminDeletionReads,
+  createAdminRetentionReads,
   createMemberConsents,
   createMemberDeletion,
   postgresMemberConsentStore,
@@ -1616,6 +1617,8 @@ const app = createApp({
     privacyConsents: createAdminConsentReads(adminDatabase),
     // MOD-16-API-04 (P-0624): A36 Deletions with the hold state.
     privacyDeletions: createAdminDeletionReads(adminDatabase),
+    // MOD-16-API-05c (P-0704): A36 Retention and Biometrics; counts and dates only.
+    privacyRetention: createAdminRetentionReads(adminDatabase),
     // MOD-16-API-03 (P-0627): A36 Exports; never the storage key.
     privacyExports: createAdminExportStore(adminDatabase),
     notificationTemplates: {

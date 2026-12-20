@@ -99,6 +99,7 @@ import {
   createAdminConsentReads,
   createAdminDeletionReads,
   createAdminExportStore,
+  createAdminRetentionReads,
 } from '../privacy';
 import { newRecoveryCodes } from './domain/recovery-codes';
 import { base32Decode, base32Encode, generateTotpSecret, totpCode, totpStep } from './domain/totp';
@@ -1079,6 +1080,7 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       privacyConsents: createAdminConsentReads(database),
       // MOD-16-API-04 (P-0624): A36 Deletions on the real store.
       privacyDeletions: createAdminDeletionReads(database),
+      privacyRetention: createAdminRetentionReads(database),
       // MOD-16-API-03 (P-0627): A36 Exports on the real store; the scan member's export below
       // carries a storage key that no answer may show.
       privacyExports: createAdminExportStore(database),
