@@ -8,6 +8,7 @@ import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText } from '@/components/feedback';
 import { MediaSheet } from '@/components/profile/media-sheet';
 import { SlotGrid } from '@/components/profile/slot-grid';
+import { UploadStatus } from '@/components/profile/upload-status';
 import { messageKeyFor, toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { messageOr, useTranslate } from '@/lib/i18n';
@@ -24,6 +25,7 @@ import {
   type SlotKind,
 } from '@/lib/profile';
 import { ME_KEY, settingsCalls, type Me } from '@/lib/settings';
+import { useMediaUpload } from '@/lib/use-media-upload';
 import { usePreferencesStore } from '@/stores/preferences';
 
 /**
@@ -55,6 +57,7 @@ export default function EditProfile() {
       return next;
     },
   });
+  const adding = useMediaUpload(() => void queryClient.invalidateQueries({ queryKey: ME_KEY }));
   const [open, setOpen] = useState<{ kind: SlotKind; index: number } | null>(null);
   const [deleted, setDeleted] = useState<{ kind: SlotKind; undoUntil: string; id: string } | null>(
     null,
@@ -136,14 +139,16 @@ export default function EditProfile() {
           )
         ) : (
           <>
+            {adding.state ? <UploadStatus state={adding.state} onDismiss={adding.dismiss} /> : null}
             <Section label={t('pm1.photos')}>
               <SlotGrid
                 kind="photo"
                 slots={photos}
                 cap={slotCap(entitlements.data!, 'photo')}
-                disabled={online === false || saving}
+                disabled={online === false || saving || adding.busy}
                 onMove={(from, to) => void move('photo', from, to)}
                 onOpen={(index) => setOpen({ kind: 'photo', index })}
+                onAdd={() => void adding.start('photo')}
               />
               <Text variant="caption" muted className="mt-2">
                 {t('pm1.reorderHint')}
@@ -155,9 +160,10 @@ export default function EditProfile() {
                   kind="clip"
                   slots={clips}
                   cap={slotCap(entitlements.data!, 'clip')}
-                  disabled={online === false || saving}
+                  disabled={online === false || saving || adding.busy}
                   onMove={(from, to) => void move('clip', from, to)}
                   onOpen={(index) => setOpen({ kind: 'clip', index })}
+                  onAdd={() => void adding.start('clip')}
                 />
               </Section>
             ) : null}

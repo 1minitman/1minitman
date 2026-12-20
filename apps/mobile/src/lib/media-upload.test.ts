@@ -62,12 +62,13 @@ const portsWith = (over: Partial<UploadPorts> = {}) => {
       mimeType: 'image/jpeg',
       bytes: 4,
     })),
-    readBytes: jest.fn(async () => new Uint8Array([1, 2, 3, 4]).buffer),
+    // The smallest JPEG with no metadata segment: SOI, Start of Scan, End of Image.
+    readBytes: jest.fn(async () => new Uint8Array([0xff, 0xd8, 0xff, 0xda, 0xff, 0xd9]).buffer),
     sha256: jest.fn(async () => new Uint8Array(32).fill(171).buffer),
     requestUpload: jest.fn(async () => upload()),
     put: jest.fn(async (_upload, _bytes, onProgress) => {
-      onProgress(2);
-      onProgress(4);
+      onProgress(3);
+      onProgress(6);
     }),
     complete: jest.fn(async () => ASSET),
     online: jest.fn(() => true),
@@ -145,7 +146,7 @@ describe('uploadMedia', () => {
     expect(ports.requestUpload).toHaveBeenCalledWith({
       kind: 'photo',
       mime_type: 'image/jpeg',
-      bytes: 4,
+      bytes: 6,
       sha256: 'ab'.repeat(32),
     });
     expect(phases).toEqual([
@@ -275,7 +276,7 @@ describe('uploadMedia', () => {
       })),
     });
     expect((await run(ports)).last.phase).toBe('done');
-    expect(ports.requestUpload.mock.calls[0]![0].bytes).toBe(4);
+    expect(ports.requestUpload.mock.calls[0]![0].bytes).toBe(6);
 
     const big = portsWith({
       prepare: jest.fn(async () => ({
@@ -284,7 +285,13 @@ describe('uploadMedia', () => {
         mimeType: 'image/jpeg',
         bytes: 1,
       })),
-      readBytes: jest.fn(async () => new ArrayBuffer(15_728_641)),
+      // A JPEG header with no metadata, then image data, one byte over the limit.
+      readBytes: jest.fn(async () => {
+        const big = new Uint8Array(15_728_641);
+        big.set([0xff, 0xd8, 0xff, 0xda]);
+        big.set([0xff, 0xd9], big.length - 2);
+        return big.buffer;
+      }),
     });
     expect((await run(big)).last).toEqual({
       phase: 'refused',

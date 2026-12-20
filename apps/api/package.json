@@ -11,6 +11,7 @@
     "openapi:emit": "bun src/cli/emit-openapi.ts",
     "smoke:staging": "bun src/cli/staging-smoke.ts",
     "admin:dev-invite": "bun --env-file=../../.env.development src/cli/dev-admin-invite.ts",
+    "member:dev-seed": "bun --env-file=../../.env.development src/cli/dev-member-seed.ts",
     "i18n:import": "bun --env-file=../../.env.development src/cli/i18n-bundle.ts import",
     "i18n:export": "bun --env-file=../../.env.development src/cli/i18n-bundle.ts export",
     "typecheck": "tsc --noEmit",
