@@ -70,6 +70,8 @@ export const sweepExportOrphans = async (
   target: ObjectTarget,
   now: Date,
   signal?: AbortSignal,
+  /** Keys per listing page; the store's own maximum (1,000) when omitted. Tests page with less. */
+  pageSize?: number,
 ): Promise<OrphanCounts> => {
   const counts: OrphanCounts = {
     scanned: 0,
@@ -87,7 +89,11 @@ export const sweepExportOrphans = async (
     try {
       listed = await listObjects(
         target,
-        { prefix: MEMBER_EXPORT_PREFIX, ...(token ? { continuationToken: token } : {}) },
+        {
+          prefix: MEMBER_EXPORT_PREFIX,
+          ...(token ? { continuationToken: token } : {}),
+          ...(pageSize ? { maxKeys: pageSize } : {}),
+        },
         signal ? { signal } : {},
       );
     } catch {
