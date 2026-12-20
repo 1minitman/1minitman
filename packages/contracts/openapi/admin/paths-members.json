@@ -363,7 +363,7 @@
         "x-rate-limit-policy": null,
         "x-admin-permission": "users.read",
         "summary": "The member directory",
-        "description": "A09: members newest first (or oldest), 25, 50 or 100 a page, within the admin’s country or city scope (rule 2: rows outside it are never listed). Every filter is \"any of\". `q` matches a full e-mail or E.164 phone exactly (written to the audit log masked, as `member.search.identifier`, rule 4), else the last 8 characters of a member id, else the start of a nickname. Rows carry no contact details and no birth date (rule 3; TRX-211).",
+        "description": "A09: members newest first (or oldest), 25, 50 or 100 a page, within the admin’s country or city scope (rule 2: rows outside it are never listed). Every filter is \"any of\". `q` matches the last 8 characters of a member id, else the start of a nickname; an e-mail or phone in `q` (anything with an \"@\" or a leading \"+\", or nine digits in a row) is refused with 422 and searched with `POST /admin/v1/members/search` instead, so it never sits in a URL (GAP-MOD05-18). Rows carry no contact details and no birth date (rule 3; TRX-211).",
         "parameters": [
           {
             "schema": {
@@ -402,10 +402,10 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 254,
-              "description": "A full e-mail or E.164 phone (an identifier search, audited masked as `member.search.identifier`), the last 8 characters of a member id, or the start of a nickname."
+              "description": "The last 8 characters of a member id, or the start of a nickname. An e-mail or phone (anything with an \"@\" or a leading \"+\", or nine digits in a row) is refused here with 422: it is searched with `POST /admin/v1/members/search`, so it never sits in a URL (GAP-MOD05-18)."
             },
             "required": false,
-            "description": "A full e-mail or E.164 phone (an identifier search, audited masked as `member.search.identifier`), the last 8 characters of a member id, or the start of a nickname.",
+            "description": "The last 8 characters of a member id, or the start of a nickname. An e-mail or phone (anything with an \"@\" or a leading \"+\", or nine digits in a row) is refused here with 422: it is searched with `POST /admin/v1/members/search`, so it never sits in a URL (GAP-MOD05-18).",
             "name": "q",
             "in": "query"
           },
@@ -599,6 +599,357 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MemberDirectoryPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required; `permission`: Permission required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "device_required",
+              "permission"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/members/search": {
+      "post": {
+        "tags": [
+          "Admin members"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "x-admin-permission": "users.read",
+        "summary": "Search the member directory by e-mail or phone",
+        "description": "A09's identifier search (GAP-MOD05-18): an e-mail or E.164 phone in the body, never in a URL; a full one is matched exactly, part of one matches no member. The answer is the directory's, with the same filters, sort and page in the query string and the same scope (rule 2). Each search is written to the audit log masked, as `member.search.identifier` (rule 4). A read: no `Idempotency-Key`; a repeated search is audited again. The answer is `Cache-Control: no-store`. Anything else (no \"@\", no leading \"+\", fewer than nine digits) is 422, and no 422 repeats the query.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "number",
+              "default": 50
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "cursor",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "created_at:desc",
+                "created_at:asc",
+                "created_at"
+              ],
+              "default": "created_at:desc"
+            },
+            "required": false,
+            "name": "sort",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Any of: onboarding, active, restricted, suspended, banned, deletion_pending, deleted (comma-separated).",
+              "example": "active,restricted"
+            },
+            "required": false,
+            "description": "Any of: onboarding, active, restricted, suspended, banned, deletion_pending, deleted (comma-separated).",
+            "name": "status",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Any of: BASIC, PENDING_REVIEW, ACTIVE, CLASSIC, SUPER (comma-separated).",
+              "example": "ACTIVE"
+            },
+            "required": false,
+            "description": "Any of: BASIC, PENDING_REVIEW, ACTIVE, CLASSIC, SUPER (comma-separated).",
+            "name": "role",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Any of: free, premium, gold (comma-separated).",
+              "example": "premium,gold"
+            },
+            "required": false,
+            "description": "Any of: free, premium, gold (comma-separated).",
+            "name": "plan",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            },
+            "required": false,
+            "name": "verified",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "ISO 3166-1 alpha-2 codes, comma-separated.",
+              "example": "NG,GH"
+            },
+            "required": false,
+            "description": "ISO 3166-1 alpha-2 codes, comma-separated.",
+            "name": "country",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "City ids, comma-separated.",
+              "example": "12,40"
+            },
+            "required": false,
+            "description": "City ids, comma-separated.",
+            "name": "city",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Any of: email, google, apple (comma-separated).",
+              "example": "google,apple"
+            },
+            "required": false,
+            "description": "Any of: email, google, apple (comma-separated).",
+            "name": "signup_path",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Steps 1–10, comma-separated.",
+              "example": "3,4"
+            },
+            "required": false,
+            "description": "Steps 1–10, comma-separated.",
+            "name": "onboarding_step",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "name": "signed_up_from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "name": "signed_up_to",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "name": "last_active_from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "name": "last_active_to",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Any of: restricted, suspended, banned (comma-separated).",
+              "example": "suspended,banned"
+            },
+            "required": false,
+            "description": "Any of: restricted, suspended, banned (comma-separated).",
+            "name": "restriction",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            },
+            "required": false,
+            "name": "open_reports",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            },
+            "required": false,
+            "name": "deletion_pending",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Any of: man, woman (comma-separated).",
+              "example": "woman"
+            },
+            "required": false,
+            "description": "Any of: man, woman (comma-separated).",
+            "name": "gender",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Any of: long_term, long_open_short, short_term, friends, figuring_out (comma-separated).",
+              "example": "long_term"
+            },
+            "required": false,
+            "description": "Any of: long_term, long_open_short, short_term, friends, figuring_out (comma-separated).",
+            "name": "intention",
+            "in": "query"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemberSearchRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "One page of members.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberDirectoryPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -1137,6 +1488,22 @@
           "open_reports",
           "erased_at"
         ]
+      },
+      "MemberSearchRequest": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 254,
+            "description": "An e-mail or phone: anything with an \"@\" or a leading \"+\", or nine digits in a row. A full one is matched exactly and audited masked as `member.search.identifier` (rule 4); part of one matches no member. Anything else is 422: nicknames and ids are searched with `GET /admin/v1/members?q=`.",
+            "example": "member@example.test"
+          }
+        },
+        "required": [
+          "q"
+        ],
+        "additionalProperties": false
       },
       "MemberExportRequest": {
         "type": "object",
