@@ -1036,6 +1036,18 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     ],
   },
 
+  // MOD-05 member directory (P-0694, GAP-MOD05-18): the identifier search, in the body. A full
+  // e-mail or phone writes one row with the query masked (rule 4); part of one, or a refusal,
+  // writes none.
+  'POST /admin/v1/members/search': {
+    module: 'MOD-05',
+    writes: [[], ['member.search.identifier']],
+    proof: [
+      '../member-administration/member-directory.integration.test.ts › an e-mail or phone search finds the member and writes member.search.identifier with the query masked; a nickname search writes nothing (rule 4)',
+      '../member-administration/member-directory.integration.test.ts › POST search: a nickname or id is 422 without repeating it; part of an address matches no one and is not audited; scope applies (rule 2)',
+    ],
+  },
+
   // MOD-05 member directory (MOD-05-API-02): "export selected" is an approval request; a refusal
   // (out of scope, unknown or erased, over the bulk limit) writes nothing.
   'POST /admin/v1/members/exports': {
@@ -1167,30 +1179,6 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     `${SANCTIONS} › lift a suspension: status from what is still live, profile shown, billing resumed, lost days credited, N35 (rule 12)`,
     ['member.suspension.lift'],
   ),
-
-  // MOD-15 A29 waitlist (MOD-15-API-08b, P-0645, TRX-428): the export and the launch message go
-  // through a second admin (their approval writes `.request`, the approval the action); an invite
-  // and a revoke are one audited transaction each.
-  'POST /admin/v1/cms/waitlist/export': gated(
-    'waitlist.export',
-    "MOD-15's own tests (waitlist/waitlist-admin.integration.test.ts)",
-    'MOD-15',
-  ),
-  'POST /admin/v1/cms/waitlist/notify-launch': gated(
-    'waitlist.launch_notify',
-    "MOD-15's own tests (waitlist/waitlist-admin.integration.test.ts)",
-    'MOD-15',
-  ),
-  'POST /admin/v1/cms/waitlist/{id}/invite': {
-    module: 'MOD-15',
-    writes: [['waitlist.invite.send']],
-    proof: "MOD-15's own tests (waitlist/waitlist-admin.integration.test.ts)",
-  },
-  'POST /admin/v1/cms/beta-invites/{id}/revoke': {
-    module: 'MOD-15',
-    writes: [['waitlist.invite.revoke']],
-    proof: "MOD-15's own tests (waitlist/waitlist-admin.integration.test.ts)",
-  },
 };
 
 /**
@@ -1311,9 +1299,7 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus MOD-16-API-04's erase-now request (P-0624).
     // Plus MOD-16-API-03's export create and retry (P-0627).
     // Plus MOD-17-API-05's two incident writes (P-0656).
-
-    // Plus MOD-15-API-08b's four waitlist writes (P-0645).
-    expect(writes.length).toBe(242);
+    expect(writes.length).toBe(239);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
