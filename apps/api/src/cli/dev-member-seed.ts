@@ -175,6 +175,8 @@ export const runDevMemberSeed = async (
   source: Record<string, string | undefined> = process.env,
   io: Io = consoleIo,
   now: () => Date = () => new Date(),
+  /** What the database reports from `app_env()`; tests stand in for a hosted one. */
+  reportedEnv: (database: Database) => Promise<string> = assertAppEnv,
 ): Promise<number> => {
   let values: { email?: string; status?: string; step?: string };
   try {
@@ -243,7 +245,7 @@ export const runDevMemberSeed = async (
     applicationName: 'dev-member-seed',
   });
   try {
-    const refusal = reportedEnvRefusal(await assertAppEnv(database));
+    const refusal = reportedEnvRefusal(await reportedEnv(database));
     if (refusal) {
       io.err(refusal);
       return 1;

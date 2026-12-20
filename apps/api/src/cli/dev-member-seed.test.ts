@@ -263,6 +263,29 @@ describe.skipIf(!ready)('dev-member-seed on PostgreSQL (P-0667)', () => {
     });
   });
 
+  test('a database that reports a hosted environment: refused, exit 1, nothing written', async () => {
+    const email = addressOf('hosted');
+    const { io, out, err } = capture();
+    const before = await admin.db.execute<{ n: number }>(
+      sql`SELECT count(*)::int AS n FROM sessions`,
+    );
+    const code = await runDevMemberSeed(
+      ['--email', email],
+      process.env,
+      io,
+      () => new Date(),
+      async () => 'staging',
+    );
+    expect(code).toBe(1);
+    expect(out).toEqual([]);
+    expect(err.join('\n')).toContain('the database reports app_env() = staging');
+    expect(await memberOf(email)).toBeUndefined();
+    const after = await admin.db.execute<{ n: number }>(
+      sql`SELECT count(*)::int AS n FROM sessions`,
+    );
+    expect(after[0]!.n).toBe(before[0]!.n);
+  });
+
   test('another status for an existing address: refused, exit 1, the member unchanged', async () => {
     const email = addressOf('mixed');
     expect((await seed(['--email', email, '--status', 'onboarding'])).code).toBe(0);
