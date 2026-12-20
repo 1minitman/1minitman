@@ -4378,6 +4378,13 @@ export interface components {
              */
             erased_at: string | null;
         };
+        MemberSearchRequest: {
+            /**
+             * @description An e-mail or phone: anything with an "@" or a leading "+", or nine digits in a row. A full one is matched exactly and audited masked as `member.search.identifier` (rule 4); part of one matches no member. Anything else is 422: nicknames and ids are searched with `GET /admin/v1/members?q=`.
+             * @example member@example.test
+             */
+            q: string;
+        };
         MemberExportRequest: {
             /** @description The selected members, at most `admin.bulk_action_max` (GAP-MOD05-08: selected members only, never a filter). */
             member_ids: string[];
