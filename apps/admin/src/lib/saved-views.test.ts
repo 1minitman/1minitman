@@ -1,0 +1,74 @@
+import { describe, expect, test } from 'vitest';
+import type { MemberSearch } from './members';
+import { isCurrentView, searchOfView, viewNameError, viewQuery } from './saved-views';
+
+// A09's saved views (P-0693, TRX-470): the query a view saves and the search it opens.
+
+const CONTACTS = [
+  'ada@example.test',
+  'Ada.Lovelace+x@example.test',
+  '+2348000000000',
+  '+44 20 7946 0000',
+];
+
+describe('a saved view never holds a contact identifier (GAP-MOD05-18)', () => {
+  test.each(CONTACTS)('saving drops q = %s and keeps the rest', (contact) => {
+    const query = viewQuery({ q: contact, status: ['active'], order: 'asc' });
+    expect(query).toBe('order=asc&status=active');
+    expect(query).not.toContain('q=');
+    expect(decodeURIComponent(query)).not.toContain('@');
+    expect(decodeURIComponent(query)).not.toContain('+');
+  });
+
+  test.each(CONTACTS)('opening an old or hand-written view drops q = %s', (contact) => {
+    const query = new URLSearchParams({ q: contact, verified: 'true' }).toString();
+    expect(searchOfView(query)).toEqual({ verified: 'true' });
+  });
+
+  test('a name or id search is kept', () => {
+    expect(searchOfView(viewQuery({ q: 'Ada' }))).toEqual({ q: 'Ada' });
+  });
+});
+
+describe('the round trip', () => {
+  const search: MemberSearch = {
+    q: 'Lagos runners',
+    status: ['active', 'suspended'],
+    plan: ['premium'],
+    verified: 'false',
+    country: 'NG',
+    onboarding_step: 3,
+    signed_up_from: '2026-01-01',
+    order: 'asc',
+    limit: 100,
+  };
+
+  test('a view opens the search it saved, lists as a,b, keys in a stable order', () => {
+    const query = viewQuery(search);
+    expect(query).toBe(
+      'country=NG&limit=100&onboarding_step=3&order=asc&plan=premium&q=Lagos+runners&signed_up_from=2026-01-01&status=active%2Csuspended&verified=false',
+    );
+    expect(searchOfView(query)).toEqual(search);
+  });
+
+  test('anything the URL would refuse is not saved; an empty search is an empty query', () => {
+    expect(viewQuery({ country: 'nigeria', limit: 7 } as unknown as MemberSearch)).toBe('');
+    expect(viewQuery({})).toBe('');
+    expect(searchOfView('')).toEqual({});
+  });
+
+  test('the current view is the one whose search is shown, whatever the key order', () => {
+    expect(isCurrentView('status=active&order=asc', { order: 'asc', status: ['active'] })).toBe(
+      true,
+    );
+    expect(isCurrentView('status=active', { status: ['active', 'banned'] })).toBe(false);
+  });
+});
+
+describe('the name', () => {
+  test('1 to 60 characters, trimmed', () => {
+    expect(viewNameError('   ')).toBe('empty');
+    expect(viewNameError('x'.repeat(61))).toBe('long');
+    expect(viewNameError(` ${'x'.repeat(60)} `)).toBeUndefined();
+  });
+});

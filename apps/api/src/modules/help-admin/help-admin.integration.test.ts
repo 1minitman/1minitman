@@ -334,6 +334,42 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('help admin on PostgreSQL'
     );
   });
 
+  test('the database refuses a published article with no last_reviewed_at (ck_help_reviewed, rule 2)', async () => {
+    const editor = await newAdmin('Hadiza');
+    const reviewer = await newAdmin('Inuwa');
+    const row = await draft(editor, 'unreviewed');
+    // Approved through the workflow, so approved → published is a move its trigger allows and the
+    // check is what decides.
+    await help().step(actor(editor), row.id, 'submit');
+    await help().step(actor(reviewer, 'content.review'), row.id, 'approve');
+    const refusal = await owner`
+      UPDATE help_articles SET status = 'published', last_reviewed_at = NULL
+       WHERE id = ${row.id}::uuid`.then(
+      () => null,
+      (error: { code?: string; constraint_name?: string }) => error,
+    );
+    expect(refusal).toMatchObject({ code: '23514', constraint_name: 'ck_help_reviewed' });
+    // With a review date the same write is allowed: the check is the only thing that refused it.
+    await owner`
+      UPDATE help_articles SET status = 'published', last_reviewed_at = now()
+       WHERE id = ${row.id}::uuid`;
+  });
+
+  test('fr needs a native review as pcm does: approve without it is 409, after it OK (rule 2)', async () => {
+    const editor = await newAdmin('Hawa');
+    const reviewer = await newAdmin('Ifeoma');
+    const native = await newAdmin('Jules');
+    const fr = await draft(editor, 'native-fr', { locale: 'fr' });
+    await help().step(actor(editor), fr.id, 'submit');
+    expect(await codeOf(help().step(actor(reviewer, 'content.review'), fr.id, 'approve'))).toBe(
+      'illegal_state',
+    );
+    const reviewed = await help().step(actor(native, 'content.review'), fr.id, 'native_review');
+    expect(reviewed).toMatchObject({ status: 'in_review', native_reviewed_by: native });
+    await help().step(actor(reviewer, 'content.review'), fr.id, 'approve');
+    expect((await help().step(actor(reviewer), fr.id, 'publish')).status).toBe('published');
+  });
+
   test('an edit of a published article: back to draft with a new version, the live revision still served; archive takes it offline', async () => {
     const editor = await newAdmin('Kemi');
     const reviewer = await newAdmin('Lami');

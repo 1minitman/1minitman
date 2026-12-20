@@ -345,12 +345,14 @@ export const createOutbox = ({
      * Keeps an action for later. Returns the item, whose `id` the caller also uses for its
      * optimistic update, or null when it was not kept (the device could not save it, the queue
      * is full, or nobody is known to be signed in): the caller then treats the action as failed instead of pretending it is
-     * queued.
+     * queued. `id` is given when the action was already tried once with that client id (a
+     * reaction sent online whose answer was lost): the replay then carries the same id, so the
+     * server's replay check keeps it to one action (P-0676).
      */
-    enqueue(kind: string, payload: OutboxPayload): OutboxItem | null {
+    enqueue(kind: string, payload: OutboxPayload, id: string = newId()): OutboxItem | null {
       // No known member, no queue: the action would have nobody to be sent as.
       if (member === null) return null;
-      const item: OutboxItem = { id: newId(), kind, payload, queuedAt: now(), member, faults: 0 };
+      const item: OutboxItem = { id, kind, payload, queuedAt: now(), member, faults: 0 };
       try {
         const queued = read();
         if (queued.length >= OUTBOX_MAX_ITEMS) return null;

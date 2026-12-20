@@ -22,6 +22,8 @@ export {
   currentMember,
   DEFAULT_MEMBER_STATUSES,
   denyAllMemberAuthPorts,
+  REAUTH_METHODS,
+  reauthMethodOf,
   statusRefusal,
 } from './member';
 export type {
@@ -30,8 +32,12 @@ export type {
   AccountStatusReader,
   MemberAuthPorts,
   MemberGuards,
+  ReauthMethod,
+  ReauthWindowMethod,
   RecentAuthCheck,
   RequireMemberOptions,
+  RestrictionReader,
+  RestrictionScope,
   SessionDenyList,
 } from './member';
 export type { AdminPrincipal, ClientKind, MemberPrincipal } from './principals';

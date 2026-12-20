@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { GroupDetailSchema } from '@1minitman/contracts';
 import { createMiddleware } from 'hono/factory';
 import type { MemberGuards } from '../../platform/auth/member';
 import type { AppEnv } from '../../platform/http/context';
@@ -6,6 +7,7 @@ import { requestContext } from '../../platform/http/middleware';
 import { errorHandler } from '../../platform/http/problem';
 import { createRouter } from '../../platform/http/router';
 import type { Logger } from '../../platform/logger';
+import { sampleOf } from '../../surfaces/contract-sample.test-support';
 import { createGroupsManage, mountGroupsManageRoutes } from './index';
 import type { GroupsManageStore } from './index';
 
@@ -45,7 +47,8 @@ const membership = (role: string) => ({
   joinedAt: AT,
   requestedAt: null,
 });
-const DETAIL = { id: G, name: 'Readers', updated_at: AT };
+// The member's group as the contract shapes it (P-0642).
+const DETAIL = { ...sampleOf(GroupDetailSchema), id: G, name: 'Readers', updated_at: AT };
 const message = {
   id: M,
   groupId: G,

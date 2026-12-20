@@ -1,4 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query';
+import { useDeckStore } from '@/stores/deck';
 import { useMenuStore } from '@/stores/menu';
 import { usePreferencesStore } from '@/stores/preferences';
 import { useSessionStore } from '@/stores/session';
@@ -33,6 +34,8 @@ export const clearLocalData = async (queryClient: QueryClient): Promise<void> =>
   step(() => outbox.clear());
   step(() => kv.clearForSignOut([]));
   step(() => usePreferencesStore.getState().reset());
+  // The members D1 skips are this member's: another member must see them (P-0678).
+  step(() => useDeckStore.getState().reset());
   // The menu is where sign-out is pressed: it does not stay open over the sign-in screen.
   step(() => useMenuStore.getState().hide());
 

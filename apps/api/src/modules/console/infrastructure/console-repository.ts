@@ -66,6 +66,8 @@ const viewOut = (row: Row, adminId: string): SavedViewWithVersion => {
       shared: !own,
       created_at: iso(row.created_at),
       updated_at: iso(row.updated_at),
+      // The ETag's token, so a view read from the list can be changed (GAP-MOD00-95, P-0701).
+      version: row.version as string,
     },
     version: row.version as string,
   };

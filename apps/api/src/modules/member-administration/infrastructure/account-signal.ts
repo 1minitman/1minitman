@@ -29,27 +29,43 @@ export const createAccountSignal = ({
   publishToUser,
   logger,
   timeoutMs = REALTIME_REDIS_TIMEOUT_MS,
-}: AccountSignalDeps): AccountSignal => ({
-  async changed(memberId, status) {
-    try {
-      await withTimeout(del(entitlementCacheKey(memberId)), timeoutMs, 'entitlements clear');
-      await withTimeout(
-        publishToUser(memberId, {
-          type: ACCOUNT_RESTRICTED_EVENT,
-          data: AccountRestrictedDataSchema.parse({ status }),
-        }),
-        timeoutMs,
-        'publish',
-      );
-      await withTimeout(
-        publishToUser(memberId, { type: ENTITLEMENTS_CHANGED_EVENT, data: {} }),
-        timeoutMs,
-        'publish',
-      );
-    } catch (error) {
-      logger.warn('account signal failed', {
-        error: error instanceof Error ? error.name : 'unknown',
-      });
-    }
-  },
-});
+}: AccountSignalDeps): AccountSignal => {
+  const fail = (error: unknown) =>
+    logger.warn('account signal failed', {
+      error: error instanceof Error ? error.name : 'unknown',
+    });
+  const clear = (memberId: string) =>
+    withTimeout(del(entitlementCacheKey(memberId)), timeoutMs, 'entitlements clear');
+  const entitlements = (memberId: string) =>
+    withTimeout(
+      publishToUser(memberId, { type: ENTITLEMENTS_CHANGED_EVENT, data: {} }),
+      timeoutMs,
+      'publish',
+    );
+  return {
+    async entitlementsChanged(memberId) {
+      try {
+        await clear(memberId);
+        await entitlements(memberId);
+      } catch (error) {
+        fail(error);
+      }
+    },
+    async changed(memberId, status) {
+      try {
+        await clear(memberId);
+        await withTimeout(
+          publishToUser(memberId, {
+            type: ACCOUNT_RESTRICTED_EVENT,
+            data: AccountRestrictedDataSchema.parse({ status }),
+          }),
+          timeoutMs,
+          'publish',
+        );
+        await entitlements(memberId);
+      } catch (error) {
+        fail(error);
+      }
+    },
+  };
+};

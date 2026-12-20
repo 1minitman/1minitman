@@ -87,6 +87,11 @@ export const AdminSavedViewSchema = z
     shared: z.boolean(),
     created_at: TimestampSchema,
     updated_at: TimestampSchema,
+    /**
+     * The view's version: its `ETag` without the quotes (GAP-MOD00-95). A change or delete sends
+     * it back as `If-Match: "<version>"`, so a view read from the list can be changed.
+     */
+    version: z.string().regex(/^\d+$/),
   })
   .openapi('AdminSavedView');
 export type AdminSavedView = z.infer<typeof AdminSavedViewSchema>;

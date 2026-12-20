@@ -1778,6 +1778,58 @@ export interface components {
             genotype?: boolean;
             faith?: boolean;
         };
+        DeletionScheduled: {
+            /**
+             * Format: date-time
+             * @description When erasure runs: the request time + 14 days. Keep before then cancels it.
+             */
+            scheduled_for: string;
+        };
+        /** @description AS2 reasons (the member set: `duplicate` is the console’s), an optional note and the story opt-in. The typed confirmation of AS3 is checked by the client and not sent. */
+        DeletionRequest: {
+            /** @default [] */
+            reasons: components["schemas"]["MemberDeletionReason"][];
+            reason_note?: string | null;
+            /** @default false */
+            story_opt_in: boolean;
+        };
+        /** @enum {string} */
+        MemberDeletionReason: "cost" | "met" | "few" | "break" | "unsafe" | "other";
+        MemberDataExport: {
+            /** Format: uuid */
+            id: string;
+            status: components["schemas"]["DataExportStatus"];
+            /**
+             * Format: date
+             * @description The day of the request: one export a day (`UNIQUE (user_id, requested_on)`).
+             */
+            requested_on: string;
+            /** Format: date-time */
+            requested_at: string;
+            /** Format: date-time */
+            ready_at: string | null;
+            /**
+             * Format: date-time
+             * @description While ready: when the file stops being downloadable (`export.link_valid_days` after it was ready, at most 7 days).
+             */
+            link_expires_at: string | null;
+            /**
+             * Format: date-time
+             * @description The first download, once.
+             */
+            downloaded_at: string | null;
+        };
+        /** @enum {string} */
+        DataExportStatus: "requested" | "building" | "held" | "ready" | "expired" | "failed";
+        MemberDataExportLink: {
+            /** Format: uri */
+            url: string;
+            /**
+             * Format: date-time
+             * @description When the link ends: at most 5 minutes from now, and never after `link_expires_at`.
+             */
+            expires_at: string;
+        };
         TrustedContacts: {
             items: components["schemas"]["TrustedContact"][];
         };

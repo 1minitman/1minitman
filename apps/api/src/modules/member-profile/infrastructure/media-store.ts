@@ -62,12 +62,12 @@ export const mediaTx = (tx: Tx, memberId: string, signer?: VariantSigner): Media
   return {
     config: (key) => readConfigValue(tx, key),
 
-    async biometricConsentGranted() {
+    async biometricConsentWithdrawn() {
       const [row] = await tx.execute<{ action: string }>(sql`
         SELECT action::text AS action FROM consent_records
          WHERE user_id = ${member} AND kind = 'biometric'
          ORDER BY created_at DESC, id DESC LIMIT 1`);
-      return row?.action === 'granted';
+      return row?.action === 'withdrawn';
     },
 
     async pendingUpload(kind, sha256) {
