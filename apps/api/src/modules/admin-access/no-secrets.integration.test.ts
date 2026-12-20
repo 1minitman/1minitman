@@ -97,6 +97,7 @@ import { createLegalRepository } from '../legal-documents';
 import {
   createAdminConsentReads,
   createAdminDeletionReads,
+  createAdminLegalHoldReads,
   createAdminExportStore,
 } from '../privacy';
 import { newRecoveryCodes } from './domain/recovery-codes';
@@ -237,6 +238,8 @@ const A15_WRITE =
 
 const ERASE_NOW_WRITE =
   'a MOD-16 erase-now request: it needs a reason and a member with no legal hold, and files an approval request under users.erase; the scan sends neither; its answer carries approval fields only, never session, factor or credential data (MOD-16-API-04’s own tests drive it to success)';
+const LEGAL_HOLD_WRITE =
+  'a MOD-16 legal-hold write: placing needs a reason, a future review date and an existing subject, and releasing needs a live hold, none of which the scan sends or creates; each files an approval request under privacy.legal_holds and its answer carries approval fields only, never session, factor or credential data (MOD-16-API-05a’s own tests drive each to success)';
 const A36_EXPORT_WRITE =
   'a MOD-16 A36 export write: creating one needs a privacy request of kind access or export naming a member, and a retry needs a failed export, neither of which the scan creates; their answers carry export and request-reference fields only, never the storage key or session, factor or credential data (MOD-16-API-03’s own tests drive each to success); it answers here with 404';
 
@@ -399,6 +402,9 @@ export const NO_SUCCESS: Record<string, string> = {
   // MOD-16-API-03 (P-0627): A36 Exports.
   'POST /privacy/requests/{id}/export': A36_EXPORT_WRITE,
   'POST /privacy/exports/{id}/retry': A36_EXPORT_WRITE,
+  // MOD-16-API-05a (P-0702): legal holds, placed and released through approval requests.
+  'POST /privacy/legal-holds': LEGAL_HOLD_WRITE,
+  'PATCH /privacy/legal-holds/{id}': LEGAL_HOLD_WRITE,
   'POST /escalations/{id}/acknowledge': A15_WRITE,
   'PATCH /escalations/{id}': A15_WRITE,
   'POST /escalations/{id}/assign': A15_WRITE,
@@ -1068,6 +1074,7 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       privacyConsents: createAdminConsentReads(database),
       // MOD-16-API-04 (P-0624): A36 Deletions on the real store.
       privacyDeletions: createAdminDeletionReads(database),
+      privacyLegalHolds: createAdminLegalHoldReads(database),
       // MOD-16-API-03 (P-0627): A36 Exports on the real store; the scan member's export below
       // carries a storage key that no answer may show.
       privacyExports: createAdminExportStore(database),

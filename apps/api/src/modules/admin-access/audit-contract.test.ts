@@ -131,6 +131,8 @@ const BADGE = '../verification/admin-review.integration.test.ts › ';
 const LEGAL_PROOF = "MOD-16's own tests (legal-documents/legal-admin.integration.test.ts)";
 const ERASE_NOW_PROOF =
   "MOD-16's own tests (privacy/privacy-deletions.integration.test.ts › erase now: requested, refused to the requester, approved by a second admin; the member is due now and both audit rows are written)";
+const LEGAL_HOLDS_PROOF =
+  "MOD-16's own tests (privacy/privacy-legal-holds.integration.test.ts › placed pending at once, approved live by a second admin, released on approval; each audit row written)";
 const PRIVACY_EXPORTS_PROOF = "MOD-16's own tests (privacy/privacy-exports.integration.test.ts)";
 const mod06 = (proof: string[], ...writes: string[][]): Row => ({
   module: 'MOD-06',
@@ -918,6 +920,17 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     ERASE_NOW_PROOF,
     'MOD-16',
   ),
+  // MOD-16-API-05a (P-0702, TRX-480): legal holds under `privacy.legal_holds` (four eyes).
+  'POST /admin/v1/privacy/legal-holds': gated(
+    'privacy.legal_hold.place',
+    LEGAL_HOLDS_PROOF,
+    'MOD-16',
+  ),
+  'PATCH /admin/v1/privacy/legal-holds/{id}': gated(
+    'privacy.legal_hold.release',
+    LEGAL_HOLDS_PROOF,
+    'MOD-16',
+  ),
   // MOD-15 A28 pages, sections and blocks (MOD-15-API-02, P-0571, TRX-356).
   ...cmsResource('/cms/pages', 'page'),
   'PUT /admin/v1/cms/pages/{id}/sections': mod15('cms.page.update'),
@@ -1287,7 +1300,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus MOD-16-API-04's erase-now request (P-0624).
     // Plus MOD-16-API-03's export create and retry (P-0627).
     // Plus MOD-17-API-05's two incident writes (P-0656).
-    expect(writes.length).toBe(238);
+    // Plus MOD-16-API-05a's legal-hold place and release requests (P-0702).
+    expect(writes.length).toBe(240);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

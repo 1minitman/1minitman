@@ -68,6 +68,7 @@ export * from './admin-network';
 export * from './legal-admin';
 export * from './privacy-consents';
 export * from './privacy-deletions';
+export * from './privacy-legal-holds';
 export * from './privacy-exports';
 export * from './plans';
 export * from './admin-cms';
