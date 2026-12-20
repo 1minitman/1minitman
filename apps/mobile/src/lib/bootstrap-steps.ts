@@ -1,4 +1,5 @@
 import { session } from './auth/session';
+import { configStep } from './config';
 
 /**
  * One thing the app must do before its first screen. `run` gets a signal that ends when the
@@ -29,7 +30,7 @@ export const sessionStep: BootstrapStep = {
  * step added at run time could arrive after the splash had already finished and be skipped
  * without anyone noticing. A module adds its step by importing it into this array.
  *
- * MOD-02 adds the `GET /v1/config` step (version gate OB1, maintenance, language) before the
- * session.
+ * The configuration comes first (MOD-02-MOB-01, P-0714): its flags and limits are known before
+ * any screen, and its call is unsigned, made before the session is restored.
  */
-export const BOOTSTRAP_STEPS: readonly BootstrapStep[] = [sessionStep];
+export const BOOTSTRAP_STEPS: readonly BootstrapStep[] = [configStep, sessionStep];

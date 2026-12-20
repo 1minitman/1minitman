@@ -6,11 +6,12 @@ import { AppError, clientError } from './errors';
  * The member app's upload client (MOD-04-MOB-02b, P-0669), for PM2's photos and clips: prepare
  * the file, check it against the public limits, hash it, ask for an upload URL, `PUT` the bytes
  * to it, and finish the upload. Every side effect is a port, so the pipeline runs in tests
- * without a device; the picker and the resizer arrive with the native modules (P-0668).
+ * without a device; the picker and the re-encode are in media-picker.ts (P-0668).
  *
  * Client policy (coordinator, 18 Dec 2026): a photo's long edge is at most 2048 px, re-encoded
- * as JPEG at 0.85, which turns HEIC into JPEG and drops EXIF. A clip is sent as picked, at most
- * 30 s (the `media_assets` check).
+ * as JPEG at 0.85, which turns HEIC into JPEG and drops EXIF. Every photo is re-encoded, not only
+ * a large one, and the metadata segments of what the encoder wrote are cut out before it is
+ * hashed and sent (P-0668: no EXIF, no location). A clip is sent as picked, at most 30 s (the `media_assets` check).
  *
  * Retry and resume: a failed `PUT` or finish, or no connection, is tried again after 1, 2, 4 and
  * 8 seconds, waiting for the connection first, when its retry class is `backoff` (no
@@ -120,6 +121,71 @@ export const checkFile = (file: PreparedFile, limits: UploadLimits): Refusal | n
 export const toHex = (digest: ArrayBuffer): string =>
   Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
 
+/**
+ * JPEG segments that carry metadata: APP1 (EXIF with its GPS block, XMP), APP13 (IPTC) and COM
+ * (free text).
+ */
+const METADATA_SEGMENTS: ReadonlySet<number> = new Set([0xe1, 0xed, 0xfe]);
+
+/**
+ * Whether `bytes` are a JPEG whose header has no metadata segment (P-0668). Anything that is not
+ * a well-formed JPEG header up to its image data is not "free": the photo is not sent.
+ */
+export const jpegMetadataFree = (bytes: Uint8Array): boolean => {
+  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return false;
+  let at = 2;
+  while (at + 2 <= bytes.length) {
+    if (bytes[at] !== 0xff) return false;
+    const marker = bytes[at + 1]!;
+    // Start of Scan: the rest is image data, with no segments to read.
+    if (marker === 0xda) return true;
+    if (METADATA_SEGMENTS.has(marker) || at + 4 > bytes.length) return false;
+    const length = (bytes[at + 2]! << 8) | bytes[at + 3]!;
+    if (length < 2) return false;
+    at += 2 + length;
+  }
+  return false;
+};
+
+/**
+ * The JPEG in `bytes` without its APP1 (EXIF with its GPS block, XMP), APP13 (IPTC) and COM
+ * segments, the image data copied as it is up to and including its end (EOI): nothing appended
+ * after the image (a gain map, a second image with its own EXIF) is kept. Null when `bytes` are not
+ * a well-formed JPEG header with image data and an end (P-0668). The re-encode already drops the location, but the platform encoder writes
+ * a small EXIF block of its own (colour space, size); none of it is sent.
+ */
+export const stripJpegMetadata = (bytes: Uint8Array): Uint8Array | null => {
+  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
+  const kept: Uint8Array[] = [bytes.subarray(0, 2)];
+  let at = 2;
+  while (at + 2 <= bytes.length) {
+    if (bytes[at] !== 0xff) return null;
+    const marker = bytes[at + 1]!;
+    // Start of Scan: the image data (and, in a progressive JPEG, its later scans) up to the
+    // first EOI. Inside the data a 0xFF byte is always followed by 0x00 or a marker, so the first
+    // FF D9 is the end of the image.
+    if (marker === 0xda) {
+      let end = at + 2;
+      while (end + 1 < bytes.length && !(bytes[end] === 0xff && bytes[end + 1] === 0xd9)) end += 1;
+      if (end + 1 >= bytes.length) return null;
+      kept.push(bytes.subarray(at, end + 2));
+      const out = new Uint8Array(kept.reduce((sum, part) => sum + part.length, 0));
+      let offset = 0;
+      for (const part of kept) {
+        out.set(part, offset);
+        offset += part.length;
+      }
+      return out;
+    }
+    if (at + 4 > bytes.length) return null;
+    const length = (bytes[at + 2]! << 8) | bytes[at + 3]!;
+    if (length < 2 || at + 2 + length > bytes.length) return null;
+    if (!METADATA_SEGMENTS.has(marker)) kept.push(bytes.subarray(at, at + 2 + length));
+    at += 2 + length;
+  }
+  return null;
+};
+
 /** What the pipeline needs from the device and the API. */
 export interface UploadPorts {
   /** Resize and re-encode a photo (`resize`); describe a clip as picked (`resize` null). */
@@ -204,7 +270,16 @@ export const uploadMedia = async (
     }
     // What is declared, checked, hashed and sent is the bytes as read: the size `prepare`
     // reported is only an estimate, and a signed `PUT` must carry exactly the declared length.
-    const bytes = await ports.readBytes(file.uri);
+    let bytes = await ports.readBytes(file.uri);
+    // A photo leaves the phone only as a JPEG with no metadata segment (P-0668): never its EXIF
+    // or location. Its metadata segments are cut out here; what is not a JPEG is not sent.
+    if (file.kind === 'photo') {
+      const clean = stripJpegMetadata(new Uint8Array(bytes));
+      if (!clean || !jpegMetadataFree(clean)) {
+        return report({ phase: 'refused', refusal: { reason: 'unreadable' } });
+      }
+      bytes = clean.slice().buffer;
+    }
     const size = bytes.byteLength;
     const refusal = checkFile({ ...file, bytes: size }, limits);
     if (refusal) return report({ phase: 'refused', refusal });

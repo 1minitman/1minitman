@@ -165,7 +165,11 @@ import {
 import { FORM_TIMING_KEYS, formTokensFor } from './modules/public-forms';
 import { parseLimits, postgresWebUploadStore, WEB_UPLOAD_KEYS } from './modules/web-uploads';
 import { NEWSLETTER_SETTING_KEYS, postgresNewsletterStore } from './modules/newsletter';
-import { postgresWaitlistStore } from './modules/waitlist';
+import {
+  createWaitlistAdminStore,
+  postgresWaitlistStore,
+  registerWaitlistExecutors,
+} from './modules/waitlist';
 import { CONTACT_KEYS, parseContactLimits, postgresContactStore } from './modules/contact';
 import {
   accessTokenIssuer,
@@ -632,6 +636,8 @@ registerPrivacyExecutors(
 );
 registerBroadcastExecutors(adminAccess.approvalRegistry);
 registerMemberExportExecutors(adminAccess.approvalRegistry);
+// MOD-15-API-08b (P-0645): the waitlist export and the launch message.
+registerWaitlistExecutors(adminAccess.approvalRegistry);
 registerAnnouncementExecutors(adminAccess.approvalRegistry);
 // MOD-09-API-09: abuse rules change only by approval (rule 28).
 registerRuleExecutors(adminAccess.approvalRegistry);
@@ -1629,6 +1635,7 @@ const app = createApp({
       }),
     },
     notificationBroadcasts: { repository: createBroadcastRepository(adminDatabase) },
+    waitlistAdmin: createWaitlistAdminStore(adminDatabase),
     notificationAnnouncements: { repository: createAnnouncementRepository(adminDatabase) },
     notificationLogs: createDeliveryLogs({ database: adminDatabase }),
     console: { repository: createConsoleRepository(adminDatabase) },
