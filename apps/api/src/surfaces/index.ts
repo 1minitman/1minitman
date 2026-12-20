@@ -216,7 +216,12 @@ import {
 import { mountUploadRoute, type UploadRouteDeps } from '../modules/web-uploads';
 import { mountContactRoutes, type ContactDeps } from '../modules/contact';
 import { mountNewsletterRoutes, type NewsletterStore } from '../modules/newsletter';
-import { mountWaitlistRoutes, type WaitlistStore } from '../modules/waitlist';
+import {
+  mountWaitlistAdminRoutes,
+  mountWaitlistRoutes,
+  type WaitlistAdminStore,
+  type WaitlistStore,
+} from '../modules/waitlist';
 import {
   mountActionsRoutes,
   mountChatListRoutes,
@@ -540,6 +545,8 @@ export interface SurfaceDeps {
   };
   /** MOD-15-API-02: the A28 pages, sections and blocks store. */
   cms?: { store?: CmsStore; settings?: CmsSettingsStore };
+  /** MOD-15-API-08b (P-0645): the waitlist in A29. Absent: its routes answer 503. */
+  waitlistAdmin?: WaitlistAdminStore;
   /**
    * MOD-03: the member token service (`POST /v1/auth/refresh`), member sign-in (API-04, with
    * the bound `signInMember` that API-06a and API-07 call) and password reset (API-05); each
@@ -1129,6 +1136,13 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
       ...(deps.cms?.settings ? { store: deps.cms.settings } : {}),
+      ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+    });
+    // MOD-15-API-08b (P-0645): A29's waitlist, invites, export and launch message.
+    mountWaitlistAdminRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.waitlistAdmin ? { store: deps.waitlistAdmin } : {}),
       ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
     });
     mountCatalogueAdminRoutes(router, {

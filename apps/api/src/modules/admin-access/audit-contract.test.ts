@@ -1179,6 +1179,30 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     `${SANCTIONS} › lift a suspension: status from what is still live, profile shown, billing resumed, lost days credited, N35 (rule 12)`,
     ['member.suspension.lift'],
   ),
+
+  // MOD-15 A29 waitlist (MOD-15-API-08b, P-0645, TRX-428): the export and the launch message go
+  // through a second admin (their approval writes `.request`, the approval the action); an invite
+  // and a revoke are one audited transaction each.
+  'POST /admin/v1/cms/waitlist/export': gated(
+    'waitlist.export',
+    "MOD-15's own tests (waitlist/waitlist-admin.integration.test.ts)",
+    'MOD-15',
+  ),
+  'POST /admin/v1/cms/waitlist/notify-launch': gated(
+    'waitlist.launch_notify',
+    "MOD-15's own tests (waitlist/waitlist-admin.integration.test.ts)",
+    'MOD-15',
+  ),
+  'POST /admin/v1/cms/waitlist/{id}/invite': {
+    module: 'MOD-15',
+    writes: [['waitlist.invite.send']],
+    proof: "MOD-15's own tests (waitlist/waitlist-admin.integration.test.ts)",
+  },
+  'POST /admin/v1/cms/beta-invites/{id}/revoke': {
+    module: 'MOD-15',
+    writes: [['waitlist.invite.revoke']],
+    proof: "MOD-15's own tests (waitlist/waitlist-admin.integration.test.ts)",
+  },
 };
 
 /**
@@ -1299,7 +1323,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus MOD-16-API-04's erase-now request (P-0624).
     // Plus MOD-16-API-03's export create and retry (P-0627).
     // Plus MOD-17-API-05's two incident writes (P-0656).
-    expect(writes.length).toBe(239);
+    // Plus MOD-15-API-08b's four waitlist writes (P-0645).
+    expect(writes.length).toBe(243);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
