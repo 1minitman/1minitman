@@ -19,9 +19,9 @@ import {
  *
  * Privacy: a photo never leaves the phone as picked. Every photo, small or large, is decoded and
  * written again as a new JPEG by the image manipulator, which keeps the pixels and none of the
- * file's metadata (EXIF, GPS, XMP). The upload client then refuses a photo whose bytes still
- * carry a metadata segment (`jpegMetadataFree` in media-upload.ts), so a re-encode that kept
- * them cannot be sent. A clip is sent as picked; the server's transcoder strips its metadata
+ * file's location. The platform encoder still writes a small EXIF block of its own (colour space,
+ * size), so the upload client cuts every metadata segment out of the bytes it sends
+ * (`stripJpegMetadata` in media-upload.ts), and a re-encode that kept anything more loses it there. A clip is sent as picked; the server's transcoder strips its metadata
  * (GAP-MOD04-47).
  */
 

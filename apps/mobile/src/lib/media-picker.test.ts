@@ -1,5 +1,11 @@
 import { createPrepare, pickMedia, pickerOptions, type ReEncode } from './media-picker';
-import { jpegMetadataFree, uploadMedia, type UploadLimits, type UploadPorts } from './media-upload';
+import {
+  jpegMetadataFree,
+  stripJpegMetadata,
+  uploadMedia,
+  type UploadLimits,
+  type UploadPorts,
+} from './media-upload';
 
 jest.mock('expo-image-manipulator', () => ({
   ImageManipulator: { manipulate: jest.fn() },
@@ -139,17 +145,55 @@ describe('photo metadata never leaves the phone (P-0668)', () => {
     expect(carriesLocation(sent[0]!)).toBe(false);
   });
 
-  test('a re-encode that kept the metadata is refused: nothing is declared or sent', async () => {
+  test('a re-encode that kept the metadata: it is cut out; the image data is sent as it is', async () => {
     const { ports, sent } = portsWith(async (uri) => ({ uri }));
+    expect((await uploadMedia(PICKED, LIMITS, ports)).phase).toBe('done');
+    expect(sent).toHaveLength(1);
+    expect(carriesLocation(sent[0]!)).toBe(false);
+    expect(Array.from(sent[0]!)).toEqual(Array.from(CLEAN));
+  });
+
+  test("the platform encoder's own EXIF block (colour space, size) is cut out too", () => {
+    // What iOS wrote in the simulator smoke: JFIF, then an EXIF block with no location.
+    const encoderExif = [
+      0xff,
+      0xe1,
+      ...be16(2 + 6 + 8),
+      ...ascii('Exif'),
+      0,
+      0,
+      ...ascii('MM'),
+      0,
+      42,
+      0,
+      0,
+      0,
+      8,
+    ];
+    const jfif = [0xff, 0xe0, ...be16(16), ...ascii('JFIF'), 0, 1, 1, 0, 0, 1, 0, 1, 0, 0];
+    const written = new Uint8Array([0xff, 0xd8, ...jfif, ...encoderExif, ...imageData]);
+    expect(jpegMetadataFree(written)).toBe(false);
+    const stripped = stripJpegMetadata(written)!;
+    expect(jpegMetadataFree(stripped)).toBe(true);
+    expect(Array.from(stripped)).toEqual([0xff, 0xd8, ...jfif, ...imageData]);
+  });
+
+  test('a photo that is not a well-formed JPEG after preparing is refused', async () => {
+    const { ports, sent } = portsWith(async () => ({ uri: 'file:///not-a-jpeg' }));
+    (ports.readBytes as jest.Mock).mockResolvedValueOnce(
+      new Uint8Array([0x89, 0x50, 0x4e, 0x47]).buffer,
+    );
     expect(await uploadMedia(PICKED, LIMITS, ports)).toEqual({
       phase: 'refused',
       refusal: { reason: 'unreadable' },
     });
     expect(ports.requestUpload).not.toHaveBeenCalled();
     expect(sent).toEqual([]);
+    expect(stripJpegMetadata(new Uint8Array([0xff, 0xd8, 0xff, 0xdb, 0, 4, 1, 1]))).toBeNull();
+    expect(stripJpegMetadata(new Uint8Array([0xff, 0xd8, 0xff, 0xdb, 0, 40, 1, 1]))).toBeNull();
   });
 
-  test('a photo that is not a JPEG after preparing is refused too', () => {
+  test('the guard: what is free of metadata and what is not', () => {
     expect(jpegMetadataFree(new Uint8Array([0x89, 0x50, 0x4e, 0x47]))).toBe(false);
     expect(jpegMetadataFree(new Uint8Array([0xff, 0xd8]))).toBe(false);
     // A header that ends before its image data (no Start of Scan) is not a clean JPEG.

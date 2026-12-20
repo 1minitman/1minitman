@@ -285,7 +285,12 @@ describe('uploadMedia', () => {
         mimeType: 'image/jpeg',
         bytes: 1,
       })),
-      readBytes: jest.fn(async () => new ArrayBuffer(15_728_641)),
+      // A JPEG header with no metadata, then image data, one byte over the limit.
+      readBytes: jest.fn(async () => {
+        const big = new Uint8Array(15_728_641);
+        big.set([0xff, 0xd8, 0xff, 0xda]);
+        return big.buffer;
+      }),
     });
     expect((await run(big)).last).toEqual({
       phase: 'refused',
