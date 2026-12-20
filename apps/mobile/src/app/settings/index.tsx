@@ -22,6 +22,8 @@ import {
   type MemberSettings,
 } from '@/lib/settings';
 import { settingsLink, type SettingsLink } from '@/lib/settings-links';
+import { useConfigSection } from '@/lib/config';
+import { usePreferencesStore } from '@/stores/preferences';
 
 const THEMES = ['system', 'light', 'dark'] as const;
 
@@ -36,6 +38,10 @@ const THEMES = ['system', 'light', 'dark'] as const;
  */
 export default function Settings() {
   const t = useTranslate();
+  const locale = usePreferencesStore((state) => state.locale);
+  const languages = useConfigSection('locales');
+  const nativeNameOf = (code: string) =>
+    languages?.find((language) => language.code === code)?.native_name ?? code.toUpperCase();
   const router = useRouter();
   const queryClient = useQueryClient();
   const me = useQuery({ queryKey: ME_KEY, queryFn: settingsCalls.me });
@@ -178,6 +184,12 @@ export default function Settings() {
               />
             </Section>
             <Section label={t('settings.app')}>
+              <Row
+                label={t('settings.language')}
+                value={nativeNameOf(locale)}
+                onPress={() => router.push('/language')}
+                testID="settings.language"
+              />
               <View className="min-h-13 flex-row items-center gap-3 px-3.5 py-1.5">
                 <Text className="flex-1 font-title">{t('settings.appearance')}</Text>
                 <View

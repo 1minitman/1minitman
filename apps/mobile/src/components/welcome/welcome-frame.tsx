@@ -12,6 +12,7 @@ import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
 import { useTranslate } from '@/lib/i18n';
 import { useScheme } from '@1minitman/ui-native';
+import { LanguageChip } from '@/components/language/language-chip';
 
 // The wordmark is outlined artwork from the brand pack; it is never retyped in a font.
 const WORDMARK = { light: wordmarkInk, dark: wordmarkPaper };
@@ -70,16 +71,19 @@ export const WelcomeFrame = ({
         <View accessible accessibilityRole="image" accessibilityLabel={t('brand.name')}>
           <PairMark height={28} color={fg} />
         </View>
-        {step < WELCOME_STEPS ? (
-          <Pressable
-            accessibilityRole="link"
-            testID="welcome.skip"
-            className="h-11 justify-center px-2"
-            onPress={() => go(SIGN_UP_ROUTE)}
-          >
-            <Text variant="title">{t('welcome.skip')}</Text>
-          </Pressable>
-        ) : null}
+        <View className="flex-row items-center">
+          <LanguageChip />
+          {step < WELCOME_STEPS ? (
+            <Pressable
+              accessibilityRole="link"
+              testID="welcome.skip"
+              className="h-11 justify-center px-2"
+              onPress={() => go(SIGN_UP_ROUTE)}
+            >
+              <Text variant="title">{t('welcome.skip')}</Text>
+            </Pressable>
+          ) : null}
+        </View>
       </View>
 
       {next && heroIsLink ? (
