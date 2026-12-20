@@ -47,6 +47,8 @@ export const AdminMeSchema = z
     }),
     roles: z.array(
       z.object({
+        /** `admin_roles.id`: what a saved view is shared with (GAP-MOD01-71, TRX-478). */
+        id: z.uuid(),
         key: z.string(),
         /** `admin_roles.name`: what the console shows instead of the key. */
         name: z.string(),

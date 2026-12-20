@@ -112,6 +112,7 @@ export const readAdminMe = async (
 
   const roles = await database.db
     .select({
+      id: adminRoles.id,
       key: adminRoles.key,
       name: adminRoles.name,
       kind: adminUserRoles.scopeKind,
@@ -236,6 +237,7 @@ export const readAdminMe = async (
       invited_by: inviter ?? null,
     },
     roles: roles.map((role) => ({
+      id: role.id,
       key: role.key,
       name: role.name,
       scope: { kind: role.kind as Scope['kind'], value: role.value },
