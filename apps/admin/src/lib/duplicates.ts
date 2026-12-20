@@ -41,9 +41,10 @@ export const EMPTY_DUPLICATE: DuplicateDraft = {
 };
 
 /**
- * The outcomes offered. Banning goes through the member's sanction reasons, which only a holder
- * of a sanction permission reads (P-0695): without them, only "innocent" is offered, so the
- * merge path is never a way to ban for an admin who may not ban (coordinator, 20 Dec 2026).
+ * The outcomes offered. A ban-evasion close needs `users.ban` and the member's sanction options
+ * (P-0695), which answer to any sanction permission: without both, only "innocent" is offered, so
+ * the merge path is never a way to ban for an admin who may not ban (coordinator, 20 Dec 2026;
+ * review of #697).
  */
 export const outcomesOffered = (canBan: boolean): DuplicateOutcome[] =>
   canBan ? ['ban_evasion', 'innocent'] : ['innocent'];

@@ -144,22 +144,35 @@ test.describe('resolve duplicate (P-0696)', () => {
     ]);
   });
 
-  test('without ban rights only an innocent duplicate is offered, with the reason why', async ({
-    page,
-  }) => {
-    await open(page, { permissions: ['users.read', 'users.merge'] }, { banRights: false });
-    await fromMenu(page);
-    await page.getByTestId('duplicates.other_id').fill(OTHER);
-    await page.getByTestId('duplicates.close').selectOption('other');
-    await expect(
-      page.getByText('You cannot ban members, so only an innocent duplicate can be closed here.'),
-    ).toBeVisible();
-    expect(await options(page, 'duplicates.outcome')).toEqual([
-      'Choose…',
-      'Innocent duplicate: delete it after 14 days',
-    ]);
-    await expect(page.getByTestId('duplicates.reason_code')).toHaveCount(0);
-  });
+  // The sanction options answer to any of users.restrict, users.suspend or users.ban, and their
+  // allowed_actions follow the reason, not the admin: users.ban itself decides (review of #697).
+  for (const [label, extra, banRights] of [
+    ['no sanction permission (the options answer 403)', [], false],
+    ['users.suspend but not users.ban (the options would answer 200)', ['users.suspend'], true],
+  ] as const) {
+    test(`without users.ban only an innocent duplicate is offered: ${label}`, async ({ page }) => {
+      const console = await open(
+        page,
+        { permissions: ['users.read', 'users.merge', ...extra] },
+        { banRights },
+      );
+      await fromMenu(page);
+      await page.getByTestId('duplicates.other_id').fill(OTHER);
+      await page.getByTestId('duplicates.close').selectOption('other');
+      await expect(
+        page.getByText('You cannot ban members, so only an innocent duplicate can be closed here.'),
+      ).toBeVisible();
+      expect(await options(page, 'duplicates.outcome')).toEqual([
+        'Choose…',
+        'Innocent duplicate: delete it after 14 days',
+      ]);
+      await expect(page.getByTestId('duplicates.reason_code')).toHaveCount(0);
+      // Not even asked for: the reasons are of no use without users.ban.
+      expect(console.state.calls.filter((call) => call.path.endsWith('/sanction-options'))).toEqual(
+        [],
+      );
+    });
+  }
 
   for (const [resolve, message] of [
     [

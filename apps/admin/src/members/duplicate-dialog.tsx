@@ -1,6 +1,7 @@
 import { Button, ConfirmDialog, Dialog, Field, Notice, Select, TextInput } from '@1minitman/ui-web';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import { useHolds } from '../access/rbac-queries';
 import type { SentRequest } from '../access/rbac-ui';
 import { isStepUpCancelled, useStepUp } from '../auth/step-up';
 import { api } from '../lib/api';
@@ -61,6 +62,7 @@ export function DuplicateDialog({
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<string | undefined>();
   const stepUp = useStepUp();
+  const { holds } = useHolds();
   const key = useActionKey();
   const queryClient = useQueryClient();
   const set = (patch: Partial<DuplicateDraft>) => {
@@ -80,12 +82,15 @@ export function DuplicateDialog({
     : undefined;
 
   const accounts = other ? accountsOf(self.id, draft) : undefined;
+  // Banning needs users.ban itself: the sanction options answer to any sanction permission and
+  // their allowed_actions follow the reason's category, not the admin (review of #697).
+  const holdsBan = holds('users.ban');
   const options = useQuery({
     ...sanctionOptionsQuery(accounts?.closeId ?? ''),
-    enabled: open && accounts !== undefined,
+    enabled: open && holdsBan && accounts !== undefined,
   });
-  const noBanRights = options.isError && problemOf(options.error).status === 403;
-  const offered = outcomesOffered(options.isSuccess);
+  const noBanRights = !holdsBan || (options.isError && problemOf(options.error).status === 403);
+  const offered = outcomesOffered(holdsBan && options.isSuccess);
   const reasons = duplicateReasons(options.data);
   // A choice the current accounts no longer allow (the close side changed) counts as none.
   const outcome = draft.outcome !== '' && offered.includes(draft.outcome) ? draft.outcome : '';
@@ -239,7 +244,7 @@ export function DuplicateDialog({
             label={t('admin.duplicates.outcome')}
             required
             requirement={t('admin.common.required')}
-            {...(noBanRights ? { hint: t('admin.duplicates.no_ban_rights') } : {})}
+            {...(noBanRights && accounts ? { hint: t('admin.duplicates.no_ban_rights') } : {})}
           >
             {(control) => (
               <Select
