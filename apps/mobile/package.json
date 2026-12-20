@@ -13,6 +13,7 @@
     "test:watch": "jest --watch",
     "expo:doctor": "expo-doctor",
     "check:size": "node scripts/check-app-size.mjs",
+    "check:release-bundle": "node scripts/check-release-bundle.mjs",
     "eas": "dotenv -e ../../.env.development -- eas",
     "build:ios": "dotenv -e ../../.env.development -- expo run:ios",
     "build:android": "dotenv -e ../../.env.development -- expo run:android",
