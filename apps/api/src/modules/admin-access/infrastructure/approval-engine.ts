@@ -253,7 +253,12 @@ export const createApprovalEngine = ({
   } | null> => {
     if (!(await isActive(tx, adminId))) return { why: 'inactive', permission: DECIDE_PERMISSION };
     const target = executor.scopeOf ? await executor.scopeOf(tx, request.targetId, change) : {};
-    for (const permission of [DECIDE_PERMISSION, request.permissionKey]) {
+    const needed = [
+      DECIDE_PERMISSION,
+      request.permissionKey,
+      ...(executor.alsoNeeds?.(change) ?? []),
+    ];
+    for (const permission of needed) {
       const scopes = await scopesIn(tx, adminId, permission);
       if (scopes.length === 0) return { why: 'permission', permission };
       if (!scopeAllows(scopes, target, adminId)) return { why: 'scope', permission };

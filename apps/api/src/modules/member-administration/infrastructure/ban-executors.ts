@@ -269,6 +269,9 @@ export const memberDuplicateExecutor = (
 ): ApprovalExecutor<DuplicateChange> => ({
   action: 'member.duplicate.resolve',
   permissionKey: 'users.merge',
+  // GAP-MOD05-21: a ban-evasion close is a ban, so its approver needs users.ban in the closed
+  // account's scope, as member.ban's approver does (rule 33).
+  alsoNeeds: (change) => (change.outcome === 'ban_evasion' ? ['users.ban'] : []),
   targetType: 'user',
   parse: (change) => {
     const c = (change ?? {}) as Record<string, unknown>;
