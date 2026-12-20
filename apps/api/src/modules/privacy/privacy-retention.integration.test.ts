@@ -112,8 +112,23 @@ describe.skipIf(!ready)('A36 Retention and Biometrics on PostgreSQL (MOD-16-API-
         return r!.id;
       });
     }
-    // checkin_locations_overdue: a location kept 40 days after the meet-up; one 10 days after does not count.
-    for (const age of [40, 10]) {
+    // checkin_locations_overdue: a location kept 40 days after the meet-up; one 10 days after does not
+    // count, nor (P-0735) one held by a legal hold on its member or by an open escalation.
+    const heldMember = crypto.randomUUID();
+    await fixture('legal_holds', async (tx) => {
+      const [r] = await tx<{ id: string }[]>`
+        INSERT INTO legal_holds (scope_kind, scope_id, reason, requested_by, review_at, status)
+        VALUES ('user', ${heldMember}::uuid, 'Synthetic court order', ${crypto.randomUUID()}::uuid,
+                now() + interval '30 days', 'live')
+        RETURNING id::text AS id`;
+      return r!.id;
+    });
+    for (const [age, member, escalation] of [
+      [40, user, null],
+      [10, user, null],
+      [40, heldMember, null],
+      [40, user, 'open'],
+    ] as const) {
       const meetup = await fixture('meetups', async (tx) => {
         const [r] = await tx<{ id: string }[]>`
           INSERT INTO meetups (kind, title, created_by, venue_id, starts_at, ends_at, conversation_id)
@@ -122,15 +137,24 @@ describe.skipIf(!ready)('A36 Retention and Biometrics on PostgreSQL (MOD-16-API-
           RETURNING id::text AS id`;
         return r!.id;
       });
-      await fixture('safety_checkins', async (tx) => {
+      const checkin = await fixture('safety_checkins', async (tx) => {
         const [r] = await tx<{ id: string }[]>`
           INSERT INTO safety_checkins (meetup_id, user_id, due_at, respond_by, last_coarse_location)
-          VALUES (${meetup}::uuid, ${user}::uuid, ${old(age)}::timestamptz,
+          VALUES (${meetup}::uuid, ${member}::uuid, ${old(age)}::timestamptz,
                   ${old(age)}::timestamptz + interval '15 minutes',
                   'SRID=4326;POINT(3.38 6.52)'::geography)
           RETURNING id::text AS id`;
         return r!.id;
       });
+      if (escalation) {
+        await fixture('safety_escalations', async (tx) => {
+          const [r] = await tx<{ id: string }[]>`
+            INSERT INTO safety_escalations (user_id, kind, checkin_id, status)
+            VALUES (${member}::uuid, 'missed_checkin', ${checkin}::uuid, ${escalation})
+            RETURNING id::text AS id`;
+          return r!.id;
+        });
+      }
     }
 
     const after = await counts();
