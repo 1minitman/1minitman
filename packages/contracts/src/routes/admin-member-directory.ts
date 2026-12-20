@@ -48,7 +48,7 @@ export const adminMemberDirectoryRoute = createRoute({
   path: '/members',
   summary: 'The member directory',
   description:
-    'A09: members newest first (or oldest), 25, 50 or 100 a page, within the admin’s country or city scope (rule 2: rows outside it are never listed). Every filter is "any of". `q` matches the last 8 characters of a member id, else the start of a nickname; an e-mail or phone in `q` (anything with an "@" or a leading "+", or nine digits or more) is refused with 422 and searched with `POST /admin/v1/members/search` instead, so it never sits in a URL (GAP-MOD05-18). Rows carry no contact details and no birth date (rule 3; TRX-211).',
+    'A09: members newest first (or oldest), 25, 50 or 100 a page, within the admin’s country or city scope (rule 2: rows outside it are never listed). Every filter is "any of". `q` matches the last 8 characters of a member id, else the start of a nickname; an e-mail or phone in `q` (anything with an "@" or a leading "+", or nine digits in a row) is refused with 422 and searched with `POST /admin/v1/members/search` instead, so it never sits in a URL (GAP-MOD05-18). Rows carry no contact details and no birth date (rule 3; TRX-211).',
   request: { query: MemberDirectoryQuerySchema },
   responses: {
     ...problemResponses(...READ_PROBLEMS),

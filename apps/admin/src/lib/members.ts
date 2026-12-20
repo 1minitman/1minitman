@@ -191,7 +191,7 @@ export const isEmailShape = (value: string) => {
   return dot > 0 && domain.lastIndexOf('.') < domain.length - 1;
 };
 const E164 = /^\+[1-9]\d{6,14}$/;
-const LONG_NUMBER = /^\d{9,}$/;
+const LONG_NUMBER = /\d{9}/;
 const LAST8 = /^[0-9a-f]{8}$/i;
 
 /**
@@ -215,8 +215,8 @@ export const isExactIdentifier = (value: string) => {
  */
 export const isContactIdentifier = (value: string) => {
   const trimmed = value.trim();
-  // Fails closed (review of PR 663): anything with an "@" or a leading "+", nine digits or more
-  // (a number without its "+"; no nickname holds five digits in a row), or a full email or E.164
+  // Fails closed (review of PR 663): anything with an "@" or a leading "+", nine digits in a row
+  // anywhere (a number without its "+", even after a word; no nickname holds five digits in a row), or a full email or E.164
   // phone, stays out of the URL, even when it is not quite one of them. The API's
   // `isContactShaped` is the same rule (GAP-MOD05-18).
   // A member id, whole or its last 8, first: one of digits and dashes is never a phone.

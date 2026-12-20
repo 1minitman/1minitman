@@ -4380,7 +4380,7 @@ export interface components {
         };
         MemberSearchRequest: {
             /**
-             * @description An e-mail or phone: anything with an "@" or a leading "+", or nine digits or more. A full one is matched exactly and audited masked as `member.search.identifier` (rule 4); part of one matches no member. Anything else is 422: nicknames and ids are searched with `GET /admin/v1/members?q=`.
+             * @description An e-mail or phone: anything with an "@" or a leading "+", or nine digits in a row. A full one is matched exactly and audited masked as `member.search.identifier` (rule 4); part of one matches no member. Anything else is 422: nicknames and ids are searched with `GET /admin/v1/members?q=`.
              * @example member@example.test
              */
             q: string;

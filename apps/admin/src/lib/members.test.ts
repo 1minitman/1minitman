@@ -143,7 +143,15 @@ describe('contact identifiers stay out of the URL (review of PR 663)', () => {
     expect(isContactIdentifier('3f4a5b6c')).toBe(false);
     expect(isContactIdentifier('Adaeze')).toBe(false);
     // Fails closed: not quite an address or a phone, still kept out of the URL.
-    for (const value of ['a@b.c.', 'a@.b.c', 'ada@', '+23', '08012345678', '0801 234 5678']) {
+    for (const value of [
+      'a@b.c.',
+      'a@.b.c',
+      'ada@',
+      '+23',
+      '08012345678',
+      '0801 234 5678',
+      'tel 08012345678',
+    ]) {
       expect({ value, contact: isContactIdentifier(value) }).toEqual({ value, contact: true });
     }
   });

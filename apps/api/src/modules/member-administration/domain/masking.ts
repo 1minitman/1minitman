@@ -208,8 +208,8 @@ export const identifierQuery = (q: string): IdentifierQuery | null => {
 /**
  * GAP-MOD05-18: a query that may be contact details, so it is never taken from a URL. Fails
  * closed like the console's `isContactIdentifier`: never a member id (whole or its last 8); else
- * any "@", a leading "+", nine digits or more
- * (a number written without its "+"; no nickname holds five digits in a row,
+ * any "@", a leading "+", nine digits in a row
+ * anywhere (a number written without its "+", even after a word; no nickname holds five digits in a row,
  * `ck_profiles_nickname_contact`, and an id's last 8 is eight characters), or a full e-mail or
  * E.164 phone, even when it is only part of one. `POST /admin/v1/members/search` takes exactly
  * these; `GET /admin/v1/members?q=` refuses them.
@@ -225,7 +225,7 @@ export const isContactShaped = (q: string): boolean => {
   return (
     text.includes('@') ||
     text.startsWith('+') ||
-    /^\d{9,}$/.test(normalizePhoneInput(text)) ||
+    /\d{9}/.test(normalizePhoneInput(text)) ||
     identifierQuery(text) !== null
   );
 };

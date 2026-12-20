@@ -192,6 +192,8 @@ describe('identifierQuery and maskedQuery (rule 4)', () => {
       '0803 000 0123',
       '(0803) 000-0123',
       '234803000012',
+      'tel 08030000123',
+      'call 0803-000-0123 please',
     ]) {
       expect({ q, shaped: isContactShaped(q) }).toEqual({ q, shaped: true });
     }

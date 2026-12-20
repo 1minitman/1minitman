@@ -267,7 +267,7 @@ export interface paths {
         };
         /**
          * The member directory
-         * @description A09: members newest first (or oldest), 25, 50 or 100 a page, within the admin’s country or city scope (rule 2: rows outside it are never listed). Every filter is "any of". `q` matches the last 8 characters of a member id, else the start of a nickname; an e-mail or phone in `q` (anything with an "@" or a leading "+", or nine digits or more) is refused with 422 and searched with `POST /admin/v1/members/search` instead, so it never sits in a URL (GAP-MOD05-18). Rows carry no contact details and no birth date (rule 3; TRX-211).
+         * @description A09: members newest first (or oldest), 25, 50 or 100 a page, within the admin’s country or city scope (rule 2: rows outside it are never listed). Every filter is "any of". `q` matches the last 8 characters of a member id, else the start of a nickname; an e-mail or phone in `q` (anything with an "@" or a leading "+", or nine digits in a row) is refused with 422 and searched with `POST /admin/v1/members/search` instead, so it never sits in a URL (GAP-MOD05-18). Rows carry no contact details and no birth date (rule 3; TRX-211).
          */
         get: {
             parameters: {
@@ -275,7 +275,7 @@ export interface paths {
                     limit?: number;
                     cursor?: string;
                     sort?: "created_at:desc" | "created_at:asc" | "created_at";
-                    /** @description The last 8 characters of a member id, or the start of a nickname. An e-mail or phone (anything with an "@" or a leading "+", or nine digits or more) is refused here with 422: it is searched with `POST /admin/v1/members/search`, so it never sits in a URL (GAP-MOD05-18). */
+                    /** @description The last 8 characters of a member id, or the start of a nickname. An e-mail or phone (anything with an "@" or a leading "+", or nine digits in a row) is refused here with 422: it is searched with `POST /admin/v1/members/search`, so it never sits in a URL (GAP-MOD05-18). */
                     q?: string;
                     /** @description Any of: onboarding, active, restricted, suspended, banned, deletion_pending, deleted (comma-separated). */
                     status?: string;

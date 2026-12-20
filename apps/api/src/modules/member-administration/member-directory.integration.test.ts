@@ -377,6 +377,7 @@ describe.skipIf(!url)('the member directory on PostgreSQL (MOD-05-API-02)', () =
       partOfAddress,
       '+23480',
       local,
+      `tel ${local}`,
     ]) {
       const res = await app.request(`/admin/v1/members?${new URLSearchParams({ q })}`, {
         headers: headers(reader),

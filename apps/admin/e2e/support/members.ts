@@ -58,7 +58,7 @@ export const memberRows = () => [
 /** The API's `isContactShaped` (GAP-MOD05-18): searched in a POST body, refused in a URL. */
 const contactShaped = (q: string) =>
   !/^[0-9a-f]{8}(-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?$/i.test(q) &&
-  (q.includes('@') || q.startsWith('+') || /^\d{9,}$/.test(q.replace(/[\s\-.()[\]]/g, '')));
+  (q.includes('@') || q.startsWith('+') || /\d{9}/.test(q.replace(/[\s\-.()[\]]/g, '')));
 
 export const answerMembers = (console: FakeConsole, rows = memberRows()) => {
   const search = (state: { permissions: string[] }, query: URLSearchParams, q: string | null) => {
