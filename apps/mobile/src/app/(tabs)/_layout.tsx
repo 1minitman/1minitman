@@ -2,11 +2,12 @@ import type { MessageKey } from '@1minitman/i18n';
 import { fontSizes, size } from '@1minitman/tokens';
 import { PairMark, useThemeColor } from '@1minitman/ui-native';
 import Feather from '@expo/vector-icons/Feather';
-import { Tabs } from 'expo-router';
+import { Tabs, useRouter } from 'expo-router';
 import type { ComponentProps } from 'react';
 import { Text, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MenuDrawer } from '@/components/menu/menu-drawer';
+import { MenuRow, MenuSection } from '@/components/menu/menu-parts';
 import { useHaptic } from '@/lib/haptics';
 import { useTranslate } from '@/lib/i18n';
 import { FONT } from '@/providers/fonts';
@@ -56,6 +57,7 @@ const MAX_TEXT_SCALE = 2;
  */
 export default function TabsLayout() {
   const t = useTranslate();
+  const router = useRouter();
   const insets = useSafeAreaInsets();
   const select = useHaptic('selection');
   const groupsEnabled = useFlag('groups.enabled');
@@ -132,7 +134,17 @@ export default function TabsLayout() {
           />
         ))}
       </Tabs>
-      <MenuDrawer />
+      <MenuDrawer>
+        {/* H1 (P-0718). Other destinations join as their screens are built. */}
+        <MenuSection label={t('menu.support')}>
+          <MenuRow
+            label={t('help.title')}
+            icon="help-circle"
+            onPress={() => router.push('/help')}
+            testID="menu.help"
+          />
+        </MenuSection>
+      </MenuDrawer>
     </>
   );
 }

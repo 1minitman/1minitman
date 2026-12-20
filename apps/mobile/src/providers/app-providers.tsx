@@ -7,6 +7,7 @@ import { session } from '@/lib/auth/session';
 import { useCatalogueSync } from '@/lib/catalogue-sync';
 import { useConfigRefresh } from '@/lib/config';
 import { registerReactionSender } from '@/lib/discovery';
+import { registerHelpSenders } from '@/lib/help';
 import { watchNetwork } from '@/lib/network';
 import { createQueryClient, watchAppFocus } from '@/lib/query-client';
 import { watchReconnect } from '@/lib/reconnect';
@@ -35,11 +36,14 @@ export const AppProviders = ({ children }: { children: ReactNode }) => {
     const stopReconnect = watchReconnect();
     // D1's reactions kept offline are sent by their module's sender (P-0676).
     const stopReactions = registerReactionSender();
+    // H1's feedback and H1A's vote (P-0718).
+    const stopHelp = registerHelpSenders();
     return () => {
       stopNetwork();
       stopFocus();
       stopReconnect();
       stopReactions();
+      stopHelp();
     };
   }, []);
 

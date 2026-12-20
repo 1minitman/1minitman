@@ -42,7 +42,7 @@ jest.mock('expo-router', () => {
     mockShell.screens[name] = options;
     return null;
   };
-  return { Tabs };
+  return { Tabs, useRouter: () => ({ push: jest.fn() }) };
 });
 
 // The phone's text size, which a test sets. 1 is the size the design is drawn at.
