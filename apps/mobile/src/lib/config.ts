@@ -10,6 +10,7 @@ import { appInfo } from './app-info';
 import { unsignedApi } from './auth/session';
 import type { BootstrapStep } from './bootstrap-steps';
 import { defineKey, kv } from './storage/kv';
+import { blocks, ob1StateOf, StartGated } from './version-gate';
 
 /**
  * The app's configuration (MOD-02-MOB-01, P-0714, TRX-494): `GET /v1/config` before the first
@@ -30,8 +31,8 @@ import { defineKey, kv } from './storage/kv';
  *   never held on a stale maintenance screen; coordinator, 20 Dec 2026). With no cached answer
  *   the failure is the start-up's: A0·E offline for no connection or a timeout, the start-up
  *   error for anything else.
- * - **Update and maintenance**: recorded here for OB1 (MOD-02-MOB-02). Until OB1 exists they
- *   do not stop the start (GAP-MOD02-145, which blocks the production release).
+ * - **Update and maintenance**: a blocking OB1 state (`version-gate.ts`) ends the start-up after
+ *   this step; A0 shows OB1 (MOD-02-MOB-02, P-0719, which closes GAP-MOD02-145).
  */
 
 export const CONFIG_REFRESH_MS = 60_000;
@@ -159,18 +160,16 @@ export const fetchConfig = createConfigFetch({
   unsigned: unsignedApi as unknown as ConfigClient,
 });
 
-/** What OB1 will show; null when the app may go on. */
-export const gateOf = (
-  config: ConfigBootstrap | null,
-): 'update_required' | 'maintenance' | null => {
-  if (!config) return null;
-  if (config.update.state === 'required' || config.update.state === 'os_unsupported') {
-    return 'update_required';
-  }
-  // A read-only window is a banner, not a block; the other kinds are banners or update prompts.
-  if (config.maintenance?.kind === 'maintenance' && !config.maintenance.read_only)
-    return 'maintenance';
-  return null;
+/**
+ * OB1's "is it over?" (P-0719): asks again (signed when a member is in) and says whether the app
+ * may go on, i.e. no blocking state is left.
+ */
+export const recheckConfig = async (
+  fetch: (options: FetchConfigOptions) => Promise<ConfigBootstrap> = fetchConfig,
+): Promise<boolean> => {
+  const signed = useSessionStore.getState().accessToken !== null;
+  applyConfig(await fetch({ signed }), 'network', Date.now(), { signed });
+  return !blocks(ob1StateOf(useConfigStore.getState().config));
 };
 
 /** The launch call, as a start-up step (see the comment at the top). */
@@ -186,11 +185,9 @@ export const createConfigStep = (
       if (!cached) throw thrown;
       applyConfig({ ...cached, maintenance: null }, 'cache');
     }
-    const gate = gateOf(useConfigStore.getState().config);
-    if (gate) {
-      // GAP-MOD02-145: OB1 (MOD-02-MOB-02) is not built yet, so the app goes on.
-      console.warn(`config: ${gate} is not shown until OB1 exists (GAP-MOD02-145)`);
-    }
+    // OB1 (P-0719): a required update, a system too old to update, or maintenance ends the
+    // start-up here; A0 shows it.
+    if (blocks(ob1StateOf(useConfigStore.getState().config))) throw new StartGated();
   },
 });
 

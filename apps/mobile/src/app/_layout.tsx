@@ -8,6 +8,7 @@ import { useEffect } from 'react';
 import { LogBox } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { NetworkBanner } from '@/components/network-banner';
+import { ReadOnlyGate, VersionGate } from '@/components/ob1/version-gate';
 import { AppProviders } from '@/providers/app-providers';
 import { useAppFonts } from '@/providers/fonts';
 import { initSentry, withSentry } from '@/lib/sentry';
@@ -24,7 +25,8 @@ LogBox.ignoreLogs([/Open debugger to view warnings/, 'ImageBackground is depreca
 
 void SplashScreen.preventAutoHideAsync();
 
-// Root layout: the ES5 network banner above every screen. The OB1 version gate is MOD-02's.
+// Root layout: the ES5 network banner and OB1's read-only banner above every screen, and OB1
+// over every screen when the configuration turns a required update or maintenance on (P-0719).
 function RootLayout() {
   const [fontsLoaded, fontError] = useAppFonts();
   const ready = fontsLoaded || Boolean(fontError);
@@ -39,6 +41,7 @@ function RootLayout() {
     <AppProviders>
       <StatusBar style="auto" />
       <NetworkBanner />
+      <ReadOnlyGate />
       {/*
         The screens measure the safe area from here, below the banner: when the banner is up it
         already covers the status bar, and a screen must not leave that gap a second time.
@@ -52,6 +55,7 @@ function RootLayout() {
             options={{ animation: 'fade', animationDuration: duration.base }}
           />
         </Stack>
+        <VersionGate />
       </SafeAreaProvider>
     </AppProviders>
   );
