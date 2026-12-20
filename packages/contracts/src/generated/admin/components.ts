@@ -7406,6 +7406,7 @@ export interface components {
             /** Format: uuid */
             shared_role_id: string | null;
             shared: boolean;
+            share_active: boolean | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */

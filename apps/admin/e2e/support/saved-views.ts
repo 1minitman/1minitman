@@ -12,6 +12,8 @@ interface View {
   columns: string[];
   shared_role_id: string | null;
   shared: boolean;
+  /** P-0723: on an own shared view, whether the owner still holds the role; else null. */
+  share_active: boolean | null;
   created_at: string;
   updated_at: string;
   version: string;
@@ -30,6 +32,12 @@ export const answerSavedViews = (console: FakeConsole, initial: Partial<View>[] 
     columns: [],
     shared_role_id: view.shared_role_id ?? null,
     shared: view.shared ?? false,
+    share_active:
+      view.share_active !== undefined
+        ? view.share_active
+        : !view.shared && view.shared_role_id
+          ? true
+          : null,
     created_at: now,
     updated_at: now,
     version: stamp(),
@@ -60,6 +68,7 @@ export const answerSavedViews = (console: FakeConsole, initial: Partial<View>[] 
       columns: [],
       shared_role_id: input.shared_role_id ?? null,
       shared: false,
+      share_active: input.shared_role_id ? true : null,
       created_at: now,
       updated_at: now,
       version: stamp(),
@@ -74,6 +83,8 @@ export const answerSavedViews = (console: FakeConsole, initial: Partial<View>[] 
       return problem(412, 'precondition_failed');
     }
     Object.assign(view, body as object, { version: stamp() });
+    // Stopping the share clears it; a rename keeps it as it was (paused or live).
+    if (view.shared_role_id === null) view.share_active = null;
     return { status: 200, json: view, headers: headers(view) };
   });
   console.answer('DELETE /admin/v1/saved-views/{view_id}', (_body, state, path) => {

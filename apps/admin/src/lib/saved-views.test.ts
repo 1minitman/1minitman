@@ -114,10 +114,13 @@ describe('sharing (P-0700, GAP-MOD01-71)', () => {
     expect(shareOptions([])).toEqual([]);
   });
 
-  test('a shared view names its role while held; a role no longer held is unknown; private is undefined', () => {
+  test('a shared view names its role while live; paused when the API says the owner lost it; unknown when /me lacks it; private is undefined', () => {
     const options = [{ id: MOD, name: 'Moderator' }];
-    expect(sharedWith(MOD, options)).toEqual({ kind: 'role', name: 'Moderator' });
-    expect(sharedWith(SUPPORT, options)).toEqual({ kind: 'unknown' });
-    expect(sharedWith(null, options)).toBeUndefined();
+    expect(sharedWith(MOD, true, options)).toEqual({ kind: 'role', name: 'Moderator' });
+    // P-0723: the API's share_active decides, before the role list.
+    expect(sharedWith(MOD, false, options)).toEqual({ kind: 'paused' });
+    expect(sharedWith(SUPPORT, false, options)).toEqual({ kind: 'paused' });
+    expect(sharedWith(SUPPORT, true, options)).toEqual({ kind: 'unknown' });
+    expect(sharedWith(null, null, options)).toBeUndefined();
   });
 });

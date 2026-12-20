@@ -69,14 +69,17 @@ export const shareOptions = (roles: AdminMe['roles']): ShareOption[] => {
 };
 
 /**
- * Who an own view is shared with: the role's name while the admin holds it, `unknown` once they
- * no longer do (the view stays shared until they stop it), undefined when it is private.
+ * Who an own view is shared with: `paused` while the API says the share is not live, because the
+ * admin no longer holds the role (P-0723: it shows to no one else until the role comes back);
+ * else the role's name, or `unknown` when `/me` does not list it yet; undefined when private.
  */
 export const sharedWith = (
   sharedRoleId: string | null,
+  shareActive: boolean | null,
   options: readonly ShareOption[],
-): { kind: 'role'; name: string } | { kind: 'unknown' } | undefined => {
+): { kind: 'role'; name: string } | { kind: 'unknown' } | { kind: 'paused' } | undefined => {
   if (!sharedRoleId) return undefined;
+  if (shareActive === false) return { kind: 'paused' };
   const option = options.find((item) => item.id === sharedRoleId);
   return option ? { kind: 'role', name: option.name } : { kind: 'unknown' };
 };
