@@ -14,6 +14,7 @@ import {
   createConfigFetch,
   createConfigStep,
   gateOf,
+  resetToPublicConfig,
   useConfigRefresh,
   useConfigStore,
   type FetchConfigOptions,
@@ -168,6 +169,30 @@ describe('the cache (P-0714)', () => {
   });
 });
 
+describe('sign-out (P-0714)', () => {
+  test("the member's own answer leaves memory; the public one comes back", () => {
+    applyConfig(CONFIG(), 'network', 3);
+    const theirs = CONFIG({ flags: { 'groups.enabled': true }, sign_in: { phone: true } });
+    applyConfig(theirs, 'network', 4, { signed: true });
+    expect(useFlagsStore.getState().flags['groups.enabled']).toBe(true);
+    resetToPublicConfig();
+    expect(useConfigStore.getState()).toMatchObject({
+      config: CONFIG(),
+      source: 'cache',
+      fetchedAt: 3,
+    });
+    expect(useFlagsStore.getState().flags['groups.enabled']).toBe(false);
+  });
+
+  test('with no public answer cached, back to nothing and the shell defaults', () => {
+    applyConfig(CONFIG({ flags: { 'groups.enabled': false } }), 'network', 4, { signed: true });
+    expect(kv.get(CONFIG_CACHE)).toBeNull();
+    resetToPublicConfig();
+    expect(useConfigStore.getState().config).toBeNull();
+    expect(useFlagsStore.getState().flags['groups.enabled']).toBe(true);
+  });
+});
+
 describe('reading values (P-0714)', () => {
   test('a set, valid value is used; a missing or malformed one gives the safe default', () => {
     const number = z.number().int().positive();
@@ -211,6 +236,8 @@ describe('refreshing (P-0714)', () => {
       expect(fetch).toHaveBeenCalledWith(expect.objectContaining({ signed: true })),
     );
     expect(useConfigStore.getState().config?.sign_in.phone).toBe(true);
+    // A signed answer holds the member's own flags: in memory only, never in the cache.
+    expect(kv.get(CONFIG_CACHE)?.config).toEqual(CONFIG());
     await hook.unmount();
     client.clear();
   });

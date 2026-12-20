@@ -20,9 +20,11 @@ import { defineKey, kv } from './storage/kv';
  *   goes with it, even when a session will be restored next.
  * - **Refresh** (`useConfigRefresh`): signed once a member is signed in, so their flag overrides
  *   and role rules apply.
- * - **Cache** (`config.v1`): the answer, the app version that fetched it and when. It is public
- *   configuration with no member data, kept through sign-out and dropped when the app version
- *   changes (the update state depends on the version).
+ * - **Cache** (`config.v1`): an unsigned answer, the app version that fetched it and when. It is
+ *   public configuration with no member data, kept through sign-out and dropped when the app
+ *   version changes (the update state depends on the version). A signed answer carries the
+ *   member's own flags (overrides, role rules), so it is kept in memory only, and sign-out puts
+ *   the cached unsigned answer back (`resetToPublicConfig`).
  * - **A failed launch call**: with a cached answer of any age, the app starts on it; a cached
  *   required update still applies, a cached maintenance window does not (an offline member is
  *   never held on a stale maintenance screen; coordinator, 20 Dec 2026). With no cached answer
@@ -84,13 +86,37 @@ const shellFlagsOf = (flags: Record<string, boolean>): Partial<ShellFlags> => {
   return known;
 };
 
-/** Puts an answer where the app reads it; a fresh one is also cached. */
-export const applyConfig = (config: ConfigBootstrap, source: ConfigSource, now = Date.now()) => {
+/**
+ * Puts an answer where the app reads it. A fresh unsigned one is also cached; a signed one (the
+ * member's own flags) is not, so the device never starts the next person on them.
+ */
+export const applyConfig = (
+  config: ConfigBootstrap,
+  source: ConfigSource,
+  now = Date.now(),
+  options: { signed?: boolean } = {},
+) => {
   const fetchedAt = source === 'network' ? now : (useConfigStore.getState().fetchedAt ?? now);
   useConfigStore.getState().apply(config, source, fetchedAt);
   useFlagsStore.getState().setFlags(shellFlagsOf(config.flags));
-  if (source === 'network')
+  if (source === 'network' && !options.signed) {
     kv.set(CONFIG_CACHE, { appVersion: appInfo.version, fetchedAt, config });
+  }
+};
+
+/**
+ * Sign-out: the member's own answer leaves memory; the last unsigned answer comes back, or the
+ * shell's defaults when there is none. The next refresh is unsigned.
+ */
+export const resetToPublicConfig = () => {
+  const cached = readCache();
+  useFlagsStore.getState().reset();
+  if (cached) {
+    useConfigStore.getState().apply(cached.config, 'cache', cached.fetchedAt);
+    useFlagsStore.getState().setFlags(shellFlagsOf(cached.config.flags));
+  } else {
+    useConfigStore.setState({ config: null, source: null, fetchedAt: null });
+  }
 };
 
 export interface FetchConfigOptions {
@@ -185,7 +211,7 @@ export const useConfigRefresh = (
     queryFn: async ({ signal }) => {
       const signed = useSessionStore.getState().accessToken !== null;
       const config = await fetch({ signed, signal });
-      applyConfig(config, 'network');
+      applyConfig(config, 'network', Date.now(), { signed });
       return config;
     },
     // The start-up's answer counts: no second call right after launch.
