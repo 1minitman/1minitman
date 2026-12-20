@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   ageOn,
   identifierQuery,
+  isContactShaped,
   maskedMember,
   maskedQuery,
   maskEmailOf,
@@ -178,6 +179,35 @@ describe('identifierQuery and maskedQuery (rule 4)', () => {
     expect(identifierQuery('ada')).toBeNull();
     expect(identifierQuery('')).toBeNull();
     expect(identifierQuery('%@%')).toBeNull();
+  });
+  test('GAP-MOD05-18: contact-shaped (never from a URL): any @, a leading +, nine digits or more, a full identifier; never a nickname or an id', () => {
+    for (const q of [
+      'ada@gmail.com',
+      'ada@',
+      '@gmail.com',
+      ' +234 803 000 0123 ',
+      '+234803',
+      '+',
+      '08030000123',
+      '0803 000 0123',
+      '(0803) 000-0123',
+      '234803000012',
+    ]) {
+      expect({ q, shaped: isContactShaped(q) }).toEqual({ q, shaped: true });
+    }
+    // A member id is checked before the digit rule: one of digits only, or its last 8, is an id.
+    for (const q of [
+      'ada',
+      'Ada Lovelace',
+      'a1b2c3d4',
+      '12345678',
+      'ada2024',
+      '0803',
+      '12345678-1234-7234-8234-123456789012',
+      '0191a2b3-c4d5-7e6f-8a9b-0c1d2e3f4a5b',
+    ]) {
+      expect({ q, shaped: isContactShaped(q) }).toEqual({ q, shaped: false });
+    }
   });
   test('the audit form is masked; anything else is ***', () => {
     expect(maskedQuery('Ada@Gmail.com')).toBe('a***@g***.com');

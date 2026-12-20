@@ -5,6 +5,7 @@ import {
   isEmailShape,
   activeFilters,
   directoryQuery,
+  directoryRequest,
   isExactIdentifier,
   lastEight,
   memberSearch,
@@ -142,9 +143,34 @@ describe('contact identifiers stay out of the URL (review of PR 663)', () => {
     expect(isContactIdentifier('3f4a5b6c')).toBe(false);
     expect(isContactIdentifier('Adaeze')).toBe(false);
     // Fails closed: not quite an address or a phone, still kept out of the URL.
-    for (const value of ['a@b.c.', 'a@.b.c', 'ada@', '+23']) {
+    for (const value of ['a@b.c.', 'a@.b.c', 'ada@', '+23', '08012345678', '0801 234 5678']) {
       expect({ value, contact: isContactIdentifier(value) }).toEqual({ value, contact: true });
     }
+  });
+
+  test('a nickname with a few digits or an id is not one', () => {
+    for (const value of ['ada2024', '12345678', '0801', '12345678-1234-7234-8234-123456789012']) {
+      expect({ value, contact: isContactIdentifier(value) }).toEqual({ value, contact: false });
+    }
+  });
+
+  test('directoryRequest (GAP-MOD05-18): a contact search is a POST body, filters in the query; else a GET', () => {
+    expect(directoryRequest({ q: ' ada@example.test ', plan: ['gold'] }, 'c1')).toEqual({
+      method: 'POST',
+      query: { limit: 50, sort: 'created_at:desc', plan: 'gold', cursor: 'c1' },
+      body: { q: 'ada@example.test' },
+    });
+    const phone = directoryRequest({ q: '+234 801 234 5678' });
+    expect(phone).toMatchObject({ method: 'POST', body: { q: '+234 801 234 5678' } });
+    expect(JSON.stringify(phone.query)).not.toContain('801');
+    expect(directoryRequest({ q: 'Adaeze', order: 'asc' })).toEqual({
+      method: 'GET',
+      query: { limit: 50, sort: 'created_at:asc', q: 'Adaeze' },
+    });
+    expect(directoryRequest({})).toEqual({
+      method: 'GET',
+      query: { limit: 50, sort: 'created_at:desc' },
+    });
   });
 
   test('memberSearch never reads one from the URL either', () => {

@@ -213,6 +213,13 @@ describe.skipIf(!url)('the member directory on PostgreSQL (MOD-05-API-02)', () =
     };
   };
   const ids = (body: { items: { id: string }[] }) => body.items.map((item) => item.id).sort();
+  /** `POST /members/search` (GAP-MOD05-18): the identifier in the body, the filters in the URL. */
+  const search = (who: Who, q: string, query: Record<string, string> = {}) =>
+    app.request(`/admin/v1/members/search?${new URLSearchParams(query)}`, {
+      method: 'POST',
+      headers: headers(who),
+      body: JSON.stringify({ q }),
+    });
   const exportRequest = (who: Who, body: unknown, key = crypto.randomUUID()) =>
     app.request('/admin/v1/members/exports', {
       method: 'POST',
@@ -338,23 +345,88 @@ describe.skipIf(!url)('the member directory on PostgreSQL (MOD-05-API-02)', () =
 
   test('an e-mail or phone search finds the member and writes member.search.identifier with the query masked; a nickname search writes nothing (rule 4)', async () => {
     const before = (await auditRows(reader.adminId, IDENTIFIER_SEARCH_ACTION)).length;
-    const byEmail = await app.request(
-      `/admin/v1/members?${new URLSearchParams({ q: made.abuja!.email })}`,
-      { headers: headers(reader) },
-    );
+    const byEmail = await search(reader, made.abuja!.email);
+    expect(byEmail.status).toBe(200);
+    expect(byEmail.headers.get('cache-control')).toBe('no-store');
     expect(ids((await byEmail.json()) as { items: { id: string }[] })).toEqual([made.abuja!.id]);
-    const byPhone = await app.request(
-      `/admin/v1/members?${new URLSearchParams({ q: made.lagos!.phone })}`,
-      { headers: headers(reader) },
-    );
+    // Spaced as typed; the directory's filters still apply from the query string.
+    const spaced = made.lagos!.phone.replace(/^(\+\d{3})(\d{3})/, '$1 $2 ');
+    const byPhone = await search(reader, spaced, { plan: 'gold' });
+    expect(byPhone.status).toBe(200);
     expect(ids((await byPhone.json()) as { items: { id: string }[] })).toEqual([made.lagos!.id]);
+    const filteredOut = await search(reader, made.lagos!.phone, { plan: 'free' });
+    expect(ids((await filteredOut.json()) as { items: { id: string }[] })).toEqual([]);
     const rows = await auditRows(reader.adminId, IDENTIFIER_SEARCH_ACTION);
-    expect(rows).toHaveLength(before + 2);
+    expect(rows).toHaveLength(before + 3);
     const text = JSON.stringify(rows);
     expect(text).not.toContain(made.abuja!.email);
     expect(text).not.toContain(made.lagos!.phone);
     await list(reader);
-    expect(await auditRows(reader.adminId, IDENTIFIER_SEARCH_ACTION)).toHaveLength(before + 2);
+    expect(await auditRows(reader.adminId, IDENTIFIER_SEARCH_ACTION)).toHaveLength(before + 3);
+  });
+
+  test('GAP-MOD05-18: GET q refuses an e-mail or phone, whole or part, with a 422 that never repeats it; a nickname or last-8 id still answers', async () => {
+    const before = (await auditRows(reader.adminId, IDENTIFIER_SEARCH_ACTION)).length;
+    const partOfAddress = made.abuja!.email.slice(0, made.abuja!.email.indexOf('@') + 4);
+    const spaced = made.lagos!.phone.replace(/^(\+\d{3})(\d{3})/, '$1 $2 ');
+    const local = `0${made.lagos!.phone.slice(4)}`;
+    for (const q of [
+      made.abuja!.email,
+      made.lagos!.phone,
+      spaced,
+      partOfAddress,
+      '+23480',
+      local,
+    ]) {
+      const res = await app.request(`/admin/v1/members?${new URLSearchParams({ q })}`, {
+        headers: headers(reader),
+      });
+      expect(res.status).toBe(422);
+      const body = await res.text();
+      expect(body).toContain('"q"');
+      expect(body).not.toContain(q);
+      expect(body).not.toContain(made.lagos!.phone.slice(4));
+      expect(body).not.toContain(made.abuja!.email.slice(0, 8));
+    }
+    expect(await auditRows(reader.adminId, IDENTIFIER_SEARCH_ACTION)).toHaveLength(before);
+    expect(ids((await list(reader, { q: made.lagos!.nickname })).body)).toEqual([made.lagos!.id]);
+    expect(ids((await list(reader, { q: made.lagos!.id.slice(-8) })).body)).toEqual([
+      made.lagos!.id,
+    ]);
+    // An id is checked before the digit rule: one of digits only, or its last 8, is not refused.
+    for (const q of ['12345678-1234-7234-8234-123456789012', '12345678']) {
+      expect({ q, status: (await list(reader, { q })).res.status }).toEqual({ q, status: 200 });
+    }
+  });
+
+  test('POST search: a nickname or id is 422 without repeating it; part of an address matches no one and is not audited; scope applies (rule 2)', async () => {
+    const before = (await auditRows(reader.adminId, IDENTIFIER_SEARCH_ACTION)).length;
+    for (const q of [made.lagos!.nickname, made.lagos!.id.slice(-8)]) {
+      const res = await search(reader, q);
+      expect(res.status).toBe(422);
+      expect(await res.text()).not.toContain(q);
+    }
+    const part = await search(
+      reader,
+      made.abuja!.email.slice(0, made.abuja!.email.indexOf('@') + 4),
+    );
+    expect(part.status).toBe(200);
+    expect(ids((await part.json()) as { items: { id: string }[] })).toEqual([]);
+    expect(await auditRows(reader.adminId, IDENTIFIER_SEARCH_ACTION)).toHaveLength(before);
+    const outside = await search(ghana, made.lagos!.email);
+    expect(ids((await outside.json()) as { items: { id: string }[] })).toEqual([]);
+    const inside = await search(ghana, made.accra!.email);
+    expect(ids((await inside.json()) as { items: { id: string }[] })).toEqual([made.accra!.id]);
+    expect((await search(nobody, made.lagos!.email)).status).toBe(403);
+    expect(
+      (
+        await app.request('/admin/v1/members/search', {
+          method: 'POST',
+          headers: headers(reader),
+          body: JSON.stringify({ q: made.lagos!.email, extra: 1 }),
+        })
+      ).status,
+    ).toBe(422);
   });
 
   test('no directory page carries an unmasked personal field (rule 3)', async () => {

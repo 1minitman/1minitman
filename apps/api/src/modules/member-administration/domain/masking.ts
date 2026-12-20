@@ -206,6 +206,31 @@ export const identifierQuery = (q: string): IdentifierQuery | null => {
 };
 
 /**
+ * GAP-MOD05-18: a query that may be contact details, so it is never taken from a URL. Fails
+ * closed like the console's `isContactIdentifier`: never a member id (whole or its last 8); else
+ * any "@", a leading "+", nine digits or more
+ * (a number written without its "+"; no nickname holds five digits in a row,
+ * `ck_profiles_nickname_contact`, and an id's last 8 is eight characters), or a full e-mail or
+ * E.164 phone, even when it is only part of one. `POST /admin/v1/members/search` takes exactly
+ * these; `GET /admin/v1/members?q=` refuses them.
+ */
+const MEMBER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ID_LAST8 = /^[0-9a-f]{8}$/i;
+
+export const isContactShaped = (q: string): boolean => {
+  const text = normalizeSingleLine(q).trim();
+  // A member id, whole or its last 8, is checked first: an id of digits and dashes is never a
+  // phone (coordinator, 20 Dec 2026).
+  if (MEMBER_ID.test(text) || ID_LAST8.test(text)) return false;
+  return (
+    text.includes('@') ||
+    text.startsWith('+') ||
+    /^\d{9,}$/.test(normalizePhoneInput(text)) ||
+    identifierQuery(text) !== null
+  );
+};
+
+/**
  * The query as the `member.search.identifier` audit row holds it (rule 4): an identifier masked
  * like the answers, anything else `***`. The search text itself is never written.
  */

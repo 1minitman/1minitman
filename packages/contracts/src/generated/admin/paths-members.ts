@@ -267,7 +267,7 @@ export interface paths {
         };
         /**
          * The member directory
-         * @description A09: members newest first (or oldest), 25, 50 or 100 a page, within the admin’s country or city scope (rule 2: rows outside it are never listed). Every filter is "any of". `q` matches a full e-mail or E.164 phone exactly (written to the audit log masked, as `member.search.identifier`, rule 4), else the last 8 characters of a member id, else the start of a nickname. Rows carry no contact details and no birth date (rule 3; TRX-211).
+         * @description A09: members newest first (or oldest), 25, 50 or 100 a page, within the admin’s country or city scope (rule 2: rows outside it are never listed). Every filter is "any of". `q` matches the last 8 characters of a member id, else the start of a nickname; an e-mail or phone in `q` (anything with an "@" or a leading "+", or nine digits or more) is refused with 422 and searched with `POST /admin/v1/members/search` instead, so it never sits in a URL (GAP-MOD05-18). Rows carry no contact details and no birth date (rule 3; TRX-211).
          */
         get: {
             parameters: {
@@ -275,7 +275,7 @@ export interface paths {
                     limit?: number;
                     cursor?: string;
                     sort?: "created_at:desc" | "created_at:asc" | "created_at";
-                    /** @description A full e-mail or E.164 phone (an identifier search, audited masked as `member.search.identifier`), the last 8 characters of a member id, or the start of a nickname. */
+                    /** @description The last 8 characters of a member id, or the start of a nickname. An e-mail or phone (anything with an "@" or a leading "+", or nine digits or more) is refused here with 422: it is searched with `POST /admin/v1/members/search`, so it never sits in a URL (GAP-MOD05-18). */
                     q?: string;
                     /** @description Any of: onboarding, active, restricted, suspended, banned, deletion_pending, deleted (comma-separated). */
                     status?: string;
@@ -378,6 +378,143 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/members/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Search the member directory by e-mail or phone
+         * @description A09's identifier search (GAP-MOD05-18): an e-mail or E.164 phone in the body, never in a URL; a full one is matched exactly, part of one matches no member. The answer is the directory's, with the same filters, sort and page in the query string and the same scope (rule 2). Each search is written to the audit log masked, as `member.search.identifier` (rule 4). A read: no `Idempotency-Key`; a repeated search is audited again. The answer is `Cache-Control: no-store`. Anything else (no "@", no leading "+", fewer than nine digits) is 422, and no 422 repeats the query.
+         */
+        post: {
+            parameters: {
+                query?: {
+                    limit?: number;
+                    cursor?: string;
+                    sort?: "created_at:desc" | "created_at:asc" | "created_at";
+                    /** @description Any of: onboarding, active, restricted, suspended, banned, deletion_pending, deleted (comma-separated). */
+                    status?: string;
+                    /** @description Any of: BASIC, PENDING_REVIEW, ACTIVE, CLASSIC, SUPER (comma-separated). */
+                    role?: string;
+                    /** @description Any of: free, premium, gold (comma-separated). */
+                    plan?: string;
+                    verified?: "true" | "false";
+                    /** @description ISO 3166-1 alpha-2 codes, comma-separated. */
+                    country?: string;
+                    /** @description City ids, comma-separated. */
+                    city?: string;
+                    /** @description Any of: email, google, apple (comma-separated). */
+                    signup_path?: string;
+                    /** @description Steps 1–10, comma-separated. */
+                    onboarding_step?: string;
+                    signed_up_from?: string;
+                    signed_up_to?: string;
+                    last_active_from?: string;
+                    last_active_to?: string;
+                    /** @description Any of: restricted, suspended, banned (comma-separated). */
+                    restriction?: string;
+                    open_reports?: "true" | "false";
+                    deletion_pending?: "true" | "false";
+                    /** @description Any of: man, woman (comma-separated). */
+                    gender?: string;
+                    /** @description Any of: long_term, long_open_short, short_term, friends, figuring_out (comma-separated). */
+                    intention?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["MemberSearchRequest"];
+                };
+            };
+            responses: {
+                /** @description One page of members. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberDirectoryPage"];
+                    };
+                };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required; `permission`: Permission required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;

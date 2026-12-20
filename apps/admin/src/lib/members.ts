@@ -191,6 +191,8 @@ export const isEmailShape = (value: string) => {
   return dot > 0 && domain.lastIndexOf('.') < domain.length - 1;
 };
 const E164 = /^\+[1-9]\d{6,14}$/;
+const LONG_NUMBER = /^\d{9,}$/;
+const LAST8 = /^[0-9a-f]{8}$/i;
 
 /**
  * An exact identifier the API searches as one (a full id, the last 8 of one, a full email or an
@@ -213,14 +215,36 @@ export const isExactIdentifier = (value: string) => {
  */
 export const isContactIdentifier = (value: string) => {
   const trimmed = value.trim();
-  // Fails closed (review of PR 663): anything with an "@" or a leading "+", or a full email or
-  // E.164 phone, stays out of the URL, even when it is not quite one of them.
+  // Fails closed (review of PR 663): anything with an "@" or a leading "+", nine digits or more
+  // (a number without its "+"; no nickname holds five digits in a row), or a full email or E.164
+  // phone, stays out of the URL, even when it is not quite one of them. The API's
+  // `isContactShaped` is the same rule (GAP-MOD05-18).
+  // A member id, whole or its last 8, first: one of digits and dashes is never a phone.
+  if (UUID.test(trimmed) || LAST8.test(trimmed)) return false;
   return (
     trimmed.includes('@') ||
     trimmed.startsWith('+') ||
+    LONG_NUMBER.test(trimmed.replace(/[\s\-.()[\]]/g, '')) ||
     isEmailShape(trimmed) ||
     E164.test(trimmed.replace(/[\s-]/g, ''))
   );
+};
+
+/**
+ * The API request for a search and a page (GAP-MOD05-18): a contact search goes in the body of
+ * `POST /admin/v1/members/search`, the filters and page in its query string; anything else is
+ * `GET /admin/v1/members`. A full email or phone is never in a request URL.
+ */
+export const directoryRequest = (
+  search: MemberSearch,
+  cursor?: string,
+):
+  | { method: 'POST'; query: Record<string, string | number>; body: { q: string } }
+  | { method: 'GET'; query: Record<string, string | number> } => {
+  const { q, ...rest } = search;
+  if (q && isContactIdentifier(q))
+    return { method: 'POST', query: directoryQuery(rest, cursor), body: { q: q.trim() } };
+  return { method: 'GET', query: directoryQuery(search, cursor) };
 };
 
 /** Removes one filter from the search. */
