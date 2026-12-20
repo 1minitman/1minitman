@@ -4,6 +4,20 @@ import { createUploadPorts, xhrPut, type UploadClient } from './media-upload-por
 import { useNetworkStore } from './network';
 
 // MOD-04-MOB-02b (P-0669): the device ports, with the API, the PUT, fetch and the hash stood in.
+const mockSave = jest.fn(async () => ({ uri: 'file:///re-encoded.jpg', width: 1, height: 1 }));
+const mockManipulate = jest.fn((_uri: string) => ({
+  resize: jest.fn(),
+  renderAsync: jest.fn(async () => ({ saveAsync: mockSave, release: jest.fn() })),
+  release: jest.fn(),
+}));
+jest.mock('expo-image-manipulator', () => ({
+  ImageManipulator: { manipulate: (uri: string) => mockManipulate(uri) },
+  SaveFormat: { JPEG: 'jpeg' },
+}));
+jest.mock('expo-image-picker', () => ({
+  launchImageLibraryAsync: jest.fn(),
+  UIImagePickerPreferredAssetRepresentationMode: { Compatible: 'compatible' },
+}));
 jest.mock('expo-crypto', () => ({
   CryptoDigestAlgorithm: { SHA256: 'SHA-256' },
   digest: jest.fn(async () => new Uint8Array([1]).buffer),
@@ -139,11 +153,16 @@ describe('createUploadPorts', () => {
     expect(digest).toHaveBeenCalledWith('SHA-256', bytes);
   });
 
-  test('until the native modules land, preparing refuses', async () => {
+  test('preparing re-encodes every photo through the image manipulator (P-0668)', async () => {
     const ports = createUploadPorts(client(null));
-    await expect(
-      ports.prepare({ uri: 'u', kind: 'photo', mimeType: 'image/jpeg' }, null),
-    ).rejects.toThrow('P-0668');
+    expect(
+      await ports.prepare(
+        { uri: 'file:///small.jpg', kind: 'photo', mimeType: 'image/jpeg' },
+        null,
+      ),
+    ).toEqual({ uri: 'file:///re-encoded.jpg', kind: 'photo', mimeType: 'image/jpeg', bytes: 0 });
+    expect(mockManipulate).toHaveBeenCalledWith('file:///small.jpg');
+    expect(mockSave).toHaveBeenCalledWith({ format: 'jpeg', compress: 0.85, base64: false });
   });
 
   test('online follows the network store, and waiting resolves when it is back', async () => {

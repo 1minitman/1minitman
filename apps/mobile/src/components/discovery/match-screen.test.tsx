@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { AccessibilityInfo } from 'react-native';
 import MatchScreen from '@/app/match/[id]';
 import { discoveryCalls, type MatchSummary } from '@/lib/discovery';
@@ -15,6 +15,13 @@ jest.mock('expo-router', () => ({
 jest.mock('@/lib/sentry', () => ({ reportError: jest.fn() }));
 const mockHaptic = jest.fn();
 jest.mock('@/lib/haptics', () => ({ useHaptic: jest.fn(() => mockHaptic) }));
+const mockChime = jest.fn();
+jest.mock('@/lib/chime', () => ({ playChime: () => mockChime() }));
+const mockSettings = jest.fn();
+jest.mock('@/lib/settings', () => ({
+  ...jest.requireActual('@/lib/settings'),
+  settingsCalls: { settings: () => mockSettings() },
+}));
 jest.mock('@/lib/discovery', () => ({
   ...jest.requireActual('@/lib/discovery'),
   discoveryCalls: { deck: jest.fn(), react: jest.fn(), undo: jest.fn(), match: jest.fn() },
@@ -57,6 +64,7 @@ const open = async () => {
 beforeEach(() => {
   jest.clearAllMocks();
   match.mockReset();
+  mockSettings.mockResolvedValue({ sounds_enabled: true });
   jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
 });
 
@@ -76,7 +84,19 @@ describe('D5 It’s a match', () => {
     );
     expect(useHaptic).toHaveBeenCalledWith('success');
     expect(mockHaptic).toHaveBeenCalledTimes(1);
+    // The match chime plays once with it when sounds are on (P-0668, GAP-MOD07-38).
+    await waitFor(() => expect(mockChime).toHaveBeenCalledTimes(1));
     expect(screen.queryByText(/Skip intro/)).toBeNull();
+  });
+
+  it('with sounds off (the default) or unknown there is no chime', async () => {
+    match.mockResolvedValue(VIEW());
+    mockSettings.mockResolvedValue({ sounds_enabled: false });
+    await open();
+    expect(await screen.findByText("It's a match!")).toBeOnTheScreen();
+    await waitFor(() => expect(mockSettings).toHaveBeenCalled());
+    expect(mockHaptic).toHaveBeenCalledTimes(1);
+    expect(mockChime).not.toHaveBeenCalled();
   });
 
   it('a maybe reads as a maybe', async () => {
@@ -110,6 +130,7 @@ describe('D5 It’s a match', () => {
     await fireEvent.press(screen.getByTestId('match.back'));
     expect(mockRouter.back).toHaveBeenCalled();
     expect(mockHaptic).not.toHaveBeenCalled();
+    expect(mockChime).not.toHaveBeenCalled();
   });
 
   it('another failure shows its message', async () => {

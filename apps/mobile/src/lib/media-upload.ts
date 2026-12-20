@@ -6,11 +6,12 @@ import { AppError, clientError } from './errors';
  * The member app's upload client (MOD-04-MOB-02b, P-0669), for PM2's photos and clips: prepare
  * the file, check it against the public limits, hash it, ask for an upload URL, `PUT` the bytes
  * to it, and finish the upload. Every side effect is a port, so the pipeline runs in tests
- * without a device; the picker and the resizer arrive with the native modules (P-0668).
+ * without a device; the picker and the re-encode are in media-picker.ts (P-0668).
  *
  * Client policy (coordinator, 18 Dec 2026): a photo's long edge is at most 2048 px, re-encoded
- * as JPEG at 0.85, which turns HEIC into JPEG and drops EXIF. A clip is sent as picked, at most
- * 30 s (the `media_assets` check).
+ * as JPEG at 0.85, which turns HEIC into JPEG and drops EXIF. Every photo is re-encoded, not only
+ * a large one, and one whose bytes still carry a metadata segment is not sent (P-0668: no EXIF,
+ * no location). A clip is sent as picked, at most 30 s (the `media_assets` check).
  *
  * Retry and resume: a failed `PUT` or finish, or no connection, is tried again after 1, 2, 4 and
  * 8 seconds, waiting for the connection first, when its retry class is `backoff` (no
@@ -120,6 +121,29 @@ export const checkFile = (file: PreparedFile, limits: UploadLimits): Refusal | n
 export const toHex = (digest: ArrayBuffer): string =>
   Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
 
+/** JPEG segments that carry metadata: APP1 (EXIF with its GPS block, XMP) and APP13 (IPTC). */
+const METADATA_SEGMENTS: ReadonlySet<number> = new Set([0xe1, 0xed]);
+
+/**
+ * Whether `bytes` are a JPEG whose header has no metadata segment (P-0668). Anything that is not
+ * a well-formed JPEG header up to its image data is not "free": the photo is not sent.
+ */
+export const jpegMetadataFree = (bytes: Uint8Array): boolean => {
+  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return false;
+  let at = 2;
+  while (at + 2 <= bytes.length) {
+    if (bytes[at] !== 0xff) return false;
+    const marker = bytes[at + 1]!;
+    // Start of Scan: the rest is image data, with no segments to read.
+    if (marker === 0xda) return true;
+    if (METADATA_SEGMENTS.has(marker) || at + 4 > bytes.length) return false;
+    const length = (bytes[at + 2]! << 8) | bytes[at + 3]!;
+    if (length < 2) return false;
+    at += 2 + length;
+  }
+  return false;
+};
+
 /** What the pipeline needs from the device and the API. */
 export interface UploadPorts {
   /** Resize and re-encode a photo (`resize`); describe a clip as picked (`resize` null). */
@@ -208,6 +232,11 @@ export const uploadMedia = async (
     const size = bytes.byteLength;
     const refusal = checkFile({ ...file, bytes: size }, limits);
     if (refusal) return report({ phase: 'refused', refusal });
+    // A photo leaves the phone only as a JPEG with no metadata segment (P-0668): never its EXIF
+    // or location, even if a re-encode kept them.
+    if (file.kind === 'photo' && !jpegMetadataFree(new Uint8Array(bytes))) {
+      return report({ phase: 'refused', refusal: { reason: 'unreadable' } });
+    }
     const sha256 = toHex(await ports.sha256(bytes));
     const declare = {
       kind: file.kind,

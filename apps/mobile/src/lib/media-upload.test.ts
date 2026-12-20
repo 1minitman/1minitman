@@ -62,7 +62,8 @@ const portsWith = (over: Partial<UploadPorts> = {}) => {
       mimeType: 'image/jpeg',
       bytes: 4,
     })),
-    readBytes: jest.fn(async () => new Uint8Array([1, 2, 3, 4]).buffer),
+    // The smallest JPEG header with no metadata segment: SOI, then Start of Scan.
+    readBytes: jest.fn(async () => new Uint8Array([0xff, 0xd8, 0xff, 0xda]).buffer),
     sha256: jest.fn(async () => new Uint8Array(32).fill(171).buffer),
     requestUpload: jest.fn(async () => upload()),
     put: jest.fn(async (_upload, _bytes, onProgress) => {
