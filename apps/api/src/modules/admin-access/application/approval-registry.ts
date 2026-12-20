@@ -95,6 +95,12 @@ export interface ApprovalExecutor<Change extends ApprovalFields = ApprovalFields
   action: string;
   /** The `admin_permissions.key` the action needs; the approver must hold it too (rule 33). */
   permissionKey: string;
+  /**
+   * Permissions this change needs beyond `permissionKey`, which the approver must also hold in
+   * the target's scope, checked as `permissionKey` is (rule 33): e.g. `users.ban` for a duplicate
+   * closed as ban evasion (GAP-MOD05-21). Only what the stored change shows; none by default.
+   */
+  alsoNeeds?(change: Change): readonly string[];
   /** `admin_approvals.target_type`, e.g. `admin_role`. */
   targetType: string;
   /** The change as the route received it, checked again from the stored payload; null if invalid. */

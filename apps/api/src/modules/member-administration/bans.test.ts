@@ -35,7 +35,9 @@ const allow: AdminAuthPorts = {
   reauth: () => Promise.resolve({ allow: true }),
 };
 
-const harness = (options: { outOfScope?: string[]; refuse?: boolean; reauth?: boolean } = {}) => {
+const harness = (
+  options: { outOfScope?: string[]; refuse?: boolean; reauth?: boolean; held?: string[] } = {},
+) => {
   const asked: {
     action: string;
     targetId: string;
@@ -50,14 +52,26 @@ const harness = (options: { outOfScope?: string[]; refuse?: boolean; reauth?: bo
   app.notFound(notFoundHandler);
   const admin = createRouter().basePath('/admin/v1') as Router;
   mountBanRoutes(admin, {
-    guards: createAdminGuards(
-      options.reauth === false
+    guards: createAdminGuards({
+      ...allow,
+      ...(options.reauth === false
+        ? { reauth: () => Promise.resolve({ allow: false, code: 'reauth_required' as const }) }
+        : {}),
+      ...(options.held
         ? {
-            ...allow,
-            reauth: () => Promise.resolve({ allow: false, code: 'reauth_required' as const }),
+            permission: ({ permission }: { permission: string }) =>
+              Promise.resolve(
+                options.held!.includes(permission)
+                  ? { allow: true as const }
+                  : {
+                      allow: false as const,
+                      code: 'permission' as const,
+                      details: { permission },
+                    },
+              ),
           }
-        : allow,
-    ),
+        : {}),
+    }),
     idempotency: createMemoryIdempotencyStore(),
     approvals: {
       request: (_actor, input) => {
@@ -76,7 +90,9 @@ const harness = (options: { outOfScope?: string[]; refuse?: boolean; reauth?: bo
     scope: {
       inScope: (_admin, permission, id) => {
         scoped.push(`${permission} ${id}`);
-        return Promise.resolve(!(options.outOfScope ?? []).includes(id));
+        // An entry is a member id (every permission) or "<permission> <id>" (that one only).
+        const out = options.outOfScope ?? [];
+        return Promise.resolve(!out.includes(id) && !out.includes(`${permission} ${id}`));
       },
     },
   });
@@ -136,12 +152,56 @@ describe('routes', () => {
       reason_code: 'harassment',
     });
     expect(res.status).toBe(202);
-    expect(scoped).toEqual([`users.merge ${M2}`, `users.merge ${M1}`]);
+    // A ban-evasion close is a ban: users.ban over the closed account too (GAP-MOD05-21).
+    expect(scoped).toEqual([`users.merge ${M2}`, `users.merge ${M1}`, `users.ban ${M2}`]);
     expect(asked[0]).toMatchObject({
       action: 'member.duplicate.resolve',
       targetId: M2,
       change: { keep_id: M1, outcome: 'ban_evasion', reason_code: 'harassment' },
     });
+  });
+
+  test('GAP-MOD05-21: ban evasion needs users.ban as the ban route does; innocent needs users.merge only', async () => {
+    const evasion = {
+      reason,
+      keep_id: M1,
+      close_id: M2,
+      outcome: 'ban_evasion',
+      reason_code: 'harassment',
+    };
+    // users.merge without users.ban: 403 with the missing key, before scope, and nothing asked.
+    const mergeOnly = harness({ held: ['users.merge'] });
+    const refused = await mergeOnly.send('/members/duplicates/resolve', evasion);
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toMatchObject({ reason: 'permission', permission: 'users.ban' });
+    expect(mergeOnly.asked).toEqual([]);
+    expect(mergeOnly.scoped).toEqual([]);
+    // The same admin closes an innocent duplicate as before.
+    const innocent = await mergeOnly.send('/members/duplicates/resolve', {
+      ...evasion,
+      outcome: 'innocent',
+      reason_code: undefined,
+    });
+    expect(innocent.status).toBe(202);
+    expect(mergeOnly.scoped).toEqual([`users.merge ${M2}`, `users.merge ${M1}`]);
+    expect(mergeOnly.asked).toHaveLength(1);
+    // users.ban held, but not over the account closed: 404, as the ban route (rule 2).
+    const outside = harness({
+      held: ['users.merge', 'users.ban'],
+      outOfScope: [`users.ban ${M2}`],
+    });
+    expect((await outside.send('/members/duplicates/resolve', evasion)).status).toBe(404);
+    expect(outside.asked).toEqual([]);
+    // A holder of both is asked as before.
+    const both = harness({ held: ['users.merge', 'users.ban'] });
+    expect((await both.send('/members/duplicates/resolve', evasion)).status).toBe(202);
+    expect(both.asked[0]).toMatchObject({ action: 'member.duplicate.resolve', targetId: M2 });
+    // users.ban without users.merge: still refused, on users.merge.
+    const banOnly = harness({ held: ['users.ban'] });
+    const noMerge = await banOnly.send('/members/duplicates/resolve', evasion);
+    expect(noMerge.status).toBe(403);
+    expect(await noMerge.json()).toMatchObject({ permission: 'users.merge' });
+    expect(banOnly.asked).toEqual([]);
   });
 
   test('bodies: same account twice, a ban without a reason code, a missing reason', async () => {

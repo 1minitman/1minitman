@@ -2659,6 +2659,96 @@ export interface components {
         AdminCmsRedirectDelete: {
             reason: string;
         };
+        AdminWaitlistPage: {
+            items: components["schemas"]["AdminWaitlistEntry"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminWaitlistEntry: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            channel: "email" | "sms" | "whatsapp";
+            city_id: number | null;
+            city_text: string | null;
+            country: string;
+            status: components["schemas"]["WaitlistStatus"];
+            marketing_opt_in: boolean;
+            campaign_code: string | null;
+            src: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            confirmed_at: string | null;
+            /** Format: date-time */
+            invited_at: string | null;
+            /** Format: date-time */
+            notified_at: string | null;
+        };
+        /** @enum {string} */
+        WaitlistStatus: "pending" | "confirmed" | "invited" | "notified" | "deleted";
+        AdminWaitlistCounts: {
+            items: components["schemas"]["AdminWaitlistCount"][];
+        };
+        AdminWaitlistCount: {
+            city_id: number | null;
+            /** @description The city’s name, or the name the visitor typed. */
+            city: string;
+            country: string;
+            /**
+             * Format: date
+             * @description The Monday of the ISO week the entries joined.
+             */
+            week: string;
+            pending: number;
+            confirmed: number;
+            invited: number;
+            notified: number;
+        };
+        AdminWaitlistExport: {
+            /** @default {} */
+            filters: {
+                city_id?: number;
+                country?: string;
+                status?: components["schemas"]["WaitlistStatus"];
+                /** Format: date-time */
+                from?: string;
+                /** Format: date-time */
+                to?: string;
+            };
+            /** @enum {string} */
+            format: "csv";
+            reason: string;
+            /** Format: uuid */
+            approver_id?: string;
+        };
+        AdminWaitlistNotifyLaunch: {
+            city_id: number;
+            reason: string;
+            /** Format: uuid */
+            approver_id?: string;
+        };
+        AdminBetaInvite: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            waitlist_entry_id: string | null;
+            city_id: number | null;
+            /** @enum {string} */
+            status: "sent" | "redeemed" | "expired" | "revoked";
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        AdminBetaInviteSend: {
+            reason: string;
+        };
+        AdminBetaInviteRevoke: {
+            reason: string;
+        };
         AdminMarketLanguageList: {
             items: components["schemas"]["AdminCatalogueLanguage"][];
         };
