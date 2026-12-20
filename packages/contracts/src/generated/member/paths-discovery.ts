@@ -15,7 +15,7 @@ export interface paths {
         };
         /**
          * Count the pool for the saved preferences
-         * @description P3’s pool meter: how many members the saved preferences match (TRX-202). Exact up to 999; beyond, `{count: 999, more: true}` (GAP-MOD04-09). A member with no saved preferences is counted with the defaults.
+         * @description P3’s pool meter: how many members the saved preferences match (TRX-202). A member with no saved preferences is counted with the defaults. Exact from 5 to 999; beyond, `{count: 999, more: true}` (GAP-MOD04-09). A pool of 1 to 4 is `{count: 0, few: true}`, never its size (the privacy floor, GAP-MOD07-44); 0 is a real zero. 30 a minute per member across both counts (`discovery.count`).
          */
         get: {
             parameters: {
@@ -62,6 +62,15 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
+                /** @description `rate_limited`: Too many requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `internal`: Internal error */
                 500: {
                     headers: {
@@ -83,7 +92,106 @@ export interface paths {
             };
         };
         put?: never;
-        post?: never;
+        /**
+         * Count the pool for a draft filter set
+         * @description D1·F’s "Show N specs" (GAP-MOD07-44): the same count as `GET`, for a preferences document not yet saved, sent in the body so its option sets never sit in a URL. The draft is checked as `PUT /v1/me/preferences` checks it (422 `validation`) and nothing is saved. A draft is counted before deal-breakers: when it names any, the answer carries `dealbreakers_applied: false` (GAP-MOD07-45). International counts only while `discovery.international` is held, as for the saved count; it is ignored otherwise, never refused. A read: no `Idempotency-Key`. Exact from 5 to 999; beyond, `{count: 999, more: true}` (GAP-MOD04-09). A pool of 1 to 4 is `{count: 0, few: true}`, never its size (the privacy floor, GAP-MOD07-44); 0 is a real zero. 30 a minute per member across both counts (`discovery.count`).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["Preferences"];
+                };
+            };
+            responses: {
+                /** @description The count. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DiscoveryCount"];
+                    };
+                };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;

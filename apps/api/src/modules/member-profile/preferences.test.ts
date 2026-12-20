@@ -8,7 +8,12 @@ import { requestContext } from '../../platform/http/middleware';
 import { errorHandler, notFoundHandler } from '../../platform/http/problem';
 import { createRouter, type Router } from '../../platform/http/router';
 import { createLogger } from '../../platform/logger';
-import { createPreferencesService } from './application/preferences';
+import {
+  createMemoryRateLimiter,
+  type RateLimitPolicy,
+  type RateLimits,
+} from '../../platform/rate-limit';
+import { answeredCount, createPreferencesService } from './application/preferences';
 import type { CountQuery, PreferencesStore, PreferencesTx } from './application/preferences-ports';
 import { checkAnswers, type Catalogue, type CatalogueSet } from './domain/options';
 import {
@@ -299,7 +304,7 @@ describe('the service', () => {
   test('discoveryCount: the defaults with no saved preferences; exact up to 999, then capped with more (GAP-MOD04-09)', async () => {
     const few = fakeStore(null, 12);
     const service = createPreferencesService({ store: few.store, entitlements: entitlements({}) });
-    expect(await service.discoveryCount(MEMBER)).toEqual({ count: 12, more: false });
+    expect(await service.discoveryCount(MEMBER)).toEqual({ count: 12, more: false, few: false });
     expect(few.calls.counts[0]).toMatchObject({
       limit: 1000,
       dealbreakers: [],
@@ -309,14 +314,82 @@ describe('the service', () => {
 
     const many = fakeStore(null, 5000);
     const busy = createPreferencesService({ store: many.store, entitlements: entitlements({}) });
-    expect(await busy.discoveryCount(MEMBER)).toEqual({ count: 999, more: true });
+    expect(await busy.discoveryCount(MEMBER)).toEqual({ count: 999, more: true, few: false });
     const exact = fakeStore(null, 999);
     expect(
       await createPreferencesService({
         store: exact.store,
         entitlements: entitlements({}),
       }).discoveryCount(MEMBER),
-    ).toEqual({ count: 999, more: false });
+    ).toEqual({ count: 999, more: false, few: false });
+  });
+
+  test('answeredCount: 0 is a real zero; 1 to 4 withheld as few; 5 to 999 exact; beyond, capped (GAP-MOD07-44)', () => {
+    expect(answeredCount(0)).toEqual({ count: 0, more: false, few: false });
+    for (const size of [1, 2, 3, 4]) {
+      expect(answeredCount(size)).toEqual({ count: 0, more: false, few: true });
+    }
+    expect(answeredCount(5)).toEqual({ count: 5, more: false, few: false });
+    expect(answeredCount(999)).toEqual({ count: 999, more: false, few: false });
+    expect(answeredCount(1000)).toEqual({ count: 999, more: true, few: false });
+  });
+
+  test('a draft goes through the same count: checked like the PUT, nothing written, before deal-breakers (GAP-MOD07-44, GAP-MOD07-45)', async () => {
+    const draft = prefs({
+      age_max: 30,
+      include_international: true,
+      options: { smoking: ['never', 'sometimes'] },
+      dealbreakers: ['smoking'],
+    });
+    const without = fakeStore(null, 8);
+    const plain = createPreferencesService({
+      store: without.store,
+      entitlements: entitlements({}),
+    });
+    expect(await plain.discoveryCount(MEMBER, draft)).toEqual({
+      count: 8,
+      more: false,
+      few: false,
+      dealbreakers_applied: false,
+    });
+    expect(without.calls.counts[0]).toMatchObject({
+      limit: 1000,
+      dealbreakers: [],
+      international: false,
+    });
+    expect(without.calls.counts[0]!.preferences.age_max).toBe(30);
+    // Nothing is saved by a draft.
+    expect(await plain.preferences(MEMBER)).toEqual(DEFAULT_PREFERENCES);
+
+    // Even with premium sections held: no deal-breakers at all for a draft, neither its own nor
+    // the saved ones (the fake's saved deal-breaker is 700), and the answer says so.
+    const holding = fakeStore(null, 8);
+    const premium = createPreferencesService({
+      store: holding.store,
+      entitlements: entitlements({
+        'profile.premium_sections': true,
+        'discovery.international': true,
+      }),
+    });
+    expect(await premium.discoveryCount(MEMBER, draft)).toMatchObject({
+      dealbreakers_applied: false,
+    });
+    expect(holding.calls.counts[0]).toMatchObject({ dealbreakers: [], international: true });
+    // A draft naming none carries no flag; the saved count never does.
+    const noneNamed = await premium.discoveryCount(MEMBER, prefs({ age_max: 30 }));
+    expect(noneNamed).not.toHaveProperty('dealbreakers_applied');
+    expect(await premium.discoveryCount(MEMBER)).not.toHaveProperty('dealbreakers_applied');
+    // A draft the PUT refuses is refused alike, before any count.
+    const refusing = fakeStore(null, 8);
+    const bad = createPreferencesService({ store: refusing.store, entitlements: entitlements({}) });
+    let problem: unknown;
+    try {
+      await bad.discoveryCount(MEMBER, prefs({ languages: ['zz'] }));
+    } catch (error) {
+      problem = error;
+    }
+    expect((problem as ProblemError).code).toBe('validation');
+    expect(refusing.calls.counts).toEqual([]);
   });
 
   test('deal-breakers count only with premium sections, international only with the entitlement (TRX-068, TRX-202)', async () => {
@@ -355,7 +428,31 @@ const ports: MemberAuthPorts = {
   accountStatus: { statusOf: () => Promise.resolve('active') },
 };
 
-const appWith = (service?: ReturnType<typeof createPreferencesService>) => {
+/** `discovery.count` (0215) in memory: `max` a minute per member. */
+const countLimits = (max = 30): RateLimits => ({
+  policies: {
+    get: (key) =>
+      key === 'discovery.count'
+        ? ({
+            key,
+            scope: 'account',
+            maxRequests: max,
+            windowSeconds: 60,
+            lockoutSeconds: null,
+            algorithm: 'fixed_window',
+            isActive: true,
+          } as RateLimitPolicy)
+        : undefined,
+    reload: () => Promise.resolve(),
+    loaded: true,
+  },
+  limiter: createMemoryRateLimiter(),
+});
+
+const appWith = (
+  service?: ReturnType<typeof createPreferencesService>,
+  rateLimits = countLimits(),
+) => {
   const app = createRouter();
   app.use('*', requestContext(createLogger('error')));
   app.onError(errorHandler);
@@ -363,6 +460,7 @@ const appWith = (service?: ReturnType<typeof createPreferencesService>) => {
   const v1 = createRouter().basePath('/v1') as Router;
   mountPreferencesRoutes(v1, {
     guards: createMemberGuards(ports),
+    rateLimits,
     ...(service ? { preferences: service } : {}),
   });
   app.route('/', v1);
@@ -402,10 +500,66 @@ describe('the routes', () => {
 
   test('GET /v1/discovery/count answers the count; without a service, 503; without a token, 401', async () => {
     const ok = await call(appWith(service()), 'GET', '/v1/discovery/count');
-    expect(await ok.json()).toEqual({ count: 7, more: false });
+    expect(await ok.json()).toEqual({ count: 7, more: false, few: false });
     expect((await call(appWith(), 'GET', '/v1/discovery/count')).status).toBe(503);
     const anonymous = await appWith(service()).request('/v1/discovery/count');
     expect(anonymous.status).toBe(401);
+  });
+
+  test('GET /v1/me/preferences answers the saved document, or the defaults (GAP-MOD07-44)', async () => {
+    const none = await call(appWith(service()), 'GET', '/v1/me/preferences');
+    expect(none.status).toBe(200);
+    expect(await none.json()).toEqual(DEFAULT_PREFERENCES);
+    const saved = prefs({ age_min: 30, intentions: ['friends'] });
+    const app = appWith(
+      createPreferencesService({
+        store: fakeStore(saved, 7).store,
+        entitlements: entitlements({}),
+      }),
+    );
+    expect(await (await call(app, 'GET', '/v1/me/preferences')).json()).toEqual(saved);
+  });
+
+  test('POST /v1/discovery/count counts a draft, no-store; an invalid draft is 422 (GAP-MOD07-44)', async () => {
+    const app = appWith(service());
+    const ok = await call(app, 'POST', '/v1/discovery/count', prefs({ age_min: 30 }));
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get('cache-control')).toBe('no-store');
+    expect(await ok.json()).toEqual({ count: 7, more: false, few: false });
+    const bad = await call(app, 'POST', '/v1/discovery/count', prefs({ age_min: 40, age_max: 30 }));
+    expect(bad.status).toBe(422);
+    expect((await call(appWith(), 'POST', '/v1/discovery/count', prefs())).status).toBe(503);
+  });
+
+  test('a pool of 1 to 4 never answers its size on either route (GAP-MOD07-44)', async () => {
+    for (const size of [1, 2, 3, 4]) {
+      const app = appWith(
+        createPreferencesService({
+          store: fakeStore(null, size).store,
+          entitlements: entitlements({}),
+        }),
+      );
+      for (const answer of [
+        await call(app, 'GET', '/v1/discovery/count'),
+        await call(app, 'POST', '/v1/discovery/count', prefs()),
+      ]) {
+        expect(answer.status).toBe(200);
+        expect(await answer.json()).toEqual({ count: 0, more: false, few: true });
+      }
+    }
+  });
+
+  test('both counts share discovery.count: past the budget, 429 on either (migration 0215)', async () => {
+    const app = appWith(service(), countLimits(3));
+    expect((await call(app, 'GET', '/v1/discovery/count')).status).toBe(200);
+    expect((await call(app, 'POST', '/v1/discovery/count', prefs())).status).toBe(200);
+    expect((await call(app, 'GET', '/v1/discovery/count')).status).toBe(200);
+    const refused = await call(app, 'POST', '/v1/discovery/count', prefs());
+    expect(refused.status).toBe(429);
+    expect(((await refused.json()) as { reason: string }).reason).toBe('rate_limited');
+    expect((await call(app, 'GET', '/v1/discovery/count')).status).toBe(429);
+    // The preferences routes are not counted.
+    expect((await call(app, 'GET', '/v1/me/preferences')).status).toBe(200);
   });
 });
 

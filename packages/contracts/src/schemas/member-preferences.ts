@@ -99,11 +99,34 @@ export const PreferencesSchema = z
 /** The count stops here (GAP-MOD04-09): beyond it, `more` is true. */
 export const DISCOVERY_COUNT_CAP = 999;
 
+/**
+ * The privacy floor of the pool count (GAP-MOD07-44, P-0731; coordinator, 20 Dec 2026): a pool of
+ * 1 to 4 is answered `{count: 0, few: true}`, never its size. A count is a probe: narrow filters
+ * (an exact age, 1 km, verified only) that answer 1 tell a member that someone with those traits
+ * is near, and a draft count makes such probes cheap. Below this many matches the number is
+ * withheld on both counts, saved and draft, so neither can be used to get round the other.
+ */
+export const DISCOVERY_COUNT_FLOOR = 5;
+
 export const DiscoveryCountSchema = z
   .object({
     count: z.number().int().min(0).max(DISCOVERY_COUNT_CAP),
     more: z.boolean().openapi({
       description: `True when more than ${DISCOVERY_COUNT_CAP} members match (GAP-MOD04-09).`,
     }),
+    few: z.boolean().openapi({
+      description:
+        `True when 1 to ${DISCOVERY_COUNT_FLOOR - 1} members match: \`count\` is then 0, never ` +
+        'the number (the privacy floor, GAP-MOD07-44). False for a real zero.',
+    }),
+    dealbreakers_applied: z
+      .literal(false)
+      .optional()
+      .openapi({
+        description:
+          'Only on a draft count whose draft names deal-breakers: always false, as a draft is ' +
+          'counted before deal-breakers (GAP-MOD07-45). Absent otherwise; the saved count applies ' +
+          'the saved deal-breakers while `profile.premium_sections` is held.',
+      }),
   })
   .openapi('DiscoveryCount');

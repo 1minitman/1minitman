@@ -265,7 +265,7 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       held = {};
       const me = await seeker();
       await service.savePreferences(me, prefs({ age_min: 25, age_max: 35, max_distance_km: 10 }));
-      expect(await service.discoveryCount(me)).toEqual({ count: 0, more: false });
+      expect(await service.poolSize(me)).toBe(0);
       await person({ birthDate: '1996-06-01' }); // counted: woman, wants men, 30, here
       await person({ birthDate: '1996-06-01', offsetM: 5_000 }); // counted: 5 km away
       await person({ birthDate: '1996-06-01', offsetM: 15_000 }); // too far
@@ -276,13 +276,13 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       await person({ birthDate: '1996-06-01', hidden: true }); // hidden
       await person({ birthDate: '1996-06-01', status: 'suspended' }); // not active
       await person({ birthDate: '1996-06-01', lastActive: 'old' }); // not active this week
-      expect(await service.discoveryCount(me)).toEqual({ count: 2, more: false });
+      expect(await service.poolSize(me)).toBe(2);
 
       await service.savePreferences(
         me,
         prefs({ age_min: 25, age_max: 35, max_distance_km: 10, active_this_week: false }),
       );
-      expect((await service.discoveryCount(me)).count).toBe(3);
+      expect(await service.poolSize(me)).toBe(3);
     });
 
     test('each filter alone excludes an otherwise perfect candidate, with and without row-level security (TRX-202)', async () => {
@@ -304,7 +304,7 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       await person({ ...perfect, lastActive: 'old' });
       // Through the service: the member's transaction, where `profiles_read` also hides hidden
       // profiles and blocked pairs.
-      expect(await service.discoveryCount(me)).toEqual({ count: 1, more: false });
+      expect(await service.poolSize(me)).toBe(1);
       // The store's SQL alone, as the admin role (no row-level security): every filter must hold
       // by itself, so a policy change can never let a blocked or hidden member into the count.
       const { options: _o, dealbreakers: _d, languages: _l, ...preferences } = saved;
@@ -335,12 +335,12 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       await grantConsent(candidate, 'genotype');
       await service.saveAnswers(candidate, { [GENOTYPE]: ['aa'] });
       held = { 'profile.premium_sections': true };
-      expect((await service.discoveryCount(me)).count).toBe(1);
+      expect(await service.poolSize(me)).toBe(1);
       // The answer row is still there (LG6 allows 30 days), but it no longer decides the count.
       await grantConsent(candidate, 'genotype', 'withdrawn');
-      expect((await service.discoveryCount(me)).count).toBe(0);
+      expect(await service.poolSize(me)).toBe(0);
       await grantConsent(candidate, 'genotype');
-      expect((await service.discoveryCount(me)).count).toBe(1);
+      expect(await service.poolSize(me)).toBe(1);
       held = {};
     });
 
@@ -351,10 +351,10 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       const theyBlockMe = await person({ birthDate: '1996-06-01' });
       const iBlockThem = await person({ birthDate: '1996-06-01' });
       await person({ birthDate: '1996-06-01' });
-      expect((await service.discoveryCount(me)).count).toBe(3);
+      expect(await service.poolSize(me)).toBe(3);
       await block(theyBlockMe, me);
       await block(me, iBlockThem);
-      expect((await service.discoveryCount(me)).count).toBe(1);
+      expect(await service.poolSize(me)).toBe(1);
     });
 
     test('without a point, the member’s city stands in for distance', async () => {
@@ -369,7 +369,7 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       await service.savePreferences(me, prefs({ age_min: 98, age_max: 99 }));
       await person({ birthDate: '1927-01-01', offsetM: null, cityId });
       await person({ birthDate: '1927-01-01', offsetM: 900_000, cityId: null });
-      expect((await service.discoveryCount(me)).count).toBe(1);
+      expect(await service.poolSize(me)).toBe(1);
     });
 
     test('deal-breakers count only with premium sections held (TRX-068)', async () => {
@@ -390,10 +390,76 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       await service.saveAnswers(sometimes, { [SMOKING]: ['sometimes'] });
       await person({ birthDate: '1996-06-01' }); // no answer
       held = {};
-      expect((await service.discoveryCount(me)).count).toBe(3);
+      expect(await service.poolSize(me)).toBe(3);
       held = { 'profile.premium_sections': true };
-      expect((await service.discoveryCount(me)).count).toBe(1);
+      expect(await service.poolSize(me)).toBe(1);
       held = {};
+    });
+
+    test('GAP-MOD07-44, -45: a draft counts before deal-breakers and says so; the same document saved still applies them; nothing saved', async () => {
+      const me = await seeker({ verified: true });
+      const draft = prefs({
+        age_min: 25,
+        age_max: 35,
+        max_distance_km: 10,
+        options: { [SMOKING]: ['never'] },
+        dealbreakers: [SMOKING],
+      });
+      const never = await person({ birthDate: '1996-06-01' });
+      await service.saveAnswers(never, { [SMOKING]: ['never'] });
+      const sometimes = await person({ birthDate: '1996-06-01' });
+      await service.saveAnswers(sometimes, { [SMOKING]: ['sometimes'] });
+      await person({ birthDate: '1996-06-01' }); // no answer
+      // Before deal-breakers, with or without premium sections: all three.
+      held = {};
+      expect(await service.poolSize(me, draft)).toBe(3);
+      held = { 'profile.premium_sections': true };
+      expect(await service.poolSize(me, draft)).toBe(3);
+      expect(await service.discoveryCount(me, draft)).toEqual({
+        count: 0,
+        more: false,
+        few: true,
+        dealbreakers_applied: false,
+      });
+      // A draft writes nothing.
+      const [none] = await admin.db.execute<{ n: number }>(sql`
+      SELECT count(*)::int AS n FROM partner_preferences WHERE user_id = ${me}::uuid`);
+      expect(none!.n).toBe(0);
+      // The saved count is unchanged: the same document saved applies its deal-breaker with
+      // premium sections held, and counts the same as the draft without them.
+      await service.savePreferences(me, draft);
+      expect(await service.poolSize(me)).toBe(1);
+      expect(await service.discoveryCount(me)).not.toHaveProperty('dealbreakers_applied');
+      held = {};
+      expect(await service.poolSize(me)).toBe(await service.poolSize(me, draft));
+      // An unverified member's draft deal-breakers are ignored, never refused (PUT refuses them).
+      const unverified = await seeker();
+      await service.saveAnswers(await person({ birthDate: '1996-06-01' }), {
+        [SMOKING]: ['sometimes'],
+      });
+      expect(await service.poolSize(unverified, draft)).toBe(1);
+      // A draft the PUT would refuse as invalid is 422 here too.
+      const bad = await problemOf(service.discoveryCount(me, prefs({ languages: ['zz'] })));
+      expect(bad.code).toBe('validation');
+    });
+
+    test('GAP-MOD07-44: a pool of 1 to 4 never answers its size, saved or draft; 0 and 5 do', async () => {
+      held = {};
+      const me = await seeker();
+      const draft = prefs({ age_min: 25, age_max: 35, max_distance_km: 10 });
+      await service.savePreferences(me, draft);
+      const both = async () => [
+        await service.discoveryCount(me),
+        await service.discoveryCount(me, draft),
+      ];
+      expect(await both()).toEqual(Array(2).fill({ count: 0, more: false, few: false }));
+      for (let size = 1; size <= 4; size += 1) {
+        await person({ birthDate: '1996-06-01' });
+        expect(await service.poolSize(me)).toBe(size);
+        expect(await both()).toEqual(Array(2).fill({ count: 0, more: false, few: true }));
+      }
+      await person({ birthDate: '1996-06-01' });
+      expect(await both()).toEqual(Array(2).fill({ count: 5, more: false, few: false }));
     });
 
     test('international drops the place filters only with the entitlement held (TRX-068, TRX-202)', async () => {
@@ -404,11 +470,11 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
         prefs({ age_min: 98, age_max: 99, include_international: true }),
       );
       held = {};
-      const before = (await service.discoveryCount(me)).count;
+      const before = await service.poolSize(me);
       await person({ birthDate: '1927-01-01', country: 'GH', offsetM: 2_000_000 });
-      expect((await service.discoveryCount(me)).count).toBe(before);
+      expect(await service.poolSize(me)).toBe(before);
       held = { 'discovery.international': true };
-      expect((await service.discoveryCount(me)).count).toBeGreaterThanOrEqual(before + 1);
+      expect(await service.poolSize(me)).toBeGreaterThanOrEqual(before + 1);
       held = {};
     });
 
@@ -416,7 +482,7 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       held = {};
       const me = await seeker();
       await person({ birthDate: '1996-06-01' });
-      expect((await service.discoveryCount(me)).count).toBeGreaterThanOrEqual(1);
+      expect(await service.poolSize(me)).toBeGreaterThanOrEqual(1);
     });
   },
 );
