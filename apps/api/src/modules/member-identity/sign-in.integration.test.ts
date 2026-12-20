@@ -13,7 +13,14 @@ import { edgeCity, requestContext } from '../../platform/http/middleware';
 import { errorHandler, notFoundHandler } from '../../platform/http/problem';
 import { createRouter, type Router } from '../../platform/http/router';
 import { createLogger } from '../../platform/logger';
+import { createMemoryIdempotencyStore } from '../../platform/idempotency';
 import { hashPassword } from '../../platform/passwords';
+import { DEFAULT_DOWNLOAD_URL_SECONDS } from '../../platform/storage';
+import {
+  createMemberExports,
+  mountMemberExportRoutes,
+  postgresMemberExportStore,
+} from '../privacy';
 import {
   createPolicyStore,
   createRedisRateLimiter,
@@ -184,6 +191,18 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
       logger,
     });
     mountAccountRoutes(v1, { guards, passwordChange });
+    // POST /v1/me/export (MOD-16-API-03): M+, and open to suspended and banned (TRX-005), so a
+    // re-auth window is what lets those members export (GAP-MOD03-113).
+    mountMemberExportRoutes(v1, {
+      guards,
+      rateLimits,
+      idempotency: createMemoryIdempotencyStore(),
+      exports: createMemberExports({
+        store: postgresMemberExportStore(database),
+        sign: null,
+        linkSeconds: DEFAULT_DOWNLOAD_URL_SECONDS,
+      }),
+    });
     app.route('/', v1);
     return app;
   };
@@ -229,16 +248,26 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
   const trackPending = (token: string) => redisKeys.add(pendingSignInKey(token));
 
   /** Signs in on a new device through L1, L2 and L3; returns the signed-in body. */
-  const signInNewDevice = async (email: string, deviceId: string) => {
-    const first = (await (await login(email, deviceId)).json()) as { pending_token: string };
+  /** `from`: other request headers, e.g. a test's own address so `login.ip` counts it apart. */
+  const signInNewDevice = async (
+    email: string,
+    deviceId: string,
+    from: Record<string, string> = {},
+  ) => {
+    const first = (await (
+      await post('/auth/password/login', { email, password: PASSWORD, device_id: deviceId }, from)
+    ).json()) as { pending_token: string };
     trackPending(first.pending_token);
     // One code per address a minute (rule 6): a second device in the same test starts fresh.
     await redis.del(otpCooldownKey(destinationHash('email', email)));
-    expect((await post('/auth/device/start', { ...first, channel: 'email' })).status).toBe(202);
-    const verified = await post('/auth/device/verify', {
-      pending_token: first.pending_token,
-      code: lastCode(),
-    });
+    expect((await post('/auth/device/start', { ...first, channel: 'email' }, from)).status).toBe(
+      202,
+    );
+    const verified = await post(
+      '/auth/device/verify',
+      { pending_token: first.pending_token, code: lastCode() },
+      from,
+    );
     expect(verified.status).toBe(200);
     const body = (await verified.json()) as { access_token: string; status: string };
     const { sessionId } = (await access.verify(body.access_token))!;
@@ -749,7 +778,7 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     expect(body).toMatchObject({ status: 'signed_in', account_status: 'suspended' });
 
     // GAP-MOD03-62: PM6 still answers for a suspended member (an unknown challenge is 404, past
-    // the guard); re-auth keeps the default and is refused.
+    // the guard). Re-auth takes them too, for the data export (GAP-MOD03-113, P-0727).
     const auth = { authorization: `Bearer ${body.access_token}` };
     const pm6 = await post(
       `/me/security/sign-ins/${crypto.randomUUID()}/answer`,
@@ -757,9 +786,80 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
       auth,
     );
     expect(pm6.status).toBe(404);
-    const reauth = await post('/auth/reauth', { password: PASSWORD }, auth);
-    expect(reauth.status).toBe(403);
-    expect(((await reauth.json()) as { reason: string }).reason).toBe('suspended');
+    expect((await post('/auth/reauth', { password: PASSWORD }, auth)).status).toBe(204);
+  });
+
+  test('GAP-MOD03-113: a suspended or banned member re-authenticates for the data export, and only that opens', async () => {
+    const put = (path: string, body: unknown, auth: Record<string, string>) =>
+      app.request(`/v1${path}`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json', 'cf-connecting-ip': IP, ...auth },
+        body: JSON.stringify(body),
+      });
+    // Its own test address: five more sign-ins from the run's address would pass `login.ip`'s
+    // budget for the tests after it.
+    const ip = `198.19.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
+    redisKeys.add(`rl:login.ip:${ip}`).add(`lock:login.ip:${ip}`);
+    const from = { 'cf-connecting-ip': ip };
+    for (const status of ['suspended', 'banned'] as const) {
+      for (const proof of ['password', 'email_code'] as const) {
+        const { id, email } = await newMember();
+        const { access_token: token, sessionId } = await signInNewDevice(
+          email,
+          `device-${run}-x-${status}-${proof}`,
+          from,
+        );
+        await admin.db.execute(
+          sql`UPDATE users SET status = ${status}::account_status_t WHERE id = ${id}::uuid`,
+        );
+        redisKeys.add(`rl:export.user:${id}`);
+        const auth = { authorization: `Bearer ${token}` };
+        const exportNow = () =>
+          post('/me/export', undefined, { ...auth, 'idempotency-key': crypto.randomUUID() });
+        // Outside the window the export is refused for re-auth, not for the status (TRX-005).
+        const before = await exportNow();
+        expect([status, proof, before.status]).toEqual([status, proof, 403]);
+        expect(((await before.json()) as { reason: string }).reason).toBe('reauth_required');
+        if (proof === 'password') {
+          expect((await post('/auth/reauth', { password: PASSWORD }, auth)).status).toBe(204);
+        } else {
+          // The sign-in just sent a code to this address: one a minute (rule 6).
+          await redis.del(otpCooldownKey(destinationHash('email', email)));
+          expect((await post('/auth/reauth/start', undefined, auth)).status).toBe(202);
+          expect(sent.at(-1)).toMatchObject({ to: email, purpose: 'reauth' });
+          expect((await post('/auth/reauth', { code: lastCode() }, auth)).status).toBe(204);
+        }
+        expect(await redis.get(reauthKey(sessionId))).toBe(proof);
+        expect([status, proof, (await exportNow()).status]).toEqual([status, proof, 202]);
+        // The window opens nothing else: an M+ route that keeps the default still refuses.
+        const password = await put(
+          '/me/password',
+          {
+            current_password: PASSWORD,
+            new_password: `${PASSWORD} changed`,
+            sign_out_others: false,
+          },
+          auth,
+        );
+        expect([status, proof, password.status]).toEqual([status, proof, 403]);
+        // Both statuses answer `suspended` (memberStatusRefusal, rule 26: H6).
+        expect(((await password.json()) as { reason: string }).reason).toBe('suspended');
+      }
+    }
+    // A deleted account is still refused: its session ends (401), and no window opens.
+    const { id, email } = await newMember();
+    const { access_token: token, sessionId } = await signInNewDevice(
+      email,
+      `device-${run}-x-del`,
+      from,
+    );
+    await admin.db.execute(
+      sql`UPDATE users SET status = 'deleted'::account_status_t WHERE id = ${id}::uuid`,
+    );
+    const auth = { authorization: `Bearer ${token}` };
+    expect((await post('/auth/reauth', { password: PASSWORD }, auth)).status).toBe(401);
+    expect((await post('/auth/reauth/start', undefined, auth)).status).toBe(401);
+    expect(await redis.exists(reauthKey(sessionId))).toBe(false);
   });
 
   test('rule 27, API gate: a log scan at debug level finds no password, code or token', async () => {
