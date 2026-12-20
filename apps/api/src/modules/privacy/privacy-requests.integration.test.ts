@@ -507,6 +507,18 @@ describe.skipIf(!ready)('A36 privacy request register on PostgreSQL (MOD-16-API-
     expect(body).toMatchObject({ request_id: id, contact_email: address });
     expect(Date.parse(body.reveal_until as string)).toBeGreaterThan(Date.now());
     expect(await audits(id)).toEqual(['privacy.request.create', 'privacy.request.reveal']);
+    // The reveal row names the field and never holds the value (review of #696).
+    const [row] = (await database.db.execute(sql`
+      SELECT before, after, coalesce(before::text, '') || coalesce(after::text, '') AS text
+        FROM admin_audit_log
+       WHERE target_id = ${id} AND action = 'privacy.request.reveal'`)) as unknown as {
+      before: unknown;
+      after: unknown;
+      text: string;
+    }[];
+    expect(row!.before).toBeNull();
+    expect(row!.after).toEqual({ revealed: ['contact_email'] });
+    expect(row!.text).not.toContain(address);
 
     // privacy.requests alone, or users.pii.read alone, is not enough.
     expect((await reveal(officer)).status).toBe(403);
