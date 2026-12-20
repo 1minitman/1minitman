@@ -309,8 +309,8 @@ const lockCity = async (tx: Tx, id: string | null) =>
 /**
  * The launch message (MOD-15 plan §4.2: "approval as a broadcast"; TR §11): approved, it files one
  * `waitlist.notify_launch` run for the city. The worker sends only under an approved, executed
- * `waitlist.launch_notify` approval for that same city (coordinator), so a forged or replayed run
- * request sends nothing.
+ * `waitlist.launch_notify` approval for that same city, still live (coordinator), so a forged run
+ * request sends nothing; a repeated one reaches only entries confirmed since the first.
  */
 export const waitlistLaunchExecutor: ApprovalExecutor<WaitlistLaunchChange> = {
   action: WAITLIST_LAUNCH_ACTION,

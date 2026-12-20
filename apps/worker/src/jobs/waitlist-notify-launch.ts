@@ -15,9 +15,12 @@ import { fieldCipherFromProcess } from '../waitlist/cipher';
 // `waitlist.notify_launch` (MOD-15-API-08b, P-0645; TRX-428; MOD-15 plan §4.2 "Queue W02 for a
 // city", TR §11 "one W02 per confirmed entry of the city"). Filed only by the executor of an
 // approved `waitlist.launch_notify` (TRX-181's run parameters). Before anything is sent the
-// approval is checked again (coordinator): it must be executed, for this action and this city.
-// A missing, pending, rejected or mismatched approval sends nothing and is logged as an error, so
-// a forged or replayed run request cannot start a mass e-mail. Then, in batches, each confirmed
+// approval is checked again (coordinator): it must be executed, for this action and this city,
+// and the city must still be live. A missing, pending, rejected or mismatched approval, or a city
+// taken off live, sends nothing and is logged as an error, so a forged run request cannot start a
+// mass e-mail. The approval is not single-use: a second run request naming the same executed
+// approval reaches only entries confirmed since the first run (the right message for them); only
+// the approval executor and the database owner file these requests. Then, in batches, each confirmed
 // entry of the city is opened, sealed again for the outbox, sent W02 once (dedupe per entry) and
 // marked `notified`. A rerun finds no confirmed entry left and sends nothing more. W02 carries no
 // unsubscribe yet (GAP-MOD15-24).

@@ -273,12 +273,17 @@ describe.skipIf(!url || !ownerUrl)('the admin waitlist on PostgreSQL', () => {
       await tx.execute(sql`
         INSERT INTO waitlist_entries (channel, identifier_hash, city_id, country, status, consented_at)
         VALUES ('email', ${Buffer.alloc(32, 5)}, ${city.waiting}, ${country}, 'deleted', now())`);
+      // A deleted entry alone in its city: counted, it would show as a group of its own.
+      await tx.execute(sql`
+        INSERT INTO waitlist_entries (channel, identifier_hash, city_text, country, status, consented_at)
+        VALUES ('email', ${Buffer.alloc(32, 6)}, ${`Gone ${run}`}, ${country}, 'deleted', now())`);
     });
     const counts = await json(
       await call(editor, 'GET', `/cms/waitlist/counts?country=${country}&weeks=1`),
     );
     const waiting = (counts.items as Row[]).find((row) => row.city_id === city.waiting);
     expect(waiting).toMatchObject({ pending: 1, confirmed: 1, invited: 0, notified: 0 });
+    expect((counts.items as Row[]).filter((row) => row.city === `Gone ${run}`)).toEqual([]);
   });
 
   test('invite: 503 without the invite life; then only a confirmed entry of a beta city, nothing sent', async () => {

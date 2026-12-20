@@ -24,7 +24,7 @@ describe.skipIf(!databaseTestsReady)('waitlist.notify_launch and the waitlist ex
   );
   const run = crypto.randomUUID().slice(0, 8);
   const country = `X${'ABCDEFGHIJKLMNOPQRSTUVWXYZ'[Math.floor(Math.random() * 26)]}`;
-  const city = { live: 0, other: 0 };
+  const city = { live: 0, other: 0, paused: 0 };
   const admins: string[] = [];
   const approvals: string[] = [];
   const rows = async (query: ReturnType<typeof sql>) =>
@@ -83,7 +83,7 @@ describe.skipIf(!databaseTestsReady)('waitlist.notify_launch and the waitlist ex
     await database.db.execute(sql`
       INSERT INTO countries (iso2, name_key, dial_code)
       VALUES (${country}, ${`country.${country.toLowerCase()}`}, '+999') ON CONFLICT (iso2) DO NOTHING`);
-    for (const key of ['live', 'other'] as const) {
+    for (const key of ['live', 'other', 'paused'] as const) {
       const [made] = await rows(sql`
         INSERT INTO cities (country, name, ascii_name, centroid, timezone, market_status)
         VALUES (${country}, ${`Launch ${key} ${run}`}, ${`launch-${key}-${run}`},
@@ -151,6 +151,22 @@ describe.skipIf(!databaseTestsReady)('waitlist.notify_launch and the waitlist ex
       other_city: refused,
       other_action: refused,
     });
+    expect(await w02()).toEqual([]);
+    expect(await statusOf(target)).toBe('confirmed');
+  });
+
+  test('an executed approval for a city taken off live before the run: nothing sent, an error logged', async () => {
+    // The worker's own re-check (launchRefusal): the approval was right when it was decided, the
+    // city is no longer live when the run starts, so only this check stands before W02.
+    const target = await entry(40, { city: city.paused });
+    const launch = { city_id: city.paused, approval_id: await approval('executed', city.paused) };
+    await database.db.execute(
+      sql`UPDATE cities SET market_status = 'beta' WHERE id = ${city.paused}`,
+    );
+    const logger = recordingLogger();
+    const result = await runLaunch(database, logger, { cipher: () => cipher }, launch);
+    expect(result).toEqual({ sent: 0, refused: 'the city is not live' });
+    expect(logger.lines.some((line) => line.level === 'error')).toBe(true);
     expect(await w02()).toEqual([]);
     expect(await statusOf(target)).toBe('confirmed');
   });
