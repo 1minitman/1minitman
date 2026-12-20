@@ -152,6 +152,9 @@ describe('photo metadata never leaves the phone (P-0668)', () => {
   test('a photo that is not a JPEG after preparing is refused too', () => {
     expect(jpegMetadataFree(new Uint8Array([0x89, 0x50, 0x4e, 0x47]))).toBe(false);
     expect(jpegMetadataFree(new Uint8Array([0xff, 0xd8]))).toBe(false);
+    // A header that ends before its image data (no Start of Scan) is not a clean JPEG.
+    expect(jpegMetadataFree(new Uint8Array([0xff, 0xd8, 0xff, 0xdb, 0, 4, 1, 1]))).toBe(false);
+    expect(jpegMetadataFree(new Uint8Array([0xff, 0xd8, 0xff, 0xdb]))).toBe(false);
     // XMP and IPTC count as metadata, as EXIF does.
     expect(jpegMetadataFree(new Uint8Array([0xff, 0xd8, 0xff, 0xed, 0, 2, 0xff, 0xda]))).toBe(
       false,

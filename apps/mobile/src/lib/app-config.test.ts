@@ -1,4 +1,9 @@
-import makeConfig, { googleIosUrlScheme, LOCATION_PURPOSE, resolveAppEnv } from '../../app.config';
+import makeConfig, {
+  googleIosUrlScheme,
+  LOCATION_PURPOSE,
+  PHOTOS_PURPOSE,
+  resolveAppEnv,
+} from '../../app.config';
 
 describe('resolveAppEnv', () => {
   it.each(['local', 'dev', 'demo', 'staging', 'production'])('accepts %s', (name) => {
@@ -52,6 +57,23 @@ describe('the native plugins (P-0364)', () => {
       },
     ]);
     expect(JSON.stringify(config)).not.toMatch(/Always|BACKGROUND_LOCATION/);
+  });
+
+  it('opens the photo library only: no camera, no microphone (P-0668)', () => {
+    expect(plugin('expo-image-picker')).toEqual([
+      'expo-image-picker',
+      { photosPermission: PHOTOS_PURPOSE, cameraPermission: false, microphonePermission: false },
+    ]);
+  });
+
+  it('plays sound in the foreground only: no microphone, no background playback (P-0668)', () => {
+    expect(plugin('expo-audio')).toEqual([
+      'expo-audio',
+      { microphonePermission: false, recordAudioAndroid: false, enableBackgroundPlayback: false },
+    ]);
+    expect(JSON.stringify(config)).not.toMatch(
+      /NSCameraUsageDescription|NSMicrophoneUsageDescription/,
+    );
   });
 
   it('adds notifications and Apple sign-in; no Google plugin, and only the app scheme without an iOS client id', () => {
