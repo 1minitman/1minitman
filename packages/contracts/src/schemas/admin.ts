@@ -2,6 +2,7 @@ import { z } from '@hono/zod-openapi';
 import { cursorPage, directedListQuerySchema } from './pagination';
 import { EnvironmentSchema } from './system';
 import { boundedText } from './text';
+import { WAITLIST_NOTIFY_LAUNCH_JOB, WaitlistNotifyLaunchParamsSchema } from './waitlist-jobs';
 
 // Admin surface schemas (MOD-01). Field names follow the tables they come from.
 
@@ -47,6 +48,8 @@ export const AdminMeSchema = z
     }),
     roles: z.array(
       z.object({
+        /** `admin_roles.id`: what a saved view is shared with (GAP-MOD01-71, TRX-478). */
+        id: z.uuid(),
         key: z.string(),
         /** `admin_roles.name`: what the console shows instead of the key. */
         name: z.string(),
@@ -970,6 +973,11 @@ export const JOB_RUN_PARAMS: Readonly<
   [AUDIT_VERIFY_CHAIN_JOB]: {
     schema: AuditChainRunParamsSchema,
     filedBy: 'POST /audit/chain-runs',
+  },
+  // MOD-15-API-08b (P-0645): the launch message, filed by its approval's executor only.
+  [WAITLIST_NOTIFY_LAUNCH_JOB]: {
+    schema: WaitlistNotifyLaunchParamsSchema,
+    filedBy: 'POST /cms/waitlist/notify-launch (on approval)',
   },
 };
 

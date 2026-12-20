@@ -29,6 +29,8 @@ export interface LocalObject {
   body: Uint8Array;
   contentType: string;
   etag: string;
+  /** When it was written (the listing's `LastModified`); absent: the double's start time. */
+  lastModified?: Date;
 }
 
 export interface LocalS3 {
@@ -36,8 +38,17 @@ export interface LocalS3 {
   credentials: Pick<SigningCredentials, 'accessKeyId' | 'secretAccessKey'>;
   /** `bucket/key` → object, to inspect or seed in tests. */
   objects: Map<string, LocalObject>;
-  /** Stores an object without any signature check (an upload a store failed to police). */
-  seed(bucket: string, key: string, body: Uint8Array, contentType: string): void;
+  /**
+   * Stores an object without any signature check (an upload a store failed to police), written at
+   * `lastModified` (default now), so a test can age it.
+   */
+  seed(
+    bucket: string,
+    key: string,
+    body: Uint8Array,
+    contentType: string,
+    lastModified?: Date,
+  ): void;
   stop(): Promise<void>;
 }
 
@@ -49,6 +60,18 @@ const xmlError = (status: number, code: string) =>
     status,
     headers: { 'content-type': 'application/xml' },
   });
+
+/** XML character data: the five characters XML reserves are escaped. */
+const xmlEscape = (value: string) =>
+  value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&apos;');
+
+/** The largest page ListObjectsV2 returns, as in S3. */
+const MAX_LIST_KEYS = 1000;
 
 const etagOf = (body: Uint8Array) => `"${createHash('md5').update(body).digest('hex')}"`;
 
@@ -75,6 +98,7 @@ export const startLocalS3 = (
   const secretAccessKey = options.secretAccessKey ?? 'local-secret-key';
   const now = options.now ?? (() => new Date());
   const objects = new Map<string, LocalObject>();
+  const started = now();
 
   /** `null` when the request is correctly signed and in date, else the refusal. */
   const refuse = (req: Request, url: URL): Response | null => {
@@ -156,6 +180,40 @@ export const startLocalS3 = (
       const url = new URL(req.url);
       const refused = refuse(req, url);
       if (refused) return refused;
+      // ListObjectsV2 on a bucket (path style): GET /{bucket}?list-type=2, keys in byte order; the
+      // continuation token is the last key returned (opaque to callers, as in S3).
+      if (req.method === 'GET' && url.searchParams.get('list-type') === '2') {
+        const bucket = objectId(url.pathname);
+        if (bucket.length === 0 || bucket.includes('/')) return xmlError(400, 'InvalidRequest');
+        const prefix = url.searchParams.get('prefix') ?? '';
+        const after = url.searchParams.get('continuation-token') ?? '';
+        const max = Math.min(
+          Number(url.searchParams.get('max-keys') ?? MAX_LIST_KEYS),
+          MAX_LIST_KEYS,
+        );
+        const keys = [...objects.keys()]
+          .filter((full) => full.startsWith(`${bucket}/`))
+          .map((full) => full.slice(bucket.length + 1))
+          .filter((key) => key.startsWith(prefix) && key > after)
+          .sort();
+        const page = keys.slice(0, max);
+        const truncated = keys.length > page.length;
+        const contents = page
+          .map((key) => {
+            const at = objects.get(`${bucket}/${key}`)?.lastModified ?? started;
+            return `<Contents><Key>${xmlEscape(key)}</Key><LastModified>${at.toISOString()}</LastModified></Contents>`;
+          })
+          .join('');
+        const next = truncated
+          ? `<NextContinuationToken>${xmlEscape(page[page.length - 1]!)}</NextContinuationToken>`
+          : '';
+        return new Response(
+          `<?xml version="1.0" encoding="UTF-8"?><ListBucketResult><Name>${xmlEscape(bucket)}</Name>` +
+            `<Prefix>${xmlEscape(prefix)}</Prefix><KeyCount>${page.length}</KeyCount>` +
+            `<IsTruncated>${truncated}</IsTruncated>${next}${contents}</ListBucketResult>`,
+          { headers: { 'content-type': 'application/xml' } },
+        );
+      }
       const id = objectId(url.pathname);
       const stored = objects.get(id);
 
@@ -165,7 +223,7 @@ export const startLocalS3 = (
           if (source) {
             const from = objects.get(objectId(source));
             if (!from) return xmlError(404, 'NoSuchKey');
-            objects.set(id, { ...from });
+            objects.set(id, { ...from, lastModified: now() });
             return new Response(
               `<?xml version="1.0" encoding="UTF-8"?><CopyObjectResult><ETag>${from.etag}</ETag></CopyObjectResult>`,
               { headers: { 'content-type': 'application/xml' } },
@@ -182,6 +240,7 @@ export const startLocalS3 = (
             body,
             contentType: req.headers.get('content-type') ?? 'application/octet-stream',
             etag,
+            lastModified: now(),
           });
           return new Response(null, { headers: { etag } });
         }
@@ -208,8 +267,13 @@ export const startLocalS3 = (
     endpoint: `http://127.0.0.1:${server.port}`,
     credentials: { accessKeyId, secretAccessKey },
     objects,
-    seed: (bucket, key, body, contentType) => {
-      objects.set(`${bucket}/${key}`, { body, contentType, etag: etagOf(body) });
+    seed: (bucket, key, body, contentType, lastModified) => {
+      objects.set(`${bucket}/${key}`, {
+        body,
+        contentType,
+        etag: etagOf(body),
+        lastModified: lastModified ?? now(),
+      });
     },
     stop: () => server.stop(true),
   };

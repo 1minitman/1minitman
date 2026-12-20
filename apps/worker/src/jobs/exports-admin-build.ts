@@ -36,6 +36,14 @@ import {
   readMembers,
 } from '../exports/members-file';
 import type { ExportStorage } from '../exports/settings';
+import {
+  WAITLIST_KIND,
+  WAITLIST_MODULE,
+  waitlistExportKey,
+  waitlistFiltersOf,
+  writeWaitlistCsv,
+} from '../exports/waitlist-file';
+import type { FieldCipher } from '@1minitman/storage';
 import { defineJob } from '../platform/job';
 import { errorLabel, type Logger } from '../platform/logger';
 
@@ -82,6 +90,8 @@ export interface Claim {
 export interface ExportsBuildDeps {
   /** Read at run time, so a worker without storage settings still starts. */
   storage: () => ExportStorage;
+  /** The field cipher, for the A29 waitlist export's addresses (P-0645); read at run time. */
+  cipher?: () => FieldCipher | null;
   now?: () => Date;
   batchRows?: number;
 }
@@ -242,7 +252,8 @@ export const writeAuditFile = async (
 export type Plan =
   | { kind: 'audit'; request: ReturnType<typeof requestOf> }
   | { kind: 'matrix' }
-  | { kind: 'members'; ids: string[] };
+  | { kind: 'members'; ids: string[] }
+  | { kind: 'waitlist'; filters: NonNullable<ReturnType<typeof waitlistFiltersOf>> };
 
 export const planOf = (claim: Claim): Plan => {
   if (claim.module === AUDIT_MODULE && claim.kind === AUDIT_KIND) {
@@ -257,6 +268,13 @@ export const planOf = (claim: Claim): Plan => {
     const ids = memberIdsOf(claim.filters);
     if (!ids) throw new ExportRefused('filters');
     return { kind: 'members', ids };
+  }
+  // The A29 waitlist (MOD-15-API-08b, P-0645), queued by its approval's executor.
+  if (claim.module === WAITLIST_MODULE && claim.kind === WAITLIST_KIND) {
+    if (claim.format !== 'csv') throw new ExportRefused('format');
+    const filters = waitlistFiltersOf(claim.filters);
+    if (!filters) throw new ExportRefused('filters');
+    return { kind: 'waitlist', filters };
   }
   throw new ExportRefused('kind');
 };
@@ -296,6 +314,30 @@ const writeMembersFile = async (database: Database, path: string, ids: readonly 
     bytes: body.byteLength,
     sha256: createHash('sha256').update(body).digest('hex'),
   };
+};
+
+/** Writes the waitlist file (P-0645); its row count, size and SHA-256. */
+const writeWaitlistFile = async (
+  database: Database,
+  cipher: FieldCipher,
+  path: string,
+  filters: NonNullable<ReturnType<typeof waitlistFiltersOf>>,
+) => {
+  const hash = createHash('sha256');
+  const sink = Bun.file(path).writer();
+  let bytes = 0;
+  try {
+    const rowCount = await writeWaitlistCsv(database, cipher, filters, async (text) => {
+      const chunk = Buffer.from(text, 'utf8');
+      hash.update(chunk);
+      bytes += chunk.byteLength;
+      void sink.write(chunk);
+      await sink.flush();
+    });
+    return { rowCount, bytes, sha256: hash.digest('hex') };
+  } finally {
+    await sink.end();
+  }
 };
 
 /** Ends a claim, only while it is still ours: a reclaimed export is never finished twice. */
@@ -365,13 +407,21 @@ export const createExportsAdminBuild = (deps: ExportsBuildDeps) =>
         await fail(database, claim, `invalid_request:${error.message}`, logger);
         return;
       }
+      // The waitlist file opens addresses: without the field key it is not built at all.
+      const cipher = plan.kind === 'waitlist' ? (deps.cipher?.() ?? null) : null;
+      if (plan.kind === 'waitlist' && !cipher) {
+        await fail(database, claim, 'field_key_not_configured', logger);
+        return;
+      }
       const format = plan.kind === 'audit' ? plan.request.format : 'csv';
       const key =
         plan.kind === 'audit'
           ? auditExportKey(claim.id, format)
           : plan.kind === 'members'
             ? membersExportKey(claim.id)
-            : matrixExportKey(claim.id);
+            : plan.kind === 'waitlist'
+              ? waitlistExportKey(claim.id)
+              : matrixExportKey(claim.id);
       const dir = await mkdtemp(join(tmpdir(), 'admin-export-'));
       try {
         const path = join(dir, `export.${format}`);
@@ -383,7 +433,9 @@ export const createExportsAdminBuild = (deps: ExportsBuildDeps) =>
               })
             : plan.kind === 'members'
               ? await writeMembersFile(database, path, plan.ids)
-              : await writeMatrixFile(database, path);
+              : plan.kind === 'waitlist'
+                ? await writeWaitlistFile(database, cipher!, path, plan.filters)
+                : await writeMatrixFile(database, path);
         await putObject(
           storage.target,
           key,

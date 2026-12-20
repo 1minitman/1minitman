@@ -11,6 +11,7 @@ import EditProfile from '@/app/profile/edit';
 import { AppError } from '@/lib/errors';
 import { useNetworkStore } from '@/lib/network';
 import { profileCalls, type MeEntitlements } from '@/lib/profile';
+import type { UploadState } from '@/lib/media-upload';
 import { settingsCalls, type Me } from '@/lib/settings';
 
 // MOD-04-MOB-01b (P-0664): PM1 against a stand-in API and router.
@@ -36,6 +37,15 @@ jest.mock('@/lib/profile', () => ({
     requestReview: jest.fn(),
   },
 }));
+
+// PM1's add (P-0668): the picker and the upload client stand behind this hook.
+const mockUpload = {
+  state: null as UploadState | null,
+  busy: false,
+  start: jest.fn(),
+  dismiss: jest.fn(),
+};
+jest.mock('@/lib/use-media-upload', () => ({ useMediaUpload: () => mockUpload }));
 
 const me = jest.mocked(settingsCalls.me);
 const calls = jest.mocked(profileCalls);
@@ -109,6 +119,8 @@ beforeEach(() => {
   useNetworkStore.setState({ online: true });
   me.mockResolvedValue(ME);
   calls.entitlements.mockResolvedValue(RIGHTS);
+  mockUpload.state = null;
+  mockUpload.busy = false;
 });
 
 describe('PM1 Edit profile', () => {
@@ -123,9 +135,47 @@ describe('PM1 Edit profile', () => {
     expect(screen.getAllByTestId(/^pm1\.empty\.photo\./)).toHaveLength(3);
     expect(screen.getAllByTestId(/^pm1\.empty\.clip\./)).toHaveLength(2);
     expect(screen.getByTestId('pm1.slot.photo.1').props.accessibilityLabel).toBe('Photo 2');
-    // A filled slot opens its PM2 sheet (P-0670); an empty one opens nothing until P-0668.
+    // A filled slot opens its PM2 sheet (P-0670); an empty one adds a file (P-0668).
     expect(screen.getByTestId('pm1.slot.photo.0').props.accessibilityRole).toBe('button');
-    expect(screen.getByTestId('pm1.empty.photo.0').props.accessibilityRole).toBeUndefined();
+    expect(screen.getByTestId('pm1.empty.photo.0').props.accessibilityRole).toBe('button');
+    expect(screen.getByTestId('pm1.empty.photo.0').props.accessibilityLabel).toBe('Add a photo');
+    expect(screen.getByTestId('pm1.empty.clip.0').props.accessibilityLabel).toBe('Add a clip');
+  });
+
+  it('an empty slot adds a file of its kind from the library (P-0668)', async () => {
+    await withQueries();
+    await fireEvent.press(await screen.findByTestId('pm1.empty.photo.1'));
+    expect(mockUpload.start).toHaveBeenCalledWith('photo');
+    await fireEvent.press(screen.getByTestId('pm1.empty.clip.0'));
+    expect(mockUpload.start).toHaveBeenLastCalledWith('clip');
+  });
+
+  it('an add in progress shows how far it is and holds the slots', async () => {
+    mockUpload.state = { phase: 'uploading', progress: 0.42 };
+    mockUpload.busy = true;
+    await withQueries();
+    expect(await screen.findByTestId('pm1.upload.uploading')).toHaveTextContent('Uploading… 42%');
+    await fireEvent.press(screen.getByTestId('pm1.empty.photo.0'));
+    expect(mockUpload.start).not.toHaveBeenCalled();
+    expect(screen.getByTestId('pm1.empty.photo.0').props.accessibilityState).toEqual({
+      disabled: true,
+    });
+  });
+
+  it('a refused file says why, and the message can be dismissed', async () => {
+    mockUpload.state = { phase: 'refused', refusal: { reason: 'too_large', limit: 15_728_640 } };
+    await withQueries();
+    expect(await screen.findByTestId('pm1.upload.refusal')).toHaveTextContent(
+      'That file is too big. The limit is 15 MB.',
+    );
+    await fireEvent.press(screen.getByTestId('pm1.upload.dismiss'));
+    expect(mockUpload.dismiss).toHaveBeenCalled();
+  });
+
+  it('a finished add says the file is being checked', async () => {
+    mockUpload.state = { phase: 'done', asset: {} as never };
+    await withQueries();
+    expect(await screen.findByTestId('pm1.upload.done')).toHaveTextContent(/checking it now/);
   });
 
   it('a plan with no clips shows no clip section', async () => {

@@ -3886,7 +3886,7 @@
         ],
         "x-rate-limit-policy": "trusted_contacts.add",
         "summary": "Add a trusted contact (LG4)",
-        "description": "Starts `waiting_opt_in` and queues exactly one opt-in message (rule 14). At most `trusted_contacts.max` live contacts and no duplicate number (rule 13): 409 `illegal_state`; 422 `validation` for an invalid number or the member’s own.",
+        "description": "Starts `waiting_opt_in` and queues exactly one opt-in message (rule 14). At most `trusted_contacts.max` live contacts and no duplicate number (rule 13): 409 `illegal_state`; 422 `validation` for an invalid number or the member’s own; 404 `not_found` if the new contact is removed before it is read back (GAP-MOD13-23).",
         "requestBody": {
           "required": true,
           "content": {
@@ -3939,6 +3939,19 @@
             "description": "`suspended`: Account suspended",
             "x-problem-codes": [
               "suspended"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
             ],
             "content": {
               "application/problem+json": {

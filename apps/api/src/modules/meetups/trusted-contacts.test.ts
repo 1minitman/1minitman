@@ -19,6 +19,8 @@ import { createTrustedContacts, mountTrustedContactsRoutes, type TrustedContacts
 
 const ME = '0190a5a0-0000-7000-8000-0000000000aa';
 const ID = '0190a5a0-0000-7000-8000-000000000001';
+// A second contact's id: a UUID, as the list's schema requires (GAP-MOD13-22).
+const OTHER_ID = '0190a5a0-0000-7000-8000-000000000005';
 const at = '2027-01-02T09:00:00.000000Z';
 const PHONE = '+2348031234567';
 
@@ -39,7 +41,7 @@ const no = (refusal: MeetupRefusal): MeetupWrite<never> => ({ ok: false, refusal
 const fake = (over: Partial<TrustedContactsStore> = {}) => {
   const added: unknown[] = [];
   const store: TrustedContactsStore = {
-    list: () => Promise.resolve([row(), row({ id: 'x', status: 'active', optedInAt: at })]),
+    list: () => Promise.resolve([row(), row({ id: OTHER_ID, status: 'active', optedInAt: at })]),
     read: () => Promise.resolve(row()),
     add: (_m, input) => {
       added.push(input);

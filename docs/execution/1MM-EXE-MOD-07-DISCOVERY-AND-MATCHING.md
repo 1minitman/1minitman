@@ -436,7 +436,7 @@ frame-rate check on a mid-range Android; phone and tablet layouts.
 
 ## 10. Exit gate
 
-- [ ] API gate in section 8 passed before any client work started.
+- [x] API gate in section 8 passed before any client work started (P-0634, #652, merged 18 Dec 2026).
 - [ ] [ADM A24] acceptance checklist: items for tuning and seeds ticked here; catalogue items ticked in
       MOD-02.
 - [ ] Matching and quota concurrency tests pass on a PostgreSQL 16 server in CI (the pack's known limit)
@@ -486,3 +486,4 @@ Dispositions are recorded in [1MM-LOG-03](../1MM-LOG-03-TECHNICAL-REFERENCE-EXTE
 | ------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | v1.0    | 24 Nov 2026 | First issue                                                                                                                                                                                                                                                                                                                                                                                         |
 | v1.1    | 7 Dec 2026  | Note for the first mobile task that registers an outbox sender (reactions), from `MOD-00-MOB-04` (GAP-MOD00-60 (2)): an answer the app cannot read that is not a server fault (a 2xx or 4xx page that is not the API's) is today counted against the queued action, which is dropped after three; before reactions are queued, change the outbox so that such an answer keeps the action uncounted. |
+| v1.2    | 20 Dec 2026 | §10: the API gate box ticked, citing P-0634 (`MOD-07-QA-api-gate`, #652, merged 18 Dec 2026), which recorded the pass; records sweep P-0687                                                                                                                                                                                                                                                         |

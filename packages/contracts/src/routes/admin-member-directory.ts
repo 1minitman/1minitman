@@ -5,6 +5,8 @@ import {
   MemberDirectoryPageSchema,
   MemberDirectoryQuerySchema,
   MemberExportRequestSchema,
+  MemberSearchQuerySchema,
+  MemberSearchRequestSchema,
 } from '../schemas/admin-member-directory';
 import { IdempotencyHeadersSchema } from '../schemas/headers';
 import {
@@ -46,8 +48,32 @@ export const adminMemberDirectoryRoute = createRoute({
   path: '/members',
   summary: 'The member directory',
   description:
-    'A09: members newest first (or oldest), 25, 50 or 100 a page, within the admin’s country or city scope (rule 2: rows outside it are never listed). Every filter is "any of". `q` matches a full e-mail or E.164 phone exactly (written to the audit log masked, as `member.search.identifier`, rule 4), else the last 8 characters of a member id, else the start of a nickname. Rows carry no contact details and no birth date (rule 3; TRX-211).',
+    'A09: members newest first (or oldest), 25, 50 or 100 a page, within the admin’s country or city scope (rule 2: rows outside it are never listed). Every filter is "any of". `q` matches the last 8 characters of a member id, else the start of a nickname; an e-mail or phone in `q` (anything with an "@" or a leading "+", or nine digits in a row) is refused with 422 and searched with `POST /admin/v1/members/search` instead, so it never sits in a URL (GAP-MOD05-18). Rows carry no contact details and no birth date (rule 3; TRX-211).',
   request: { query: MemberDirectoryQuerySchema },
+  responses: {
+    ...problemResponses(...READ_PROBLEMS),
+    200: {
+      description: 'One page of members.',
+      content: { 'application/json': { schema: MemberDirectoryPageSchema } },
+    },
+  },
+});
+
+export const adminMemberSearchRoute = createRoute({
+  ...common,
+  [ADMIN_PERMISSION_EXTENSION]: 'users.read',
+  method: 'post',
+  path: '/members/search',
+  summary: 'Search the member directory by e-mail or phone',
+  description:
+    'A09\'s identifier search (GAP-MOD05-18): an e-mail or E.164 phone in the body, never in a URL; a full one is matched exactly, part of one matches no member. The answer is the directory\'s, with the same filters, sort and page in the query string and the same scope (rule 2). Each search is written to the audit log masked, as `member.search.identifier` (rule 4). A read: no `Idempotency-Key`; a repeated search is audited again. The answer is `Cache-Control: no-store`. Anything else (no "@", no leading "+", fewer than nine digits) is 422, and no 422 repeats the query.',
+  request: {
+    query: MemberSearchQuerySchema,
+    body: {
+      content: { 'application/json': { schema: MemberSearchRequestSchema } },
+      required: true,
+    },
+  },
   responses: {
     ...problemResponses(...READ_PROBLEMS),
     200: {

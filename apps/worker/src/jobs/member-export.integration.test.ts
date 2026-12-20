@@ -17,7 +17,12 @@ import {
 } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
 import { createExportBuild, MEMBER_EXPORT_LEASE_MS, memberExportKey } from './export-build';
-import { createExportsPurge } from './exports-purge';
+import {
+  createExportsPurge,
+  EXPORT_ORPHAN_GRACE_MS,
+  exportIdOfKey,
+  sweepExportOrphans,
+} from './exports-purge';
 
 // export.build and exports.purge on PostgreSQL with an S3 double (MOD-16-WRK-01, P-0691; TRX-468;
 // MOD-16 rules 11 and 12). Fixtures are written by the owner login; each test works on its own
@@ -350,5 +355,165 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('member data exports', () 
     expect(await rowOf(old)).toBeNull();
     await purge();
     expect(await rowOf(expiring)).toMatchObject({ status: 'expired', storage_key: null });
+  });
+
+  // ---- the orphan sweep (P-0709, TRX-487; GAP-MOD16-50; coordinator rulings of 20 Dec 2026) -----
+
+  const aged = new Date(Date.now() - EXPORT_ORPHAN_GRACE_MS - 60_000);
+  const archive = (bucket: string, key: string, at: Date) =>
+    s3.seed(bucket, key, new Uint8Array([1, 2, 3]), 'application/zip', at);
+  const stored = (bucket: string, key: string) => s3.objects.has(`${bucket}/${key}`);
+
+  test('orphans: an archive no row names, older than a day, goes; a fresh one, one with a row and a malformed key stay', async () => {
+    const bucket = 'exports-orphans';
+    const orphan = memberExportKey(crypto.randomUUID());
+    const fresh = memberExportKey(crypto.randomUUID());
+    const me = await member();
+    const rowed = memberExportKey(await exportRow(me, 'failed', 2));
+    archive(bucket, orphan, aged);
+    archive(bucket, fresh, new Date());
+    archive(bucket, rowed, aged);
+    archive(bucket, 'data-exports/notes.txt', aged);
+    archive(bucket, 'data-exports/NOT-A-UUID.zip', aged);
+
+    const counts = await sweepExportOrphans(worker, target(bucket), new Date());
+    expect(counts).toEqual({
+      scanned: 5,
+      deleted: 1,
+      kept: 2,
+      malformed: 2,
+      listFailed: 0,
+      deleteFailed: 0,
+    });
+    expect(stored(bucket, orphan)).toBe(false);
+    for (const key of [fresh, rowed, 'data-exports/notes.txt', 'data-exports/NOT-A-UUID.zip']) {
+      expect(stored(bucket, key)).toBe(true);
+    }
+  });
+
+  test('orphans: a key outside data-exports/ that the store returns anyway is never deleted', async () => {
+    const bucket = 'exports-outside';
+    const outside = `admin-exports/${crypto.randomUUID()}.zip`;
+    const lookalike = `data-exportsX/${crypto.randomUUID()}.zip`;
+    archive(bucket, outside, aged);
+    archive(bucket, lookalike, aged);
+    // A store that answers keys outside the prefix anyway: they are added to its real listing.
+    const extra = [outside, lookalike]
+      .map(
+        (key) =>
+          `<Contents><Key>${key}</Key><LastModified>${aged.toISOString()}</LastModified></Contents>`,
+      )
+      .join('');
+    const ignoresPrefix = (async (input: string | URL | Request, init?: RequestInit) => {
+      const res = await fetch(input, init);
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      if (url.searchParams.get('list-type') !== '2') return res;
+      const xml = (await res.text()).replace('</ListBucketResult>', `${extra}</ListBucketResult>`);
+      return new Response(xml, { status: res.status, headers: res.headers });
+    }) as unknown as typeof fetch;
+    const counts = await sweepExportOrphans(
+      worker,
+      { ...target(bucket), fetch: ignoresPrefix },
+      new Date(),
+    );
+    expect(counts.deleted).toBe(0);
+    expect(stored(bucket, outside)).toBe(true);
+    expect(stored(bucket, lookalike)).toBe(true);
+    expect(exportIdOfKey(outside)).toBeNull();
+    expect(exportIdOfKey(lookalike)).toBeNull();
+  });
+
+  test('orphans: a refused or timed-out listing is counted and logged; the earlier stages still finish and the job does not throw', async () => {
+    const me = await member();
+    const old = await exportRow(me, 'failed', 31);
+    const refuseList = ((input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      return url.searchParams.get('list-type') === '2'
+        ? Promise.resolve(new Response('<Error><Code>AccessDenied</Code></Error>', { status: 403 }))
+        : fetch(input, init);
+    }) as unknown as typeof fetch;
+    const timeOut = ((input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      return url.searchParams.get('list-type') === '2'
+        ? Promise.reject(new DOMException('The operation timed out.', 'TimeoutError'))
+        : fetch(input, init);
+    }) as unknown as typeof fetch;
+    for (const failing of [refuseList, timeOut]) {
+      const logger = recordingLogger();
+      await createExportsPurge({
+        storage: () => ({ ok: true, target: { ...target('exports'), fetch: failing } }),
+        appEnv: 'test',
+      }).handle({}, { database: worker, logger });
+      const warned = logger.lines.find((line) => line.message.includes('orphan sweep incomplete'));
+      expect(warned?.fields).toMatchObject({ listFailed: 1, deleted: 0 });
+      // Counts only: no key, so no export id, in any line.
+      expect(JSON.stringify(logger.lines)).not.toContain('data-exports/');
+    }
+    expect(await rowOf(old)).toBeNull();
+  });
+
+  // Review of #685: the job itself runs the sweep, with a grace of about a day.
+  test('exports.purge runs the sweep: no row and over a day old goes; no row and an hour old, and a row with an old archive, stay', async () => {
+    const hour = new Date(Date.now() - 60 * 60_000);
+    const dayAndMore = new Date(Date.now() - 25 * 60 * 60_000);
+    const orphan = memberExportKey(crypto.randomUUID());
+    const young = memberExportKey(crypto.randomUUID());
+    const me = await member();
+    const rowed = memberExportKey(await exportRow(me, 'failed', 2));
+    const temp = `data-exports/${crypto.randomUUID()}.tmp`;
+    archive('exports', orphan, dayAndMore);
+    archive('exports', young, hour);
+    archive('exports', rowed, dayAndMore);
+    archive('exports', temp, dayAndMore);
+    const logger = recordingLogger();
+    await createExportsPurge({ storage: exportsStorage, appEnv: 'test' }).handle(
+      {},
+      { database: worker, logger },
+    );
+    expect(stored('exports', orphan)).toBe(false);
+    expect(stored('exports', young)).toBe(true);
+    expect(stored('exports', rowed)).toBe(true);
+    // Not `{export id}.zip`: never touched.
+    expect(stored('exports', temp)).toBe(true);
+    expect(exportIdOfKey(temp)).toBeNull();
+    expect(JSON.stringify(logger.lines)).not.toContain('data-exports/');
+  });
+
+  test('orphans: a refused delete is counted, not thrown, and the object stays for the next run', async () => {
+    const bucket = 'exports-refused';
+    const orphan = memberExportKey(crypto.randomUUID());
+    archive(bucket, orphan, aged);
+    const refuseDelete = ((input: string | URL | Request, init?: RequestInit) =>
+      (init?.method ?? 'GET') === 'DELETE'
+        ? Promise.resolve(new Response('<Error><Code>AccessDenied</Code></Error>', { status: 403 }))
+        : fetch(input, init)) as unknown as typeof fetch;
+    const counts = await sweepExportOrphans(
+      worker,
+      { ...target(bucket), fetch: refuseDelete },
+      new Date(),
+    );
+    expect(counts).toMatchObject({ scanned: 1, deleted: 0, deleteFailed: 1, listFailed: 0 });
+    expect(stored(bucket, orphan)).toBe(true);
+  });
+
+  test('orphans: every page is read, and the continuation token is decoded (a key with & on a page edge)', async () => {
+    const bucket = 'exports-pages';
+    // `&` sorts before every hex digit; as an escaped token (`&amp;b`) it would sort before itself,
+    // so an undecoded token reads the same page again and again.
+    const edge = 'data-exports/&b.zip';
+    const orphans = [crypto.randomUUID(), crypto.randomUUID()].map(memberExportKey);
+    archive(bucket, edge, aged);
+    for (const key of orphans) archive(bucket, key, aged);
+    const counts = await sweepExportOrphans(worker, target(bucket), new Date(), undefined, 1);
+    expect(counts).toEqual({
+      scanned: 3,
+      deleted: 2,
+      kept: 0,
+      malformed: 1,
+      listFailed: 0,
+      deleteFailed: 0,
+    });
+    for (const key of orphans) expect(stored(bucket, key)).toBe(false);
+    expect(stored(bucket, edge)).toBe(true);
   });
 });

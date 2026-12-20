@@ -46,6 +46,8 @@ const DOWNLOAD_PREFIX: Record<string, string> = {
   A05: 'role.matrix',
   // MOD-05-API-02 (P-0396): the member directory's export, `member.export.download`.
   A09: 'member',
+  // MOD-15-API-08b (P-0645): the A29 waitlist export, after its approval.
+  A29: 'waitlist',
 };
 
 /** The export went between the permission read and the lock. */

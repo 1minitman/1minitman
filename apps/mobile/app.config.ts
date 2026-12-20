@@ -74,6 +74,10 @@ const GOOGLE_IOS_URL_SCHEME = googleIosUrlScheme(
 export const LOCATION_PURPOSE =
   '1minitman uses your location to show people nearby. Others only ever see a rounded distance, never your exact spot.';
 
+/** The photo library purpose (PM1/PM2, P-0668): the picker opens the library only, no camera. */
+export const PHOTOS_PURPOSE =
+  '1minitman opens your photo library only when you add a photo or clip to your profile. Location and other details are removed from photos before they leave your phone.';
+
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: '1minitman',
@@ -127,6 +131,19 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     'expo-notifications',
     // Sign in with Apple (AP1, MOD-03-MOB-04): adds the iOS capability.
     'expo-apple-authentication',
+    // PM1/PM2's photos and clips (P-0668): the photo library only. No camera (GAP-MOD07-39 if a
+    // screen ever needs one) and no microphone; both Android permissions are blocked, as the
+    // library's own manifest asks for the camera.
+    [
+      'expo-image-picker',
+      { photosPermission: PHOTOS_PURPOSE, cameraPermission: false, microphonePermission: false },
+    ],
+    // D5's match chime (P-0668, GAP-MOD07-38): playback only, in the foreground. No microphone,
+    // no background playback (no audio background mode, no foreground service).
+    [
+      'expo-audio',
+      { microphonePermission: false, recordAudioAndroid: false, enableBackgroundPlayback: false },
+    ],
     [
       '@sentry/react-native/expo',
       {

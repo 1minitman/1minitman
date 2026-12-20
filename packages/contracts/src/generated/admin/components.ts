@@ -2659,6 +2659,96 @@ export interface components {
         AdminCmsRedirectDelete: {
             reason: string;
         };
+        AdminWaitlistPage: {
+            items: components["schemas"]["AdminWaitlistEntry"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminWaitlistEntry: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            channel: "email" | "sms" | "whatsapp";
+            city_id: number | null;
+            city_text: string | null;
+            country: string;
+            status: components["schemas"]["WaitlistStatus"];
+            marketing_opt_in: boolean;
+            campaign_code: string | null;
+            src: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            confirmed_at: string | null;
+            /** Format: date-time */
+            invited_at: string | null;
+            /** Format: date-time */
+            notified_at: string | null;
+        };
+        /** @enum {string} */
+        WaitlistStatus: "pending" | "confirmed" | "invited" | "notified" | "deleted";
+        AdminWaitlistCounts: {
+            items: components["schemas"]["AdminWaitlistCount"][];
+        };
+        AdminWaitlistCount: {
+            city_id: number | null;
+            /** @description The city’s name, or the name the visitor typed. */
+            city: string;
+            country: string;
+            /**
+             * Format: date
+             * @description The Monday of the ISO week the entries joined.
+             */
+            week: string;
+            pending: number;
+            confirmed: number;
+            invited: number;
+            notified: number;
+        };
+        AdminWaitlistExport: {
+            /** @default {} */
+            filters: {
+                city_id?: number;
+                country?: string;
+                status?: components["schemas"]["WaitlistStatus"];
+                /** Format: date-time */
+                from?: string;
+                /** Format: date-time */
+                to?: string;
+            };
+            /** @enum {string} */
+            format: "csv";
+            reason: string;
+            /** Format: uuid */
+            approver_id?: string;
+        };
+        AdminWaitlistNotifyLaunch: {
+            city_id: number;
+            reason: string;
+            /** Format: uuid */
+            approver_id?: string;
+        };
+        AdminBetaInvite: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            waitlist_entry_id: string | null;
+            city_id: number | null;
+            /** @enum {string} */
+            status: "sent" | "redeemed" | "expired" | "revoked";
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        AdminBetaInviteSend: {
+            reason: string;
+        };
+        AdminBetaInviteRevoke: {
+            reason: string;
+        };
         AdminMarketLanguageList: {
             items: components["schemas"]["AdminCatalogueLanguage"][];
         };
@@ -3968,6 +4058,8 @@ export interface components {
                 } | null;
             };
             roles: {
+                /** Format: uuid */
+                id: string;
                 key: string;
                 name: string;
                 scope: components["schemas"]["AdminScope"];
@@ -4316,6 +4408,85 @@ export interface components {
             reason_code?: string;
             reason: string;
         };
+        MemberBulkSessionsRevoked: {
+            results: {
+                /** Format: uuid */
+                member_id: string;
+                /** @enum {string} */
+                outcome: "revoked" | "not_found";
+                revoked: number;
+            }[];
+        };
+        MemberBulkSessionsRevoke: {
+            reason: string;
+            member_ids: string[];
+        };
+        MemberDuplicateResolve: {
+            reason: string;
+            /** Format: uuid */
+            keep_id: string;
+            /** Format: uuid */
+            close_id: string;
+            /** @enum {string} */
+            outcome: "ban_evasion" | "innocent";
+            reason_code?: string;
+            /** Format: uuid */
+            approver_id?: string;
+        };
+        MemberDirectoryPage: {
+            items: components["schemas"]["MemberDirectoryRow"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        MemberDirectoryRow: {
+            /** Format: uuid */
+            id: string;
+            id_last8: string;
+            nickname: string | null;
+            /** @description Whole years; never the birth date. */
+            age: number | null;
+            has_photo: boolean;
+            /** @enum {string} */
+            tier: "BASIC" | "PENDING_REVIEW" | "ACTIVE" | "CLASSIC" | "SUPER";
+            /** @enum {string} */
+            plan: "free" | "premium" | "gold";
+            /** @enum {string} */
+            status: "onboarding" | "active" | "restricted" | "suspended" | "banned" | "deletion_pending" | "deleted";
+            verified: boolean;
+            country: string | null;
+            city: string | null;
+            /** Format: date-time */
+            signed_up_at: string;
+            /** Format: date-time */
+            last_active_at: string | null;
+            onboarding_step: number;
+            restrictions: ("restricted" | "suspended" | "banned")[];
+            open_reports: boolean;
+            /**
+             * Format: date-time
+             * @description "Erased on …" rows (A09).
+             */
+            erased_at: string | null;
+        };
+        MemberSearchRequest: {
+            /**
+             * @description An e-mail or phone: anything with an "@" or a leading "+", or nine digits in a row. A full one is matched exactly and audited masked as `member.search.identifier` (rule 4); part of one matches no member. Anything else is 422: nicknames and ids are searched with `GET /admin/v1/members?q=`.
+             * @example member@example.test
+             */
+            q: string;
+        };
+        MemberExportRequest: {
+            /** @description The selected members, at most `admin.bulk_action_max` (GAP-MOD05-08: selected members only, never a filter). */
+            member_ids: string[];
+            reason: string;
+            /**
+             * Format: uuid
+             * @description An admin to ask; any holder of `users.export` may decide when absent.
+             */
+            approver_id?: string;
+        };
         MemberActionResult: {
             /** Format: uuid */
             member_id: string;
@@ -4341,19 +4512,6 @@ export interface components {
             /** Format: uuid */
             member_id: string;
             revoked: number;
-        };
-        MemberBulkSessionsRevoked: {
-            results: {
-                /** Format: uuid */
-                member_id: string;
-                /** @enum {string} */
-                outcome: "revoked" | "not_found";
-                revoked: number;
-            }[];
-        };
-        MemberBulkSessionsRevoke: {
-            reason: string;
-            member_ids: string[];
         };
         MemberGrant: {
             /** Format: uuid */
@@ -4391,18 +4549,6 @@ export interface components {
         };
         MemberUnbanRequest: {
             reason: string;
-            /** Format: uuid */
-            approver_id?: string;
-        };
-        MemberDuplicateResolve: {
-            reason: string;
-            /** Format: uuid */
-            keep_id: string;
-            /** Format: uuid */
-            close_id: string;
-            /** @enum {string} */
-            outcome: "ban_evasion" | "innocent";
-            reason_code?: string;
             /** Format: uuid */
             approver_id?: string;
         };
@@ -6380,53 +6526,6 @@ export interface components {
                     next_cursor: string | null;
                 };
             };
-        };
-        MemberDirectoryPage: {
-            items: components["schemas"]["MemberDirectoryRow"][];
-            next_cursor: string | null;
-            prev_cursor: string | null;
-            has_more: boolean;
-            count_estimate?: number;
-        };
-        MemberDirectoryRow: {
-            /** Format: uuid */
-            id: string;
-            id_last8: string;
-            nickname: string | null;
-            /** @description Whole years; never the birth date. */
-            age: number | null;
-            has_photo: boolean;
-            /** @enum {string} */
-            tier: "BASIC" | "PENDING_REVIEW" | "ACTIVE" | "CLASSIC" | "SUPER";
-            /** @enum {string} */
-            plan: "free" | "premium" | "gold";
-            /** @enum {string} */
-            status: "onboarding" | "active" | "restricted" | "suspended" | "banned" | "deletion_pending" | "deleted";
-            verified: boolean;
-            country: string | null;
-            city: string | null;
-            /** Format: date-time */
-            signed_up_at: string;
-            /** Format: date-time */
-            last_active_at: string | null;
-            onboarding_step: number;
-            restrictions: ("restricted" | "suspended" | "banned")[];
-            open_reports: boolean;
-            /**
-             * Format: date-time
-             * @description "Erased on …" rows (A09).
-             */
-            erased_at: string | null;
-        };
-        MemberExportRequest: {
-            /** @description The selected members, at most `admin.bulk_action_max` (GAP-MOD05-08: selected members only, never a filter). */
-            member_ids: string[];
-            reason: string;
-            /**
-             * Format: uuid
-             * @description An admin to ask; any holder of `users.export` may decide when absent.
-             */
-            approver_id?: string;
         };
         AdminIncidentPage: {
             items: components["schemas"]["AdminIncident"][];

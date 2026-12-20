@@ -6,6 +6,7 @@ import type { AppEnv } from '../../platform/http/context';
 import { requestContext } from '../../platform/http/middleware';
 import { errorHandler } from '../../platform/http/problem';
 import { createRouter } from '../../platform/http/router';
+import { surfaceContext } from '../../surfaces';
 import { createMemoryIdempotencyStore } from '../../platform/idempotency';
 import { READ_ONLY_EXEMPT_ROUTES, readOnlyGuard } from '../platform-config';
 import type { Logger } from '../../platform/logger';
@@ -141,7 +142,9 @@ const logger = {
 } as unknown as Logger;
 
 const appWith = (meetups: Meetups | undefined, readOnly = false) => {
-  const app = createRouter().basePath('/v1');
+  // The member surface's context, so the contract derives `maintenance` for member writes as the
+  // member surface does (GAP-MOD13-25).
+  const app = createRouter(surfaceContext('member')).basePath('/v1');
   app.use('*', requestContext(logger));
   if (readOnly) {
     // Read-only maintenance for every client, as the member surface mounts it.

@@ -18,7 +18,7 @@ const GAP = 8;
  * PM1's slots of one kind (MOD-04-MOB-01b, P-0664): each filled slot with its badge, then empty
  * slots up to the plan's cap. A long press lifts a slot and dragging drops it on another place
  * in the same kind; the main photo is pinned first and does not lift. Tapping a filled slot opens
- * its PM2 sheet (P-0670); an empty slot opens nothing until the picker lands (P-0668). A screen
+ * its PM2 sheet (P-0670); tapping an empty slot adds a photo or clip from the library (P-0668). A screen
  * reader moves a slot with its "Move earlier" and "Move later" actions instead of the drag.
  */
 export const SlotGrid = ({
@@ -28,6 +28,7 @@ export const SlotGrid = ({
   disabled,
   onMove,
   onOpen,
+  onAdd,
 }: {
   kind: SlotKind;
   slots: readonly MediaSlot[];
@@ -36,6 +37,8 @@ export const SlotGrid = ({
   onMove: (from: number, to: number) => void;
   /** Opens a filled slot's PM2 sheet. */
   onOpen: (index: number) => void;
+  /** Adds a file of this kind (P-0668); empty slots are inert while `disabled`. */
+  onAdd: () => void;
 }) => {
   const t = useTranslate();
   const [lifted, setLifted] = useState<number | null>(null);
@@ -105,16 +108,21 @@ export const SlotGrid = ({
         );
       })}
       {Array.from({ length: empty }, (_, index) => (
-        <View
+        <Pressable
           key={`empty-${index}`}
           testID={`pm1.empty.${kind}.${index}`}
+          accessibilityRole="button"
+          accessibilityLabel={t(`pm1.add.${kind}`)}
+          accessibilityState={{ disabled }}
+          disabled={disabled}
+          onPress={onAdd}
           className="items-center justify-center rounded-sm border border-dashed border-border-strong"
-          style={{ width: TILE_W, height: TILE_H }}
+          style={{ width: TILE_W, height: TILE_H, opacity: disabled ? 0.5 : 1 }}
         >
-          <Text muted accessibilityLabel={t(`pm1.empty.${kind}`)}>
+          <Text muted importantForAccessibility="no">
             +
           </Text>
-        </View>
+        </Pressable>
       ))}
     </View>
   );

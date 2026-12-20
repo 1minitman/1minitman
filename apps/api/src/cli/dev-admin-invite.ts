@@ -4,6 +4,10 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { parseArgs } from 'node:util';
 import { loadEnv } from '../config/env';
 import { newInviteToken, withAuditedAdminTx } from '../modules/admin-access';
+import { appEnvRefusal, isTestAddress, nonLocalDatabase, reportedEnvRefusal } from './local-only';
+
+// The shared guards moved to `local-only.ts` (P-0667); these names stay importable from here.
+export { isTestAddress, nonLocalDatabase, reportedEnvRefusal };
 
 // A developer tool, local only (MOD-01-API-dev-invite): mints an admin invite link so the console
 // can be signed in to before invites can be created through the API (MOD-01-API-08).
@@ -20,24 +24,6 @@ import { newInviteToken, withAuditedAdminTx } from '../modules/admin-access';
 
 /** The seeded role of a full admin, the one the module's tests grant (`pipeline.test.ts`). */
 export const DEFAULT_ROLE = 'super_admin';
-
-/** Hosts the tool writes to; anything else could be a shared database. */
-const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1']);
-
-/**
- * What a local database login reports from `app_env()`: `development` is the function's default
- * when no `app.env` is set, and `local` when a developer sets it. A hosted login carries its own
- * `app.env` (TRX-056). Anything else is refused, not only `staging` and `production`. A hosted
- * login reached through a tunnel with no `app.env` set would report `development`; the host check
- * above (localhost or 127.0.0.1 only) is the guard that catches that case.
- */
-const LOCAL_REPORTED_ENVS = new Set(['development', 'local']);
-
-/** The refusal message for what the database reported, or null when it is a local database. */
-export const reportedEnvRefusal = (reported: string): string | null =>
-  LOCAL_REPORTED_ENVS.has(reported)
-    ? null
-    : `refused: the database reports app_env() = ${reported || 'nothing'}; only development or local`;
 
 /**
  * The console's local origin, from `apps/admin/vite.config.ts` (port 5173), when
@@ -57,25 +43,6 @@ const AUDIT_REASON = 'Local developer invite (dev-admin-invite, MOD-01-API-dev-i
 
 const USAGE =
   'usage: admin:dev-invite --email <address ending .test, example.com or example.org> [--role <role key>]';
-
-/** Reserved names only (RFC 2606): `*.test`, `example.com`, `example.org` and their subdomains. */
-export const isTestAddress = (email: string) => {
-  const match = /^[^@\s]+@([a-z0-9-]+(?:\.[a-z0-9-]+)+)$/i.exec(email);
-  const domain = match?.[1]?.toLowerCase();
-  if (!domain) return false;
-  return (
-    domain.endsWith('.test') ||
-    ['example.com', 'example.org'].some((d) => domain === d || domain.endsWith(`.${d}`))
-  );
-};
-
-/** Why the tool will not touch this database, or null when the URL names this machine. */
-export const nonLocalDatabase = (url: string) => {
-  const host = new URL(url).hostname;
-  return LOCAL_HOSTS.has(host)
-    ? null
-    : `ADMIN_DATABASE_URL points at ${host}; only localhost or 127.0.0.1`;
-};
 
 export interface DevInvite {
   url: string;
@@ -230,9 +197,9 @@ export const runDevAdminInvite = async (
     return 2;
   }
 
-  const appEnv = source.APP_ENV?.trim();
-  if (appEnv !== 'local') {
-    io.err(`refused: APP_ENV is ${appEnv || 'unset'}; this tool runs only with APP_ENV=local`);
+  const envRefusal = appEnvRefusal(source.APP_ENV);
+  if (envRefusal) {
+    io.err(envRefusal);
     return 1;
   }
   let env: ReturnType<typeof loadEnv>;

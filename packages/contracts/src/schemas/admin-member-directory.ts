@@ -48,7 +48,7 @@ export const MemberDirectoryQuerySchema = z
     ...directedListQuerySchema(['created_at:desc', 'created_at:asc'], 'created_at:desc').shape,
     q: z.string().trim().min(1).max(254).optional().openapi({
       description:
-        'A full e-mail or E.164 phone (an identifier search, audited masked as `member.search.identifier`), the last 8 characters of a member id, or the start of a nickname.',
+        'The last 8 characters of a member id, or the start of a nickname. An e-mail or phone (anything with an "@" or a leading "+", or nine digits in a row) is refused here with 422: it is searched with `POST /admin/v1/members/search`, so it never sits in a URL (GAP-MOD05-18).',
     }),
     status: anyOf(STATUSES, 'active,restricted'),
     role: anyOf(ROLES, 'ACTIVE'),
@@ -89,6 +89,23 @@ export const MemberDirectoryQuerySchema = z
     intention: anyOf(INTENTIONS, 'long_term'),
   })
   .openapi('MemberDirectoryQuery');
+
+/** The directory's filters, sort and page for an identifier search: everything but `q`. */
+export const MemberSearchQuerySchema = MemberDirectoryQuerySchema.omit({ q: true }).openapi(
+  'MemberSearchQuery',
+);
+export type MemberSearchQuery = z.output<typeof MemberSearchQuerySchema>;
+
+export const MemberSearchRequestSchema = z
+  .object({
+    q: z.string().trim().min(1).max(254).openapi({
+      description:
+        'An e-mail or phone: anything with an "@" or a leading "+", or nine digits in a row. A full one is matched exactly and audited masked as `member.search.identifier` (rule 4); part of one matches no member. Anything else is 422: nicknames and ids are searched with `GET /admin/v1/members?q=`.',
+      example: 'member@example.test',
+    }),
+  })
+  .strict()
+  .openapi('MemberSearchRequest');
 
 export const MemberDirectoryRowSchema = z
   .object({

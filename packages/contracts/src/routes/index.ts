@@ -13,6 +13,7 @@ export * from './web-uploads';
 export * from './contact';
 export * from './newsletter';
 export * from './waitlist';
+export * from './admin-waitlist';
 export * from './config-admin';
 export * from './broadcasts';
 export * from './notification-templates';

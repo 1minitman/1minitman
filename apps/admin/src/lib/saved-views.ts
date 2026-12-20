@@ -1,4 +1,4 @@
-import { SAVED_VIEW_NAME_MAX } from '@1minitman/contracts';
+import { SAVED_VIEW_NAME_MAX, type AdminMe } from '@1minitman/contracts';
 import { memberSearch, type MemberSearch } from './members';
 
 // A09's saved views (P-0693, TRX-470; MOD-05 plan §5 "Directory"; the A04 API of GAP-MOD00-85):
@@ -45,3 +45,38 @@ export const viewNameError = (name: string): 'empty' | 'long' | undefined => {
 /** Whether a view's query is the search now shown (the picker marks it as the current view). */
 export const isCurrentView = (query: string, search: MemberSearch) =>
   viewQuery(searchOfView(query)) === viewQuery(search);
+
+/** A role a view may be shared with: one the admin holds now (GAP-MOD01-71, P-0700). */
+export interface ShareOption {
+  id: string;
+  name: string;
+}
+
+/**
+ * The roles the save dialog offers, from `GET /me`: each role once (a role held in two scopes is
+ * listed twice there), in the order given, without a break-glass grant (temporary and audited, so
+ * never a team to share with). The API refuses any role the admin does not hold.
+ */
+export const shareOptions = (roles: AdminMe['roles']): ShareOption[] => {
+  const seen = new Set<string>();
+  const options: ShareOption[] = [];
+  for (const role of roles) {
+    if (role.is_break_glass || seen.has(role.id)) continue;
+    seen.add(role.id);
+    options.push({ id: role.id, name: role.name });
+  }
+  return options;
+};
+
+/**
+ * Who an own view is shared with: the role's name while the admin holds it, `unknown` once they
+ * no longer do (the view stays shared until they stop it), undefined when it is private.
+ */
+export const sharedWith = (
+  sharedRoleId: string | null,
+  options: readonly ShareOption[],
+): { kind: 'role'; name: string } | { kind: 'unknown' } | undefined => {
+  if (!sharedRoleId) return undefined;
+  const option = options.find((item) => item.id === sharedRoleId);
+  return option ? { kind: 'role', name: option.name } : { kind: 'unknown' };
+};
