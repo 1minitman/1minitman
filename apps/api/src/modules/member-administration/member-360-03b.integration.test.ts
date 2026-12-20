@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, test as bunTest } from 'bun:test';
 import {
   MEMBER_360_SECTIONS,
   MEMBER_360_TAB_SCHEMAS,
@@ -50,6 +50,17 @@ const url = process.env.ADMIN_DATABASE_URL;
 const ownerUrl = process.env.DATABASE_MIGRATION_URL;
 const REASON = 'Safety escalation: checking the member record';
 const ADMIN_IP = '203.0.113.19';
+
+/**
+ * Every test here reads Member 360 answers through the full admin pipeline; rule 5's sweeps every
+ * 03b tab and the overview for four admins, about 36 requests in a row. Alone it takes under 1 s,
+ * with nothing repeated that could be shared (the seed is one `beforeAll`, and no test hashes),
+ * but under a full api run it can pass bun's 5 s default (P-0722, TRX-501). Each test of this file
+ * gets 20 s unless it names its own, as P-0720 does for sign-in; every assertion is unchanged.
+ */
+const SLOW_TEST_MS = 20_000;
+const test = (name: string, fn: () => unknown, timeout: number = SLOW_TEST_MS) =>
+  bunTest(name, fn as () => Promise<void>, timeout);
 
 type Json = Record<string, unknown>;
 interface Section {
