@@ -34,12 +34,12 @@ const rolledBack = async (fn: (tx: postgres.TransactionSql) => Promise<void>) =>
   }
 };
 
-/** An active admin holding `privacy.requests` through a role of its own. */
-const officer = async (tx: postgres.TransactionSql) => {
+/** An admin (active unless `status` says otherwise) holding `privacy.requests` through a role. */
+const officer = async (tx: postgres.TransactionSql, status = 'active') => {
   const tag = crypto.randomUUID().slice(0, 8);
   const [admin] = await tx<{ id: string }[]>`
     INSERT INTO admin_users (email, full_name, display_name, status, password_hash, password_set_at)
-    VALUES (${`o0212-${tag}@example.invalid`}, 'Synthetic Officer', 'Synthetic', 'active',
+    VALUES (${`o0212-${tag}@example.invalid`}, 'Synthetic Officer', 'Synthetic', ${status}::admin_status_t,
             'synthetic-not-a-real-hash', now())
     RETURNING id::text`;
   const [role] = await tx<{ id: string }[]>`
@@ -72,6 +72,7 @@ describe.skipIf(!ready)('change set 0212: the privacy request notices', () => {
   test('app and web-form requests notify each officer once; email and admin ones do not; the backfill runs again safely', async () => {
     await rolledBack(async (tx) => {
       const admin = await officer(tx);
+      const suspended = await officer(tx, 'suspended');
       const app = await request(tx, 'app');
       const form = await request(tx, 'web_form');
       const mailed = await request(tx, 'email');
@@ -80,6 +81,8 @@ describe.skipIf(!ready)('change set 0212: the privacy request notices', () => {
       expect(await noticesFor(tx, admin, form)).toBe(1);
       expect(await noticesFor(tx, admin, mailed)).toBe(0);
       expect(await noticesFor(tx, admin, staff)).toBe(0);
+      // Only active holders are told: a suspended one with the same permission is not.
+      expect(await noticesFor(tx, suspended, app)).toBe(0);
 
       // A request opened before 0212 (no trigger then): the backfill notices it, and only once.
       await tx.unsafe('ALTER TABLE privacy_requests DISABLE TRIGGER trg_privacy_requests_notify');

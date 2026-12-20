@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
+import { createDatabase, withAdminTx, withMemberTx, type Database } from '@1minitman/db';
 import { withSharedTablesLock } from '@1minitman/db/test-support';
 import {
   adminAuditLog,
@@ -24,13 +24,17 @@ import { createAdminPrivacyRequestStore } from './index';
 // role and notice is made here and removed afterwards; no seeded row or setting is changed.
 
 const adminUrl = process.env.ADMIN_DATABASE_URL;
-const ready = Boolean(adminUrl);
+const memberUrl = process.env.DATABASE_URL;
+const ready = Boolean(adminUrl && memberUrl);
 const DAY = 86_400_000;
 const REASON = 'Logged from the privacy mailbox for the test';
 const NOTE = 'Handled and answered for the synthetic test';
 
 describe.skipIf(!ready)('A36 privacy request register on PostgreSQL (MOD-16-API-05b)', () => {
   let database: Database;
+  let memberDb: Database;
+  /** Session ids the store put on the deny list (the token service's port, recorded). */
+  const denied: string[] = [];
   let access: AdminAccess;
   let adminApp: ReturnType<typeof createApp>;
   const run = String(100_000 + Math.floor(Math.random() * 899_999));
@@ -164,6 +168,7 @@ describe.skipIf(!ready)('A36 privacy request register on PostgreSQL (MOD-16-API-
 
   beforeAll(async () => {
     database = createDatabase({ url: adminUrl ?? '', surface: 'admin', appEnv: 'local', max: 4 });
+    memberDb = createDatabase({ url: memberUrl ?? '', surface: 'member', appEnv: 'local', max: 2 });
     access = createAdminAccess({ appEnv: 'local', database });
     officer = await makeAdmin('officer', await role('dpo', ['privacy.requests']));
     piiOfficer = await makeAdmin(
@@ -181,8 +186,17 @@ describe.skipIf(!ready)('A36 privacy request register on PostgreSQL (MOD-16-API-
         // No member here has a session: the session step ends none and never calls these.
         privacyRequests: createAdminPrivacyRequestStore(database, {
           sessions: {
-            deny: () => Promise.reject(new Error('not used')),
-            revoke: () => Promise.reject(new Error('not used')),
+            deny: (ids) => {
+              denied.push(...ids);
+              return Promise.resolve();
+            },
+            // As the token service revokes: in the caller's transaction, with the reason.
+            revoke: async (tx, input) => {
+              await tx.execute(sql`
+                UPDATE sessions SET revoked_at = now(), revoke_reason = ${input.reason}
+                 WHERE id = ANY (${`{${input.sessionIds.join(',')}}`}::uuid[])`);
+              return input.sessionIds;
+            },
           },
         }),
       },
@@ -222,6 +236,7 @@ describe.skipIf(!ready)('A36 privacy request register on PostgreSQL (MOD-16-API-
       adminUrl,
     );
     await database.close();
+    await memberDb.close();
   });
 
   test('rules 21 and 29: a logged request gets its PR ref and SLA due date; the address is masked for everyone; audited', async () => {
@@ -295,6 +310,13 @@ describe.skipIf(!ready)('A36 privacy request register on PostgreSQL (MOD-16-API-
 
   test('rule 30, ruling (b): completing erase_account schedules the deletion; a second request links to it', async () => {
     const member = await addMember('suspended');
+    await database.db.execute(sql`
+      INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention)
+      VALUES (${member}::uuid, ${`Pr${letters}`}, DATE '1995-01-01', 'woman', 'men', 'long_term')`);
+    const [live] = (await database.db.execute(sql`
+      INSERT INTO sessions (user_id, auth_method, absolute_expires_at, client_kind)
+      VALUES (${member}::uuid, 'password', now() + interval '30 days', 'app')
+      RETURNING id::text AS id`)) as unknown as { id: string }[];
     const first = (await create({ kind: 'erase_account', user_id: member })).value.id as string;
     await call(officer, 'PATCH', `/privacy/requests/${first}`, {
       identity_verified: true,
@@ -322,11 +344,32 @@ describe.skipIf(!ready)('A36 privacy request register on PostgreSQL (MOD-16-API-
       status: string;
     }[];
     expect(account!.status).toBe('deletion_pending');
-    const [notice] = (await database.db.execute(sql`
-      SELECT count(*)::int AS n FROM notifications WHERE user_id = ${member}::uuid AND template_code = 'N20'`)) as unknown as {
-      n: number;
-    }[];
-    expect(notice!.n).toBeGreaterThan(0);
+    // Rule 14 as the member path: the profile hidden for the deletion, every session revoked and
+    // deny-listed, N20 queued once (one notice, whatever its channels).
+    const [profile] = (await database.db.execute(sql`
+      SELECT is_hidden, hidden_reason FROM profiles WHERE user_id = ${member}::uuid`)) as unknown as Record<
+      string,
+      unknown
+    >[];
+    expect({ ...profile }).toEqual({ is_hidden: true, hidden_reason: 'deletion_pending' });
+    const [session] = (await database.db.execute(sql`
+      SELECT revoked_at IS NOT NULL AS revoked, revoke_reason FROM sessions WHERE id = ${live!.id}::uuid`)) as unknown as Record<
+      string,
+      unknown
+    >[];
+    expect({ ...session }).toEqual({ revoked: true, revoke_reason: 'deletion' });
+    expect(denied).toContain(live!.id);
+    const n20 = async () =>
+      new Set(
+        (
+          (await database.db.execute(sql`
+            SELECT dedupe_key FROM notifications
+             WHERE user_id = ${member}::uuid AND template_code = 'N20'`)) as unknown as {
+            dedupe_key: string;
+          }[]
+        ).map((r) => r.dedupe_key.slice(0, r.dedupe_key.lastIndexOf(':'))),
+      ).size;
+    expect(await n20()).toBe(1);
 
     const second = (await create({ kind: 'erase_account', user_id: member })).value.id as string;
     await call(officer, 'PATCH', `/privacy/requests/${second}`, {
@@ -342,6 +385,61 @@ describe.skipIf(!ready)('A36 privacy request register on PostgreSQL (MOD-16-API-
       n: number;
     }[];
     expect(count!.n).toBe(1);
+    expect(await n20()).toBe(1);
+
+    // A member's own insert can never name a deletion: roles.sql grants the member login INSERT
+    // on (user_id, kind, field, due_at, source) only, so naming deletion_id is refused (42501)
+    // before 0212's policy clause (deletion_id IS NULL, defence in depth) is reached.
+    const insert = (withDeletion: boolean) =>
+      withMemberTx(memberDb, member, (tx) =>
+        tx.execute(
+          withDeletion
+            ? sql`INSERT INTO privacy_requests (user_id, kind, field, due_at, source, deletion_id)
+                  VALUES (${member}::uuid, 'erase_sensitive', 'faith', now() + interval '30 days',
+                          'app', ${done.deletion_id as string}::uuid)`
+            : sql`INSERT INTO privacy_requests (user_id, kind, field, due_at, source)
+                  VALUES (${member}::uuid, 'erase_sensitive', 'faith', now() + interval '30 days', 'app')`,
+        ),
+      );
+    const refused = await insert(true).then(
+      () => 'ok',
+      (error: unknown) =>
+        String(
+          (error as { code?: string; cause?: { code?: string } }).cause?.code ??
+            (error as { code?: string }).code,
+        ),
+    );
+    expect(refused).toBe('42501');
+    expect(await insert(false).then(() => 'ok')).toBe('ok');
+  });
+
+  test('rule 30: an account still onboarding, already erased, or pending with no scheduled row is not scheduled (409)', async () => {
+    const cases = [
+      await addMember('onboarding'),
+      await addMember('deleted'),
+      await addMember('active'),
+    ];
+    await database.db.execute(
+      sql`UPDATE users SET deleted_at = now() WHERE id = ${cases[1]!}::uuid`,
+    );
+    await database.db.execute(sql`
+      UPDATE users SET status = 'deletion_pending', deletion_scheduled_for = now() + interval '14 days'
+       WHERE id = ${cases[2]!}::uuid`);
+    for (const member of cases) {
+      const id = (await create({ kind: 'erase_account', user_id: member })).value.id as string;
+      if (!id) continue;
+      await call(officer, 'PATCH', `/privacy/requests/${id}`, {
+        identity_verified: true,
+        reason: REASON,
+      });
+      const res = await call(officer, 'POST', `/privacy/requests/${id}/complete`, { note: NOTE });
+      expect(res.status).toBe(409);
+      const [row] = (await database.db.execute(sql`
+        SELECT count(*)::int AS n FROM account_deletions WHERE user_id = ${member}::uuid`)) as unknown as {
+        n: number;
+      }[];
+      expect(row!.n).toBe(0);
+    }
   });
 
   test('ruling (c): erase_sensitive cannot be completed or rejected here; GAP-MOD16-31: an app request notifies the officers once', async () => {
