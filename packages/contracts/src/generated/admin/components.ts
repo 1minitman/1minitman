@@ -3968,6 +3968,8 @@ export interface components {
                 } | null;
             };
             roles: {
+                /** Format: uuid */
+                id: string;
                 key: string;
                 name: string;
                 scope: components["schemas"]["AdminScope"];
