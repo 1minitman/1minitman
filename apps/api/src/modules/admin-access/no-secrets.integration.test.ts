@@ -1869,6 +1869,17 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
             answers.length,
           );
 
+          // P-0694 (GAP-MOD05-18): the identifier search takes the e-mail or phone in the body;
+          // its answer (checked from here on with the reveal's values) carries neither.
+          for (const q of [pii.email, pii.phone]) {
+            const found = await call('POST /members/search', 'POST', '/members/search', session, {
+              q,
+            });
+            expect(found.status).toBe(200);
+            expect(found.res.headers.get('cache-control')).toBe('no-store');
+            expect(answers.at(-1)!.body).toContain(memberId);
+          }
+
           // MOD-05-API-03a: the scan member gets a device, a consent record, a password, a push
           // token, a face template, a liveness session and a precise location. Member 360 reads
           // them all in the loop below (the member's id fills `/members/{id}…`); none of these

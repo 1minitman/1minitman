@@ -34,6 +34,10 @@ const open = async (
 
 const directoryCalls = (console: Awaited<ReturnType<typeof open>>) =>
   console.state.calls.filter((call) => call.method === 'GET' && call.path === '/admin/v1/members');
+const searchCalls = (console: Awaited<ReturnType<typeof open>>) =>
+  console.state.calls.filter(
+    (call) => call.method === 'POST' && call.path === '/admin/v1/members/search',
+  );
 
 test.describe('member directory', () => {
   test('lists members newest first with the A09 columns, the age only, no contact detail, and an erased row', async ({
@@ -61,16 +65,31 @@ test.describe('member directory', () => {
     const search = page.getByRole('searchbox', { name: 'Search members' });
     await search.fill(ADA_EMAIL);
     await expect(page.getByTestId('members.table').getByRole('row')).toHaveCount(2);
-    // The email is searched but never put in the URL or the browser history.
+    // The email is searched but never put in the URL or the browser history, nor in any
+    // request URL: it goes in the body of POST /members/search (GAP-MOD05-18).
     expect(page.url()).not.toContain('example.test');
     expect(page.url()).not.toContain('q=');
-    expect(
-      directoryCalls(console).some((call) => call.query.includes('q=ada%40example.test')),
-    ).toBe(true);
+    expect(searchCalls(console).map((call) => call.body)).toContainEqual({ q: ADA_EMAIL });
+    expect(searchCalls(console).every((call) => !call.query.includes('q='))).toBe(true);
     await search.fill('ada@');
     await expect(page.getByTestId('members.empty')).toContainText(
       'A partial email or phone number finds nothing',
     );
+    await expect
+      .poll(() => searchCalls(console).map((call) => call.body))
+      .toContainEqual({ q: 'ada@' });
+    // A phone without its "+" is kept out of URLs too.
+    await search.fill('0801 234 5678');
+    await expect
+      .poll(() => searchCalls(console).map((call) => call.body))
+      .toContainEqual({ q: '0801 234 5678' });
+    await expect(page.getByTestId('members.empty')).toBeVisible();
+    for (const call of console.state.calls) {
+      const where = decodeURIComponent(`${call.path}?${call.query}`);
+      expect({ where, email: where.includes('example.test') }).toEqual({ where, email: false });
+      expect({ where, phone: /0801\s?234/.test(where) }).toEqual({ where, phone: false });
+    }
+    expect(page.url()).not.toContain('0801');
   });
 
   test('filters live in the URL, show as chips, and clear', async ({ page }) => {

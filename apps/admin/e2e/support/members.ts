@@ -1,8 +1,9 @@
 import type { FakeConsole } from './console-api';
 
 // Made-up members for the A09 directory (MOD-05-ADM-01, P-0688). The fake API stands in for
-// `GET /admin/v1/members`: rows carry no contact detail (rule 3), an exact email or phone finds
-// its member and a partial one finds nothing (rule 4), and the list is already the admin's
+// `GET /admin/v1/members` and `POST /admin/v1/members/search` (P-0694, GAP-MOD05-18): rows carry
+// no contact detail (rule 3), an exact email or phone (in the POST body only) finds its member
+// and a partial one finds nothing (rule 4), and the list is already the admin's
 // scope (rule 2), as the real API decides.
 
 export const MEMBER_ADA = '0191a2b3-c4d5-7e6f-8a9b-0c1d2e3f4a5b';
@@ -54,12 +55,16 @@ export const memberRows = () => [
   }),
 ];
 
+/** The API's `isContactShaped` (GAP-MOD05-18): searched in a POST body, refused in a URL. */
+const contactShaped = (q: string) =>
+  !/^[0-9a-f]{8}(-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?$/i.test(q) &&
+  (q.includes('@') || q.startsWith('+') || /\d{9}/.test(q.replace(/[\s\-.()[\]]/g, '')));
+
 export const answerMembers = (console: FakeConsole, rows = memberRows()) => {
-  console.answer('GET /admin/v1/members', (_body, state, _path, query) => {
+  const search = (state: { permissions: string[] }, query: URLSearchParams, q: string | null) => {
     if (!state.permissions.includes('users.read')) {
       return { status: 403, json: { reason: 'permission', status: 403, permission: 'users.read' } };
     }
-    const q = query.get('q');
     let items = rows;
     if (q) {
       const nickname = q.toLowerCase();
@@ -68,7 +73,7 @@ export const answerMembers = (console: FakeConsole, rows = memberRows()) => {
           ? rows.filter((item) => item.id === MEMBER_ADA)
           : /^[0-9a-f]{8}$/i.test(q)
             ? rows.filter((item) => String(item.id).endsWith(q))
-            : q.includes('@') || q.startsWith('+')
+            : contactShaped(q)
               ? []
               : rows.filter((item) =>
                   String(item.nickname ?? '')
@@ -79,6 +84,35 @@ export const answerMembers = (console: FakeConsole, rows = memberRows()) => {
     const status = query.get('status')?.split(',');
     if (status) items = items.filter((item) => status.includes(String(item.status)));
     return { status: 200, json: { items, next_cursor: null, prev_cursor: null } };
+  };
+  console.answer('GET /admin/v1/members', (_body, state, _path, query) => {
+    const q = query.get('q');
+    // The API refuses a contact search in a URL (422) and never repeats it.
+    if (q && contactShaped(q)) {
+      return {
+        status: 422,
+        json: {
+          reason: 'validation',
+          status: 422,
+          errors: [{ path: 'q', code: 'invalid_format' }],
+        },
+      };
+    }
+    return search(state, query, q);
+  });
+  console.answer('POST /admin/v1/members/search', (body, state, _path, query) => {
+    const q = String((body as { q?: unknown } | null)?.q ?? '').trim();
+    if (!contactShaped(q)) {
+      return {
+        status: 422,
+        json: {
+          reason: 'validation',
+          status: 422,
+          errors: [{ path: 'q', code: 'invalid_format' }],
+        },
+      };
+    }
+    return search(state, query, q);
   });
   console.answer('POST /admin/v1/members/sessions/revoke', (body) => {
     const ids = (body as { member_ids: string[] }).member_ids;

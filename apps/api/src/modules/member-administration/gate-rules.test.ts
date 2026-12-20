@@ -76,6 +76,7 @@ const GATE_RULES: Record<number, Row> = {
   4: {
     proof: [
       `${DIRECTORY_IT} › an e-mail or phone search finds the member and writes member.search.identifier with the query masked; a nickname search writes nothing (rule 4)`,
+      `${DIRECTORY_IT} › GAP-MOD05-18: GET q refuses an e-mail or phone, whole or part, with a 422 that never repeats it; a nickname or last-8 id still answers`,
       `${MASKING} › a partial email or phone is null, so it searches nothing`,
       `${DIRECTORY_IT} › a typed % or _ in the nickname search is a character, not a wildcard`,
     ],

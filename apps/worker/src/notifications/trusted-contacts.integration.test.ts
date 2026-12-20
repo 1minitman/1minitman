@@ -44,6 +44,12 @@ describe.skipIf(!databaseTestsReady)('the trusted-contact sender', () => {
     inactive: '',
   };
   const tx = <T>(fn: Parameters<typeof withWorkerTx<T>>[1]) => withWorkerTx(db, fn);
+  /**
+   * This file's own admins: the desk member and the bystanders. A desk notice is counted among
+   * them only, because other suites sharing the database (CI's single `pnpm test` run) leave
+   * active admins holding safety.escalations, and those are told too (P-0710).
+   */
+  const ownAdmins = () => sql`${`{${[admin, ...Object.values(bystanders)].join(',')}}`}::uuid[]`;
 
   beforeAll(async () => {
     db = createDatabase({ url: workerUrl ?? '', surface: 'worker', appEnv: 'local', max: 3 });
@@ -281,10 +287,11 @@ describe.skipIf(!databaseTestsReady)('the trusted-contact sender', () => {
     expect(notices.map((r) => ({ ...r }))).toEqual([
       { priority: 1, title: 'Trusted contact not reached (…0502)' },
     ]);
-    // Only an active admin holding safety.escalations through a live role is told.
+    // Of this file's admins, only the active one holding safety.escalations through a live role
+    // is told.
     const told = await db.db.execute<{ admin_id: string }>(sql`
       SELECT admin_id::text AS admin_id FROM admin_notifications
-       WHERE dedupe_key = ${`safety.contact_unreached:${id}`}`);
+       WHERE dedupe_key = ${`safety.contact_unreached:${id}`} AND admin_id = ANY(${ownAdmins()})`);
     expect(told.map((r) => r.admin_id)).toEqual([admin]);
     expect(backoffMs(1)).toBe(60_000);
     expect(backoffMs(4)).toBe(8 * 60_000);
@@ -514,9 +521,10 @@ describe.skipIf(!databaseTestsReady)('the trusted-contact sender', () => {
       SELECT revoked_at IS NOT NULL AS revoked FROM meetup_shares
        WHERE meetup_id = ${m}::uuid AND trusted_contact_id = ${mine}::uuid`);
     expect(share!.revoked).toBe(true);
-    const told = await db.db.execute(sql`
-      SELECT 1 FROM admin_notifications WHERE dedupe_key = ${`safety.contact_unreached:${id}`}`);
-    expect(told).toHaveLength(1);
+    const told = await db.db.execute<{ admin_id: string }>(sql`
+      SELECT admin_id::text AS admin_id FROM admin_notifications
+       WHERE dedupe_key = ${`safety.contact_unreached:${id}`} AND admin_id = ANY(${ownAdmins()})`);
+    expect(told.map((r) => r.admin_id)).toEqual([admin]);
   });
 
   test('another vendor refusal still retries: only 21610 is final', async () => {

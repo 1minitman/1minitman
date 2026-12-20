@@ -52,6 +52,7 @@ describe.skipIf(!url || !memberUrl)('A11 sanctions on PostgreSQL', () => {
   let lead: Who;
   let ghana: Who;
   let reader: Who;
+  let banOnly: Who;
   let n = 0;
 
   const revoker: MemberSessionRevoker = {
@@ -181,6 +182,7 @@ describe.skipIf(!url || !memberUrl)('A11 sanctions on PostgreSQL', () => {
     lead = await makeAdmin('lead', { kind: 'global' });
     ghana = await makeAdmin('ghana', { kind: 'country', value: 'GH' });
     reader = await makeAdmin('reader', { kind: 'global' }, ['users.read']);
+    banOnly = await makeAdmin('banonly', { kind: 'global' }, ['users.ban']);
     const base = testAppDeps();
     app = createApp({
       ...base,
@@ -439,6 +441,14 @@ describe.skipIf(!url || !memberUrl)('A11 sanctions on PostgreSQL', () => {
     const refused = await options(reader, id);
     expect(refused.status).toBe(403);
     expect(((await refused.json()) as { reason: string }).reason).toBe('permission');
+  });
+
+  test('sanction options: any one sanction permission reads them; an admin holding only users.ban is answered 200', async () => {
+    const id = await member();
+    const res = await options(banOnly, id);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { reasons: { code: string }[] };
+    expect(body.reasons.map((reason) => reason.code)).toContain('minor');
   });
 
   test('suspend: sessions ended, profile hidden, web billing paused, N36 (rule 11)', async () => {
