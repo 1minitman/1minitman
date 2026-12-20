@@ -205,6 +205,9 @@ describe.skipIf(!ready)('migration 0098: the abuse-rule evaluator and trust sign
       'abuse_rule_hits.subject_ref:uuid',
       'abuse_rule_hits.action_taken:USER-DEFINED',
       'abuse_rule_hits.created_at:timestamp with time zone',
+      // 0214 (P-0680, TRX-460): the worker's stamp; still no text.
+      'abuse_rule_hits.restriction_handled_at:timestamp with time zone',
+      'abuse_rule_hits.restriction_id:uuid',
     ]);
     await rolledBack(async (tx) => {
       const [rule] = await tx<

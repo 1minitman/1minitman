@@ -30,6 +30,7 @@ import type {
 } from '../application/ports';
 import { offLadder, readLadder, suggestLadderStep } from '../../safety-ladder';
 import { caseVisible, isSafetyCaseKind, routeDecision, SAFETY_CASE_KINDS } from '../domain/cases';
+import { heldAutomaticRestriction } from './restrictions';
 
 // A14 cases in PostgreSQL (MOD-09-API-06, P-0487; plan §4.3 rules 13–15, 18–21; TRX-279). The
 // claim, release, decide and escalate statements are the shared review queue's; this file adds
@@ -666,12 +667,29 @@ export const postgresCaseStore = (deps: CaseStoreDeps): CaseStore => {
           };
 
           switch (route.kind) {
-            case 'close':
+            case 'close': {
+              // P-0680 (TRX-460): a dismissal finds the automatic restriction wrong and lifts it.
+              if (await heldAutomaticRestriction(tx, row.id)) {
+                if (!deps.restrictions.releaseAutomatic) {
+                  throw new ProblemError('dependency_unavailable', {
+                    detail:
+                      'This case holds an automatic restriction that cannot be lifted here yet.',
+                  });
+                }
+                const released = await deps.restrictions.releaseAutomatic(
+                  tx,
+                  actor,
+                  { caseId: row.id, ...(input.note !== undefined ? { note: input.note } : {}) },
+                  audit,
+                );
+                afterCommit = released.afterCommit;
+              }
               await decideCases(tx, [row.id], route.action);
               await recordAction(tx, actor, row.id, source, route.action, input);
               await resolveReport(tx, source, 'dismissed', input.reason_code);
               await auditDecision({ status: 'decided' });
               return decided();
+            }
             case 'escalate':
               await escalateCases(tx, [row.id]);
               await recordAction(tx, actor, row.id, source, 'escalate', input);

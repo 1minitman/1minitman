@@ -2684,6 +2684,7 @@
   "reason.media_reject.not_you": "Not you",
   "reason.media_reject.nudity": "Nudity",
   "reason.media_reject.other_person_main": "Other person in main photo",
+  "reason.sanction.abuse_rule": "Abuse rule (automatic, pending review)",
   "reason.sanction.ban_evasion": "Ban evasion",
   "reason.sanction.chargeback": "Chargeback",
   "reason.sanction.contact_details": "Contact details",

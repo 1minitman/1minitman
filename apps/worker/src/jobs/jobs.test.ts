@@ -35,8 +35,9 @@ test('no job is both handled and pending, and none is listed twice', () => {
   // from 0113 (TRX-293) + media.evidence_purge from 0114 (TRX-294) + billing.disputes_sync from
   // 0125 (TRX-308) + web_uploads.scan from 0138 (TRX-322; 0164, TRX-352, finds it there) +
   // cms.media.process and site.rebuild from 0152 (TRX-058) + contact.route_submissions from 0198
-  // (TRX-424) + reports.urgent_notify from 0202 (TRX-432); the database test checks the rows.
-  expect(names).toHaveLength(86);
+  // (TRX-424) + reports.urgent_notify from 0202 (TRX-432) + abuse.auto_restrict from 0214
+  // (TRX-460); the database test checks the rows.
+  expect(names).toHaveLength(87);
 });
 
 test('retention.purge runs media, unsubscribe tokens, report evidence, then appeal evidence (P-0652, P-0655)', () => {

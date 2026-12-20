@@ -13,6 +13,7 @@ import { spotlightSchedule } from './spotlight-schedule';
 import { spotlightStart } from './spotlight-start';
 import { feedRefill } from './feed-refill';
 import { reportsUrgentNotify } from './reports-urgent-notify';
+import { abuseAutoRestrict } from './abuse-auto-restrict';
 import { statsRefresh } from './stats-refresh';
 import { checkinDue, checkinEscalate } from './checkin-jobs';
 import { dmExpire } from './dm-expire';
@@ -138,6 +139,8 @@ export const jobs: JobDefinition[] = [
   badgeAutodecide,
   // MOD-09 rule 2 (P-0651, TRX-432): urgent reports ring the safety desk's bell.
   reportsUrgentNotify,
+  // MOD-09 rules 8 and 30 (P-0680, TRX-460): an auto_restrict hit restricts, pending review.
+  abuseAutoRestrict,
   // MOD-18-WRK-01 (P-0654, TRX-435): the analytics views, each at its cadence.
   statsRefresh,
   // MOD-07-WRK-02 (P-0436, TRX-240): Spotlight planning and turns.
