@@ -4,11 +4,20 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { session } from '@/lib/auth/session';
+import { useCatalogueSync } from '@/lib/catalogue-sync';
+import { useConfigRefresh } from '@/lib/config';
 import { registerReactionSender } from '@/lib/discovery';
 import { watchNetwork } from '@/lib/network';
 import { createQueryClient, watchAppFocus } from '@/lib/query-client';
 import { watchReconnect } from '@/lib/reconnect';
 import { clearLocalData } from '@/lib/sign-out';
+
+/** Keeps the configuration and the published copy fresh (MOD-02-MOB-01, P-0714). */
+const ConfigKeeper = () => {
+  useConfigRefresh();
+  useCatalogueSync();
+  return null;
+};
 
 /** Everything the screens rely on, in one place, so the root layout stays about routing. */
 export const AppProviders = ({ children }: { children: ReactNode }) => {
@@ -38,6 +47,7 @@ export const AppProviders = ({ children }: { children: ReactNode }) => {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
         <QueryClientProvider client={queryClient}>
+          <ConfigKeeper />
           <ThemeProvider>{children}</ThemeProvider>
         </QueryClientProvider>
       </SafeAreaProvider>
