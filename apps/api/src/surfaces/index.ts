@@ -745,6 +745,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       ...deps.memberIdentity,
       guards: deps.auth.member,
       ...(deps.memberProfile ? { profile: deps.memberProfile } : {}),
+      ...(deps.memberStatus ? { status: deps.memberStatus } : {}),
     });
     mountProfileRoutes(router, {
       guards: deps.auth.member,
