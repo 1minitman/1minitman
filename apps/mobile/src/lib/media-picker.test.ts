@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { createPrepare, pickMedia, pickerOptions, type ReEncode } from './media-picker';
 import {
   jpegMetadataFree,
@@ -176,6 +178,54 @@ describe('photo metadata never leaves the phone (P-0668)', () => {
     const stripped = stripJpegMetadata(written)!;
     expect(jpegMetadataFree(stripped)).toBe(true);
     expect(Array.from(stripped)).toEqual([0xff, 0xd8, ...jfif, ...imageData]);
+  });
+
+  test('nothing after the end of the image is kept, and comments are cut too', () => {
+    // A gain map or a second image after EOI carries its own EXIF; a COM segment is free text.
+    const trailer = [0xff, 0xd8, ...exifWithGps(), ...imageData];
+    const comment = [0xff, 0xfe, ...be16(2 + 5), ...ascii('hello')];
+    const written = new Uint8Array([0xff, 0xd8, ...comment, ...imageData, ...trailer]);
+    const stripped = stripJpegMetadata(written)!;
+    expect(Array.from(stripped)).toEqual(Array.from(CLEAN));
+    expect(carriesLocation(stripped)).toBe(false);
+    expect(containsSequence(stripped, ascii('hello'))).toBe(false);
+    // Image data with no end is not a whole image.
+    expect(stripJpegMetadata(new Uint8Array([0xff, 0xd8, 0xff, 0xda, 0, 8, 1, 2]))).toBeNull();
+  });
+
+  test('cutting APP1 cannot leave a photo sideways: the re-encode bakes the rotation in', () => {
+    // What the image manipulator wrote on an iOS 27 simulator (20 Dec 2026) for a 1200 x 900
+    // picture stored with EXIF Orientation 6: the frame is already 900 x 1200 (portrait).
+    const reEncoded = new Uint8Array(
+      readFileSync(join(__dirname, '__fixtures__', 'ios-reencode-of-orientation-6.jpg')),
+    );
+    const frameOf = (bytes: Uint8Array) => {
+      const at = bytes.findIndex((b, i) => b === 0xff && bytes[i + 1] === 0xc0);
+      return {
+        height: (bytes[at + 5]! << 8) | bytes[at + 6]!,
+        width: (bytes[at + 7]! << 8) | bytes[at + 8]!,
+      };
+    };
+    expect(frameOf(reEncoded)).toEqual({ width: 900, height: 1200 });
+    // Its own EXIF says Orientation 1 (as stored): the turn is in the pixels, not in a tag.
+    const app1 = reEncoded.findIndex((b, i) => b === 0xff && reEncoded[i + 1] === 0xe1);
+    const tiff = app1 + 10; // FF E1, length, "Exif\0\0"
+    const little = reEncoded[tiff] === 0x49;
+    const u16 = (at: number) =>
+      little
+        ? reEncoded[at]! | (reEncoded[at + 1]! << 8)
+        : (reEncoded[at]! << 8) | reEncoded[at + 1]!;
+    const u32 = (at: number) =>
+      little ? u16(at) | (u16(at + 2) << 16) : (u16(at) << 16) | u16(at + 2);
+    const ifd0 = tiff + u32(tiff + 4);
+    const orientation = Array.from({ length: u16(ifd0) }, (_, i) => ifd0 + 2 + i * 12)
+      .filter((entry) => u16(entry) === 0x0112)
+      .map((entry) => u16(entry + 8));
+    expect(orientation.every((value) => value === 1)).toBe(true);
+    const sent = stripJpegMetadata(reEncoded)!;
+    expect(jpegMetadataFree(sent)).toBe(true);
+    expect(frameOf(sent)).toEqual({ width: 900, height: 1200 });
+    expect(containsSequence(sent, ascii('Exif'))).toBe(false);
   });
 
   test('a photo that is not a well-formed JPEG after preparing is refused', async () => {

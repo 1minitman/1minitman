@@ -121,8 +121,11 @@ export const checkFile = (file: PreparedFile, limits: UploadLimits): Refusal | n
 export const toHex = (digest: ArrayBuffer): string =>
   Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
 
-/** JPEG segments that carry metadata: APP1 (EXIF with its GPS block, XMP) and APP13 (IPTC). */
-const METADATA_SEGMENTS: ReadonlySet<number> = new Set([0xe1, 0xed]);
+/**
+ * JPEG segments that carry metadata: APP1 (EXIF with its GPS block, XMP), APP13 (IPTC) and COM
+ * (free text).
+ */
+const METADATA_SEGMENTS: ReadonlySet<number> = new Set([0xe1, 0xed, 0xfe]);
 
 /**
  * Whether `bytes` are a JPEG whose header has no metadata segment (P-0668). Anything that is not
@@ -145,9 +148,10 @@ export const jpegMetadataFree = (bytes: Uint8Array): boolean => {
 };
 
 /**
- * The JPEG in `bytes` without its APP1 (EXIF with its GPS block, XMP) and APP13 (IPTC) segments,
- * the image data copied as it is; null when `bytes` are not a well-formed JPEG header up to its
- * image data (P-0668). The re-encode already drops the location, but the platform encoder writes
+ * The JPEG in `bytes` without its APP1 (EXIF with its GPS block, XMP), APP13 (IPTC) and COM
+ * segments, the image data copied as it is up to and including its end (EOI): nothing appended
+ * after the image (a gain map, a second image with its own EXIF) is kept. Null when `bytes` are not
+ * a well-formed JPEG header with image data and an end (P-0668). The re-encode already drops the location, but the platform encoder writes
  * a small EXIF block of its own (colour space, size); none of it is sent.
  */
 export const stripJpegMetadata = (bytes: Uint8Array): Uint8Array | null => {
@@ -157,9 +161,14 @@ export const stripJpegMetadata = (bytes: Uint8Array): Uint8Array | null => {
   while (at + 2 <= bytes.length) {
     if (bytes[at] !== 0xff) return null;
     const marker = bytes[at + 1]!;
-    // Start of Scan: the rest is image data, copied whole.
+    // Start of Scan: the image data (and, in a progressive JPEG, its later scans) up to the
+    // first EOI. Inside the data a 0xFF byte is always followed by 0x00 or a marker, so the first
+    // FF D9 is the end of the image.
     if (marker === 0xda) {
-      kept.push(bytes.subarray(at));
+      let end = at + 2;
+      while (end + 1 < bytes.length && !(bytes[end] === 0xff && bytes[end + 1] === 0xd9)) end += 1;
+      if (end + 1 >= bytes.length) return null;
+      kept.push(bytes.subarray(at, end + 2));
       const out = new Uint8Array(kept.reduce((sum, part) => sum + part.length, 0));
       let offset = 0;
       for (const part of kept) {
