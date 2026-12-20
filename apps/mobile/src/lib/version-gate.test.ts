@@ -15,11 +15,13 @@ import {
 // OB1's logic (MOD-02-MOB-02, P-0719).
 
 const UPDATE = CONFIG().update;
+/** An i18n key, as the config names it. */
+const GENERAL_LINE = 'ob1.maintenance.body';
 const WINDOW = {
   active: true as const,
   kind: 'maintenance' as const,
   read_only: false,
-  message_key: 'ob1.maintenance.body',
+  message_key: GENERAL_LINE,
   until: null,
   status_page_url: null,
 };

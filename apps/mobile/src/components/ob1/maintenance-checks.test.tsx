@@ -7,11 +7,13 @@ jest.mock('@/lib/sentry', () => ({ reportError: jest.fn() }));
 // timer functions it found when it loaded, so a file must not switch between fake and real ones.
 jest.useFakeTimers();
 
+/** An i18n key, as the config names it. */
+const GENERAL_LINE = 'ob1.maintenance.body';
 const WINDOW = {
   active: true as const,
   kind: 'maintenance' as const,
   read_only: false,
-  message_key: 'ob1.maintenance.body',
+  message_key: GENERAL_LINE,
   until: null,
   status_page_url: null,
 };
