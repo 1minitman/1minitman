@@ -974,6 +974,12 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     writes: [['privacy.request.reject']],
     proof: PRIVACY_REQUESTS_PROOF,
   },
+  // P-0713 (GAP-MOD16-55): the audited reveal of a requester's address, as MOD-05's.
+  'POST /admin/v1/privacy/requests/{id}/reveal': {
+    module: 'MOD-16',
+    writes: [[], ['privacy.request.reveal'], ['privacy.request.reveal.denied']],
+    proof: PRIVACY_REQUESTS_PROOF,
+  },
 
   // MOD-11 templates (MOD-11-API-04a, TRX-152): a create, and a PATCH that is either a direct
   // edit or, for `required_channels` alone, an approval request (GAP-MOD11-17).
@@ -1322,7 +1328,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus MOD-16-API-03's export create and retry (P-0627).
     // Plus MOD-17-API-05's two incident writes (P-0656).
     // Plus MOD-16-API-05b's four privacy request writes (P-0703).
-    expect(writes.length).toBe(243);
+    // Plus the privacy request reveal (P-0713).
+    expect(writes.length).toBe(244);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
