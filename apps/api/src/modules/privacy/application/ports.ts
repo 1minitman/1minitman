@@ -2,6 +2,9 @@ import type {
   AdminConsentAggregateSchema,
   AdminDataExportSchema,
   AdminDeletionItemSchema,
+  AdminPrivacyRequestSchema,
+  PrivacyRequestKind,
+  PrivacyRequestStatus,
   AdminConsentHistoryItemSchema,
   ConsentHistoryItemSchema,
   ConsentRecordKind,
@@ -189,4 +192,46 @@ export interface AdminExportStore {
   createForRequest(context: AuditContext, requestId: string): Promise<AdminExportWrite>;
   /** Only `failed` → `requested`, the error cleared. */
   retry(context: AuditContext, exportId: string): Promise<AdminExportWrite>;
+}
+
+// ---- A36 privacy request register (MOD-16-API-05b; TRX-481) ------------------------------------
+
+export type AdminPrivacyRequest = z.infer<typeof AdminPrivacyRequestSchema>;
+
+export interface AdminPrivacyRequestQuery extends HistoryQuery {
+  /** The asking admin. */
+  adminId: string;
+  status?: PrivacyRequestStatus;
+  kind?: PrivacyRequestKind;
+  source?: string;
+  userId?: string;
+  overdue?: boolean;
+}
+
+export type AdminPrivacyRequestWrite =
+  | { ok: true; value: AdminPrivacyRequest }
+  | { ok: false; code: 'not_found' | 'illegal_state' | 'validation'; detail?: string };
+
+/** A36 privacy requests on the admin login (BYPASSRLS); each write is one audited transaction. */
+export interface AdminPrivacyRequestStore {
+  list(query: AdminPrivacyRequestQuery): Promise<ListPage & { items: AdminPrivacyRequest[] }>;
+  get(adminId: string, id: string): Promise<AdminPrivacyRequest | null>;
+  create(
+    context: AuditContext,
+    input: {
+      kind: PrivacyRequestKind;
+      source: 'email' | 'admin';
+      userId?: string;
+      contactEmail?: string;
+      field?: string;
+      notes?: string;
+    },
+  ): Promise<AdminPrivacyRequestWrite>;
+  update(
+    context: AuditContext,
+    id: string,
+    input: { status?: 'in_progress'; notes?: string; identityVerified?: boolean },
+  ): Promise<AdminPrivacyRequestWrite>;
+  complete(context: AuditContext, id: string, note: string): Promise<AdminPrivacyRequestWrite>;
+  reject(context: AuditContext, id: string, reason: string): Promise<AdminPrivacyRequestWrite>;
 }

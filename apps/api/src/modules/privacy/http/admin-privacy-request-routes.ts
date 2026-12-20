@@ -1,0 +1,128 @@
+import {
+  adminPrivacyRequestCompleteRoute,
+  adminPrivacyRequestCreateRoute,
+  adminPrivacyRequestPatchRoute,
+  adminPrivacyRequestRejectRoute,
+  adminPrivacyRequestRoute,
+  adminPrivacyRequestsRoute,
+} from '@1minitman/contracts/routes';
+import { currentAdmin, type AdminGuards } from '../../../platform/auth';
+import { ProblemError } from '../../../platform/errors';
+import type { Router } from '../../../platform/http/router';
+import { idempotent, type IdempotencyStore } from '../../../platform/idempotency';
+import { auditContextFrom } from '../../admin-access';
+import type { AdminPrivacyRequestStore, AdminPrivacyRequestWrite } from '../application/ports';
+
+// A36 privacy request register (MOD-16-API-05b, P-0703; TRX-481; plan §4.1, rules 21, 22 and
+// 28–30; [ADM A36]). `privacy.requests` is global only and seeded with requires_reauth: the guard
+// asks for a fresh step-up. Every write takes an `Idempotency-Key` and is audited; reads are not.
+
+const PERMISSION = 'privacy.requests';
+
+export interface AdminPrivacyRequestRoutesDeps {
+  guards: AdminGuards;
+  idempotency: IdempotencyStore;
+  /** Absent (documents, tests of other modules): the routes answer 503 after their guard. */
+  store?: AdminPrivacyRequestStore;
+}
+
+const answer = (result: AdminPrivacyRequestWrite) => {
+  if (result.ok) return result.value;
+  if (result.code === 'validation') {
+    throw new ProblemError('validation', {
+      errors: [{ path: 'user_id', code: 'not_allowed', message: result.detail ?? 'Not a member' }],
+    });
+  }
+  throw new ProblemError(result.code, result.detail ? { detail: result.detail } : undefined);
+};
+
+export const mountAdminPrivacyRequestRoutes = (
+  router: Router,
+  deps: AdminPrivacyRequestRoutesDeps,
+): Router => {
+  const guard = deps.guards.requireAdmin(PERMISSION);
+  router.on('GET', '/privacy/requests', guard);
+  router.on('GET', '/privacy/requests/:id', guard);
+  router.on('POST', '/privacy/requests', guard, idempotent(deps.idempotency));
+  router.on('PATCH', '/privacy/requests/:id', guard, idempotent(deps.idempotency));
+  router.on('POST', '/privacy/requests/:id/complete', guard, idempotent(deps.idempotency));
+  router.on('POST', '/privacy/requests/:id/reject', guard, idempotent(deps.idempotency));
+
+  const store = () => {
+    if (!deps.store) throw new ProblemError('dependency_unavailable');
+    return deps.store;
+  };
+
+  router.openapi(adminPrivacyRequestsRoute, async (c) => {
+    const q = c.req.valid('query');
+    const page = await store().list({
+      adminId: currentAdmin(c).adminId,
+      limit: q.limit,
+      ...(q.cursor ? { cursor: q.cursor } : {}),
+      ...(q.status ? { status: q.status } : {}),
+      ...(q.kind ? { kind: q.kind } : {}),
+      ...(q.source ? { source: q.source } : {}),
+      ...(q.user_id ? { userId: q.user_id.toLowerCase() } : {}),
+      ...(q.overdue ? { overdue: q.overdue === 'true' } : {}),
+    });
+    return c.json(page, 200);
+  });
+
+  router.openapi(adminPrivacyRequestRoute, async (c) => {
+    const found = await store().get(currentAdmin(c).adminId, c.req.valid('param').id.toLowerCase());
+    if (!found) throw new ProblemError('not_found');
+    return c.json(found, 200);
+  });
+
+  router.openapi(adminPrivacyRequestCreateRoute, async (c) => {
+    const body = c.req.valid('json');
+    const result = await store().create(
+      auditContextFrom(c, { permissionKey: PERMISSION, reason: body.reason }),
+      {
+        kind: body.kind,
+        source: body.source,
+        ...(body.user_id ? { userId: body.user_id.toLowerCase() } : {}),
+        ...(body.contact_email ? { contactEmail: body.contact_email.toLowerCase() } : {}),
+        ...(body.field ? { field: body.field } : {}),
+        ...(body.notes ? { notes: body.notes } : {}),
+      },
+    );
+    return c.json(answer(result), 201);
+  });
+
+  router.openapi(adminPrivacyRequestPatchRoute, async (c) => {
+    const body = c.req.valid('json');
+    const result = await store().update(
+      auditContextFrom(c, { permissionKey: PERMISSION, reason: body.reason }),
+      c.req.valid('param').id.toLowerCase(),
+      {
+        ...(body.status ? { status: body.status } : {}),
+        ...(body.notes !== undefined ? { notes: body.notes } : {}),
+        ...(body.identity_verified ? { identityVerified: true } : {}),
+      },
+    );
+    return c.json(answer(result), 200);
+  });
+
+  router.openapi(adminPrivacyRequestCompleteRoute, async (c) => {
+    const { note } = c.req.valid('json');
+    const result = await store().complete(
+      auditContextFrom(c, { permissionKey: PERMISSION, reason: note }),
+      c.req.valid('param').id.toLowerCase(),
+      note,
+    );
+    return c.json(answer(result), 200);
+  });
+
+  router.openapi(adminPrivacyRequestRejectRoute, async (c) => {
+    const { reason } = c.req.valid('json');
+    const result = await store().reject(
+      auditContextFrom(c, { permissionKey: PERMISSION, reason }),
+      c.req.valid('param').id.toLowerCase(),
+      reason,
+    );
+    return c.json(answer(result), 200);
+  });
+
+  return router;
+};

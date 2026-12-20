@@ -140,6 +140,7 @@ import { createLegalRepository, registerLegalExecutors } from './modules/legal-d
 import {
   createAdminConsentReads,
   createAdminDeletionReads,
+  createAdminPrivacyRequestStore,
   createMemberConsents,
   createMemberDeletion,
   postgresMemberConsentStore,
@@ -1610,6 +1611,16 @@ const app = createApp({
     privacyConsents: createAdminConsentReads(adminDatabase),
     // MOD-16-API-04 (P-0624): A36 Deletions with the hold state.
     privacyDeletions: createAdminDeletionReads(adminDatabase),
+    // MOD-16-API-05b (P-0703): the A36 register; completing an erase_account request ends the
+    // member's sessions through the token service, as "Erase now" does.
+    privacyRequests: createAdminPrivacyRequestStore(adminDatabase, {
+      sessions: sessionTokens
+        ? {
+            deny: (ids) => sessionTokens.deny(ids),
+            revoke: (tx, input) => sessionTokens.revoke(tx, input),
+          }
+        : { deny: tokenServiceDown, revoke: tokenServiceDown },
+    }),
     // MOD-16-API-03 (P-0627): A36 Exports; never the storage key.
     privacyExports: createAdminExportStore(adminDatabase),
     notificationTemplates: {
