@@ -62,7 +62,11 @@ describe.skipIf(!url)('bans and unbans from cases and appeals (P-0681)', () => {
     return id;
   };
 
-  const makeAdmin = async (label: string, roleId: string): Promise<Who> => {
+  const makeAdmin = async (
+    label: string,
+    roleId: string,
+    scope: { kind: 'global' | 'country'; value: string | null } = { kind: 'global', value: null },
+  ): Promise<Who> => {
     const adminId = await withAdminTx(database, async (tx) => {
       const [user] = await tx
         .insert(adminUsers)
@@ -75,7 +79,12 @@ describe.skipIf(!url)('bans and unbans from cases and appeals (P-0681)', () => {
           passwordSetAt: new Date(),
         })
         .returning({ id: adminUsers.id });
-      await tx.insert(adminUserRoles).values({ adminId: user!.id, roleId, scopeKind: 'global' });
+      await tx.insert(adminUserRoles).values({
+        adminId: user!.id,
+        roleId,
+        scopeKind: scope.kind,
+        scopeValue: scope.value,
+      });
       await tx.insert(adminMfaFactors).values({
         adminId: user!.id,
         kind: 'totp',
@@ -320,6 +329,26 @@ describe.skipIf(!url)('bans and unbans from cases and appeals (P-0681)', () => {
       UPDATE moderation_cases SET claimed_by = ${lead.adminId}::uuid WHERE id = ${caseId}::uuid`);
     const filed = await store.decide(caseActor(lead), caseId, banDecision(reasonCode));
     expect(filed.kind).toBe('pending_approval');
+  });
+
+  test("requestInTx checks the requester's scope: users.ban for another country is 404 and files nothing", async () => {
+    // The case is visible (the store's case scope is global here); the ban request is not, as the
+    // requester's users.ban covers Ghana and the member is in Nigeria.
+    const ghanaRole = await role('ghana_lead', ['cases.claim', 'users.read', 'users.ban']);
+    const ghana = await makeAdmin('ghana', ghanaRole, { kind: 'country', value: 'GH' });
+    const { memberId, caseId } = await memberWithCase(ghana);
+    const refused = await store
+      .decide(caseActor(ghana), caseId, banDecision(reasonCode))
+      .catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(ProblemError);
+    expect((refused as ProblemError).code).toBe('not_found');
+    expect((refused as ProblemError).status).toBe(404);
+    expect(await caseOf(caseId)).toMatchObject({ status: 'claimed', pending: null });
+    const [none] = await database.db.execute<{ n: number }>(sql`
+      SELECT count(*)::int AS n FROM admin_approvals
+       WHERE action = 'member.ban' AND target_id = ${memberId}`);
+    expect(none?.n).toBe(0);
+    expect(await memberStatus(memberId)).toBe('active');
   });
 
   test('rejected, the case stops waiting and stays claimed by its moderator', async () => {
