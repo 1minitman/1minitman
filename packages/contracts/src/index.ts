@@ -23,6 +23,7 @@ export * from './schemas/web-uploads';
 export * from './schemas/contact';
 export * from './schemas/newsletter';
 export * from './schemas/waitlist';
+export * from './schemas/admin-waitlist';
 export * from './schemas/member-account-status';
 export * from './schemas/member-admin-actions';
 export * from './schemas/member-bans';

@@ -1,9 +1,11 @@
 import { backupSettingsFromProcess } from '../backups/settings';
+import { fieldCipherFromProcess } from '../waitlist/cipher';
 import type { JobDefinition } from '../platform/job';
 import { adminBreakGlassExpire } from './admin-break-glass-expire';
 import { adminGrantsExpireAudit } from './admin-grants-expire-audit';
 import { approvalsExpire } from './approvals-expire';
 import { billingGrace, billingTrialReminder, webhooksRetry } from './billing-jobs';
+import { waitlistNotifyLaunch } from './waitlist-notify-launch';
 import { billingDisputesSync } from './billing-disputes-sync';
 import { billingSync } from './billing-sync';
 import { badgeAutodecide } from './badge-autodecide';
@@ -153,7 +155,7 @@ export const jobs: JobDefinition[] = [
   // Evidence uploads nothing uses, once media.evidence_unattached_days is set (P-0505, GAP-MOD04-28).
   evidencePurge,
   // Console exports (MOD-01-WRK-02): settings read when each job runs.
-  createExportsAdminBuild({ storage: exportStorageFromProcess }),
+  createExportsAdminBuild({ storage: exportStorageFromProcess, cipher: fieldCipherFromProcess }),
   createExportsAdminPurge({
     storage: exportStorageFromProcess,
     appEnv: process.env.APP_ENV ?? 'local',
@@ -176,6 +178,8 @@ export const jobs: JobDefinition[] = [
   }),
   // Break-glass closes when its grant ends (MOD-01-API-09 (c), TRX-123).
   adminBreakGlassExpire,
+  // The waitlist's launch message (MOD-15-API-08b, P-0645), filed only by its approval.
+  waitlistNotifyLaunch,
   // A time-limited role grant's end, in the audit log (TRX-198).
   adminGrantsExpireAudit,
   // Outbox e-mail (MOD-11-WRK-01a, TRX-149): settings read when each run starts.

@@ -90,6 +90,7 @@ import { postgresAdminAnalytics } from '../analytics-admin';
 import { postgresIncidents } from '../network-incidents';
 import { postgresSafetyReports } from '../safety-reports';
 import { postgresCmsSettingsStore, postgresCmsStore } from '../cms';
+import { createWaitlistAdminStore } from '../waitlist';
 import { createEscalations, postgresEscalationsStore } from '../meetups';
 import { createBadgeReviewModule } from '../verification';
 import { createSafetyAppealsModule } from '../safety-appeals';
@@ -239,6 +240,9 @@ const ERASE_NOW_WRITE =
   'a MOD-16 erase-now request: it needs a reason and a member with no legal hold, and files an approval request under users.erase; the scan sends neither; its answer carries approval fields only, never session, factor or credential data (MOD-16-API-04’s own tests drive it to success)';
 const A36_EXPORT_WRITE =
   'a MOD-16 A36 export write: creating one needs a privacy request of kind access or export naming a member, and a retry needs a failed export, neither of which the scan creates; their answers carry export and request-reference fields only, never the storage key or session, factor or credential data (MOD-16-API-03’s own tests drive each to success); it answers here with 404';
+
+const A29_WRITE =
+  'a MOD-15 A29 waitlist write: every one needs a reason in its body, the export and the launch message a format or a live city and a second admin, and an invite or a revoke a confirmed entry or a sent invite, none of which the scan sends or creates; their answers carry approval, invite and entry-reference fields only, never an address, an invite code or session, factor or credential data (MOD-15-API-08b’s own tests drive each to success: waitlist/waitlist-admin.integration.test.ts); it answers here with 422';
 
 /**
  * The write operations the scan does not drive to a 2xx, each with the reason. The gate checks
@@ -403,6 +407,11 @@ export const NO_SUCCESS: Record<string, string> = {
   'PATCH /escalations/{id}': A15_WRITE,
   'POST /escalations/{id}/assign': A15_WRITE,
   'POST /escalations/{id}/reveal': A15_WRITE,
+  // MOD-15-API-08b (P-0645): A29 waitlist export, launch message, invite and revoke.
+  'POST /cms/waitlist/export': A29_WRITE,
+  'POST /cms/waitlist/notify-launch': A29_WRITE,
+  'POST /cms/waitlist/{id}/invite': A29_WRITE,
+  'POST /cms/beta-invites/{id}/revoke': A29_WRITE,
 };
 
 /** One argon2 hash of the test password for every fixture in this file: each hash costs
@@ -1035,6 +1044,8 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       },
       // MOD-15-API-02: A28 pages, sections and blocks on the real store.
       cms: { store: postgresCmsStore(database), settings: postgresCmsSettingsStore(database) },
+      // MOD-15-API-08b (P-0645): the A29 waitlist on the real store.
+      waitlistAdmin: createWaitlistAdminStore(database),
       // MOD-18-API-04b (P-0607): the A34 analytics tabs on the real reads.
       adminAnalytics: {
         analytics: postgresAdminAnalytics(database),
