@@ -80,9 +80,10 @@ export const preferencesGetRoute = createRoute({
 
 /** Both counts: the answer's shape and the floor (GAP-MOD04-09, GAP-MOD07-44). */
 const COUNT_RULES =
-  'Exact from 5 to 999; beyond, `{count: 999, more: true}` (GAP-MOD04-09). A pool of 1 to 4 is ' +
-  '`{count: 0, few: true}`, never its size (the privacy floor, GAP-MOD07-44); 0 is a real zero. ' +
-  '30 a minute per member across both counts (`discovery.count`).';
+  'From 5 to 999 rounded down to a multiple of 5; beyond, `{count: 999, more: true}` ' +
+  '(GAP-MOD04-09). A pool of 1 to 4 is `{count: 0, few: true}`, never its size (the privacy ' +
+  'floor, GAP-MOD07-44); 0 is a real zero. 30 a minute per member across both counts ' +
+  '(`discovery.count`).';
 
 export const discoveryCountRoute = createRoute({
   tags: ['Discovery'],

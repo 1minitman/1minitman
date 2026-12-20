@@ -929,6 +929,7 @@ export interface components {
             prompt_answer_id?: string;
         };
         DiscoveryCount: {
+            /** @description A multiple of 5 rounded down from 5 up, or 999 with `more`; 0 for none and below the floor. */
             count: number;
             /** @description True when more than 999 members match (GAP-MOD04-09). */
             more: boolean;

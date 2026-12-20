@@ -108,9 +108,27 @@ export const DISCOVERY_COUNT_CAP = 999;
  */
 export const DISCOVERY_COUNT_FLOOR = 5;
 
+/**
+ * Above the floor, both counts round down to a multiple of this (5, 10, 15 … 995; beyond 999 the
+ * cap answers 999 with `more`), coordinator 20 Dec 2026, from the review of #708: two drafts that
+ * differ by one filter, both at or above the floor, would otherwise tell their exact difference,
+ * and a difference of 1 or 2 is as telling as a small pool. Rounded, one candidate more or fewer
+ * rarely changes the answer.
+ */
+export const DISCOVERY_COUNT_STEP = 5;
+
 export const DiscoveryCountSchema = z
   .object({
-    count: z.number().int().min(0).max(DISCOVERY_COUNT_CAP),
+    count: z
+      .number()
+      .int()
+      .min(0)
+      .max(DISCOVERY_COUNT_CAP)
+      .openapi({
+        description:
+          `A multiple of ${DISCOVERY_COUNT_STEP} rounded down from ${DISCOVERY_COUNT_FLOOR} up, ` +
+          `or ${DISCOVERY_COUNT_CAP} with \`more\`; 0 for none and below the floor.`,
+      }),
     more: z.boolean().openapi({
       description: `True when more than ${DISCOVERY_COUNT_CAP} members match (GAP-MOD04-09).`,
     }),

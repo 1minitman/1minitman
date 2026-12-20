@@ -301,10 +301,11 @@ describe('the service', () => {
     });
   });
 
-  test('discoveryCount: the defaults with no saved preferences; exact up to 999, then capped with more (GAP-MOD04-09)', async () => {
+  test('discoveryCount: the defaults with no saved preferences; rounded down to 5s up to 995, then capped with more (GAP-MOD04-09)', async () => {
     const few = fakeStore(null, 12);
     const service = createPreferencesService({ store: few.store, entitlements: entitlements({}) });
-    expect(await service.discoveryCount(MEMBER)).toEqual({ count: 12, more: false, few: false });
+    // Rounded down to a multiple of 5 (DISCOVERY_COUNT_STEP).
+    expect(await service.discoveryCount(MEMBER)).toEqual({ count: 10, more: false, few: false });
     expect(few.calls.counts[0]).toMatchObject({
       limit: 1000,
       dealbreakers: [],
@@ -321,16 +322,28 @@ describe('the service', () => {
         store: exact.store,
         entitlements: entitlements({}),
       }).discoveryCount(MEMBER),
-    ).toEqual({ count: 999, more: false, few: false });
+    ).toEqual({ count: 995, more: false, few: false });
   });
 
-  test('answeredCount: 0 is a real zero; 1 to 4 withheld as few; 5 to 999 exact; beyond, capped (GAP-MOD07-44)', () => {
+  test('answeredCount: 0 is a real zero; 1 to 4 withheld as few; from 5, rounded down to 5s; beyond 999, capped (GAP-MOD07-44)', () => {
     expect(answeredCount(0)).toEqual({ count: 0, more: false, few: false });
     for (const size of [1, 2, 3, 4]) {
       expect(answeredCount(size)).toEqual({ count: 0, more: false, few: true });
     }
     expect(answeredCount(5)).toEqual({ count: 5, more: false, few: false });
-    expect(answeredCount(999)).toEqual({ count: 999, more: false, few: false });
+    // From the floor up, rounded down to a multiple of 5; the cap keeps 999 with more.
+    for (const [size, shown] of [
+      [6, 5],
+      [9, 5],
+      [10, 10],
+      [12, 10],
+      [13, 10],
+      [14, 10],
+      [15, 15],
+      [999, 995],
+    ] as const) {
+      expect(answeredCount(size)).toEqual({ count: shown, more: false, few: false });
+    }
     expect(answeredCount(1000)).toEqual({ count: 999, more: true, few: false });
   });
 
@@ -347,7 +360,7 @@ describe('the service', () => {
       entitlements: entitlements({}),
     });
     expect(await plain.discoveryCount(MEMBER, draft)).toEqual({
-      count: 8,
+      count: 5,
       more: false,
       few: false,
       dealbreakers_applied: false,
@@ -500,7 +513,7 @@ describe('the routes', () => {
 
   test('GET /v1/discovery/count answers the count; without a service, 503; without a token, 401', async () => {
     const ok = await call(appWith(service()), 'GET', '/v1/discovery/count');
-    expect(await ok.json()).toEqual({ count: 7, more: false, few: false });
+    expect(await ok.json()).toEqual({ count: 5, more: false, few: false });
     expect((await call(appWith(), 'GET', '/v1/discovery/count')).status).toBe(503);
     const anonymous = await appWith(service()).request('/v1/discovery/count');
     expect(anonymous.status).toBe(401);
@@ -525,7 +538,7 @@ describe('the routes', () => {
     const ok = await call(app, 'POST', '/v1/discovery/count', prefs({ age_min: 30 }));
     expect(ok.status).toBe(200);
     expect(ok.headers.get('cache-control')).toBe('no-store');
-    expect(await ok.json()).toEqual({ count: 7, more: false, few: false });
+    expect(await ok.json()).toEqual({ count: 5, more: false, few: false });
     const bad = await call(app, 'POST', '/v1/discovery/count', prefs({ age_min: 40, age_max: 30 }));
     expect(bad.status).toBe(422);
     expect((await call(appWith(), 'POST', '/v1/discovery/count', prefs())).status).toBe(503);
@@ -545,6 +558,23 @@ describe('the routes', () => {
       ]) {
         expect(answer.status).toBe(200);
         expect(await answer.json()).toEqual({ count: 0, more: false, few: true });
+      }
+    }
+  });
+
+  test('above the floor, one matching candidate more does not change either answer (12 and 13 read 10; review of #708)', async () => {
+    for (const size of [12, 13]) {
+      const app = appWith(
+        createPreferencesService({
+          store: fakeStore(null, size).store,
+          entitlements: entitlements({}),
+        }),
+      );
+      for (const answer of [
+        await call(app, 'GET', '/v1/discovery/count'),
+        await call(app, 'POST', '/v1/discovery/count', prefs()),
+      ]) {
+        expect(await answer.json()).toEqual({ count: 10, more: false, few: false });
       }
     }
   });

@@ -1,4 +1,8 @@
-import { DISCOVERY_COUNT_CAP, DISCOVERY_COUNT_FLOOR } from '@1minitman/contracts';
+import {
+  DISCOVERY_COUNT_CAP,
+  DISCOVERY_COUNT_FLOOR,
+  DISCOVERY_COUNT_STEP,
+} from '@1minitman/contracts';
 import type { EntitlementResolver } from '@1minitman/entitlements';
 import { checkAnswers } from '../domain/options';
 import {
@@ -34,13 +38,16 @@ export interface DiscoveryCount {
 }
 
 /**
- * A raw count as the API answers it, for both counts: capped at 999 with `more` (GAP-MOD04-09),
- * and 1 to 4 withheld as `{count: 0, few: true}` (DISCOVERY_COUNT_FLOOR, GAP-MOD07-44).
+ * A raw count as the API answers it, for both counts: capped at 999 with `more` (GAP-MOD04-09);
+ * 1 to 4 withheld as `{count: 0, few: true}` (DISCOVERY_COUNT_FLOOR, GAP-MOD07-44); from the
+ * floor up, rounded down to a multiple of DISCOVERY_COUNT_STEP, so two counts never tell a small
+ * exact difference (review of #708).
  */
 export const answeredCount = (counted: number): DiscoveryCount => {
   if (counted > DISCOVERY_COUNT_CAP) return { count: DISCOVERY_COUNT_CAP, more: true, few: false };
   if (counted > 0 && counted < DISCOVERY_COUNT_FLOOR) return { count: 0, more: false, few: true };
-  return { count: counted, more: false, few: false };
+  const rounded = Math.floor(counted / DISCOVERY_COUNT_STEP) * DISCOVERY_COUNT_STEP;
+  return { count: rounded, more: false, few: false };
 };
 
 const entitled = async (entitlements: EntitlementResolver, memberId: string) => {

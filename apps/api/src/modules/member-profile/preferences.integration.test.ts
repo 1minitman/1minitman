@@ -443,7 +443,7 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       expect(bad.code).toBe('validation');
     });
 
-    test('GAP-MOD07-44: a pool of 1 to 4 never answers its size, saved or draft; 0 and 5 do', async () => {
+    test('GAP-MOD07-44: a pool of 1 to 4 never answers its size, saved or draft; 0 and 5 do; above, rounded down to 5s', async () => {
       held = {};
       const me = await seeker();
       const draft = prefs({ age_min: 25, age_max: 35, max_distance_km: 10 });
@@ -460,6 +460,13 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       }
       await person({ birthDate: '1996-06-01' });
       expect(await both()).toEqual(Array(2).fill({ count: 5, more: false, few: false }));
+      // Above the floor, rounded down to a multiple of 5 (review of #708): 12 and 13 read 10.
+      for (let size = 6; size <= 12; size += 1) await person({ birthDate: '1996-06-01' });
+      expect(await service.poolSize(me)).toBe(12);
+      expect(await both()).toEqual(Array(2).fill({ count: 10, more: false, few: false }));
+      await person({ birthDate: '1996-06-01' });
+      expect(await service.poolSize(me)).toBe(13);
+      expect(await both()).toEqual(Array(2).fill({ count: 10, more: false, few: false }));
     });
 
     test('international drops the place filters only with the entitlement held (TRX-068, TRX-202)', async () => {
