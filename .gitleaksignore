@@ -15,6 +15,7 @@ d75bead780ae8773c683289f6403c4b5af3fb675:apps/admin/e2e-api/settings.ts:generic-
 a6b41254718c3602db20419514d81ce658411914:packages/db/src/schema/network-models.test.ts:generic-api-key:187
 a6b41254718c3602db20419514d81ce658411914:packages/db/src/schema/network-models.test.ts:generic-api-key:197
 a6b41254718c3602db20419514d81ce658411914:packages/db/src/schema/network-models.test.ts:generic-api-key:209
-# P-0726: i18n keys in #699's first commit (message_key: 'ob1.maintenance.body' in OB1 test fixtures), flagged as generic-api-key; confirmed fake by api-coordinator, 20 Dec 2026.
+# P-0726: i18n message keys in #699 OB1 test fixtures, and this file's first comment line that named one, flagged as generic-api-key; confirmed fake by api-coordinator, 20 Dec 2026.
 8f3ec92e58a97b6cf207f209a48056af276d09cb:apps/mobile/src/components/ob1/maintenance-checks.test.tsx:generic-api-key:14
 8f3ec92e58a97b6cf207f209a48056af276d09cb:apps/mobile/src/lib/version-gate.test.ts:generic-api-key:22
+6469d0a3d59cc124abd6771bd55ad5f9a4c15934:.gitleaksignore:generic-api-key:18
