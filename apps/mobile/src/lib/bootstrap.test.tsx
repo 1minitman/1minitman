@@ -3,11 +3,16 @@ import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { runBootstrap, useBootstrap } from './bootstrap';
 import { session } from './auth/session';
 import { BOOTSTRAP_STEPS, sessionStep, type BootstrapStep } from './bootstrap-steps';
+import { configStep } from './config';
 import { clientError } from './errors';
 import { useNetworkStore } from './network';
 
 // The session client loads the outbox and Sentry; its own tests cover it (`auth/session.test.ts`).
 jest.mock('./auth/session', () => ({ session: { restore: jest.fn(() => Promise.resolve(null)) } }));
+// The configuration step has its own tests (`config.test.ts`).
+jest.mock('./config', () => ({
+  configStep: { name: 'config', run: jest.fn(() => Promise.resolve()) },
+}));
 
 type NetState = Awaited<ReturnType<typeof NetInfo.refresh>>;
 const network = (isConnected: boolean, isInternetReachable: boolean | null = isConnected) =>
@@ -97,8 +102,9 @@ describe('runBootstrap', () => {
     await expect(runBootstrap()).rejects.toMatchObject({ reason: 'no_connection' });
   });
 
-  it('restores the session before the first screen (MOD-03-MOB-01)', async () => {
-    expect(BOOTSTRAP_STEPS).toEqual([sessionStep]);
+  it('reads the configuration, then restores the session, before the first screen', async () => {
+    // MOD-02-MOB-01 (P-0714) first: its call is unsigned and its flags come before any screen.
+    expect(BOOTSTRAP_STEPS).toEqual([configStep, sessionStep]);
     const signal = new AbortController().signal;
     await sessionStep.run(signal);
     expect(session.restore).toHaveBeenCalledWith(signal);
