@@ -476,6 +476,46 @@ describe.skipIf(!url)('console notifications and saved views on PostgreSQL', () 
     }
   });
 
+  test('sharing (P-0700): the owner stops sharing with null even after losing the role; sharing with it again is refused', async () => {
+    const cy = await makeAdmin('cy');
+    const team = await role('cyteam');
+    await grant(cy.adminId, team);
+    const made = await call(cy, 'POST', '/saved-views', {
+      body: { module: MODULE, name: 'Cy team view', query: 'q=1', shared_role_id: team },
+    });
+    expect(made.status).toBe(201);
+    const id = made.json.id as string;
+    await withAdminTx(database, (tx) =>
+      tx
+        .update(adminUserRoles)
+        .set({ revokedAt: new Date() })
+        .where(and(eq(adminUserRoles.adminId, cy.adminId), eq(adminUserRoles.roleId, team))),
+    );
+    const listed = await call(cy, 'GET', `/saved-views?module=${MODULE}`);
+    const own = (
+      listed.json.items as { id: string; shared_role_id: string | null; version: string }[]
+    ).find((view) => view.id === id);
+    expect(own?.shared_role_id).toBe(team);
+    const again = await call(cy, 'PATCH', `/saved-views/${id}`, {
+      body: { shared_role_id: team, name: 'Renamed' },
+      ifMatch: `"${own!.version}"`,
+    });
+    expect(again.status).toBe(200);
+    const stopped = await call(cy, 'PATCH', `/saved-views/${id}`, {
+      body: { shared_role_id: null },
+      ifMatch: again.etag ?? '',
+    });
+    expect(stopped.status).toBe(200);
+    expect(stopped.json).toMatchObject({ id, shared: false, shared_role_id: null });
+    // Sharing it again with the role no longer held is refused, and changes nothing.
+    const reshare = await call(cy, 'PATCH', `/saved-views/${id}`, {
+      body: { shared_role_id: team },
+      ifMatch: stopped.etag ?? '',
+    });
+    expect(reshare.status).toBe(422);
+    expect(reshare.text).toContain('shared_role_id');
+  });
+
   test('sharing (GAP-MOD00-85): only with a role held; read-only to viewers; gone when their grant ends', async () => {
     const refused = await call(ada, 'POST', '/saved-views', {
       body: { module: MODULE, name: 'To no one', query: '', shared_role_id: notHeld },

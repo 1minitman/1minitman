@@ -28,7 +28,7 @@ export const answerSavedViews = (console: FakeConsole, initial: Partial<View>[] 
     name: view.name ?? `View ${index}`,
     query: view.query ?? '',
     columns: [],
-    shared_role_id: null,
+    shared_role_id: view.shared_role_id ?? null,
     shared: view.shared ?? false,
     created_at: now,
     updated_at: now,
@@ -42,7 +42,12 @@ export const answerSavedViews = (console: FakeConsole, initial: Partial<View>[] 
     json: { items: views.filter((view) => view.module === query.get('module')) },
   }));
   console.answer('POST /admin/v1/saved-views', (body) => {
-    const input = body as { module: string; name: string; query: string };
+    const input = body as {
+      module: string;
+      name: string;
+      query: string;
+      shared_role_id: string | null;
+    };
     if (views.some((view) => !view.shared && view.name === input.name)) {
       return problem(409, 'conflict', { detail: 'A view of that name exists.' });
     }
@@ -53,7 +58,7 @@ export const answerSavedViews = (console: FakeConsole, initial: Partial<View>[] 
       name: input.name,
       query: input.query,
       columns: [],
-      shared_role_id: null,
+      shared_role_id: input.shared_role_id ?? null,
       shared: false,
       created_at: now,
       updated_at: now,

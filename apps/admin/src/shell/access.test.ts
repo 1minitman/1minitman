@@ -11,7 +11,12 @@ const permission = (key: string): AdminMe['permissions'][number] => ({
   requires_reauth: false,
   scopes: [{ kind: 'global', value: null }],
 });
-const role = { key: 'support', name: 'Support', scope: { kind: 'global', value: null } } as const;
+const role = {
+  id: '0191a2b3-c4d5-7e6f-8a9b-000000000001',
+  key: 'support',
+  name: 'Support',
+  scope: { kind: 'global', value: null },
+} as const;
 const me = (
   keys: string[],
   roles: AdminMe['roles'] = [{ ...role, expires_at: null, is_break_glass: false }],
