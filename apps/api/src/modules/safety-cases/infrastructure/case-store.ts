@@ -25,11 +25,18 @@ import type {
   CaseDetailView,
   CaseListQuery,
   CasePage,
+  CaseReasonList,
   CaseView,
   RestrictionPort,
 } from '../application/ports';
 import { offLadder, readLadder, suggestLadderStep } from '../../safety-ladder';
-import { caseVisible, isSafetyCaseKind, routeDecision, SAFETY_CASE_KINDS } from '../domain/cases';
+import {
+  caseReasonDecisions,
+  caseVisible,
+  isSafetyCaseKind,
+  routeDecision,
+  SAFETY_CASE_KINDS,
+} from '../domain/cases';
 import { heldAutomaticRestriction } from './restrictions';
 
 // A14 cases in PostgreSQL (MOD-09-API-06, P-0487; plan §4.3 rules 13–15, 18–21; TRX-279). The
@@ -508,6 +515,23 @@ export const postgresCaseStore = (deps: CaseStoreDeps): CaseStore => {
     },
 
     /** Rule 15 404s; opening a case with a subject writes `member.view` [ADM §1.3]. */
+    // P-0807 (TRX-582): the reasons A14's decide panel offers. No personal data; not audited.
+    async reasons(): Promise<CaseReasonList> {
+      const rows = await database.db.execute<{
+        code: string;
+        category: CaseReasonList['items'][number]['category'];
+        label_key: string;
+        member_message_key: string | null;
+        is_permanent: boolean;
+      }>(sql`
+        SELECT code, category, label_key, member_message_key, is_permanent FROM decision_reasons
+         WHERE domain = 'sanction' AND is_active
+         ORDER BY sort, code`);
+      return {
+        items: rows.map((row) => ({ ...row, allowed_actions: caseReasonDecisions(row) })),
+      };
+    },
+
     async detail(actor: CaseActor, caseId: string): Promise<CaseDetailView> {
       // Reads only: the plain admin pool, as A13's reads; every write and the `member.view` read
       // run in `withAuditedAdminTx` (MOD-01 rule 37).

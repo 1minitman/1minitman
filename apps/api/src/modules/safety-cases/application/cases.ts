@@ -41,6 +41,7 @@ export const createSafetyCases = (deps: SafetyCasesDeps): SafetyCases => {
   return {
     list: (actor, query) => deps.store.list(actor, query),
     detail: (actor, caseId) => deps.store.detail(actor, caseId),
+    reasons: () => deps.store.reasons(),
 
     async claimNext(actor, input) {
       const outcome = await deps.store.claimNext(

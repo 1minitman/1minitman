@@ -1951,6 +1951,18 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
+        AdminCaseReasonList: {
+            items: components["schemas"]["AdminCaseReason"][];
+        };
+        AdminCaseReason: {
+            code: string;
+            /** @enum {string} */
+            category: "minor" | "fake" | "harass" | "photos" | "money" | "offline" | "contact_details" | "other" | "abuse_rule" | "chargeback" | "ban_evasion";
+            label_key: string;
+            member_message_key: string | null;
+            is_permanent: boolean;
+            allowed_actions: ("dismiss" | "warn" | "hide_content" | "remove_content" | "restrict" | "suspend" | "ban" | "escalate" | "approve_group" | "remove_group" | "refund")[];
+        };
         AdminCaseDetail: {
             /** Format: uuid */
             id: string;
