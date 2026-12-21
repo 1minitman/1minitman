@@ -183,21 +183,22 @@ error objects, analytics and i18n keys.
 `errors[].code` says why one field failed. Clients map `error.field.<code>` to a message, with
 the field's own label.
 
-| Field code                  | Meaning                                                                                              | Source                                        |
-| --------------------------- | ---------------------------------------------------------------------------------------------------- | --------------------------------------------- |
-| `required`                  | Missing or empty                                                                                     | zod                                           |
-| `invalid_format`            | Wrong shape (e-mail, phone in E.164, URL, date, enum value, unknown query field)                     | zod; [WEB §5.10] `invalid_*`, `invalid_phone` |
-| `too_short`                 | Under the minimum length (for example a password under `auth.password_min_length`)                   | [TR §13.2]                                    |
-| `too_long`                  | Over the maximum length (for example text over `intro.text_max_chars`)                               | module plans                                  |
-| `out_of_range`              | Number, date or count outside the allowed range                                                      | zod, CHECK constraints                        |
-| `contact_details`           | The contact-detail filter refused the text (nickname, name, bio, job title, group name, DM note)     | [TR §13.4]                                    |
-| `reserved`                  | A reserved name                                                                                      | MOD-03                                        |
-| `breached`                  | Password found in a breached-password list                                                           | [TR §13.2]                                    |
-| `disposable_email`          | Disposable e-mail domain                                                                             | [WEB §5.10]                                   |
-| `provider_email_unverified` | A Google or Apple sign-up whose provider e-mail is not verified                                      | GAP-MOD03-66                                  |
-| `voip_blocked`              | Virtual or VoIP number                                                                               | [WEB §5.10], MOD-06                           |
-| `not_allowed`               | A valid value that is not permitted for this caller or market (inactive option, country not allowed) | module plans                                  |
-| `self`                      | The target is the caller (react to, report, block or invite yourself)                                | [SQL `record_reaction`]                       |
+| Field code                  | Meaning                                                                                                                        | Source                                        |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------- |
+| `required`                  | Missing or empty                                                                                                               | zod                                           |
+| `invalid_format`            | Wrong shape (e-mail, phone in E.164, URL, date, enum value, unknown query field)                                               | zod; [WEB §5.10] `invalid_*`, `invalid_phone` |
+| `too_short`                 | Under the minimum length (for example a password under `auth.password_min_length`)                                             | [TR §13.2]                                    |
+| `too_long`                  | Over the maximum length (for example text over `intro.text_max_chars`)                                                         | module plans                                  |
+| `out_of_range`              | Number, date or count outside the allowed range                                                                                | zod, CHECK constraints                        |
+| `contact_details`           | The contact-detail filter refused the text (nickname, name, bio, job title, group name, DM note)                               | [TR §13.4]                                    |
+| `reserved`                  | A reserved name                                                                                                                | MOD-03                                        |
+| `breached`                  | Password found in a breached-password list                                                                                     | [TR §13.2]                                    |
+| `disposable_email`          | Disposable e-mail domain                                                                                                       | [WEB §5.10]                                   |
+| `provider_email_unverified` | A Google or Apple sign-up whose provider e-mail is not verified                                                                | GAP-MOD03-66                                  |
+| `voip_blocked`              | Virtual or VoIP number                                                                                                         | [WEB §5.10], MOD-06                           |
+| `not_allowed`               | A valid value that is not permitted for this caller or market (inactive option, country not allowed)                           | module plans                                  |
+| `self`                      | The target is the caller (react to, report, block or invite yourself)                                                          | [SQL `record_reaction`]                       |
+| `self_lockout`              | The change would leave no live super-admin session able to reach the console; `confirm_lockout` repeats the network to confirm | MOD-17 rule 9 (P-0773)                        |
 
 ### 4.4 Authentication and onboarding (MOD-03)
 

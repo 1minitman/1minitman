@@ -1,3 +1,4 @@
+import { createIpRuleReads, registerIpRuleExecutors } from './modules/network-rules';
 import { postgresIncidents } from './modules/network-incidents';
 import {
   createMemberStatus,
@@ -649,6 +650,8 @@ registerPrivacyExecutors(
 );
 // MOD-16-API-05a (P-0702): placing and releasing a legal hold run on approval.
 registerLegalHoldExecutors(adminAccess.approvalRegistry);
+// MOD-17-API-04 (P-0773): IP rule create, update and remove under security.ip_lists.
+registerIpRuleExecutors(adminAccess.approvalRegistry);
 // P-0757 (MOD-16 rule 28): birth-date rectification from a privacy request, under approval.
 registerBirthDateRectifyExecutor(adminAccess.approvalRegistry);
 registerBroadcastExecutors(adminAccess.approvalRegistry);
@@ -1300,6 +1303,7 @@ const app = createApp({
     },
     // MOD-17-API-05 (P-0656, TRX-437): the security incidents register.
     networkIncidents: postgresIncidents(adminDatabase),
+    networkIpRules: createIpRuleReads(adminDatabase),
     safetyReports: {
       reports: safetyReports,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
