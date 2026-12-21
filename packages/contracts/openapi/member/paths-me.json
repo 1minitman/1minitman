@@ -157,7 +157,7 @@
         ],
         "x-rate-limit-policy": null,
         "summary": "The signed-in member",
-        "description": "Identity, status, role, plan, onboarding step and language. `deletion_scheduled_for` is present only while the account is `deletion_pending` (rule 26).",
+        "description": "Identity, status, role, plan, onboarding step and language. `deletion_scheduled_for` is present only while the account is `deletion_pending` (rule 26). `presence_pref` and `status_note` are the member’s own D2 status as `PUT /v1/me/status` answers it (GAP-MOD07-41).",
         "responses": {
           "200": {
             "description": "The member.",
@@ -8071,6 +8071,15 @@
           },
           "upgrade_progress": {
             "$ref": "#/components/schemas/UpgradeProgress"
+          },
+          "presence_pref": {
+            "$ref": "#/components/schemas/Presence"
+          },
+          "status_note": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -8090,7 +8099,9 @@
           "profile",
           "media",
           "prompts",
-          "upgrade_progress"
+          "upgrade_progress",
+          "presence_pref",
+          "status_note"
         ]
       },
       "Profile": {
@@ -8295,6 +8306,15 @@
         "required": [
           "premium",
           "gold"
+        ]
+      },
+      "Presence": {
+        "type": "string",
+        "enum": [
+          "online",
+          "away",
+          "dnd",
+          "invisible"
         ]
       },
       "MeEntitlements": {
@@ -10684,15 +10704,6 @@
         "required": [
           "presence",
           "note"
-        ]
-      },
-      "Presence": {
-        "type": "string",
-        "enum": [
-          "online",
-          "away",
-          "dnd",
-          "invisible"
         ]
       },
       "MemberStatus": {
