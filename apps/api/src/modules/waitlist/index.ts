@@ -16,3 +16,18 @@ export {
   type WaitlistStore,
   type WaitlistStoreDeps,
 } from './infrastructure/waitlist-store';
+
+// MOD-15-API-08b (P-0645, TRX-428): the waitlist in the admin console ([ADM A29], rule 19).
+export { mountWaitlistAdminRoutes, type WaitlistAdminDeps } from './http/waitlist-admin-routes';
+export {
+  createWaitlistAdminStore,
+  INVITE_DAYS_KEY,
+  registerWaitlistExecutors,
+  WAITLIST_EXPORT_ACTION,
+  WAITLIST_EXPORT_KIND,
+  WAITLIST_EXPORT_MODULE,
+  WAITLIST_LAUNCH_ACTION,
+  waitlistExportExecutor,
+  waitlistLaunchExecutor,
+  type WaitlistAdminStore,
+} from './infrastructure/waitlist-admin';

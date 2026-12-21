@@ -156,5 +156,6 @@ export {
   memberUnbanExecutor,
   registerMemberAdminExecutors,
   type BanExecutorDeps,
+  type CaseLinkPort,
 } from './infrastructure/ban-executors';
 export { mountBanRoutes, type BanRoutesDeps } from './http/ban-routes';

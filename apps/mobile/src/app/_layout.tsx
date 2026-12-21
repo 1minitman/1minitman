@@ -8,6 +8,7 @@ import { useEffect } from 'react';
 import { LogBox } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { NetworkBanner } from '@/components/network-banner';
+import { StandingGuard } from '@/components/standing/standing-guard';
 import { AppProviders } from '@/providers/app-providers';
 import { useAppFonts } from '@/providers/fonts';
 import { initSentry, withSentry } from '@/lib/sentry';
@@ -39,6 +40,7 @@ function RootLayout() {
     <AppProviders>
       <StatusBar style="auto" />
       <NetworkBanner />
+      <StandingGuard />
       {/*
         The screens measure the safe area from here, below the banner: when the banner is up it
         already covers the status bar, and a screen must not leave that gap a second time.

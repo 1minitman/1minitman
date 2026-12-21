@@ -16,6 +16,16 @@ export interface FakeFactor {
   last_used_at: string | null;
 }
 
+/** A role key `GET /me` lists as a break-glass grant. */
+export const BREAK_GLASS_ROLE = 'break_glass';
+
+/** The id `GET /me` gives a role key: stable, so a test can name the role a view is shared with. */
+export const roleIdOf = (key: string) =>
+  `0191a2b3-c4d5-7e6f-8a9b-${[...key]
+    .reduce((hash, char) => (hash * 31 + char.charCodeAt(0)) % 0xffffffffffff, 7)
+    .toString(16)
+    .padStart(12, '0')}`;
+
 export interface FakeState {
   session: SessionKind;
   email: string;
@@ -193,11 +203,12 @@ const me = (state: FakeState) => {
       password_change_required: state.passwordChangeRequired,
     },
     roles: state.roleKeys.map((key) => ({
+      id: roleIdOf(key),
       key,
       name: key,
       scope: { kind: 'global', value: null },
       expires_at: null,
-      is_break_glass: false,
+      is_break_glass: key === BREAK_GLASS_ROLE,
     })),
     permissions: state.permissions.map((key) => ({
       key,

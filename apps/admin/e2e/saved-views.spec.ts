@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { answerApprovals } from './support/approvals';
 import { WIDTHS, violations } from './support/axe';
-import { fakeConsoleApi } from './support/console-api';
+import { BREAK_GLASS_ROLE, fakeConsoleApi, roleIdOf } from './support/console-api';
 import { fontsReady } from './support/fonts';
 import { ADA_EMAIL, answerMembers } from './support/members';
 import { answerRbac } from './support/rbac';
@@ -14,9 +14,10 @@ const open = async (
   page: Page,
   path = '/members',
   views: Parameters<typeof answerSavedViews>[1] = [],
+  roleKeys = ['super_admin'],
 ) => {
   await mockSystem(page);
-  const console = await fakeConsoleApi(page, { permissions: ['users.read'] });
+  const console = await fakeConsoleApi(page, { permissions: ['users.read'], roleKeys });
   answerRbac(console);
   answerApprovals(console);
   answerMembers(console);
@@ -118,6 +119,71 @@ test.describe('saved views (A09)', () => {
     ).toEqual(['"1000002"']);
     await expect(page.getByTestId('saved_views.select')).toHaveValue('');
     await expect(page.getByTestId('saved_views.select').locator('option')).toHaveCount(1);
+  });
+
+  test('sharing (P-0700): the dialog offers each held role but break-glass; a shared save sends its id; Only me sends null', async ({
+    page,
+  }) => {
+    const console = await open(
+      page,
+      '/members?status=active',
+      [],
+      ['moderator', 'support', BREAK_GLASS_ROLE],
+    );
+    await page.getByTestId('saved_views.save').click();
+    const share = page.getByTestId('saved_views.share_with');
+    await expect(share.locator('option')).toHaveText(['Only me', 'moderator', 'support']);
+    await expect(share).toHaveValue('');
+    await page.getByTestId('saved_views.name').fill('Team view');
+    await share.selectOption({ label: 'support' });
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Save view' }).click();
+    await expect(page.getByText('Saved “Team view”.')).toBeVisible();
+    await expect(page.getByTestId('saved_views.shared_with')).toHaveText('Shared with support');
+    // The dialog opens on "Only me" again.
+    await saveAs(page, 'Just mine');
+    expect(
+      console
+        .sent('POST /admin/v1/saved-views')
+        .map((body) => (body as { shared_role_id: unknown }).shared_role_id),
+    ).toEqual([roleIdOf('support'), null]);
+    await expect(page.getByTestId('saved_views.shared_with')).toHaveCount(0);
+    await expect(page.getByTestId('saved_views.stop_sharing')).toHaveCount(0);
+  });
+
+  test('stop sharing (P-0700): a PATCH of shared_role_id null with If-Match, also for a role no longer held; an update keeps the share', async ({
+    page,
+  }) => {
+    const console = await open(page, '/members', [
+      { name: 'Held', query: 'status=active', shared_role_id: roleIdOf('super_admin') },
+      // P-0723: a role the owner no longer holds; the API says the share is paused.
+      {
+        name: 'Gone',
+        query: 'status=banned',
+        shared_role_id: roleIdOf('old_team'),
+        share_active: false,
+      },
+    ]);
+    const select = page.getByTestId('saved_views.select');
+    await select.selectOption({ label: 'Held' });
+    await expect(page.getByTestId('saved_views.shared_with')).toHaveText('Shared with super_admin');
+    // Updating the filters sends the query only, so the share stays.
+    await page.getByTestId('members.order').selectOption('asc');
+    await page.getByTestId('saved_views.update').click();
+    await expect(page.getByText('Updated “Held”.')).toBeVisible();
+    await expect(page.getByTestId('saved_views.shared_with')).toHaveText('Shared with super_admin');
+
+    await select.selectOption({ label: 'Gone' });
+    await expect(page.getByTestId('saved_views.shared_with')).toHaveText(
+      "Not shared while you don't hold its role",
+    );
+    await page.getByTestId('saved_views.stop_sharing').click();
+    await expect(page.getByText('“Gone” is now only yours.')).toBeVisible();
+    await expect(page.getByTestId('saved_views.shared_with')).toHaveCount(0);
+    const patches = console.state.calls.filter((call) => call.method === 'PATCH');
+    expect(patches.map((call) => [call.path.slice(-2), call.body, call.ifMatch])).toEqual([
+      ['00', { query: 'order=asc&status=active' }, '"1000001"'],
+      ['01', { shared_role_id: null }, '"1000002"'],
+    ]);
   });
 
   test('no axe violations with the save dialog open, at every width', async ({ page }) => {

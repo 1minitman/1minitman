@@ -238,10 +238,16 @@ export const trustedContactAddRoute = createRoute({
   path: '/me/trusted-contacts',
   summary: 'Add a trusted contact (LG4)',
   description:
-    'Starts `waiting_opt_in` and queues exactly one opt-in message (rule 14). At most `trusted_contacts.max` live contacts and no duplicate number (rule 13): 409 `illegal_state`; 422 `validation` for an invalid number or the member’s own.',
+    'Starts `waiting_opt_in` and queues exactly one opt-in message (rule 14). At most `trusted_contacts.max` live contacts and no duplicate number (rule 13): 409 `illegal_state`; 422 `validation` for an invalid number or the member’s own; 404 `not_found` if the new contact is removed before it is read back (GAP-MOD13-23).',
   request: { body: json(AddTrustedContactRequestSchema) },
   responses: {
-    ...problemResponses(...memberGuardProblems(), 'validation', 'rate_limited', 'illegal_state'),
+    ...problemResponses(
+      ...memberGuardProblems(),
+      'validation',
+      'rate_limited',
+      'illegal_state',
+      'not_found',
+    ),
     201: { description: 'The new contact.', content: body(TrustedContactSchema) },
   },
 });
@@ -297,12 +303,12 @@ export const publicShareRoute = createRoute({
   tags: ['Website'],
   summary: 'The trusted contact’s page (LG5)',
   description:
-    'No login: the token is the key, and only its SHA-256 hash is looked up (rule 16), through `meetup_share_view()` (0142). Exactly what that function returns: the time, the place and the match’s verified card; after a missed check-in also the member’s number and the coarse area (two decimals, about 1 km). One 404 for an unknown, expired or revoked token (rule 19); `Cache-Control: no-store`. A view is counted by `meetup_share_viewed()`. The emergency number waits for GAP-MOD13-14.',
+    'No login: the token is the key, and only its SHA-256 hash is looked up (rule 16), through `meetup_share_view()` (0142). Exactly what that function returns: the time, the place and the match’s verified card; after a missed check-in also the member’s number and the coarse area (two decimals, about 1 km). One 404 for an unknown, expired or revoked token (rule 19); `Cache-Control: no-store`. A view is counted by `meetup_share_viewed()`. The emergency number waits for GAP-MOD13-14. 503 `dependency_unavailable` while the page service is not configured (GAP-MOD13-24).',
   security: NO_AUTH,
   [RATE_LIMIT_POLICY_EXTENSION]: 'share.read',
   request: { params: ShareTokenParamsSchema },
   responses: {
-    ...problemResponses('not_found', 'rate_limited'),
+    ...problemResponses('not_found', 'rate_limited', 'dependency_unavailable'),
     200: { description: 'The page.', content: body(PublicShareSchema) },
   },
 });

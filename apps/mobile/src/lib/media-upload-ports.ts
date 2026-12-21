@@ -2,15 +2,16 @@ import { MediaAssetStateSchema, MediaUploadSchema } from '@1minitman/contracts';
 import { CryptoDigestAlgorithm, digest } from 'expo-crypto';
 import { api, parseResponse } from './api';
 import { clientError } from './errors';
-import type { PreparedFile, UploadPorts } from './media-upload';
+import { createPrepare } from './media-picker';
+import type { UploadPorts } from './media-upload';
 import { useNetworkStore } from './network';
 
 /**
  * The upload client's ports on the device (MOD-04-MOB-02b, P-0669): the API through the signed
  * member client, the `PUT` through XMLHttpRequest (React Native's `fetch` reports no upload
  * progress), the file's bytes through `fetch(uri)`, the hash through expo-crypto, the connection
- * through the network store. `prepare` needs the image manipulator and the picker, which arrive
- * with the native modules (P-0668); until then it refuses, so nothing half-prepared is sent.
+ * through the network store. `prepare` re-encodes every photo through the image manipulator
+ * (media-picker.ts, P-0668).
  */
 
 type Call = (
@@ -54,8 +55,7 @@ export const xhrPut: PutRequest = (url, headers, body, onProgress) =>
 export const createUploadPorts = (
   client: UploadClient,
   put: PutRequest = xhrPut,
-  prepare: UploadPorts['prepare'] = () =>
-    Promise.reject<PreparedFile>(new Error('photos and clips are prepared once P-0668 lands')),
+  prepare: UploadPorts['prepare'] = createPrepare(),
 ): UploadPorts => ({
   prepare,
   readBytes: async (uri) => (await fetch(uri)).arrayBuffer(),

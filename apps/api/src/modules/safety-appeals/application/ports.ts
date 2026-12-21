@@ -29,6 +29,9 @@ export interface LiftRequest {
   /** The action row the restriction came from: the lift's row reverses it (rule 21). */
   reversesActionId: string | null;
   reason: string;
+  /** P-0681: a ban's overturn applies these when its unban runs (rule 25). */
+  decisionNote?: string | null;
+  memberMessageKey?: string | null;
 }
 
 /** Lifted (its action row), or a ban's unban sent for its second admin (rule 25: 202). */
@@ -39,7 +42,13 @@ export type LiftResult =
       /** P-0650: what waits for the appeal's commit (the account signal, billing); never rejects. */
       afterCommit?: () => Promise<void>;
     }
-  | { kind: 'pending_approval'; approvalId: string; expiresAt: string };
+  | {
+      kind: 'pending_approval';
+      approvalId: string;
+      expiresAt: string;
+      /** P-0681: the request's announcement, after the decision's transaction commits. */
+      afterCommit?: () => Promise<void>;
+    };
 
 /**
  * MOD-05's lift and unban commands (#395, #403), run in the appeal's transaction. Until they are on

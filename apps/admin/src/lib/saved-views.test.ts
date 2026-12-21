@@ -1,6 +1,14 @@
 import { describe, expect, test } from 'vitest';
 import type { MemberSearch } from './members';
-import { isCurrentView, searchOfView, viewNameError, viewQuery } from './saved-views';
+import type { AdminMe } from '@1minitman/contracts';
+import {
+  isCurrentView,
+  searchOfView,
+  shareOptions,
+  sharedWith,
+  viewNameError,
+  viewQuery,
+} from './saved-views';
 
 // A09's saved views (P-0693, TRX-470): the query a view saves and the search it opens.
 
@@ -70,5 +78,49 @@ describe('the name', () => {
     expect(viewNameError('   ')).toBe('empty');
     expect(viewNameError('x'.repeat(61))).toBe('long');
     expect(viewNameError(` ${'x'.repeat(60)} `)).toBeUndefined();
+  });
+});
+
+describe('sharing (P-0700, GAP-MOD01-71)', () => {
+  const MOD = '0191a2b3-c4d5-7e6f-8a9b-00000000000a';
+  const SUPPORT = '0191a2b3-c4d5-7e6f-8a9b-00000000000b';
+  const GLASS = '0191a2b3-c4d5-7e6f-8a9b-00000000000c';
+  const role = (
+    id: string,
+    name: string,
+    over: Partial<AdminMe['roles'][number]> = {},
+  ): AdminMe['roles'][number] => ({
+    id,
+    key: name.toLowerCase(),
+    name,
+    scope: { kind: 'global', value: null },
+    expires_at: null,
+    is_break_glass: false,
+    ...over,
+  });
+
+  test('each held role once, in order, never a break-glass grant', () => {
+    expect(
+      shareOptions([
+        role(MOD, 'Moderator', { scope: { kind: 'country', value: 'NG' } }),
+        role(SUPPORT, 'Support'),
+        role(MOD, 'Moderator', { scope: { kind: 'country', value: 'GH' } }),
+        role(GLASS, 'Super admin', { is_break_glass: true }),
+      ]),
+    ).toEqual([
+      { id: MOD, name: 'Moderator' },
+      { id: SUPPORT, name: 'Support' },
+    ]);
+    expect(shareOptions([])).toEqual([]);
+  });
+
+  test('a shared view names its role while live; paused when the API says the owner lost it; unknown when /me lacks it; private is undefined', () => {
+    const options = [{ id: MOD, name: 'Moderator' }];
+    expect(sharedWith(MOD, true, options)).toEqual({ kind: 'role', name: 'Moderator' });
+    // P-0723: the API's share_active decides, before the role list.
+    expect(sharedWith(MOD, false, options)).toEqual({ kind: 'paused' });
+    expect(sharedWith(SUPPORT, false, options)).toEqual({ kind: 'paused' });
+    expect(sharedWith(SUPPORT, true, options)).toEqual({ kind: 'unknown' });
+    expect(sharedWith(null, null, options)).toBeUndefined();
   });
 });

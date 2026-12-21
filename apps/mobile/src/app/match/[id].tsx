@@ -8,16 +8,18 @@ import {
 } from '@1minitman/ui-native';
 import { useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Image, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
+import { playChime } from '@/lib/chime';
 import { discoveryCalls, timeLeft } from '@/lib/discovery';
 import { messageKeyFor, toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
 import { messageOr, useTranslate } from '@/lib/i18n';
+import { SETTINGS_KEY, settingsCalls } from '@/lib/settings';
 
 /**
  * D5 It's a match (MOD-07-MOB-07, P-0677), opened from D1 when a reaction completes a match.
@@ -25,8 +27,9 @@ import { messageOr, useTranslate } from '@/lib/i18n';
  * other member's photo and name show with the time left for the intro (`intro_expires_at`),
  * updated each minute. It is plain text a screen reader reads on focus, not a live region, so
  * it is not announced every minute. "Keep browsing" goes back to the deck.
- * Not here yet: the `match-chime` (an audio module, with the native batch after the reset;
- * GAP-MOD07-38), "Skip intro, open chat" (MOD-08's chat) and the maybe match's two sides (MF1,
+ * The match chime plays once with it when the member has sounds on (`sounds_enabled`, off by
+ * default; plan §3.3 and §7 D5), and the silent switch silences it (P-0668, GAP-MOD07-38).
+ * Not here yet: "Skip intro, open chat" (MOD-08's chat) and the maybe match's two sides (MF1,
  * MOD-07-MOB-08); a maybe reads as one here.
  */
 export default function MatchScreen() {
@@ -44,6 +47,20 @@ export default function MatchScreen() {
   const enter = useSharedValue(still ? 1 : 0);
 
   const ready = match.data !== undefined;
+  // Sounds are off unless the member turned them on; no answer means no sound.
+  const settings = useQuery({
+    queryKey: SETTINGS_KEY,
+    queryFn: settingsCalls.settings,
+    staleTime: 60_000,
+  });
+  const soundsOn = settings.data?.sounds_enabled === true;
+  // The chime plays once per screen, not again when the settings or reduce motion change.
+  const chimed = useRef(false);
+  useEffect(() => {
+    if (!ready || !soundsOn || chimed.current) return;
+    chimed.current = true;
+    playChime();
+  }, [ready, soundsOn]);
   // Once the match is there: the mark comes in and the haptic plays, once.
   useEffect(() => {
     if (!ready) return;

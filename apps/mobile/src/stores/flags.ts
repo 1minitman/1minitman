@@ -2,9 +2,9 @@ import { create } from 'zustand';
 
 /**
  * The public feature flags the shell reads, by their `feature_flags` key. The values here are
- * what the app shows before it has been told anything: the Groups tab is visible. The config
- * task of MOD-02 writes the values `GET /v1/config` returns with `setFlags`; nothing in this
- * file calls the API.
+ * what the app shows before it has been told anything: the Groups tab is visible. The
+ * configuration (`lib/config.ts`, P-0714) writes the values `GET /v1/config` returns, from its
+ * cache at launch and from each answer; nothing in this file calls the API.
  */
 export interface ShellFlags {
   'groups.enabled': boolean;

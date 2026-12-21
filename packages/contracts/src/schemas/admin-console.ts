@@ -85,6 +85,13 @@ export const AdminSavedViewSchema = z
     shared_role_id: z.uuid().nullable(),
     /** False for the admin's own view; true for one another admin shared with a role they hold. */
     shared: z.boolean(),
+    /**
+     * On the owner's own shared view: whether it is shared now, that is whether the owner still
+     * holds `shared_role_id` through a live grant (P-0723, TRX-502). While false, the view
+     * shows to no one else; `shared_role_id` is kept, so sharing resumes if the role comes back.
+     * Null on a view that is not shared, and on another admin's view.
+     */
+    share_active: z.boolean().nullable(),
     created_at: TimestampSchema,
     updated_at: TimestampSchema,
     /**

@@ -446,13 +446,15 @@ describe.skipIf(!url)('the admin pipeline on PostgreSQL (rules 1-3, 6, 49)', () 
     });
     // The name is the role's row (GAP-MOD01-22 c): the console shows it, never the key.
     const [role] = await database.db
-      .select({ name: adminRoles.name })
+      .select({ id: adminRoles.id, name: adminRoles.name })
       .from(adminRoles)
       .where(eq(adminRoles.key, 'super_admin'));
     expect(role?.name).toBeTruthy();
     expect(role?.name).not.toBe('super_admin');
+    // The role's id (GAP-MOD01-71, P-0700): what a saved view is shared with.
     expect(me?.roles).toEqual([
       {
+        id: role!.id,
         key: 'super_admin',
         name: role!.name,
         scope: { kind: 'global', value: null },
@@ -516,6 +518,26 @@ describe.skipIf(!url)('the admin pipeline on PostgreSQL (rules 1-3, 6, 49)', () 
     expect((await access.readMe(bare.adminId, bare.sessionId))?.permissions).toEqual([]);
     // Another admin's session is not this admin's: no answer.
     expect(await access.readMe(bare.adminId, holder.sessionId)).toBeNull();
+  });
+
+  test('GET /me: a scoped grant carries the same role id as a global one (GAP-MOD01-71)', async () => {
+    const scoped = await makeAdmin('scopedme', 'super_admin', { kind: 'country', value: 'NG' });
+    const access = createAdminAccess({ appEnv: 'staging', database });
+    const [role] = await database.db
+      .select({ id: adminRoles.id })
+      .from(adminRoles)
+      .where(eq(adminRoles.key, 'super_admin'));
+    const me = await access.readMe(scoped.adminId, scoped.sessionId);
+    expect(me?.roles).toEqual([
+      expect.objectContaining({
+        id: role!.id,
+        key: 'super_admin',
+        scope: { kind: 'country', value: 'NG' },
+      }),
+    ]);
+    // The share target is the role, not the grant: the holder's global grant names the same id.
+    const holderMe = await access.readMe(holder.adminId, holder.sessionId);
+    expect(holderMe?.roles.map((r) => r.id)).toEqual([role!.id]);
   });
 
   test('every admin operation: 401 without the cookie, and refused without its permission', async () => {

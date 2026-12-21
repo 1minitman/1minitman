@@ -85,6 +85,7 @@ const unwired: AdminSignInWiring = {
 
 /** Without an engine, every approval route refuses (the document still lists them). */
 const unwiredApprovals: ApprovalEngine = {
+  requestInTx: down,
   request: down,
   approve: down,
   reject: down,

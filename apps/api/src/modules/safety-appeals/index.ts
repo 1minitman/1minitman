@@ -64,3 +64,4 @@ export { mountAppealRoutes, type AppealRoutesDeps } from './http/appeal-routes';
 export { appealScopeSql, postgresAppealStore } from './infrastructure/appeal-store';
 export { pendingCredits, unavailableLift } from './infrastructure/placeholders';
 export { mod05Lift, type AppealLiftDeps } from './infrastructure/lift';
+export { appealApprovalLink } from './infrastructure/approval-link';
