@@ -280,16 +280,17 @@ describe('PM1 Edit profile', () => {
     );
     expect(screen.getByText('Long-term')).toBeOnTheScreen();
     expect(screen.getByText('2 of 3 answered')).toBeOnTheScreen();
-    // PM8 is not built: the prompts row is display-only.
-    expect(screen.getByTestId('pm1.prompts').props.accessibilityRole).toBeUndefined();
-    expect(screen.getByTestId('pm1.prompts').props.onPress).toBeUndefined();
+    // PM8 (P-0799): the prompts row opens it.
+    expect(screen.getByTestId('pm1.prompts').props.accessibilityRole).toBe('button');
+    await fireEvent.press(screen.getByTestId('pm1.prompts'));
+    expect(mockRouter.push).toHaveBeenCalledWith('/profile/prompts');
     // PM3 is: the nickname and the intention open it.
     for (const row of ['pm1.nickname', 'pm1.intention']) {
       expect(screen.getByTestId(row).props.accessibilityRole).toBe('button');
       await fireEvent.press(screen.getByTestId(row));
       expect(mockRouter.push).toHaveBeenLastCalledWith('/profile/about');
     }
-    expect(screen.getAllByText('›', { includeHiddenElements: true })).toHaveLength(2);
+    expect(screen.getAllByText('›', { includeHiddenElements: true })).toHaveLength(3);
   });
 
   it('offline it says so and nothing moves', async () => {
