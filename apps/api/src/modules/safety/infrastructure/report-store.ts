@@ -16,7 +16,7 @@ import type {
   ReportTx,
   ResolvedSubject,
 } from '../application/report-ports';
-import { MONEY_REASONS, UNRESOLVED_SUBJECTS } from '../domain/reports';
+import { MONEY_REASONS } from '../domain/reports';
 
 // PostgreSQL side of reports (MOD-09-API-04, P-0486). Every statement runs in the member's own
 // transaction (`withMemberTx`): `report_evidence` takes INSERTs only, on the caller's own report
@@ -49,7 +49,6 @@ const reportTx = (
   const owner = async (
     input: Parameters<ReportTx['resolveSubject']>[0],
   ): Promise<ResolvedSubject | null> => {
-    if (UNRESOLVED_SUBJECTS.includes(input.subject_type)) return null;
     switch (input.subject_type) {
       case 'user':
         return input.reported_user_id ? { reportedUserId: input.reported_user_id } : null;
@@ -81,6 +80,80 @@ const reportTx = (
              AND kind IN ('photo', 'clip', 'voice_prompt') AND status = 'active'`);
         return row ? { reportedUserId: row.owner } : null;
       }
+      case 'group_message': {
+        // P-0738: a message of a live group the caller is an active member of, sent since they
+        // joined (the room as they saw it; 0217 freezes the same window). Never a system or a
+        // deleted message.
+        const row = await one<{ sender: string }>(sql`
+          SELECT m.sender_id::text AS sender
+            FROM group_messages m
+            JOIN group_members gm ON gm.group_id = m.group_id AND gm.user_id = ${memberId}::uuid
+                                 AND gm.status = 'active'
+            JOIN groups g ON g.id = m.group_id
+           WHERE m.id = ${input.subject_id}::uuid
+             AND m.sender_id IS NOT NULL AND m.deleted_at IS NULL
+             AND m.created_at >= gm.joined_at
+             AND g.deleted_at IS NULL AND g.status IN ('active', 'paused')
+           LIMIT 1`);
+        return row ? { reportedUserId: row.sender, groupMessage: true } : null;
+      }
+      case 'meetup': {
+        // P-0738: a meet-up the caller takes part in. A date is about the other person; a group
+        // meet-up about its organiser, or about the participant the caller names. A name that is
+        // not a participant is the same null as an unknown meet-up (coordinator, Q3), so nothing
+        // tells who takes part.
+        const row = await one<{
+          kind: string;
+          created_by: string;
+          other: string | null;
+          in_date: boolean;
+          in_group: boolean;
+          named: boolean;
+        }>(sql`
+          SELECT m.kind::text AS kind, m.created_by::text AS created_by,
+                 (CASE WHEN c.user_a = ${memberId}::uuid THEN c.user_b
+                       WHEN c.user_b = ${memberId}::uuid THEN c.user_a END)::text AS other,
+                 (m.kind = 'date' AND EXISTS (
+                    SELECT 1 FROM conversation_participants p
+                     WHERE p.conversation_id = m.conversation_id
+                       AND p.user_id = ${memberId}::uuid)) AS in_date,
+                 (m.kind = 'group' AND (
+                    m.created_by = ${memberId}::uuid
+                    OR EXISTS (SELECT 1 FROM meetup_rsvps r
+                                WHERE r.meetup_id = m.id AND r.user_id = ${memberId}::uuid)
+                    OR EXISTS (SELECT 1 FROM group_members gm
+                                WHERE gm.group_id = m.group_id AND gm.user_id = ${memberId}::uuid
+                                  AND gm.status = 'active'))) AS in_group,
+                 (${input.reported_user_id ?? null}::uuid IS NOT NULL AND (
+                    m.created_by = ${input.reported_user_id ?? null}::uuid
+                    OR EXISTS (SELECT 1 FROM meetup_rsvps r
+                                WHERE r.meetup_id = m.id
+                                  AND r.user_id = ${input.reported_user_id ?? null}::uuid
+                                  AND r.status IN ('going', 'maybe', 'invited')))) AS named
+            FROM meetups m LEFT JOIN conversations c ON c.id = m.conversation_id
+           WHERE m.id = ${input.subject_id}::uuid`);
+        if (!row) return null;
+        if (row.in_date && row.other) return { reportedUserId: row.other };
+        if (!row.in_group) return null;
+        if (input.reported_user_id) {
+          return row.named ? { reportedUserId: input.reported_user_id } : null;
+        }
+        return { reportedUserId: row.created_by };
+      }
+      case 'group': {
+        // P-0738: a live group the caller can see (a member, or one not by invitation), and whose
+        // owner has not blocked them (as 0158's room). About the group: no member.
+        const row = await one<{ id: string }>(sql`
+          SELECT g.id::text AS id FROM groups g
+           WHERE g.id = ${input.subject_id}::uuid
+             AND g.deleted_at IS NULL AND g.status IN ('active', 'paused')
+             AND NOT is_blocked_pair(${memberId}::uuid, g.owner_id)
+             AND (g.join_rule <> 'invite'
+                  OR EXISTS (SELECT 1 FROM group_members gm
+                              WHERE gm.group_id = g.id AND gm.user_id = ${memberId}::uuid
+                                AND gm.status = 'active'))`);
+        return row ? { reportedUserId: null, groupId: row.id } : null;
+      }
       default:
         return null;
     }
@@ -92,6 +165,8 @@ const reportTx = (
       if (!subject) return null;
       // A reported member named in the request must be the subject's owner.
       if (input.reported_user_id && input.reported_user_id !== subject.reportedUserId) return null;
+      // A group (P-0738) is about no member: its visibility was the whole check.
+      if (subject.reportedUserId === null) return subject;
       if (subject.reportedUserId === memberId) return subject;
       // Rule 1, TRX-278: a member who has blocked the caller is unknown to them; a member the caller
       // has blocked can still be reported. `is_blocked_pair` sees both directions, `blocks` (RLS)
@@ -144,6 +219,46 @@ const reportTx = (
                 ${input.also_block}, ${severity}, ${slaDueAt.toISOString()}::timestamptz)
         RETURNING id::text AS id, public_ref`);
       return { id: row!.id, publicRef: row!.public_ref, status: 'open' };
+    },
+
+    async freezeGroupMessages(reportId) {
+      const row = await one<{ frozen: number }>(sql`
+        SELECT freeze_report_group_messages(${reportId}::uuid, ${memberId}::uuid) AS frozen`);
+      return row?.frozen ?? 0;
+    },
+
+    async openOrJoinGroupCase({ id, groupId, severity, slaDueAt }) {
+      // One open review case per group's reports; two reports at once take turns (as GAP-MOD09-37).
+      await tx.execute(sql`
+        SELECT pg_advisory_xact_lock(hashtextextended(${`reports.group_case:${groupId}`}, 0))`);
+      const open = await one<{ id: string }>(sql`
+        SELECT c.id::text AS id FROM moderation_cases c
+          JOIN reports r ON c.source_table = 'reports' AND r.id = c.source_id
+         WHERE c.kind = 'group_review' AND r.subject_type = 'group'
+           AND r.subject_id = ${groupId}::uuid
+           AND c.status IN ('queued', 'claimed', 'awaiting_member')
+         ORDER BY c.created_at, c.id LIMIT 1 FOR UPDATE OF c`);
+      let caseId: string;
+      if (open) {
+        caseId = open.id;
+        await tx.execute(sql`
+          UPDATE moderation_cases
+             SET priority = GREATEST(priority, ${severity}::smallint),
+                 sla_due_at = LEAST(sla_due_at, ${slaDueAt.toISOString()}::timestamptz)
+           WHERE id = ${caseId}::uuid`);
+      } else {
+        const opened = await one<{ id: string }>(sql`
+          INSERT INTO moderation_cases (kind, subject_user_id, source_table, source_id, priority,
+                                        country, status, sla_due_at)
+          VALUES ('group_review', NULL, 'reports', ${id}::uuid, ${severity},
+                  (SELECT u.country FROM groups g JOIN users u ON u.id = g.owner_id
+                    WHERE g.id = ${groupId}::uuid), 'queued',
+                  ${slaDueAt.toISOString()}::timestamptz)
+          RETURNING id::text AS id`);
+        caseId = opened!.id;
+      }
+      await tx.execute(sql`UPDATE reports SET case_id = ${caseId}::uuid WHERE id = ${id}::uuid`);
+      return caseId;
     },
 
     async freezeMessages(reportId) {

@@ -7,6 +7,7 @@ import {
   AdminSpotlightTurnSchema,
   DeckQuerySchema,
   DeckSchema,
+  HiddenMemberPageSchema,
   LikesFilterSchema,
   LikesPageSchema,
   LikesQuerySchema,
@@ -24,6 +25,7 @@ import {
   UserIdParamsSchema,
 } from '../schemas/discovery';
 import { IdempotencyHeadersSchema } from '../schemas/headers';
+import { CursorQuerySchema } from '../schemas/pagination';
 import { MatchSummarySchema } from '../schemas/messaging';
 import {
   ADMIN_PERMISSION_EXTENSION,
@@ -151,6 +153,23 @@ export const specHideRoute = createRoute({
   responses: {
     ...problemResponses(...memberGuardProblems(), 'not_found'),
     204: { description: 'Hidden.' },
+  },
+});
+
+export const myHiddenRoute = createRoute({
+  ...member,
+  method: 'get',
+  path: '/me/hidden',
+  summary: 'The people the caller hid (H5)',
+  description:
+    'Members hidden from My Specs (D4), newest first: the counterpart of ' +
+    '`DELETE /v1/me/hidden/{userId}`. Nickname and photo are null for someone no longer shown ' +
+    'to the caller (deleted, blocked either way, or their profile hidden); the row stays so it ' +
+    "can be shown again. The blocked list is MOD-09's `GET /v1/me/blocked`.",
+  request: { query: CursorQuerySchema },
+  responses: {
+    ...problemResponses('validation', ...memberGuardProblems()),
+    200: { description: 'One page of hidden members.', content: json(HiddenMemberPageSchema) },
   },
 });
 

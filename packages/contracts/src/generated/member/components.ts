@@ -49,6 +49,29 @@ export interface components {
             /** Format: date-time */
             url_expires_at: string | null;
         };
+        Preferences: {
+            show_me: components["schemas"]["Interest"];
+            age_min: number;
+            age_max: number;
+            max_distance_km: number;
+            intentions: components["schemas"]["Intention"][];
+            verified_only: boolean;
+            active_this_week: boolean;
+            /** @description Gold (`discovery.international`); stored from a verified member (TRX-068). */
+            include_international: boolean;
+            open_to_long_distance: boolean;
+            open_to_relocating: boolean;
+            open_when_travelling: boolean;
+            /** @description The options the member is open to, per set that can be a deal-breaker. */
+            options: {
+                [key: string]: string[];
+            };
+            /** @description Sets that must match (Premium, `profile.premium_sections`; stored from a verified member, TRX-068). Each needs options in `options`. */
+            dealbreakers: string[];
+            languages: string[];
+        };
+        /** @enum {string} */
+        Interest: "men" | "women" | "both";
         /** @enum {string} */
         Intention: "long_term" | "long_open_short" | "short_term" | "friends" | "figuring_out";
         MemberTrial: {
@@ -621,7 +644,7 @@ export interface components {
             /** Format: uuid */
             blocked_user_id: string;
             /** @enum {string} */
-            surface: "chat_actions" | "spec_profile" | "dm_thread" | "call_ended" | "group" | "report";
+            surface: "chat_actions" | "spec_profile" | "dm_thread" | "call_ended" | "group" | "report" | "blocked_list";
         };
         CallFeedbackRequest: {
             feeling: components["schemas"]["CallFeeling"];
@@ -906,9 +929,17 @@ export interface components {
             prompt_answer_id?: string;
         };
         DiscoveryCount: {
+            /** @description A multiple of 5 rounded down from 5 up, or 999 with `more`; 0 for none and below the floor. */
             count: number;
             /** @description True when more than 999 members match (GAP-MOD04-09). */
             more: boolean;
+            /** @description True when 1 to 4 members match: `count` is then 0, never the number (the privacy floor, GAP-MOD07-44). False for a real zero. */
+            few: boolean;
+            /**
+             * @description Only on a draft count whose draft names deal-breakers: always false, as a draft is counted before deal-breakers (GAP-MOD07-45). Absent otherwise; the saved count applies the saved deal-breakers while `profile.premium_sections` is held.
+             * @enum {boolean}
+             */
+            dealbreakers_applied?: false;
         };
         Deck: {
             tab: components["schemas"]["DeckTab"];
@@ -1561,29 +1592,6 @@ export interface components {
                 [key: string]: string[];
             };
         };
-        Preferences: {
-            show_me: components["schemas"]["Interest"];
-            age_min: number;
-            age_max: number;
-            max_distance_km: number;
-            intentions: components["schemas"]["Intention"][];
-            verified_only: boolean;
-            active_this_week: boolean;
-            /** @description Gold (`discovery.international`); stored from a verified member (TRX-068). */
-            include_international: boolean;
-            open_to_long_distance: boolean;
-            open_to_relocating: boolean;
-            open_when_travelling: boolean;
-            /** @description The options the member is open to, per set that can be a deal-breaker. */
-            options: {
-                [key: string]: string[];
-            };
-            /** @description Sets that must match (Premium, `profile.premium_sections`; stored from a verified member, TRX-068). Each needs options in `options`. */
-            dealbreakers: string[];
-            languages: string[];
-        };
-        /** @enum {string} */
-        Interest: "men" | "women" | "both";
         LapseChoices: {
             subscription_id: string;
             /** @enum {string} */
@@ -1902,6 +1910,23 @@ export interface components {
                 /** Format: date-time */
                 checked_at: string;
             } | null;
+        };
+        HiddenMemberPage: {
+            items: components["schemas"]["HiddenMember"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        HiddenMember: {
+            /** Format: uuid */
+            user_id: string;
+            nickname: string | null;
+            photo_url: string | null;
+            /** Format: date-time */
+            photo_url_expires_at: string | null;
+            /** Format: date-time */
+            hidden_at: string;
         };
         LikesFilter: {
             sort: components["schemas"]["LikesSort"];

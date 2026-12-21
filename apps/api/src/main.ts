@@ -31,6 +31,7 @@ import {
   createDiscoveryModule,
   databaseAppliedSpecConsent,
   createHideList,
+  HIDDEN_LIST,
   createLikes,
   createLikesSettings,
   createMatchViews,
@@ -144,6 +145,8 @@ import {
   createAdminDeletionReads,
   createAdminLegalHoldReads,
   createAdminPrivacyRequestStore,
+  createAdminConsentReceiptReads,
+  createConsentReceiptStore,
   createAdminRetentionReads,
   createMemberConsents,
   createMemberDeletion,
@@ -274,6 +277,7 @@ import {
 } from './platform/auth';
 import { createRedisIdempotencyStore } from './platform/idempotency';
 import { createLogger } from './platform/logger';
+import { createCursorCodec } from './platform/pagination';
 import { createR2Storage, DEFAULT_DOWNLOAD_URL_SECONDS, r2ConfigFromEnv } from './platform/storage';
 import { createTranslationsModule, snapshotStoreFromEnv, icuProblem } from './modules/translations';
 import { createPlans, postgresPlansStore } from './modules/billing-plans';
@@ -920,6 +924,8 @@ const safetyReports = postgresSafetyReports({
   database: adminDatabase,
   config: platformConfig.remoteConfig,
   ...(variantSigner ? { signer: variantSigner } : {}),
+  // P-0760: screenshots (kind evidence) are signed in `originals`, where media.process keeps them.
+  ...(exportsStorage ? { storage: exportsStorage } : {}),
 });
 // MOD-13-API-09: A15, the safety desk on the admin database; a write announces
 // `escalation.updated` on the admin hub after it commits.
@@ -1199,6 +1205,8 @@ const app = createApp({
       cipher: fieldKeys ? createFieldCipher(fieldKeys) : null,
       appEnv: env.APP_ENV,
     }),
+    // MOD-16-API-06 (P-0706, TRX-484): W03's consent receipts (never an IP or a user agent).
+    consentReceipts: createConsentReceiptStore(database),
     // MOD-11-API-07 (P-0559, TRX-344): the website newsletter (double opt-in, W03 by the outbox).
     newsletter: postgresNewsletterStore({
       database,
@@ -1615,7 +1623,10 @@ const app = createApp({
     memberCalls: { flags: platformConfig.flags },
     discoveryReactions: discovery.reactions,
     // MOD-07-API-05: the hide list (H5).
-    discoveryHideList: createHideList(postgresHiddenProfiles(database)),
+    discoveryHideList: createHideList(postgresHiddenProfiles(database), {
+      codec: createCursorCodec({ ...HIDDEN_LIST, kind: 'timestamp' }),
+      signer: cardPhotoSigner,
+    }),
     // MOD-07-API-06: the likes summary and filter.
     discoveryLikesSettings: createLikesSettings({
       reader: postgresLikesReader(database),
@@ -1644,6 +1655,8 @@ const app = createApp({
     privacyDeletions: createAdminDeletionReads(adminDatabase),
     // MOD-16-API-05a (P-0702): A36 legal holds; never the subject's own data.
     privacyLegalHolds: createAdminLegalHoldReads(adminDatabase),
+    // MOD-16-API-06 (P-0706): the consent receipts list.
+    consentReceiptReads: createAdminConsentReceiptReads(adminDatabase),
     // MOD-16-API-05b (P-0703): the A36 register; completing an erase_account request ends the
     // member's sessions through the token service, as "Erase now" does.
     privacyRequests: createAdminPrivacyRequestStore(adminDatabase, {
