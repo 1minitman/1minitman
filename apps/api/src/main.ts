@@ -50,7 +50,8 @@ import {
   redisRefillQueue,
   resolverDeckEntitlements,
   specQuotaPort,
-  noPendingActionCapture,
+  pendingActionCaptureVia,
+  reactionReplayer,
   postgresRestrictionCheck,
   redisPresence,
   redisUnreadBadge,
@@ -329,6 +330,7 @@ import {
 } from './modules/member-administration';
 import {
   badgePaymentFor,
+  capturePendingAction,
   createPhoneStep,
   ensureDraft,
   markStepDone,
@@ -384,14 +386,6 @@ const database = createDatabase({
   applicationName: 'api',
   instrument: telemetry.instrumentSql,
 });
-// MOD-06-API-08 (TRX-229): replays a verified member's gated Like or Somewhat once. MOD-07
-// registers its replayer here; until then none is registered and those actions wait.
-const pendingReplay = postgresPendingReplay(database, [], (error, actionId) =>
-  logger.warn('pending action replay failed', {
-    action_id: actionId,
-    error: error instanceof Error ? error.name : 'unknown',
-  }),
-);
 // The admin surface has its own pool and login; admin modules take it through withAdminTx.
 const adminDatabase = createDatabase({
   url: env.ADMIN_DATABASE_URL,
@@ -961,8 +955,8 @@ const analytics = createAnalyticsModule({
   remoteConfig: platformConfig.remoteConfig,
 });
 // Reactions, Undo and Rewind (MOD-07-API-04): the Redis served set, the restriction read, the
-// N01–N03 outbox and the match events after commit. A refused Like's pending action is not stored until MOD-06's store
-// is wired (PLACEHOLDER, GAP-MOD07-18).
+// N01–N03 outbox and the match events after commit. A refused Like's pending action is stored in
+// the reaction's transaction by MOD-06's store (P-0776, GAP-MOD07-18).
 const discovery = createDiscoveryModule({
   database,
   redis,
@@ -970,10 +964,21 @@ const discovery = createDiscoveryModule({
   publish: (memberId, frame) =>
     withTimeout(gateway.publishToUser(memberId, frame), REALTIME_REDIS_TIMEOUT_MS, 'publish'),
   logger,
-  pendingCapture: noPendingActionCapture,
+  pendingCapture: pendingActionCaptureVia(capturePendingAction),
   // GAP-MOD07-21: a member restricted from discovery or new conversations cannot react.
   restrictionCheckFor: postgresRestrictionCheck,
 });
+// MOD-06-API-08 (TRX-229): replays a verified member's gated Like or Somewhat once, through
+// MOD-07's live reaction path (P-0776, GAP-MOD07-19: the replayer registered).
+const pendingReplay = postgresPendingReplay(
+  database,
+  [reactionReplayer(discovery.reactions)],
+  (error, actionId) =>
+    logger.warn('pending action replay failed', {
+      action_id: actionId,
+      error: error instanceof Error ? error.name : 'unknown',
+    }),
+);
 
 // P-0618 (TRX-403), the deck's wiring follow-up: the cards' photo signer (MOD-04's variant
 // signer, null without storage) and the consent port (applied by `shared_spec_keys()` in the
