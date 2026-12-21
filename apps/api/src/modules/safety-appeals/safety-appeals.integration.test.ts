@@ -599,11 +599,18 @@ describe.skipIf(!url)('A16 appeals on PostgreSQL', () => {
 
   test('evidence: frozen screenshots, signed, watermarked, no-store, one audit row per open', async () => {
     const one = await appealed('suspended');
-    const [media] = await database.db.execute<{ id: string }>(sql`
-      INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status, variants)
-      VALUES (${one.userId}::uuid, 'evidence', ${`t/${run}/ev`}, 'image/jpeg', 1000, 'active',
-              ${JSON.stringify({ original: { key: `u/${one.userId}/ev.jpg` } })}::jsonb)
-      RETURNING id::text AS id`);
+    // Evidence as media.process leaves it (P-0760): active, the clean copy in `originals` at its
+    // `u/<member>/<media>` key, no renditions. One more is still processing: no link yet.
+    const evidence = async (status: string) => {
+      const id = crypto.randomUUID();
+      await database.db.execute(sql`
+        INSERT INTO media_assets (id, user_id, kind, storage_key, mime_type, bytes, status)
+        VALUES (${id}::uuid, ${one.userId}::uuid, 'evidence', ${`u/${one.userId}/${id}`},
+                'image/jpeg', 1000, ${status}::media_status_t)`);
+      return { id };
+    };
+    const media = await evidence('active');
+    const pending = await evidence('processing');
     // The admin API may only read evidence (0097's grants): the member's upload is the owner's.
     const owner = postgres(process.env.DATABASE_MIGRATION_URL ?? '', {
       max: 1,
@@ -611,8 +618,9 @@ describe.skipIf(!url)('A16 appeals on PostgreSQL', () => {
     });
     try {
       await owner`
-        INSERT INTO appeal_evidence (appeal_id, media_id, caption)
-        VALUES (${one.appealId}::uuid, ${media!.id}::uuid, 'The chat')`;
+        INSERT INTO appeal_evidence (appeal_id, media_id, caption, created_at)
+        VALUES (${one.appealId}::uuid, ${media.id}::uuid, 'The chat', now() - interval '1 second'),
+               (${one.appealId}::uuid, ${pending.id}::uuid, 'Later', now())`;
     } finally {
       await owner.end();
     }
@@ -628,10 +636,11 @@ describe.skipIf(!url)('A16 appeals on PostgreSQL', () => {
         {
           caption: 'The chat',
           media: {
-            media_id: media!.id,
-            url: `https://signed.example.test/variants/u/${one.userId}/ev.jpg`,
+            media_id: media.id,
+            url: `https://signed.example.test/originals/u/${one.userId}/${media.id}`,
           },
         },
+        { caption: 'Later', media: { media_id: pending.id, url: null, url_expires_at: null } },
       ],
     });
     expect(await auditOf(one.appealId)).toEqual(['appeal.evidence.view']);
