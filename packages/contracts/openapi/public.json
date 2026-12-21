@@ -93,7 +93,8 @@
                     "provider_email_unverified",
                     "voip_blocked",
                     "not_allowed",
-                    "self"
+                    "self",
+                    "self_lockout"
                   ]
                 },
                 "message": {
