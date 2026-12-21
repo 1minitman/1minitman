@@ -25,7 +25,14 @@ export const PrivacyRequestKindSchema = z.enum(PRIVACY_REQUEST_KINDS).openapi('P
 export type PrivacyRequestKind = z.infer<typeof PrivacyRequestKindSchema>;
 
 /** `privacy_requests.status` CHECK [SQL]. */
-export const PRIVACY_REQUEST_STATUSES = ['open', 'in_progress', 'completed', 'rejected'] as const;
+export const PRIVACY_REQUEST_STATUSES = [
+  'open',
+  'in_progress',
+  'completed',
+  'rejected',
+  // 0220 (P-0758, GAP-MOD16-45): withdrawn by the requester, recorded by the DPO; closed.
+  'withdrawn',
+] as const;
 export const PrivacyRequestStatusSchema = z
   .enum(PRIVACY_REQUEST_STATUSES)
   .openapi('PrivacyRequestStatus');
@@ -144,6 +151,12 @@ export const AdminPrivacyRequestRejectSchema = z
   .object({ reason: AdminReasonSchema })
   .strict()
   .openapi('AdminPrivacyRequestReject');
+
+/** `POST /privacy/requests/{id}/withdraw`: the requester's reason, as the DPO records it (P-0758). */
+export const AdminPrivacyRequestWithdrawSchema = z
+  .object({ reason: AdminReasonSchema })
+  .strict()
+  .openapi('AdminPrivacyRequestWithdraw');
 
 /** `POST /privacy/requests/{id}/reveal`: the reason is required (P-0713; GAP-MOD16-55). */
 export const AdminPrivacyRequestRevealRequestSchema = z
