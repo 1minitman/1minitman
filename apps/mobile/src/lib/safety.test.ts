@@ -1,4 +1,10 @@
-import { blockSurfaceOf, createBlockCalls, createReportCalls, reportContextOf } from './safety';
+import {
+  blockSurfaceOf,
+  createBlockCalls,
+  createListCalls,
+  createReportCalls,
+  reportContextOf,
+} from './safety';
 
 jest.mock('./sentry', () => ({ reportError: jest.fn() }));
 jest.mock('./auth/session', () => ({ unsignedApi: { GET: jest.fn() } }));
@@ -95,4 +101,55 @@ test('a person report: the body as the API takes it, with the key and the screen
   });
   expect(reportContextOf('block_sheet')).toBe('block_sheet');
   expect(reportContextOf('nowhere')).toBeNull();
+});
+
+describe('H5 lists (P-0751)', () => {
+  const page = (items: unknown[], cursor: string | null = null) => ({
+    items,
+    next_cursor: cursor,
+    prev_cursor: null,
+    has_more: cursor !== null,
+  });
+  const PERSON = {
+    user_id: USER,
+    nickname: 'Tunde',
+    photo_url: null,
+    photo_url_expires_at: null,
+  };
+
+  test('blocked and hidden pages, with the cursor when there is one; unhide by person', async () => {
+    const client = {
+      GET: jest.fn(async (path: string) => ({
+        data:
+          path === '/v1/me/blocked'
+            ? page(
+                [
+                  {
+                    ...PERSON,
+                    block_id: BLOCK.id,
+                    blocked_at: BLOCK.undo_until,
+                    undo_until: BLOCK.undo_until,
+                  },
+                ],
+                'c2',
+              )
+            : page([{ ...PERSON, hidden_at: BLOCK.undo_until }]),
+      })),
+      POST: jest.fn(),
+      DELETE: jest.fn(async () => ({ data: undefined })),
+    };
+    const calls = createListCalls(client);
+    await expect(calls.blocked(null)).resolves.toMatchObject({ has_more: true, next_cursor: 'c2' });
+    await calls.blocked('c2');
+    await expect(calls.hidden(null)).resolves.toMatchObject({ items: [{ user_id: USER }] });
+    expect(client.GET.mock.calls).toEqual([
+      ['/v1/me/blocked', { params: {} }],
+      ['/v1/me/blocked', { params: { query: { cursor: 'c2' } } }],
+      ['/v1/me/hidden', { params: {} }],
+    ]);
+    await calls.unhide(USER);
+    expect(client.DELETE).toHaveBeenCalledWith('/v1/me/hidden/{userId}', {
+      params: { path: { userId: USER } },
+    });
+  });
 });
