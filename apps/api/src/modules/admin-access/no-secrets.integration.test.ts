@@ -357,6 +357,7 @@ export const NO_SUCCESS: Record<string, string> = {
   'POST /groups/{id}/pause': A18_WRITE,
   'POST /groups/{id}/resume': A18_WRITE,
   'POST /groups/{id}/remove': A18_WRITE,
+  'POST /groups/{id}/dismiss-reports': A18_WRITE,
   'POST /groups/{id}/transfer': A18_WRITE,
   'POST /groups/{id}/request-rename': A18_WRITE,
   'POST /groups/{id}/members/{userId}/remove': A18_WRITE,
