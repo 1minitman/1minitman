@@ -230,34 +230,46 @@ describe.skipIf(!ready)('password reset on PostgreSQL and Redis (MOD-03-API-05)'
   });
 
   test('rule 4: the same answer and comparable timing for an account and for nobody', async () => {
-    // P-0625: one warm-up pair is not counted, and each round alternates which case goes first,
-    // so a runner that slows down or speeds up during the test moves both medians alike. The
-    // bound below is unchanged.
-    const rounds = 15;
-    const knownMs: number[] = [];
-    const unknownMs: number[] = [];
+    // P-0625: one warm-up pair is not counted, and each round alternates which case goes first.
+    // P-0737 (TRX-515): under a loaded run the two medians, taken apart, drifted 65 ms apart with
+    // no leak, as load changed between samples. So each round's two requests run back to back and
+    // the test compares the median of their per-round differences: load that moves both of a
+    // pair alike cancels, while a path that skips work for nobody shows in every pair. More
+    // rounds steady the median. The bound is unchanged.
+    const rounds = 31;
+    const differences: number[] = [];
+    const all: number[] = [];
     const knownEmails: string[] = [];
     for (let i = 0; i <= rounds; i += 1) knownEmails.push((await member()).email);
+    const timed = async (email: string) => {
+      const t0 = performance.now();
+      const res = await post('start', { email });
+      const took = performance.now() - t0;
+      expect(res.status).toBe(202);
+      const body = await json(res);
+      expect(new Date(body.expires_at as string).getTime()).toBeGreaterThan(Date.now());
+      return took;
+    };
     for (let i = 0; i <= rounds; i += 1) {
-      const pair = [
-        [knownEmails[i]!, knownMs],
-        [address(), unknownMs],
-      ] as const;
-      for (const [email, into] of i % 2 === 0 ? pair : [pair[1], pair[0]]) {
-        const t0 = performance.now();
-        const res = await post('start', { email });
-        const took = performance.now() - t0;
-        if (i > 0) into.push(took);
-        expect(res.status).toBe(202);
-        const body = await json(res);
-        expect(new Date(body.expires_at as string).getTime()).toBeGreaterThan(Date.now());
+      const nobody = address();
+      let knownMs: number;
+      let unknownMs: number;
+      if (i % 2 === 0) {
+        knownMs = await timed(knownEmails[i]!);
+        unknownMs = await timed(nobody);
+      } else {
+        unknownMs = await timed(nobody);
+        knownMs = await timed(knownEmails[i]!);
       }
+      if (i === 0) continue;
+      differences.push(knownMs - unknownMs);
+      all.push(knownMs, unknownMs);
     }
     const median = (xs: number[]) => [...xs].sort((x, y) => x - y)[Math.floor(xs.length / 2)]!;
-    // Both paths hash one code and write the same rows; only the email is skipped.
-    const typical = median([...knownMs, ...unknownMs]);
-    expect(Math.abs(median(knownMs) - median(unknownMs))).toBeLessThan(Math.max(50, typical / 6));
-  }, 30_000);
+    // Both paths hash one code (Argon2id) and write the same rows; only the email is skipped.
+    const typical = median(all);
+    expect(Math.abs(median(differences))).toBeLessThan(Math.max(50, typical / 6));
+  }, 60_000);
 
   test('verify: a wrong code says so alike for an account and for nobody; a right one gives a token once', async () => {
     const { email } = await member();

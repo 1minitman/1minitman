@@ -3,6 +3,8 @@ import { useDeckStore } from '@/stores/deck';
 import { useMenuStore } from '@/stores/menu';
 import { usePreferencesStore } from '@/stores/preferences';
 import { useSessionStore } from '@/stores/session';
+import { OVERLAY_KEYS } from './catalogue';
+import { CONFIG_CACHE, resetToPublicConfig } from './config';
 import { outbox } from './outbox';
 import { kv } from './storage/kv';
 import { secureStore } from './storage/secure';
@@ -32,7 +34,10 @@ export const clearLocalData = async (queryClient: QueryClient): Promise<void> =>
   step(() => queryClient.clear());
   // The outbox first, by name: nothing the previous member queued is sent under the next session.
   step(() => outbox.clear());
-  step(() => kv.clearForSignOut([]));
+  // The public configuration and the published copy are not the member's: they stay (P-0714).
+  step(() => kv.clearForSignOut([CONFIG_CACHE, ...Object.values(OVERLAY_KEYS)]));
+  // The member's own flags (a signed config answer) go; the public answer comes back.
+  step(() => resetToPublicConfig());
   step(() => usePreferencesStore.getState().reset());
   // The members D1 skips are this member's: another member must see them (P-0678).
   step(() => useDeckStore.getState().reset());

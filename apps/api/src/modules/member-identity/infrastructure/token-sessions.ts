@@ -127,6 +127,44 @@ const withTimeout = async <T>(promise: Promise<T>, ms: number, what: string): Pr
   }
 };
 
+/** Inserts a refresh token of the session, ending at most at the session's absolute end. */
+const insertRefreshToken = async (tx: Tx, sessionId: string, absoluteEnd: Date) => {
+  const { token, hash } = newRefreshToken();
+  const [row] = await tx.execute<{ id: string; expires_at: string }>(sql`
+    INSERT INTO refresh_tokens (session_id, token_hash, expires_at)
+    VALUES (${sessionId}::uuid, ${hash},
+            LEAST(now() + make_interval(days => ${REFRESH_TOKEN_DAYS}),
+                  ${absoluteEnd.toISOString()}::timestamptz))
+    RETURNING id::text AS id, expires_at::text AS expires_at`);
+  return { id: row!.id, token, expiresAt: new Date(row!.expires_at) };
+};
+
+/**
+ * Opens a session row and its first refresh token inside the caller's member transaction, with
+ * no access token: `startSession()` adds one, and the local member seed (P-0667) hands the
+ * refresh token to the app, which exchanges it. Throws 503 `dependency_unavailable` when the
+ * absolute lifetime is not configured.
+ */
+export const openSession = async (
+  tx: Tx,
+  input: StartSessionInput,
+): Promise<{ sessionId: string; refresh: { token: string; expiresAt: Date } }> => {
+  const [config] = await tx.execute<{ days: unknown }>(
+    sql`SELECT value AS days FROM remote_config WHERE key = ${SESSION_ABSOLUTE_DAYS_KEY}`,
+  );
+  const days = Number(config?.days);
+  if (!Number.isInteger(days) || days < 1) throw new ProblemError('dependency_unavailable');
+  const [session] = await tx.execute<{ id: string; absolute: string }>(sql`
+    INSERT INTO sessions (user_id, device_id, auth_method, absolute_expires_at, ip, city,
+                          client_kind)
+    VALUES (${input.memberId}::uuid, ${input.deviceId ?? null}::uuid, ${input.authMethod},
+            now() + make_interval(days => ${days}), ${input.ip ?? null}::inet,
+            ${input.city ?? null}, ${input.clientKind})
+    RETURNING id::text AS id, absolute_expires_at::text AS absolute`);
+  const refresh = await insertRefreshToken(tx, session!.id, new Date(session!.absolute));
+  return { sessionId: session!.id, refresh };
+};
+
 export const createSessionTokens = (deps: {
   database: Database;
   redis: RedisClient;
@@ -137,18 +175,6 @@ export const createSessionTokens = (deps: {
 }): SessionTokens => {
   const { database, redis, access } = deps;
   const reauthTimeoutMs = deps.reauthTimeoutMs ?? REAUTH_TIMEOUT_MS;
-
-  /** Inserts a refresh token of the session, ending at most at the session's absolute end. */
-  const insertRefreshToken = async (tx: Tx, sessionId: string, absoluteEnd: Date) => {
-    const { token, hash } = newRefreshToken();
-    const [row] = await tx.execute<{ id: string; expires_at: string }>(sql`
-      INSERT INTO refresh_tokens (session_id, token_hash, expires_at)
-      VALUES (${sessionId}::uuid, ${hash},
-              LEAST(now() + make_interval(days => ${REFRESH_TOKEN_DAYS}),
-                    ${absoluteEnd.toISOString()}::timestamptz))
-      RETURNING id::text AS id, expires_at::text AS expires_at`);
-    return { id: row!.id, token, expiresAt: new Date(row!.expires_at) };
-  };
 
   const pairOf = (
     memberId: string,
@@ -178,20 +204,8 @@ export const createSessionTokens = (deps: {
 
   return {
     async startSession(tx, input) {
-      const [config] = await tx.execute<{ days: unknown }>(
-        sql`SELECT value AS days FROM remote_config WHERE key = ${SESSION_ABSOLUTE_DAYS_KEY}`,
-      );
-      const days = Number(config?.days);
-      if (!Number.isInteger(days) || days < 1) throw new ProblemError('dependency_unavailable');
-      const [session] = await tx.execute<{ id: string; absolute: string }>(sql`
-        INSERT INTO sessions (user_id, device_id, auth_method, absolute_expires_at, ip, city,
-                              client_kind)
-        VALUES (${input.memberId}::uuid, ${input.deviceId ?? null}::uuid, ${input.authMethod},
-                now() + make_interval(days => ${days}), ${input.ip ?? null}::inet,
-                ${input.city ?? null}, ${input.clientKind})
-        RETURNING id::text AS id, absolute_expires_at::text AS absolute`);
-      const refresh = await insertRefreshToken(tx, session!.id, new Date(session!.absolute));
-      return pairOf(input.memberId, session!.id, input.clientKind, refresh);
+      const opened = await openSession(tx, input);
+      return pairOf(input.memberId, opened.sessionId, input.clientKind, opened.refresh);
     },
 
     async refresh(refreshToken) {

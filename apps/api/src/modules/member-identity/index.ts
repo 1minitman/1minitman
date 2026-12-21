@@ -61,6 +61,7 @@ export const createCredentialCore = (deps: CredentialCoreDeps) => {
 export type CredentialCore = ReturnType<typeof createCredentialCore>;
 
 export { fingerprintHash } from './domain/device';
+export { FINAL_ONBOARDING_STEP, ONBOARDING_STEPS } from './domain/onboarding';
 export { integrityVerifierFor } from './infrastructure/credential-adapters';
 
 // MOD-03-API-02: the token service.
@@ -78,6 +79,7 @@ export {
 export {
   createSessionTokens,
   DENY_SECONDS,
+  openSession,
   REAUTH_SECONDS,
   reauthKey,
   REFRESH_TOKEN_DAYS,

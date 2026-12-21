@@ -7,17 +7,21 @@ import { t } from '../lib/i18n';
 import { useActionKey } from '../lib/idempotency';
 import type { MemberSearch } from '../lib/members';
 import { call, problemMessage, problemOf } from '../lib/problem';
+import { meQuery } from '../lib/session';
 import {
   DIRECTORY_MODULE,
   VIEW_NAME_MAX,
   isCurrentView,
   searchOfView,
+  shareOptions,
+  sharedWith,
   viewNameError,
   viewQuery,
 } from '../lib/saved-views';
 
 // A09's saved views (P-0693, TRX-470): the admin's own views of the directory, then those shared
-// with a role they hold (read-only here; sharing waits for GAP-MOD01-71, P-0700). A view saves
+// with a role they hold (read-only here). An own view may be shared with a role the admin holds
+// and stopped again (P-0700, GAP-MOD01-71: `/me` names each role's id). A view saves
 // the URL's filters and sort only, never a full email or phone number (lib/saved-views.ts).
 // A change or delete sends the view's `version` as `If-Match` (P-0701), so a stale one is 412.
 
@@ -40,12 +44,15 @@ export function SavedViews({
   onApply: (search: MemberSearch) => void;
 }) {
   const views = useQuery(savedViewsQuery);
+  const me = useQuery(meQuery);
+  const roles = shareOptions(me.data?.roles ?? []);
   const queryClient = useQueryClient();
   const toast = useToast();
   const key = useActionKey();
   const [chosen, setChosen] = useState<string>('');
   const [dialog, setDialog] = useState<Dialog>();
   const [name, setName] = useState('');
+  const [shareWith, setShareWith] = useState('');
   const [nameError, setNameError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
 
@@ -55,6 +62,9 @@ export function SavedViews({
   const current = items.find((view) => view.id === chosen);
   const editable = current && !current.shared;
   const changed = current ? !isCurrentView(current.query, search) : false;
+  const sharing = editable
+    ? sharedWith(current.shared_role_id, current.share_active, roles)
+    : undefined;
 
   const write = async (run: () => Promise<unknown>, done: string) => {
     setBusy(true);
@@ -80,13 +90,13 @@ export function SavedViews({
       );
       return;
     }
-    // Private, with the directory's columns (it has no column chooser); sharing is P-0700.
+    // The directory's columns (it has no column chooser); private unless a held role is chosen.
     const body = {
       module: DIRECTORY_MODULE,
       name: name.trim(),
       query: viewQuery(search),
       columns: [],
-      shared_role_id: null,
+      shared_role_id: roles.some((role) => role.id === shareWith) ? shareWith : null,
     };
     void write(
       async () => {
@@ -115,6 +125,26 @@ export function SavedViews({
           ),
         ),
       t('admin.saved_views.updated', { name: view.name }),
+    );
+  };
+
+  // Allowed whether or not the admin still holds the role: only a new share is checked.
+  const stopSharing = (view: AdminSavedView) => {
+    const body = { shared_role_id: null };
+    void write(
+      () =>
+        key.run({ id: view.id, ...body }, (header) =>
+          call(
+            api.PATCH('/admin/v1/saved-views/{view_id}', {
+              params: {
+                path: { view_id: view.id },
+                header: { ...header, 'if-match': `"${view.version}"` },
+              },
+              body,
+            }),
+          ),
+        ),
+      t('admin.saved_views.sharing_stopped', { name: view.name }),
     );
   };
 
@@ -175,6 +205,7 @@ export function SavedViews({
         disabled={!online}
         onClick={() => {
           setName('');
+          setShareWith('');
           setNameError(undefined);
           setDialog({ kind: 'save' });
         }}
@@ -201,6 +232,26 @@ export function SavedViews({
             data-testid="saved_views.delete"
           >
             {t('admin.saved_views.delete')}
+          </Button>
+        </>
+      ) : null}
+      {sharing ? (
+        <>
+          <span className="text-body-sm text-fg-2" data-testid="saved_views.shared_with">
+            {sharing.kind === 'role'
+              ? t('admin.saved_views.shared_with', { role: sharing.name })
+              : sharing.kind === 'paused'
+                ? t('admin.saved_views.share_paused')
+                : t('admin.saved_views.shared_with_role')}
+          </span>
+          <Button
+            variant="ghost"
+            size="compact"
+            disabled={!online || busy}
+            onClick={() => stopSharing(current!)}
+            data-testid="saved_views.stop_sharing"
+          >
+            {t('admin.saved_views.stop_sharing')}
           </Button>
         </>
       ) : null}
@@ -242,6 +293,25 @@ export function SavedViews({
             />
           )}
         </Field>
+        {roles.length > 0 ? (
+          <Field label={t('admin.saved_views.share_with')} hint={t('admin.saved_views.share_hint')}>
+            {(control) => (
+              <Select
+                {...control}
+                value={shareWith}
+                onChange={(event) => setShareWith(event.target.value)}
+                data-testid="saved_views.share_with"
+              >
+                <option value="">{t('admin.saved_views.share_only_me')}</option>
+                {roles.map((role) => (
+                  <option key={role.id} value={role.id}>
+                    {role.name}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+        ) : null}
       </ConfirmDialog>
       <ConfirmDialog
         open={dialog?.kind === 'delete'}

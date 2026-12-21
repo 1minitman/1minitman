@@ -1,17 +1,23 @@
-import { createTranslator, type MessageKey } from '@1minitman/i18n';
+import type { MessageKey } from '@1minitman/i18n';
 import { useMemo } from 'react';
 import { usePreferencesStore } from '@/stores/preferences';
+import { createOverlayTranslator, useCatalogueStore } from './catalogue';
 
 /**
  * Words come from the bundled catalogue, so screens that must work with no network (A0, A0·E)
- * always have them. The language is the one in the device's preferences (`locale`), and every
- * screen that calls this hook is drawn again when it changes. A key the language does not have
- * yet falls back to English inside the catalogue.
+ * always have them, with the published overlay laid over it when there is one (P-0714,
+ * catalogue.ts). The language is the one in the device's preferences (`locale`), and every
+ * screen that calls this hook is drawn again when it or the overlay changes. A key the language
+ * does not have yet falls back to English inside the catalogue.
  */
 export const useTranslate = (): ((key: MessageKey) => string) => {
   const locale = usePreferencesStore((state) => state.locale);
-  return useMemo(() => createTranslator(locale), [locale]);
+  const overlay = useCatalogueStore((state) => state.overlays[locale] ?? undefined);
+  return useMemo(() => createOverlayTranslator(locale, overlay), [locale, overlay]);
 };
+
+/** The plan's name for the same hook (MOD-02 §7). */
+export const useTranslator = useTranslate;
 
 /**
  * The message for a key that may be newer than this build's catalogue (an error code the API

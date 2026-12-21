@@ -134,6 +134,7 @@ export {
   type CaseRestrictionDeps,
 } from './infrastructure/restrictions';
 export { supportTicketCases } from './infrastructure/support-escalation';
+export { caseApprovalLink } from './infrastructure/approval-link';
 export type {
   AgeCheckDecideAnswer,
   AgeCheckDocumentView,
