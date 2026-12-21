@@ -688,6 +688,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: 'discovery',
   },
+  'discovery.distance_steps_km': {
+    valueType: 'json',
+    isPublic: true,
+    permissionKey: 'config.remote',
+    unit: null,
+    min: null,
+    max: null,
+    group: 'discovery',
+  },
   'discovery.pass_memory_days': {
     valueType: 'int',
     isPublic: false,

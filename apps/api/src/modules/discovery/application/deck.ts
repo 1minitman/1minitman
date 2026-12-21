@@ -5,10 +5,12 @@ import {
   emptyReason,
   needsRefill,
   pageAllowance,
+  parseDistanceSteps,
   positiveIntOr,
   servePage,
   showScarcity,
   SOURCED_DECK_TABS,
+  suggestedDistance,
   type DeckCandidate,
 } from '../domain/deck';
 import type {
@@ -181,7 +183,15 @@ export const createDeck = (deps: DeckDeps) => {
             joined_this_week: joined,
             city_id: city.id,
             city_name: city.name,
-            suggested_distance_km: null,
+            // GAP-MOD07-06 (P-0777): the next radius worth widening to. Distance does not apply to
+            // the international tab (Gold's chosen countries).
+            suggested_distance_km:
+              tab === 'international'
+                ? null
+                : suggestedDistance(
+                    (await deps.reader.filters(memberId)).max_distance_km,
+                    parseDistanceSteps(await deps.reader.config('discovery.distance_steps_km')),
+                  ),
           };
         }
       }
