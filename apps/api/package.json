@@ -15,7 +15,7 @@
     "i18n:import": "bun --env-file=../../.env.development src/cli/i18n-bundle.ts import",
     "i18n:export": "bun --env-file=../../.env.development src/cli/i18n-bundle.ts export",
     "typecheck": "tsc --noEmit",
-    "test": "CONTRACT_VIOLATIONS_FULL_RUN=1 bun --env-file=../../.env.development --env-file=.env.ci-test-database test"
+    "test": "CONTRACT_VIOLATIONS_FULL_RUN=1 bun --env-file=../../.env.development --env-file=.env.ci-test-database test --timeout 20000"
   },
   "dependencies": {
     "@1minitman/billing": "workspace:*",

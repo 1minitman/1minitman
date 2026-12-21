@@ -340,6 +340,9 @@
             "type": "integer",
             "exclusiveMinimum": 0
           },
+          "city_name": {
+            "type": "string"
+          },
           "suggested_distance_km": {
             "type": [
               "integer",
@@ -353,6 +356,7 @@
           "specs_left",
           "joined_this_week",
           "city_id",
+          "city_name",
           "suggested_distance_km"
         ]
       },

@@ -68,6 +68,32 @@ describe.skipIf(!ready)('releaseStaleClaims() on PostgreSQL', () => {
     expect(await releaseStaleClaims(worker.sql, { minutes: 30, onlyIds })).toEqual([]);
   });
 
+  test('MOD-09 rule 14: an A14 report case claimed past the timeout goes back to the queue; a fresh claim stays', async () => {
+    const report = async (minutesAgo: number) => {
+      const [row] = await worker.sql<{ id: string }[]>`
+        INSERT INTO moderation_cases (kind, subject_user_id, source_table, source_id, status,
+                                      priority, country, sla_due_at, claimed_by, claimed_at)
+        VALUES ('report', ${memberId}, 'reports', gen_random_uuid(), 'claimed', 5, 'NG',
+                now() + interval '1 hour', ${adminId},
+                now() - make_interval(mins => ${minutesAgo}))
+        RETURNING id`;
+      return row!.id;
+    };
+    const stale = await report(31);
+    const fresh = await report(2);
+    const released = await releaseStaleClaims(worker.sql, {
+      minutes: 30,
+      onlyIds: [stale, fresh],
+    });
+    expect(released).toEqual([{ id: stale, kind: 'report', country: 'NG', claimedBy: adminId }]);
+    const rows = await worker.sql<{ id: string; status: string; claimed_by: string | null }[]>`
+      SELECT id, status::text AS status, claimed_by FROM moderation_cases
+       WHERE id = ANY(${[stale, fresh]})`;
+    const by = Object.fromEntries(rows.map((row) => [row.id, row]));
+    expect(by[stale]).toMatchObject({ status: 'queued', claimed_by: null });
+    expect(by[fresh]).toMatchObject({ status: 'claimed', claimed_by: adminId });
+  });
+
   test('the timeout is cases.claim_timeout_minutes, the baseline 30 when it has no value', async () => {
     const minutes = await claimTimeoutMinutes(worker.sql);
     expect(minutes).toBeGreaterThan(0);

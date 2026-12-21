@@ -116,6 +116,19 @@ describe('createSessionClient', () => {
     }
   });
 
+  // P-0715: a suspension or ban revokes the member's sessions. The refresh is refused like any
+  // ended session, so the device signs out and A0 leads to sign-in, never to the start-up error;
+  // signing in again opens the limited session that reaches H6 (TRX-005).
+  it('a session a ban revoked ends quietly, whatever the refusal says', async () => {
+    for (const reason of ['unauthenticated', 'session_expired']) {
+      const { client, ended } = setUp({
+        exchange: jest.fn(async () => Promise.reject(refused(reason))),
+      });
+      await expect(client.restore()).resolves.toBeNull();
+      expect(ended).toHaveBeenCalledWith(reason);
+    }
+  });
+
   it('keeps a language this build does not have out of the preferences', async () => {
     const { client, deps } = setUp({
       fetchMe: jest.fn(async () => ({ ...MEMBER, locale: 'xx' as SessionMember['locale'] })),

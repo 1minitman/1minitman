@@ -241,3 +241,87 @@ export const answerMemberActions = (console: FakeConsole) => {
     json: { revoked: 2 },
   }));
 };
+
+export const DUPLICATE_APPROVAL = '0191a2b3-c4d5-7e6f-8a9b-dddddddddddd';
+
+/**
+ * Resolve duplicate (P-0696): the safety tab's identity links (one whose other account is shown,
+ * one hidden as for an admin without `cases.read`), the other account's sanction options, and
+ * what `POST /admin/v1/members/duplicates/resolve` answers.
+ */
+export const answerDuplicates = (
+  console: FakeConsole,
+  options: { resolve?: 'sent' | 'illegal_state' | 'not_found'; banRights?: boolean } = {},
+) => {
+  const { resolve = 'sent', banRights = true } = options;
+  console.answer(`GET /admin/v1/members/${M360}/safety`, () => ({
+    status: 200,
+    json: {
+      tab: 'safety',
+      sections: {
+        identity_links: page([
+          {
+            id: '0191a2b3-c4d5-7e6f-8a9b-eeeeeeee0001',
+            other_user_id: OTHER,
+            link_type: 'device',
+            confidence: 0.92,
+            review_status: 'pending',
+            reviewed_by: null,
+            reviewed_at: null,
+            created_at: at,
+          },
+          {
+            id: '0191a2b3-c4d5-7e6f-8a9b-eeeeeeee0002',
+            other_user_id: null,
+            link_type: 'payment',
+            confidence: 0.5,
+            review_status: 'pending',
+            reviewed_by: null,
+            reviewed_at: null,
+            created_at: at,
+          },
+        ]),
+      },
+    },
+  }));
+  if (!banRights) {
+    for (const id of [M360, OTHER]) {
+      console.answer(`GET /admin/v1/members/${id}/sanction-options`, () => ({
+        status: 403,
+        json: { reason: 'permission', status: 403, permission: 'users.restrict' },
+      }));
+    }
+  } else {
+    console.answer(`GET /admin/v1/members/${OTHER}/sanction-options`, () => ({
+      status: 200,
+      json: {
+        reasons: [
+          {
+            code: 'ban_evasion',
+            category: 'evasion',
+            label_key: 'reason.sanction.ban_evasion',
+            member_message_key: 'sanction.ban_evasion',
+            is_permanent: false,
+            allowed_actions: ['ban'],
+            suggestion: null,
+          },
+        ],
+        durations: { restrict_hours: [], suspend_days: [] },
+      },
+    }));
+  }
+  console.answer('POST /admin/v1/members/duplicates/resolve', () =>
+    resolve === 'sent'
+      ? {
+          status: 202,
+          json: {
+            approval_id: DUPLICATE_APPROVAL,
+            status: 'pending',
+            expires_at: new Date(Date.now() + 72 * 3_600_000).toISOString(),
+          },
+        }
+      : resolve === 'illegal_state'
+        ? { status: 409, json: { reason: 'illegal_state', status: 409 } }
+        : { status: 404, json: { reason: 'not_found', status: 404 } },
+  );
+};

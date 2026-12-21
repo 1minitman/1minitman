@@ -249,6 +249,29 @@ describe.skipIf(!ready)('the spec profile on PostgreSQL (MOD-07-API-05)', () => 
     expect(await inDeckSource(viewer, target)).toBe(true);
   });
 
+  test('MOD-09 rule 12 (GAP-MOD09-25): a blocked pair reads as an unknown member on D4, both ways: no profile, no photos', async () => {
+    const viewer = await member();
+    const blocker = await member({ east: 5 });
+    const blockedByViewer = await member({ east: 6 });
+    await photo(blocker, 'active', true, 1);
+    await photo(blockedByViewer, 'active', true, 1);
+    await admin.db.execute(sql`
+      INSERT INTO blocks (blocker_id, blocked_id, surface) VALUES
+        (${blocker}::uuid, ${viewer}::uuid, 'spec_profile'),
+        (${viewer}::uuid, ${blockedByViewer}::uuid, 'spec_profile')`);
+    const nobody = crypto.randomUUID();
+    const seen = async (target: string) => ({
+      profile: await reader().profile(viewer, target),
+      photos: await reader().photoIds(viewer, target),
+    });
+    const unknown = await seen(nobody);
+    expect(unknown).toEqual({ profile: null, photos: [] });
+    // GET /v1/specs/{id} answers 404 on a null profile (createSpecProfiles), so the member who was
+    // blocked gets exactly what an id nobody holds gets, and nothing says why.
+    expect(await seen(blocker)).toEqual(unknown);
+    expect(await seen(blockedByViewer)).toEqual(unknown);
+  });
+
   test('hide refuses self, an unknown member and a blocked pair; unhide refuses only an unknown member', async () => {
     const viewer = await member();
     const blocked = await member();

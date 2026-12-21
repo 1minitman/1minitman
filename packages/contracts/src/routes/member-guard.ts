@@ -38,6 +38,18 @@ export const REPORT_MEMBER_STATUSES: readonly AccountStatus[] = [
   'suspended',
 ];
 
+/**
+ * `POST /v1/auth/reauth/start` and `POST /v1/auth/reauth` (GAP-MOD03-113, P-0727): the default
+ * statuses and the two whose limited session keeps the data export (TRX-005), which is M+ and so
+ * needs the re-auth window. Nothing else a suspended or banned member cannot do opens with it.
+ */
+export const REAUTH_MEMBER_STATUSES: readonly AccountStatus[] = [
+  'active',
+  'restricted',
+  'suspended',
+  'banned',
+];
+
 /** The sign-in routes a signed-in member of any live status uses (sign-in-routes.ts). */
 export const SIGNED_IN_MEMBER_STATUSES: readonly AccountStatus[] = [
   'active',

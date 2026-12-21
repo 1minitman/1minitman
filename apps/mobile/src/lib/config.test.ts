@@ -13,7 +13,6 @@ import {
   configValue,
   createConfigFetch,
   createConfigStep,
-  gateOf,
   resetToPublicConfig,
   useConfigRefresh,
   useConfigStore,
@@ -24,6 +23,7 @@ import type * as ConfigModule from './config';
 import { CONFIG } from './config.test-support';
 import type * as KvModule from './storage/kv';
 import { kv } from './storage/kv';
+import { ob1StateOf, StartGated } from './version-gate';
 
 // The session module loads the outbox and Sentry; only its unsigned client is used here.
 jest.mock('./auth/session', () => ({ unsignedApi: { GET: jest.fn() } }));
@@ -98,36 +98,44 @@ describe('the start-up step (P-0714)', () => {
     expect(useConfigStore.getState().config).toBeNull();
   });
 
-  test('a failure with a cached answer starts on it; a cached required update still applies', async () => {
+  test('a failure with a cached answer starts on it; a cached required update still stops the start', async () => {
     applyConfig(CONFIG({ update: REQUIRED }), 'network', 1_000);
-    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
-    await createConfigStep(async () => Promise.reject(clientError('no_connection'))).run(
-      new AbortController().signal,
-    );
+    await expect(
+      createConfigStep(async () => Promise.reject(clientError('no_connection'))).run(
+        new AbortController().signal,
+      ),
+    ).rejects.toBeInstanceOf(StartGated);
     expect(useConfigStore.getState()).toMatchObject({ source: 'cache', fetchedAt: 1_000 });
-    expect(gateOf(useConfigStore.getState().config)).toBe('update_required');
-    // OB1 is not built yet: the start goes on, with a note (GAP-MOD02-145).
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('GAP-MOD02-145'));
-    warn.mockRestore();
+    expect(ob1StateOf(useConfigStore.getState().config)?.kind).toBe('required');
   });
 
   test('a failure with a cached maintenance window does not hold the member on it', async () => {
     applyConfig(CONFIG({ maintenance: MAINTENANCE }), 'network');
-    expect(gateOf(useConfigStore.getState().config)).toBe('maintenance');
+    expect(ob1StateOf(useConfigStore.getState().config)?.kind).toBe('maintenance');
     await createConfigStep(async () => Promise.reject(clientError('timeout'))).run(
       new AbortController().signal,
     );
     expect(useConfigStore.getState().config?.maintenance).toBeNull();
-    expect(gateOf(useConfigStore.getState().config)).toBeNull();
+    expect(ob1StateOf(useConfigStore.getState().config)).toBeNull();
   });
 
-  test('a fresh maintenance answer is kept (OB1 shows it once it exists)', async () => {
-    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
-    await createConfigStep(async () => CONFIG({ maintenance: MAINTENANCE })).run(
+  test('a fresh maintenance answer stops the start at OB1 (P-0719)', async () => {
+    await expect(
+      createConfigStep(async () => CONFIG({ maintenance: MAINTENANCE })).run(
+        new AbortController().signal,
+      ),
+    ).rejects.toBeInstanceOf(StartGated);
+    expect(ob1StateOf(useConfigStore.getState().config)?.kind).toBe('maintenance');
+  });
+
+  test('a recommended update or a read-only window does not stop the start', async () => {
+    const recommended = { ...CONFIG().update, state: 'recommended' as const, latest: '0.2.0' };
+    await createConfigStep(async () => CONFIG({ update: recommended })).run(
       new AbortController().signal,
     );
-    expect(gateOf(useConfigStore.getState().config)).toBe('maintenance');
-    warn.mockRestore();
+    await createConfigStep(async () =>
+      CONFIG({ maintenance: { ...MAINTENANCE, read_only: true } }),
+    ).run(new AbortController().signal);
   });
 });
 

@@ -301,26 +301,31 @@ describe('D1 My Specs', () => {
     ).toBeOnTheScreen();
   });
 
-  it('the scarcity card uses real counts, widening only when the API suggests it', async () => {
+  it('the scarcity card: real counts, one spec, one person, the city by name (P-0717, GAP-MOD07-43)', async () => {
     calls.deck.mockResolvedValue(
       deckOf([], {
-        scarcity: { specs_left: 3, joined_this_week: 12, city_id: 1, suggested_distance_km: null },
+        scarcity: {
+          specs_left: 1,
+          joined_this_week: 1,
+          city_id: 1,
+          city_name: 'Lagos',
+          suggested_distance_km: 25,
+        },
       }),
     );
     await open();
-    expect(await screen.findByText('3 specs left near you today')).toBeOnTheScreen();
-    expect(screen.getByText('12 people joined this week')).toBeOnTheScreen();
+    expect(await screen.findByText('1 spec left near you today')).toBeOnTheScreen();
+    expect(screen.getByText('1 person joined Lagos this week')).toBeOnTheScreen();
+    // Widening waits for D1·F (P-0732, GAP-MOD07-44): never shown, never applied silently.
     expect(screen.queryByText(/Widen/)).toBeNull();
   });
 
-  it('the scarcity card names the wider radius when there is one', async () => {
-    calls.deck.mockResolvedValue(
-      deckOf([], {
-        scarcity: { specs_left: 1, joined_this_week: 2, city_id: 1, suggested_distance_km: 25 },
-      }),
-    );
+  it('at the daily cap, AS6 leads to who liked you (D7); the upsells wait (GAP-MOD07-37)', async () => {
+    calls.deck.mockRejectedValue(problem('quota_exhausted', 402));
     await open();
-    expect(await screen.findByText('Widen to 25 km to see more.')).toBeOnTheScreen();
+    await fireEvent.press(await screen.findByTestId('deck.capped.likes'));
+    expect(mockRouter.push).toHaveBeenCalledWith('/likes');
+    expect(screen.queryByText(/Black Badge|Go Premium/)).toBeNull();
   });
 
   it('International before a second market is opening soon', async () => {
