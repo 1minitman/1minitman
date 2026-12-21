@@ -17,8 +17,11 @@ import { createMemoryIdempotencyStore } from '../../platform/idempotency';
 import { hashPassword } from '../../platform/passwords';
 import { DEFAULT_DOWNLOAD_URL_SECONDS } from '../../platform/storage';
 import {
+  createMemberDeletion,
   createMemberExports,
+  mountMemberDeletionRoutes,
   mountMemberExportRoutes,
+  postgresMemberDeletionStore,
   postgresMemberExportStore,
 } from '../privacy';
 import {
@@ -190,6 +193,17 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
         store: postgresMemberExportStore(database),
         sign: null,
         linkSeconds: DEFAULT_DOWNLOAD_URL_SECONDS,
+      }),
+    });
+    // POST /v1/me/deletion (MOD-16-API-04): M+, and the guard lets suspended and banned through,
+    // so the database's answer for them (409 deletion_state) is checked after a real re-auth.
+    mountMemberDeletionRoutes(v1, {
+      guards,
+      idempotency: createMemoryIdempotencyStore(),
+      deletion: createMemberDeletion({
+        store: postgresMemberDeletionStore(database, (tx, input) => sessions.revoke(tx, input)),
+        sessions,
+        logger,
       }),
     });
     app.route('/', v1);
@@ -820,6 +834,18 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
         }
         expect(await redis.get(reauthKey(sessionId))).toBe(proof);
         expect([status, proof, (await exportNow()).status]).toEqual([status, proof, 202]);
+        // The other M+ route that admits them, deletion, is refused by the database inside the
+        // window: they ask through a privacy request instead (P-0734), and nothing is scheduled.
+        const deletion = await post(
+          '/me/deletion',
+          { reasons: ['met', 'cost'], story_opt_in: false },
+          { ...auth, 'idempotency-key': crypto.randomUUID() },
+        );
+        expect([status, proof, deletion.status]).toEqual([status, proof, 409]);
+        expect(((await deletion.json()) as { reason: string }).reason).toBe('deletion_state');
+        const [scheduled] = await admin.db.execute<{ n: number }>(sql`
+          SELECT count(*)::int AS n FROM account_deletions WHERE user_id = ${id}::uuid`);
+        expect(scheduled!.n).toBe(0);
         // The window opens nothing else: an M+ route that keeps the default still refuses.
         const password = await put(
           '/me/password',
