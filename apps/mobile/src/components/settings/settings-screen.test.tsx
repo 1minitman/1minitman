@@ -131,9 +131,9 @@ describe('D17 settings', () => {
     ]) {
       expect(screen.queryByText(hidden)).toBeNull();
     }
-    // P3 (P-0778): partner preferences.
-    await fireEvent.press(screen.getByTestId('settings.partnerPreferences'));
-    expect(mockRouter.push).toHaveBeenCalledWith('/upgrade/preferences');
+    // H5 (P-0751): blocked and hidden people.
+    await fireEvent.press(screen.getByTestId('settings.blocked'));
+    expect(mockRouter.push).toHaveBeenCalledWith('/settings/blocked');
     // OB2 (P-0733): the language row opens the language sheet.
     await fireEvent.press(screen.getByTestId('settings.language'));
     expect(mockRouter.push).toHaveBeenCalledWith('/language');

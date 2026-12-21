@@ -134,8 +134,8 @@ describe('D17 row rules', () => {
   it('a row opens only a built screen', () => {
     expect(SETTINGS_LINKS).toEqual({
       security: '/settings/security',
-      // P3 (P-0778).
-      partnerPreferences: '/upgrade/preferences',
+      // H5 (P-0751).
+      blocked: '/settings/blocked',
     });
     expect(settingsLink('security')).toBe('/settings/security');
     expect(settingsLink('plan')).toBeNull();

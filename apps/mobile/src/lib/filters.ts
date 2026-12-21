@@ -1,11 +1,4 @@
-import {
-  DISCOVERY_COUNT_CAP,
-  DiscoveryCountSchema,
-  MemberLanguageOptionSchema,
-  MemberOptionsPageSchema,
-  PREFERENCE_LANGUAGES_MAX,
-  PreferencesSchema,
-} from '@1minitman/contracts';
+import { DISCOVERY_COUNT_CAP, DiscoveryCountSchema, PreferencesSchema } from '@1minitman/contracts';
 import { useEffect, useRef, useState } from 'react';
 import type { z } from 'zod';
 import { api, parseResponse } from './api';
@@ -21,8 +14,6 @@ export type Preferences = z.infer<typeof PreferencesSchema>;
 export type DiscoveryCount = z.infer<typeof DiscoveryCountSchema>;
 
 export const PREFERENCES_KEY = ['me', 'preferences'] as const;
-/** P3's meter: the pool for the saved preferences (under `discovery`, so a save re-reads it). */
-export const SAVED_COUNT_KEY = ['discovery', 'count', 'saved'] as const;
 
 /** The plan's bounds for the fields D1·F edits (as the schema checks them). */
 export const DISTANCE_MIN = 1;
@@ -33,13 +24,7 @@ export const AGE_MAX = 99;
 /** Wait after the last change before counting (the 30-a-minute limit is shared with P3). */
 export const COUNT_DEBOUNCE_MS = 600;
 
-type Call = (
-  path: string,
-  init?: {
-    body?: unknown;
-    params?: { path?: Record<string, string>; query?: Record<string, string> };
-  },
-) => Promise<{ data?: unknown }>;
+type Call = (path: string, init?: { body?: unknown }) => Promise<{ data?: unknown }>;
 /** The verbs these calls use, as `api` has them (tests pass their own). */
 export interface FiltersClient {
   GET: Call;
@@ -51,26 +36,7 @@ export interface FilterCalls {
   read: () => Promise<Preferences>;
   save: (preferences: Preferences) => Promise<Preferences>;
   count: (draft: Preferences) => Promise<DiscoveryCount>;
-  /** `GET /v1/discovery/count`: the pool for what is saved (P3's meter, P-0778). */
-  savedCount: () => Promise<DiscoveryCount>;
-  /** `GET /v1/options/languages`, every page: the languages P3 offers. */
-  languages: () => Promise<Language[]>;
 }
-
-export type Language = z.infer<typeof MemberLanguageOptionSchema>;
-
-/** At most this many language pages are read (a safety stop; the catalogue is one or two). */
-const LANGUAGE_PAGES_MAX = 10;
-export { PREFERENCE_LANGUAGES_MAX };
-
-/**
- * P3's meter suggests relaxing a filter below this many matches. No config key holds it
- * (GAP-MOD04-05), so it is the plan's 10 here. With the rounded count, that is `few`, 0 or 5.
- */
-export const POOL_RELAX_BELOW = 10;
-
-export const relaxSuggested = (answer: DiscoveryCount) =>
-  !answer.more && (answer.few || answer.count < POOL_RELAX_BELOW);
 
 export const createFilterCalls = (client: FiltersClient): FilterCalls => ({
   read: async () => parseResponse(PreferencesSchema, (await client.GET('/v1/me/preferences')).data),
@@ -84,29 +50,6 @@ export const createFilterCalls = (client: FiltersClient): FilterCalls => ({
       DiscoveryCountSchema,
       (await client.POST('/v1/discovery/count', { body: draft })).data,
     ),
-  savedCount: async () =>
-    parseResponse(DiscoveryCountSchema, (await client.GET('/v1/discovery/count')).data),
-  languages: async () => {
-    const found: Language[] = [];
-    let cursor: string | null = null;
-    for (let page = 0; page < LANGUAGE_PAGES_MAX; page += 1) {
-      const answer: z.infer<typeof MemberOptionsPageSchema> = parseResponse(
-        MemberOptionsPageSchema,
-        (
-          await client.GET('/v1/options/{type}', {
-            params: { path: { type: 'languages' }, ...(cursor ? { query: { cursor } } : {}) },
-          })
-        ).data,
-      );
-      for (const item of answer.items) {
-        const language = MemberLanguageOptionSchema.safeParse(item);
-        if (language.success) found.push(language.data);
-      }
-      if (!answer.has_more || !answer.next_cursor) break;
-      cursor = answer.next_cursor;
-    }
-    return found;
-  },
 });
 
 export const filterCalls = createFilterCalls(api as unknown as FiltersClient);
