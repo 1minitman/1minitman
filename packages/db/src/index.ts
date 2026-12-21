@@ -34,7 +34,7 @@ export type { EnqueueNotification, EnqueueResult } from './notification-outbox';
 export { RETENTION_REGISTRY, type RetentionRule } from './retention-registry';
 export {
   CHECKIN_LOCATION_DAYS,
-  checkinLocationExpired,
+  expiredCheckinLocations,
   OPEN_ESCALATION_STATUSES,
 } from './checkin-location';
 export {

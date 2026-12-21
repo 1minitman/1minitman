@@ -1,4 +1,4 @@
-import { checkinLocationExpired, withWorkerTx, type Database } from '@1minitman/db';
+import { expiredCheckinLocations, withWorkerTx, type Database } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import { defineJob } from '../platform/job';
 
@@ -6,7 +6,7 @@ import { defineJob } from '../platform/job';
 // (catalogue: baseline row, cron from 0141). A safety check-in's coarse location is deleted 30 days
 // after its meet-up: `last_coarse_location` becomes NULL, the check-in itself stays. The period and
 // the holds (a legal hold on the member; an escalation of the check-in still being worked, whose
-// evidence it is) are `@1minitman/db`'s `checkinLocationExpired`, the same predicate A36's
+// evidence it is) are `@1minitman/db`'s `expiredCheckinLocations`, the same predicate A36's
 // `checkin_locations_overdue` check counts with, so a run leaves that check at 0 except for rows
 // it must keep.
 //
@@ -47,8 +47,9 @@ export const purgeCheckinLocations = async (
     const count = await withWorkerTx(database, async (tx) => {
       const rows = await tx.execute<{ id: string }>(sql`
         WITH due AS MATERIALIZED (
-          SELECT c.id FROM safety_checkins c JOIN meetups m ON m.id = c.meetup_id
-           WHERE ${checkinLocationExpired()} ${only}
+          SELECT c.id FROM safety_checkins c
+            JOIN ${expiredCheckinLocations()} AS expired ON expired.id = c.id
+           WHERE true ${only}
            ORDER BY c.id
            LIMIT ${batchSize}
              FOR UPDATE OF c SKIP LOCKED)

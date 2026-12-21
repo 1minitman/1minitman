@@ -31,14 +31,21 @@ export const OPEN_ESCALATION_STATUSES = [
 const openStatuses = `{${OPEN_ESCALATION_STATUSES.join(',')}}`;
 
 /**
- * The check-ins whose location is past its period and not held, over the aliases `c`
- * (`safety_checkins`) and `m` (`meetups`, joined on `m.id = c.meetup_id`). `graceDays` widens the
- * period (A36's check allows one daily run). The leading `c.last_coarse_location IS NOT NULL`
- * matches `idx_checkins_location_kept` (0213).
+ * The check-ins whose location is past its period and not held: a subquery to use as a FROM item,
+ * one row (`id`, `user_id`) per check-in. `graceDays` widens the period (A36's check allows one
+ * daily run).
+ *
+ * The period's part is a MATERIALIZED step planned on its own: exactly the shape that reads
+ * `idx_checkins_location_kept` (0213), whatever the holds cost. Folded into one WHERE with the
+ * holds, the planner may leave that index once the table holds other rows (#714's review). The
+ * holds are applied to what it returns.
  */
-export const checkinLocationExpired = ({ graceDays = 0 }: { graceDays?: number } = {}): SQL =>
-  sql`c.last_coarse_location IS NOT NULL
-      AND m.starts_at < now() - make_interval(days => ${CHECKIN_LOCATION_DAYS + graceDays}::int)
-      AND NOT has_legal_hold('user', c.user_id)
-      AND NOT EXISTS (SELECT 1 FROM safety_escalations e
-                       WHERE e.checkin_id = c.id AND e.status = ANY(${openStatuses}::text[]))`;
+export const expiredCheckinLocations = ({ graceDays = 0 }: { graceDays?: number } = {}): SQL =>
+  sql`(WITH due AS MATERIALIZED (
+         SELECT c.id, c.user_id FROM safety_checkins c JOIN meetups m ON m.id = c.meetup_id
+          WHERE c.last_coarse_location IS NOT NULL
+            AND m.starts_at < now() - make_interval(days => ${CHECKIN_LOCATION_DAYS + graceDays}::int))
+       SELECT due.id, due.user_id FROM due
+        WHERE NOT has_legal_hold('user', due.user_id)
+          AND NOT EXISTS (SELECT 1 FROM safety_escalations e
+                           WHERE e.checkin_id = due.id AND e.status = ANY(${openStatuses}::text[])))`;
