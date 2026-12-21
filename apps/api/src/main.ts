@@ -1,4 +1,8 @@
-import { createIpRuleReads, registerIpRuleExecutors } from './modules/network-rules';
+import {
+  createDetectionStore,
+  createIpRuleReads,
+  registerIpRuleExecutors,
+} from './modules/network-rules';
 import { createIpRuleCheck, postgresIpRuleLoader } from './platform/ip-rules';
 import { postgresIncidents } from './modules/network-incidents';
 import {
@@ -1308,6 +1312,7 @@ const app = createApp({
     // MOD-17-API-05 (P-0656, TRX-437): the security incidents register.
     networkIncidents: postgresIncidents(adminDatabase),
     networkIpRules: createIpRuleReads(adminDatabase),
+    networkDetections: createDetectionStore(adminDatabase),
     safetyReports: {
       reports: safetyReports,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),

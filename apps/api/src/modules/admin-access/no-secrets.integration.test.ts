@@ -88,7 +88,7 @@ import { createSafetyRulesModule } from '../safety-rules';
 import { postgresSafetyRisk, registerRiskExecutors } from '../safety-risk';
 import { postgresAdminAnalytics } from '../analytics-admin';
 import { postgresIncidents } from '../network-incidents';
-import { createIpRuleReads } from '../network-rules';
+import { createDetectionStore, createIpRuleReads } from '../network-rules';
 import { postgresSafetyReports } from '../safety-reports';
 import { postgresCmsSettingsStore, postgresCmsStore } from '../cms';
 import { createWaitlistAdminStore } from '../waitlist';
@@ -244,6 +244,8 @@ const A15_WRITE =
 
 const ERASE_NOW_WRITE =
   'a MOD-16 erase-now request: it needs a reason and a member with no legal hold, and files an approval request under users.erase; the scan sends neither; its answer carries approval fields only, never session, factor or credential data (MOD-16-API-04’s own tests drive it to success)';
+const DETECTION_WRITE =
+  'a MOD-17 detection write: proposing or dismissing needs a detection, which only the detection job creates and the scan does not; a proposal answers 202 with the approval id only, a dismissal the detection with its subject (a prefix or a hash, never an address)';
 const IP_RULE_WRITE =
   'a MOD-17 IP rule write: each files an approval request under security.ip_lists (step-up, a second holder approves), and a change needs a rule the scan does not create; the request answers 202 with the approval id only, never the network';
 const LEGAL_HOLD_WRITE =
@@ -422,6 +424,8 @@ export const NO_SUCCESS: Record<string, string> = {
   'POST /privacy/legal-holds': LEGAL_HOLD_WRITE,
   'POST /network/ip-rules': IP_RULE_WRITE,
   'PATCH /network/ip-rules/{id}': IP_RULE_WRITE,
+  'POST /network/detections/{id}/propose': DETECTION_WRITE,
+  'POST /network/detections/{id}/dismiss': DETECTION_WRITE,
   'PATCH /privacy/legal-holds/{id}': LEGAL_HOLD_WRITE,
   // MOD-16-API-05b (P-0703): the A36 privacy request register.
   'POST /privacy/requests': PRIVACY_REQUEST_WRITE,
@@ -1130,6 +1134,7 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       networkIncidents: postgresIncidents(database),
       // MOD-17-API-04 (P-0773): IP rules on the real store.
       networkIpRules: createIpRuleReads(database),
+      networkDetections: createDetectionStore(database),
       // P-0695 (GAP-MOD05-19): the A11 dialogs' options on the real store.
       memberSanctionOptions: postgresSanctionOptions({
         database,

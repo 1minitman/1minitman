@@ -13,3 +13,12 @@ export {
   type IpRuleReads,
 } from './infrastructure/ip-rules';
 export { mountIpRuleRoutes, type IpRuleRoutesDeps } from './http/ip-rule-routes';
+// P-0781 (TRX-556): detections and responses; the link MOD-02's rate-limit executor uses too.
+export {
+  createDetectionStore,
+  linkDetection,
+  proposable,
+  reopenDetection,
+  type DetectionStore,
+} from './infrastructure/detections';
+export { mountDetectionRoutes, type DetectionRoutesDeps } from './http/detection-routes';
