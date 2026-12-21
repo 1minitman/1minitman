@@ -19,6 +19,7 @@ import { adminScopes, createAdminAccess, type AdminAccess } from '../admin-acces
 import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
 import { createQueueRegistry } from '../review-queue';
 import {
+  caseReasonDecisions,
   caseScopeSql,
   createSafetyCasesModule,
   supportTicketCases,
@@ -826,6 +827,43 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
         .status,
     ).toBe(422);
     expect(await caseOf(kase.caseId)).toMatchObject({ status: 'claimed' });
+  });
+
+  test('P-0807: the reasons a decision may give, open to cases.claim, each with the decisions the server accepts', async () => {
+    const res = await call(global, 'GET', '/cases/reasons');
+    expect(res.status).toBe(200);
+    const { items } = (await json(res)) as {
+      items: {
+        code: string;
+        category: string;
+        member_message_key: string | null;
+        allowed_actions: string[];
+      }[];
+    };
+    // Every active sanction reason, in the catalogue's order, and nothing else.
+    const rows = await database.db.execute<{
+      code: string;
+      category: string;
+      member_message_key: string | null;
+    }>(sql`
+      SELECT code, category, member_message_key FROM decision_reasons
+       WHERE domain = 'sanction' AND is_active ORDER BY sort, code`);
+    expect(items.map((item) => item.code)).toEqual(rows.map((row) => row.code));
+    for (const item of items) expect(item.allowed_actions).toEqual(caseReasonDecisions(item));
+    // Rule 15 in the picker too: an under-18 reason is a ban (or dismiss / escalate) only.
+    const minor = items.filter((item) => item.category === 'minor');
+    expect(minor.length).toBeGreaterThan(0);
+    for (const item of minor) expect(item.allowed_actions).toEqual(['dismiss', 'ban', 'escalate']);
+    // cases.claim alone is enough: the `/cases/{id}` read guard does not run on this path.
+    const claimer = await makeAdmin('reasonsclaimer', { kind: 'global' }, ['cases.claim']);
+    expect((await call(claimer, 'GET', '/cases/reasons')).status).toBe(200);
+    // …while a case itself still needs cases.read.
+    expect((await call(claimer, 'GET', `/cases/${crypto.randomUUID()}`)).status).toBe(403);
+    // Without cases.claim there is nothing to decide, so no reasons.
+    const reader = await makeAdmin('reasonsreader', { kind: 'global' }, ['cases.read']);
+    const refused = await call(reader, 'GET', '/cases/reasons');
+    expect(refused.status).toBe(403);
+    expect(JSON.stringify(await json(refused))).toContain('permission');
   });
 
   test('events go to cases.read, scoped: case.claimed, case.updated and queue.counts', async () => {

@@ -1,4 +1,4 @@
-import type { CASE_DECISIONS } from '@1minitman/contracts';
+import { CASE_DECISIONS } from '@1minitman/contracts';
 import type { Scope } from '../../admin-access';
 
 // A14 cases as rules without a database (MOD-09-API-06, P-0487; plan §4.3 rules 13–15, 18–21;
@@ -64,6 +64,28 @@ export type DecisionRoute =
   | { kind: 'sanction'; action: 'warn' | 'restrict' | 'suspend' | 'ban' }
   /** No owning command yet: 422 `validation`, field code `not_allowed` (GAP-MOD09-41). */
   | { kind: 'not_allowed' };
+
+/** The sanctions-ladder category of an under-18 finding (MOD-05's `MINOR_CATEGORY`). */
+export const MINOR_REASON_CATEGORY = 'minor';
+
+/**
+ * The decisions a case may give with a sanction reason (P-0807, TRX-582), as decide enforces them:
+ * none that a case cannot carry out (GAP-MOD09-41); dismiss, escalate and ban with any active
+ * reason; never a warning, restriction or suspension for a `minor` reason (rule 15, P-0673); a
+ * restriction or suspension only with a reason that has a member message (MOD-05's command needs
+ * it). The console offers only these; the decide path still refuses the rest on its own.
+ */
+export const caseReasonDecisions = (reason: {
+  category: string | null;
+  member_message_key: string | null;
+}): CaseDecision[] =>
+  CASE_DECISIONS.filter((decision) => {
+    const route = routeDecision(decision);
+    if (route.kind === 'not_allowed') return false;
+    if (route.kind !== 'sanction' || route.action === 'ban') return true;
+    if (reason.category === MINOR_REASON_CATEGORY) return false;
+    return route.action === 'warn' || reason.member_message_key !== null;
+  });
 
 export const routeDecision = (decision: CaseDecision): DecisionRoute => {
   switch (decision) {

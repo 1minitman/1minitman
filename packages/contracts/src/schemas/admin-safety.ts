@@ -203,6 +203,26 @@ export const AdminCaseDecideSchema = z
   })
   .openapi('AdminCaseDecide');
 
+/**
+ * A sanction reason as A14's decide panel offers it (P-0807, TRX-582): open to `cases.claim`, the
+ * active codes with the decisions each allows, decided by the server (rule 15: a `minor` reason is
+ * never a warning, restriction or suspension; a restriction or suspension needs the reason's member
+ * message). Only decisions a case can carry out are listed.
+ */
+export const AdminCaseReasonSchema = z
+  .object({
+    code: z.string(),
+    category: z.enum(SANCTION_CATEGORIES),
+    label_key: z.string(),
+    member_message_key: z.string().nullable(),
+    is_permanent: z.boolean(),
+    allowed_actions: z.array(z.enum(CASE_DECISIONS)),
+  })
+  .openapi('AdminCaseReason');
+export const AdminCaseReasonListSchema = z
+  .object({ items: z.array(AdminCaseReasonSchema) })
+  .openapi('AdminCaseReasonList');
+
 export const AdminCaseWatchSchema = z
   .object({ case_id: z.uuid(), watching: z.boolean() })
   .openapi('AdminCaseWatch');

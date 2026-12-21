@@ -25,6 +25,7 @@ import {
   AdminCaseDecideSchema,
   AdminCaseDetailSchema,
   AdminCaseListQuerySchema,
+  AdminCaseReasonListSchema,
   AdminCasePageSchema,
   AdminCaseQaSchema,
   AdminCaseReleaseSchema,
@@ -128,6 +129,19 @@ export const adminCaseListRoute = createRoute({
   responses: {
     ...problemResponses(...READ),
     200: { description: 'One page of cases.', content: body(AdminCasePageSchema) },
+  },
+});
+
+export const adminCaseReasonsRoute = createRoute({
+  ...common(CASES, 'cases.claim'),
+  method: 'get',
+  path: '/cases/reasons',
+  summary: 'The reasons a case decision may give',
+  description:
+    'P-0807 (TRX-582): the active `sanction` reason codes in `sort` order, each with `allowed_actions`, the decisions the server accepts with it (rule 15: a `minor` reason is never a warning, restriction or suspension; a restriction or suspension needs the reason’s member message; dismiss, escalate and ban take any). Open to `cases.claim` so a reviewer can decide without `sanctions.manage`. The ladder’s suggestion is not here (GAP-MOD09-89). A plain read, not audited.',
+  responses: {
+    ...problemResponses(...READ),
+    200: { description: 'The reasons.', content: body(AdminCaseReasonListSchema) },
   },
 });
 
@@ -850,6 +864,7 @@ export const adminRiskIpsRoute = createRoute({
 /** Every route of this file: the planned admin document until the handlers exist (P-0483). */
 export const ADMIN_SAFETY_ROUTES = [
   adminCaseListRoute,
+  adminCaseReasonsRoute,
   adminCaseGetRoute,
   adminCaseClaimNextRoute,
   adminCaseClaimRoute,
