@@ -27,7 +27,8 @@ import {
  *   (`record: false`, the A17 test panel) writes nothing and counts nothing.
  * - Velocity (GAP-MOD09-29): the member's events on the rule's surfaces are counted per rule
  *   version in a sliding window; the rule matches from the `count`-th event in the window.
- * - `auto_restrict` goes to a `RestrictionPort` (GAP-MOD09-30); `flag` records the hit only.
+ * - `auto_restrict` and `flag` record the hit only. An `auto_restrict` hit is the request the
+ *   worker's `abuse.auto_restrict` takes (P-0680, TRX-460): the member's restriction, pending review.
  */
 
 export interface AbuseRuleSource {
@@ -64,11 +65,6 @@ export interface VelocityCounter {
     windowSeconds: number;
     count: number;
   }): Promise<boolean>;
-}
-
-/** Where an `auto_restrict` match goes (GAP-MOD09-30: MOD-05's restriction command). */
-export interface RestrictionPort {
-  autoRestrict(input: { userId: string; ruleId: string; surface: AbuseSurface }): Promise<void>;
 }
 
 export interface AbuseCheck {
@@ -123,7 +119,6 @@ export const createAbuseRuleEvaluator = (deps: {
   hits: AbuseHitRecorder;
   failures?: AbuseFailureRecorder;
   velocity?: VelocityCounter;
-  restrictions?: RestrictionPort;
   logger: Logger;
   budgetMs?: number;
   now?: () => number;
@@ -231,16 +226,6 @@ export const createAbuseRuleEvaluator = (deps: {
           userId: check.userId ?? null,
           subjectRef: check.subjectRef ?? null,
         });
-        const userId = check.userId;
-        if (userId && deps.restrictions) {
-          for (const match of matches.filter((m) => m.action === 'auto_restrict')) {
-            await deps.restrictions.autoRestrict({
-              userId,
-              ruleId: match.ruleId,
-              surface: check.surface,
-            });
-          }
-        }
       }
       return { matches, blocked: blocksInline(matches) };
     },

@@ -60,7 +60,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
   const keysOf = async (rows: Promise<{ key: string }[]>) =>
     (await rows).map((row) => row.key).sort();
 
-  test('remote_config: 179 keys, 60 public, 15 not set', async () => {
+  test('remote_config: 180 keys, 60 public, 15 not set', async () => {
     // 86 in the baseline, 11 added by 0007 (TRX change set), 13 by 0009 (admin access), 4 by
     // 0014 (admin sign-in alerts, none public); 0018 (MOD-03) removes 3 (one public,
     // login.lockout_minutes) and adds 2, neither public; 0025 (MOD-02-WRK-01) adds 3, none public;
@@ -111,8 +111,9 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       .where(sql`NOT starts_with(${remoteConfig.key}, ${TEST_KEY_PREFIX})`);
     // 0175 (GAP-MOD12-45) adds groups.pinned_max, public, set to 3 (coordinator-decided). 0185
     // (TRX-309) adds the two webhooks.retry settings, set and neither public. 0204 (TRX-433,
-    // P-0652) adds retention.report_evidence_months, not public, set to 12.
-    expect(row).toEqual({ all: 179, public: 60, notSet: 15 });
+    // P-0652) adds retention.report_evidence_months, not public, set to 12. 0214 (TRX-460, P-0680)
+    // adds safety.auto_restrict_case_sla_minutes, not public, set to 1440 (proposed, GAP-MOD09-84).
+    expect(row).toEqual({ all: 180, public: 60, notSet: 15 });
     const [snooze] = await admin.db
       .select()
       .from(remoteConfig)
@@ -170,6 +171,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       'billing.trial',
       'chat.actions',
       'chat.typing',
+      'discovery.count',
       'export.user',
       'group_messages.user',
       'login.account',
@@ -234,13 +236,14 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // `billing.disputes_sync` by 0125 (TRX-308),
     // `web_uploads.scan` by 0138 (P-0537, TRX-322; 0164, TRX-352, finds it there), and
     // `cms.media.process` and `site.rebuild` by 0152 (TRX-058), and
-    // `contact.route_submissions` by 0198 (TRX-424), and `reports.urgent_notify` by 0202 (TRX-432).
+    // `contact.route_submissions` by 0198 (TRX-424), `reports.urgent_notify` by 0202 (TRX-432),
+    // and `abuse.auto_restrict` by 0214 (TRX-460).
     // Seeded jobs only: the API and worker tests add `test_wrk_` rows while this suite runs.
     const jobs = await admin.db
       .select()
       .from(workerJobs)
       .where(sql`NOT starts_with(${workerJobs.name}, ${TEST_JOB_PREFIX})`);
-    expect(jobs).toHaveLength(86);
+    expect(jobs).toHaveLength(87);
     expect(jobs.filter((job) => job.isDestructive && job.runNowAllowed)).toEqual([]);
   });
 

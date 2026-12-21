@@ -10,9 +10,9 @@
             "memberToken": []
           }
         ],
-        "x-rate-limit-policy": null,
+        "x-rate-limit-policy": "discovery.count",
         "summary": "Count the pool for the saved preferences",
-        "description": "P3’s pool meter: how many members the saved preferences match (TRX-202). Exact up to 999; beyond, `{count: 999, more: true}` (GAP-MOD04-09). A member with no saved preferences is counted with the defaults.",
+        "description": "P3’s pool meter: how many members the saved preferences match (TRX-202). A member with no saved preferences is counted with the defaults. From 5 to 999 rounded down to a multiple of 5; beyond, `{count: 999, more: true}` (GAP-MOD04-09). A pool of 1 to 4 is `{count: 0, few: true}`, never its size (the privacy floor, GAP-MOD07-44); 0 is a real zero. 30 a minute per member across both counts (`discovery.count`).",
         "responses": {
           "200": {
             "description": "The count.",
@@ -65,6 +65,19 @@
               }
             }
           },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "500": {
             "description": "`internal`: Internal error",
             "x-problem-codes": [
@@ -82,6 +95,148 @@
             "description": "`dependency_unavailable`: Dependency unavailable",
             "x-problem-codes": [
               "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Discovery"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": "discovery.count",
+        "summary": "Count the pool for a draft filter set",
+        "description": "D1·F’s \"Show N specs\" (GAP-MOD07-44): the same count as `GET`, for a preferences document not yet saved, sent in the body so its option sets never sit in a URL. The draft is checked as `PUT /v1/me/preferences` checks it (422 `validation`) and nothing is saved. A draft is counted before deal-breakers: when it names any, the answer carries `dealbreakers_applied: false` (GAP-MOD07-45). International counts only while `discovery.international` is held, as for the saved count; it is ignored otherwise, never refused. A read: no `Idempotency-Key`. From 5 to 999 rounded down to a multiple of 5; beyond, `{count: 999, more: true}` (GAP-MOD04-09). A pool of 1 to 4 is `{count: 0, few: true}`, never its size (the privacy floor, GAP-MOD07-44); 0 is a real zero. 30 a minute per member across both counts (`discovery.count`).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Preferences"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The count.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscoveryCount"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended",
+            "x-problem-codes": [
+              "suspended"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state",
+            "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
+            "x-problem-codes": [
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -244,16 +399,29 @@
           "count": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 999
+            "maximum": 999,
+            "description": "A multiple of 5 rounded down from 5 up, or 999 with `more`; 0 for none and below the floor."
           },
           "more": {
             "type": "boolean",
             "description": "True when more than 999 members match (GAP-MOD04-09)."
+          },
+          "few": {
+            "type": "boolean",
+            "description": "True when 1 to 4 members match: `count` is then 0, never the number (the privacy floor, GAP-MOD07-44). False for a real zero."
+          },
+          "dealbreakers_applied": {
+            "type": "boolean",
+            "enum": [
+              false
+            ],
+            "description": "Only on a draft count whose draft names deal-breakers: always false, as a draft is counted before deal-breakers (GAP-MOD07-45). Absent otherwise; the saved count applies the saved deal-breakers while `profile.premium_sections` is held."
           }
         },
         "required": [
           "count",
-          "more"
+          "more",
+          "few"
         ]
       },
       "Deck": {
@@ -340,6 +508,9 @@
             "type": "integer",
             "exclusiveMinimum": 0
           },
+          "city_name": {
+            "type": "string"
+          },
           "suggested_distance_km": {
             "type": [
               "integer",
@@ -353,6 +524,7 @@
           "specs_left",
           "joined_this_week",
           "city_id",
+          "city_name",
           "suggested_distance_km"
         ]
       },

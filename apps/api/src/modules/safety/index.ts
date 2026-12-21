@@ -14,7 +14,6 @@ export {
   type AbuseRuleSource,
   type AbuseVerdict,
   type EvaluateOptions,
-  type RestrictionPort,
   type VelocityCounter,
 } from './application/abuse-rules';
 export {
@@ -36,7 +35,6 @@ export {
   type VelocityThreshold,
 } from './domain/abuse-rules';
 export {
-  loggedRestrictions,
   postgresAbuseFailureRecorder,
   postgresAbuseHitRecorder,
   postgresAbuseRuleEvaluator,

@@ -60,9 +60,17 @@ describe('routeFor', () => {
   it.each<Destination>([
     { area: 'onboarding', step: 1 },
     { area: 'onboarding', step: 2 },
-    { area: 'account_status', screen: 'H6' },
     { area: 'deletion_pending', screen: 'AS5' },
   ])('has no route yet for %o', (destination) => {
     expect(routeFor(destination)).toBeNull();
+  });
+
+  it('sends a suspended or banned member to H6 (P-0715, GAP-MOD03-91)', () => {
+    expect(routeFor({ area: 'account_status', screen: 'H6' })).toBe('/suspended');
+    for (const status of ['suspended', 'banned'] as const) {
+      expect(routeFor(destinationFor({ id: 'x', status, onboarding_step: 10 } as never))).toBe(
+        '/suspended',
+      );
+    }
   });
 });

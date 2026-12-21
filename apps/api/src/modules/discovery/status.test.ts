@@ -41,10 +41,14 @@ const verdict = (...rules: { key: string; action: string }[]): AbuseVerdict => (
   blocked: rules.some((r) => r.action === 'block_inline'),
 });
 
-const fakeStore = (overrideStored?: Presence) => {
+const fakeStore = (
+  overrideStored?: Presence,
+  stored: { presence: Presence; note: string | null } | null = null,
+) => {
   const saved: unknown[] = [];
   const store: StatusStore = {
     locale: () => Promise.resolve('pcm'),
+    read: () => Promise.resolve(stored),
     save: (memberId, presence, note) => {
       saved.push([memberId, presence, note]);
       return Promise.resolve({ presence: overrideStored ?? presence, note });
@@ -77,6 +81,34 @@ describe('the status rules', () => {
 });
 
 describe('the status service', () => {
+  test('own (GAP-MOD07-41): what is stored, as the PUT answers it; no profile yet is online and no note', async () => {
+    const own = (
+      stored: { presence: Presence; note: string | null } | null,
+      invisible: boolean | null,
+    ) =>
+      createMemberStatus({
+        store: fakeStore(undefined, stored).store,
+        entitlements: resolver(invisible),
+        abuse: abuse(verdict()),
+      }).own(MEMBER);
+    expect(await own(null, true)).toEqual({ presence_pref: 'online', status_note: null });
+    expect(await own({ presence: 'dnd', note: 'At the gym' }, false)).toEqual({
+      presence_pref: 'dnd',
+      status_note: 'At the gym',
+    });
+    expect(await own({ presence: 'invisible', note: null }, true)).toEqual({
+      presence_pref: 'invisible',
+      status_note: null,
+    });
+    // Invisible without the entitlement (or none at all) reads online, as the PUT answers it.
+    for (const lapsed of [false, null]) {
+      expect(await own({ presence: 'invisible', note: 'x' }, lapsed)).toEqual({
+        presence_pref: 'online',
+        status_note: 'x',
+      });
+    }
+  });
+
   test('Invisible without the entitlement (or with no entitlements at all) is refused with the Gold upsell, nothing saved', async () => {
     for (const held of [false, null]) {
       const { store, saved } = fakeStore();
@@ -217,6 +249,7 @@ describe('PUT /v1/me/status', () => {
   test('the validated, trimmed body reaches the service for the signed-in member', async () => {
     const calls: unknown[] = [];
     const app = appWith({
+      own: () => Promise.resolve({ presence_pref: 'online' as const, status_note: null }),
       set: (id, input) => {
         calls.push([id, input]);
         return Promise.resolve({ presence: input.presence, note: input.note ?? null });
@@ -231,6 +264,7 @@ describe('PUT /v1/me/status', () => {
   test('a note over 40 characters, an unknown presence or an extra field never reach the service', async () => {
     let called = 0;
     const app = appWith({
+      own: () => Promise.resolve({ presence_pref: 'online' as const, status_note: null }),
       set: () => {
         called += 1;
         return Promise.resolve({ presence: 'online', note: null });

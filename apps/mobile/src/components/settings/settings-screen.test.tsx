@@ -127,11 +127,13 @@ describe('D17 settings', () => {
       'Incognito',
       'Trusted contacts',
       'Privacy & data',
-      'Language',
       'Delete account',
     ]) {
       expect(screen.queryByText(hidden)).toBeNull();
     }
+    // OB2 (P-0733): the language row opens the language sheet.
+    await fireEvent.press(screen.getByTestId('settings.language'));
+    expect(mockRouter.push).toHaveBeenCalledWith('/language');
     expect(screen.getByTestId('settings.planRing').props.value).toBe(true);
     expect(screen.getByTestId('settings.theme.system').props.accessibilityState).toEqual({
       checked: true,

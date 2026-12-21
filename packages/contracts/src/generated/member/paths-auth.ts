@@ -904,7 +904,7 @@ export interface paths {
         put?: never;
         /**
          * E-mail a re-authentication code
-         * @description For members who re-authenticate with a code instead of a password (GAP-MOD03-44).
+         * @description For members who re-authenticate with a code instead of a password (GAP-MOD03-44). A suspended or banned member may too, for the data export (GAP-MOD03-113, TRX-005).
          */
         post: {
             parameters: {
@@ -926,15 +926,6 @@ export interface paths {
                 };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
                 401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `suspended`: Account suspended */
-                403: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -1006,7 +997,7 @@ export interface paths {
         put?: never;
         /**
          * Re-authenticate this session
-         * @description The password, or the code from `reauth/start`, opens a 5-minute window in which sensitive endpoints accept this session (rule 25). A wrong password counts toward the sign-in pause.
+         * @description The password, or the code from `reauth/start`, opens a 5-minute window in which sensitive endpoints accept this session (rule 25). A wrong password counts toward the sign-in pause. A suspended or banned member may re-authenticate, for the data export (GAP-MOD03-113, TRX-005); their other routes still refuse them.
          */
         post: {
             parameters: {
@@ -1039,15 +1030,6 @@ export interface paths {
                 };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired; `invalid_credentials`: Invalid credentials */
                 401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `suspended`: Account suspended */
-                403: {
                     headers: {
                         [name: string]: unknown;
                     };

@@ -13,6 +13,8 @@ import { spotlightSchedule } from './spotlight-schedule';
 import { spotlightStart } from './spotlight-start';
 import { feedRefill } from './feed-refill';
 import { reportsUrgentNotify } from './reports-urgent-notify';
+import { safetyLocationPurge } from './safety-location-purge';
+import { abuseAutoRestrict } from './abuse-auto-restrict';
 import { statsRefresh } from './stats-refresh';
 import { checkinDue, checkinEscalate } from './checkin-jobs';
 import { dmExpire } from './dm-expire';
@@ -53,6 +55,12 @@ import { livenessTemplateSettingsFromProcess } from '../verification/liveness-te
 import { createMediaTranscribe } from './media-transcribe';
 import { createRetentionPurge } from './retention-purge';
 import { mediaRetentionPart } from '../media/purge';
+import {
+  authRecordsRetentionPart,
+  meetupSharesRetentionPart,
+  notificationHistoryRetentionPart,
+  supportRetentionPart,
+} from '../retention/time-purges';
 import type { RetentionPart } from '../retention/parts';
 import { appealEvidenceRetentionPart } from '../retention/appeal-evidence';
 import { reportEvidenceRetentionPart } from '../retention/report-evidence';
@@ -91,6 +99,11 @@ export const retentionParts: RetentionPart[] = [
   unsubscribeTokensRetentionPart(),
   reportEvidenceRetentionPart(),
   appealEvidenceRetentionPart(),
+  // MOD-16-WRK-03 part B (P-0736): DB-06 §5's time-based rules, each its owner's.
+  authRecordsRetentionPart(),
+  notificationHistoryRetentionPart(),
+  supportRetentionPart(),
+  meetupSharesRetentionPart(),
 ];
 
 /**
@@ -139,6 +152,10 @@ export const jobs: JobDefinition[] = [
   badgeAutodecide,
   // MOD-09 rule 2 (P-0651, TRX-432): urgent reports ring the safety desk's bell.
   reportsUrgentNotify,
+  // MOD-13-WRK-04 (P-0735, TRX-513): check-in locations deleted 30 days after the meet-up.
+  safetyLocationPurge,
+  // MOD-09 rules 8 and 30 (P-0680, TRX-460): an auto_restrict hit restricts, pending review.
+  abuseAutoRestrict,
   // MOD-18-WRK-01 (P-0654, TRX-435): the analytics views, each at its cadence.
   statsRefresh,
   // MOD-07-WRK-02 (P-0436, TRX-240): Spotlight planning and turns.

@@ -1,5 +1,6 @@
 import { z } from '@hono/zod-openapi';
 import { MEMBER_ROLE_VALUES } from './catalogues';
+import { PresenceSchema } from './discovery';
 import { AppLocaleSchema } from './primitives';
 import {
   MediaSlotSchema,
@@ -46,6 +47,14 @@ export const MeSchema = z
     media: z.array(MediaSlotSchema),
     prompts: PromptsSummarySchema,
     upgrade_progress: UpgradeProgressSchema,
+    /**
+     * D2's own status (GAP-MOD07-41, P-0729): what `PUT /v1/me/status` saved, as that route
+     * answers it, so `invisible` without `presence.invisible` reads `online`. `online` and null
+     * until the member has a profile or sets a status.
+     */
+    presence_pref: PresenceSchema,
+    /** The status note, at most 40 characters; null when none is set or it was cleared. */
+    status_note: z.string().nullable(),
   })
   .openapi('Me');
 

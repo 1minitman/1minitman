@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import {
   ACTION_ORDER,
+  APPROVAL_ACTIONS,
   ACTION_PERMISSIONS,
   availableActions,
   endOfDay,
@@ -54,6 +55,15 @@ describe('availableActions', () => {
     const banned = { status: 'banned', live: [{ id: 'b1', kind: 'banned' }] };
     expect(availableActions(ALL, banned, wideOnline)).toEqual(['unban']);
     expect(availableActions(ALL, active, wideOnline)).not.toContain('unban');
+  });
+
+  test('resolve duplicate (P-0696): users.merge, a wide screen, never on a banned record', () => {
+    const merge = (key: string) => key === 'users.merge';
+    expect(availableActions(merge, active, wideOnline)).toEqual(['resolve_duplicate']);
+    expect(availableActions(merge, active, { wide: false, online: true })).toEqual([]);
+    const banned = { status: 'banned', live: [{ id: 'b1', kind: 'banned' }] };
+    expect(availableActions(merge, banned, wideOnline)).toEqual([]);
+    expect(APPROVAL_ACTIONS.has('resolve_duplicate')).toBe(true);
   });
 
   test('below 1024 px only Revoke sessions; offline nothing', () => {
