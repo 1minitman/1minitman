@@ -231,7 +231,7 @@ describe('the chat service', () => {
     );
   });
 
-  test('a request hides the watermark even from Gold; no participant row is 404 for thread and media', async () => {
+  test('rule 12: a request hides the watermark even from Gold; no participant row is 404 for thread and media', async () => {
     const request = fakeReader({
       participant: () =>
         Promise.resolve({

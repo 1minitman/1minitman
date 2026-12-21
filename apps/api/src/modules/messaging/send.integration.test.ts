@@ -11,6 +11,7 @@ import {
 import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { sql } from 'drizzle-orm';
 import postgres from 'postgres';
+import { messageView } from './application/chat';
 import { bodyHash, postgresChatReader, postgresSendStore } from './index';
 
 // The chat send on PostgreSQL (MOD-08-API-06, P-0450; TRX-257): migration 0084's send_message() and
@@ -378,6 +379,68 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       );
       expect(await refusal(me, input(conv, me, { effectKey: `none_${run}` }))).toBe(
         'effect_not_allowed',
+      );
+    });
+
+    test('rule 11: an effect must be an active message_effects row whose min_role the sender meets', async () => {
+      const me = await member();
+      const conv = await conversation(me, await member());
+      const inactive = `fxi_${run}`;
+      await admin.db.execute(sql`
+        INSERT INTO message_effects (key, label_key, animation_ref, min_role, is_active)
+        VALUES (${inactive}, 'fx', 'fx', 'BASIC', false)`);
+      try {
+        expect(await refusal(me, input(conv, me, { effectKey: effect }))).toBe('sent');
+        // Inactive, above the sender's role, or no such row: one refusal, nothing written.
+        for (const key of [inactive, goldEffect, `none_${run}`]) {
+          expect(await refusal(me, input(conv, me, { effectKey: key }))).toBe('effect_not_allowed');
+        }
+        const [count] = await owner<{ n: number }[]>`
+          SELECT count(*)::int AS n FROM messages WHERE conversation_id = ${conv}::uuid`;
+        expect(count!.n).toBe(1);
+        // Switched back on, the same effect is sent.
+        await admin.db.execute(
+          sql`UPDATE message_effects SET is_active = true WHERE key = ${inactive}`,
+        );
+        expect(await refusal(me, input(conv, me, { effectKey: inactive }))).toBe('sent');
+      } finally {
+        await admin.db.execute(sql`DELETE FROM messages WHERE conversation_id = ${conv}::uuid`);
+        await admin.db.execute(sql`DELETE FROM message_effects WHERE key = ${inactive}`);
+      }
+    });
+
+    test('rule 23: a body with a link or markup is stored and shown byte for byte as text, with no link fields', async () => {
+      const me = await member();
+      const conv = await conversation(me, await member());
+      const body =
+        'See https://example.test/a?b=1&c=2 or www.example.test <b>bold</b> [x](http://x.test) <script>alert(1)</script> &amp; 💬';
+      const sent = await store().send(me, input(conv, me, { body }));
+      expect(sent).toMatchObject({ ok: true });
+      const id = (sent as { messageId: string }).messageId;
+      const [stored] = await owner<{ body: string }[]>`
+        SELECT body FROM messages WHERE id = ${id}::uuid`;
+      expect(stored!.body).toBe(body);
+      const row = await postgresChatReader(database).message(me, conv, id);
+      const view = await messageView(row!, { sign: async () => 'https://media.example.test/x' });
+      expect(view.body).toBe(body);
+      // The contract's message has these fields and no other: no link, preview or markup field.
+      expect(Object.keys(view).sort()).toEqual(
+        [
+          'attachments',
+          'body',
+          'conversation_id',
+          'created_at',
+          'deleted_at',
+          'effect_key',
+          'id',
+          'kind',
+          'meetup_id',
+          'reactions',
+          'reply_to_id',
+          'safety_flags',
+          'safety_verdict',
+          'sender_id',
+        ].sort(),
       );
     });
 

@@ -56,6 +56,8 @@ import { Route as EngagementCataloguesIndexRouteImport } from './routes/engageme
 import { Route as PlatformFlagsIndexRouteImport } from './routes/platform.flags.index'
 import { Route as PlatformFlagsKeyRouteImport } from './routes/platform.flags.$key'
 import { Route as PlatformFlagsNewRouteImport } from './routes/platform.flags.new'
+import { Route as SafetyCasesIndexRouteImport } from './routes/safety.cases.index'
+import { Route as SafetyCasesCaseIdRouteImport } from './routes/safety.cases.$caseId'
 import { Route as SupportHelpIndexRouteImport } from './routes/support.help.index'
 import { Route as SupportHelpCategoriesRouteImport } from './routes/support.help.categories'
 import { Route as SupportInboxIndexRouteImport } from './routes/support.inbox.index'
@@ -305,6 +307,16 @@ const PlatformFlagsNewRoute = PlatformFlagsNewRouteImport.update({
   path: '/platform/flags/new',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SafetyCasesIndexRoute = SafetyCasesIndexRouteImport.update({
+  id: '/safety/cases/',
+  path: '/safety/cases/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SafetyCasesCaseIdRoute = SafetyCasesCaseIdRouteImport.update({
+  id: '/safety/cases/$caseId',
+  path: '/safety/cases/$caseId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SupportHelpIndexRoute = SupportHelpIndexRouteImport.update({
   id: '/support/help/',
   path: '/support/help/',
@@ -406,6 +418,7 @@ export interface FileRoutesByFullPath {
   '/comms/translations/$key': typeof CommsTranslationsKeyRoute
   '/platform/flags/$key': typeof PlatformFlagsKeyRoute
   '/platform/flags/new': typeof PlatformFlagsNewRoute
+  '/safety/cases/$caseId': typeof SafetyCasesCaseIdRoute
   '/support/help/categories': typeof SupportHelpCategoriesRoute
   '/support/inbox/$ticketId': typeof SupportInboxTicketIdRoute
   '/access/admins/': typeof AccessAdminsIndexRoute
@@ -415,6 +428,7 @@ export interface FileRoutesByFullPath {
   '/comms/translations/': typeof CommsTranslationsIndexRoute
   '/engagement/catalogues/': typeof EngagementCataloguesIndexRoute
   '/platform/flags/': typeof PlatformFlagsIndexRoute
+  '/safety/cases/': typeof SafetyCasesIndexRoute
   '/support/help/': typeof SupportHelpIndexRoute
   '/support/inbox/': typeof SupportInboxIndexRoute
   '/access/audit/$createdAt/$id': typeof AccessAuditCreatedAtIdRoute
@@ -466,6 +480,7 @@ export interface FileRoutesByTo {
   '/comms/translations/$key': typeof CommsTranslationsKeyRoute
   '/platform/flags/$key': typeof PlatformFlagsKeyRoute
   '/platform/flags/new': typeof PlatformFlagsNewRoute
+  '/safety/cases/$caseId': typeof SafetyCasesCaseIdRoute
   '/support/help/categories': typeof SupportHelpCategoriesRoute
   '/support/inbox/$ticketId': typeof SupportInboxTicketIdRoute
   '/access/admins': typeof AccessAdminsIndexRoute
@@ -475,6 +490,7 @@ export interface FileRoutesByTo {
   '/comms/translations': typeof CommsTranslationsIndexRoute
   '/engagement/catalogues': typeof EngagementCataloguesIndexRoute
   '/platform/flags': typeof PlatformFlagsIndexRoute
+  '/safety/cases': typeof SafetyCasesIndexRoute
   '/support/help': typeof SupportHelpIndexRoute
   '/support/inbox': typeof SupportInboxIndexRoute
   '/access/audit/$createdAt/$id': typeof AccessAuditCreatedAtIdRoute
@@ -527,6 +543,7 @@ export interface FileRoutesById {
   '/comms/translations/$key': typeof CommsTranslationsKeyRoute
   '/platform/flags/$key': typeof PlatformFlagsKeyRoute
   '/platform/flags/new': typeof PlatformFlagsNewRoute
+  '/safety/cases/$caseId': typeof SafetyCasesCaseIdRoute
   '/support/help/categories': typeof SupportHelpCategoriesRoute
   '/support/inbox/$ticketId': typeof SupportInboxTicketIdRoute
   '/access/admins/': typeof AccessAdminsIndexRoute
@@ -536,6 +553,7 @@ export interface FileRoutesById {
   '/comms/translations/': typeof CommsTranslationsIndexRoute
   '/engagement/catalogues/': typeof EngagementCataloguesIndexRoute
   '/platform/flags/': typeof PlatformFlagsIndexRoute
+  '/safety/cases/': typeof SafetyCasesIndexRoute
   '/support/help/': typeof SupportHelpIndexRoute
   '/support/inbox/': typeof SupportInboxIndexRoute
   '/access/audit/$createdAt/$id': typeof AccessAuditCreatedAtIdRoute
@@ -589,6 +607,7 @@ export interface FileRouteTypes {
     | '/comms/translations/$key'
     | '/platform/flags/$key'
     | '/platform/flags/new'
+    | '/safety/cases/$caseId'
     | '/support/help/categories'
     | '/support/inbox/$ticketId'
     | '/access/admins/'
@@ -598,6 +617,7 @@ export interface FileRouteTypes {
     | '/comms/translations/'
     | '/engagement/catalogues/'
     | '/platform/flags/'
+    | '/safety/cases/'
     | '/support/help/'
     | '/support/inbox/'
     | '/access/audit/$createdAt/$id'
@@ -649,6 +669,7 @@ export interface FileRouteTypes {
     | '/comms/translations/$key'
     | '/platform/flags/$key'
     | '/platform/flags/new'
+    | '/safety/cases/$caseId'
     | '/support/help/categories'
     | '/support/inbox/$ticketId'
     | '/access/admins'
@@ -658,6 +679,7 @@ export interface FileRouteTypes {
     | '/comms/translations'
     | '/engagement/catalogues'
     | '/platform/flags'
+    | '/safety/cases'
     | '/support/help'
     | '/support/inbox'
     | '/access/audit/$createdAt/$id'
@@ -709,6 +731,7 @@ export interface FileRouteTypes {
     | '/comms/translations/$key'
     | '/platform/flags/$key'
     | '/platform/flags/new'
+    | '/safety/cases/$caseId'
     | '/support/help/categories'
     | '/support/inbox/$ticketId'
     | '/access/admins/'
@@ -718,6 +741,7 @@ export interface FileRouteTypes {
     | '/comms/translations/'
     | '/engagement/catalogues/'
     | '/platform/flags/'
+    | '/safety/cases/'
     | '/support/help/'
     | '/support/inbox/'
     | '/access/audit/$createdAt/$id'
@@ -770,6 +794,7 @@ export interface RootRouteChildren {
   CommsTranslationsKeyRoute: typeof CommsTranslationsKeyRoute
   PlatformFlagsKeyRoute: typeof PlatformFlagsKeyRoute
   PlatformFlagsNewRoute: typeof PlatformFlagsNewRoute
+  SafetyCasesCaseIdRoute: typeof SafetyCasesCaseIdRoute
   SupportHelpCategoriesRoute: typeof SupportHelpCategoriesRoute
   SupportInboxTicketIdRoute: typeof SupportInboxTicketIdRoute
   AccessAdminsIndexRoute: typeof AccessAdminsIndexRoute
@@ -779,6 +804,7 @@ export interface RootRouteChildren {
   CommsTranslationsIndexRoute: typeof CommsTranslationsIndexRoute
   EngagementCataloguesIndexRoute: typeof EngagementCataloguesIndexRoute
   PlatformFlagsIndexRoute: typeof PlatformFlagsIndexRoute
+  SafetyCasesIndexRoute: typeof SafetyCasesIndexRoute
   SupportHelpIndexRoute: typeof SupportHelpIndexRoute
   SupportInboxIndexRoute: typeof SupportInboxIndexRoute
   AccessAuditCreatedAtIdRoute: typeof AccessAuditCreatedAtIdRoute
@@ -1121,6 +1147,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PlatformFlagsNewRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/safety/cases/': {
+      id: '/safety/cases/'
+      path: '/safety/cases'
+      fullPath: '/safety/cases/'
+      preLoaderRoute: typeof SafetyCasesIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/safety/cases/$caseId': {
+      id: '/safety/cases/$caseId'
+      path: '/safety/cases/$caseId'
+      fullPath: '/safety/cases/$caseId'
+      preLoaderRoute: typeof SafetyCasesCaseIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/support/help/': {
       id: '/support/help/'
       path: '/support/help'
@@ -1242,6 +1282,7 @@ const rootRouteChildren: RootRouteChildren = {
   CommsTranslationsKeyRoute: CommsTranslationsKeyRoute,
   PlatformFlagsKeyRoute: PlatformFlagsKeyRoute,
   PlatformFlagsNewRoute: PlatformFlagsNewRoute,
+  SafetyCasesCaseIdRoute: SafetyCasesCaseIdRoute,
   SupportHelpCategoriesRoute: SupportHelpCategoriesRoute,
   SupportInboxTicketIdRoute: SupportInboxTicketIdRoute,
   AccessAdminsIndexRoute: AccessAdminsIndexRoute,
@@ -1251,6 +1292,7 @@ const rootRouteChildren: RootRouteChildren = {
   CommsTranslationsIndexRoute: CommsTranslationsIndexRoute,
   EngagementCataloguesIndexRoute: EngagementCataloguesIndexRoute,
   PlatformFlagsIndexRoute: PlatformFlagsIndexRoute,
+  SafetyCasesIndexRoute: SafetyCasesIndexRoute,
   SupportHelpIndexRoute: SupportHelpIndexRoute,
   SupportInboxIndexRoute: SupportInboxIndexRoute,
   AccessAuditCreatedAtIdRoute: AccessAuditCreatedAtIdRoute,
