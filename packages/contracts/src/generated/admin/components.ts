@@ -2659,6 +2659,96 @@ export interface components {
         AdminCmsRedirectDelete: {
             reason: string;
         };
+        AdminWaitlistPage: {
+            items: components["schemas"]["AdminWaitlistEntry"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminWaitlistEntry: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            channel: "email" | "sms" | "whatsapp";
+            city_id: number | null;
+            city_text: string | null;
+            country: string;
+            status: components["schemas"]["WaitlistStatus"];
+            marketing_opt_in: boolean;
+            campaign_code: string | null;
+            src: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            confirmed_at: string | null;
+            /** Format: date-time */
+            invited_at: string | null;
+            /** Format: date-time */
+            notified_at: string | null;
+        };
+        /** @enum {string} */
+        WaitlistStatus: "pending" | "confirmed" | "invited" | "notified" | "deleted";
+        AdminWaitlistCounts: {
+            items: components["schemas"]["AdminWaitlistCount"][];
+        };
+        AdminWaitlistCount: {
+            city_id: number | null;
+            /** @description The city’s name, or the name the visitor typed. */
+            city: string;
+            country: string;
+            /**
+             * Format: date
+             * @description The Monday of the ISO week the entries joined.
+             */
+            week: string;
+            pending: number;
+            confirmed: number;
+            invited: number;
+            notified: number;
+        };
+        AdminWaitlistExport: {
+            /** @default {} */
+            filters: {
+                city_id?: number;
+                country?: string;
+                status?: components["schemas"]["WaitlistStatus"];
+                /** Format: date-time */
+                from?: string;
+                /** Format: date-time */
+                to?: string;
+            };
+            /** @enum {string} */
+            format: "csv";
+            reason: string;
+            /** Format: uuid */
+            approver_id?: string;
+        };
+        AdminWaitlistNotifyLaunch: {
+            city_id: number;
+            reason: string;
+            /** Format: uuid */
+            approver_id?: string;
+        };
+        AdminBetaInvite: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            waitlist_entry_id: string | null;
+            city_id: number | null;
+            /** @enum {string} */
+            status: "sent" | "redeemed" | "expired" | "revoked";
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        AdminBetaInviteSend: {
+            reason: string;
+        };
+        AdminBetaInviteRevoke: {
+            reason: string;
+        };
         AdminMarketLanguageList: {
             items: components["schemas"]["AdminCatalogueLanguage"][];
         };
@@ -3968,6 +4058,8 @@ export interface components {
                 } | null;
             };
             roles: {
+                /** Format: uuid */
+                id: string;
                 key: string;
                 name: string;
                 scope: components["schemas"]["AdminScope"];
@@ -6792,85 +6884,70 @@ export interface components {
             /** Format: uuid */
             approver_id?: string;
         };
-        AdminPrivacyRequests: {
-            items: components["schemas"]["AdminPrivacyRequest"][];
+        AdminLegalHolds: {
+            items: components["schemas"]["AdminLegalHold"][];
             next_cursor: string | null;
             prev_cursor: string | null;
             has_more: boolean;
             count_estimate?: number;
         };
-        AdminPrivacyRequest: {
+        AdminLegalHold: {
             /** Format: uuid */
             id: string;
-            /** @description PR-n. */
+            /** @description LH-nnn. */
             public_ref: string;
-            kind: components["schemas"]["PrivacyRequestKind"];
-            field: string | null;
-            status: components["schemas"]["PrivacyRequestStatus"];
-            source: components["schemas"]["PrivacyRequestSource"];
+            scope_kind: components["schemas"]["LegalHoldScope"];
             /** Format: uuid */
-            user_id: string | null;
-            /** @description The requester’s address, always masked: a full address is an audited reveal (GAP-MOD16-55; 1MM-DB-06 §9). */
-            contact_email: string | null;
-            contact_email_masked: boolean;
+            scope_id: string;
+            status: components["schemas"]["LegalHoldStatus"];
+            /** @description A hold still `pending_approval` whose placement request expired undecided. It keeps protecting its subject (fail-safe) until a release is approved (coordinator, 20 Dec 2026). */
+            approval_expired: boolean;
+            reason: string;
+            reference: string | null;
             /** Format: uuid */
-            contact_submission_id: string | null;
-            /** Format: date-time */
-            identity_verified_at: string | null;
-            /** Format: date-time */
-            due_at: string;
-            /** Format: date-time */
-            created_at: string;
-            /** Format: date-time */
-            completed_at: string | null;
-            /** Format: uuid */
-            handled_by: string | null;
-            notes: string | null;
-            rejection_reason: string | null;
-            evidence_count: number;
+            requested_by: string;
             /**
              * Format: uuid
-             * @description For `erase_account`: the member’s scheduled or executed deletion of source `privacy_request` that this request completed into, if any.
+             * @description The placement request; once released, the release request.
              */
-            deletion_id: string | null;
-        };
-        /** @enum {string} */
-        PrivacyRequestKind: "access" | "export" | "rectify" | "erase_account" | "erase_sensitive" | "object" | "restrict_processing";
-        /** @enum {string} */
-        PrivacyRequestStatus: "open" | "in_progress" | "completed" | "rejected";
-        /** @enum {string} */
-        PrivacyRequestSource: "app" | "web_form" | "email" | "admin";
-        AdminPrivacyRequestCreate: {
-            kind: components["schemas"]["PrivacyRequestKind"];
-            /**
-             * @description `email`: received at the privacy mailbox; `admin`: raised by staff.
-             * @enum {string}
-             */
-            source: "email" | "admin";
+            approval_id: string | null;
+            /** Format: date-time */
+            placed_at: string;
+            /** Format: date-time */
+            review_at: string;
+            /** Format: date-time */
+            released_at: string | null;
             /** Format: uuid */
-            user_id?: string;
-            /** Format: email */
-            contact_email?: string;
-            field?: string;
-            notes?: string;
-            reason: string;
+            released_by: string | null;
+            release_note: string | null;
         };
-        AdminPrivacyRequestPatch: {
-            /** @enum {string} */
-            status?: "in_progress";
-            notes?: string;
+        /** @enum {string} */
+        LegalHoldScope: "user" | "report" | "conversation" | "contact_submission";
+        /** @enum {string} */
+        LegalHoldStatus: "pending_approval" | "live" | "rejected" | "released";
+        AdminLegalHoldPlace: {
+            scope_kind: components["schemas"]["LegalHoldScope"];
+            /** Format: uuid */
+            scope_id: string;
+            /** @description Why the data must be kept (5–2000 characters): the hold’s reason and the request’s. */
+            reason: string;
+            /** @description An outside reference (a case or order number); at most 200 characters. */
+            reference?: string;
             /**
-             * @description Records that the requester’s identity is confirmed (once). The request’s `held` exports become `requested` in the same transaction (GAP-MOD16-39).
-             * @enum {boolean}
+             * Format: date-time
+             * @description When the hold is reviewed; must be in the future (rule 27).
              */
-            identity_verified?: true;
-            reason: string;
+            review_at: string;
+            /** Format: uuid */
+            approver_id?: string;
         };
-        AdminPrivacyRequestComplete: {
-            note: string;
-        };
-        AdminPrivacyRequestReject: {
-            reason: string;
+        AdminLegalHoldPatch: {
+            release: {
+                /** @description Why the hold ends (5–2000 characters): the release note and the request’s reason. */
+                note: string;
+            };
+            /** Format: uuid */
+            approver_id?: string;
         };
         AdminDataExportPage: {
             items: components["schemas"]["AdminDataExport"][];
@@ -7394,6 +7471,7 @@ export interface components {
             /** Format: uuid */
             shared_role_id: string | null;
             shared: boolean;
+            share_active: boolean | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
