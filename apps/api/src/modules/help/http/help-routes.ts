@@ -1,4 +1,5 @@
 import {
+  HELP_VOTE_MEMBER_STATUSES,
   helpArticleRoute,
   helpArticlesRoute,
   helpCategoriesRoute,
@@ -40,7 +41,8 @@ export const mountHelpRoutes = (router: Router, deps: HelpRoutesDeps): Router =>
     if (!deps.store) throw new ProblemError('dependency_unavailable');
     return deps.store;
   };
-  const member = deps.guards.requireMember();
+  // A suspended or banned member may vote too (GAP-MOD14-64, P-0784): they read without a guard.
+  const member = deps.guards.requireMember({ allow: HELP_VOTE_MEMBER_STATUSES });
   // A token, when sent, is checked as on any member route; without one the caller is a visitor.
   const maybeMember = createMiddleware<AppEnv>(async (c, next) =>
     bearerToken(c.req.header('authorization')) ? member(c, next) : next(),
