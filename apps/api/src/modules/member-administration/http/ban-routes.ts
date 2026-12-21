@@ -4,6 +4,7 @@ import {
   memberUnbanRoute,
 } from '@1minitman/contracts/routes';
 import type { Context } from 'hono';
+import { createMiddleware } from 'hono/factory';
 import { currentAdmin, type AdminGuards } from '../../../platform/auth/admin';
 import { ProblemError, type ProblemDetails } from '../../../platform/errors';
 import type { AppEnv } from '../../../platform/http/context';
@@ -41,7 +42,20 @@ export const mountBanRoutes = (router: Router, deps: BanRoutesDeps): Router => {
     );
   guarded('/members/:id/bans', 'users.ban');
   guarded('/members/:id/bans/:rid/lift', 'users.ban');
-  guarded('/members/duplicates/resolve', 'users.merge');
+  // GAP-MOD05-21 (P-0725, TRX-504): a ban-evasion close is a ban, so it also passes the ban
+  // route's own guard (users.ban, scoped, with its re-auth), after users.merge and before the
+  // Idempotency-Key is taken, as the ban route orders them. An innocent close needs users.merge only.
+  router.on(
+    'POST',
+    '/members/duplicates/resolve',
+    deps.guards.requireAdmin('users.merge', { scoped: true }),
+    createMiddleware<AppEnv>(async (c, next) => {
+      const body = (await c.req.json().catch(() => null)) as { outcome?: unknown } | null;
+      if (body?.outcome !== 'ban_evasion') return next();
+      return deps.guards.requireAdmin('users.ban', { scoped: true })(c, next);
+    }),
+    idempotent(deps.idempotency),
+  );
 
   const wired = () => {
     if (!deps.approvals || !deps.scope) throw new ProblemError('dependency_unavailable');
@@ -120,6 +134,8 @@ export const mountBanRoutes = (router: Router, deps: BanRoutesDeps): Router => {
     const { approvals, scope } = wired();
     const body = c.req.valid('json');
     await inScope(c, scope, 'users.merge', [body.close_id, body.keep_id]);
+    // As the ban route: users.ban held, but not for the account banned, is 404 (rule 2).
+    if (body.outcome === 'ban_evasion') await inScope(c, scope, 'users.ban', [body.close_id]);
     return ask(c, approvals, {
       action: 'member.duplicate.resolve',
       targetId: body.close_id,
