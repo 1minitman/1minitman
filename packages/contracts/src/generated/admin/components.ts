@@ -6994,7 +6994,7 @@ export interface components {
         /** @enum {string} */
         PrivacyRequestKind: "access" | "export" | "rectify" | "erase_account" | "erase_sensitive" | "object" | "restrict_processing";
         /** @enum {string} */
-        PrivacyRequestStatus: "open" | "in_progress" | "completed" | "rejected";
+        PrivacyRequestStatus: "open" | "in_progress" | "completed" | "rejected" | "withdrawn";
         /** @enum {string} */
         PrivacyRequestSource: "app" | "web_form" | "email" | "admin";
         AdminPrivacyRequestCreate: {
@@ -7027,6 +7027,9 @@ export interface components {
             note: string;
         };
         AdminPrivacyRequestReject: {
+            reason: string;
+        };
+        AdminPrivacyRequestWithdraw: {
             reason: string;
         };
         AdminPrivacyRequestReveal: {
