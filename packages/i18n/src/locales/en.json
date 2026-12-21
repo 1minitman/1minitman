@@ -4025,5 +4025,7 @@
   "h3.shots.item": "Screenshot {n}",
   "h3.shots.remove": "Remove",
   "h3.shots.uploading": "Adding your screenshot…",
-  "h3.shots.pending": "Your screenshots are still being checked. Try again in a moment."
+  "h3.shots.pending": "Your screenshots are still being checked. Try again in a moment.",
+  "spec.block": "Block {name}",
+  "spec.report": "Report {name}"
 }
