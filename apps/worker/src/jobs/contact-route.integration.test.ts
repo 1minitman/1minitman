@@ -586,6 +586,22 @@ describe.skipIf(!databaseTestsReady)('contact.route_submissions', () => {
     expect(duplicate).toBe('23505');
   });
 
+  test("P-0764, review of #742: a request from a member's own address still names no member (rule 22: an address is not an identity)", async () => {
+    const email = `p0764-member-${crypto.randomUUID()}@example.invalid`;
+    const [member] = await worker.sql<{ id: string }[]>`
+      INSERT INTO users (email, first_name, status, onboarding_step)
+      VALUES (${email}, 'Synthetic', 'active', 10) RETURNING id::text AS id`;
+    try {
+      const id = await submission({ kind: 'data_request', topic: 'access', email });
+      expect(await run([id])).toEqual({ tickets: 0, cases: 0, privacyRequests: 1, failed: 0 });
+      expect(await privacyRequestOf(id)).toEqual([
+        expect.objectContaining({ kind: 'access', contact_email: email, user_id: null }),
+      ]);
+    } finally {
+      await worker.sql`DELETE FROM users WHERE id = ${member!.id}::uuid`;
+    }
+  });
+
   test('P-0764: other, an unknown topic, no topic, erase_sensitive (no member identity) and a spam-marked request stay new for the DPO', async () => {
     const kept = [
       await submission({ kind: 'data_request', topic: 'other' }),
