@@ -621,7 +621,7 @@ export interface components {
             /** Format: uuid */
             blocked_user_id: string;
             /** @enum {string} */
-            surface: "chat_actions" | "spec_profile" | "dm_thread" | "call_ended" | "group" | "report";
+            surface: "chat_actions" | "spec_profile" | "dm_thread" | "call_ended" | "group" | "report" | "blocked_list";
         };
         CallFeedbackRequest: {
             feeling: components["schemas"]["CallFeeling"];

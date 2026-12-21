@@ -1,3 +1,4 @@
+import { BLOCK_SURFACES } from '@1minitman/contracts';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, sendMessage, withMemberTx, type Database } from '@1minitman/db';
 import { withSharedTablesLock } from '@1minitman/db/test-support';
@@ -120,8 +121,8 @@ describe.skipIf(!memberUrl || !workerUrl)('blocks on PostgreSQL (MOD-09-API-03)'
     const { request_id: _id, instance: _instance, ...rest } = answer.body;
     return { status: answer.status, body: rest };
   };
-  const blockBy = (actor: string, target: string) =>
-    call(actor, 'POST', '/v1/blocks', { blocked_user_id: target, surface: 'chat_actions' });
+  const blockBy = (actor: string, target: string, surface = 'chat_actions') =>
+    call(actor, 'POST', '/v1/blocks', { blocked_user_id: target, surface });
 
   let n = 0;
   const newMember = async () => {
@@ -326,15 +327,28 @@ describe.skipIf(!memberUrl || !workerUrl)('blocks on PostgreSQL (MOD-09-API-03)'
     await windowOver(String(block.body!.id));
     expect((await call(chat.a, 'DELETE', `/v1/blocks/${String(block.body!.id)}`)).status).toBe(204);
     expect(await blockedPair(chat.a, chat.b)).toBe(false);
-    // H5's Undo on the unblock: the same member blocks again straight away.
-    const again = await blockBy(chat.a, chat.b);
+    // H5's Undo on the unblock: the same member blocks again straight away, from the blocked list
+    // (surface blocked_list, migration 0218, P-0755).
+    const again = await blockBy(chat.a, chat.b, 'blocked_list');
     expect(again.status).toBe(201);
+    const [stored] = await worker.db.execute<{ surface: string }>(sql`
+      SELECT surface FROM blocks WHERE id = ${String(again.body!.id)}::uuid`);
+    expect(stored?.surface).toBe('blocked_list');
     expect(again.body!.id).not.toBe(block.body!.id);
     expect(Date.parse(String(again.body!.undo_until))).toBeGreaterThan(Date.now());
     expect(await blockedPair(chat.a, chat.b)).toBe(true);
     // And that block's own Undo still works inside its window.
     expect((await call(chat.a, 'DELETE', `/v1/blocks/${String(again.body!.id)}`)).status).toBe(204);
     expect(await blockedPair(chat.a, chat.b)).toBe(false);
+  });
+
+  test('the live blocks.surface CHECK names exactly BLOCK_SURFACES (P-0755: the contracts pin holds)', async () => {
+    const [row] = await worker.db.execute<{ def: string }>(sql`
+      SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint
+       WHERE conrelid = 'public.blocks'::regclass AND conname = 'blocks_surface_check'`);
+    const live = [...(row?.def ?? '').matchAll(/'([a-z_]+)'/g)].map((m) => m[1]!);
+    expect([...live].sort()).toEqual([...BLOCK_SURFACES].sort());
+    expect(live).toHaveLength(BLOCK_SURFACES.length);
   });
 
   test('both block each other at once: one Undo leaves the pair hidden while the other block stands', async () => {

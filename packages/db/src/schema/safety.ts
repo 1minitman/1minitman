@@ -167,7 +167,7 @@ export const DECISION_REASON_DOMAINS = [
 ] as const;
 export type DecisionReasonDomain = (typeof DECISION_REASON_DOMAINS)[number];
 
-/** `blocks.surface` (CHECK): where the block was made. */
+/** `blocks.surface` (CHECK): where the block was made; `blocked_list` added by 0218 (P-0755). */
 export const BLOCK_SURFACES = [
   'chat_actions',
   'spec_profile',
@@ -175,6 +175,7 @@ export const BLOCK_SURFACES = [
   'call_ended',
   'group',
   'report',
+  'blocked_list',
 ] as const;
 export type BlockSurface = (typeof BLOCK_SURFACES)[number];
 
