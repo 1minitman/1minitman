@@ -400,6 +400,16 @@ export const AdminSpotlightTurnSchema = z
     status: SpotlightStatusSchema,
     impressions: z.number().int().nonnegative(),
     likes_received: z.number().int().nonnegative(),
+    /**
+     * The member, as other admin lists show one (P-0787, GAP-MOD07-16 (b)): the nickname, null
+     * once the account is deleted; and the main photo signed for the console (audience `admin`,
+     * at most 5 minutes), both null when there is no shown, approved main photo or no storage.
+     */
+    nickname: z.string().nullable(),
+    photo: z.object({
+      url: z.url().nullable(),
+      url_expires_at: z.iso.datetime().nullable(),
+    }),
   })
   .openapi('AdminSpotlightTurn');
 

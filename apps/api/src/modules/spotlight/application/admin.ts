@@ -18,6 +18,10 @@ export interface AdminSpotlightTurn {
   status: string;
   impressions: number;
   likes_received: number;
+  /** P-0787: null once the account is deleted. */
+  nickname: string | null;
+  /** P-0787: the main photo signed for the console; both null without one. */
+  photo: { url: string | null; url_expires_at: string | null };
 }
 
 /** What a scope is matched against: the city, and its country (the member's for no city). */

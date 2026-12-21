@@ -1757,7 +1757,7 @@ const app = createApp({
     // MOD-07-API-08: Spotlight (member reads in the member's transaction; admin changes audited).
     spotlight: {
       member: createSpotlightMember(postgresSpotlightMember(database)),
-      admin: postgresSpotlightAdmin(adminDatabase),
+      admin: postgresSpotlightAdmin(adminDatabase, variantSigner ? { signer: variantSigner } : {}),
       scopesOf: (adminId) => adminScopes(adminDatabase, adminId, SPOTLIGHT_PERMISSION),
     },
     // MOD-15-API-02: A28 pages, sections and blocks, as the admin API (never the member API, TRX-341).

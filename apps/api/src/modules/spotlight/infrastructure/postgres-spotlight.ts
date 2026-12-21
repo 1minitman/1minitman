@@ -9,6 +9,7 @@ import type {
 } from '../application/admin';
 import type { SpotlightMemberStore, SpotlightTurnView } from '../application/spotlight';
 import { ADMIN_TURN_CHANGES, turnAuditAction, type AdminTurnChange } from '../domain/spotlight';
+import type { VariantSigner } from '../../member-profile/infrastructure/variant-signer';
 
 // PostgreSQL side of Spotlight (MOD-07-API-08). The member's reads run in the member's own
 // transaction; the admin's change is one audited transaction whose UPDATE carries the source
@@ -27,11 +28,42 @@ const turnView = (row: Row): SpotlightTurnView => ({
   somewhats_received: Number(row.somewhats_received),
 });
 
+// P-0787 (GAP-MOD07-16 (b)): the member as other admin lists show one. The nickname is null once
+// the account is deleted; the main photo is the shown, approved, active one, never for a deleted
+// account. Correlated on r.user_id, so the same columns serve SELECT and UPDATE … RETURNING.
 const ADMIN_COLUMNS = sql`r.id::text AS id, r.user_id::text AS user_id, r.city_id,
   to_char(r.week_start, 'YYYY-MM-DD') AS week_start, r.turn_no, r.position, r.is_priority,
-  r.starts_at, r.ends_at, r.status, r.impressions, r.likes_received`;
+  r.starts_at, r.ends_at, r.status, r.impressions, r.likes_received,
+  (SELECT CASE WHEN u.status = 'deleted' OR u.deleted_at IS NOT NULL THEN NULL ELSE p.nickname END
+     FROM users u LEFT JOIN profiles p ON p.user_id = u.id
+    WHERE u.id = r.user_id) AS nickname,
+  (SELECT json_build_object('id', a.id::text, 'variants', a.variants)
+     FROM profile_media pm
+     JOIN media_assets a ON a.id = pm.media_id
+     JOIN users u ON u.id = pm.user_id
+    WHERE pm.user_id = r.user_id AND pm.is_main AND pm.hidden_reason IS NULL
+      AND a.status = 'active' AND a.moderation_status = 'approved' AND a.deleted_at IS NULL
+      AND u.status <> 'deleted' AND u.deleted_at IS NULL
+    LIMIT 1) AS main_photo`;
 
-const adminTurn = (row: Row): AdminSpotlightTurn => ({
+type Signer = VariantSigner | undefined;
+
+/** The main photo, signed for the console; both null without one or without storage. */
+const consolePhoto = async (signer: Signer, row: Row) => {
+  const photo = row.main_photo as { id: string; variants: unknown } | null;
+  const signed =
+    photo && signer
+      ? await signer.sign({
+          variants: photo.variants,
+          userId: String(row.user_id),
+          mediaId: photo.id,
+          audience: 'admin',
+        })
+      : null;
+  return { url: signed?.url ?? null, url_expires_at: signed?.expires_at ?? null };
+};
+
+const adminTurn = async (signer: Signer, row: Row): Promise<AdminSpotlightTurn> => ({
   id: String(row.id),
   user_id: String(row.user_id),
   city_id: row.city_id === null ? null : Number(row.city_id),
@@ -44,6 +76,8 @@ const adminTurn = (row: Row): AdminSpotlightTurn => ({
   status: String(row.status),
   impressions: Number(row.impressions),
   likes_received: Number(row.likes_received),
+  nickname: row.nickname === null || row.nickname === undefined ? null : String(row.nickname),
+  photo: await consolePhoto(signer, row),
 });
 
 const target = (row: Row | undefined): SpotlightScopeTarget | null =>
@@ -107,7 +141,10 @@ class Refused extends Error {
   }
 }
 
-export const postgresSpotlightAdmin = (database: Database): SpotlightAdminStore => ({
+export const postgresSpotlightAdmin = (
+  database: Database,
+  options: { signer?: VariantSigner } = {},
+): SpotlightAdminStore => ({
   async city(cityId) {
     const [row] = await database.db.execute<Row>(
       sql`SELECT id AS city_id, country FROM cities WHERE id = ${cityId}`,
@@ -119,7 +156,7 @@ export const postgresSpotlightAdmin = (database: Database): SpotlightAdminStore 
       SELECT ${ADMIN_COLUMNS} FROM spotlight_rotations r
        WHERE r.week_start = ${weekStart}::date AND r.city_id = ${cityId}
        ORDER BY r.turn_no, r.position NULLS LAST, r.starts_at, r.id`);
-    return rows.map(adminTurn);
+    return Promise.all(rows.map((row) => adminTurn(options.signer, row)));
   },
   async turn(id) {
     // A turn with no city is matched by its member's country (only a global scope otherwise).
@@ -156,9 +193,9 @@ export const postgresSpotlightAdmin = (database: Database): SpotlightAdminStore 
           after: { status: ADMIN_TURN_CHANGES[change] },
           plain: ['status'],
         });
-        return adminTurn(row);
+        return row;
       });
-      return { ok: true, turn };
+      return { ok: true, turn: await adminTurn(options.signer, turn) };
     } catch (error) {
       if (error instanceof Refused) return { ok: false, code: error.code };
       throw error;

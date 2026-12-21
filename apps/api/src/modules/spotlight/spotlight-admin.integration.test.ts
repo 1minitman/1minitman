@@ -175,6 +175,88 @@ describe.skipIf(!adminUrl)('Spotlight admin routes through the pipeline (MOD-07-
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
 
+  /** P-0787: gives a turn's member a profile and, optionally, an approved main photo. */
+  const dressMember = async (turnId: string, withPhoto: boolean) => {
+    const [row] = await database.db.execute<{ user_id: string }>(
+      sql`SELECT user_id::text AS user_id FROM spotlight_rotations WHERE id = ${turnId}::uuid`,
+    );
+    const userId = row!.user_id;
+    await database.db.execute(sql`
+      INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention)
+      VALUES (${userId}::uuid, 'Spotty', DATE '1995-01-01', 'woman', 'men', 'long_term')`);
+    if (!withPhoto) return { userId, mediaId: null };
+    const [media] = await database.db.execute<{ id: string }>(sql`
+      INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status, face_match,
+                                moderation_status, variants)
+      VALUES (${userId}::uuid, 'photo', ${`s/${run}/${userId}/main`}, 'image/jpeg', 100, 'active',
+              'match', 'approved', '{"review": {"key": "k", "mime": "image/jpeg"}}'::jsonb)
+      RETURNING id::text AS id`);
+    await database.db.execute(sql`
+      INSERT INTO profile_media (user_id, media_id, kind, position, is_main)
+      VALUES (${userId}::uuid, ${media!.id}::uuid, 'photo', 1, true)`);
+    return { userId, mediaId: media!.id };
+  };
+  const signed: { userId: string; mediaId: string; audience: string }[] = [];
+  const consoleSigner = {
+    sign: (input: { userId: string; mediaId: string; audience: 'member' | 'admin' }) => {
+      signed.push({ userId: input.userId, mediaId: input.mediaId, audience: input.audience });
+      return Promise.resolve({
+        url: `https://media.test/${input.mediaId}`,
+        mime_type: 'image/jpeg',
+        expires_at: '2026-12-21T12:05:00.000Z',
+      });
+    },
+  };
+
+  test('P-0787: each turn shows its member’s nickname and main photo signed for the console; a deleted member shows neither', async () => {
+    const week = '2027-02-01';
+    const shown = await newTurn(mine, week, 1);
+    const plain = await newTurn(mine, week, 2);
+    const gone = await newTurn(mine, week, 3);
+    const a = await dressMember(shown, true);
+    await dressMember(plain, false);
+    const g = await dressMember(gone, true);
+    await database.db.execute(sql`
+      UPDATE users SET status = 'deleted', deleted_at = now() WHERE id = ${g.userId}::uuid`);
+    const store = postgresSpotlightAdmin(database, { signer: consoleSigner });
+    const turns = await store.list(week, mine);
+    const byId = new Map(turns.map((turn) => [turn.id, turn]));
+    expect(byId.get(shown)).toMatchObject({
+      nickname: 'Spotty',
+      photo: {
+        url: `https://media.test/${a.mediaId}`,
+        url_expires_at: '2026-12-21T12:05:00.000Z',
+      },
+    });
+    expect(byId.get(plain)).toMatchObject({
+      nickname: 'Spotty',
+      photo: { url: null, url_expires_at: null },
+    });
+    expect(byId.get(gone)).toMatchObject({
+      nickname: null,
+      photo: { url: null, url_expires_at: null },
+    });
+    expect(signed).toEqual([{ userId: a.userId, mediaId: a.mediaId!, audience: 'admin' }]);
+    // Without storage the photo is null, never an unsigned link.
+    const unsigned = await postgresSpotlightAdmin(database).list(week, mine);
+    expect(unsigned.find((turn) => turn.id === shown)?.photo).toEqual({
+      url: null,
+      url_expires_at: null,
+    });
+  });
+
+  test('P-0787: a skipped turn answers with its member too; the route carries the new fields', async () => {
+    const week = '2027-02-08';
+    const turn = await newTurn(mine, week, 1);
+    await dressMember(turn, false);
+    const listed = await call('GET', `/spotlight?week=${week}&city_id=${mine}`);
+    const body = (await listed.json()) as { items: { id: string; nickname: string | null }[] };
+    expect(body.items.find((item) => item.id === turn)?.nickname).toBe('Spotty');
+    const skipped = await call('POST', `/spotlight/${turn}/skip`, { reason: 'Synthetic skip' });
+    expect(skipped.status).toBe(200);
+    expect(await skipped.json()).toMatchObject({ nickname: 'Spotty', photo: { url: null } });
+  });
+
   test('a city-scoped admin reads its own city’s week only, and gets 404 for another city', async () => {
     const thisWeek = await newTurn(mine, WEEK, 1);
     await newTurn(mine, NEXT_WEEK, 1);
