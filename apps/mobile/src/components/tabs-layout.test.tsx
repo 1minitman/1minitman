@@ -1,9 +1,11 @@
 import { act, render, screen } from '@testing-library/react-native';
 import * as Haptics from 'expo-haptics';
 import type { ReactElement, ReactNode } from 'react';
+import type * as ReactNative from 'react-native';
 import TabsLayout, { TABS } from '@/app/(tabs)/_layout';
 import { useFlagsStore } from '@/stores/flags';
 import { usePreferencesStore } from '@/stores/preferences';
+import { useSessionStore } from '@/stores/session';
 
 interface ScreenOptions {
   title: string;
@@ -42,7 +44,9 @@ jest.mock('expo-router', () => {
     mockShell.screens[name] = options;
     return null;
   };
-  return { Tabs, useRouter: () => ({ push: jest.fn() }) };
+  const { Text } = jest.requireActual<typeof ReactNative>('react-native');
+  const Redirect = ({ href }: { href: string }) => <Text testID="redirect">{href}</Text>;
+  return { Tabs, Redirect };
 });
 
 // The phone's text size, which a test sets. 1 is the size the design is drawn at.
@@ -83,6 +87,16 @@ afterEach(async () => {
 const titles = () => TABS.map((tab) => mockShell.screens[tab.name]?.title);
 
 describe('tab shell', () => {
+  it('never shows the tabs to a suspended or banned member: H6 instead (P-0715)', async () => {
+    for (const status of ['suspended', 'banned']) {
+      useSessionStore.setState({ member: { id: 'm', status, onboarding_step: 10 } as never });
+      await render(<TabsLayout />);
+      expect(screen.getByTestId('redirect')).toHaveTextContent('/suspended');
+      await screen.unmount();
+    }
+    useSessionStore.getState().clear();
+  });
+
   it('has the five tabs in the product order', async () => {
     await render(<TabsLayout />);
     expect(TABS.map((tab) => tab.name)).toEqual(['specs', 'likes', 'chats', 'groups', 'me']);
