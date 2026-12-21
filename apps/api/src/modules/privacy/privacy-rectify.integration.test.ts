@@ -52,6 +52,7 @@ describe.skipIf(!ready)('birth-date rectification on PostgreSQL (MOD-16 rule 28)
   let officer: Who;
   let decider: Who;
   let bare: Who;
+  let auditor: Who;
 
   const role = async (name: string, permissions: string[]) => {
     const id = await withAdminTx(database, async (tx) => {
@@ -213,6 +214,8 @@ describe.skipIf(!ready)('birth-date rectification on PostgreSQL (MOD-16 rule 28)
       await role('decider', ['approvals.decide', 'privacy.rectify']),
     );
     bare = await makeAdmin('bare', await role('reader', ['privacy.requests']));
+    // Reads every approval (approvals.read) but holds no privacy.rectify.
+    auditor = await makeAdmin('auditor', await role('auditor', ['approvals.read']));
     const base = testAppDeps();
     adminApp = createApp({
       ...base,
@@ -259,6 +262,17 @@ describe.skipIf(!ready)('birth-date rectification on PostgreSQL (MOD-16 rule 28)
     const approvalId = (await json(asked)).approval_id as string;
     // Nothing changes until the approval.
     expect(await bornOn(member)).toBe(BORN);
+    // Review of #736: the new date is personal data. A reader of every approval without
+    // privacy.rectify sees it masked, in the change and in the current value; a holder sees both.
+    const seenBy = async (who: Who) => {
+      const found = (await access.approvals.get(who.adminId, approvalId)) as unknown as {
+        payload: { after: Record<string, unknown> };
+        current: Record<string, unknown> | null;
+      };
+      return { after: found.payload.after.birth_date, current: found.current?.birth_date };
+    };
+    expect(await seenBy(auditor)).toEqual({ after: '[masked]', current: '[masked]' });
+    expect(await seenBy(decider)).toEqual({ after: '1994-02-03', current: BORN });
     // The requester cannot approve their own request.
     expect(await approve(approvalId, officer)).toMatchObject({ ok: false });
     expect(await approve(approvalId)).toMatchObject({ ok: true });
@@ -281,6 +295,12 @@ describe.skipIf(!ready)('birth-date rectification on PostgreSQL (MOD-16 rule 28)
     const id = await request(member);
     // Locked 1 June 2025: born 1 January 2010 makes them 15 that day.
     expect(await problemOf(await ask(id, '2010-01-01'))).toEqual({
+      status: 409,
+      code: 'minor_at_sign_up',
+    });
+    // Review of #736: 17 on the lock date but 18 today is still refused; the age is taken on the
+    // day the birth date was locked, never today (the result does not move with the clock).
+    expect(await problemOf(await ask(id, '2008-01-01'))).toEqual({
       status: 409,
       code: 'minor_at_sign_up',
     });
