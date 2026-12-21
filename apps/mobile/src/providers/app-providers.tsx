@@ -7,6 +7,7 @@ import { session } from '@/lib/auth/session';
 import { useCatalogueSync } from '@/lib/catalogue-sync';
 import { useConfigRefresh } from '@/lib/config';
 import { registerReactionSender } from '@/lib/discovery';
+import { registerHelpSenders } from '@/lib/help';
 import { registerLocaleSender } from '@/lib/language';
 import { watchNetwork } from '@/lib/network';
 import { createQueryClient, watchAppFocus } from '@/lib/query-client';
@@ -37,6 +38,8 @@ export const AppProviders = ({ children }: { children: ReactNode }) => {
     const stopReconnect = watchReconnect();
     // D1's reactions kept offline are sent by their module's sender (P-0676).
     const stopReactions = registerReactionSender();
+    // H1's feedback and H1A's vote (P-0718).
+    const stopHelp = registerHelpSenders();
     // OB2's language choice for `users.locale` (P-0733).
     const stopLocale = registerLocaleSender();
     // D2's status saved offline (P-0716).
@@ -46,6 +49,7 @@ export const AppProviders = ({ children }: { children: ReactNode }) => {
       stopFocus();
       stopReconnect();
       stopReactions();
+      stopHelp();
       stopLocale();
       stopStatus();
     };
