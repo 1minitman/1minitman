@@ -6,6 +6,7 @@ import { Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText, useAnnounce } from '@/components/feedback';
+import { PreferenceSection } from '@/components/filters/preference-section';
 import { Stepper } from '@/components/filters/stepper';
 import { messageKeyFor, toAppError } from '@/lib/errors';
 import {
@@ -18,15 +19,19 @@ import {
   filterCalls,
   PREFERENCE_LANGUAGES_MAX,
   PREFERENCES_KEY,
+  PREFERENCE_SETS_KEY,
   relaxSuggested,
   SAVED_COUNT_KEY,
   type DiscoveryCount,
+  toggleDealbreaker,
+  toggleOption,
   type Preferences,
 } from '@/lib/filters';
 import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
 import { messageOr, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
+import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
 
 const LANGUAGES_KEY = ['options', 'languages'] as const;
 /** One press of the distance stepper, as on D1·F. */
@@ -37,7 +42,8 @@ const DISTANCE_STEP = 5;
  * Premium flow, P1 → P4, which waits for GAP-MOD04-02's media half). The saved preferences
  * (`GET /v1/me/preferences`) with the age range, the distance and the languages they speak; every
  * other field of the document is sent back as read. "Open to" per section and the deal-breaker
- * switches wait for a member list of preference sets (GAP-MOD04-49; P-0779, P-0780). The pool
+ * switches (P-0780) come from `GET /v1/me/preference-sets` (P-0779; consent-gated sections only
+ * with the consent); premium-only sections and deal-breakers need `profile.premium_sections`. The pool
  * meter is the saved count (`GET /v1/discovery/count`), worded as approximate as on D1·F, and
  * suggests relaxing a filter below 10 (no config key, GAP-MOD04-05). Save replaces the document
  * (`PUT`), then the meter reads again. Online only for Save.
@@ -51,6 +57,10 @@ export default function PartnerPreferences() {
   const saved = useQuery({ queryKey: PREFERENCES_KEY, queryFn: filterCalls.read });
   const languages = useQuery({ queryKey: LANGUAGES_KEY, queryFn: filterCalls.languages });
   const pool = useQuery({ queryKey: SAVED_COUNT_KEY, queryFn: filterCalls.savedCount });
+  const sets = useQuery({ queryKey: PREFERENCE_SETS_KEY, queryFn: filterCalls.preferenceSets });
+  const entitlements = useQuery({ queryKey: ENTITLEMENTS_KEY, queryFn: profileCalls.entitlements });
+  // Premium sections and deal-breakers (TRX-068): shown and switchable only while held.
+  const premium = entitlements.data?.entitlements['profile.premium_sections'] === true;
   const [edits, setEdits] = useState<Partial<Preferences>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -176,6 +186,28 @@ export default function PartnerPreferences() {
             onChange={(value) => edit({ max_distance_km: value })}
             testID="p3.distance"
           />
+
+          {(sets.data ?? [])
+            .filter((set) => premium || !set.premium_only)
+            .map((set) => (
+              <PreferenceSection
+                key={set.key}
+                set={set}
+                chosen={draft.options[set.key] ?? []}
+                dealbreaker={draft.dealbreakers.includes(set.key)}
+                premium={premium}
+                onOption={(optionKey) => edit(toggleOption(draft, set, optionKey))}
+                onDealbreaker={() => edit(toggleDealbreaker(draft, set.key))}
+              />
+            ))}
+          {sets.error ? (
+            <Button
+              label={t('common.retry')}
+              variant="secondary"
+              onPress={() => void sets.refetch()}
+              testID="p3.sets.retry"
+            />
+          ) : null}
 
           <View className="gap-2">
             <Text variant="label" muted>
