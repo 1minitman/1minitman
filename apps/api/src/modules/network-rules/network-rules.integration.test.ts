@@ -336,6 +336,29 @@ describe.skipIf(!ready)('IP rules on PostgreSQL (MOD-17-API-04)', () => {
       ).errors?.[0],
     ).toMatchObject({ path: 'expires_at', code: 'out_of_range' });
 
+    // Review of #755: the bound is 90 days from the rule's creation, not from now. A rule made
+    // 20 days ago may run 70 more days: 80 from now is refused, 60 accepted when asked.
+    await database.db.execute(sql`
+      UPDATE ip_access_rules SET created_at = now() - interval '20 days' WHERE id = ${rule!.id}::uuid`);
+    expect(
+      (
+        await problem(
+          await call(requester, 'PATCH', `/network/ip-rules/${rule!.id}`, {
+            reason: REASON,
+            expires_at: inDays(80),
+          }),
+        )
+      ).errors?.[0],
+    ).toMatchObject({ path: 'expires_at', code: 'out_of_range' });
+    expect(
+      (
+        await call(requester, 'PATCH', `/network/ip-rules/${rule!.id}`, {
+          reason: REASON,
+          expires_at: inDays(60),
+        })
+      ).status,
+    ).toBe(202);
+
     const remove = await call(requester, 'PATCH', `/network/ip-rules/${rule!.id}`, {
       reason: REASON,
       remove: true,
