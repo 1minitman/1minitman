@@ -114,6 +114,7 @@ import {
   registerBillingExecutors,
   registerBillingWebhooks,
 } from './modules/billing';
+import { billingCreditPort } from './modules/billing-adapters';
 import { createTrials } from './modules/billing-trials';
 import {
   createSpotlightMember,
@@ -867,9 +868,11 @@ const mediaModeration = createModerationModule({
 // the placeholder stays.
 // MOD-09-API-08: A16 appeals on the same registry. P-0650: an overturn lifts a restriction or a
 // suspension through MOD-05's lift; P-0681: a ban's overturn files MOD-05's unban for a second
-// admin (GAP-MOD09-56); owed paid days wait for MOD-10's command (GAP-MOD09-57).
+// admin (GAP-MOD09-56); owed paid days are booked and applied by MOD-10's billing adapter in the
+// appeal's transaction (P-0739, GAP-MOD09-57; P-0522's `billingCreditPort`, database writes only).
 const safetyAppeals = createSafetyAppealsModule({
   database: adminDatabase,
+  credits: billingCreditPort(),
   config: platformConfig.remoteConfig,
   registry: reviewQueues,
   ...(exportsStorage ? { storage: exportsStorage } : {}),
