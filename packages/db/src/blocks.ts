@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { MessagingGuardError } from './messaging';
+import type { BlockSurface } from './schema/safety';
 import type { Tx } from './transactions';
 
 // Blocks (MOD-09-API-03, P-0484, TRX-277; migration 0099): typed wrappers of block_member(),
@@ -32,9 +33,8 @@ const named = <R extends string>(error: unknown, names: Record<string, R>): R =>
 const iso = (value: unknown): string =>
   value instanceof Date ? value.toISOString() : new Date(String(value)).toISOString();
 
-/** `blocks.surface` (migration 0001). */
-export type BlockSurface =
-  'chat_actions' | 'spec_profile' | 'dm_thread' | 'call_ended' | 'group' | 'report';
+/** `blocks.surface`: the model's list, held to the live CHECK by safety-models.test.ts. */
+export type { BlockSurface };
 
 export interface BlockMemberInput {
   /** The member blocking: the access token's subject, never a request value. */
