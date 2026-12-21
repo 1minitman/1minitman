@@ -420,6 +420,7 @@ export const NO_SUCCESS: Record<string, string> = {
   'PATCH /privacy/requests/{id}': PRIVACY_REQUEST_WRITE,
   'POST /privacy/requests/{id}/complete': PRIVACY_REQUEST_WRITE,
   'POST /privacy/requests/{id}/reject': PRIVACY_REQUEST_WRITE,
+  'POST /privacy/requests/{id}/withdraw': PRIVACY_REQUEST_WRITE,
   // P-0713: the reveal needs a reason and a request the scan does not make; it answers 404 or 422,
   // and its own tests check the unmasked answer is no-store and audited.
   'POST /privacy/requests/{id}/reveal': PRIVACY_REQUEST_WRITE,

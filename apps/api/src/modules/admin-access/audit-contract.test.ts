@@ -988,6 +988,12 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     writes: [['privacy.request.reject']],
     proof: PRIVACY_REQUESTS_PROOF,
   },
+  // P-0758 (GAP-MOD16-45): the requester's withdrawal, recorded by the DPO.
+  'POST /admin/v1/privacy/requests/{id}/withdraw': {
+    module: 'MOD-16',
+    writes: [['privacy.request.withdraw']],
+    proof: PRIVACY_REQUESTS_PROOF,
+  },
   // P-0713 (GAP-MOD16-55): the audited reveal of a requester's address, as MOD-05's.
   'POST /admin/v1/privacy/requests/{id}/reveal': {
     module: 'MOD-16',
@@ -1370,7 +1376,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus MOD-16-API-05b's four privacy request writes (P-0703).
     // Plus the privacy request reveal (P-0713).
     // Plus A18's dismiss-reports (P-0746).
-    expect(writes.length).toBe(251);
+    // Plus the privacy request withdrawal (P-0758).
+    expect(writes.length).toBe(252);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

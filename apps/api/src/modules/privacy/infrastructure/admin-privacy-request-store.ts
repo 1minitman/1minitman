@@ -26,6 +26,8 @@ export const REQUEST_CREATE_ACTION = 'privacy.request.create';
 export const REQUEST_UPDATE_ACTION = 'privacy.request.update';
 export const REQUEST_COMPLETE_ACTION = 'privacy.request.complete';
 export const REQUEST_REJECT_ACTION = 'privacy.request.reject';
+/** P-0758 (GAP-MOD16-45): the requester withdrew the request. */
+export const REQUEST_WITHDRAW_ACTION = 'privacy.request.withdraw';
 /** P-0713 (GAP-MOD16-55): the audited reveal of a requester's address, and its refusal. */
 export const REQUEST_REVEAL_ACTION = 'privacy.request.reveal';
 export const REQUEST_REVEAL_DENIED_ACTION = 'privacy.request.reveal.denied';
@@ -43,6 +45,7 @@ const PLAIN = [
   'deletion_id',
   'deletion_scheduled',
   'exports_released',
+  'exports_dropped',
 ] as const;
 
 const requests = pgTable('privacy_requests', {
@@ -450,6 +453,56 @@ export const createAdminPrivacyRequestStore = (
           targetId: id,
           before: { status: row.status },
           after: { status: 'rejected', completed_at: 'now' },
+          plain: PLAIN,
+        });
+        return id;
+      }),
+
+    // P-0758 (GAP-MOD16-45, TRX-535; coordinator, 21 Dec 2026): the DPO records the requester's
+    // withdrawal. Only a live request; its exports not yet built go with it, and one being built
+    // refuses until the build ends (its archive would otherwise outlive the request's purpose).
+    withdraw: (context, id, reason) =>
+      write(context, async (tx, audit) => {
+        const row = await lockRequest(tx, id);
+        if (!row) return stop('not_found');
+        if (!OPEN.has(row.status as string))
+          return stop('illegal_state', 'This request is closed.');
+        // Rule 10: withdrawing genotype or faith consent in the app opens this request, and the
+        // answers are erased within 30 days. The erasure follows the consent, not the request, so
+        // it cannot be withdrawn here; granting the consent again is the member's way back.
+        if (row.kind === 'erase_sensitive' && row.source === 'app') {
+          return stop('illegal_state', 'This erasure follows a consent withdrawal in the app.');
+        }
+        const exports = await rows(
+          tx,
+          sql`SELECT id::text AS id, status::text AS status FROM data_export_requests
+               WHERE privacy_request_id = ${id}::uuid FOR UPDATE`,
+        );
+        if (exports.some((e) => e.status === 'building')) {
+          return stop(
+            'illegal_state',
+            'An export of this request is being built; try once it ends.',
+          );
+        }
+        const dropped = exports
+          .filter((e) => e.status === 'requested' || e.status === 'held')
+          .map((e) => e.id as string);
+        if (dropped.length > 0) {
+          await tx.execute(sql`
+            DELETE FROM data_export_requests WHERE id = ANY(${`{${dropped.join(',')}}`}::uuid[])`);
+        }
+        await tx.execute(sql`
+          UPDATE privacy_requests
+             SET status = 'withdrawn', completed_at = now(),
+                 notes = concat_ws(E'\n', notes, ${`Withdrawn by the requester: ${reason}`}::text),
+                 handled_by = ${adminOf(context)}::uuid
+           WHERE id = ${id}::uuid`);
+        await audit({
+          action: REQUEST_WITHDRAW_ACTION,
+          targetType: TARGET,
+          targetId: id,
+          before: { status: row.status },
+          after: { status: 'withdrawn', completed_at: 'now', exports_dropped: dropped },
           plain: PLAIN,
         });
         return id;
