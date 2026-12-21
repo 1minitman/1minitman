@@ -245,6 +245,60 @@ describe.skipIf(!adminUrl)('Spotlight admin routes through the pipeline (MOD-07-
     });
   });
 
+  test('P-0787 (review): a main photo not yet active (pending moderation) signs to nothing', async () => {
+    const week = '2027-02-15';
+    const turn = await newTurn(mine, week, 1);
+    const { userId } = await dressMember(turn, false);
+    const [media] = await database.db.execute<{ id: string }>(sql`
+      INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status, face_match,
+                                moderation_status, variants)
+      VALUES (${userId}::uuid, 'photo', ${`s/${run}/${userId}/pending`}, 'image/jpeg', 100,
+              'processing', 'pending', 'pending',
+              '{"review": {"key": "k", "mime": "image/jpeg"}}'::jsonb)
+      RETURNING id::text AS id`);
+    await database.db.execute(sql`
+      INSERT INTO profile_media (user_id, media_id, kind, position, is_main)
+      VALUES (${userId}::uuid, ${media!.id}::uuid, 'photo', 1, true)`);
+    const [listed] = await postgresSpotlightAdmin(database, { signer: consoleSigner }).list(
+      week,
+      mine,
+    );
+    expect(listed?.photo).toEqual({ url: null, url_expires_at: null });
+  });
+
+  test('P-0787 (review): the database itself refuses a hidden main photo and an active photo not approved, so the query’s two filters can never be the last line', async () => {
+    const week = '2027-02-22';
+    const turn = await newTurn(mine, week, 1);
+    const { userId, mediaId } = await dressMember(turn, true);
+    const codeOf = async (run: () => Promise<unknown>) => {
+      try {
+        await run();
+        return 'ok';
+      } catch (error) {
+        for (let e: unknown = error; e; e = (e as { cause?: unknown }).cause) {
+          const code = (e as { code?: unknown }).code;
+          if (typeof code === 'string') return code;
+        }
+        return 'error';
+      }
+    };
+    // profile_media: a main photo is never hidden (CHECK NOT is_main OR … hidden_reason IS NULL).
+    expect(
+      await codeOf(() =>
+        database.db.execute(sql`
+          UPDATE profile_media SET hidden_reason = 'moderation'
+           WHERE user_id = ${userId}::uuid AND media_id = ${mediaId}::uuid`),
+      ),
+    ).toBe('23514');
+    // media_assets: an active photo is approved (CHECK … status <> 'active' OR … approved).
+    expect(
+      await codeOf(() =>
+        database.db.execute(sql`
+          UPDATE media_assets SET moderation_status = 'rejected' WHERE id = ${mediaId}::uuid`),
+      ),
+    ).toBe('23514');
+  });
+
   test('P-0787: a skipped turn answers with its member too; the route carries the new fields', async () => {
     const week = '2027-02-08';
     const turn = await newTurn(mine, week, 1);
