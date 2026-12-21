@@ -392,12 +392,16 @@
               },
               "sort": {
                 "type": "integer"
+              },
+              "human_within_1h": {
+                "type": "boolean"
               }
             },
             "required": [
               "key",
               "label_key",
-              "sort"
+              "sort",
+              "human_within_1h"
             ]
           },
           {

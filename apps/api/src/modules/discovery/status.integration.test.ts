@@ -88,6 +88,29 @@ describe.skipIf(!memberUrl || !adminUrl)('D2 status on PostgreSQL (MOD-07-API-07
     expect(await stored(id)).toEqual({ presence: 'invisible', note: 'Brb' });
   });
 
+  test('GAP-MOD07-41: what GET /v1/me reads back: the saved status, the default, a cleared note', async () => {
+    const id = await member();
+    // A new profile: the column defaults.
+    expect(await service(false).own(id)).toEqual({ presence_pref: 'online', status_note: null });
+    await service(false).set(id, { presence: 'dnd', note: 'At the gym' });
+    expect(await service(false).own(id)).toEqual({
+      presence_pref: 'dnd',
+      status_note: 'At the gym',
+    });
+    // A PUT without a note clears it: null, not an empty string.
+    await service(false).set(id, { presence: 'away', note: null });
+    expect(await service(false).own(id)).toEqual({ presence_pref: 'away', status_note: null });
+    // Invisible reads back as the PUT answers it: online once the entitlement is gone.
+    await service(true).set(id, { presence: 'invisible', note: 'Brb' });
+    expect(await service(true).own(id)).toEqual({ presence_pref: 'invisible', status_note: 'Brb' });
+    expect(await service(false).own(id)).toEqual({ presence_pref: 'online', status_note: 'Brb' });
+    // No profile yet: online and no note, read through the member's own connection.
+    expect(await service(false).own(await member(false))).toEqual({
+      presence_pref: 'online',
+      status_note: null,
+    });
+  });
+
   test('the seeded contact-detail rule refuses a phone number, a handle or a link, records the hit, and saves nothing', async () => {
     const id = await member();
     for (const note of ['Call 0803 123 4567', 'dm @ada_k_99', 'whatsapp me', 'www.ada.ng']) {
