@@ -6949,6 +6949,162 @@ export interface components {
             /** Format: uuid */
             approver_id?: string;
         };
+        AdminPrivacyRequests: {
+            items: components["schemas"]["AdminPrivacyRequest"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminPrivacyRequest: {
+            /** Format: uuid */
+            id: string;
+            /** @description PR-n. */
+            public_ref: string;
+            kind: components["schemas"]["PrivacyRequestKind"];
+            field: string | null;
+            status: components["schemas"]["PrivacyRequestStatus"];
+            source: components["schemas"]["PrivacyRequestSource"];
+            /** Format: uuid */
+            user_id: string | null;
+            /** @description The requester’s address, always masked: a full address is an audited reveal (GAP-MOD16-55; 1MM-DB-06 §9). */
+            contact_email: string | null;
+            contact_email_masked: boolean;
+            /** Format: uuid */
+            contact_submission_id: string | null;
+            /** Format: date-time */
+            identity_verified_at: string | null;
+            /** Format: date-time */
+            due_at: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            completed_at: string | null;
+            /** Format: uuid */
+            handled_by: string | null;
+            notes: string | null;
+            rejection_reason: string | null;
+            evidence_count: number;
+            /**
+             * Format: uuid
+             * @description For `erase_account`: the member’s scheduled or executed deletion of source `privacy_request` that this request completed into, if any.
+             */
+            deletion_id: string | null;
+        };
+        /** @enum {string} */
+        PrivacyRequestKind: "access" | "export" | "rectify" | "erase_account" | "erase_sensitive" | "object" | "restrict_processing";
+        /** @enum {string} */
+        PrivacyRequestStatus: "open" | "in_progress" | "completed" | "rejected";
+        /** @enum {string} */
+        PrivacyRequestSource: "app" | "web_form" | "email" | "admin";
+        AdminPrivacyRequestCreate: {
+            kind: components["schemas"]["PrivacyRequestKind"];
+            /**
+             * @description `email`: received at the privacy mailbox; `admin`: raised by staff.
+             * @enum {string}
+             */
+            source: "email" | "admin";
+            /** Format: uuid */
+            user_id?: string;
+            /** Format: email */
+            contact_email?: string;
+            field?: string;
+            notes?: string;
+            reason: string;
+        };
+        AdminPrivacyRequestPatch: {
+            /** @enum {string} */
+            status?: "in_progress";
+            notes?: string;
+            /**
+             * @description Records that the requester’s identity is confirmed (once). The request’s `held` exports become `requested` in the same transaction (GAP-MOD16-39).
+             * @enum {boolean}
+             */
+            identity_verified?: true;
+            reason: string;
+        };
+        AdminPrivacyRequestComplete: {
+            note: string;
+        };
+        AdminPrivacyRequestReject: {
+            reason: string;
+        };
+        AdminPrivacyRequestReveal: {
+            /** Format: uuid */
+            request_id: string;
+            contact_email: string | null;
+            /** Format: date-time */
+            reveal_until: string;
+        };
+        AdminPrivacyRequestRevealRequest: {
+            reason: string;
+        };
+        AdminPrivacyRetention: {
+            /** @description False when the job queue cannot be read (no worker yet, or no grant): runs are then null. */
+            runs_available: boolean;
+            rules: components["schemas"]["RetentionRule"][];
+            /** @description The four compliance checks, our proposal pending the specification (GAP-MOD16-57). */
+            checks: components["schemas"]["RetentionCheck"][];
+        };
+        RetentionRule: {
+            id: string;
+            data: string;
+            kept_for: string;
+            then: string;
+            source: string;
+            jobs: components["schemas"]["RetentionJob"][];
+        };
+        RetentionJob: {
+            name: string;
+            schedule: string | null;
+            cron: string | null;
+            /**
+             * Format: date-time
+             * @description From the cron when it is a simple daily, hourly or every-n-minutes one; else null.
+             */
+            next_run: string | null;
+            last_run: components["schemas"]["RetentionRun"];
+            failures_7d: number | null;
+            /** @description Not recorded by any job yet (GAP-MOD16-56): always null. */
+            rows_affected: null;
+        };
+        RetentionRun: {
+            state: string;
+            /** Format: date-time */
+            created_on: string;
+            /** Format: date-time */
+            completed_on: string | null;
+        } | null;
+        RetentionCheck: {
+            id: string;
+            description: string;
+            threshold_source: string;
+            count: number;
+            /**
+             * @description `pass` when the count is 0.
+             * @enum {string}
+             */
+            result: "pass" | "fail";
+        };
+        AdminPrivacyBiometrics: {
+            templates: {
+                active: number;
+                deleted: number;
+                retained_for_ban: number;
+            };
+            withdrawals_30d: {
+                total: number;
+                /** @description Of those members, how many have no template left at the vendor. */
+                completed: number;
+            };
+            sessions_awaiting_video_deletion: number;
+            /** @description `privacy.ndpc_registration`; null until filed. */
+            ndpc_registration: {
+                reference: string | null;
+                filed_at: string | null;
+                tier: string | null;
+            } | null;
+        };
         AdminDataExportPage: {
             items: components["schemas"]["AdminDataExport"][];
             next_cursor: string | null;
@@ -7471,6 +7627,7 @@ export interface components {
             /** Format: uuid */
             shared_role_id: string | null;
             shared: boolean;
+            share_active: boolean | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
