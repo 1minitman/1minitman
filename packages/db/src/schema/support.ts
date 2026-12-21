@@ -345,3 +345,24 @@ export const privacyRequests = pgTable('privacy_requests', {
   /** The account deletion an `erase_account` request completed into (MOD-16-API-05b, 0212). */
   deletionId: uuid('deletion_id'),
 });
+
+/**
+ * Files an admin attached to a privacy request (rule 28; P-0759, 0222): owned by the request, never
+ * a member; opened only under `privacy.requests` (audited); purged `privacy.evidence_retention_days`
+ * after the request closes. A purge keeps the row as `deleted`. PII: sensitive.
+ */
+export const privacyEvidence = pgTable('privacy_evidence', {
+  id: uuid().primaryKey().default(uuidV7),
+  requestId: uuid('request_id').notNull(),
+  /** `privacy/<request>/<id>`: quarantine until processed, then the clean copy in `originals`. */
+  storageKey: text('storage_key').notNull(),
+  mimeType: text('mime_type').notNull(),
+  bytes: integer().notNull(),
+  /** The upload's SHA-256 (hex); cleared on purge. */
+  sha256: text(),
+  status: text().$type<'quarantine' | 'processing' | 'active' | 'rejected' | 'deleted'>().notNull(),
+  uploadedBy: uuid('uploaded_by'),
+  createdAt: timestamp('created_at', TIMESTAMPTZ).notNull().defaultNow(),
+  processedAt: timestamp('processed_at', TIMESTAMPTZ),
+  deletedAt: timestamp('deleted_at', TIMESTAMPTZ),
+});

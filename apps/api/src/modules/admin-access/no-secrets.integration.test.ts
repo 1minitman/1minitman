@@ -101,6 +101,7 @@ import {
   createAdminLegalHoldReads,
   createAdminExportStore,
   createAdminPrivacyRequestStore,
+  createPrivacyEvidenceService,
   createAdminRetentionReads,
 } from '../privacy';
 import { newRecoveryCodes } from './domain/recovery-codes';
@@ -245,6 +246,8 @@ const LEGAL_HOLD_WRITE =
   'a MOD-16 legal-hold write: placing needs a reason, a future review date and an existing subject, and releasing needs a live hold, none of which the scan sends or creates; each files an approval request under privacy.legal_holds and its answer carries approval fields only, never session, factor or credential data (MOD-16-API-05a’s own tests drive each to success)';
 const PRIVACY_REQUEST_WRITE =
   'a MOD-16 privacy request write: logging one needs a kind, a source and a member or address, and the other writes need an open request, none of which the scan sends or creates; their answers carry the request row, its address always masked, never session, factor or credential data (MOD-16-API-05b’s own tests drive each to success); it answers here with 404 or 422';
+const PRIVACY_EVIDENCE_WRITE =
+  'a MOD-16 privacy evidence write (P-0759): an upload needs an open privacy request and the evidence upload limits, a complete needs an upload in quarantine, neither of which the scan creates; their answers carry the evidence id, type, size and state, a presigned PUT, never a stored key, a hash, a download link or session, factor or credential data (privacy/privacy-evidence.integration.test.ts drives each to success); it answers here with 404 or 503';
 const A36_EXPORT_WRITE =
   'a MOD-16 A36 export write: creating one needs a privacy request of kind access or export naming a member, and a retry needs a failed export, neither of which the scan creates; their answers carry export and request-reference fields only, never the storage key or session, factor or credential data (MOD-16-API-03’s own tests drive each to success); it answers here with 404';
 
@@ -419,6 +422,9 @@ export const NO_SUCCESS: Record<string, string> = {
   'PATCH /privacy/requests/{id}': PRIVACY_REQUEST_WRITE,
   'POST /privacy/requests/{id}/complete': PRIVACY_REQUEST_WRITE,
   'POST /privacy/requests/{id}/reject': PRIVACY_REQUEST_WRITE,
+  'POST /privacy/requests/{id}/evidence/upload-url': PRIVACY_EVIDENCE_WRITE,
+  'POST /privacy/requests/{id}/evidence/{evidenceId}/complete': PRIVACY_EVIDENCE_WRITE,
+  'POST /privacy/requests/{id}/evidence/{evidenceId}/view': PRIVACY_EVIDENCE_WRITE,
   // P-0713: the reveal needs a reason and a request the scan does not make; it answers 404 or 422,
   // and its own tests check the unmasked answer is no-store and audited.
   'POST /privacy/requests/{id}/reveal': PRIVACY_REQUEST_WRITE,
@@ -1100,6 +1106,13 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       privacyDeletions: createAdminDeletionReads(database),
       privacyLegalHolds: createAdminLegalHoldReads(database),
       privacyRequests: createAdminPrivacyRequestStore(database),
+      // P-0759: evidence on the real store; no storage, so its writes answer 503 after their checks.
+      privacyEvidence: createPrivacyEvidenceService({
+        database,
+        config: { get: () => Promise.resolve(null) } as never,
+        appEnv: 'local',
+        logger: base.logger,
+      }),
       privacyRetention: createAdminRetentionReads(database),
       // MOD-16-API-03 (P-0627): A36 Exports on the real store; the scan member's export below
       // carries a storage key that no answer may show.

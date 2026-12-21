@@ -1,6 +1,7 @@
 import { z } from '@hono/zod-openapi';
 import { AdminReasonSchema } from './admin';
 import { cursorPage, CursorQuerySchema } from './pagination';
+import { PRIVACY_EVIDENCE_MAX_LISTED } from './privacy-evidence';
 import { boundedText } from './text';
 
 /*
@@ -127,6 +128,16 @@ export const AdminPrivacyRequestPatchSchema = z
         description:
           'Records that the requester’s identity is confirmed (once). The request’s `held` ' +
           'exports become `requested` in the same transaction (GAP-MOD16-39).',
+      }),
+    evidence_media_ids: z
+      .array(z.uuid())
+      .max(PRIVACY_EVIDENCE_MAX_LISTED)
+      .optional()
+      .openapi({
+        description:
+          'The request’s evidence list, whole (P-0759, rule 28): processed files uploaded to this ' +
+          'request, each once. Only while the request is open or in progress. An id already on ' +
+          'the list may stay after its file was purged.',
       }),
     reason: AdminReasonSchema,
   })

@@ -87,3 +87,14 @@ export { postgresMemberExportStore } from './infrastructure/member-export-store'
 export { createAdminExportStore } from './infrastructure/admin-export-store';
 export { mountMemberExportRoutes, type MemberExportRoutesDeps } from './http/member-export-routes';
 export { mountAdminExportRoutes, type AdminExportRoutesDeps } from './http/admin-export-routes';
+// P-0759 (TRX-536): privacy request evidence (upload, complete, list, audited view).
+export {
+  createPrivacyEvidenceService,
+  EVIDENCE_UPLOAD_ACTION,
+  EVIDENCE_VIEW_ACTION,
+  type PrivacyEvidenceService,
+} from './infrastructure/privacy-evidence-store';
+export {
+  mountAdminPrivacyEvidenceRoutes,
+  type AdminPrivacyEvidenceRoutesDeps,
+} from './http/admin-privacy-evidence-routes';

@@ -109,8 +109,10 @@ export const adminPrivacyRequestPatchRoute = createRoute({
     'requester’s identity is confirmed (rule 22). Recording identity sets ' +
     '`identity_verified_at` once and, in the same transaction, turns the request’s `held` ' +
     'exports into `requested` for `export.build` (GAP-MOD16-39). The admin becomes ' +
-    '`handled_by`. 409 `illegal_state` on a completed or rejected request. Audited as ' +
-    '`privacy.request.update`.',
+    '`handled_by`. `evidence_media_ids` replaces the evidence list (P-0759): each id must be a ' +
+    'processed file of this request, listed once (422 `validation`, `not_allowed`), though an id ' +
+    'already listed may stay after its file was purged. 409 `illegal_state` on a completed or ' +
+    'rejected request. Audited as `privacy.request.update`, with the list’s ids only.',
   request: {
     params: AdminPrivacyRequestIdParamsSchema,
     headers: IdempotencyHeadersSchema,

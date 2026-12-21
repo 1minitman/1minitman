@@ -43,6 +43,7 @@ const PLAIN = [
   'deletion_id',
   'deletion_scheduled',
   'exports_released',
+  'evidence_media_ids',
 ] as const;
 
 const requests = pgTable('privacy_requests', {
@@ -108,8 +109,34 @@ class Stop extends Error {
     super(refusal.code);
   }
 }
-const stop = (code: 'not_found' | 'illegal_state' | 'validation', detail?: string): never => {
-  throw new Stop({ ok: false, code, ...(detail ? { detail } : {}) });
+const stop = (
+  code: 'not_found' | 'illegal_state' | 'validation',
+  detail?: string,
+  path?: string,
+): never => {
+  throw new Stop({ ok: false, code, ...(detail ? { detail } : {}), ...(path ? { path } : {}) });
+};
+
+/**
+ * P-0759: the request's evidence list as asked, checked before 0222's trigger would refuse it.
+ * Each id once; an id already listed may stay (its file may since be purged); an id being added
+ * must be a processed file of this request.
+ */
+const checkEvidenceList = async (tx: Tx, requestId: string, listed: string[], asked: string[]) => {
+  if (new Set(asked).size !== asked.length) {
+    stop('validation', 'A file is listed twice', 'evidence_media_ids');
+  }
+  const added = asked.filter((id) => !listed.includes(id));
+  if (added.length === 0) return;
+  const found = await rows(
+    tx,
+    sql`SELECT id::text AS id FROM privacy_evidence
+         WHERE request_id = ${requestId}::uuid AND status = 'active'
+           AND id = ANY (${`{${added.join(',')}}`}::uuid[])`,
+  );
+  if (found.length !== added.length) {
+    stop('validation', 'Only this request’s processed files can be listed', 'evidence_media_ids');
+  }
 };
 
 /** The request row, locked. */
@@ -123,6 +150,15 @@ const lockRequest = async (tx: Tx, id: string) => {
 };
 
 const OPEN = new Set(['open', 'in_progress']);
+
+/** The request's evidence list as stored (ids only). */
+const evidenceIdsOf = async (tx: Tx, id: string): Promise<string[]> => {
+  const [row] = await rows(
+    tx,
+    sql`SELECT evidence_media_ids::text[] AS ids FROM privacy_requests WHERE id = ${id}::uuid`,
+  );
+  return (row?.ids as string[] | undefined) ?? [];
+};
 
 /**
  * Rule 30 (ruling b): the member's deletion, scheduled in this transaction, or the one already
@@ -290,11 +326,17 @@ export const createAdminPrivacyRequestStore = (
         }
         const status = input.status ?? (row.status as string);
         const verify = input.identityVerified === true && row.identity_verified_at === null;
+        const listed = await evidenceIdsOf(tx, id);
+        const evidence = input.evidenceIds?.map((x) => x.toLowerCase());
+        if (evidence) await checkEvidenceList(tx, id, listed, evidence);
         await tx.execute(sql`
           UPDATE privacy_requests
              SET status = ${status}, handled_by = ${adminOf(context)}::uuid,
                  notes = ${input.notes === undefined ? sql`notes` : sql`${input.notes}`},
-                 identity_verified_at = ${verify ? sql`now()` : sql`identity_verified_at`}
+                 identity_verified_at = ${verify ? sql`now()` : sql`identity_verified_at`},
+                 evidence_media_ids = ${
+                   evidence ? sql`${`{${evidence.join(',')}}`}::uuid[]` : sql`evidence_media_ids`
+                 }
            WHERE id = ${id}::uuid`);
         // GAP-MOD16-39 (export rulings, 16 Dec 2026): identity confirmed releases the request's
         // held exports to `export.build`, in this transaction.
@@ -313,11 +355,13 @@ export const createAdminPrivacyRequestStore = (
           before: {
             status: row.status,
             identity_verified_at: isoOrNull(row.identity_verified_at),
+            ...(evidence ? { evidence_media_ids: listed } : {}),
           },
           after: {
             status,
             identity_verified_at: verify ? 'now' : isoOrNull(row.identity_verified_at),
             exports_released: released.map((r) => r.id as string),
+            ...(evidence ? { evidence_media_ids: evidence } : {}),
           },
           plain: PLAIN,
         });

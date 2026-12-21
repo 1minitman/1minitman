@@ -360,6 +360,11 @@ GRANT INSERT (user_id, requested_on, privacy_request_id) ON data_export_requests
 -- and never changes or removes one; the admin API and the worker keep their table grants.
 REVOKE INSERT, UPDATE, DELETE ON privacy_requests FROM app_api;
 GRANT INSERT (user_id, kind, field, due_at, source) ON privacy_requests TO app_api;
+-- Migration 0222 (P-0759, TRX-536, GAP-MOD16-58): privacy request evidence. The member API never
+-- touches it (row security is on as well); no login deletes a row: a purge is a status change
+-- that keeps the id for the request's list and the audit rows.
+REVOKE ALL ON privacy_evidence FROM app_api;
+REVOKE DELETE ON privacy_evidence FROM app_admin_api, app_worker;
 -- Migration 0196 (P-0624, TRX-407): account deletions. A member reads their own rows (the row
 -- policy of 0196) and writes them only through request_account_deletion() and
 -- cancel_account_deletion(), which run as definer; the admin API and the worker keep their grants.

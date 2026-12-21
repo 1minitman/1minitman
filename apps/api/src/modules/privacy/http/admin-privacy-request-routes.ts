@@ -31,7 +31,13 @@ const answer = (result: AdminPrivacyRequestWrite) => {
   if (result.ok) return result.value;
   if (result.code === 'validation') {
     throw new ProblemError('validation', {
-      errors: [{ path: 'user_id', code: 'not_allowed', message: result.detail ?? 'Not a member' }],
+      errors: [
+        {
+          path: result.path ?? 'user_id',
+          code: 'not_allowed',
+          message: result.detail ?? 'Not a member',
+        },
+      ],
     });
   }
   throw new ProblemError(result.code, result.detail ? { detail: result.detail } : undefined);
@@ -103,6 +109,7 @@ export const mountAdminPrivacyRequestRoutes = (
         ...(body.status ? { status: body.status } : {}),
         ...(body.notes !== undefined ? { notes: body.notes } : {}),
         ...(body.identity_verified ? { identityVerified: true } : {}),
+        ...(body.evidence_media_ids ? { evidenceIds: body.evidence_media_ids } : {}),
       },
     );
     return c.json(answer(result), 200);

@@ -180,6 +180,17 @@ export const RETENTION_REGISTRY: readonly RetentionRule[] = [
     then: '–',
     jobs: [],
   }),
+  // Not a 1MM-DB-06 §5 row: privacy request evidence (P-0759; TRX-536; migration 0222), owned by
+  // the request, its period proposed pending legal confirmation (GAP-MOD16-60).
+  {
+    id: 'privacy_evidence',
+    data: 'privacy_evidence files',
+    keptFor:
+      'privacy.evidence_retention_days (90, proposed) after the request closes; unattached, media.evidence_unattached_days',
+    then: 'File deleted, row kept as deleted; legal holds respected',
+    jobs: ['retention.purge'],
+    source: 'P-0759 (TRX-536; GAP-MOD16-58, GAP-MOD16-60); not in 1MM-DB-06 §5',
+  },
   row(23, {
     id: 'legal_holds',
     data: 'legal_holds',

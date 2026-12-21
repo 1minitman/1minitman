@@ -143,11 +143,13 @@ import {
   mountAdminConsentRoutes,
   mountAdminDeletionRoutes,
   mountAdminLegalHoldRoutes,
+  mountAdminPrivacyEvidenceRoutes,
   mountAdminPrivacyRequestRoutes,
   mountAdminRetentionRoutes,
   mountMemberConsentRoutes,
   mountMemberDeletionRoutes,
   type AdminConsentReads,
+  type PrivacyEvidenceService,
   type AdminDeletionReads,
   type AdminLegalHoldReads,
   type AdminPrivacyRequestStore,
@@ -522,6 +524,8 @@ export interface SurfaceDeps {
   privacyDeletions?: AdminDeletionReads;
   privacyLegalHolds?: AdminLegalHoldReads;
   privacyRequests?: AdminPrivacyRequestStore;
+  /** P-0759: privacy request evidence; absent, its routes answer 503. */
+  privacyEvidence?: PrivacyEvidenceService;
   privacyRetention?: AdminRetentionReads;
   /** MOD-16-API-03: A36 Exports (`/admin/v1/privacy/exports`, …); absent, they answer 503. */
   privacyExports?: AdminExportStore;
@@ -1234,6 +1238,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
       ...(deps.privacyRequests ? { store: deps.privacyRequests } : {}),
+    });
+    // P-0759 (TRX-536): privacy request evidence.
+    mountAdminPrivacyEvidenceRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.privacyEvidence ? { service: deps.privacyEvidence } : {}),
     });
     // MOD-16-API-05c (P-0704): A36 Retention and Biometrics.
     mountAdminRetentionRoutes(router, {

@@ -145,6 +145,7 @@ import {
   createAdminDeletionReads,
   createAdminLegalHoldReads,
   createAdminPrivacyRequestStore,
+  createPrivacyEvidenceService,
   createAdminRetentionReads,
   createMemberConsents,
   createMemberDeletion,
@@ -1653,6 +1654,14 @@ const app = createApp({
     privacyLegalHolds: createAdminLegalHoldReads(adminDatabase),
     // MOD-16-API-05b (P-0703): the A36 register; completing an erase_account request ends the
     // member's sessions through the token service, as "Erase now" does.
+    // P-0759 (TRX-536): privacy request evidence, in quarantine then `originals`; 503 without storage.
+    privacyEvidence: createPrivacyEvidenceService({
+      database: adminDatabase,
+      config: platformConfig.remoteConfig,
+      ...(exportsStorage ? { storage: exportsStorage } : {}),
+      appEnv: env.APP_ENV,
+      logger,
+    }),
     privacyRequests: createAdminPrivacyRequestStore(adminDatabase, {
       sessions: sessionTokens
         ? {
