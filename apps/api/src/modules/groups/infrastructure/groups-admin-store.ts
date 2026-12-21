@@ -118,6 +118,7 @@ const detailOf = async (tx: Reader, groupId: string) => {
       by_status: Record<string, number> | null;
       flagged: number;
       events: number;
+      reports: number;
     }
   >(
     tx,
@@ -134,7 +135,9 @@ const detailOf = async (tx: Reader, groupId: string) => {
                    WHERE gm.group_id = g.id GROUP BY gm.status) x) AS by_status,
                (SELECT count(*)::int FROM group_messages m
                  WHERE m.group_id = g.id AND cardinality(m.safety_flags) > 0) AS flagged,
-               (SELECT count(*)::int FROM meetups mt WHERE mt.group_id = g.id) AS events
+               (SELECT count(*)::int FROM meetups mt WHERE mt.group_id = g.id) AS events,
+               (SELECT count(*)::int FROM reports r
+                 WHERE r.subject_type = 'group' AND r.subject_id = g.id) AS reports
           FROM ${FROM} WHERE g.id = ${groupId}::uuid`,
   );
   if (!row) throw new ProblemError('not_found');
@@ -151,12 +154,25 @@ const detailOf = async (tx: Reader, groupId: string) => {
       by_role: { owner: roles.owner ?? 0, admin: roles.admin ?? 0, member: roles.member ?? 0 },
       by_status: row.by_status ?? {},
     },
-    // Counts only, never a body (rule 22). Reports wait for a group report subject (GAP-MOD12-20).
+    // Counts only, never a body (rule 22). Reports of the group itself (P-0738; GAP-MOD12-20).
     flagged_message_count: row.flagged,
-    report_count: 0,
+    report_count: row.reports,
     event_count: row.events,
   };
 };
+
+/**
+ * The open review cases opened by reports of the group (P-0738, coordinator Q5 (c)): sourced on
+ * their first report, found through the reports' subject. Locked for the decision.
+ */
+const openReportCases = (tx: Tx, groupId: string) =>
+  tx.execute<{ id: string }>(sql`
+    SELECT c.id::text AS id FROM moderation_cases c
+      JOIN reports r ON c.source_table = 'reports' AND r.id = c.source_id
+     WHERE c.kind = 'group_review' AND r.subject_type = 'group' AND r.subject_id = ${groupId}::uuid
+       AND c.status IN ('queued', 'claimed')
+     ORDER BY c.id
+       FOR UPDATE OF c`);
 
 /** The open review case decided, and the ledger row of the decision (insert-only). */
 const decide = async (
@@ -167,11 +183,19 @@ const decide = async (
   reason: string,
 ) => {
   const open = await openCasesFor(tx, { table: 'groups', id: row.id, kinds: ['group_review'] });
-  await decideCases(
-    tx,
-    open.map((c) => c.id),
-    action,
-  );
+  // P-0738 (coordinator, Q5 (c)): the open review cases opened by reports of this group, sourced
+  // on their first report, are decided with it; their reports are resolved (the group removed:
+  // actioned; approved: dismissed).
+  const reported = await openReportCases(tx, row.id);
+  await decideCases(tx, [...open.map((c) => c.id), ...reported.map((c) => c.id)], action);
+  if (reported.length > 0) {
+    await tx.execute(sql`
+      UPDATE reports
+         SET status = ${action === 'remove_group' ? 'actioned' : 'dismissed'}::report_status_t,
+             resolution_code = ${action}, resolved_at = now(), updated_at = now()
+       WHERE case_id = ANY(${`{${reported.map((c) => c.id).join(',')}}`}::uuid[])
+         AND status NOT IN ('actioned', 'dismissed', 'duplicate')`);
+  }
   await tx.execute(sql`
     INSERT INTO moderation_actions (case_id, actor_kind, admin_id, target_user_id, target_type,
                                     target_id, action, reason_code, note)
@@ -217,12 +241,17 @@ export const postgresGroupsAdminStore = (database: Database): GroupsAdminStore =
     read(database, async (tx) => {
       const codec = adminGroupsCodec();
       const at = codec.decode(query.cursor);
-      // GAP-MOD12-20: no report names a group yet, so "has reports" lists none.
-      if (query.has_reports === true) return { items: [], next_cursor: null, has_more: false };
       const found = await rows<RowRaw>(
         tx,
         sql`SELECT ${ROW} FROM ${FROM}
              WHERE g.status = ${query.status}::group_status_t AND ${scopeFilter(actor)}
+               ${
+                 // P-0738 (GAP-MOD12-20): groups that members have reported.
+                 query.has_reports === true
+                   ? sql`AND EXISTS (SELECT 1 FROM reports r
+                                      WHERE r.subject_type = 'group' AND r.subject_id = g.id)`
+                   : sql``
+               }
                ${query.city_id === undefined ? sql`` : sql`AND g.city_id = ${query.city_id}`}
                ${query.join_rule === undefined ? sql`` : sql`AND g.join_rule = ${query.join_rule}::group_join_rule_t`}
                ${query.q === undefined ? sql`` : sql`AND g.search_tsv @@ websearch_to_tsquery('simple', ${query.q})`}
@@ -330,6 +359,48 @@ export const postgresGroupsAdminStore = (database: Database): GroupsAdminStore =
         before: { owner_id: row.owner_id },
         after: { owner_id: userId },
         plain: ['owner_id'],
+      });
+      return detailOf(tx, groupId);
+    }),
+
+  dismissReports: (actor, groupId) =>
+    audited(database, actor, async (tx, audit) => {
+      const row = await loadForWrite(tx, actor, groupId);
+      // P-0746 (GAP-MOD12-48): the group is kept as it is; only its reports are closed.
+      const open = await openReportCases(tx, groupId);
+      if (open.length === 0) {
+        throw new ProblemError('illegal_state', {
+          detail: 'No report of this group is waiting for a decision.',
+        });
+      }
+      const ids = open.map((c) => c.id);
+      await decideCases(tx, ids, 'dismiss');
+      const reason = actor.context.reason ?? '';
+      // One ledger row per case (insert-only), as a dismissal from A14 writes.
+      await tx.execute(sql`
+        INSERT INTO moderation_actions (case_id, actor_kind, admin_id, target_user_id, target_type,
+                                        target_id, action, reason_code, note)
+        SELECT c, 'admin', ${actor.adminId}::uuid, NULL, 'group', ${groupId}::uuid, 'dismiss',
+               'dismiss', ${reason}
+          FROM unnest(${`{${ids.join(',')}}`}::uuid[]) AS c`);
+      const dismissed = await tx.execute<{ id: string }>(sql`
+        UPDATE reports
+           SET status = 'dismissed', resolution_code = 'dismiss', resolved_at = now(),
+               updated_at = now()
+         WHERE case_id = ANY(${`{${ids.join(',')}}`}::uuid[])
+           AND status NOT IN ('actioned', 'dismissed', 'duplicate')
+        RETURNING id::text AS id`);
+      await audit({
+        action: 'group.reports.dismiss',
+        targetType: 'group',
+        targetId: groupId,
+        before: { status: row.status, open_report_cases: ids.length },
+        after: {
+          status: row.status,
+          open_report_cases: 0,
+          reports_dismissed: dismissed.length,
+        },
+        plain: ['status', 'open_report_cases', 'reports_dismissed'],
       });
       return detailOf(tx, groupId);
     }),

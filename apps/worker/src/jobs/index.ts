@@ -34,6 +34,7 @@ import { createExportsAdminBuild } from './exports-admin-build';
 import { createExportsAdminPurge } from './exports-admin-purge';
 import { createExportBuild } from './export-build';
 import { deletionRemind } from './deletion-remind';
+import { holdsReview } from './holds-review';
 import { createErasureRun } from './erasure-run';
 import { sensitiveErase } from './sensitive-erase';
 import { createExportsPurge } from './exports-purge';
@@ -180,6 +181,8 @@ export const jobs: JobDefinition[] = [
   // Deletion and erasure (MOD-16-WRK-02, P-0692): the day-7 reminder and the sensitive answers.
   deletionRemind,
   sensitiveErase,
+  // MOD-16-WRK-03 (P-0705): legal holds due for review notify their requester and officers.
+  holdsReview,
   // The erasure engine (MOD-16-WRK-02 part two, P-0697): refuses production until counsel signs.
   createErasureRun({
     media: mediaStorageFromProcess,

@@ -7403,7 +7403,7 @@ export interface components {
             }[];
             by_surface: {
                 /** @enum {string} */
-                surface: "chat_actions" | "spec_profile" | "dm_thread" | "call_ended" | "group" | "report";
+                surface: "chat_actions" | "spec_profile" | "dm_thread" | "call_ended" | "group" | "report" | "blocked_list";
                 count: number;
             }[];
             blocked_by_many: {

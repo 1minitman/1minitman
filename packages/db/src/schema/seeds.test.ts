@@ -171,6 +171,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       'billing.trial',
       'chat.actions',
       'chat.typing',
+      'discovery.count',
       'export.user',
       'group_messages.user',
       'login.account',

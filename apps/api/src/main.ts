@@ -924,6 +924,8 @@ const safetyReports = postgresSafetyReports({
   database: adminDatabase,
   config: platformConfig.remoteConfig,
   ...(variantSigner ? { signer: variantSigner } : {}),
+  // P-0760: screenshots (kind evidence) are signed in `originals`, where media.process keeps them.
+  ...(exportsStorage ? { storage: exportsStorage } : {}),
 });
 // MOD-13-API-09: A15, the safety desk on the admin database; a write announces
 // `escalation.updated` on the admin hub after it commits.

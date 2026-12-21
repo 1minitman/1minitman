@@ -314,7 +314,8 @@
               "dm_thread",
               "call_ended",
               "group",
-              "report"
+              "report",
+              "blocked_list"
             ]
           }
         },

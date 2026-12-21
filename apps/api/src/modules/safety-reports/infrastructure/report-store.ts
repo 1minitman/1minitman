@@ -6,7 +6,8 @@ import { defineKeysetList } from '../../../platform/pagination/keyset-list';
 import { withAuditedAdminTx, type Scope } from '../../admin-access';
 import { wordArray } from '../../review-queue/infrastructure/case-claims';
 import { queueReportReviewedNotice } from '../../safety-cases';
-import type { VariantSigner } from '../../member-profile';
+import { signEvidenceOriginal, type VariantSigner } from '../../member-profile';
+import type { ObjectStorage } from '../../../platform/storage/port';
 import type { RemoteConfigReader } from '../../platform-config';
 import type {
   ReportActor,
@@ -248,6 +249,11 @@ export interface ReportStoreDeps {
   config: Pick<RemoteConfigReader, 'getOr'>;
   /** P-0407's signer for processed renditions; absent (no storage), media items carry no URL. */
   signer?: VariantSigner;
+  /**
+   * The object store for screenshots (P-0760, TRX-537): kind `evidence`, which `media.process`
+   * cleans into `originals` with no renditions, so they are signed there. Absent: no URL.
+   */
+  storage?: Pick<ObjectStorage, 'presignDownload'>;
 }
 
 export const postgresSafetyReports = (deps: ReportStoreDeps): SafetyReports => ({
@@ -449,9 +455,14 @@ export const postgresSafetyReports = (deps: ReportStoreDeps): SafetyReports => (
         snapshot: unknown;
         media_user_id: string | null;
         variants: unknown;
+        media_kind: string | null;
+        media_status: string | null;
+        storage_key: string | null;
         created_at: string;
       }>(sql`
         SELECT e.id, e.kind, e.media_id, e.snapshot, m.user_id AS media_user_id, m.variants,
+               m.kind::text AS media_kind, m.storage_key,
+               CASE WHEN m.deleted_at IS NULL THEN m.status::text ELSE 'deleted' END AS media_status,
                ${iso(sql`e.created_at`)} AS created_at
           FROM report_evidence e
           LEFT JOIN media_assets m ON m.id = e.media_id
@@ -477,15 +488,27 @@ export const postgresSafetyReports = (deps: ReportStoreDeps): SafetyReports => (
         const mediaKind = item.kind === 'screenshot' || item.kind === 'media';
         let media: ReportEvidenceView['items'][number]['media'] = null;
         if (mediaKind && item.media_id) {
+          // A screenshot is the reporter's own `evidence` upload: its clean copy is in
+          // `originals` (P-0760); a reported photo or clip is signed from its renditions.
           const signed =
-            deps.signer && item.media_user_id
-              ? await deps.signer.sign({
-                  variants: item.variants,
-                  userId: item.media_user_id,
-                  mediaId: item.media_id,
-                  audience: 'admin',
-                })
-              : null;
+            item.media_kind === 'evidence'
+              ? deps.storage && item.media_user_id && item.media_status && item.storage_key
+                ? signEvidenceOriginal(deps.storage, {
+                    mediaId: item.media_id,
+                    userId: item.media_user_id,
+                    kind: item.media_kind,
+                    status: item.media_status,
+                    storageKey: item.storage_key,
+                  })
+                : null
+              : deps.signer && item.media_user_id
+                ? await deps.signer.sign({
+                    variants: item.variants,
+                    userId: item.media_user_id,
+                    mediaId: item.media_id,
+                    audience: 'admin',
+                  })
+                : null;
           media = {
             media_id: item.media_id,
             url: signed?.url ?? null,
