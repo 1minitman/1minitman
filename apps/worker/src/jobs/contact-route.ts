@@ -4,6 +4,8 @@ import {
   HELD_RATE_LIMIT,
   PLACEHOLDER,
   planRouting,
+  ROUTABLE_PRIVACY_TOPICS,
+  ROUTED_PRIVACY_REQUEST,
   sqlOpeners,
   type Openers,
   type SubmissionRow,
@@ -15,7 +17,8 @@ import { uuidList } from '../web-uploads/storage';
 // 0198; plan rule 17; GAP-MOD14-31; coordinator rulings, 16 Dec 2026): every minute, not
 // destructive, may be run now. The public API commits a website submission and answers its
 // reference (rule 18); this job routes it (see `../contact/routing.ts` for where each kind goes).
-// Unrouted rows are `status = 'new'`, not marked spam, of kind `support` or `safety`, with
+// Unrouted rows are `status = 'new'`, not marked spam, of kind `support` or `safety` (or, from
+// P-0764, `data_request` with a topic that names a privacy request kind), with
 // `routed_to` empty, the old placeholder mark, or held (a held report gets its case only).
 // Oldest first, each in its own transaction, claimed FOR UPDATE SKIP LOCKED: the ticket, its
 // messages, the case and the row's `status = 'routed'`, `routed_to` (`support` or `safety_case`) and `ticket_id` commit
@@ -29,6 +32,8 @@ export const ROUTE_BATCH = 100;
 export interface RouteOutcome {
   tickets: number;
   cases: number;
+  /** Privacy requests opened for `data_request` submissions (P-0764). */
+  privacyRequests: number;
   /** Rows that failed this run; left `new` for the next. */
   failed: number;
 }
@@ -51,7 +56,9 @@ const waiting = (tag: postgres.Sql | postgres.TransactionSql) => {
   // Both tags build the same fragment; the union has no common call signature.
   const sql = tag as postgres.Sql;
   return sql`
-    c.status = 'new' AND c.spam_marked_at IS NULL AND c.kind IN ('support', 'safety')
+    c.status = 'new' AND c.spam_marked_at IS NULL
+    AND (c.kind IN ('support', 'safety')
+         OR (c.kind = 'data_request' AND c.topic = ANY (${[...ROUTABLE_PRIVACY_TOPICS]}::text[])))
     AND (c.routed_to IS NULL OR c.routed_to IN (${PLACEHOLDER}, ${HELD_RATE_LIMIT}))`;
 };
 
@@ -60,7 +67,7 @@ export const routeSubmission = (
   database: Database,
   id: string,
   openers: Openers = sqlOpeners,
-): Promise<{ ticket: boolean; safetyCase: boolean } | null> =>
+): Promise<{ ticket: boolean; safetyCase: boolean; privacyRequest: boolean } | null> =>
   database.sql.begin(async (tx) => {
     const [row] = await tx<SubmissionRow[]>`
       SELECT c.id::text AS id, c.kind::text AS kind, c.email::text AS email, c.topic, c.message,
@@ -75,12 +82,22 @@ export const routeSubmission = (
     const ticketId =
       plan.ticket && row.ticketId === null ? await openers.ticket(tx, row, plan.ticket) : null;
     if (plan.safetyCase) await openers.safetyCase(tx, row);
+    if (plan.privacyRequest) await openers.privacyRequest(tx, row, plan.privacyRequest);
+    const routedTo = plan.privacyRequest
+      ? ROUTED_PRIVACY_REQUEST
+      : plan.safetyCase
+        ? 'safety_case'
+        : 'support';
     await tx`
       UPDATE contact_submissions
-         SET status = 'routed', routed_to = ${plan.safetyCase ? 'safety_case' : 'support'},
+         SET status = 'routed', routed_to = ${routedTo},
              ticket_id = COALESCE(${ticketId}::uuid, ticket_id)
        WHERE id = ${row.id}::uuid`;
-    return { ticket: ticketId !== null, safetyCase: plan.safetyCase };
+    return {
+      ticket: ticketId !== null,
+      safetyCase: plan.safetyCase,
+      privacyRequest: plan.privacyRequest !== undefined,
+    };
   });
 
 export const routeSubmissions = async (
@@ -88,7 +105,7 @@ export const routeSubmissions = async (
   { openers = sqlOpeners, batchSize = ROUTE_BATCH, signal, onlyIds }: RouteOptions = {},
   onError: (submissionId: string, error: unknown) => void = () => undefined,
 ): Promise<RouteOutcome> => {
-  const outcome: RouteOutcome = { tickets: 0, cases: 0, failed: 0 };
+  const outcome: RouteOutcome = { tickets: 0, cases: 0, privacyRequests: 0, failed: 0 };
   const scope = uuidList(onlyIds);
   // Keyset over (created_at, id): a row that fails is not listed again in this run.
   let after: Listed | null = null;
@@ -111,6 +128,7 @@ export const routeSubmissions = async (
         const opened = await routeSubmission(database, item.id, openers);
         if (opened?.ticket) outcome.tickets += 1;
         if (opened?.safetyCase) outcome.cases += 1;
+        if (opened?.privacyRequest) outcome.privacyRequests += 1;
       } catch (error) {
         outcome.failed += 1;
         onError(item.id, error);
@@ -160,6 +178,7 @@ export const createContactRoute = (deps: ContactRouteDeps = {}) =>
       logger.info('website submissions routed', {
         tickets: outcome.tickets,
         cases: outcome.cases,
+        privacy_requests: outcome.privacyRequests,
         failed: outcome.failed,
       });
       // The rows that failed stay `new`; failing the run hands them to the runner's retry.

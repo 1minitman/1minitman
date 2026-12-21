@@ -40,6 +40,8 @@ describe.skipIf(!databaseTestsReady)('contact.route_submissions', () => {
   });
   afterAll(async () => {
     const ids = uuidList(made);
+    // P-0764: the privacy requests the data requests opened (the link is ON DELETE SET NULL).
+    await worker.sql`DELETE FROM privacy_requests WHERE contact_submission_id = ANY (${ids}::uuid[])`;
     await worker.sql`
       DELETE FROM moderation_cases
        WHERE kind = 'safety_escalation' AND source_table = 'contact_submissions'
@@ -146,7 +148,7 @@ describe.skipIf(!databaseTestsReady)('contact.route_submissions', () => {
 
   test('support: one web_form ticket with the message first, linked to the submission', async () => {
     const id = await submission({ topic: 'Billing', message: 'Please help' });
-    expect(await run([id])).toEqual({ tickets: 1, cases: 0, failed: 0 });
+    expect(await run([id])).toEqual({ tickets: 1, cases: 0, privacyRequests: 0, failed: 0 });
     const row = await state(id);
     expect(row).toMatchObject({ status: 'routed', routed_to: 'support' });
     const { ticket, messages } = await ticketOf(row.ticket_id!);
@@ -205,7 +207,7 @@ describe.skipIf(!databaseTestsReady)('contact.route_submissions', () => {
 
   test('a safety report with an address: one safety ticket; not urgent, no case', async () => {
     const id = await submission({ kind: 'safety', category: 'scam_money', message: 'A scam' });
-    expect(await run([id])).toEqual({ tickets: 1, cases: 0, failed: 0 });
+    expect(await run([id])).toEqual({ tickets: 1, cases: 0, privacyRequests: 0, failed: 0 });
     const row = await state(id);
     expect(row).toMatchObject({ status: 'routed', routed_to: 'support' });
     const { ticket, messages } = await ticketOf(row.ticket_id!);
@@ -216,7 +218,7 @@ describe.skipIf(!databaseTestsReady)('contact.route_submissions', () => {
 
   test('an urgent safety report: the safety ticket and one safety_escalation case, due at its SLA', async () => {
     const id = await submission({ kind: 'safety', category: 'under_18' });
-    expect(await run([id])).toEqual({ tickets: 1, cases: 1, failed: 0 });
+    expect(await run([id])).toEqual({ tickets: 1, cases: 1, privacyRequests: 0, failed: 0 });
     const row = await state(id);
     expect(row).toMatchObject({ status: 'routed', routed_to: 'safety_case' });
     const { ticket } = await ticketOf(row.ticket_id!);
@@ -236,7 +238,12 @@ describe.skipIf(!databaseTestsReady)('contact.route_submissions', () => {
   test('an anonymous safety report: one case and no ticket, urgent or not; highest only if urgent', async () => {
     const normal = await submission({ kind: 'safety', email: null, category: 'hate' });
     const urgent = await submission({ kind: 'safety', email: null, category: 'threats_violence' });
-    expect(await run([normal, urgent])).toEqual({ tickets: 0, cases: 2, failed: 0 });
+    expect(await run([normal, urgent])).toEqual({
+      tickets: 0,
+      cases: 2,
+      privacyRequests: 0,
+      failed: 0,
+    });
     for (const [id, priority] of [
       [normal, defaults.safetyCase],
       [urgent, CASE_PRIORITY.highest],
@@ -264,7 +271,12 @@ describe.skipIf(!databaseTestsReady)('contact.route_submissions', () => {
       category: 'harassment',
       routedTo: HELD_RATE_LIMIT,
     });
-    expect(await run([urgent, normal])).toEqual({ tickets: 0, cases: 2, failed: 0 });
+    expect(await run([urgent, normal])).toEqual({
+      tickets: 0,
+      cases: 2,
+      privacyRequests: 0,
+      failed: 0,
+    });
     for (const id of [urgent, normal]) {
       expect(await state(id)).toMatchObject({
         status: 'routed',
@@ -281,9 +293,19 @@ describe.skipIf(!databaseTestsReady)('contact.route_submissions', () => {
     const support = await submission();
     const safety = await submission({ kind: 'safety', category: 'under_18' });
     const anonymous = await submission({ kind: 'safety', email: null });
-    expect(await run([support, safety, anonymous])).toEqual({ tickets: 2, cases: 2, failed: 0 });
+    expect(await run([support, safety, anonymous])).toEqual({
+      tickets: 2,
+      cases: 2,
+      privacyRequests: 0,
+      failed: 0,
+    });
     const before = await Promise.all([support, safety, anonymous].map(state));
-    expect(await run([support, safety, anonymous])).toEqual({ tickets: 0, cases: 0, failed: 0 });
+    expect(await run([support, safety, anonymous])).toEqual({
+      tickets: 0,
+      cases: 0,
+      privacyRequests: 0,
+      failed: 0,
+    });
     expect(await Promise.all([support, safety, anonymous].map(state))).toEqual(before);
     expect((await casesOf(safety)).length + (await casesOf(anonymous)).length).toBe(2);
   });
@@ -294,10 +316,15 @@ describe.skipIf(!databaseTestsReady)('contact.route_submissions', () => {
     const other = await submission();
     // The ticket is written, then the case fails: the whole row rolls back.
     const failing: Openers = {
-      ticket: sqlOpeners.ticket,
+      ...sqlOpeners,
       safetyCase: () => Promise.reject(new Error('case store down')),
     };
-    expect(await run([id, other], failing)).toEqual({ tickets: 1, cases: 0, failed: 1 });
+    expect(await run([id, other], failing)).toEqual({
+      tickets: 1,
+      cases: 0,
+      privacyRequests: 0,
+      failed: 1,
+    });
     expect(await state(id)).toMatchObject({ status: 'new', routed_to: null, ticket_id: null });
     expect(await ticketsFor(email)).toBe(0);
     expect(await casesOf(id)).toEqual([]);
@@ -306,16 +333,21 @@ describe.skipIf(!databaseTestsReady)('contact.route_submissions', () => {
     const logger = recordingLogger();
     const job = createContactRoute({ openers: failing, onlyIds: [id] });
     await expect(job.handle({}, { database: worker, logger })).rejects.toThrow('not routed');
-    expect(logger.lines.at(-1)?.fields).toEqual({ tickets: 0, cases: 0, failed: 1 });
+    expect(logger.lines.at(-1)?.fields).toEqual({
+      tickets: 0,
+      cases: 0,
+      privacy_requests: 0,
+      failed: 1,
+    });
     expect(logger.lines.find((line) => line.level === 'error')).toEqual({
       level: 'error',
       message: 'website submission not routed',
       fields: { submission_id: id, error: 'Error' },
     });
-    expect(await run([id])).toEqual({ tickets: 1, cases: 1, failed: 0 });
+    expect(await run([id])).toEqual({ tickets: 1, cases: 1, privacyRequests: 0, failed: 0 });
     expect(await ticketsFor(email)).toBe(1);
     expect(await casesOf(id)).toHaveLength(1);
-    expect(await run([id])).toEqual({ tickets: 0, cases: 0, failed: 0 });
+    expect(await run([id])).toEqual({ tickets: 0, cases: 0, privacyRequests: 0, failed: 0 });
   });
 
   test('a poisoned row (always refused) does not stop the others; the run fails, naming only its id and error class', async () => {
@@ -325,7 +357,7 @@ describe.skipIf(!databaseTestsReady)('contact.route_submissions', () => {
     const after = await submission();
     // A permanent refusal from the database itself (check_violation), every run.
     const poisoning: Openers = {
-      ticket: sqlOpeners.ticket,
+      ...sqlOpeners,
       safetyCase: (tx, row) =>
         row.id === poisoned
           ? Promise.reject(Object.assign(new Error(`refused ${email}`), { code: '23514' }))
@@ -357,7 +389,12 @@ describe.skipIf(!databaseTestsReady)('contact.route_submissions', () => {
     await worker.sql`
       UPDATE contact_submissions SET spam_marked_at = now()
        WHERE id = ANY (${uuidList([support, safety])}::uuid[])`;
-    expect(await run([support, safety])).toEqual({ tickets: 0, cases: 0, failed: 0 });
+    expect(await run([support, safety])).toEqual({
+      tickets: 0,
+      cases: 0,
+      privacyRequests: 0,
+      failed: 0,
+    });
     for (const id of [support, safety]) {
       expect(await state(id)).toMatchObject({ status: 'new', routed_to: null, ticket_id: null });
       expect(await casesOf(id)).toEqual([]);
@@ -367,7 +404,7 @@ describe.skipIf(!databaseTestsReady)('contact.route_submissions', () => {
   test('a row that is no longer new (routed_to empty) is left alone', async () => {
     const id = await submission({ kind: 'safety', category: 'threats_violence' });
     await worker.sql`UPDATE contact_submissions SET status = 'triaged' WHERE id = ${id}::uuid`;
-    expect(await run([id])).toEqual({ tickets: 0, cases: 0, failed: 0 });
+    expect(await run([id])).toEqual({ tickets: 0, cases: 0, privacyRequests: 0, failed: 0 });
     expect(await state(id)).toMatchObject({ status: 'triaged', routed_to: null, ticket_id: null });
     expect(await casesOf(id)).toEqual([]);
   });
@@ -381,7 +418,7 @@ describe.skipIf(!databaseTestsReady)('contact.route_submissions', () => {
       RETURNING id::text AS id`;
     await worker.sql`
       UPDATE contact_submissions SET ticket_id = ${ticket!.id}::uuid WHERE id = ${id}::uuid`;
-    expect(await run([id])).toEqual({ tickets: 0, cases: 0, failed: 0 });
+    expect(await run([id])).toEqual({ tickets: 0, cases: 0, privacyRequests: 0, failed: 0 });
     expect(await state(id)).toMatchObject({
       status: 'routed',
       routed_to: 'support',
@@ -398,7 +435,7 @@ describe.skipIf(!databaseTestsReady)('contact.route_submissions', () => {
       SELECT 'safety_escalation', 'contact_submissions', c.id, 'queued', c.sla_due_at
         FROM contact_submissions c WHERE c.id = ${id}::uuid
       RETURNING id::text AS id`;
-    expect(await run([id])).toEqual({ tickets: 0, cases: 1, failed: 0 });
+    expect(await run([id])).toEqual({ tickets: 0, cases: 1, privacyRequests: 0, failed: 0 });
     expect(await state(id)).toMatchObject({ status: 'routed', routed_to: 'safety_case' });
     const cases = await worker.sql<{ id: string }[]>`
       SELECT id::text AS id FROM moderation_cases
@@ -442,11 +479,11 @@ describe.skipIf(!databaseTestsReady)('contact.route_submissions', () => {
         await held;
       });
       await isLocked;
-      expect(await run([id])).toEqual({ tickets: 0, cases: 0, failed: 0 });
+      expect(await run([id])).toEqual({ tickets: 0, cases: 0, privacyRequests: 0, failed: 0 });
       expect(await state(id)).toMatchObject({ status: 'new', ticket_id: null });
       release();
       await holder;
-      expect(await run([id])).toEqual({ tickets: 1, cases: 0, failed: 0 });
+      expect(await run([id])).toEqual({ tickets: 1, cases: 0, privacyRequests: 0, failed: 0 });
       expect(await state(id)).toMatchObject({ status: 'routed', routed_to: 'support' });
     } finally {
       await other.close();
@@ -455,7 +492,7 @@ describe.skipIf(!databaseTestsReady)('contact.route_submissions', () => {
 
   test('a row the API placeholders marked before P-0640 is routed', async () => {
     const id = await submission({ routedTo: PLACEHOLDER });
-    expect(await run([id])).toEqual({ tickets: 1, cases: 0, failed: 0 });
+    expect(await run([id])).toEqual({ tickets: 1, cases: 0, privacyRequests: 0, failed: 0 });
     expect(await state(id)).toMatchObject({ status: 'routed', routed_to: 'support' });
   });
 
@@ -465,10 +502,109 @@ describe.skipIf(!databaseTestsReady)('contact.route_submissions', () => {
       await submission({ kind: 'general' }),
       await submission({ kind: 'press' }),
     ];
-    expect(await run(ids)).toEqual({ tickets: 0, cases: 0, failed: 0 });
+    expect(await run(ids)).toEqual({ tickets: 0, cases: 0, privacyRequests: 0, failed: 0 });
     for (const id of ids) {
       expect(await state(id)).toMatchObject({ status: 'new', routed_to: null, ticket_id: null });
       expect(await casesOf(id)).toEqual([]);
+    }
+  });
+
+  // P-0764 (TRX-539, GAP-MOD14-34; MOD-14 rule 17, MOD-16 rule 29; coordinator, 21 Dec 2026).
+  const privacyRequestOf = async (submissionId: string) =>
+    (
+      await worker.sql<
+        {
+          kind: string;
+          source: string;
+          contact_email: string | null;
+          user_id: string | null;
+          status: string;
+          public_ref: string;
+          days: number;
+        }[]
+      >`
+        SELECT kind::text AS kind, source, contact_email::text AS contact_email,
+               user_id::text AS user_id, status, public_ref,
+               round(extract(epoch FROM due_at - created_at) / 86400)::int AS days
+          FROM privacy_requests WHERE contact_submission_id = ${submissionId}::uuid`
+    ).map((row) => ({ ...row }));
+  const stateOf = async (id: string) =>
+    (
+      await worker.sql<{ status: string; routed_to: string | null }[]>`
+        SELECT status, routed_to FROM contact_submissions WHERE id = ${id}::uuid`
+    ).map((row) => ({ ...row }))[0];
+
+  test('P-0764: a data request whose topic names a kind opens one web-form privacy request, due by its SLA, naming no member', async () => {
+    const topics = [
+      ['access', 'access'],
+      ['export', 'export'],
+      ['rectify', 'rectify'],
+      ['erase_account', 'erase_account'],
+      ['object', 'object'],
+      ['restrict_processing', 'restrict_processing'],
+      // TRX-086: withdrawing consent is an objection.
+      ['withdraw_consent', 'object'],
+    ] as const;
+    const ids: string[] = [];
+    for (const [topic] of topics) {
+      ids.push(await submission({ kind: 'data_request', topic }));
+    }
+    expect(await run(ids)).toEqual({
+      tickets: 0,
+      cases: 0,
+      privacyRequests: topics.length,
+      failed: 0,
+    });
+    for (const [index, [, kind]] of topics.entries()) {
+      const id = ids[index]!;
+      const [email] = await worker.sql<{ email: string }[]>`
+        SELECT email::text AS email FROM contact_submissions WHERE id = ${id}::uuid`;
+      expect(await privacyRequestOf(id)).toEqual([
+        {
+          kind,
+          source: 'web_form',
+          contact_email: email!.email,
+          user_id: null,
+          status: 'open',
+          public_ref: expect.stringMatching(/^PR-\d+$/),
+          days: 30,
+        },
+      ]);
+      expect(await stateOf(id)).toEqual({ status: 'routed', routed_to: 'privacy_request' });
+    }
+    // A second run opens nothing more; the unique index refuses a second request for a submission.
+    expect(await run(ids)).toEqual({ tickets: 0, cases: 0, privacyRequests: 0, failed: 0 });
+    for (const id of ids) expect(await privacyRequestOf(id)).toHaveLength(1);
+    const duplicate = await worker.sql
+      .begin(async (tx) => {
+        await tx`
+          INSERT INTO privacy_requests (kind, source, contact_email, contact_submission_id, due_at)
+          VALUES ('access', 'web_form', 'dup@example.invalid', ${ids[0]!}::uuid, now() + interval '30 days')`;
+        return 'inserted';
+      })
+      .catch((error: { code?: string }) => error.code);
+    expect(duplicate).toBe('23505');
+  });
+
+  test('P-0764: other, an unknown topic, no topic, erase_sensitive (no member identity) and a spam-marked request stay new for the DPO', async () => {
+    const kept = [
+      await submission({ kind: 'data_request', topic: 'other' }),
+      await submission({ kind: 'data_request', topic: 'something else' }),
+      await submission({ kind: 'data_request' }),
+      // sensitive.erase would close an erase_sensitive request naming no member, with nothing erased.
+      await submission({ kind: 'data_request', topic: 'erase_sensitive' }),
+    ];
+    const spam = await submission({ kind: 'data_request', topic: 'access' });
+    await worker.sql`UPDATE contact_submissions SET spam_marked_at = now() WHERE id = ${spam}::uuid`;
+    expect(await run([...kept, spam])).toEqual({
+      tickets: 0,
+      cases: 0,
+      privacyRequests: 0,
+      failed: 0,
+    });
+    for (const id of [...kept, spam]) {
+      expect(await privacyRequestOf(id)).toEqual([]);
+      expect((await stateOf(id))!.status).toBe('new');
     }
   });
 });

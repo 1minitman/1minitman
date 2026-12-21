@@ -20,6 +20,26 @@ export const CONTACT_KINDS = [
   'other',
 ] as const;
 export const ContactKindSchema = z.enum(CONTACT_KINDS).meta({ id: 'ContactKind' });
+
+/**
+ * The W33 privacy sub-select, sent as `topic` with `kind = 'data_request'` (P-0764; TRX-539;
+ * GAP-MOD14-34; TRX-086). `contact.route_submissions` opens a privacy request for the
+ * `privacy_request_t` values and maps `withdraw_consent` to `object` (TRX-086). `other`,
+ * `erase_sensitive` (no member identity on the website) and any value not listed stay `new` for
+ * the DPO in A29. The public form does not refuse an unknown topic (coordinator, 21 Dec 2026).
+ */
+export const CONTACT_PRIVACY_TOPICS = [
+  'access',
+  'export',
+  'rectify',
+  'erase_account',
+  'erase_sensitive',
+  'object',
+  'restrict_processing',
+  'withdraw_consent',
+  'other',
+] as const;
+export type ContactPrivacyTopic = (typeof CONTACT_PRIVACY_TOPICS)[number];
 export type ContactKind = z.infer<typeof ContactKindSchema>;
 
 /** `web_safety_category_t` [SQL]. */
