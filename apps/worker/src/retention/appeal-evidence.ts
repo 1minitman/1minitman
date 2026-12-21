@@ -121,6 +121,8 @@ export const appealEvidenceRetentionPart = (
   options: Pick<AppealEvidenceOptions, 'batchSize' | 'onlyAppealIds'> = {},
 ): RetentionPart => ({
   name: 'appeal-evidence',
+  // The retention registry rule it enforces (1MM-DB-06 §5; P-0736).
+  rules: ['evidence'],
   owner: 'MOD-09',
   async run(context: JobContext) {
     const counts = await purgeAppealEvidence(context.database, {

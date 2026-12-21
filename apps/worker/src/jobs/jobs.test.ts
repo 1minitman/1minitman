@@ -39,12 +39,16 @@ test('no job is both handled and pending, and none is listed twice', () => {
   expect(names).toHaveLength(86);
 });
 
-test('retention.purge runs media, unsubscribe tokens, report evidence, then appeal evidence (P-0652, P-0655)', () => {
+test('retention.purge runs media, unsubscribe tokens, report and appeal evidence, then the time-based parts (P-0652, P-0655, P-0736)', () => {
   expect(retentionParts.map((part) => [part.name, part.owner])).toEqual([
     ['media', 'MOD-04'],
     ['notifications.unsubscribe_tokens', 'MOD-11'],
     ['report-evidence', 'MOD-09'],
     ['appeal-evidence', 'MOD-09'],
+    ['auth.records', 'MOD-03'],
+    ['notifications.history', 'MOD-11'],
+    ['support.closed', 'MOD-14'],
+    ['meetups.shares', 'MOD-13'],
   ]);
   expect(jobs.filter((job) => job.name === 'retention.purge')).toHaveLength(1);
 });

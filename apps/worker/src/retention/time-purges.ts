@@ -1,0 +1,167 @@
+import { withWorkerTx, type Database } from '@1minitman/db';
+import { sql, type SQL } from 'drizzle-orm';
+import type { RetentionPart } from './parts';
+
+// The time-based parts of `retention.purge` (MOD-16-WRK-03 part B, P-0736; TRX-514; MOD-16 plan
+// §4.2: "applies [TR §16.1] to logs, impressions, notifications, OTPs, tokens"; coordinator ruling
+// of 21 Dec 2026). Each period is 1MM-DB-06 §5's, a statutory or policy value fixed in [TR §16.1]
+// (plan §3.4), so a named constant citing its row, never a setting. Each part belongs to the
+// module that owns its tables. Rows that name a member are kept while a legal hold covers that
+// member (`has_legal_hold`, a hold waiting for approval included; DB-06 §7). Counts only in the log.
+
+/** Rows removed per statement, so one run never holds a long lock. */
+export const TIME_PURGE_BATCH = 2000;
+
+// DB-06 §5 row 15: otp_challenges / login_attempts, account_lockouts / refresh_tokens.
+export const OTP_DAYS = 30;
+export const LOGIN_RECORD_DAYS = 90;
+export const REFRESH_TOKEN_DAYS_AFTER_EXPIRY = 7;
+// DB-06 §5 row 16: notifications / inbox_items (feed_impressions is partitioned: partitions.retain).
+export const NOTIFICATION_DAYS = 90;
+export const INBOX_DAYS = 180;
+// DB-06 §5 row 19: support_tickets, support_messages, feedback, 24 months after close.
+export const SUPPORT_MONTHS_AFTER_CLOSE = 24;
+// DB-06 §5 row 10: meetup_shares links expire 24 h after the meet-up; rows purged at 30 days.
+export const SHARE_ROW_DAYS_AFTER_EXPIRY = 30;
+
+const days = (n: number) => sql`make_interval(days => ${n}::int)`;
+const months = (n: number) => sql`make_interval(months => ${n}::int)`;
+
+/** Not held: no member, or a member no legal hold covers. */
+const notHeld = (member: SQL) => sql`(${member} IS NULL OR NOT has_legal_hold('user', ${member}))`;
+
+/**
+ * Deletes `table` rows matching `due` (and not held), batch by batch, each batch in its own
+ * transaction; answers how many went. `key` is the table's primary key column.
+ */
+export const purgeInBatches = async (
+  database: Database,
+  { table, key, due, signal }: { table: string; key: string; due: SQL; signal?: AbortSignal },
+): Promise<number> => {
+  let deleted = 0;
+  for (;;) {
+    if (signal?.aborted) break;
+    const removed = await withWorkerTx(database, async (tx) => {
+      const rows = (await tx.execute(sql`
+        DELETE FROM ${sql.identifier(table)}
+         WHERE ${sql.identifier(key)} IN (
+           SELECT ${sql.identifier(key)} FROM ${sql.identifier(table)} t
+            WHERE ${due}
+            LIMIT ${TIME_PURGE_BATCH})
+        RETURNING 1`)) as unknown as unknown[];
+      return rows.length;
+    });
+    deleted += removed;
+    if (removed < TIME_PURGE_BATCH) break;
+  }
+  return deleted;
+};
+
+/** MOD-03's sign-in records (DB-06 §5 row 15). A refresh token's member is its session's. */
+export const authRecordsRetentionPart = (): RetentionPart => ({
+  name: 'auth.records',
+  owner: 'MOD-03',
+  rules: ['auth_records'],
+  async run({ database, signal }) {
+    const opts = signal ? { signal } : {};
+    return {
+      otp_challenges: await purgeInBatches(database, {
+        table: 'otp_challenges',
+        key: 'id',
+        due: sql`t.created_at < now() - ${days(OTP_DAYS)} AND ${notHeld(sql`t.user_id`)}`,
+        ...opts,
+      }),
+      login_attempts: await purgeInBatches(database, {
+        table: 'login_attempts',
+        key: 'id',
+        due: sql`t.created_at < now() - ${days(LOGIN_RECORD_DAYS)} AND ${notHeld(sql`t.user_id`)}`,
+        ...opts,
+      }),
+      account_lockouts: await purgeInBatches(database, {
+        table: 'account_lockouts',
+        key: 'id',
+        due: sql`COALESCE(t.cleared_at, t.locked_until) < now() - ${days(LOGIN_RECORD_DAYS)}
+                 AND ${notHeld(sql`t.user_id`)}`,
+        ...opts,
+      }),
+      refresh_tokens: await purgeInBatches(database, {
+        table: 'refresh_tokens',
+        key: 'id',
+        due: sql`t.expires_at < now() - ${days(REFRESH_TOKEN_DAYS_AFTER_EXPIRY)}
+                 AND ${notHeld(sql`(SELECT s.user_id FROM sessions s WHERE s.id = t.session_id)`)}`,
+        ...opts,
+      }),
+    };
+  },
+});
+
+/** MOD-11's notification history (DB-06 §5 row 16). */
+export const notificationHistoryRetentionPart = (): RetentionPart => ({
+  name: 'notifications.history',
+  owner: 'MOD-11',
+  rules: ['feed_notifications'],
+  async run({ database, signal }) {
+    const opts = signal ? { signal } : {};
+    return {
+      notifications: await purgeInBatches(database, {
+        table: 'notifications',
+        key: 'id',
+        due: sql`t.created_at < now() - ${days(NOTIFICATION_DAYS)} AND ${notHeld(sql`t.user_id`)}`,
+        ...opts,
+      }),
+      inbox_items: await purgeInBatches(database, {
+        table: 'inbox_items',
+        key: 'id',
+        due: sql`t.created_at < now() - ${days(INBOX_DAYS)} AND ${notHeld(sql`t.user_id`)}`,
+        ...opts,
+      }),
+    };
+  },
+});
+
+/**
+ * MOD-14's closed support (DB-06 §5 row 19), registered with MOD-14 as owner (coordinator, 21 Dec
+ * 2026): a ticket solved or closed 24 months ago goes with its messages (ON DELETE CASCADE);
+ * feedback, which has no close, goes 24 months after it was given.
+ */
+export const supportRetentionPart = (): RetentionPart => ({
+  name: 'support.closed',
+  owner: 'MOD-14',
+  rules: ['support'],
+  async run({ database, signal }) {
+    const opts = signal ? { signal } : {};
+    return {
+      tickets: await purgeInBatches(database, {
+        table: 'support_tickets',
+        key: 'id',
+        due: sql`t.status IN ('solved', 'closed')
+                 AND COALESCE(t.solved_at, t.updated_at) < now() - ${months(SUPPORT_MONTHS_AFTER_CLOSE)}
+                 AND ${notHeld(sql`t.user_id`)}`,
+        ...opts,
+      }),
+      feedback: await purgeInBatches(database, {
+        table: 'feedback',
+        key: 'id',
+        due: sql`t.created_at < now() - ${months(SUPPORT_MONTHS_AFTER_CLOSE)} AND ${notHeld(sql`t.user_id`)}`,
+        ...opts,
+      }),
+    };
+  },
+});
+
+/** MOD-13's expired meet-up share links (DB-06 §5 row 10): rows go 30 days after they expire. */
+export const meetupSharesRetentionPart = (): RetentionPart => ({
+  name: 'meetups.shares',
+  owner: 'MOD-13',
+  rules: ['meetup_shares'],
+  async run({ database, signal }) {
+    return {
+      share_links: await purgeInBatches(database, {
+        table: 'meetup_shares',
+        key: 'id',
+        due: sql`t.expires_at < now() - ${days(SHARE_ROW_DAYS_AFTER_EXPIRY)} AND ${notHeld(sql`t.user_id`)}`,
+        ...(signal ? { signal } : {}),
+      }),
+    };
+  },
+});
