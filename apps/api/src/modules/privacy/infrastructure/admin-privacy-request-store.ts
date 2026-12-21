@@ -196,10 +196,14 @@ const scheduleDeletion = async (
   }
   const [made] = await rows(
     tx,
+    // GAP-MOD16-62 (P-0797): an account under a live ban keeps its one-way face fingerprint.
     sql`INSERT INTO account_deletions (user_id, reauth_method, status, requested_at, scheduled_for,
-                                       source, requested_by_admin, previous_status)
+                                       source, requested_by_admin, previous_status,
+                                       keep_face_fingerprint)
         VALUES (${memberId}::uuid, NULL, 'scheduled', now(), now() + ${GRACE}, 'privacy_request',
-                ${adminId}::uuid, ${status}::account_status_t)
+                ${adminId}::uuid, ${status}::account_status_t,
+                EXISTS (SELECT 1 FROM account_restrictions r
+                        WHERE r.user_id = ${memberId}::uuid AND r.kind = 'banned' AND r.lifted_at IS NULL))
         RETURNING id::text AS id, scheduled_for`,
   );
   await tx.execute(sql`

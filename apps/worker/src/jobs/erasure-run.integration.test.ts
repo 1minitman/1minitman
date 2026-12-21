@@ -481,6 +481,34 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('erasure.run', () => {
     expect(await headObject(exportsOk.target, key)).toBeNull();
   });
 
+  test('GAP-MOD16-62: the one-way face fingerprint stays only when the deletion keeps it (a ban); otherwise it goes with the template', async () => {
+    const withTemplate = async (keep: boolean) => {
+      const due = await dueMember();
+      await owner`UPDATE account_deletions SET keep_face_fingerprint = ${keep}
+                   WHERE id = ${due.deletionId}::uuid`;
+      await owner`
+        INSERT INTO face_templates (user_id, vendor, vendor_template_ref_enc, dedupe_fingerprint)
+        VALUES (${due.userId}::uuid, 'aws_rekognition', ${Buffer.from('sealed-ref')},
+                ${Buffer.from(crypto.getRandomValues(new Uint8Array(32)))})`;
+      return due;
+    };
+    // Banned when scheduled (kept), and banned then unbanned before the erasure (cleared: P-0797).
+    const banned = await withTemplate(true);
+    const unbanned = await withTemplate(false);
+    const counts = await runErasure(worker, storage, {
+      onlyIds: [banned.deletionId, unbanned.deletionId],
+    });
+    expect(counts).toMatchObject({ executed: 2, held: 0, failed: 0 });
+    const templateOf = async (userId: string) => {
+      const [row] = await owner<{ deleted: boolean; fingerprint: boolean }[]>`
+        SELECT deleted_at IS NOT NULL AS deleted, dedupe_fingerprint IS NOT NULL AS fingerprint
+          FROM face_templates WHERE user_id = ${userId}::uuid`;
+      return row;
+    };
+    expect(await templateOf(banned.userId)).toEqual({ deleted: true, fingerprint: true });
+    expect(await templateOf(unbanned.userId)).toEqual({ deleted: true, fingerprint: false });
+  });
+
   test('a held member is skipped and counted; a deletion not yet due is left alone', async () => {
     const held = await dueMember();
     const image = await photo(held.userId);

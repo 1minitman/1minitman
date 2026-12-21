@@ -201,6 +201,11 @@ const banMember = async (
   await tx.execute(
     sql`UPDATE face_templates SET retained_for_ban = true WHERE user_id = ${memberId}::uuid`,
   );
+  // GAP-MOD16-62 (P-0797): a deletion already scheduled keeps the one-way face fingerprint while
+  // the ban lasts, so ban evasion stays detectable after the erasure.
+  await tx.execute(sql`
+    UPDATE account_deletions SET keep_face_fingerprint = true
+     WHERE user_id = ${memberId}::uuid AND status = 'scheduled'`);
   await tx.execute(sql`
     INSERT INTO risk_devices (fingerprint_hash, banned_at, ban_reason, banned_by, ban_approval_id)
     SELECT DISTINCT d.fingerprint_hash, now(), ${reasonCode}, ${requestedBy}::uuid, ${approvalId}::uuid
@@ -266,6 +271,14 @@ export const memberBanExecutor = (deps: BanExecutorDeps): ApprovalExecutor<BanCh
     const member = targetId ? await lockMember(tx, targetId) : null;
     if (member?.status === 'banned')
       return refuse('illegal_state', 'The account is already banned.');
+    // P-0797: users ties deletion_pending to deletion_scheduled_for (CHECK), so a ban cannot be
+    // set on an account whose deletion is scheduled (GAP-MOD16-64 asks whether it should be).
+    if (member?.status === 'deletion_pending') {
+      return refuse(
+        'illegal_state',
+        'The account is scheduled for deletion; cancel the scheduled deletion first, or erase now.',
+      );
+    }
     return checkReason(tx, change.reason_code);
   },
   afterRequest: (tx, { approvalId, targetId }) =>
@@ -417,6 +430,15 @@ export const memberUnbanExecutor = (deps: BanExecutorDeps): ApprovalExecutor<Unb
     const status = await settleAccountStatus(tx, memberId, member?.status ?? 'banned', {
       liftingBan: true,
     });
+    // GAP-MOD16-62 (P-0797): keeping the fingerprint needs a live ban. Lifted (an unban or an
+    // overturned appeal) with no other ban left, a scheduled deletion no longer keeps it. The
+    // status alone cannot say so: a banned member with a scheduled deletion is deletion_pending.
+    await tx.execute(sql`
+      UPDATE account_deletions SET keep_face_fingerprint = false
+       WHERE user_id = ${memberId}::uuid AND status = 'scheduled'
+         AND NOT EXISTS (SELECT 1 FROM account_restrictions r
+                          WHERE r.user_id = ${memberId}::uuid AND r.kind = 'banned'
+                            AND r.lifted_at IS NULL)`);
     if (status !== 'suspended' && status !== 'banned') {
       // A suspension lifted while banned left its hide (the status stayed banned): both go now.
       await unhideProfile(tx, memberId, 'banned');
@@ -505,10 +527,25 @@ export const memberDuplicateExecutor = (
       if (member?.status === 'deletion_pending') {
         return refuse('illegal_state', 'The account is already scheduled for deletion.');
       }
+      // GAP-MOD16-62 (P-0797): an innocent close would erase a banned account's fingerprint.
+      if (member?.status === 'banned') {
+        return refuse(
+          'illegal_state',
+          'The account is banned; resolve it as ban evasion or unban first.',
+        );
+      }
       return null;
     }
     if (member?.status === 'banned')
       return refuse('illegal_state', 'The account is already banned.');
+    // P-0797: users ties deletion_pending to deletion_scheduled_for (CHECK), so a ban cannot be
+    // set on an account whose deletion is scheduled (GAP-MOD16-64 asks whether it should be).
+    if (member?.status === 'deletion_pending') {
+      return refuse(
+        'illegal_state',
+        'The account is scheduled for deletion; cancel the scheduled deletion first, or erase now.',
+      );
+    }
     return checkReason(tx, change.reason_code!);
   },
   scopeOf: (tx, targetId) => (targetId ? memberScope(tx, targetId) : Promise.resolve({})),
@@ -534,9 +571,9 @@ export const memberDuplicateExecutor = (
     // ties `scheduled_for` to `requested_at`); nothing moves to the account kept.
     const [deletion] = await tx.execute<{ id: string }>(sql`
       INSERT INTO account_deletions (user_id, reasons, source, requested_by_admin, approval_id,
-                                     requested_at, scheduled_for)
+                                     requested_at, scheduled_for, keep_face_fingerprint)
       VALUES (${memberId}::uuid, '{duplicate}', 'admin_duplicate', ${requestedBy}::uuid,
-              ${approvalId}::uuid, now(), now() + interval '14 days')
+              ${approvalId}::uuid, now(), now() + interval '14 days', false)
       RETURNING id::text AS id`);
     // `users` ties `deletion_pending` to `deletion_scheduled_for` (CHECK): the same date.
     await tx.execute(sql`
