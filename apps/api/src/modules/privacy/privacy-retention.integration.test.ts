@@ -169,6 +169,72 @@ describe.skipIf(!ready)('A36 Retention and Biometrics on PostgreSQL (MOD-16-API-
     expect(read.checks.map((c) => c.threshold_source.length > 0)).toEqual([true, true, true, true]);
   });
 
+  test('review of #710: each grace boundary, and a held voice note never counts', async () => {
+    const before = await counts();
+    const user = crypto.randomUUID();
+    const at = (d: number) => new Date(Date.now() - d * 86_400_000).toISOString();
+    // One day of grace past 30 days: 30.5 days is inside it, 31.5 is past it.
+    for (const age of [30.5, 31.5]) {
+      await fixture('liveness_sessions', async (tx) => {
+        const [r] = await tx<{ id: string }[]>`
+          INSERT INTO liveness_sessions (user_id, vendor, vendor_session_id, attempt_no, created_at)
+          VALUES (${user}::uuid, 'synthetic', ${crypto.randomUUID()}, 1, ${at(age)}::timestamptz)
+          RETURNING id::text AS id`;
+        return r!.id;
+      });
+      const meetup = await fixture('meetups', async (tx) => {
+        const [r] = await tx<{ id: string }[]>`
+          INSERT INTO meetups (kind, title, created_by, venue_id, starts_at, ends_at, conversation_id)
+          VALUES ('date', 'Synthetic meet-up', ${user}::uuid, ${crypto.randomUUID()}::uuid,
+                  ${at(age)}::timestamptz, ${at(age - 0.01)}::timestamptz, ${crypto.randomUUID()}::uuid)
+          RETURNING id::text AS id`;
+        return r!.id;
+      });
+      await fixture('safety_checkins', async (tx) => {
+        const [r] = await tx<{ id: string }[]>`
+          INSERT INTO safety_checkins (meetup_id, user_id, due_at, respond_by, last_coarse_location)
+          VALUES (${meetup}::uuid, ${user}::uuid, ${at(age)}::timestamptz,
+                  ${at(age)}::timestamptz + interval '15 minutes', 'SRID=4326;POINT(3.38 6.52)'::geography)
+          RETURNING id::text AS id`;
+        return r!.id;
+      });
+    }
+    // Two overdue voice notes: one in a session a legal hold covers (intro_purge_held), one not.
+    const heldMember = '00000000-0000-4000-8000-000000000001';
+    const otherMember = crypto.randomUUID();
+    await fixture('legal_holds', async (tx) => {
+      const [r] = await tx<{ id: string }[]>`
+        INSERT INTO legal_holds (scope_kind, scope_id, reason, requested_by, review_at, status)
+        VALUES ('user', ${heldMember}::uuid, 'Synthetic hold on an intro', ${crypto.randomUUID()}::uuid,
+                now() + interval '30 days', 'live')
+        RETURNING id::text AS id`;
+      return r!.id;
+    });
+    for (const heldSession of [true, false]) {
+      const session = await fixture('intro_sessions', async (tx) => {
+        const [low, high] = heldSession
+          ? [heldMember, otherMember]
+          : [crypto.randomUUID(), crypto.randomUUID()].sort();
+        const [r] = await tx<{ id: string }[]>`
+          INSERT INTO intro_sessions (match_id, user_a, user_b, expires_at)
+          VALUES (${crypto.randomUUID()}::uuid, ${low!}::uuid, ${high!}::uuid, now())
+          RETURNING id::text AS id`;
+        return r!.id;
+      });
+      await fixture('intro_messages', async (tx) => {
+        const [r] = await tx<{ id: string }[]>`
+          INSERT INTO intro_messages (intro_session_id, sender_id, kind, body, kept, delete_after)
+          VALUES (${session}::uuid, ${user}::uuid, 'text', 'Synthetic intro', false, ${at(3)}::timestamptz)
+          RETURNING id::text AS id`;
+        return r!.id;
+      });
+    }
+    const after = await counts();
+    expect(after.liveness_videos_overdue! - before.liveness_videos_overdue!).toBe(1);
+    expect(after.checkin_locations_overdue! - before.checkin_locations_overdue!).toBe(1);
+    expect(after.intro_voice_notes_overdue! - before.intro_voice_notes_overdue!).toBe(1);
+  });
+
   test('each check is one query over its index (0213 adds the first and the last)', async () => {
     const expected: Record<string, string> = {
       liveness_videos_overdue: 'idx_liveness_video_due',
