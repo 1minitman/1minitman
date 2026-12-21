@@ -41,6 +41,9 @@ const PROFILE: SpecProfile = {
   bio: 'Books and jollof.',
   distance_band: 'Within 5 km',
   shared_specs: ['Books'],
+  // P-0786: D4's clip and prompts (GAP-MOD07-12).
+  clip: null,
+  prompts: [],
 };
 const refusal = (reason: string, status: number) =>
   new AppError({

@@ -29,6 +29,17 @@ export interface SpecProfileRow {
   distanceKm: number | null;
 }
 
+/** One approved prompt answer as the reader returns it (P-0786). */
+export interface SpecPromptRow {
+  position: number;
+  promptId: number;
+  textKey: string;
+  kind: 'text' | 'voice';
+  text: string | null;
+  mediaId: string | null;
+  voiceDurationMs: number | null;
+}
+
 export interface SpecProfileReader {
   /** The viewer's role (`users.role`), or null for an unknown member. */
   role(viewerId: string): Promise<string | null>;
@@ -39,6 +50,13 @@ export interface SpecProfileReader {
   interests(viewerId: string, targetId: string): Promise<string[]>;
   /** `<set_key>:<option_key>` answers both members hold. */
   sharedSpecKeys(viewerId: string, targetId: string): Promise<string[]>;
+  /** P-0786: the target's first shown clip (approved, active), or null; as the viewer (RLS). */
+  clip(
+    viewerId: string,
+    targetId: string,
+  ): Promise<{ mediaId: string; durationMs: number | null } | null>;
+  /** P-0786: the target's approved, live prompt answers in position order; as the viewer (RLS). */
+  prompts(viewerId: string, targetId: string): Promise<SpecPromptRow[]>;
   config(key: string): Promise<unknown>;
 }
 
@@ -77,6 +95,19 @@ export interface SpecProfile {
   bio: string | null;
   distance_band: string | null;
   shared_specs: string[];
+  /** P-0786: the first shown clip, signed, or null. */
+  clip: { url: string; url_expires_at: string; duration_ms: number | null } | null;
+  /** P-0786: the approved prompt answers in position order (a voice one only when it signs). */
+  prompts: {
+    position: number;
+    prompt_id: number;
+    text_key: string;
+    kind: 'text' | 'voice';
+    text: string | null;
+    voice_url: string | null;
+    voice_url_expires_at: string | null;
+    voice_duration_ms: number | null;
+  }[];
 }
 
 export interface SpecProfiles {
@@ -120,6 +151,65 @@ export interface HideListDeps {
  * set's answer only while both members consent now (`visibleSpecKeys`). The Premium and Gold
  * blocks have no shape yet (P-0425's gap; TRX-235 Q3).
  */
+/**
+ * Rule 18 (P-0786): the first shown clip, signed by the card signer, which signs only an active,
+ * approved, shown clip of the target; null when there is none or it will not sign.
+ */
+const signedClip = async (
+  deps: { reader: SpecProfileReader; signer: CardPhotoSigner },
+  viewerId: string,
+  targetId: string,
+) => {
+  const clip = await deps.reader.clip(viewerId, targetId);
+  if (!clip) return null;
+  const signed = await deps.signer.sign({ userId: targetId, mediaId: clip.mediaId });
+  return signed
+    ? { url: signed.url, url_expires_at: signed.expiresAt, duration_ms: clip.durationMs }
+    : null;
+};
+
+/**
+ * Rule 18 (P-0786): the approved answers in order; a voice answer whose recording will not sign
+ * (still processing, not approved) is left out rather than shown without its sound.
+ */
+const signedPrompts = async (
+  deps: { reader: SpecProfileReader; signer: CardPhotoSigner },
+  viewerId: string,
+  targetId: string,
+) => {
+  const out = [];
+  for (const row of await deps.reader.prompts(viewerId, targetId)) {
+    if (row.kind === 'text') {
+      out.push({
+        position: row.position,
+        prompt_id: row.promptId,
+        text_key: row.textKey,
+        kind: 'text' as const,
+        text: row.text,
+        voice_url: null,
+        voice_url_expires_at: null,
+        voice_duration_ms: null,
+      });
+      continue;
+    }
+    const signed = row.mediaId
+      ? await deps.signer.sign({ userId: targetId, mediaId: row.mediaId })
+      : null;
+    if (!signed) continue;
+    out.push({
+      position: row.position,
+      prompt_id: row.promptId,
+      text_key: row.textKey,
+      kind: 'voice' as const,
+      text: null,
+      voice_url: signed.url,
+      voice_url_expires_at: signed.expiresAt,
+      voice_duration_ms: row.voiceDurationMs,
+    });
+  }
+  return out;
+};
+
 export const createSpecProfiles = (deps: {
   reader: SpecProfileReader;
   signer: CardPhotoSigner;
@@ -164,6 +254,8 @@ export const createSpecProfiles = (deps: {
         targetId,
         await deps.reader.sharedSpecKeys(viewerId, targetId),
       ),
+      clip: await signedClip(deps, viewerId, targetId),
+      prompts: await signedPrompts(deps, viewerId, targetId),
     };
   },
 });

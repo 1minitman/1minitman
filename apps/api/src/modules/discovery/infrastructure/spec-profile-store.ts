@@ -106,6 +106,56 @@ export const postgresSpecProfileReader = (database: Database): SpecProfileReader
         );
         return row?.keys ?? [];
       }),
+    clip: (viewerId, targetId) =>
+      // P-0786: the first shown clip by position (a hidden slot, e.g. plan-lapsed, is not shown:
+      // `profile_media_shown_read`), active and approved, as the viewer.
+      as(viewerId, async (tx) => {
+        const [row] = await rows<{ id: string; duration_ms: number | null }>(
+          tx,
+          sql`
+          SELECT a.id::text AS id, a.duration_ms FROM profile_media pm
+            JOIN media_assets a ON a.id = pm.media_id
+           WHERE pm.user_id = ${targetId}::uuid AND pm.kind = 'clip' AND pm.hidden_reason IS NULL
+             AND a.status = 'active' AND a.moderation_status = 'approved' AND a.deleted_at IS NULL
+           ORDER BY pm.position, a.id
+           LIMIT 1`,
+        );
+        return row ? { mediaId: row.id, durationMs: row.duration_ms } : null;
+      }),
+    prompts: (viewerId, targetId) =>
+      // P-0786: approved, live answers (`prompt_answers_shown_read`), in position order, as the
+      // viewer; the prompt's words come from the catalogue.
+      as(viewerId, async (tx) =>
+        (
+          await rows<{
+            position: number;
+            prompt_id: number;
+            text_key: string;
+            kind: 'text' | 'voice';
+            text_answer: string | null;
+            media_id: string | null;
+            voice_duration_ms: number | null;
+          }>(
+            tx,
+            sql`
+            SELECT pa.position::int AS position, pa.prompt_id::int AS prompt_id, p.text_key,
+                   pa.kind::text AS kind, pa.text_answer, pa.media_id::text AS media_id,
+                   pa.voice_duration_ms
+              FROM prompt_answers pa JOIN prompts p ON p.id = pa.prompt_id
+             WHERE pa.user_id = ${targetId}::uuid AND pa.moderation_status = 'approved'
+               AND pa.removed_at IS NULL
+             ORDER BY pa.position`,
+          )
+        ).map((row) => ({
+          position: row.position,
+          promptId: row.prompt_id,
+          textKey: row.text_key,
+          kind: row.kind,
+          text: row.text_answer,
+          mediaId: row.media_id,
+          voiceDurationMs: row.voice_duration_ms,
+        })),
+      ),
     config: async (key) => {
       const [row] = await database.db.execute<{ value: unknown }>(
         sql`SELECT value FROM remote_config WHERE key = ${key}`,
