@@ -168,9 +168,9 @@ export const createDeck = (deps: DeckDeps) => {
           filters: await deps.reader.filters(memberId),
         };
       }
-      const cityId = await deps.reader.cityOf(memberId);
-      if (cityId !== null) {
-        const joined = await deps.reader.joinedThisWeek(memberId, cityId);
+      const city = await deps.reader.cityOf(memberId);
+      if (city !== null) {
+        const joined = await deps.reader.joinedThisWeek(memberId, city.id);
         const threshold = positiveIntOr(
           await deps.reader.config('discovery.scarcity_threshold'),
           DEFAULT_SCARCITY_THRESHOLD,
@@ -179,7 +179,8 @@ export const createDeck = (deps: DeckDeps) => {
           result.scarcity = {
             specs_left: rest.length,
             joined_this_week: joined,
-            city_id: cityId,
+            city_id: city.id,
+            city_name: city.name,
             suggested_distance_km: null,
           };
         }

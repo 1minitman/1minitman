@@ -929,6 +929,7 @@ export interface components {
             specs_left: number;
             joined_this_week: number;
             city_id: number;
+            city_name: string;
             suggested_distance_km: number | null;
         };
         DeckEmpty: {
