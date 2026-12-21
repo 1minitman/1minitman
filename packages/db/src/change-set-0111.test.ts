@@ -69,13 +69,31 @@ describe.skipIf(!ready)('0111 · evidence upload limits', () => {
     expect(rows.map((row) => ({ ...row }))).toEqual([
       {
         key: 'media.upload.max_bytes',
-        kinds: ['clip', 'evidence', 'photo', 'voice_prompt'],
+        // 0228 (P-0803) adds the three messaging kinds (change-set-0228.test.ts).
+        kinds: [
+          'chat_image',
+          'chat_voice',
+          'clip',
+          'evidence',
+          'photo',
+          'voice_intro',
+          'voice_prompt',
+        ],
         evidence: 10485760,
         described: true,
       },
       {
         key: 'media.upload.mime_types',
-        kinds: ['clip', 'evidence', 'photo', 'voice_prompt'],
+        // 0228 (P-0803) adds the three messaging kinds (change-set-0228.test.ts).
+        kinds: [
+          'chat_image',
+          'chat_voice',
+          'clip',
+          'evidence',
+          'photo',
+          'voice_intro',
+          'voice_prompt',
+        ],
         evidence: ['image/jpeg', 'image/png', 'image/heic', 'application/pdf'],
         described: true,
       },

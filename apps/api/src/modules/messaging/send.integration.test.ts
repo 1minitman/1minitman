@@ -444,6 +444,30 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       );
     });
 
+    test('GAP-MOD08-58 and GAP-MOD08-25: an uploaded chat_image or chat_voice that media.process has not handled is refused, and nothing is sent', async () => {
+      const me = await member();
+      const conv = await conversation(me, await member());
+      for (const [kind, msgKind, mime] of [
+        ['chat_image', 'image', 'image/jpeg'],
+        ['chat_voice', 'voice', 'audio/mp4'],
+      ] as const) {
+        for (const status of ['quarantine', 'processing']) {
+          const [row] = await admin.db.execute<{ id: string }>(sql`
+            INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status,
+                                      moderation_status)
+            VALUES (${me}::uuid, ${kind}::media_kind_t, ${`s/${run}/${crypto.randomUUID()}`},
+                    ${mime}, 100, ${status}::media_status_t, 'pending')
+            RETURNING id::text AS id`);
+          expect(
+            await refusal(me, input(conv, me, { kind: msgKind, body: null, mediaIds: [row!.id] })),
+          ).toBe('media_not_usable');
+        }
+      }
+      const [count] = await owner<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM messages WHERE conversation_id = ${conv}::uuid`;
+      expect(count!.n).toBe(0);
+    });
+
     test('the definer’s own guards: another member, a blocked verdict, a kind not sent here', async () => {
       const me = await member();
       const ada = await member();
