@@ -1,16 +1,21 @@
 import {
   answersPutRoute,
   discoveryCountRoute,
+  discoveryDraftCountRoute,
+  preferencesGetRoute,
   preferencesPutRoute,
 } from '@1minitman/contracts/routes';
 import { currentMember, type MemberGuards } from '../../../platform/auth/member';
 import { ProblemError } from '../../../platform/errors';
 import type { Router } from '../../../platform/http/router';
+import { rateLimit, type RateLimits } from '../../../platform/rate-limit';
 import type { PreferencesService } from '../application/preferences';
 
 export interface PreferencesRoutesDeps {
   guards: MemberGuards;
   preferences?: PreferencesService;
+  /** `discovery.count` on both counts (P-0731, migration 0215). */
+  rateLimits: RateLimits;
 }
 
 /**
@@ -22,6 +27,8 @@ export const mountPreferencesRoutes = (router: Router, deps: PreferencesRoutesDe
   router.use('/me/answers', deps.guards.requireMember());
   router.use('/me/preferences', deps.guards.requireMember());
   router.use('/discovery/count', deps.guards.requireMember());
+  // Both counts, saved and draft, share one budget (GAP-MOD07-44).
+  router.use('/discovery/count', rateLimit(deps.rateLimits, 'discovery.count'));
   const service = () => {
     if (!deps.preferences) throw new ProblemError('dependency_unavailable');
     return deps.preferences;
@@ -40,9 +47,23 @@ export const mountPreferencesRoutes = (router: Router, deps: PreferencesRoutesDe
     return c.json(saved as never, 200);
   });
 
+  router.openapi(preferencesGetRoute, async (c) =>
+    c.json((await service().preferences(currentMember(c).memberId)) as never, 200),
+  );
+
   router.openapi(discoveryCountRoute, async (c) =>
     c.json(await service().discoveryCount(currentMember(c).memberId), 200),
   );
+
+  // A read: no Idempotency-Key; never cached, as the answer follows the pool.
+  router.openapi(discoveryDraftCountRoute, async (c) => {
+    const counted = await service().discoveryCount(
+      currentMember(c).memberId,
+      c.req.valid('json') as never,
+    );
+    c.header('Cache-Control', 'no-store');
+    return c.json(counted, 200);
+  });
 
   return router;
 };

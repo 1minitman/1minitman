@@ -175,6 +175,13 @@ export default function SpecsScreen() {
         <View className="gap-2" testID="deck.capped">
           <Text variant="h3">{t('deck.capped.title')}</Text>
           <Text muted>{t('deck.capped.body')}</Text>
+          {/* The plan's upsell CTAs (B0, D15) wait for those screens (GAP-MOD07-37); D7 is built. */}
+          <Button
+            label={t('deck.capped.likes')}
+            variant="secondary"
+            testID="deck.capped.likes"
+            onPress={() => router.push('/likes')}
+          />
         </View>
       );
     }
@@ -256,19 +263,29 @@ export default function SpecsScreen() {
     }
     if (data?.scarcity) {
       const { scarcity } = data;
+      // The city by name (P-0730, GAP-MOD07-43).
+      const city = scarcity.city_name;
       return (
         <View className="gap-2" testID="deck.scarcity">
-          <Text variant="h3">
-            {fillMessage(t('deck.scarcity.left'), { count: scarcity.specs_left })}
+          <Text variant="h3" testID="deck.scarcity.left">
+            {fillMessage(
+              t(scarcity.specs_left === 1 ? 'deck.scarcity.left.one' : 'deck.scarcity.left.other'),
+              {
+                count: scarcity.specs_left,
+              },
+            )}
           </Text>
-          <Text muted>
-            {fillMessage(t('deck.scarcity.joined'), { count: scarcity.joined_this_week })}
+          <Text muted testID="deck.scarcity.joined">
+            {fillMessage(
+              t(
+                scarcity.joined_this_week === 1
+                  ? 'deck.scarcity.joined.one'
+                  : 'deck.scarcity.joined.other',
+              ),
+              { count: scarcity.joined_this_week, city },
+            )}
           </Text>
-          {scarcity.suggested_distance_km !== null ? (
-            <Text muted>
-              {fillMessage(t('deck.scarcity.widen'), { km: scarcity.suggested_distance_km })}
-            </Text>
-          ) : null}
+          {/* "Widen to N km" opens D1·F pre-set, once D1·F exists (P-0732, GAP-MOD07-44). */}
         </View>
       );
     }

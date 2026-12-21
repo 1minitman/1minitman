@@ -1,4 +1,9 @@
-import { specHideRoute, specProfileRoute, specUnhideRoute } from '@1minitman/contracts/routes';
+import {
+  myHiddenRoute,
+  specHideRoute,
+  specProfileRoute,
+  specUnhideRoute,
+} from '@1minitman/contracts/routes';
 import { currentMember, type MemberGuards } from '../../../platform/auth/member';
 import { ProblemError } from '../../../platform/errors';
 import type { Router } from '../../../platform/http/router';
@@ -30,6 +35,7 @@ export const mountHideRoutes = (router: Router, deps: HideRoutesDeps): Router =>
   const member = deps.guards.requireMember();
   router.on('POST', '/specs/:userId/hide', member);
   router.on('DELETE', '/me/hidden/:userId', member);
+  router.on('GET', '/me/hidden', member);
   router.openapi(specHideRoute, async (c) => {
     await need(deps.hideList).hide(currentMember(c).memberId, c.req.valid('param').userId);
     return c.body(null, 204);
@@ -38,6 +44,10 @@ export const mountHideRoutes = (router: Router, deps: HideRoutesDeps): Router =>
     await need(deps.hideList).unhide(currentMember(c).memberId, c.req.valid('param').userId);
     return c.body(null, 204);
   });
+  // H5's hidden list (P-0752, TRX-529).
+  router.openapi(myHiddenRoute, async (c) =>
+    c.json(await need(deps.hideList).list(currentMember(c).memberId, c.req.valid('query')), 200),
+  );
   return router;
 };
 

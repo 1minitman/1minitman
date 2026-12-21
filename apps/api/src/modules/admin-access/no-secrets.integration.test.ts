@@ -101,6 +101,7 @@ import {
   createAdminLegalHoldReads,
   createAdminExportStore,
   createAdminPrivacyRequestStore,
+  createAdminRetentionReads,
 } from '../privacy';
 import { newRecoveryCodes } from './domain/recovery-codes';
 import { base32Decode, base32Encode, generateTotpSecret, totpCode, totpStep } from './domain/totp';
@@ -417,6 +418,9 @@ export const NO_SUCCESS: Record<string, string> = {
   'PATCH /privacy/requests/{id}': PRIVACY_REQUEST_WRITE,
   'POST /privacy/requests/{id}/complete': PRIVACY_REQUEST_WRITE,
   'POST /privacy/requests/{id}/reject': PRIVACY_REQUEST_WRITE,
+  // P-0713: the reveal needs a reason and a request the scan does not make; it answers 404 or 422,
+  // and its own tests check the unmasked answer is no-store and audited.
+  'POST /privacy/requests/{id}/reveal': PRIVACY_REQUEST_WRITE,
   'POST /escalations/{id}/acknowledge': A15_WRITE,
   'PATCH /escalations/{id}': A15_WRITE,
   'POST /escalations/{id}/assign': A15_WRITE,
@@ -1095,6 +1099,7 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       privacyDeletions: createAdminDeletionReads(database),
       privacyLegalHolds: createAdminLegalHoldReads(database),
       privacyRequests: createAdminPrivacyRequestStore(database),
+      privacyRetention: createAdminRetentionReads(database),
       // MOD-16-API-03 (P-0627): A36 Exports on the real store; the scan member's export below
       // carries a storage key that no answer may show.
       privacyExports: createAdminExportStore(database),

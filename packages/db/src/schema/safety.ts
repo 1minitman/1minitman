@@ -288,6 +288,10 @@ export const abuseRuleHits = pgTable('abuse_rule_hits', {
   subjectRef: uuid('subject_ref'),
   actionTaken: ruleAction('action_taken').notNull(),
   createdAt: timestamp('created_at', TIMESTAMPTZ).notNull().defaultNow(),
+  /** 0214 (P-0680): when `abuse.auto_restrict` took an `auto_restrict` hit; NULL while it waits. */
+  restrictionHandledAt: timestamp('restriction_handled_at', TIMESTAMPTZ),
+  /** 0214 (P-0680): the restriction it made or joined; NULL when skipped. */
+  restrictionId: uuid('restriction_id'),
 });
 
 /** Device reputation; `risk_score` 0–1. PII: personal. */
