@@ -79,6 +79,7 @@ const appWith = (store: Partial<GroupsAdminStore> | null) => {
     list: record('list'),
     detail: record('detail'),
     act: record('act'),
+    dismissReports: record('dismissReports'),
     transfer: record('transfer'),
     requestRename: record('requestRename'),
     removeMember: record('removeMember'),
@@ -173,6 +174,23 @@ describe('the A18 Groups routes', () => {
       frames: 7,
     });
     expect(published[0]).toEqual([U, 'group.updated', 'paused']);
+  });
+
+  test('P-0746: dismiss-reports reaches the store with the scopes and the reason; the group is unchanged, so no frame; a reason is required', async () => {
+    const { app, calls, published } = appWith({});
+    const [status] = await call(app, 'POST', `/groups/${G}/dismiss-reports`, { reason });
+    const [noReason] = await call(app, 'POST', `/groups/${G}/dismiss-reports`, {});
+    expect({
+      status,
+      noReason,
+      calls: calls.map(([name, admin, , r, ...rest]) => [name, admin === ADMIN, r, ...rest]),
+      frames: published.length,
+    }).toEqual({
+      status: 200,
+      noReason: 422,
+      calls: [['dismissReports', true, reason, G]],
+      frames: 0,
+    });
   });
 
   test('a write needs a reason and an Idempotency-Key; problems pass through; a frame failure never fails the write', async () => {

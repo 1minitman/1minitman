@@ -29,6 +29,12 @@ export interface GroupsAdminStore {
   /** The A18 detail, or a 404 when unknown or out of scope. */
   detail(actor: GroupsAdminActor, groupId: string): Promise<unknown>;
   act(actor: GroupsAdminActor, groupId: string, action: GroupStatusAction): Promise<unknown>;
+  /**
+   * P-0746 (GAP-MOD12-48): keeps the group and dismisses its reports: the open review cases its
+   * reports opened are decided `dismiss`, their reports resolved `dismissed`; 409 `illegal_state`
+   * when none is open.
+   */
+  dismissReports(actor: GroupsAdminActor, groupId: string): Promise<unknown>;
   transfer(actor: GroupsAdminActor, groupId: string, userId: string): Promise<unknown>;
   requestRename(actor: GroupsAdminActor, groupId: string, noteKey: string): Promise<unknown>;
   removeMember(actor: GroupsAdminActor, groupId: string, userId: string): Promise<unknown>;
@@ -87,6 +93,9 @@ export const createGroupsAdmin = (deps: GroupsAdminDeps) => {
       announced(groupId, deps.store.requestRename(actor, groupId, noteKey)),
     removeMember: (actor: GroupsAdminActor, groupId: string, userId: string) =>
       announced(groupId, deps.store.removeMember(actor, groupId, userId)),
+    // The group itself does not change, so no group.updated frame goes out.
+    dismissReports: (actor: GroupsAdminActor, groupId: string) =>
+      deps.store.dismissReports(actor, groupId),
   };
 };
 
