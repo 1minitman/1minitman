@@ -166,6 +166,9 @@ output.
 Point long-lived local runs at a separate database you can drop (as the agent worktrees do), and
 recreate it with `pnpm services:reset` when it grows.
 
+**API test timeout.** `pnpm test` gives each `apps/api` test 20 s (`--timeout 20000` in its
+`test` script); a bare `bun test` keeps bun's 5 s default, so pass `--timeout 20000` for a full run.
+
 ## 4. How to add things
 
 ### An API endpoint

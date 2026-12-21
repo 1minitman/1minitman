@@ -2,7 +2,7 @@ import type { MessageKey } from '@1minitman/i18n';
 import { fontSizes, size } from '@1minitman/tokens';
 import { PairMark, useThemeColor } from '@1minitman/ui-native';
 import Feather from '@expo/vector-icons/Feather';
-import { Tabs } from 'expo-router';
+import { Redirect, Tabs } from 'expo-router';
 import type { ComponentProps } from 'react';
 import { Text, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -11,6 +11,7 @@ import { useHaptic } from '@/lib/haptics';
 import { useTranslate } from '@/lib/i18n';
 import { FONT } from '@/providers/fonts';
 import { useFlag, type ShellFlags } from '@/stores/flags';
+import { useSessionStore } from '@/stores/session';
 
 type IconName = ComponentProps<typeof Feather>['name'];
 
@@ -59,6 +60,7 @@ export default function TabsLayout() {
   const insets = useSafeAreaInsets();
   const select = useHaptic('selection');
   const groupsEnabled = useFlag('groups.enabled');
+  const member = useSessionStore((state) => state.member);
   // The bar grows by what the label grows when the member has asked the phone for larger text,
   // so the label is never cut off at the bottom.
   const textScale = Math.min(Math.max(useWindowDimensions().fontScale, 1), MAX_TEXT_SCALE);
@@ -69,6 +71,11 @@ export default function TabsLayout() {
   const border = useThemeColor('border');
 
   const shown = (tab: TabSpec) => tab.flag !== 'groups.enabled' || groupsEnabled;
+
+  // A suspended or banned member has H6 only (MOD-05-MOB-01, P-0715): never the tabs.
+  if (member?.status === 'suspended' || member?.status === 'banned') {
+    return <Redirect href="/suspended" />;
+  }
 
   return (
     <>

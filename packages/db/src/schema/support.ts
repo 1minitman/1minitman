@@ -342,4 +342,6 @@ export const privacyRequests = pgTable('privacy_requests', {
   identityVerifiedAt: timestamp('identity_verified_at', TIMESTAMPTZ),
   rejectionReason: text('rejection_reason'),
   evidenceMediaIds: uuid('evidence_media_ids').array().notNull().default(sql`'{}'`),
+  /** The account deletion an `erase_account` request completed into (MOD-16-API-05b, 0212). */
+  deletionId: uuid('deletion_id'),
 });

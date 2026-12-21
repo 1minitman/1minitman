@@ -412,6 +412,8 @@ GRANT EXECUTE ON FUNCTION purge_onboarding_user(uuid) TO app_worker;
 GRANT EXECUTE ON FUNCTION erase_member_entitlements(uuid) TO app_worker;
 -- erasure.run spares the messages the message purge would keep (0093's rule; P-0697).
 GRANT EXECUTE ON FUNCTION message_purge_held(uuid, uuid) TO app_worker;
+-- A36's retention check intro_voice_notes_overdue counts as the purge does, held notes excepted (P-0704).
+GRANT EXECUTE ON FUNCTION intro_purge_held(uuid, uuid) TO app_admin_api;
 -- The international tab's opening-soon count (0066, MOD-07 rule 17): a count, never the rows.
 GRANT EXECUTE ON FUNCTION waitlist_count_outside(iso_country) TO app_api;
 -- MOD-15-API-08 (P-0620, TRX-427, migration 0200): the public waitlist joins and confirms only

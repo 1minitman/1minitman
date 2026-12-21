@@ -212,9 +212,11 @@ export const createCaseExtras = (
       return view;
     }),
 
-  decideAgeCheck: (actor, ageCheckId, result) =>
-    withAuditedAdminTx(database, actor.context, async (tx, audit) => {
-      const decided = await decideAgeCheck(tx, actor, ageCheckId, result, restrictions);
+  decideAgeCheck: async (actor, ageCheckId, result) => {
+    let afterCommit: (() => Promise<void>) | undefined;
+    const answer = await withAuditedAdminTx(database, actor.context, async (tx, audit) => {
+      const decided = await decideAgeCheck(tx, actor, ageCheckId, result, restrictions, audit);
+      afterCommit = decided.afterCommit;
       await audit({
         action: 'age_check.decide',
         targetType: 'age_verification_request',
@@ -224,7 +226,11 @@ export const createCaseExtras = (
         plain: ['status', 'case_id'],
       });
       return decided.answer;
-    }),
+    });
+    // P-0681: the ban request is announced only once the decision has committed.
+    await afterCommit?.();
+    return answer;
+  },
 
   openAgeCheckDocument: (actor, ageCheckId) =>
     withAuditedAdminTx(database, actor.context, async (tx, audit) => {
