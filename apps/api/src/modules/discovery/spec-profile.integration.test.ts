@@ -183,6 +183,87 @@ describe.skipIf(!ready)('the spec profile on PostgreSQL (MOD-07-API-05)', () => 
     expect(await reader().photoIds(viewer, target)).toEqual([main, third]);
   });
 
+  /** A clip or voice recording of `userId` (P-0786), approved and active unless told otherwise. */
+  const media = async (
+    userId: string,
+    kind: 'clip' | 'voice_prompt',
+    tag: string,
+    { status = 'active', durationMs = null }: { status?: string; durationMs?: number | null } = {},
+  ) => {
+    const active = status === 'active';
+    const [row] = await admin.db.execute<{ id: string }>(sql`
+      INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status, face_match,
+                                moderation_status, duration_ms)
+      VALUES (${userId}::uuid, ${kind}::media_kind_t, ${`s/${run}/${userId}/${tag}`},
+              ${kind === 'clip' ? 'video/mp4' : 'audio/aac'}, 100, ${status}, 'not_required',
+              ${active ? 'approved' : 'pending'}, ${durationMs})
+      RETURNING id::text AS id`);
+    return row!.id;
+  };
+  const clipSlot = async (userId: string, mediaId: string, position: number, hidden?: string) =>
+    admin.db.execute(sql`
+      INSERT INTO profile_media (user_id, media_id, kind, position, hidden_reason)
+      VALUES (${userId}::uuid, ${mediaId}::uuid, 'clip', ${position}, ${hidden ?? null})`);
+  const answer = async (
+    userId: string,
+    position: number,
+    over: { status?: string; text?: string; voice?: string; removed?: boolean } = {},
+  ) =>
+    admin.db.execute(sql`
+      INSERT INTO prompt_answers (user_id, prompt_id, position, kind, text_answer, media_id,
+                                  voice_duration_ms, moderation_status, removed_at)
+      VALUES (${userId}::uuid, (SELECT id FROM prompts ORDER BY sort, id OFFSET ${position - 1} LIMIT 1),
+              ${position}, ${over.voice ? 'voice' : 'text'}::prompt_answer_kind_t,
+              ${over.voice ? null : (over.text ?? `Answer ${position}`)}, ${over.voice ?? null}::uuid,
+              ${over.voice ? 6500 : null}, ${over.status ?? 'approved'}::moderation_status_t,
+              ${over.removed ? sql`now()` : null})`);
+
+  test('P-0786: the clip is the first shown one by position; pending, plan-hidden and later clips are not it', async () => {
+    const viewer = await member();
+    const target = await member();
+    expect(await reader().clip(viewer, target)).toBeNull();
+    await clipSlot(target, await media(target, 'clip', 'c1', { status: 'processing' }), 1);
+    await clipSlot(target, await media(target, 'clip', 'c2'), 2, 'plan_lapsed');
+    const shown = await media(target, 'clip', 'c3', { durationMs: 12000 });
+    await clipSlot(target, shown, 3);
+    await clipSlot(target, await media(target, 'clip', 'c4'), 4);
+    expect(await reader().clip(viewer, target)).toEqual({ mediaId: shown, durationMs: 12000 });
+  });
+
+  test('P-0786: prompts are the approved, live answers in position order, text and voice; pending and removed are not', async () => {
+    const viewer = await member();
+    const target = await member();
+    const voice = await media(target, 'voice_prompt', 'v1');
+    await answer(target, 2, { voice });
+    await answer(target, 1, { text: 'Market runs' });
+    await answer(target, 3, { status: 'pending' });
+    const got = await reader().prompts(viewer, target);
+    expect(
+      got.map((row) => [row.position, row.kind, row.text, row.mediaId, row.voiceDurationMs]),
+    ).toEqual([
+      [1, 'text', 'Market runs', null, null],
+      [2, 'voice', null, voice, 6500],
+    ]);
+    expect(got.every((row) => row.textKey.length > 0)).toBe(true);
+
+    const other = await member();
+    await answer(other, 1, { removed: true });
+    expect(await reader().prompts(viewer, other)).toEqual([]);
+  });
+
+  test('P-0786: a blocked pair sees no clip and no prompts (row security), both ways', async () => {
+    const viewer = await member();
+    const target = await member();
+    await clipSlot(target, await media(target, 'clip', 'b1'), 1);
+    await answer(target, 1, { text: 'Hello' });
+    expect(await reader().clip(viewer, target)).not.toBeNull();
+    await admin.db.execute(sql`
+      INSERT INTO blocks (blocker_id, blocked_id, surface)
+      VALUES (${target}::uuid, ${viewer}::uuid, 'spec_profile')`);
+    expect(await reader().clip(viewer, target)).toBeNull();
+    expect(await reader().prompts(viewer, target)).toEqual([]);
+  });
+
   test('interests are the vibe tags in order; shared specs are answers both hold, never prefer-not-to-say', async () => {
     const viewer = await member();
     const target = await member();

@@ -63,6 +63,19 @@ const specs = (role: string, row: SpecProfileRow | null = SPEC_ROW) => {
     interests: () => Promise.resolve(['hiking']),
     sharedSpecKeys: () => Promise.resolve(['smoking:never']),
     config: () => Promise.resolve([5, 10, 25]),
+    clip: () => Promise.resolve({ mediaId: 'm-clip', durationMs: 9000 }),
+    prompts: () =>
+      Promise.resolve([
+        {
+          position: 1,
+          promptId: 4,
+          textKey: 'prompt.weekend',
+          kind: 'text' as const,
+          text: 'Hiking',
+          mediaId: null,
+          voiceDurationMs: null,
+        },
+      ]),
   };
   return createSpecProfiles({
     reader,
