@@ -3177,6 +3177,28 @@ export interface components {
                 last_signature_failure_at: string | null;
             }[];
         };
+        AdminConsentReceipts: {
+            items: components["schemas"]["AdminConsentReceipt"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminConsentReceipt: {
+            /** Format: uuid */
+            receipt_id: string;
+            choices: components["schemas"]["ConsentChoices"];
+            policy_version: string;
+            gpc: boolean;
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+            /** Format: date-time */
+            created_at: string;
+        };
+        ConsentChoices: {
+            analytics: boolean;
+            marketing: boolean;
+        };
         AdminEmailSuppressionPage: {
             items: components["schemas"]["AdminEmailSuppression"][];
             next_cursor: string | null;
@@ -6994,7 +7016,7 @@ export interface components {
         /** @enum {string} */
         PrivacyRequestKind: "access" | "export" | "rectify" | "erase_account" | "erase_sensitive" | "object" | "restrict_processing";
         /** @enum {string} */
-        PrivacyRequestStatus: "open" | "in_progress" | "completed" | "rejected";
+        PrivacyRequestStatus: "open" | "in_progress" | "completed" | "rejected" | "withdrawn";
         /** @enum {string} */
         PrivacyRequestSource: "app" | "web_form" | "email" | "admin";
         AdminPrivacyRequestCreate: {
@@ -7029,15 +7051,8 @@ export interface components {
         AdminPrivacyRequestReject: {
             reason: string;
         };
-        AdminBirthDateRectify: {
-            /**
-             * Format: date
-             * @description The corrected birth date (YYYY-MM-DD).
-             */
-            birth_date: string;
+        AdminPrivacyRequestWithdraw: {
             reason: string;
-            /** Format: uuid */
-            approver_id?: string;
         };
         AdminPrivacyRequestReveal: {
             /** Format: uuid */
@@ -7391,7 +7406,7 @@ export interface components {
             }[];
             by_surface: {
                 /** @enum {string} */
-                surface: "chat_actions" | "spec_profile" | "dm_thread" | "call_ended" | "group" | "report";
+                surface: "chat_actions" | "spec_profile" | "dm_thread" | "call_ended" | "group" | "report" | "blocked_list";
                 count: number;
             }[];
             blocked_by_many: {
@@ -7846,6 +7861,9 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             updated_at: string;
+            member_nickname: string | null;
+            /** @enum {string|null} */
+            member_locale: "en" | "pcm" | "fr" | null;
             messages: components["schemas"]["AdminSupportMessage"][];
         };
         AdminSupportMessage: {
@@ -7900,6 +7918,20 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             updated_at: string;
+        };
+        SupportReplyMacroList: {
+            items: components["schemas"]["SupportReplyMacro"][];
+        };
+        SupportReplyMacro: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            body: {
+                en: string;
+                pcm?: string;
+                fr?: string;
+            };
+            topic_key: string | null;
         };
         SupportMacroCreate: {
             name: string;
