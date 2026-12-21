@@ -22,6 +22,9 @@ const rows = async <T>(tx: Tx, query: SQL) => (await tx.execute(query)) as unkno
 export const readCatalogue = async (tx: Tx): Promise<Catalogue> => {
   const sets = await rows<{
     key: string;
+    label_key: string;
+    question_key: string | null;
+    sort: number;
     in_profile: boolean;
     in_preferences: boolean;
     multi_select: boolean;
@@ -31,7 +34,7 @@ export const readCatalogue = async (tx: Tx): Promise<Catalogue> => {
     can_be_dealbreaker: boolean;
   }>(
     tx,
-    sql`SELECT key, in_profile, in_preferences, multi_select, max_select,
+    sql`SELECT key, label_key, question_key, sort, in_profile, in_preferences, multi_select, max_select,
                needs_consent::text AS needs_consent, premium_only, can_be_dealbreaker
           FROM option_sets`,
   );
@@ -51,6 +54,9 @@ export const readCatalogue = async (tx: Tx): Promise<Catalogue> => {
       set.key,
       {
         key: set.key,
+        labelKey: set.label_key,
+        questionKey: set.question_key,
+        sort: Number(set.sort),
         inProfile: set.in_profile,
         inPreferences: set.in_preferences,
         multiSelect: set.multi_select,

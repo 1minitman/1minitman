@@ -148,3 +148,26 @@ export const DiscoveryCountSchema = z
       }),
   })
   .openapi('DiscoveryCount');
+
+/**
+ * One preference section P3 asks about (`GET /v1/me/preference-sets`, P-0779, GAP-MOD04-49): an
+ * option set with `in_preferences`. Its options are read with `GET /v1/options/option-set.<key>`.
+ * A set that needs a consent (faith, genotype) is listed only to a member whose latest record of
+ * that consent is a grant, so it never reaches a member who has not consented (rule 4).
+ */
+export const PreferenceSetSchema = z
+  .object({
+    key: SetKey,
+    label_key: z.string(),
+    question_key: z.string().nullable(),
+    multi_select: z.boolean(),
+    max_select: z.number().int().nullable(),
+    /** A deal-breaker switch is offered (Premium, `profile.premium_sections`). */
+    can_be_dealbreaker: z.boolean(),
+    /** Asked of verified members only while in the Premium flow (TRX-068). */
+    premium_only: z.boolean(),
+  })
+  .openapi('PreferenceSet');
+export const PreferenceSetsSchema = z
+  .object({ items: z.array(PreferenceSetSchema) })
+  .openapi('PreferenceSets');

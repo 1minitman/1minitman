@@ -1592,6 +1592,22 @@ export interface components {
                 [key: string]: string[];
             };
         };
+        PreferenceSets: {
+            items: components["schemas"]["PreferenceSet"][];
+        };
+        PreferenceSet: {
+            /**
+             * @description An option set (`option_sets.key`).
+             * @example smoking
+             */
+            key: string;
+            label_key: string;
+            question_key: string | null;
+            multi_select: boolean;
+            max_select: number | null;
+            can_be_dealbreaker: boolean;
+            premium_only: boolean;
+        };
         LapseChoices: {
             subscription_id: string;
             /** @enum {string} */
