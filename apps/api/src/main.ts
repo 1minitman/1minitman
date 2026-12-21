@@ -1,3 +1,4 @@
+import { createIpRuleCheck, postgresIpRuleLoader } from './platform/ip-rules';
 import { postgresIncidents } from './modules/network-incidents';
 import {
   createMemberStatus,
@@ -35,7 +36,9 @@ import {
   createLikes,
   createLikesSettings,
   createMatchViews,
+  createServedRecorder,
   createSpecProfiles,
+  memberLocalDay,
   postgresLikesReader,
   postgresHiddenProfiles,
   postgresMatchReader,
@@ -53,7 +56,7 @@ import {
   redisUnreadBadge,
   variantCardPhotoSigner,
 } from './modules/discovery';
-import { assertAppEnv, createDatabase } from '@1minitman/db';
+import { assertAppEnv, createDatabase, withMemberTx } from '@1minitman/db';
 import { INBOX_CHANGED_EVENT } from '@1minitman/contracts';
 import { RedisClient } from 'bun';
 import { createApp } from './app';
@@ -147,12 +150,14 @@ import {
   createAdminPrivacyRequestStore,
   createAdminConsentReceiptReads,
   createConsentReceiptStore,
+  createPrivacyEvidenceService,
   createAdminRetentionReads,
   createMemberConsents,
   createMemberDeletion,
   postgresMemberConsentStore,
   postgresMemberDeletionStore,
   privacyVersionFrom,
+  registerBirthDateRectifyExecutor,
   registerLegalHoldExecutors,
   registerPrivacyExecutors,
 } from './modules/privacy';
@@ -646,6 +651,8 @@ registerPrivacyExecutors(
 );
 // MOD-16-API-05a (P-0702): placing and releasing a legal hold run on approval.
 registerLegalHoldExecutors(adminAccess.approvalRegistry);
+// P-0757 (MOD-16 rule 28): birth-date rectification from a privacy request, under approval.
+registerBirthDateRectifyExecutor(adminAccess.approvalRegistry);
 registerBroadcastExecutors(adminAccess.approvalRegistry);
 registerMemberExportExecutors(adminAccess.approvalRegistry);
 // MOD-15-API-08b (P-0645): the waitlist export and the launch message.
@@ -980,11 +987,23 @@ const onBadgeError = (error: unknown) =>
   logger.warn('unread badge update failed', {
     error: error instanceof Error ? error.message : String(error),
   });
+// GAP-MOD07-20 (P-0775, TRX-550): what D7 and D4 show joins the served set, so liking back works;
+// the reaction still spends the day's quota (rule 10). A failed add is logged; the read stands.
+const discoveryServedRecorder = createServedRecorder({
+  served: discovery.servedSet,
+  localDay: (memberId) =>
+    withMemberTx(database, memberId, (tx) => memberLocalDay(tx, memberId, new Date())),
+  onError: (error) =>
+    logger.warn('served set not updated', {
+      error: error instanceof Error ? error.message : String(error),
+    }),
+});
 const discoverySpecProfiles = createSpecProfiles({
   reader: postgresSpecProfileReader(database),
   signer: cardPhotoSigner,
   consent: specConsent,
   restrictions: postgresRestrictionCheck(database),
+  served: discoveryServedRecorder,
 });
 const discoveryLikes = createLikes({
   reader: postgresLikesReader(database),
@@ -992,6 +1011,7 @@ const discoveryLikes = createLikes({
   entitlements: memberEntitlements,
   badge: unreadBadge,
   onBadgeError,
+  served: discoveryServedRecorder,
 });
 const discoveryMatchViews = createMatchViews({
   reader: postgresMatchReader(database),
@@ -1143,6 +1163,8 @@ registerMessagingSocketEvents(gateway, {
 const app = createApp({
   env,
   logger,
+  // MOD-17-API-02 (P-0771): live deny rules from `ip_access_rules`, on the member login.
+  ipRules: createIpRuleCheck({ load: postgresIpRuleLoader(database), logger }),
   observability: { metrics, telemetry },
   checkReadiness: createCheckReadiness({
     database: postgresProbe(database),
@@ -1659,6 +1681,14 @@ const app = createApp({
     consentReceiptReads: createAdminConsentReceiptReads(adminDatabase),
     // MOD-16-API-05b (P-0703): the A36 register; completing an erase_account request ends the
     // member's sessions through the token service, as "Erase now" does.
+    // P-0759 (TRX-536): privacy request evidence, in quarantine then `originals`; 503 without storage.
+    privacyEvidence: createPrivacyEvidenceService({
+      database: adminDatabase,
+      config: platformConfig.remoteConfig,
+      ...(exportsStorage ? { storage: exportsStorage } : {}),
+      appEnv: env.APP_ENV,
+      logger,
+    }),
     privacyRequests: createAdminPrivacyRequestStore(adminDatabase, {
       sessions: sessionTokens
         ? {

@@ -1210,6 +1210,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: 'presence',
   },
+  'privacy.evidence_retention_days': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'days',
+    min: 1,
+    max: 3650,
+    group: 'privacy',
+  },
   'privacy.ndpc_registration': {
     valueType: 'json',
     isPublic: false,

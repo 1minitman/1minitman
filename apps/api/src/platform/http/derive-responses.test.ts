@@ -98,6 +98,22 @@ describe('the answers the platform adds (P-0630)', () => {
     }
   });
 
+  test('403 ip_blocked: the IP rule check, on the member and public surfaces and under /webhooks only (P-0771)', () => {
+    const get = { ...withBody, method: 'get' };
+    expect(declared(deriveResponses(get, { surface: 'member', basePath: '/v1' }), 403)).toContain(
+      'ip_blocked',
+    );
+    expect(derivedCodes(get, { surface: 'public', basePath: '/public/v1' })).toContain(
+      'ip_blocked',
+    );
+    expect(derivedCodes(get, { basePath: '/webhooks' })).toContain('ip_blocked');
+    // The admin surface is MOD-01's check, which answers ip_not_allowed.
+    expect(derivedCodes(get, { surface: 'admin', basePath: '/admin/v1' })).not.toContain(
+      'ip_blocked',
+    );
+    expect(derivedCodes(get)).not.toContain('ip_blocked');
+  });
+
   test('a derived code joins a problem response the route already declares, never removes one', () => {
     const route = createRoute({
       method: 'post',

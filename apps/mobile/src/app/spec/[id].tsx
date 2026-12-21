@@ -25,7 +25,8 @@ import { useDeckStore } from '@/stores/deck';
  * nickname and age, the verified mark, intention, the distance band as the API words it, bio,
  * interests and shared specs. The reaction bar reacts from here (on the tab the card came from)
  * and goes back to the deck without the card; a match opens D5. The actions sheet has Hide (the
- * member is not told, rule 22). Block and Report are MOD-09's screens, not shown until then.
+ * member is not told, rule 22), then Block (H4) and Report (H3), MOD-09's screens (P-0750), each
+ * opened with this surface (`spec_profile`) and the nickname.
  * Without the Black Badge the API answers 403: the copy says to verify, with no button while
  * B0 is not built (GAP-MOD07-37). A profile that is not available (404) says so.
  */
@@ -206,6 +207,38 @@ export default function SpecProfileScreen() {
             <Text variant="caption" muted>
               {t('spec.hideNote')}
             </Text>
+            <Button
+              label={fillMessage(t('spec.block'), { name: profile.nickname })}
+              variant="secondary"
+              testID="spec.block"
+              onPress={() => {
+                setActions(false);
+                router.push({
+                  pathname: '/block/[userId]',
+                  params: {
+                    userId: profile.user_id,
+                    surface: 'spec_profile',
+                    name: profile.nickname,
+                  },
+                });
+              }}
+            />
+            <Button
+              label={fillMessage(t('spec.report'), { name: profile.nickname })}
+              variant="secondary"
+              testID="spec.report"
+              onPress={() => {
+                setActions(false);
+                router.push({
+                  pathname: '/report/[userId]',
+                  params: {
+                    userId: profile.user_id,
+                    context: 'spec_profile',
+                    name: profile.nickname,
+                  },
+                });
+              }}
+            />
             <Button
               label={t('pm2.close')}
               variant="ghost"

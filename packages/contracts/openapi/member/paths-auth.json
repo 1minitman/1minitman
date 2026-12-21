@@ -84,9 +84,10 @@
             }
           },
           "403": {
-            "description": "`csrf_failed`: Cross-site request refused",
+            "description": "`csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "csrf_failed"
+              "csrf_failed",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -172,6 +173,19 @@
             "description": "`bad_request`: Bad request",
             "x-problem-codes": [
               "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`ip_blocked`: IP blocked",
+            "x-problem-codes": [
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -297,6 +311,19 @@
             "description": "`bad_request`: Bad request",
             "x-problem-codes": [
               "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`ip_blocked`: IP blocked",
+            "x-problem-codes": [
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -453,9 +480,10 @@
             }
           },
           "403": {
-            "description": "`csrf_failed`: Cross-site request refused",
+            "description": "`csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "csrf_failed"
+              "csrf_failed",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -539,6 +567,19 @@
               }
             }
           },
+          "403": {
+            "description": "`ip_blocked`: IP blocked",
+            "x-problem-codes": [
+              "ip_blocked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "500": {
             "description": "`internal`: Internal error",
             "x-problem-codes": [
@@ -600,9 +641,10 @@
             }
           },
           "403": {
-            "description": "`csrf_failed`: Cross-site request refused",
+            "description": "`csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "csrf_failed"
+              "csrf_failed",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -711,10 +753,11 @@
             }
           },
           "403": {
-            "description": "`csrf_failed`: Cross-site request refused; `integrity_failed`: Integrity check failed",
+            "description": "`csrf_failed`: Cross-site request refused; `integrity_failed`: Integrity check failed; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "csrf_failed",
-              "integrity_failed"
+              "integrity_failed",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -839,6 +882,19 @@
             "description": "`unauthenticated`: Not signed in",
             "x-problem-codes": [
               "unauthenticated"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`ip_blocked`: IP blocked",
+            "x-problem-codes": [
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -1000,9 +1056,10 @@
             }
           },
           "403": {
-            "description": "`csrf_failed`: Cross-site request refused",
+            "description": "`csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "csrf_failed"
+              "csrf_failed",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -1110,6 +1167,19 @@
             "x-problem-codes": [
               "unauthenticated",
               "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`ip_blocked`: IP blocked",
+            "x-problem-codes": [
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -1236,6 +1306,19 @@
               "unauthenticated",
               "session_expired",
               "invalid_credentials"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`ip_blocked`: IP blocked",
+            "x-problem-codes": [
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -1388,11 +1471,12 @@
             }
           },
           "403": {
-            "description": "`registration_closed`: Registration closed; `age_gate_blocked`: Age gate blocked; `integrity_failed`: Integrity check failed",
+            "description": "`registration_closed`: Registration closed; `age_gate_blocked`: Age gate blocked; `integrity_failed`: Integrity check failed; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "registration_closed",
               "age_gate_blocked",
-              "integrity_failed"
+              "integrity_failed",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -1554,11 +1638,12 @@
             }
           },
           "403": {
-            "description": "`age_gate_blocked`: Age gate blocked; `integrity_failed`: Integrity check failed; `csrf_failed`: Cross-site request refused",
+            "description": "`age_gate_blocked`: Age gate blocked; `integrity_failed`: Integrity check failed; `csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "age_gate_blocked",
               "integrity_failed",
-              "csrf_failed"
+              "csrf_failed",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -1721,12 +1806,13 @@
             }
           },
           "403": {
-            "description": "`integrity_failed`: Integrity check failed; `registration_closed`: Registration closed; `age_gate_blocked`: Age gate blocked; `csrf_failed`: Cross-site request refused",
+            "description": "`integrity_failed`: Integrity check failed; `registration_closed`: Registration closed; `age_gate_blocked`: Age gate blocked; `csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "integrity_failed",
               "registration_closed",
               "age_gate_blocked",
-              "csrf_failed"
+              "csrf_failed",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -1888,12 +1974,13 @@
             }
           },
           "403": {
-            "description": "`integrity_failed`: Integrity check failed; `registration_closed`: Registration closed; `age_gate_blocked`: Age gate blocked; `csrf_failed`: Cross-site request refused",
+            "description": "`integrity_failed`: Integrity check failed; `registration_closed`: Registration closed; `age_gate_blocked`: Age gate blocked; `csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "integrity_failed",
               "registration_closed",
               "age_gate_blocked",
-              "csrf_failed"
+              "csrf_failed",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -2032,6 +2119,19 @@
             "description": "`unauthenticated`: Not signed in",
             "x-problem-codes": [
               "unauthenticated"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`ip_blocked`: IP blocked",
+            "x-problem-codes": [
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -2194,9 +2294,10 @@
             }
           },
           "403": {
-            "description": "`csrf_failed`: Cross-site request refused",
+            "description": "`csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "csrf_failed"
+              "csrf_failed",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -2346,9 +2447,10 @@
             }
           },
           "403": {
-            "description": "`integrity_failed`: Integrity check failed",
+            "description": "`integrity_failed`: Integrity check failed; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "integrity_failed"
+              "integrity_failed",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -2510,10 +2612,11 @@
             }
           },
           "403": {
-            "description": "`integrity_failed`: Integrity check failed; `csrf_failed`: Cross-site request refused",
+            "description": "`integrity_failed`: Integrity check failed; `csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "integrity_failed",
-              "csrf_failed"
+              "csrf_failed",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {

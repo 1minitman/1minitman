@@ -5,7 +5,9 @@
  * listed here, so nothing leads to a screen that does not exist; each task adds its own entry.
  * The welcome flow's links (A1–A5) are MOD-03-MOB-02's own, in `links.ts`.
  * MOD-03-MOB-07 adds R1; S1 and S2 moved to MOD-03-MOB-04 with the provider SDKs. PM6's
- * "Report this to our safety team" opens H3 (MOD-05) once it is listed as `safetyReport`.
+ * "Report this to our safety team" stays unlisted (`safetyReport`): H3 reports a person, and this
+ * report follows "It wasn't me", which signs the phone out and names no person (GAP-MOD09-88,
+ * P-0750). Ending the session is the protective part, and it already happens.
  */
 export type SignInLink =
   'signUp' | 'forgot' | 'phone' | 'google' | 'apple' | 'secureAccount' | 'help' | 'safetyReport';
