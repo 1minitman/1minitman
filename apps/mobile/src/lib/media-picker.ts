@@ -29,7 +29,7 @@ export type LaunchPicker = (options: ImagePickerOptions) => Promise<ImagePickerR
 
 /** What the picker is asked for: one file of one kind, from the library, with no EXIF read. */
 export const pickerOptions = (kind: UploadKind): ImagePickerOptions => ({
-  mediaTypes: kind === 'photo' ? ['images'] : ['videos'],
+  mediaTypes: kind === 'clip' ? ['videos'] : ['images'],
   allowsMultipleSelection: false,
   allowsEditing: false,
   exif: false,
@@ -44,7 +44,7 @@ const CLIP_TYPES: Record<string, string> = { mp4: 'video/mp4', mov: 'video/quick
 /** A picked file's type: the picker's when it says, else from the name; '' when unknown. */
 const mimeOf = (kind: UploadKind, mimeType: string | undefined, uri: string) => {
   if (mimeType) return mimeType;
-  if (kind === 'photo') return 'image/jpeg';
+  if (kind !== 'clip') return 'image/jpeg';
   const extension = /\.([a-z0-9]+)(?:\?|$)/i.exec(uri)?.[1]?.toLowerCase() ?? '';
   return CLIP_TYPES[extension] ?? '';
 };
@@ -107,5 +107,5 @@ export const createPrepare =
     }
     const plan = resize ?? photoResize(file.width, file.height);
     const written = await reEncode(file.uri, plan.resize, plan.compress);
-    return { uri: written.uri, kind: 'photo', mimeType: 'image/jpeg', bytes: 0 };
+    return { uri: written.uri, kind: file.kind, mimeType: 'image/jpeg', bytes: 0 };
   };

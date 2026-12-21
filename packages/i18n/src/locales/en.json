@@ -3956,5 +3956,11 @@
   "h3.sent.body": "We'll look into it. We never tell anyone who reported them.",
   "h3.sent.ref": "Your reference: {ref}",
   "h3.done": "Done",
-  "h4.blockAndReport": "Block and report"
+  "h4.blockAndReport": "Block and report",
+  "pm1.upload.refused.unavailable": "Files can't be added here right now. Try again later.",
+  "h3.shots.add": "Add a screenshot ({count} of {max})",
+  "h3.shots.item": "Screenshot {n}",
+  "h3.shots.remove": "Remove",
+  "h3.shots.uploading": "Adding your screenshot…",
+  "h3.shots.pending": "Your screenshots are still being checked. Try again in a moment."
 }

@@ -273,6 +273,25 @@ describe('prepare (P-0668)', () => {
     expect(reEncode).toHaveBeenLastCalledWith('file:///picked.jpg', { height: 2048 }, 0.85);
   });
 
+  test('a report screenshot is re-encoded like a photo and keeps its kind (P-0749)', async () => {
+    const reEncode = jest.fn<ReturnType<ReEncode>, Parameters<ReEncode>>(async () => ({
+      uri: 'file:///out.jpg',
+    }));
+    expect(
+      await createPrepare(reEncode)(
+        {
+          uri: 'file:///s.png',
+          kind: 'evidence',
+          mimeType: 'image/png',
+          width: 1290,
+          height: 2796,
+        },
+        null,
+      ),
+    ).toEqual({ uri: 'file:///out.jpg', kind: 'evidence', mimeType: 'image/jpeg', bytes: 0 });
+    expect(reEncode).toHaveBeenCalledWith('file:///s.png', { height: 2048 }, 0.85);
+  });
+
   test('a clip goes as picked, with its duration', async () => {
     const reEncode = jest.fn();
     const clip = {
@@ -301,6 +320,8 @@ describe('pickMedia (P-0668)', () => {
       exif: false,
     });
     expect(pickerOptions('clip').mediaTypes).toEqual(['videos']);
+    // A report screenshot is an image (P-0749).
+    expect(pickerOptions('evidence').mediaTypes).toEqual(['images']);
   });
 
   test('a cancel is not an error: nothing is picked', async () => {

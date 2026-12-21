@@ -6,6 +6,7 @@ import { useRef, useState } from 'react';
 import { Pressable, ScrollView, Switch, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
+import { refusalText } from '@/components/profile/upload-status';
 import { isAppError, messageKeyFor, toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
@@ -17,9 +18,11 @@ import {
   REPORT_REASONS_KEY,
   reportCalls,
   reportContextOf,
+  SCREENSHOT_WAITS_MS,
   type ReportCreated,
 } from '@/lib/safety';
-import { REPORT_DETAILS_MAX } from '@1minitman/contracts';
+import { useMediaUpload } from '@/lib/use-media-upload';
+import { REPORT_DETAILS_MAX, REPORT_SCREENSHOTS_MAX } from '@1minitman/contracts';
 
 type Step = 'reason' | 'details' | 'sent';
 
@@ -33,7 +36,10 @@ const lengthOf = (text: string) => Array.from(text).length;
  * "attach the last messages" only from a conversation; "also block"), then sent with the
  * reference. Online only: a report is never queued, so offline Send is off and says why. One
  * `Idempotency-Key` per report, kept across retries. The reported person is never told (rule 1).
- * Screenshots are P-0749; "Visit Safety centre" waits for that screen (not shown). The opener passes
+ * Screenshots (P-0749): up to `REPORT_SCREENSHOTS_MAX`, each an `evidence` upload through the
+ * same pipeline as a profile photo (re-encoded to JPEG, no metadata); while one is still being
+ * checked the API answers 409 `media_not_ready`, and Send tries again after `SCREENSHOT_WAITS_MS`
+ * with the same key. "Visit Safety centre" waits for that screen (not shown). The opener passes
  * `userId`, `context` (`REPORT_CONTEXTS`), `name`, and `alsoBlock=1` from H4's "Block and report".
  */
 export default function Report() {
@@ -69,6 +75,14 @@ export default function Report() {
   const [error, setError] = useState<string | null>(null);
   const [key] = useState(() => uuidv7());
   const sending = useRef(false);
+  const [shots, setShots] = useState<string[]>([]);
+  const shot = useMediaUpload((asset) =>
+    setShots((list) =>
+      list.includes(asset.media_id) || list.length >= REPORT_SCREENSHOTS_MAX
+        ? list
+        : [...list, asset.media_id],
+    ),
+  );
 
   const who = name ?? t('h4.someone');
   const tooLong = lengthOf(details.trim()) > REPORT_DETAILS_MAX;
@@ -79,17 +93,27 @@ export default function Report() {
     setBusy(true);
     setError(null);
     try {
-      const made = await reportCalls.report(
-        {
-          userId,
-          context,
-          reasonKey,
-          details: details.trim() || null,
-          includeMessages: fromChat && includeMessages,
-          alsoBlock,
-        },
-        key,
-      );
+      const body = {
+        userId,
+        context,
+        reasonKey,
+        details: details.trim() || null,
+        includeMessages: fromChat && includeMessages,
+        alsoBlock,
+        screenshotIds: shots,
+      };
+      let made: ReportCreated | null = null;
+      for (let attempt = 0; made === null; attempt += 1) {
+        try {
+          made = await reportCalls.report(body, key);
+        } catch (thrown) {
+          const wait = SCREENSHOT_WAITS_MS[attempt];
+          if (!(isAppError(thrown) && thrown.reason === 'media_not_ready') || wait === undefined) {
+            throw thrown;
+          }
+          await new Promise((resolve) => setTimeout(resolve, wait));
+        }
+      }
       setSent(made);
       setStep('sent');
       // An also-block hides the pair at once: every list read again.
@@ -99,7 +123,9 @@ export default function Report() {
       setError(
         isAppError(thrown) && thrown.reason === 'rate_limited'
           ? t('h3.limit')
-          : messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'),
+          : isAppError(thrown) && thrown.reason === 'media_not_ready'
+            ? t('h3.shots.pending')
+            : messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'),
       );
     } finally {
       sending.current = false;
@@ -239,6 +265,46 @@ export default function Report() {
                 testID="h3.alsoBlock"
               />
             </View>
+            <View className="gap-2" testID="h3.shots">
+              {shots.map((id, index) => (
+                <View key={id} className="min-h-touch flex-row items-center gap-3">
+                  <Text className="flex-1">
+                    {fillMessage(t('h3.shots.item'), { n: index + 1 })}
+                  </Text>
+                  <Button
+                    label={t('h3.shots.remove')}
+                    variant="ghost"
+                    onPress={() => setShots((list) => list.filter((other) => other !== id))}
+                    disabled={busy}
+                    testID={`h3.shots.remove.${index + 1}`}
+                  />
+                </View>
+              ))}
+              {shot.state && shot.busy ? (
+                <Text muted testID="h3.shots.uploading">
+                  {t('h3.shots.uploading')}
+                </Text>
+              ) : null}
+              {shot.state?.phase === 'refused' || shot.state?.phase === 'failed' ? (
+                <ErrorText testID="h3.shots.error">
+                  {shot.state.phase === 'refused'
+                    ? refusalText(t, shot.state.refusal)
+                    : messageOr(t, messageKeyFor(shot.state.error), 'error.internal')}
+                </ErrorText>
+              ) : null}
+              {shots.length < REPORT_SCREENSHOTS_MAX ? (
+                <Button
+                  label={fillMessage(t('h3.shots.add'), {
+                    count: shots.length,
+                    max: REPORT_SCREENSHOTS_MAX,
+                  })}
+                  variant="secondary"
+                  onPress={() => void shot.start('evidence')}
+                  disabled={busy || shot.busy || !online}
+                  testID="h3.shots.add"
+                />
+              ) : null}
+            </View>
             {!online ? (
               <Text muted testID="h3.offline">
                 {t('h3.offline')}
@@ -248,7 +314,7 @@ export default function Report() {
             <Button
               label={t(error ? 'common.retry' : 'h3.send')}
               onPress={() => void send()}
-              disabled={busy || !online || tooLong}
+              disabled={busy || !online || tooLong || shot.busy}
               testID="h3.send"
             />
             <Button

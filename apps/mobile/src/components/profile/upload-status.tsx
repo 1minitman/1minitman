@@ -8,7 +8,8 @@ import type { Refusal, UploadState } from '@/lib/media-upload';
 
 const MB = 1_000_000;
 
-const refusalText = (t: ReturnType<typeof useTranslate>, refusal: Refusal) => {
+/** Why a file was refused, in words (PM1's, reused by H3's screenshots). */
+export const refusalText = (t: ReturnType<typeof useTranslate>, refusal: Refusal): string => {
   switch (refusal.reason) {
     case 'unreadable':
       return t('pm1.upload.refused.unreadable');
@@ -22,6 +23,8 @@ const refusalText = (t: ReturnType<typeof useTranslate>, refusal: Refusal) => {
       return fillMessage(t('pm1.upload.refused.too_long'), {
         seconds: Math.round(refusal.limit / 1000),
       });
+    case 'unavailable':
+      return t('pm1.upload.refused.unavailable');
   }
 };
 

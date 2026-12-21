@@ -323,3 +323,62 @@ describe('uploadMedia', () => {
     expect(ports.requestUpload).not.toHaveBeenCalled();
   });
 });
+
+describe('evidence: a report screenshot (P-0749)', () => {
+  const SHOT: PickedFile = {
+    uri: 'file:///screenshot.png',
+    kind: 'evidence',
+    mimeType: 'image/png',
+    width: 1290,
+    height: 2796,
+  };
+  const WITH_EVIDENCE: UploadLimits = {
+    mimeTypes: { ...LIMITS.mimeTypes, evidence: ['image/jpeg', 'image/png'] },
+    maxBytes: { ...LIMITS.maxBytes, evidence: 10_485_760 },
+  };
+
+  test('its limits are optional in config, kept only when both entries are valid', () => {
+    const base = {
+      'media.upload.mime_types': { photo: ['image/jpeg'], clip: ['video/mp4'] },
+      'media.upload.max_bytes': { photo: 15, clip: 100 },
+    };
+    expect(limitsFromConfig(base)?.mimeTypes.evidence).toBeUndefined();
+    const full = {
+      'media.upload.mime_types': { ...base['media.upload.mime_types'], evidence: ['image/jpeg'] },
+      'media.upload.max_bytes': { ...base['media.upload.max_bytes'], evidence: 10 },
+    };
+    expect(limitsFromConfig(full)).toMatchObject({
+      mimeTypes: { evidence: ['image/jpeg'] },
+      maxBytes: { evidence: 10 },
+    });
+    expect(
+      limitsFromConfig({
+        ...full,
+        'media.upload.max_bytes': { ...full['media.upload.max_bytes'], evidence: 0 },
+      })?.mimeTypes.evidence,
+    ).toBeUndefined();
+  });
+
+  test('without evidence limits it is refused as unavailable, before any call', async () => {
+    const ports = portsWith();
+    const last = await uploadMedia(SHOT, LIMITS, ports);
+    expect(last).toEqual({ phase: 'refused', refusal: { reason: 'unavailable' } });
+    expect(ports.requestUpload).not.toHaveBeenCalled();
+  });
+
+  test('like a photo: resized and re-encoded, metadata cut, declared as evidence', async () => {
+    // A JPEG with an APP1 (EXIF) segment: SOI, APP1 of 4 bytes, SOS, EOI.
+    const withExif = new Uint8Array([
+      0xff, 0xd8, 0xff, 0xe1, 0x00, 0x04, 0x45, 0x78, 0xff, 0xda, 0xff, 0xd9,
+    ]);
+    const ports = portsWith({ readBytes: jest.fn(async () => withExif.buffer) });
+    const last = await uploadMedia(SHOT, WITH_EVIDENCE, ports);
+    expect(ports.prepare).toHaveBeenCalledWith(SHOT, photoResize(1290, 2796));
+    expect(ports.requestUpload).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'evidence', mime_type: 'image/jpeg', bytes: 6 }),
+    );
+    const sent = new Uint8Array(jest.mocked(ports.put).mock.calls[0]![1]);
+    expect(Array.from(sent)).toEqual([0xff, 0xd8, 0xff, 0xda, 0xff, 0xd9]);
+    expect(last.phase).toBe('done');
+  });
+});
