@@ -1348,6 +1348,98 @@
             }
           }
         }
+      },
+      "get": {
+        "tags": [
+          "Member profile"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Read partner preferences",
+        "description": "P3 and D1·F (GAP-MOD07-44): the document `PUT /v1/me/preferences` accepts and answers, as saved, or the defaults when nothing is saved yet.",
+        "responses": {
+          "200": {
+            "description": "The preferences as saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preferences"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended",
+            "x-problem-codes": [
+              "suspended"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state",
+            "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/v1/me/lapse-choices": {
@@ -8728,115 +8820,6 @@
           "answers"
         ],
         "additionalProperties": false
-      },
-      "Preferences": {
-        "type": "object",
-        "properties": {
-          "show_me": {
-            "$ref": "#/components/schemas/Interest"
-          },
-          "age_min": {
-            "type": "integer",
-            "minimum": 18,
-            "maximum": 99
-          },
-          "age_max": {
-            "type": "integer",
-            "minimum": 18,
-            "maximum": 99
-          },
-          "max_distance_km": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 500
-          },
-          "intentions": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Intention"
-            },
-            "minItems": 1,
-            "maxItems": 5
-          },
-          "verified_only": {
-            "type": "boolean"
-          },
-          "active_this_week": {
-            "type": "boolean"
-          },
-          "include_international": {
-            "type": "boolean",
-            "description": "Gold (`discovery.international`); stored from a verified member (TRX-068)."
-          },
-          "open_to_long_distance": {
-            "type": "boolean"
-          },
-          "open_to_relocating": {
-            "type": "boolean"
-          },
-          "open_when_travelling": {
-            "type": "boolean"
-          },
-          "options": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "array",
-              "items": {
-                "type": "string",
-                "pattern": "^[a-z0-9_]{1,40}$",
-                "description": "An option of that set (`options.key`).",
-                "example": "never"
-              },
-              "maxItems": 20
-            },
-            "description": "The options the member is open to, per set that can be a deal-breaker."
-          },
-          "dealbreakers": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "pattern": "^[a-z_]{2,40}$",
-              "description": "An option set (`option_sets.key`).",
-              "example": "smoking"
-            },
-            "maxItems": 30,
-            "description": "Sets that must match (Premium, `profile.premium_sections`; stored from a verified member, TRX-068). Each needs options in `options`."
-          },
-          "languages": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "pattern": "^[a-z]{2,3}(-[a-z0-9]{2,8})?$",
-              "example": "yo"
-            },
-            "maxItems": 34
-          }
-        },
-        "required": [
-          "show_me",
-          "age_min",
-          "age_max",
-          "max_distance_km",
-          "intentions",
-          "verified_only",
-          "active_this_week",
-          "include_international",
-          "open_to_long_distance",
-          "open_to_relocating",
-          "open_when_travelling",
-          "options",
-          "dealbreakers",
-          "languages"
-        ],
-        "additionalProperties": false
-      },
-      "Interest": {
-        "type": "string",
-        "enum": [
-          "men",
-          "women",
-          "both"
-        ]
       },
       "LapseChoices": {
         "type": "object",
