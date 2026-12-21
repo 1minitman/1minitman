@@ -90,6 +90,7 @@ import { postgresAdminAnalytics } from '../analytics-admin';
 import { postgresIncidents } from '../network-incidents';
 import { postgresSafetyReports } from '../safety-reports';
 import { postgresCmsSettingsStore, postgresCmsStore } from '../cms';
+import { createWaitlistAdminStore } from '../waitlist';
 import { createEscalations, postgresEscalationsStore } from '../meetups';
 import { createBadgeReviewModule } from '../verification';
 import { createSafetyAppealsModule } from '../safety-appeals';
@@ -97,6 +98,7 @@ import { createLegalRepository } from '../legal-documents';
 import {
   createAdminConsentReads,
   createAdminDeletionReads,
+  createAdminLegalHoldReads,
   createAdminExportStore,
   createAdminPrivacyRequestStore,
 } from '../privacy';
@@ -238,10 +240,15 @@ const A15_WRITE =
 
 const ERASE_NOW_WRITE =
   'a MOD-16 erase-now request: it needs a reason and a member with no legal hold, and files an approval request under users.erase; the scan sends neither; its answer carries approval fields only, never session, factor or credential data (MOD-16-API-04’s own tests drive it to success)';
+const LEGAL_HOLD_WRITE =
+  'a MOD-16 legal-hold write: placing needs a reason, a future review date and an existing subject, and releasing needs a live hold, none of which the scan sends or creates; each files an approval request under privacy.legal_holds and its answer carries approval fields only, never session, factor or credential data (MOD-16-API-05a’s own tests drive each to success)';
 const PRIVACY_REQUEST_WRITE =
   'a MOD-16 privacy request write: logging one needs a kind, a source and a member or address, and the other writes need an open request, none of which the scan sends or creates; their answers carry the request row, its address always masked, never session, factor or credential data (MOD-16-API-05b’s own tests drive each to success); it answers here with 404 or 422';
 const A36_EXPORT_WRITE =
   'a MOD-16 A36 export write: creating one needs a privacy request of kind access or export naming a member, and a retry needs a failed export, neither of which the scan creates; their answers carry export and request-reference fields only, never the storage key or session, factor or credential data (MOD-16-API-03’s own tests drive each to success); it answers here with 404';
+
+const A29_WRITE =
+  'a MOD-15 A29 waitlist write: every one needs a reason in its body, the export and the launch message a format or a live city and a second admin, and an invite or a revoke a confirmed entry or a sent invite, none of which the scan sends or creates; their answers carry approval, invite and entry-reference fields only, never an address, an invite code or session, factor or credential data (MOD-15-API-08b’s own tests drive each to success: waitlist/waitlist-admin.integration.test.ts); it answers here with 422';
 
 /**
  * The write operations the scan does not drive to a 2xx, each with the reason. The gate checks
@@ -402,18 +409,23 @@ export const NO_SUCCESS: Record<string, string> = {
   // MOD-16-API-03 (P-0627): A36 Exports.
   'POST /privacy/requests/{id}/export': A36_EXPORT_WRITE,
   'POST /privacy/exports/{id}/retry': A36_EXPORT_WRITE,
+  // MOD-16-API-05a (P-0702): legal holds, placed and released through approval requests.
+  'POST /privacy/legal-holds': LEGAL_HOLD_WRITE,
+  'PATCH /privacy/legal-holds/{id}': LEGAL_HOLD_WRITE,
   // MOD-16-API-05b (P-0703): the A36 privacy request register.
   'POST /privacy/requests': PRIVACY_REQUEST_WRITE,
   'PATCH /privacy/requests/{id}': PRIVACY_REQUEST_WRITE,
   'POST /privacy/requests/{id}/complete': PRIVACY_REQUEST_WRITE,
   'POST /privacy/requests/{id}/reject': PRIVACY_REQUEST_WRITE,
-  // P-0713: the reveal needs a reason and a request the scan does not make; it answers 404 or 422,
-  // and its own tests check the unmasked answer is no-store and audited.
-  'POST /privacy/requests/{id}/reveal': PRIVACY_REQUEST_WRITE,
   'POST /escalations/{id}/acknowledge': A15_WRITE,
   'PATCH /escalations/{id}': A15_WRITE,
   'POST /escalations/{id}/assign': A15_WRITE,
   'POST /escalations/{id}/reveal': A15_WRITE,
+  // MOD-15-API-08b (P-0645): A29 waitlist export, launch message, invite and revoke.
+  'POST /cms/waitlist/export': A29_WRITE,
+  'POST /cms/waitlist/notify-launch': A29_WRITE,
+  'POST /cms/waitlist/{id}/invite': A29_WRITE,
+  'POST /cms/beta-invites/{id}/revoke': A29_WRITE,
 };
 
 /** One argon2 hash of the test password for every fixture in this file: each hash costs
@@ -1046,6 +1058,8 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       },
       // MOD-15-API-02: A28 pages, sections and blocks on the real store.
       cms: { store: postgresCmsStore(database), settings: postgresCmsSettingsStore(database) },
+      // MOD-15-API-08b (P-0645): the A29 waitlist on the real store.
+      waitlistAdmin: createWaitlistAdminStore(database),
       // MOD-18-API-04b (P-0607): the A34 analytics tabs on the real reads.
       adminAnalytics: {
         analytics: postgresAdminAnalytics(database),
@@ -1079,6 +1093,7 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       privacyConsents: createAdminConsentReads(database),
       // MOD-16-API-04 (P-0624): A36 Deletions on the real store.
       privacyDeletions: createAdminDeletionReads(database),
+      privacyLegalHolds: createAdminLegalHoldReads(database),
       privacyRequests: createAdminPrivacyRequestStore(database),
       // MOD-16-API-03 (P-0627): A36 Exports on the real store; the scan member's export below
       // carries a storage key that no answer may show.

@@ -3,7 +3,6 @@ import {
   adminPrivacyRequestCreateRoute,
   adminPrivacyRequestPatchRoute,
   adminPrivacyRequestRejectRoute,
-  adminPrivacyRequestRevealRoute,
   adminPrivacyRequestRoute,
   adminPrivacyRequestsRoute,
 } from '@1minitman/contracts/routes';
@@ -11,7 +10,7 @@ import { currentAdmin, type AdminGuards } from '../../../platform/auth';
 import { ProblemError } from '../../../platform/errors';
 import type { Router } from '../../../platform/http/router';
 import { idempotent, type IdempotencyStore } from '../../../platform/idempotency';
-import { auditContextFrom, type AuditContext } from '../../admin-access';
+import { auditContextFrom } from '../../admin-access';
 import type { AdminPrivacyRequestStore, AdminPrivacyRequestWrite } from '../application/ports';
 
 // A36 privacy request register (MOD-16-API-05b, P-0703; TRX-481; plan §4.1, rules 21, 22 and
@@ -48,9 +47,6 @@ export const mountAdminPrivacyRequestRoutes = (
   router.on('PATCH', '/privacy/requests/:id', guard, idempotent(deps.idempotency));
   router.on('POST', '/privacy/requests/:id/complete', guard, idempotent(deps.idempotency));
   router.on('POST', '/privacy/requests/:id/reject', guard, idempotent(deps.idempotency));
-  // P-0713: the reveal's guard is `users.pii.read` (its reason and step-up flags); the handler
-  // asks for `privacy.requests` too. No Idempotency-Key: a value is never kept for a replay.
-  router.on('POST', '/privacy/requests/:id/reveal', deps.guards.requireAdmin('users.pii.read'));
 
   const store = () => {
     if (!deps.store) throw new ProblemError('dependency_unavailable');
@@ -126,20 +122,6 @@ export const mountAdminPrivacyRequestRoutes = (
       reason,
     );
     return c.json(answer(result), 200);
-  });
-
-  router.openapi(adminPrivacyRequestRevealRoute, async (c) => {
-    const { reason } = c.req.valid('json');
-    const admin = currentAdmin(c);
-    if (!(await store().holdsRequests(admin.adminId))) throw new ProblemError('permission');
-    const context = auditContextFrom(c, { permissionKey: 'users.pii.read', reason }) as Extract<
-      AuditContext,
-      { actorKind: 'admin' }
-    >;
-    const revealed = await store().reveal(context, c.req.valid('param').id.toLowerCase());
-    if (!revealed) throw new ProblemError('not_found');
-    c.header('Cache-Control', 'no-store');
-    return c.json(revealed, 200);
   });
 
   return router;
