@@ -54,6 +54,12 @@ import { livenessTemplateSettingsFromProcess } from '../verification/liveness-te
 import { createMediaTranscribe } from './media-transcribe';
 import { createRetentionPurge } from './retention-purge';
 import { mediaRetentionPart } from '../media/purge';
+import {
+  authRecordsRetentionPart,
+  meetupSharesRetentionPart,
+  notificationHistoryRetentionPart,
+  supportRetentionPart,
+} from '../retention/time-purges';
 import type { RetentionPart } from '../retention/parts';
 import { appealEvidenceRetentionPart } from '../retention/appeal-evidence';
 import { reportEvidenceRetentionPart } from '../retention/report-evidence';
@@ -92,6 +98,11 @@ export const retentionParts: RetentionPart[] = [
   unsubscribeTokensRetentionPart(),
   reportEvidenceRetentionPart(),
   appealEvidenceRetentionPart(),
+  // MOD-16-WRK-03 part B (P-0736): DB-06 §5's time-based rules, each its owner's.
+  authRecordsRetentionPart(),
+  notificationHistoryRetentionPart(),
+  supportRetentionPart(),
+  meetupSharesRetentionPart(),
 ];
 
 /**
