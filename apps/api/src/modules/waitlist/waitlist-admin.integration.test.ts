@@ -228,6 +228,11 @@ describe.skipIf(!url || !ownerUrl)('the admin waitlist on PostgreSQL', () => {
 
   test('the list: newest first, by city, paged, with no address or hash in it', async () => {
     const older = await entry(1);
+    // The list is newest first by id (uuid_v7: time-ordered by the millisecond, random within one),
+    // and its cursor is the id, so pages never skip or repeat a row. Two entries made in the same
+    // millisecond have no defined order between them, so the newer one is made in a later one
+    // (P-0740).
+    await Bun.sleep(2);
     const newer = await entry(2, { city: 'live' });
     const first = await json(await call(editor, 'GET', `/cms/waitlist?country=${country}&limit=1`));
     const items = first.items as Row[];
