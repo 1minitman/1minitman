@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { Pressable, ScrollView, Switch, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
+import { Stepper } from '@/components/filters/stepper';
 import { messageKeyFor, toAppError } from '@/lib/errors';
 import {
   AGE_MAX,
@@ -132,50 +133,6 @@ export default function Filters() {
     );
   }
 
-  const stepper = (props: {
-    label: string;
-    value: number;
-    unit: string;
-    step: number;
-    min: number;
-    max: number;
-    onChange: (value: number) => void;
-    testID: string;
-  }) => (
-    <View className="min-h-touch flex-row items-center gap-3">
-      <Text className="flex-1">{props.label}</Text>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={fillMessage(t('filters.less'), { label: props.label })}
-        disabled={props.value <= props.min}
-        onPress={() => props.onChange(clamp(props.value - props.step, props.min, props.max))}
-        className="h-11 w-11 items-center justify-center rounded border border-border"
-        testID={`${props.testID}.less`}
-      >
-        <Text>−</Text>
-      </Pressable>
-      <Text
-        accessibilityRole="adjustable"
-        accessibilityLabel={props.label}
-        accessibilityValue={{ text: props.unit }}
-        className="min-w-16 text-center"
-        testID={props.testID}
-      >
-        {props.unit}
-      </Text>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={fillMessage(t('filters.more'), { label: props.label })}
-        disabled={props.value >= props.max}
-        onPress={() => props.onChange(clamp(props.value + props.step, props.min, props.max))}
-        className="h-11 w-11 items-center justify-center rounded border border-border"
-        testID={`${props.testID}.more`}
-      >
-        <Text>+</Text>
-      </Pressable>
-    </View>
-  );
-
   const toggle = (props: {
     label: string;
     value: boolean;
@@ -220,36 +177,36 @@ export default function Filters() {
           />
         </View>
 
-        {stepper({
-          label: t('filters.distance'),
-          value: draft.max_distance_km,
-          unit: fillMessage(t('filters.km'), { km: draft.max_distance_km }),
-          step: DISTANCE_STEP,
-          min: DISTANCE_MIN,
-          max: DISTANCE_MAX,
-          onChange: (value) => edit({ max_distance_km: value }),
-          testID: 'filters.distance',
-        })}
-        {stepper({
-          label: t('filters.ageFrom'),
-          value: draft.age_min,
-          unit: String(draft.age_min),
-          step: 1,
-          min: AGE_MIN,
-          max: AGE_MAX,
-          onChange: (value) => edit({ age_min: value }),
-          testID: 'filters.ageMin',
-        })}
-        {stepper({
-          label: t('filters.ageTo'),
-          value: draft.age_max,
-          unit: String(draft.age_max),
-          step: 1,
-          min: AGE_MIN,
-          max: AGE_MAX,
-          onChange: (value) => edit({ age_max: value }),
-          testID: 'filters.ageMax',
-        })}
+        <Stepper
+          label={t('filters.distance')}
+          value={draft.max_distance_km}
+          shown={fillMessage(t('filters.km'), { km: draft.max_distance_km })}
+          step={DISTANCE_STEP}
+          min={DISTANCE_MIN}
+          max={DISTANCE_MAX}
+          onChange={(value) => edit({ max_distance_km: value })}
+          testID="filters.distance"
+        />
+        <Stepper
+          label={t('filters.ageFrom')}
+          value={draft.age_min}
+          shown={String(draft.age_min)}
+          step={1}
+          min={AGE_MIN}
+          max={AGE_MAX}
+          onChange={(value) => edit({ age_min: value })}
+          testID="filters.ageMin"
+        />
+        <Stepper
+          label={t('filters.ageTo')}
+          value={draft.age_max}
+          shown={String(draft.age_max)}
+          step={1}
+          min={AGE_MIN}
+          max={AGE_MAX}
+          onChange={(value) => edit({ age_max: value })}
+          testID="filters.ageMax"
+        />
 
         <View className="gap-1">
           <Text variant="label" muted>

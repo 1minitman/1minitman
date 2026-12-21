@@ -188,6 +188,8 @@ export default function EditProfile() {
                 <Row
                   label={t('pm1.prompts')}
                   value={fillMessage(t('pm1.prompts.count'), { count: me.data!.prompts.count })}
+                  // PM8 (P-0799).
+                  onPress={() => router.push('/profile/prompts')}
                   testID="pm1.prompts"
                 />
               </Section>

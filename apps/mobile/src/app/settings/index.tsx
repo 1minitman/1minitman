@@ -189,6 +189,13 @@ export default function Settings() {
                 onPress={open('blocked')}
                 testID="settings.blocked"
               />
+              {/* P3 (P-0778). */}
+              <Row
+                label={t('settings.partnerPreferences')}
+                value=""
+                onPress={open('partnerPreferences')}
+                testID="settings.partnerPreferences"
+              />
             </Section>
             <Section label={t('settings.app')}>
               <Row
