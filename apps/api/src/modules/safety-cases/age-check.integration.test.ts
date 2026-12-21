@@ -30,18 +30,24 @@ describe.skipIf(!url)('A14 age check on PostgreSQL', () => {
   let n = 0;
   const sanctions: SanctionRequest[] = [];
   let next: 'applied' | 'pending' = 'applied';
+  const fakeApprovalId = crypto.randomUUID();
   const fakeRestrictions: RestrictionPort = {
-    apply(_tx, _actor, request) {
+    async apply(tx, actor, request) {
       sanctions.push(request);
-      return Promise.resolve(
-        next === 'applied'
-          ? { kind: 'applied', actionId: crypto.randomUUID() }
-          : {
-              kind: 'pending_approval',
-              approvalId: '00000000-0000-7000-8000-0000000000aa',
-              expiresAt: '2030-01-01T00:00:00.000Z',
-            },
-      );
+      if (next === 'applied') return { kind: 'applied', actionId: crypto.randomUUID() };
+      // P-0681: the case now waits on the request, so it must exist (the case's foreign key).
+      await tx.execute(sql`
+        INSERT INTO admin_approvals (id, permission_key, action, target_type, reason, requested_by,
+                                     payload)
+        VALUES (${fakeApprovalId}::uuid, 'users.ban', 'member.ban', 'user',
+                'an age-check ban, for a second admin', ${actor.adminId}::uuid,
+                '{"before":{},"after":{"reason_code":"minor"}}'::jsonb)
+        ON CONFLICT (id) DO NOTHING`);
+      return {
+        kind: 'pending_approval',
+        approvalId: fakeApprovalId,
+        expiresAt: '2030-01-01T00:00:00.000Z',
+      };
     },
   };
 
