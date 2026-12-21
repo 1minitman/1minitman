@@ -1336,6 +1336,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: 'safety',
   },
+  'safety.auto_restrict_case_sla_minutes': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'minutes',
+    min: 15,
+    max: 10080,
+    group: 'safety',
+  },
   'safety.sanction_durations': {
     valueType: 'json',
     isPublic: false,

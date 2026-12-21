@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { AUTH_LINKS, linkFor, type AuthLinks } from '@/lib/auth/links';
 import { useHaptic } from '@/lib/haptics';
 import { useTranslate } from '@/lib/i18n';
+import { LanguageChip } from '@/components/language/language-chip';
 
 export interface SignUpStartProps {
   /** Where the links go; the build's own by default, tests pass their own. */
@@ -59,7 +60,7 @@ export const SignUpStart = ({ links = AUTH_LINKS }: SignUpStartProps) => {
 
   return (
     <SafeAreaView className="flex-1 bg-bg px-4 pb-2" testID="signUp">
-      <View className="h-11 flex-row items-center">
+      <View className="h-11 flex-row items-center justify-between">
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t('auth.back')}
@@ -72,6 +73,7 @@ export const SignUpStart = ({ links = AUTH_LINKS }: SignUpStartProps) => {
         >
           <Feather name="chevron-left" size={24} color={fg} />
         </Pressable>
+        <LanguageChip />
       </View>
 
       <View className="flex-1 justify-center">
