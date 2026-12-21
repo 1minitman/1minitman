@@ -26,6 +26,8 @@ export const REQUEST_CREATE_ACTION = 'privacy.request.create';
 export const REQUEST_UPDATE_ACTION = 'privacy.request.update';
 export const REQUEST_COMPLETE_ACTION = 'privacy.request.complete';
 export const REQUEST_REJECT_ACTION = 'privacy.request.reject';
+/** P-0758 (GAP-MOD16-45): the requester withdrew the request. */
+export const REQUEST_WITHDRAW_ACTION = 'privacy.request.withdraw';
 /** P-0713 (GAP-MOD16-55): the audited reveal of a requester's address, and its refusal. */
 export const REQUEST_REVEAL_ACTION = 'privacy.request.reveal';
 export const REQUEST_REVEAL_DENIED_ACTION = 'privacy.request.reveal.denied';
@@ -43,7 +45,7 @@ const PLAIN = [
   'deletion_id',
   'deletion_scheduled',
   'exports_released',
-  'evidence_media_ids',
+  'exports_dropped',
 ] as const;
 
 const requests = pgTable('privacy_requests', {
@@ -109,34 +111,8 @@ class Stop extends Error {
     super(refusal.code);
   }
 }
-const stop = (
-  code: 'not_found' | 'illegal_state' | 'validation',
-  detail?: string,
-  path?: string,
-): never => {
-  throw new Stop({ ok: false, code, ...(detail ? { detail } : {}), ...(path ? { path } : {}) });
-};
-
-/**
- * P-0759: the request's evidence list as asked, checked before 0222's trigger would refuse it.
- * Each id once; an id already listed may stay (its file may since be purged); an id being added
- * must be a processed file of this request.
- */
-const checkEvidenceList = async (tx: Tx, requestId: string, listed: string[], asked: string[]) => {
-  if (new Set(asked).size !== asked.length) {
-    stop('validation', 'A file is listed twice', 'evidence_media_ids');
-  }
-  const added = asked.filter((id) => !listed.includes(id));
-  if (added.length === 0) return;
-  const found = await rows(
-    tx,
-    sql`SELECT id::text AS id FROM privacy_evidence
-         WHERE request_id = ${requestId}::uuid AND status = 'active'
-           AND id = ANY (${`{${added.join(',')}}`}::uuid[])`,
-  );
-  if (found.length !== added.length) {
-    stop('validation', 'Only this request’s processed files can be listed', 'evidence_media_ids');
-  }
+const stop = (code: 'not_found' | 'illegal_state' | 'validation', detail?: string): never => {
+  throw new Stop({ ok: false, code, ...(detail ? { detail } : {}) });
 };
 
 /** The request row, locked. */
@@ -150,15 +126,6 @@ const lockRequest = async (tx: Tx, id: string) => {
 };
 
 const OPEN = new Set(['open', 'in_progress']);
-
-/** The request's evidence list as stored (ids only). */
-const evidenceIdsOf = async (tx: Tx, id: string): Promise<string[]> => {
-  const [row] = await rows(
-    tx,
-    sql`SELECT evidence_media_ids::text[] AS ids FROM privacy_requests WHERE id = ${id}::uuid`,
-  );
-  return (row?.ids as string[] | undefined) ?? [];
-};
 
 /**
  * Rule 30 (ruling b): the member's deletion, scheduled in this transaction, or the one already
@@ -326,17 +293,11 @@ export const createAdminPrivacyRequestStore = (
         }
         const status = input.status ?? (row.status as string);
         const verify = input.identityVerified === true && row.identity_verified_at === null;
-        const listed = await evidenceIdsOf(tx, id);
-        const evidence = input.evidenceIds?.map((x) => x.toLowerCase());
-        if (evidence) await checkEvidenceList(tx, id, listed, evidence);
         await tx.execute(sql`
           UPDATE privacy_requests
              SET status = ${status}, handled_by = ${adminOf(context)}::uuid,
                  notes = ${input.notes === undefined ? sql`notes` : sql`${input.notes}`},
-                 identity_verified_at = ${verify ? sql`now()` : sql`identity_verified_at`},
-                 evidence_media_ids = ${
-                   evidence ? sql`${`{${evidence.join(',')}}`}::uuid[]` : sql`evidence_media_ids`
-                 }
+                 identity_verified_at = ${verify ? sql`now()` : sql`identity_verified_at`}
            WHERE id = ${id}::uuid`);
         // GAP-MOD16-39 (export rulings, 16 Dec 2026): identity confirmed releases the request's
         // held exports to `export.build`, in this transaction.
@@ -355,13 +316,11 @@ export const createAdminPrivacyRequestStore = (
           before: {
             status: row.status,
             identity_verified_at: isoOrNull(row.identity_verified_at),
-            ...(evidence ? { evidence_media_ids: listed } : {}),
           },
           after: {
             status,
             identity_verified_at: verify ? 'now' : isoOrNull(row.identity_verified_at),
             exports_released: released.map((r) => r.id as string),
-            ...(evidence ? { evidence_media_ids: evidence } : {}),
           },
           plain: PLAIN,
         });
@@ -494,6 +453,56 @@ export const createAdminPrivacyRequestStore = (
           targetId: id,
           before: { status: row.status },
           after: { status: 'rejected', completed_at: 'now' },
+          plain: PLAIN,
+        });
+        return id;
+      }),
+
+    // P-0758 (GAP-MOD16-45, TRX-535; coordinator, 21 Dec 2026): the DPO records the requester's
+    // withdrawal. Only a live request; its exports not yet built go with it, and one being built
+    // refuses until the build ends (its archive would otherwise outlive the request's purpose).
+    withdraw: (context, id, reason) =>
+      write(context, async (tx, audit) => {
+        const row = await lockRequest(tx, id);
+        if (!row) return stop('not_found');
+        if (!OPEN.has(row.status as string))
+          return stop('illegal_state', 'This request is closed.');
+        // Rule 10: withdrawing genotype or faith consent in the app opens this request, and the
+        // answers are erased within 30 days. The erasure follows the consent, not the request, so
+        // it cannot be withdrawn here; granting the consent again is the member's way back.
+        if (row.kind === 'erase_sensitive' && row.source === 'app') {
+          return stop('illegal_state', 'This erasure follows a consent withdrawal in the app.');
+        }
+        const exports = await rows(
+          tx,
+          sql`SELECT id::text AS id, status::text AS status FROM data_export_requests
+               WHERE privacy_request_id = ${id}::uuid FOR UPDATE`,
+        );
+        if (exports.some((e) => e.status === 'building')) {
+          return stop(
+            'illegal_state',
+            'An export of this request is being built; try once it ends.',
+          );
+        }
+        const dropped = exports
+          .filter((e) => e.status === 'requested' || e.status === 'held')
+          .map((e) => e.id as string);
+        if (dropped.length > 0) {
+          await tx.execute(sql`
+            DELETE FROM data_export_requests WHERE id = ANY(${`{${dropped.join(',')}}`}::uuid[])`);
+        }
+        await tx.execute(sql`
+          UPDATE privacy_requests
+             SET status = 'withdrawn', completed_at = now(),
+                 notes = concat_ws(E'\n', notes, ${`Withdrawn by the requester: ${reason}`}::text),
+                 handled_by = ${adminOf(context)}::uuid
+           WHERE id = ${id}::uuid`);
+        await audit({
+          action: REQUEST_WITHDRAW_ACTION,
+          targetType: TARGET,
+          targetId: id,
+          before: { status: row.status },
+          after: { status: 'withdrawn', completed_at: 'now', exports_dropped: dropped },
           plain: PLAIN,
         });
         return id;
