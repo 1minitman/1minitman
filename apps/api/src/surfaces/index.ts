@@ -140,7 +140,9 @@ import {
 } from '../modules/notifications';
 import { mountLegalAdminRoutes, type LegalRepository } from '../modules/legal-documents';
 import {
+  mountAdminConsentReceiptRoutes,
   mountAdminConsentRoutes,
+  mountConsentReceiptRoutes,
   mountAdminDeletionRoutes,
   mountAdminLegalHoldRoutes,
   mountAdminPrivacyRequestRoutes,
@@ -148,6 +150,8 @@ import {
   mountMemberConsentRoutes,
   mountMemberDeletionRoutes,
   type AdminConsentReads,
+  type AdminConsentReceiptReads,
+  type ConsentReceiptStore,
   type AdminDeletionReads,
   type AdminLegalHoldReads,
   type AdminPrivacyRequestStore,
@@ -390,6 +394,8 @@ export interface SurfaceDeps {
   newsletter?: NewsletterStore;
   /** MOD-15-API-08 (P-0620, TRX-427): the website waitlist. Absent: its routes answer 503. */
   waitlist?: WaitlistStore;
+  /** MOD-16-API-06 (P-0706, TRX-484): W03's consent receipts. Absent: the route answers 503. */
+  consentReceipts?: ConsentReceiptStore;
   // Absent in tests of other surfaces and in the document emitter: the route answers 503.
   /** MOD-01: what the admin-access routes read (`GET /admin/v1/me`). */
   adminAccess: {
@@ -522,6 +528,8 @@ export interface SurfaceDeps {
   privacyDeletions?: AdminDeletionReads;
   privacyLegalHolds?: AdminLegalHoldReads;
   privacyRequests?: AdminPrivacyRequestStore;
+  /** MOD-16-API-06 (P-0706): the consent receipts list; absent, it answers 503. */
+  consentReceiptReads?: AdminConsentReceiptReads;
   privacyRetention?: AdminRetentionReads;
   /** MOD-16-API-03: A36 Exports (`/admin/v1/privacy/exports`, …); absent, they answer 503. */
   privacyExports?: AdminExportStore;
@@ -1063,6 +1071,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       forms,
       ...(deps.waitlist ? { store: deps.waitlist } : {}),
     });
+    // MOD-16-API-06 (P-0706, TRX-484): W03's consent receipts, open during maintenance (0219).
+    mountConsentReceiptRoutes(router, {
+      forms,
+      ...(deps.consentReceipts ? { store: deps.consentReceipts } : {}),
+    });
     // MOD-16-API-01 (P-0575; GAP-MOD16-19, TRX-021): W35's version list.
     mountPublicLegalRoutes(router, { ...(deps.memberSetup ? { setup: deps.memberSetup } : {}) });
     mountUploadRoute(router, { forms, ...(deps.webUploads ?? { appEnv: 'local' }) });
@@ -1233,6 +1246,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
       ...(deps.privacyRequests ? { store: deps.privacyRequests } : {}),
+    });
+    // MOD-16-API-06 (P-0706): the consent receipts list.
+    mountAdminConsentReceiptRoutes(router, {
+      guards: deps.auth.admin,
+      ...(deps.consentReceiptReads ? { reads: deps.consentReceiptReads } : {}),
     });
     // MOD-16-API-05c (P-0704): A36 Retention and Biometrics.
     mountAdminRetentionRoutes(router, {

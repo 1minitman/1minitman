@@ -145,6 +145,8 @@ import {
   createAdminDeletionReads,
   createAdminLegalHoldReads,
   createAdminPrivacyRequestStore,
+  createAdminConsentReceiptReads,
+  createConsentReceiptStore,
   createAdminRetentionReads,
   createMemberConsents,
   createMemberDeletion,
@@ -1201,6 +1203,8 @@ const app = createApp({
       cipher: fieldKeys ? createFieldCipher(fieldKeys) : null,
       appEnv: env.APP_ENV,
     }),
+    // MOD-16-API-06 (P-0706, TRX-484): W03's consent receipts (never an IP or a user agent).
+    consentReceipts: createConsentReceiptStore(database),
     // MOD-11-API-07 (P-0559, TRX-344): the website newsletter (double opt-in, W03 by the outbox).
     newsletter: postgresNewsletterStore({
       database,
@@ -1649,6 +1653,8 @@ const app = createApp({
     privacyDeletions: createAdminDeletionReads(adminDatabase),
     // MOD-16-API-05a (P-0702): A36 legal holds; never the subject's own data.
     privacyLegalHolds: createAdminLegalHoldReads(adminDatabase),
+    // MOD-16-API-06 (P-0706): the consent receipts list.
+    consentReceiptReads: createAdminConsentReceiptReads(adminDatabase),
     // MOD-16-API-05b (P-0703): the A36 register; completing an erase_account request ends the
     // member's sessions through the token service, as "Erase now" does.
     privacyRequests: createAdminPrivacyRequestStore(adminDatabase, {
