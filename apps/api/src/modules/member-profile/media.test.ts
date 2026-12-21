@@ -1,5 +1,11 @@
 import { describe, expect, test } from 'bun:test';
-import { MEDIA_PROCESS_JOB, MediaProcessJobSchema } from '@1minitman/contracts';
+import {
+  MEDIA_PROCESS_JOB,
+  MEDIA_UPLOAD_KINDS,
+  MediaProcessJobSchema,
+  MediaUploadRequestSchema,
+} from '@1minitman/contracts';
+import { Glob } from 'bun';
 import { createMemberGuards, type MemberAuthPorts } from '../../platform/auth';
 import { requestContext } from '../../platform/http/middleware';
 import { errorHandler, notFoundHandler } from '../../platform/http/problem';
@@ -41,6 +47,32 @@ const TYPES = {
 const SIZES = { photo: 100, clip: 200, voice_prompt: 50 };
 
 describe('parseUploadLimits (GAP-MOD04-10)', () => {
+  test('GAP-MOD08-58 (MOD-08 rule 4): voice_intro, chat_voice and chat_image cannot be uploaded, so no unprocessed or unmoderated intro or chat media exists until P-0803 and P-0804', async () => {
+    const request = {
+      mime_type: 'audio/ogg',
+      bytes: 100,
+      sha256: 'a'.repeat(64),
+    };
+    expect(MediaUploadRequestSchema.safeParse({ ...request, kind: 'voice_prompt' }).success).toBe(
+      true,
+    );
+    for (const kind of ['voice_intro', 'chat_voice', 'chat_image']) {
+      expect(MEDIA_UPLOAD_KINDS as readonly string[]).not.toContain(kind);
+      expect(MediaUploadRequestSchema.safeParse({ ...request, kind }).success).toBe(false);
+    }
+    // The upload URL is the API's only writer of media_assets, and it takes the kind from that
+    // request: no other module inserts an asset a member could then send.
+    const writers: string[] = [];
+    const root = new URL('../../', import.meta.url).pathname;
+    for await (const path of new Glob('**/*.ts').scan(root)) {
+      if (path.endsWith('.test.ts')) continue;
+      if (/INSERT\s+INTO\s+media_assets\b/.test(await Bun.file(`${root}${path}`).text())) {
+        writers.push(path);
+      }
+    }
+    expect(writers).toEqual(['modules/member-profile/infrastructure/media-store.ts']);
+  });
+
   test('reads both keys, lower-cases the types and holds a size at the schema ceiling', () => {
     expect(
       parseUploadLimits({ ...TYPES, photo: [' IMAGE/JPEG '] }, { ...SIZES, clip: 500_000_000 }),

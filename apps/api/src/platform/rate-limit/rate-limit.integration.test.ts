@@ -134,6 +134,38 @@ describe.skipIf(!ready)('policies from PostgreSQL', () => {
       });
     }
   });
+
+  test('MOD-08 rule 21: the seeded message limits, 30 a minute and 1,000 a day per member', async () => {
+    // The chat send checks messages.user, then messages.daily (send.ts; send.test.ts proves the
+    // 429). Here the seeded rows themselves: the 31st message in a minute and the 1,001st in a
+    // day are refused, and another member's count is their own.
+    const store = createPolicyStore(postgresPolicySource(database!));
+    await store.reload();
+    const rateLimits: RateLimits = { policies: store, limiter: createMemoryRateLimiter() };
+    const me = `member-${suffix}`;
+    const other = `other-${suffix}`;
+    for (const [policy, max, window] of [
+      ['messages.user', 30, 60],
+      ['messages.daily', 1000, 86400],
+    ] as const) {
+      expect(store.get(policy)).toMatchObject({
+        scope: 'account',
+        maxRequests: max,
+        windowSeconds: window,
+        isActive: true,
+      });
+      for (let i = 1; i <= max; i++) {
+        const check = await checkRateLimit(rateLimits, policy, me, logger);
+        if (check.outcome !== 'allowed') throw new Error(`${policy}: message ${i} refused`);
+      }
+      expect(await checkRateLimit(rateLimits, policy, me, logger)).toMatchObject({
+        outcome: 'limited',
+      });
+      expect(await checkRateLimit(rateLimits, policy, other, logger)).toMatchObject({
+        outcome: 'allowed',
+      });
+    }
+  });
 });
 
 describe.skipIf(!ready)('a changed row changes behaviour without a restart', () => {

@@ -886,6 +886,21 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     executes: 'security.ip_rule.update',
     proof: '../network-rules/network-rules.integration.test.ts',
   },
+  // MOD-17-API-04 (P-0781, TRX-556): a proposal files its response's request and links the
+  // detection; a dismissal is one row (GAP-MOD17-06).
+  'POST /admin/v1/network/detections/{id}/propose': {
+    module: 'MOD-17',
+    writes: [
+      ['network.response.propose', 'security.ip_rule.create.request'],
+      ['network.response.propose', 'security.rate_limit.update.request'],
+    ],
+    proof: '../network-rules/network-detections.integration.test.ts',
+  },
+  'POST /admin/v1/network/detections/{id}/dismiss': {
+    module: 'MOD-17',
+    writes: [['security.detection.dismiss'], []],
+    proof: '../network-rules/network-detections.integration.test.ts',
+  },
   'POST /admin/v1/network/incidents': {
     module: 'MOD-17',
     writes: [['security.incident.create'], []],
@@ -1418,7 +1433,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus the birth-date rectification request (P-0757).
     // Plus the three privacy evidence writes: upload, complete and view (P-0759).
     // Plus MOD-17-API-04's IP rule create and change requests (P-0773).
-    expect(writes.length).toBe(258);
+    // Plus the detection proposal and dismissal (P-0781).
+    expect(writes.length).toBe(260);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
