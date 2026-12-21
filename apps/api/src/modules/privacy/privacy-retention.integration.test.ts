@@ -260,8 +260,9 @@ describe.skipIf(!ready)('A36 Retention and Biometrics on PostgreSQL (MOD-16-API-
   });
 
   test('the registry: every rule from DB-06 §5, every job it names exists, ids unique; runs and rows answered', async () => {
-    expect(RETENTION_REGISTRY).toHaveLength(30);
-    expect(new Set(RETENTION_REGISTRY.map((r) => r.id)).size).toBe(30);
+    // DB-06 §5's 30 rows, and privacy request evidence (P-0759), which DB-06 does not list.
+    expect(RETENTION_REGISTRY).toHaveLength(31);
+    expect(new Set(RETENTION_REGISTRY.map((r) => r.id)).size).toBe(31);
     const names = [...new Set(RETENTION_REGISTRY.flatMap((r) => r.jobs))];
     const found = await owner<{ name: string }[]>`
       SELECT name FROM worker_jobs WHERE name = ANY (${`{${names.join(',')}}`}::text[])`;
@@ -412,7 +413,7 @@ describe.skipIf(!ready)('A36 Retention and Biometrics through the app (MOD-16-AP
     const retention = await get(officer, '/privacy/retention');
     expect(retention.status).toBe(200);
     const body = (await retention.json()) as { rules: unknown[]; checks: { id: string }[] };
-    expect(body.rules).toHaveLength(30);
+    expect(body.rules).toHaveLength(31);
     expect(body.checks.map((c) => c.id)).toEqual(RETENTION_CHECKS.map((c) => c.id));
     const biometrics = await get(officer, '/privacy/biometrics');
     expect(biometrics.status).toBe(200);

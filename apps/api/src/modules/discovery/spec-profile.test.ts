@@ -159,6 +159,34 @@ describe('the spec profile service', () => {
     expect((await liked.view(VIEWER, TARGET)).user_id).toBe(TARGET);
   });
 
+  test('P-0775: a profile shown joins the viewer’s served set; one refused is never recorded', async () => {
+    const recorded: [string, readonly string[]][] = [];
+    const served = {
+      record: (memberId: string, ids: readonly string[]) => {
+        recorded.push([memberId, ids]);
+        return Promise.resolve();
+      },
+    };
+    const shown = createSpecProfiles({
+      reader: reader().reader,
+      signer,
+      consent: consent(false),
+      restrictions: restrictions(false),
+      served,
+    });
+    await shown.view(VIEWER, TARGET);
+    expect(recorded).toEqual([[VIEWER, [TARGET]]]);
+    const hidden = createSpecProfiles({
+      reader: reader({ row: null }).reader,
+      signer,
+      consent: consent(false),
+      restrictions: restrictions(false),
+      served,
+    });
+    expect((await problemOf(() => hidden.view(VIEWER, TARGET)))?.code).toBe('not_found');
+    expect(recorded).toHaveLength(1);
+  });
+
   test('no distance gives no band', async () => {
     const far = specs({ reader: reader({ row: { ...ROW, distanceKm: null } }).reader });
     expect((await far.view(VIEWER, TARGET)).distance_band).toBeNull();

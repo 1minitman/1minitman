@@ -81,6 +81,8 @@ export const PROBLEM_CODES = {
   idempotency_key_reused: def('platform', 409, 'never', 'Idempotency-Key reused'),
   idempotency_in_progress: def('platform', 409, 'backoff', 'Request in progress'),
   rate_limited: def('platform', 429, 'after', 'Too many requests', ['retry_after_seconds']),
+  // P-0771 (MOD-17-API-02): the client IP lies in a live deny rule for this surface.
+  ip_blocked: def('platform', 403, 'never', 'IP blocked'),
   locked: def('platform', 423, 'after', 'Locked', ['until']),
   payload_too_large: def('platform', 413, 'fix', 'Payload too large'),
   unsupported_media_type: def('platform', 415, 'fix', 'Unsupported media type'),
@@ -162,6 +164,8 @@ export const PROBLEM_CODES = {
   duplicate: def('domain', 409, 'fix', 'Duplicate'),
   already_published: def('domain', 409, 'never', 'Already published'),
   deletion_state: def('domain', 409, 'refresh', 'Deletion state'),
+  // P-0757 (MOD-16 rule 28): a rectified birth date would make the member under 18 at sign-up.
+  minor_at_sign_up: def('domain', 409, 'never', 'Minor at sign-up'),
 
   // ---- 4.6 Admin step-up and approval. The standard gives no retry class for these four
   // codes; `never` follows from the client behaviour it states (GAP-MOD00-15).

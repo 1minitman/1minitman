@@ -36,8 +36,8 @@ test('no job is both handled and pending, and none is listed twice', () => {
   // 0125 (TRX-308) + web_uploads.scan from 0138 (TRX-322; 0164, TRX-352, finds it there) +
   // cms.media.process and site.rebuild from 0152 (TRX-058) + contact.route_submissions from 0198
   // (TRX-424) + reports.urgent_notify from 0202 (TRX-432) + abuse.auto_restrict from 0214
-  // (TRX-460); the database test checks the rows.
-  expect(names).toHaveLength(87);
+  // (TRX-460) + privacy_evidence.process from 0222 (TRX-536); the database test checks the rows.
+  expect(names).toHaveLength(88);
 });
 
 test('retention.purge runs media, unsubscribe tokens, report and appeal evidence, then the time-based parts (P-0652, P-0655, P-0736)', () => {
@@ -50,6 +50,7 @@ test('retention.purge runs media, unsubscribe tokens, report and appeal evidence
     ['notifications.history', 'MOD-11'],
     ['support.closed', 'MOD-14'],
     ['meetups.shares', 'MOD-13'],
+    ['privacy-evidence', 'MOD-16'],
   ]);
   expect(jobs.filter((job) => job.name === 'retention.purge')).toHaveLength(1);
 });

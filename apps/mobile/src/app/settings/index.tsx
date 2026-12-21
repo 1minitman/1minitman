@@ -182,6 +182,13 @@ export default function Settings() {
                 onChange={(on) => void save({ show_active_status: on })}
                 testID="settings.activeNow"
               />
+              {/* H5 (P-0751). */}
+              <Row
+                label={t('settings.blocked')}
+                value=""
+                onPress={open('blocked')}
+                testID="settings.blocked"
+              />
             </Section>
             <Section label={t('settings.app')}>
               <Row

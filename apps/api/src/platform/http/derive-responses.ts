@@ -1,4 +1,9 @@
-import { PROBLEM_CODES, type ProblemCode, type SurfaceName } from '@1minitman/contracts';
+import {
+  PROBLEM_CODES,
+  WEBHOOKS_BASE_PATH,
+  type ProblemCode,
+  type SurfaceName,
+} from '@1minitman/contracts';
 import {
   PROBLEM_CODES_EXTENSION,
   problemResponses,
@@ -18,6 +23,8 @@ import {
  * - 429 `rate_limited`: the `rateLimit` middleware of a route with a rate-limit policy.
  * - 503 `maintenance`: the member surface's read-only guard, for a write method on a route not in
  *   its exempt list.
+ * - 403 `ip_blocked`: the IP rule check (MOD-17-API-02, P-0771), for every route of the member and
+ *   public surfaces and under `/webhooks`; the admin surface is MOD-01's check.
  */
 
 /** The methods the read-only guard refuses (as its own `WRITE_METHODS`). */
@@ -68,6 +75,13 @@ export const derivedCodes = (route: DerivableRoute, ctx: DeriveContext = {}): Pr
     !(ctx.readOnlyExempt ?? []).includes(routeKeyOf(ctx.basePath ?? '', route.path))
   ) {
     codes.push('maintenance');
+  }
+  if (
+    ctx.surface === 'member' ||
+    ctx.surface === 'public' ||
+    (ctx.basePath ?? '').startsWith(WEBHOOKS_BASE_PATH)
+  ) {
+    codes.push('ip_blocked');
   }
   return codes;
 };
