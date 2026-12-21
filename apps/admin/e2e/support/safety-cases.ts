@@ -1,0 +1,200 @@
+import { ADMIN_ID, problem, type FakeConsole } from './console-api';
+
+// A14's case queue (P-0788) on the fake API: a few made-up cases; the list's filters and its
+// default order (priority desc, then SLA asc; rule 13); claim, claim-next and release with the
+// API's refusals (another admin's live claim 409 `already_claimed`, a decided case 409
+// `illegal_state`, nothing left 404). Concrete paths per case, so the shared fake stays as it is.
+
+export const OTHER_ADMIN = '00000000-0000-4000-8000-0000000000b3';
+export const REPORT_CASE = '0191a2b3-c4d5-7e6f-8a9b-9c0000000001';
+export const OVERDUE_CASE = '0191a2b3-c4d5-7e6f-8a9b-9c0000000002';
+export const OTHERS_CASE = '0191a2b3-c4d5-7e6f-8a9b-9c0000000003';
+export const MINE_CASE = '0191a2b3-c4d5-7e6f-8a9b-9c0000000004';
+export const DECIDED_CASE = '0191a2b3-c4d5-7e6f-8a9b-9c0000000005';
+export const BADGE_CASE = '0191a2b3-c4d5-7e6f-8a9b-9c0000000006';
+export const GONE_CASE = '0191a2b3-c4d5-7e6f-8a9b-9c0000000099';
+export const SUBJECT = '0191a2b3-c4d5-7e6f-8a9b-9d00000abcd1';
+
+const at = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
+
+type Case = Record<string, unknown> & {
+  id: string;
+  kind: string;
+  status: string;
+  priority: number;
+  country: string | null;
+  sla_due_at: string;
+  overdue: boolean;
+  claimed_by: { admin_id: string; display_name: string } | null;
+  claimed_at: string | null;
+  created_at: string;
+};
+
+const make = (over: Partial<Case> & Pick<Case, 'id'>): Case => ({
+  kind: 'report',
+  status: 'queued',
+  priority: 3,
+  country: 'NG',
+  sla_due_at: at(240),
+  overdue: false,
+  subject: { user_id: SUBJECT, nickname: 'Ada', country: 'NG', erased: false },
+  source_table: 'reports',
+  source_id: '0191a2b3-c4d5-7e6f-8a9b-9e0000000001',
+  report: { public_ref: 'R-1042', reason_key: 'harassment', severity: 3 },
+  claimed_by: null,
+  claimed_at: null,
+  decision: null,
+  decided_at: null,
+  escalated_at: null,
+  pending_approval_id: null,
+  created_at: at(-60),
+  ...over,
+});
+
+const DETAIL_EXTRAS = {
+  auto_decided: false,
+  sampled_for_qa: false,
+  qa: null,
+  history: [],
+  watchers: [],
+  watching: false,
+  age_check: null,
+};
+
+export const answerSafetyCases = (console: FakeConsole) => {
+  const me = { admin_id: ADMIN_ID, display_name: 'Ada Admin' };
+  const other = { admin_id: OTHER_ADMIN, display_name: 'Tobi' };
+  const cases: Case[] = [
+    make({ id: REPORT_CASE, priority: 3, sla_due_at: at(240) }),
+    make({
+      id: OVERDUE_CASE,
+      priority: 5,
+      sla_due_at: at(-30),
+      overdue: true,
+      report: { public_ref: 'R-1043', reason_key: 'threats', severity: 5 },
+    }),
+    make({
+      id: OTHERS_CASE,
+      priority: 4,
+      status: 'claimed',
+      claimed_by: other,
+      claimed_at: at(-10),
+      report: { public_ref: 'R-1044', reason_key: 'spam', severity: 4 },
+    }),
+    make({
+      id: MINE_CASE,
+      priority: 2,
+      status: 'claimed',
+      claimed_by: me,
+      claimed_at: at(-5),
+      report: { public_ref: 'R-1045', reason_key: 'fake_profile', severity: 2 },
+    }),
+    make({
+      id: DECIDED_CASE,
+      priority: 1,
+      status: 'decided',
+      decision: 'warn',
+      decided_at: at(-2),
+      report: { public_ref: 'R-1046', reason_key: 'other', severity: 1 },
+    }),
+    make({
+      id: BADGE_CASE,
+      kind: 'badge_review',
+      priority: 3,
+      source_table: 'badge_applications',
+      report: null,
+      subject: { user_id: null, nickname: 'Gone', country: null, erased: true },
+    }),
+  ];
+  const find = (path: string) => cases.find((item) => path.includes(item.id));
+  const ordered = (items: Case[], sort: string | null) =>
+    [...items].sort((a, b) =>
+      sort === 'created_at:desc'
+        ? b.created_at.localeCompare(a.created_at)
+        : sort === 'sla_due_at:asc'
+          ? a.sla_due_at.localeCompare(b.sla_due_at)
+          : b.priority - a.priority || a.sla_due_at.localeCompare(b.sla_due_at),
+    );
+
+  console.answer('GET /admin/v1/cases', (_body, _state, _path, query) => {
+    let items = [...cases];
+    for (const key of ['kind', 'status', 'country'] as const) {
+      const value = query.get(key);
+      if (value) items = items.filter((item) => item[key] === value);
+    }
+    const priority = query.get('priority');
+    if (priority) items = items.filter((item) => item.priority === Number(priority));
+    const claimed = query.get('claimed_by');
+    if (claimed === 'me') items = items.filter((item) => item.claimed_by?.admin_id === ADMIN_ID);
+    if (claimed === 'unclaimed') items = items.filter((item) => item.claimed_by === null);
+    const overdue = query.get('overdue');
+    if (overdue) items = items.filter((item) => String(item.overdue) === overdue);
+    return {
+      status: 200,
+      json: {
+        items: ordered(items, query.get('sort')),
+        next_cursor: null,
+        prev_cursor: null,
+        has_more: false,
+      },
+    };
+  });
+
+  const claim = (item: Case) => {
+    item.status = 'claimed';
+    item.claimed_by = me;
+    item.claimed_at = new Date().toISOString();
+    return item;
+  };
+
+  console.answer('POST /admin/v1/cases/claim-next', (body) => {
+    const { kind } = body as { kind: string };
+    const next = ordered(
+      cases.filter(
+        (item) => item.kind === kind && item.claimed_by === null && item.status === 'queued',
+      ),
+      null,
+    )[0];
+    return next ? { status: 200, json: claim(next) } : problem(404, 'not_found');
+  });
+
+  for (const id of [...cases.map((item) => item.id), GONE_CASE]) {
+    console.answer(`GET /admin/v1/cases/${id}`, (_body, _state, path) => {
+      const item = find(path);
+      return item
+        ? { status: 200, json: { ...item, ...DETAIL_EXTRAS } }
+        : problem(404, 'not_found');
+    });
+    console.answer(`POST /admin/v1/cases/${id}/claim`, (_body, _state, path) => {
+      const item = find(path);
+      if (!item) return problem(404, 'not_found');
+      if (item.status === 'decided' || item.status === 'closed') {
+        return problem(409, 'illegal_state');
+      }
+      if (item.claimed_by && item.claimed_by.admin_id !== ADMIN_ID) {
+        return problem(409, 'already_claimed');
+      }
+      return { status: 200, json: claim(item) };
+    });
+    console.answer(`POST /admin/v1/cases/${id}/release`, (_body, _state, path) => {
+      const item = find(path);
+      if (!item) return problem(404, 'not_found');
+      if (!item.claimed_by) return problem(409, 'illegal_state');
+      if (item.claimed_by.admin_id !== ADMIN_ID) return problem(409, 'already_claimed');
+      item.status = 'queued';
+      item.claimed_by = null;
+      item.claimed_at = null;
+      return { status: 200, json: item };
+    });
+  }
+  /** Another admin claims a case behind the page's back, for the 409 case. */
+  const claimElsewhere = (id: string) => {
+    const item = cases.find((c) => c.id === id);
+    if (item) {
+      item.status = 'claimed';
+      item.claimed_by = other;
+      item.claimed_at = new Date().toISOString();
+    }
+  };
+  return { cases, claimElsewhere };
+};
