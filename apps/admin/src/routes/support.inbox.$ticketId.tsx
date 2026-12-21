@@ -40,8 +40,10 @@ import { InternalNotes, MemberThread } from '../support/ticket-thread';
 // Admin spec A27 `/support/inbox/:id` (MOD-14-ADM, P-0741; MOD-14 plan §4.3 rules 5, 8–11): the
 // ticket, the member thread and the staff-only notes apart (rule 5), a reply or a note, status,
 // priority and assignee (`If-Match`), merge into another ticket of the same member (rule 9), and
-// escalation to trust and safety (rule 10). The composer warns, never blocks, when the text names
-// a password or a code (rule 11). Every write carries an `Idempotency-Key` and takes step-up when
+// escalation to trust and safety (rule 10). A reply and a note have separate composers (P-0756):
+// the reply box under the thread, the note box inside the staff-only notes panel, each with its
+// own draft and only its own button. The reply box warns, never blocks, when the text names a
+// password or a code (rule 11). Every write carries an `Idempotency-Key` and takes step-up when
 // the API asks for it. The page reads again every 10 seconds while shown (GAP-MOD14-61).
 
 export const Route = createFileRoute('/support/inbox/$ticketId')({
@@ -112,7 +114,10 @@ function Ticket({
   const noteKey = useActionKey();
   const mergeKey = useActionKey();
   const escalateKey = useActionKey();
-  const [text, setText] = useState('');
+  // Two composers, two drafts (P-0756): the reply box can only reply and the box in the notes panel
+  // can only add a note, so a staff note can never go to the member by a mis-click.
+  const [replyText, setReplyText] = useState('');
+  const [noteText, setNoteText] = useState('');
   const [busy, setBusy] = useState<string | undefined>();
   const [draft, setDraft] = useState<TicketDraft>({
     status: ticket.status,
@@ -161,7 +166,7 @@ function Ticket({
   };
 
   const send = async (as: 'reply' | 'note') => {
-    const body = { body: text.trim() };
+    const body = { body: (as === 'reply' ? replyText : noteText).trim() };
     const key = as === 'reply' ? replyKey : noteKey;
     const path =
       as === 'reply'
@@ -173,7 +178,8 @@ function Ticket({
       ),
     );
     if (ok) {
-      setText('');
+      if (as === 'reply') setReplyText('');
+      else setNoteText('');
       toast.show({
         tone: 'success',
         message: t(as === 'reply' ? 'admin.support.reply_sent' : 'admin.support.note_added'),
@@ -298,22 +304,19 @@ function Ticket({
             <h2 id="support-compose" className="mb-2 text-heading-sm font-bold">
               {t('admin.support.compose')}
             </h2>
-            <Field
-              label={t('admin.support.message')}
-              {...(mentionsSecret(text) ? { hint: t('admin.support.secret_warning') } : {})}
-            >
+            <Field label={t('admin.support.message')} hint={t('admin.support.reply_hint')}>
               {(control) => (
                 <TextArea
                   {...control}
-                  value={text}
+                  value={replyText}
                   maxLength={4000}
                   rows={5}
-                  onChange={(event) => setText(event.target.value)}
-                  data-testid="support.text"
+                  onChange={(event) => setReplyText(event.target.value)}
+                  data-testid="support.reply_text"
                 />
               )}
             </Field>
-            {mentionsSecret(text) ? (
+            {mentionsSecret(replyText) ? (
               <p
                 className="mt-1 text-body-sm text-warning"
                 role="status"
@@ -322,18 +325,37 @@ function Ticket({
                 {t('admin.support.secret_warning')}
               </p>
             ) : null}
-            <div className="mt-2 flex flex-wrap gap-2">
+            <div className="mt-2">
               <Button
-                disabled={closed || text.trim() === '' || busy !== undefined}
+                disabled={closed || replyText.trim() === '' || busy !== undefined}
                 loading={busy === 'reply'}
                 onClick={() => void send('reply')}
                 data-testid="support.send_reply"
               >
                 {t('admin.support.send_reply')}
               </Button>
+            </div>
+            {closed ? (
+              <p className="mt-1 text-body-sm text-fg-2">{t('admin.support.closed_hint')}</p>
+            ) : null}
+          </section>
+          <InternalNotes messages={ticket.messages}>
+            <Field label={t('admin.support.note_label')}>
+              {(control) => (
+                <TextArea
+                  {...control}
+                  value={noteText}
+                  maxLength={4000}
+                  rows={3}
+                  onChange={(event) => setNoteText(event.target.value)}
+                  data-testid="support.note_text"
+                />
+              )}
+            </Field>
+            <div className="mt-2">
               <Button
                 variant="secondary"
-                disabled={text.trim() === '' || busy !== undefined}
+                disabled={noteText.trim() === '' || busy !== undefined}
                 loading={busy === 'note'}
                 onClick={() => void send('note')}
                 data-testid="support.add_note"
@@ -341,11 +363,7 @@ function Ticket({
                 {t('admin.support.add_note')}
               </Button>
             </div>
-            {closed ? (
-              <p className="mt-1 text-body-sm text-fg-2">{t('admin.support.closed_hint')}</p>
-            ) : null}
-          </section>
-          <InternalNotes messages={ticket.messages} />
+          </InternalNotes>
         </div>
 
         <aside className="flex flex-col gap-4" data-testid="support.controls">

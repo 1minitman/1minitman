@@ -762,6 +762,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     });
     mountPreferencesRoutes(router, {
       guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
       ...(deps.profilePreferences ? { preferences: deps.profilePreferences } : {}),
     });
     mountMemberPlanChoicesRoutes(router, {

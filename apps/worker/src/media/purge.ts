@@ -302,6 +302,8 @@ export const runMediaPurge = async (
 /** The part `retention.purge` runs (MOD-04's; MOD-16-WRK-03 adds the others). */
 export const mediaRetentionPart = (deps: MediaPurgeDeps): RetentionPart => ({
   name: 'media',
+  // The retention registry rule it enforces (1MM-DB-06 §5; P-0736).
+  rules: ['media_soft_deleted'],
   owner: 'MOD-04',
   async run(context) {
     const result = await runMediaPurge(deps, context);

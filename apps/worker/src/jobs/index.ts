@@ -34,6 +34,7 @@ import { createExportsAdminBuild } from './exports-admin-build';
 import { createExportsAdminPurge } from './exports-admin-purge';
 import { createExportBuild } from './export-build';
 import { deletionRemind } from './deletion-remind';
+import { holdsReview } from './holds-review';
 import { createErasureRun } from './erasure-run';
 import { sensitiveErase } from './sensitive-erase';
 import { createExportsPurge } from './exports-purge';
@@ -54,6 +55,12 @@ import { livenessTemplateSettingsFromProcess } from '../verification/liveness-te
 import { createMediaTranscribe } from './media-transcribe';
 import { createRetentionPurge } from './retention-purge';
 import { mediaRetentionPart } from '../media/purge';
+import {
+  authRecordsRetentionPart,
+  meetupSharesRetentionPart,
+  notificationHistoryRetentionPart,
+  supportRetentionPart,
+} from '../retention/time-purges';
 import type { RetentionPart } from '../retention/parts';
 import { appealEvidenceRetentionPart } from '../retention/appeal-evidence';
 import { reportEvidenceRetentionPart } from '../retention/report-evidence';
@@ -92,6 +99,11 @@ export const retentionParts: RetentionPart[] = [
   unsubscribeTokensRetentionPart(),
   reportEvidenceRetentionPart(),
   appealEvidenceRetentionPart(),
+  // MOD-16-WRK-03 part B (P-0736): DB-06 §5's time-based rules, each its owner's.
+  authRecordsRetentionPart(),
+  notificationHistoryRetentionPart(),
+  supportRetentionPart(),
+  meetupSharesRetentionPart(),
 ];
 
 /**
@@ -169,6 +181,8 @@ export const jobs: JobDefinition[] = [
   // Deletion and erasure (MOD-16-WRK-02, P-0692): the day-7 reminder and the sensitive answers.
   deletionRemind,
   sensitiveErase,
+  // MOD-16-WRK-03 (P-0705): legal holds due for review notify their requester and officers.
+  holdsReview,
   // The erasure engine (MOD-16-WRK-02 part two, P-0697): refuses production until counsel signs.
   createErasureRun({
     media: mediaStorageFromProcess,

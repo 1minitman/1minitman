@@ -51,6 +51,7 @@ describe.skipIf(!ready)('A36 privacy request register on PostgreSQL (MOD-16-API-
   }
   let officer: Who;
   let piiOfficer: Who;
+  let piiOnly: Who;
   let bare: Who;
 
   const role = async (name: string, permissions: string[]) => {
@@ -176,6 +177,7 @@ describe.skipIf(!ready)('A36 privacy request register on PostgreSQL (MOD-16-API-
       await role('dpo_pii', ['privacy.requests', 'users.pii.read']),
     );
     bare = await makeAdmin('bare', await role('reader', ['users.read']));
+    piiOnly = await makeAdmin('piionly', await role('pii_only', ['users.pii.read']));
     const base = testAppDeps();
     adminApp = createApp({
       ...base,
@@ -490,5 +492,44 @@ describe.skipIf(!ready)('A36 privacy request register on PostgreSQL (MOD-16-API-
       404,
     );
     expect((await call(bare, 'GET', '/privacy/requests')).status).toBe(403);
+  });
+
+  test('P-0713 (GAP-MOD16-55): the reveal shows the address to a holder of both permissions, no-store and audited; 403 without either; 404 and a denied row for an unknown request', async () => {
+    const address = 'reveal.synthetic@example.test';
+    const id = (await create({ kind: 'access', contact_email: address })).value.id as string;
+    const reveal = (who: Who, target = id) =>
+      call(who, 'POST', `/privacy/requests/${target}/reveal`, { reason: REASON });
+
+    const shown = await reveal(piiOfficer);
+    expect(shown.status).toBe(200);
+    expect(shown.headers.get('cache-control')).toBe('no-store');
+    const body = await json(shown);
+    expect(body).toMatchObject({ request_id: id, contact_email: address });
+    expect(Date.parse(body.reveal_until as string)).toBeGreaterThan(Date.now());
+    expect(await audits(id)).toEqual(['privacy.request.create', 'privacy.request.reveal']);
+    // The reveal row names the field and never holds the value (review of #696).
+    const [row] = (await database.db.execute(sql`
+      SELECT before, after, coalesce(before::text, '') || coalesce(after::text, '') AS text
+        FROM admin_audit_log
+       WHERE target_id = ${id} AND action = 'privacy.request.reveal'`)) as unknown as {
+      before: unknown;
+      after: unknown;
+      text: string;
+    }[];
+    expect(row!.before).toBeNull();
+    expect(row!.after).toEqual({ revealed: ['contact_email'] });
+    expect(row!.text).not.toContain(address);
+
+    // privacy.requests alone, or users.pii.read alone, is not enough.
+    expect((await reveal(officer)).status).toBe(403);
+    expect((await reveal(piiOnly)).status).toBe(403);
+    expect(await audits(id)).toEqual(['privacy.request.create', 'privacy.request.reveal']);
+
+    const unknown = crypto.randomUUID();
+    expect((await reveal(piiOfficer, unknown)).status).toBe(404);
+    expect(await audits(unknown)).toEqual(['privacy.request.reveal.denied']);
+    // The register itself still masks it.
+    const listed = await json(await call(piiOfficer, 'GET', `/privacy/requests/${id}`));
+    expect(listed).toMatchObject({ contact_email_masked: true });
   });
 });

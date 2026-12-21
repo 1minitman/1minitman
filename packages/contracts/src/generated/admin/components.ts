@@ -7029,6 +7029,16 @@ export interface components {
         AdminPrivacyRequestReject: {
             reason: string;
         };
+        AdminPrivacyRequestReveal: {
+            /** Format: uuid */
+            request_id: string;
+            contact_email: string | null;
+            /** Format: date-time */
+            reveal_until: string;
+        };
+        AdminPrivacyRequestRevealRequest: {
+            reason: string;
+        };
         AdminPrivacyRetention: {
             /** @description False when the job queue cannot be read (no worker yet, or no grant): runs are then null. */
             runs_available: boolean;
