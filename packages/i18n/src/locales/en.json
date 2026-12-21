@@ -4300,5 +4300,17 @@
   "pm8.pending": "Being checked. Others see it once it passes.",
   "pm8.rejected": "Our review removed this answer. Try another.",
   "pm8.offline": "You need a connection to change your prompts.",
-  "h6.help": "Help"
+  "h6.help": "Help",
+  "pm8.mode.text": "Write",
+  "pm8.mode.voice": "Record",
+  "pm8.voice.hint": "Up to {cap} seconds. You can listen before you save.",
+  "pm8.voice.record": "Start recording",
+  "pm8.voice.recordingTimer": "Recording · {elapsed} of {cap} s",
+  "pm8.voice.stop": "Stop",
+  "pm8.voice.play": "Play",
+  "pm8.voice.again": "Record again",
+  "pm8.voice.uploading": "Saving your voice answer…",
+  "pm8.voice.pending": "Your voice answer is still being processed. Try saving again in a moment.",
+  "pm8.voice.denied": "Microphone access is off for 1minitman.",
+  "pm8.voice.settings": "Open Settings"
 }
