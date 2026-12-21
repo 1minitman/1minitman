@@ -1,7 +1,7 @@
 import { createDatabase, withMemberTx, type Database } from '@1minitman/db';
 import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { RedisClient } from 'bun';
-import { afterAll, beforeAll, describe, expect, spyOn, test as bunTest } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { sql } from 'drizzle-orm';
 import { createHash, generateKeyPairSync } from 'node:crypto';
 import {
@@ -88,17 +88,6 @@ const phoneSender: CodePhoneSender = {
 };
 const lastCode = () => sent.at(-1)!.code;
 const otherCode = (code: string) => (code === '000000' ? '000001' : '000000');
-
-/**
- * Every test here verifies or hashes at the production argon2 cost (sign-in, re-auth, a password
- * change), and some do it several times. Alone the file passes well inside bun's 5 s default, but
- * under a full api run the same work can pass it (rule 27's log scan, the re-auth window and N19
- * timed out; P-0720, TRX-500). Each test of this file gets 20 s unless it names its own; the
- * argon2 parameters and every assertion are unchanged.
- */
-const SLOW_TEST_MS = 20_000;
-const test = (name: string, fn: () => unknown, timeout: number = SLOW_TEST_MS) =>
-  bunTest(name, fn as () => Promise<void>, timeout);
 
 /** One argon2 hash of the test password for every fixture in this file: each hash costs
  * ~130 ms, and no test here tells two records apart by their hash. */
