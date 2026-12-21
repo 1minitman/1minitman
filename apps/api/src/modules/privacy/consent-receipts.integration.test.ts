@@ -19,6 +19,10 @@ const CURRENT = `${major}.1`;
 const OLDER = `${major}.0`;
 const IN_REVIEW = `${major}.2`;
 const DRAFT = `${major}.3`;
+/** Approved, with a past `published_at`: only the status refuses it. */
+const APPROVED = `${major}.4`;
+/** Published, but `published_at` still ahead: only the time refuses it. */
+const NOT_YET = `${major}.5`;
 
 describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)('consent receipts on PostgreSQL', () => {
   let member: Database;
@@ -36,21 +40,25 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)('consent receipts on Postg
         await tx`SET LOCAL session_replication_role = replica`;
         await tx`
           INSERT INTO legal_documents (kind, version, locale, title, short_version_md, body_md,
-                                       status, published_at, archived_at)
+                                       status, published_at, archived_at, approved_by)
           VALUES ('cookies', ${version}, 'en', 'Cookie policy', 'Short.', 'Body.',
                   ${status}::content_status_t,
                   CASE WHEN ${publishedDaysAgo}::int IS NOT NULL
                        THEN now() - make_interval(days => ${publishedDaysAgo}::int) END,
-                  CASE WHEN ${status} = 'archived' THEN now() END)`;
+                  CASE WHEN ${status} = 'archived' THEN now() END,
+                  CASE WHEN ${status} = 'approved' THEN ${crypto.randomUUID()}::uuid END)`;
       });
     await doc(OLDER, 'archived', 30);
     await doc(CURRENT, 'published', 1);
     await doc(IN_REVIEW, 'in_review', null);
     await doc(DRAFT, 'draft', null);
+    await doc(APPROVED, 'approved', 2);
+    await doc(NOT_YET, 'published', -2);
   });
   afterAll(async () => {
     await owner`DELETE FROM legal_documents WHERE kind = 'cookies'
-                 AND version IN (${CURRENT}, ${OLDER}, ${IN_REVIEW}, ${DRAFT})`;
+                 AND version IN (${CURRENT}, ${OLDER}, ${IN_REVIEW}, ${DRAFT}, ${APPROVED},
+                                 ${NOT_YET})`;
     await owner.end();
     await member.close();
     await admin.close();
@@ -114,10 +122,10 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)('consent receipts on Postg
     expect(rows[0]!.choices).toEqual({ analytics: false, marketing: false });
   });
 
-  test('versions: an earlier published one passes; in review, draft and unknown ones store nothing', async () => {
+  test('versions: an earlier published one passes; in review, draft, approved with a past published_at, published from tomorrow and unknown ones store nothing', async () => {
     const older = receipt({ policyVersion: OLDER });
     expect(await store().record(older)).toBe('recorded');
-    for (const policyVersion of [IN_REVIEW, DRAFT, `${major}.9`]) {
+    for (const policyVersion of [IN_REVIEW, DRAFT, APPROVED, NOT_YET, `${major}.9`]) {
       const input = receipt({ policyVersion });
       expect(await store().record(input)).toBe('unknown_version');
       expect(await stored(input.receiptId)).toHaveLength(0);
