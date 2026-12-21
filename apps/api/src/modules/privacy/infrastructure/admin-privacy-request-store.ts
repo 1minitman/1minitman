@@ -5,6 +5,7 @@ import { pgTable, timestamp, uuid } from 'drizzle-orm/pg-core';
 import { ProblemError } from '../../../platform/errors';
 import { defineKeysetList } from '../../../platform/pagination';
 import { withAuditedAdminTx, type AuditContext } from '../../admin-access';
+import { REVEAL_SECONDS_KEY, revealSeconds } from '../../member-administration';
 import type {
   AdminPrivacyRequest,
   AdminPrivacyRequestStore,
@@ -25,6 +26,9 @@ export const REQUEST_CREATE_ACTION = 'privacy.request.create';
 export const REQUEST_UPDATE_ACTION = 'privacy.request.update';
 export const REQUEST_COMPLETE_ACTION = 'privacy.request.complete';
 export const REQUEST_REJECT_ACTION = 'privacy.request.reject';
+/** P-0713 (GAP-MOD16-55): the audited reveal of a requester's address, and its refusal. */
+export const REQUEST_REVEAL_ACTION = 'privacy.request.reveal';
+export const REQUEST_REVEAL_DENIED_ACTION = 'privacy.request.reveal.denied';
 const TARGET = 'privacy_requests';
 /** The 14-day grace of rule 30, as `ck_deletion_schedule` [SQL] fixes it for this source. */
 const GRACE = sql`interval '14 days'`;
@@ -365,6 +369,66 @@ export const createAdminPrivacyRequestStore = (
         });
         return id;
       }),
+
+    async holdsRequests(adminId) {
+      const [who] = await rows(
+        database.db,
+        sql`SELECT EXISTS (SELECT 1 FROM v_admin_effective_permissions
+                            WHERE admin_id = ${adminId}::uuid AND permission_key = 'privacy.requests'
+                              AND scope_kind = 'global') AS holds`,
+      );
+      return who?.holds === true;
+    },
+
+    // P-0713 (GAP-MOD16-55), as MOD-05's reveal: one row naming the field, never its value, in the
+    // transaction that reads it; an unknown request writes the `.denied` row in its own.
+    async reveal(context, id) {
+      // An unknown request ends the reveal's transaction before any audit row (the audited
+      // transaction refuses one that writes none); the denied row is then written in its own.
+      class Unknown extends Error {}
+      try {
+        return await withAuditedAdminTx(database, context, async (tx, audit) => {
+          const [row] = await rows(
+            tx,
+            sql`SELECT contact_email::text AS contact_email FROM privacy_requests
+               WHERE id = ${id}::uuid`,
+          );
+          if (!row) throw new Unknown();
+          await audit({
+            action: REQUEST_REVEAL_ACTION,
+            targetType: TARGET,
+            targetId: id,
+            revealed: ['contact_email'],
+          });
+          const [window] = await rows(
+            tx,
+            sql`SELECT value, min_value AS min, max_value AS max FROM remote_config
+               WHERE key = ${REVEAL_SECONDS_KEY}`,
+          );
+          const seconds = revealSeconds(
+            window ? { value: window.value, min: window.min, max: window.max } : null,
+          );
+          return {
+            request_id: id,
+            contact_email: (row.contact_email as string | null) ?? null,
+            reveal_until: new Date(Date.now() + seconds * 1000).toISOString(),
+          };
+        });
+      } catch (error) {
+        if (!(error instanceof Unknown)) throw error;
+      }
+      await withAuditedAdminTx(database, context, (_tx, audit) =>
+        audit({
+          action: REQUEST_REVEAL_DENIED_ACTION,
+          targetType: TARGET,
+          targetId: id,
+          before: null,
+          after: { requested: ['contact_email'], cause: 'not_found' },
+          plain: ['requested', 'cause'],
+        }),
+      );
+      return null;
+    },
 
     reject: (context, id, reason) =>
       write(context, async (tx, audit) => {

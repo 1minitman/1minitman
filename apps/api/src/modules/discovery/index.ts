@@ -153,6 +153,9 @@ export { visibleToViewer } from './infrastructure/visibility';
 export {
   createHideList,
   createSpecProfiles,
+  HIDDEN_LIST,
+  type HiddenRow,
+  type HideListDeps,
   type HiddenProfiles,
   type HideList,
   type SpecProfile,

@@ -201,6 +201,13 @@ export const NAVIGATION: NavGroup[] = [
         milestone: 'M6',
         permission: 'support.tickets',
       },
+      {
+        label: 'admin.nav.support_macros',
+        to: '/support/macros',
+        module: 'A27',
+        milestone: 'M6',
+        permission: 'macros.manage',
+      },
     ],
   },
   {

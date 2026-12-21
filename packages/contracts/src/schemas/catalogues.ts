@@ -389,6 +389,11 @@ export const MemberReportReasonOptionSchema = z.object({
   key: z.string(),
   label_key: z.string(),
   sort: z.number().int(),
+  /**
+   * `report_reasons.human_within_1h` (GAP-MOD09-10, P-0753): a person reviews this reason within
+   * the hour, so the report sheet can say so before the member sends it.
+   */
+  human_within_1h: z.boolean(),
 });
 /** Every active effect with its `min_role`; the client shows the ones above the member locked. */
 export const MemberMessageEffectOptionSchema = z.object({

@@ -159,6 +159,8 @@ export const reportEvidenceRetentionPart = (
   options: Pick<ReportEvidenceOptions, 'batchSize' | 'onlyReportIds'> = {},
 ): RetentionPart => ({
   name: 'report-evidence',
+  // The retention registry rule it enforces (1MM-DB-06 §5; P-0736).
+  rules: ['evidence'],
   owner: 'MOD-09',
   async run(context: JobContext) {
     const counts = await purgeReportEvidence(context.database, {

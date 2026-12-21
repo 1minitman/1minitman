@@ -35,16 +35,21 @@ test('no job is both handled and pending, and none is listed twice', () => {
   // from 0113 (TRX-293) + media.evidence_purge from 0114 (TRX-294) + billing.disputes_sync from
   // 0125 (TRX-308) + web_uploads.scan from 0138 (TRX-322; 0164, TRX-352, finds it there) +
   // cms.media.process and site.rebuild from 0152 (TRX-058) + contact.route_submissions from 0198
-  // (TRX-424) + reports.urgent_notify from 0202 (TRX-432); the database test checks the rows.
-  expect(names).toHaveLength(86);
+  // (TRX-424) + reports.urgent_notify from 0202 (TRX-432) + abuse.auto_restrict from 0214
+  // (TRX-460); the database test checks the rows.
+  expect(names).toHaveLength(87);
 });
 
-test('retention.purge runs media, unsubscribe tokens, report evidence, then appeal evidence (P-0652, P-0655)', () => {
+test('retention.purge runs media, unsubscribe tokens, report and appeal evidence, then the time-based parts (P-0652, P-0655, P-0736)', () => {
   expect(retentionParts.map((part) => [part.name, part.owner])).toEqual([
     ['media', 'MOD-04'],
     ['notifications.unsubscribe_tokens', 'MOD-11'],
     ['report-evidence', 'MOD-09'],
     ['appeal-evidence', 'MOD-09'],
+    ['auth.records', 'MOD-03'],
+    ['notifications.history', 'MOD-11'],
+    ['support.closed', 'MOD-14'],
+    ['meetups.shares', 'MOD-13'],
   ]);
   expect(jobs.filter((job) => job.name === 'retention.purge')).toHaveLength(1);
 });
