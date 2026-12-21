@@ -2,6 +2,7 @@ import { withMemberTx, type Database, type Tx } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import type {
   HiddenProfiles,
+  HiddenRow,
   SpecProfileReader,
   SpecProfileRow,
 } from '../application/spec-profile';
@@ -140,5 +141,52 @@ export const postgresHiddenProfiles = (database: Database): HiddenProfiles => ({
         sql`SELECT EXISTS (SELECT 1 FROM users WHERE id = ${targetId}::uuid) AS known`,
       );
       return known?.known ? 'shown' : 'missing';
+    }),
+  // As the viewer: `profiles_read`, `profile_media_shown_read` and `media_assets_shown_read` give
+  // the nickname and main photo only of someone still shown to them, so a member blocked either
+  // way or hidden by their profile comes back with neither. A member deleted since is checked
+  // here, as list_my_blocks() checks it (RLS leaves their profile row readable until erasure).
+  // The row stays in every case, so they can be shown again (P-0752).
+  list: (viewerId, input) =>
+    withMemberTx(database, viewerId, async (tx) => {
+      const after = input.cursor
+        ? sql`AND (hp.created_at, hp.hidden_user_id) <
+                  (timestamptz 'epoch' + (${input.cursor.key}::bigint / 1000000) * interval '1 second'
+                     + (${input.cursor.key}::bigint % 1000000) * interval '1 microsecond',
+                   ${input.cursor.id}::uuid)`
+        : sql``;
+      const found = await rows<{
+        user_id: string;
+        hidden_at: string;
+        hidden_key: string;
+        nickname: string | null;
+        main_photo: string | null;
+      }>(
+        tx,
+        sql`
+        SELECT hp.hidden_user_id::text AS user_id, hp.created_at AS hidden_at,
+               ((extract(epoch from hp.created_at) * 1000000)::bigint)::text AS hidden_key,
+               CASE WHEN gone THEN NULL ELSE p.nickname END AS nickname,
+               CASE WHEN gone THEN NULL ELSE
+                 (SELECT a.id::text FROM profile_media pm JOIN media_assets a ON a.id = pm.media_id
+                   WHERE pm.user_id = hp.hidden_user_id AND pm.is_main AND a.status = 'active'
+                     AND a.moderation_status = 'approved' AND a.deleted_at IS NULL LIMIT 1)
+               END AS main_photo
+          FROM hidden_profiles hp
+          LEFT JOIN users u ON u.id = hp.hidden_user_id
+          CROSS JOIN LATERAL (SELECT (u.id IS NULL OR u.status = 'deleted'
+                                      OR u.deleted_at IS NOT NULL) AS gone) g
+          LEFT JOIN profiles p ON p.user_id = hp.hidden_user_id
+         WHERE hp.user_id = ${viewerId}::uuid ${after}
+         ORDER BY hp.created_at DESC, hp.hidden_user_id DESC
+         LIMIT ${input.limit}`,
+      );
+      return found.map((row): HiddenRow => ({
+        userId: row.user_id,
+        hiddenAt: new Date(row.hidden_at).toISOString(),
+        key: row.hidden_key,
+        nickname: row.nickname,
+        mainPhotoMediaId: row.main_photo,
+      }));
     }),
 });
