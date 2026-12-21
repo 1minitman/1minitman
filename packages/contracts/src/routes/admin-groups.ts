@@ -118,6 +118,12 @@ export const adminGroupRemoveRoute = action(
   '→ `removed`; case decision `remove_group`. Audit `group.remove`.',
   ['illegal_state'],
 );
+export const adminGroupDismissReportsRoute = action(
+  'dismiss-reports',
+  'Keep a group and dismiss its reports',
+  'P-0746 (GAP-MOD12-48): the group stays as it is; the open review cases of its reports are decided `dismiss` and their reports resolved `dismissed`. 409 `illegal_state` when no report of the group is open. Audit `group.reports.dismiss`.',
+  ['illegal_state'],
+);
 
 export const adminGroupTransferRoute = createRoute({
   ...base,
@@ -172,6 +178,7 @@ export const GROUP_ADMIN_ROUTES = [
   adminGroupPauseRoute,
   adminGroupResumeRoute,
   adminGroupRemoveRoute,
+  adminGroupDismissReportsRoute,
   adminGroupTransferRoute,
   adminGroupRequestRenameRoute,
   adminGroupMemberRemoveRoute,

@@ -7,15 +7,18 @@ import { requestContext } from '../../platform/http/middleware';
 import { errorHandler } from '../../platform/http/problem';
 import { createRouter } from '../../platform/http/router';
 import { createLogger } from '../../platform/logger';
+import { createCursorCodec } from '../../platform/pagination';
 import {
   canOpenFullProfile,
   createHideList,
   createSpecProfiles,
+  HIDDEN_LIST,
   incognitoAllows,
   mountHideRoutes,
   mountSpecProfileRoute,
   type CardPhotoSigner,
   type HiddenProfiles,
+  type HiddenRow,
   type HideList,
   type RestrictionCheck,
   type SpecConsent,
@@ -156,24 +159,141 @@ describe('the spec profile service', () => {
     expect((await liked.view(VIEWER, TARGET)).user_id).toBe(TARGET);
   });
 
+  test('P-0775: a profile shown joins the viewer’s served set; one refused is never recorded', async () => {
+    const recorded: [string, readonly string[]][] = [];
+    const served = {
+      record: (memberId: string, ids: readonly string[]) => {
+        recorded.push([memberId, ids]);
+        return Promise.resolve();
+      },
+    };
+    const shown = createSpecProfiles({
+      reader: reader().reader,
+      signer,
+      consent: consent(false),
+      restrictions: restrictions(false),
+      served,
+    });
+    await shown.view(VIEWER, TARGET);
+    expect(recorded).toEqual([[VIEWER, [TARGET]]]);
+    const hidden = createSpecProfiles({
+      reader: reader({ row: null }).reader,
+      signer,
+      consent: consent(false),
+      restrictions: restrictions(false),
+      served,
+    });
+    expect((await problemOf(() => hidden.view(VIEWER, TARGET)))?.code).toBe('not_found');
+    expect(recorded).toHaveLength(1);
+  });
+
   test('no distance gives no band', async () => {
     const far = specs({ reader: reader({ row: { ...ROW, distanceKm: null } }).reader });
     expect((await far.view(VIEWER, TARGET)).distance_band).toBeNull();
   });
 });
 
+const hiddenCodec = () => createCursorCodec({ ...HIDDEN_LIST, kind: 'timestamp' });
+
 describe('the hide list', () => {
-  const store = (hide: 'hidden' | 'missing', unhide: 'shown' | 'missing'): HiddenProfiles => ({
+  const store = (
+    hide: 'hidden' | 'missing',
+    unhide: 'shown' | 'missing',
+    listed: HiddenRow[] = [],
+    asked: unknown[] = [],
+  ): HiddenProfiles => ({
     hide: () => Promise.resolve(hide),
     unhide: () => Promise.resolve(unhide),
+    list: (viewer, input) => {
+      asked.push([viewer, input]);
+      return Promise.resolve(listed.slice(0, input.limit));
+    },
   });
+  const plain = { codec: hiddenCodec() };
 
   test('hidden and shown again; a member that cannot be hidden or is unknown is 404', async () => {
-    await createHideList(store('hidden', 'shown')).hide(VIEWER, TARGET);
-    await createHideList(store('hidden', 'shown')).unhide(VIEWER, TARGET);
-    const missing = createHideList(store('missing', 'missing'));
+    await createHideList(store('hidden', 'shown'), plain).hide(VIEWER, TARGET);
+    await createHideList(store('hidden', 'shown'), plain).unhide(VIEWER, TARGET);
+    const missing = createHideList(store('missing', 'missing'), plain);
     expect((await problemOf(() => missing.hide(VIEWER, TARGET)))?.code).toBe('not_found');
     expect((await problemOf(() => missing.unhide(VIEWER, TARGET)))?.code).toBe('not_found');
+  });
+
+  const row = (n: number, over: Partial<HiddenRow> = {}): HiddenRow => ({
+    userId: `0190a8a4-0000-7000-8000-00000000075${n}`,
+    hiddenAt: `2026-12-2${n}T10:00:00.000Z`,
+    key: String(1_766_000_000_000_000 - n),
+    nickname: `Hid${n}`,
+    mainPhotoMediaId: `0190a8a4-0000-7000-8000-0000000007a${n}`,
+    ...over,
+  });
+
+  test('GET /v1/me/hidden (P-0752): a page, newest first as stored, the next cursor from its last row', async () => {
+    const asked: unknown[] = [];
+    const rows = [row(1), row(2), row(3)];
+    const signed: unknown[] = [];
+    const list = createHideList(store('hidden', 'shown', rows, asked), {
+      codec: hiddenCodec(),
+      signer: {
+        sign: (input) => {
+          signed.push(input);
+          return input.mediaId.endsWith('a2')
+            ? Promise.reject(new Error('no rendition'))
+            : Promise.resolve({
+                url: `https://v/${input.mediaId}`,
+                expiresAt: '2099-01-01T00:00:00.000Z',
+              });
+        },
+      },
+    });
+    const page = await list.list(VIEWER, { limit: 2 });
+    // One more than the page is read, to know whether there is more.
+    expect(asked).toEqual([[VIEWER, { cursor: null, limit: 3 }]]);
+    expect(page.items).toEqual([
+      {
+        user_id: rows[0]!.userId,
+        nickname: 'Hid1',
+        photo_url: `https://v/${rows[0]!.mainPhotoMediaId}`,
+        photo_url_expires_at: '2099-01-01T00:00:00.000Z',
+        hidden_at: rows[0]!.hiddenAt,
+      },
+      // A photo that will not sign is left out.
+      {
+        user_id: rows[1]!.userId,
+        nickname: 'Hid2',
+        photo_url: null,
+        photo_url_expires_at: null,
+        hidden_at: rows[1]!.hiddenAt,
+      },
+    ]);
+    expect(page.has_more).toBe(true);
+    // The cursor carries the last row's key and id, and reads back as the store's position.
+    const next = await list.list(VIEWER, { limit: 2, cursor: page.next_cursor! });
+    expect(asked.at(-1)).toEqual([
+      VIEWER,
+      { cursor: { key: rows[1]!.key, id: rows[1]!.userId }, limit: 3 },
+    ]);
+    expect(next.items).toHaveLength(2);
+    // Someone no longer shown: nickname and photo null, the row kept; no signer: no photo.
+    const gone = await createHideList(
+      store('hidden', 'shown', [row(4, { nickname: null, mainPhotoMediaId: null })]),
+      plain,
+    ).list(VIEWER, { limit: 20 });
+    expect(gone).toMatchObject({
+      items: [{ nickname: null, photo_url: null, photo_url_expires_at: null }],
+      next_cursor: null,
+      has_more: false,
+    });
+    // A cursor from another list is refused, never queried.
+    const other = createCursorCodec({
+      list: 'member.blocked',
+      sort: 'created_at:desc',
+      kind: 'timestamp',
+    });
+    const foreign = other.encode({ key: rows[0]!.key, id: rows[0]!.userId, toward: 'next' });
+    expect((await problemOf(() => list.list(VIEWER, { limit: 2, cursor: foreign })))?.code).toBe(
+      'validation',
+    );
   });
 });
 
@@ -198,6 +318,8 @@ describe('the D4 routes', () => {
   test('hide and unhide answer 204 for the signed-in member and the path id; 404 passes through', async () => {
     const calls: unknown[] = [];
     const hideList: HideList = {
+      list: () =>
+        Promise.resolve({ items: [], next_cursor: null, prev_cursor: null, has_more: false }),
       hide: (viewer, target) => {
         calls.push(['hide', viewer, target]);
         return Promise.resolve();
@@ -219,6 +341,35 @@ describe('the D4 routes', () => {
       ['unhide', VIEWER, TARGET],
       ['unhide', VIEWER, VIEWER],
     ]);
+  });
+
+  test('GET /v1/me/hidden answers the signed-in member’s page; the limit is validated', async () => {
+    const asked: unknown[] = [];
+    const hideList: HideList = {
+      hide: () => Promise.resolve(),
+      unhide: () => Promise.resolve(),
+      list: (viewer, query) => {
+        asked.push([viewer, query]);
+        return Promise.resolve({
+          items: [],
+          next_cursor: null,
+          prev_cursor: null,
+          has_more: false,
+        });
+      },
+    };
+    const app = appWith({ hideList });
+    const res = await app.request('/v1/me/hidden?limit=50');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      items: [],
+      next_cursor: null,
+      prev_cursor: null,
+      has_more: false,
+    });
+    expect(asked).toEqual([[VIEWER, { limit: 50 }]]);
+    expect((await app.request('/v1/me/hidden?limit=7')).status).toBe(422);
+    expect((await appWith({}).request('/v1/me/hidden')).status).toBe(503);
   });
 
   test('the profile read, once mounted, answers the service’s profile', async () => {

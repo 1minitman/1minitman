@@ -105,7 +105,7 @@ const isoOf = (value: unknown): string | null => {
  * `{id, from, kind, body, created_at}` with `from` `'reporter'`, `'reported'` or null (a system
  * message, or a sender whose account is gone) and `body` null for a message deleted for everyone.
  * Senders are shown as roles only (Risk 6); an element without a readable time is left out.
- * `group_message_snapshot` has no agreed shape yet (GAP-MOD09-35) and reads through the same path.
+ * `group_message_snapshot` (0217, P-0738) has the same shape, other senders as `other_member`.
  */
 export const snapshotMessages = (snapshot: unknown): EvidenceMessage[] => {
   if (!Array.isArray(snapshot)) return [];

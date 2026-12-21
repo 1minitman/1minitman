@@ -22,6 +22,7 @@ const observation = (overrides: Partial<RequestObservation> = {}): RequestObserv
   ipPrefix: '192.0.2.0/24',
   appVersion: '1.2.3',
   errorCode: null,
+  userAgentFamily: 'okhttp',
   ...overrides,
 });
 
@@ -103,6 +104,47 @@ describe('request metrics', () => {
     expect(row).toMatchObject({ statusClass: 5, p50Ms: 0, bytesIn: 0 });
   });
 
+  test('P-0772: one IP row per minute, prefix, ASN (0), country, route and user-agent family; none without a prefix', () => {
+    const metrics = createRequestMetrics({ random: () => 0.5 });
+    metrics.record(observation({ latencyMs: 10 }));
+    metrics.record(observation({ latencyMs: 30, status: 404 }));
+    metrics.record(observation({ latencyMs: 50, status: 429 }));
+    metrics.record(observation({ latencyMs: 70, status: 503 }));
+    metrics.record(observation({ userAgentFamily: 'curl' }));
+    metrics.record(observation({ ipPrefix: null }));
+    const { ipRollups } = metrics.drain(T0 + 60_000);
+    expect(ipRollups).toHaveLength(2);
+    const okhttp = ipRollups.find((r) => r.userAgentFamily === 'okhttp')!;
+    expect(okhttp).toEqual({
+      bucketStart: new Date(T0),
+      ipPrefix: '192.0.2.0/24',
+      asn: 0,
+      country: 'NG',
+      routeKey: '/v1/things/:id',
+      userAgentFamily: 'okhttp',
+      requests: 4,
+      errors: 1,
+      rateLimited: 1,
+      status4xx: 2,
+      status5xx: 1,
+      p50Ms: 30,
+      p95Ms: 70,
+      p99Ms: 70,
+      bytesOut: 400,
+    });
+    expect(ipRollups.find((r) => r.userAgentFamily === 'curl')!.requests).toBe(1);
+  });
+
+  test('P-0772: a sample carries the ASN (0) and the user-agent family', () => {
+    const metrics = createRequestMetrics({ random: () => 0 });
+    metrics.record(observation({ userAgentFamily: 'Safari' }));
+    expect(metrics.drain(T0 + 60_000).samples[0]).toMatchObject({
+      asn: 0,
+      userAgentFamily: 'Safari',
+      ipPrefix: '192.0.2.0/24',
+    });
+  });
+
   test('a broken observation never throws', () => {
     const metrics = createRequestMetrics();
     expect(() => metrics.record(null as unknown as RequestObservation)).not.toThrow();
@@ -113,6 +155,7 @@ describe('request metrics', () => {
     noopRequestMetrics.record(observation());
     expect(noopRequestMetrics.drain(Number.POSITIVE_INFINITY)).toEqual({
       rollups: [],
+      ipRollups: [],
       samples: [],
     });
   });

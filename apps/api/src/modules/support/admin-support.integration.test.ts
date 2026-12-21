@@ -708,6 +708,46 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('support inbox on PostgreS
     expect(JSON.stringify({ detail, queue })).not.toContain(address);
   });
 
+  test('P-0761: the conversation carries the member’s nickname and locale; nulls for a contact, a member with no profile, and a deleted member; out of scope stays 404', async () => {
+    const agent = await newAdmin();
+    const memberId = await newMember();
+    await owner`UPDATE users SET locale = 'pcm' WHERE id = ${memberId}::uuid`;
+    await owner`
+      INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention)
+      VALUES (${memberId}::uuid, 'Adaeze', DATE '1995-01-01', 'woman', 'men', 'long_term')`;
+    const id = await memberTicket(memberId);
+    const detail = (await store().detail(actor(agent), id.id))!;
+    expect(detail.member).toEqual({ member_nickname: 'Adaeze', member_locale: 'pcm' });
+
+    // No profile yet: the locale, no nickname.
+    const bare = await newMember();
+    const bareTicket = await memberTicket(bare);
+    expect((await store().detail(actor(agent), bareTicket.id))!.member).toEqual({
+      member_nickname: null,
+      member_locale: 'en',
+    });
+
+    const contact = await contactTicket('p0761');
+    expect((await store().detail(actor(agent), contact))!.member).toEqual({
+      member_nickname: null,
+      member_locale: null,
+    });
+
+    // Out of scope: the same 404 as before, nothing about the member.
+    expect(
+      await store().detail(actor(agent, [{ kind: 'country', value: 'GH' }]), id.id),
+    ).toBeNull();
+
+    // ck_users_name_onboarding: past onboarding a member has a first name.
+    await owner`
+      UPDATE users SET first_name = 'Synthetic', status = 'deleted', deleted_at = now()
+       WHERE id = ${memberId}::uuid`;
+    expect((await store().detail(actor(agent), id.id))!.member).toEqual({
+      member_nickname: null,
+      member_locale: null,
+    });
+  });
+
   test('a second reply leaves the first response time alone', async () => {
     const agent = await newAdmin();
     const ticket = await memberTicket(await newMember());

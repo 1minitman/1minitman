@@ -58,6 +58,30 @@ export {
   mountAdminLegalHoldRoutes,
   type AdminLegalHoldRoutesDeps,
 } from './http/admin-legal-hold-routes';
+// P-0757 (TRX-534, rule 28): birth-date rectification through approval.
+export {
+  BIRTH_DATE_RECTIFY_ACTION,
+  createBirthDateRectifyExecutor,
+  RECTIFY_PERMISSION,
+  registerBirthDateRectifyExecutor,
+  type BirthDateRectifyChange,
+} from './infrastructure/birth-date-rectify-executor';
+// MOD-16-API-05b (TRX-481): the A36 privacy request register.
+export type { AdminPrivacyRequestStore } from './application/ports';
+export { createAdminPrivacyRequestStore } from './infrastructure/admin-privacy-request-store';
+export {
+  mountAdminPrivacyRequestRoutes,
+  type AdminPrivacyRequestRoutesDeps,
+} from './http/admin-privacy-request-routes';
+// MOD-16-API-05c (TRX-482): A36 Retention (the registry, runs and checks) and Biometrics (counts).
+export {
+  createAdminRetentionReads,
+  type AdminRetentionReads,
+} from './infrastructure/admin-retention-store';
+export {
+  mountAdminRetentionRoutes,
+  type AdminRetentionRoutesDeps,
+} from './http/admin-retention-routes';
 // MOD-16-API-03 (TRX-411): the member data export (`/v1/me/export`, its download link) and A36
 // Exports. Building, sending and purging the file is `export.build` / `exports.purge` (MOD-16-WRK-01).
 export {
@@ -71,3 +95,16 @@ export { postgresMemberExportStore } from './infrastructure/member-export-store'
 export { createAdminExportStore } from './infrastructure/admin-export-store';
 export { mountMemberExportRoutes, type MemberExportRoutesDeps } from './http/member-export-routes';
 export { mountAdminExportRoutes, type AdminExportRoutesDeps } from './http/admin-export-routes';
+// MOD-16-API-06 (P-0706): consent receipts (W03) and their admin list.
+export {
+  createAdminConsentReceiptReads,
+  createConsentReceiptStore,
+  honouredChoices,
+  type AdminConsentReceiptReads,
+  type ConsentReceiptStore,
+} from './infrastructure/consent-receipt-store';
+export {
+  CONSENT_RECEIPTS_FORM,
+  mountAdminConsentReceiptRoutes,
+  mountConsentReceiptRoutes,
+} from './http/consent-receipt-routes';

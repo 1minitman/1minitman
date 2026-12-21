@@ -48,6 +48,11 @@ REVOKE UPDATE, DELETE ON content_revisions, consent_receipts FROM app_api, app_a
 REVOKE SELECT, UPDATE, DELETE ON report_evidence, appeal_evidence FROM app_api;
 REVOKE INSERT, UPDATE, DELETE ON report_evidence, appeal_evidence FROM app_admin_api;
 REVOKE INSERT, UPDATE ON report_evidence, appeal_evidence FROM app_worker;
+-- Abuse rule hits (migration 0214, TRX-460): the APIs and the worker add them and read them; only
+-- the worker updates one, and only erasure's detach (`user_id`) and `abuse.auto_restrict`'s stamp.
+-- A table REVOKE also takes back column grants of earlier runs.
+REVOKE UPDATE ON abuse_rule_hits FROM app_api, app_admin_api, app_worker;
+GRANT UPDATE (user_id, restriction_handled_at, restriction_id) ON abuse_rule_hits TO app_worker;
 -- Admin / worker only: the member API never sees these.
 REVOKE ALL ON admin_recovery_codes, vendor_settings, offer_codes, offer_claims, waitlist_entries FROM app_api;
 -- CMS and public website (migration 0155, TRX-341, GAP-MOD15-18): written by the admin API, read
@@ -407,6 +412,8 @@ GRANT EXECUTE ON FUNCTION purge_onboarding_user(uuid) TO app_worker;
 GRANT EXECUTE ON FUNCTION erase_member_entitlements(uuid) TO app_worker;
 -- erasure.run spares the messages the message purge would keep (0093's rule; P-0697).
 GRANT EXECUTE ON FUNCTION message_purge_held(uuid, uuid) TO app_worker;
+-- A36's retention check intro_voice_notes_overdue counts as the purge does, held notes excepted (P-0704).
+GRANT EXECUTE ON FUNCTION intro_purge_held(uuid, uuid) TO app_admin_api;
 -- The international tab's opening-soon count (0066, MOD-07 rule 17): a count, never the rows.
 GRANT EXECUTE ON FUNCTION waitlist_count_outside(iso_country) TO app_api;
 -- MOD-15-API-08 (P-0620, TRX-427, migration 0200): the public waitlist joins and confirms only
@@ -543,6 +550,7 @@ GRANT EXECUTE ON FUNCTION finalize_block(uuid) TO app_worker;
 -- message's sender, for the member API only, for the caller's own report.
 GRANT EXECUTE ON FUNCTION freeze_report_messages(uuid, uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION report_message_sender(uuid, uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION freeze_report_group_messages(uuid, uuid) TO app_api;
 -- MOD-16-API-04 (P-0624, TRX-407, migration 0196): AS3 deletion and AS5 Keep, for the member API
 -- only, for the caller's own account (0007 actor guard). MOD-16-API-05 grants its own caller.
 GRANT EXECUTE ON FUNCTION request_account_deletion(uuid, text[], text, boolean, text, boolean, text) TO app_api;

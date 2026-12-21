@@ -177,13 +177,16 @@ describe('PUT /v1/me/status after commit', () => {
       body: JSON.stringify({ presence: 'invisible' }),
     });
   };
+  const okOwn = () => Promise.resolve({ presence_pref: 'online' as const, status_note: null });
   const ok: MemberStatusService = {
     set: (_id, input) => Promise.resolve({ presence: input.presence, note: null }),
+    own: okOwn,
   };
 
   test('the live presence follows the saved status, after the save', async () => {
     const order: unknown[] = [];
     const status: MemberStatusService = {
+      own: okOwn,
       set: (id, input) => {
         order.push(['set', id]);
         return ok.set(id, input);
@@ -209,7 +212,10 @@ describe('PUT /v1/me/status after commit', () => {
     ]);
     expect((await put(ok, () => Promise.reject('not an error'))).status).toBe(200);
     let ran = 0;
-    const refused: MemberStatusService = { set: () => Promise.reject(new Error('rolled back')) };
+    const refused: MemberStatusService = {
+      set: () => Promise.reject(new Error('rolled back')),
+      own: okOwn,
+    };
     const response = await put(refused, () => {
       ran += 1;
       return Promise.resolve();

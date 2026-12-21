@@ -137,7 +137,14 @@ export const WEB_UPLOAD_TARGETS = [
 export type WebUploadTarget = (typeof WEB_UPLOAD_TARGETS)[number];
 
 /** `privacy_requests.status` and `source` CHECKs [SQL]. */
-export const PRIVACY_REQUEST_STATUSES = ['open', 'in_progress', 'completed', 'rejected'] as const;
+export const PRIVACY_REQUEST_STATUSES = [
+  'open',
+  'in_progress',
+  'completed',
+  'rejected',
+  // 0220 (P-0758, GAP-MOD16-45): withdrawn by the requester, recorded by the DPO; closed.
+  'withdrawn',
+] as const;
 export type PrivacyRequestStatus = (typeof PRIVACY_REQUEST_STATUSES)[number];
 export const PRIVACY_REQUEST_SOURCES = ['app', 'web_form', 'email', 'admin'] as const;
 export type PrivacyRequestSource = (typeof PRIVACY_REQUEST_SOURCES)[number];
@@ -342,4 +349,6 @@ export const privacyRequests = pgTable('privacy_requests', {
   identityVerifiedAt: timestamp('identity_verified_at', TIMESTAMPTZ),
   rejectionReason: text('rejection_reason'),
   evidenceMediaIds: uuid('evidence_media_ids').array().notNull().default(sql`'{}'`),
+  /** The account deletion an `erase_account` request completed into (MOD-16-API-05b, 0212). */
+  deletionId: uuid('deletion_id'),
 });

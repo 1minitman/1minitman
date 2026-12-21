@@ -62,19 +62,68 @@ export const preferencesPutRoute = createRoute({
   },
 });
 
+export const preferencesGetRoute = createRoute({
+  tags: ['Member profile'],
+  security: MEMBER_TOKEN_SECURITY,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  method: 'get',
+  path: '/me/preferences',
+  summary: 'Read partner preferences',
+  description:
+    'P3 and D1·F (GAP-MOD07-44): the document `PUT /v1/me/preferences` accepts and answers, as ' +
+    'saved, or the defaults when nothing is saved yet.',
+  responses: {
+    ...problemResponses(...memberGuardProblems(), 'dependency_unavailable'),
+    200: { description: 'The preferences as saved.', content: json(PreferencesSchema) },
+  },
+});
+
+/** Both counts: the answer's shape and the floor (GAP-MOD04-09, GAP-MOD07-44). */
+const COUNT_RULES =
+  'From 5 to 999 rounded down to a multiple of 5; beyond, `{count: 999, more: true}` ' +
+  '(GAP-MOD04-09). A pool of 1 to 4 is `{count: 0, few: true}`, never its size (the privacy ' +
+  'floor, GAP-MOD07-44); 0 is a real zero. 30 a minute per member across both counts ' +
+  '(`discovery.count`).';
+
 export const discoveryCountRoute = createRoute({
   tags: ['Discovery'],
   security: MEMBER_TOKEN_SECURITY,
-  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  [RATE_LIMIT_POLICY_EXTENSION]: 'discovery.count',
   method: 'get',
   path: '/discovery/count',
   summary: 'Count the pool for the saved preferences',
   description:
-    'P3’s pool meter: how many members the saved preferences match (TRX-202). Exact up to 999; ' +
-    'beyond, `{count: 999, more: true}` (GAP-MOD04-09). A member with no saved preferences is ' +
-    'counted with the defaults.',
+    'P3’s pool meter: how many members the saved preferences match (TRX-202). A member with no ' +
+    `saved preferences is counted with the defaults. ${COUNT_RULES}`,
   responses: {
-    ...problemResponses(...memberGuardProblems(), 'dependency_unavailable'),
+    ...problemResponses(...memberGuardProblems(), 'dependency_unavailable', 'rate_limited'),
+    200: { description: 'The count.', content: json(DiscoveryCountSchema) },
+  },
+});
+
+export const discoveryDraftCountRoute = createRoute({
+  tags: ['Discovery'],
+  security: MEMBER_TOKEN_SECURITY,
+  [RATE_LIMIT_POLICY_EXTENSION]: 'discovery.count',
+  method: 'post',
+  path: '/discovery/count',
+  summary: 'Count the pool for a draft filter set',
+  description:
+    'D1·F’s "Show N specs" (GAP-MOD07-44): the same count as `GET`, for a preferences document ' +
+    'not yet saved, sent in the body so its option sets never sit in a URL. The draft is checked ' +
+    'as `PUT /v1/me/preferences` checks it (422 `validation`) and nothing is saved. A draft is ' +
+    'counted before deal-breakers: when it names any, the answer carries ' +
+    '`dealbreakers_applied: false` (GAP-MOD07-45). International counts only while ' +
+    '`discovery.international` is held, as for the saved count; it is ignored otherwise, never ' +
+    `refused. A read: no \`Idempotency-Key\`. ${COUNT_RULES}`,
+  request: { body: { content: json(PreferencesSchema), required: true } },
+  responses: {
+    ...problemResponses(
+      ...memberGuardProblems(),
+      'dependency_unavailable',
+      'validation',
+      'rate_limited',
+    ),
     200: { description: 'The count.', content: json(DiscoveryCountSchema) },
   },
 });

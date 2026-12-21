@@ -6,7 +6,7 @@ import { describe, expect, test } from 'bun:test';
  * PostgreSQL 16 and Redis in CI.
  *
  * - `proof`: the tests on this branch.
- * - `pending`: a rule whose proof waits on a named pull request (rule 8's restriction: #709).
+ * - `pending`: a rule whose proof waits on a named pull request (none since #709, P-0680).
  * - `note`: what a row does not cover, and where that is recorded.
  *
  * The API gate's other items (plan §8.2) are `GATE_ITEMS`, checked the same way: contracts on both
@@ -19,6 +19,7 @@ interface Row {
   note?: string;
 }
 const AGE = 'apps/api/src/modules/safety-cases/age-check.integration.test.ts';
+const AUTO = 'apps/worker/src/jobs/abuse-auto-restrict.integration.test.ts';
 const AGX = 'apps/worker/src/jobs/age-check-expiry.integration.test.ts';
 const API = 'apps/api/src/modules/safety-appeals/safety-appeals.integration.test.ts';
 const AR = 'apps/api/src/modules/safety/abuse-rules.test.ts';
@@ -113,9 +114,11 @@ const GATE_RULES: Record<number, Row> = {
       `${RI} › rule 8: a money report writes the trust signal and is counted once per reporter`,
       `${RU} › rule 8: a money report writes the trust signal and counts once per reporter`,
       `${D100} › rule 8: the money.reports rule is seeded inactive, velocity with auto_restrict on reports`,
+      // P-0680 (#709): the restriction itself, pending review.
+      `${AUTO} › plan rule 8: a money.reports hit is a money_reports restriction`,
+      `${AUTO} › a hit restricts with no end, opens the review case, sends N21, audits, and is stamped`,
     ],
-    pending:
-      '#709 (P-0680, TRX-460) builds the restriction: its abuse-auto-restrict worker test ("plan rule 8: a money.reports hit is a money_reports restriction") joins this row on merge. The threshold stays owner-open (GAP-MOD09-38, a DECISION, not blocking).',
+    note: 'The threshold stays owner-open (GAP-MOD09-38, a DECISION, not blocking).',
   },
   9: {
     proof: [
@@ -261,7 +264,7 @@ const GATE_RULES: Record<number, Row> = {
   },
   30: {
     proof: [
-      `${AR} › rule 30: auto_restrict on a text rule is ignored; on a velocity rule it reaches the port`,
+      `${AR} › rule 30: auto_restrict on a text rule is ignored; on a velocity rule its hit is the request`,
       `${D98} › rule 30: auto_restrict is refused on keyword and regex rules`,
       `${CS} › rule 30: auto_restrict only for velocity and classifier rules; keyword and regex need a pattern`,
     ],
@@ -351,13 +354,13 @@ describe("MOD-09's API gate: rules 1–33", () => {
     );
   });
 
-  test('every rule is proven; only rule 8 waits, on #709', () => {
+  test('every rule is proven; none waits', () => {
     const rules = (keep: (row: Row) => boolean) =>
       Object.entries(GATE_RULES)
         .filter(([, row]) => keep(row))
         .map(([rule]) => Number(rule));
     expect(rules((row) => row.proof.length === 0)).toEqual([]);
-    expect(rules((row) => row.pending !== undefined)).toEqual([8]);
+    expect(rules((row) => row.pending !== undefined)).toEqual([]);
   });
 
   test('each proof is a plain, non-skipped test in the named file, and names its rule', async () => {

@@ -1,4 +1,6 @@
+import type { ServedRecorder } from './served-recorder';
 import { ProblemError } from '../../../platform/errors';
+import type { CursorCodec } from '../../../platform/pagination';
 import { distanceBand, parseDistanceBands } from '../domain/deck';
 import { canOpenFullProfile, incognitoAllows } from '../domain/spec-profile';
 import { BLACK_BADGE_UPSELL } from './reactions';
@@ -45,6 +47,23 @@ export interface HiddenProfiles {
   hide(viewerId: string, targetId: string): Promise<'hidden' | 'missing'>;
   /** Shows `targetId` again; 'missing' only for an unknown member. */
   unhide(viewerId: string, targetId: string): Promise<'shown' | 'missing'>;
+  /**
+   * H5's hidden list (P-0752): the viewer's rows newest first by `(created_at, hidden_user_id)`,
+   * after `cursor`; nickname and main photo only for someone still shown to the viewer (RLS).
+   */
+  list(
+    viewerId: string,
+    input: { cursor: { key: string; id: string } | null; limit: number },
+  ): Promise<HiddenRow[]>;
+}
+
+/** One hidden member as stored; `key` is `created_at` in microseconds, the cursor's key. */
+export interface HiddenRow {
+  userId: string;
+  hiddenAt: string;
+  key: string;
+  nickname: string | null;
+  mainPhotoMediaId: string | null;
 }
 
 export interface SpecProfile {
@@ -67,6 +86,29 @@ export interface SpecProfiles {
 export interface HideList {
   hide(viewerId: string, targetId: string): Promise<void>;
   unhide(viewerId: string, targetId: string): Promise<void>;
+  /** `GET /v1/me/hidden` (P-0752, TRX-529): one page of H5's hidden list. */
+  list(
+    viewerId: string,
+    query: { limit: number; cursor?: string | undefined },
+  ): Promise<{
+    items: {
+      user_id: string;
+      nickname: string | null;
+      photo_url: string | null;
+      photo_url_expires_at: string | null;
+      hidden_at: string;
+    }[];
+    next_cursor: string | null;
+    prev_cursor: null;
+    has_more: boolean;
+  }>;
+}
+
+/** What the hidden list needs beyond the store: its cursor codec and the card photo signer. */
+export interface HideListDeps {
+  codec: CursorCodec;
+  /** Absent (no variants bucket): no photo, as the other card lists do. */
+  signer?: CardPhotoSigner;
 }
 
 /**
@@ -83,6 +125,8 @@ export const createSpecProfiles = (deps: {
   signer: CardPhotoSigner;
   consent: SpecConsent;
   restrictions: RestrictionCheck;
+  /** GAP-MOD07-20 (P-0775): a profile opened joins the served set, so a reaction from D4 is accepted. */
+  served?: ServedRecorder;
 }): SpecProfiles => ({
   async view(viewerId, targetId) {
     const role = await deps.reader.role(viewerId);
@@ -103,6 +147,7 @@ export const createSpecProfiles = (deps: {
       if (signed) photoUrls.push(signed.url);
     }
     const bands = parseDistanceBands(await deps.reader.config('discovery.distance_bands_km'));
+    await deps.served?.record(viewerId, [row.userId]);
     return {
       user_id: row.userId,
       nickname: row.nickname,
@@ -127,7 +172,7 @@ export const createSpecProfiles = (deps: {
  * Rule 22: hiding removes a person from My Specs only; they are not told; it is reversible (H5).
  * Self, an unknown member or a blocked pair: 404, as the contract declares, revealing nothing.
  */
-export const createHideList = (hidden: HiddenProfiles): HideList => ({
+export const createHideList = (hidden: HiddenProfiles, deps: HideListDeps): HideList => ({
   async hide(viewerId, targetId) {
     if ((await hidden.hide(viewerId, targetId)) === 'missing') throw new ProblemError('not_found');
   },
@@ -135,4 +180,42 @@ export const createHideList = (hidden: HiddenProfiles): HideList => ({
     if ((await hidden.unhide(viewerId, targetId)) === 'missing')
       throw new ProblemError('not_found');
   },
+  async list(viewerId, query) {
+    const at = deps.codec.decode(query.cursor);
+    const found = await hidden.list(viewerId, {
+      cursor: at ? { key: at.key, id: at.id } : null,
+      limit: query.limit + 1,
+    });
+    const more = found.length > query.limit;
+    const rows = found.slice(0, query.limit);
+    const items = await Promise.all(
+      rows.map(async (row) => {
+        // A photo that will not sign is left out, as on every card list.
+        const signed =
+          deps.signer && row.mainPhotoMediaId
+            ? await deps.signer
+                .sign({ userId: row.userId, mediaId: row.mainPhotoMediaId })
+                .catch(() => null)
+            : null;
+        return {
+          user_id: row.userId,
+          nickname: row.nickname,
+          photo_url: signed?.url ?? null,
+          photo_url_expires_at: signed?.expiresAt ?? null,
+          hidden_at: row.hiddenAt,
+        };
+      }),
+    );
+    const last = rows.at(-1);
+    return {
+      items,
+      next_cursor:
+        more && last ? deps.codec.encode({ key: last.key, id: last.userId, toward: 'next' }) : null,
+      prev_cursor: null,
+      has_more: more,
+    };
+  },
 });
+
+/** The hidden list's cursor: newest first by when the member was hidden. */
+export const HIDDEN_LIST = { list: 'member.hidden', sort: 'created_at:desc' } as const;

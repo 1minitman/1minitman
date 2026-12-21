@@ -31,10 +31,13 @@ import {
   createDiscoveryModule,
   databaseAppliedSpecConsent,
   createHideList,
+  HIDDEN_LIST,
   createLikes,
   createLikesSettings,
   createMatchViews,
+  createServedRecorder,
   createSpecProfiles,
+  memberLocalDay,
   postgresLikesReader,
   postgresHiddenProfiles,
   postgresMatchReader,
@@ -52,7 +55,7 @@ import {
   redisUnreadBadge,
   variantCardPhotoSigner,
 } from './modules/discovery';
-import { assertAppEnv, createDatabase } from '@1minitman/db';
+import { assertAppEnv, createDatabase, withMemberTx } from '@1minitman/db';
 import { INBOX_CHANGED_EVENT } from '@1minitman/contracts';
 import { RedisClient } from 'bun';
 import { createApp } from './app';
@@ -143,11 +146,16 @@ import {
   createAdminConsentReads,
   createAdminDeletionReads,
   createAdminLegalHoldReads,
+  createAdminPrivacyRequestStore,
+  createAdminConsentReceiptReads,
+  createConsentReceiptStore,
+  createAdminRetentionReads,
   createMemberConsents,
   createMemberDeletion,
   postgresMemberConsentStore,
   postgresMemberDeletionStore,
   privacyVersionFrom,
+  registerBirthDateRectifyExecutor,
   registerLegalHoldExecutors,
   registerPrivacyExecutors,
 } from './modules/privacy';
@@ -272,6 +280,7 @@ import {
 } from './platform/auth';
 import { createRedisIdempotencyStore } from './platform/idempotency';
 import { createLogger } from './platform/logger';
+import { createCursorCodec } from './platform/pagination';
 import { createR2Storage, DEFAULT_DOWNLOAD_URL_SECONDS, r2ConfigFromEnv } from './platform/storage';
 import { createTranslationsModule, snapshotStoreFromEnv, icuProblem } from './modules/translations';
 import { createPlans, postgresPlansStore } from './modules/billing-plans';
@@ -640,6 +649,8 @@ registerPrivacyExecutors(
 );
 // MOD-16-API-05a (P-0702): placing and releasing a legal hold run on approval.
 registerLegalHoldExecutors(adminAccess.approvalRegistry);
+// P-0757 (MOD-16 rule 28): birth-date rectification from a privacy request, under approval.
+registerBirthDateRectifyExecutor(adminAccess.approvalRegistry);
 registerBroadcastExecutors(adminAccess.approvalRegistry);
 registerMemberExportExecutors(adminAccess.approvalRegistry);
 // MOD-15-API-08b (P-0645): the waitlist export and the launch message.
@@ -918,6 +929,8 @@ const safetyReports = postgresSafetyReports({
   database: adminDatabase,
   config: platformConfig.remoteConfig,
   ...(variantSigner ? { signer: variantSigner } : {}),
+  // P-0760: screenshots (kind evidence) are signed in `originals`, where media.process keeps them.
+  ...(exportsStorage ? { storage: exportsStorage } : {}),
 });
 // MOD-13-API-09: A15, the safety desk on the admin database; a write announces
 // `escalation.updated` on the admin hub after it commits.
@@ -972,11 +985,23 @@ const onBadgeError = (error: unknown) =>
   logger.warn('unread badge update failed', {
     error: error instanceof Error ? error.message : String(error),
   });
+// GAP-MOD07-20 (P-0775, TRX-550): what D7 and D4 show joins the served set, so liking back works;
+// the reaction still spends the day's quota (rule 10). A failed add is logged; the read stands.
+const discoveryServedRecorder = createServedRecorder({
+  served: discovery.servedSet,
+  localDay: (memberId) =>
+    withMemberTx(database, memberId, (tx) => memberLocalDay(tx, memberId, new Date())),
+  onError: (error) =>
+    logger.warn('served set not updated', {
+      error: error instanceof Error ? error.message : String(error),
+    }),
+});
 const discoverySpecProfiles = createSpecProfiles({
   reader: postgresSpecProfileReader(database),
   signer: cardPhotoSigner,
   consent: specConsent,
   restrictions: postgresRestrictionCheck(database),
+  served: discoveryServedRecorder,
 });
 const discoveryLikes = createLikes({
   reader: postgresLikesReader(database),
@@ -984,6 +1009,7 @@ const discoveryLikes = createLikes({
   entitlements: memberEntitlements,
   badge: unreadBadge,
   onBadgeError,
+  served: discoveryServedRecorder,
 });
 const discoveryMatchViews = createMatchViews({
   reader: postgresMatchReader(database),
@@ -1197,6 +1223,8 @@ const app = createApp({
       cipher: fieldKeys ? createFieldCipher(fieldKeys) : null,
       appEnv: env.APP_ENV,
     }),
+    // MOD-16-API-06 (P-0706, TRX-484): W03's consent receipts (never an IP or a user agent).
+    consentReceipts: createConsentReceiptStore(database),
     // MOD-11-API-07 (P-0559, TRX-344): the website newsletter (double opt-in, W03 by the outbox).
     newsletter: postgresNewsletterStore({
       database,
@@ -1613,7 +1641,10 @@ const app = createApp({
     memberCalls: { flags: platformConfig.flags },
     discoveryReactions: discovery.reactions,
     // MOD-07-API-05: the hide list (H5).
-    discoveryHideList: createHideList(postgresHiddenProfiles(database)),
+    discoveryHideList: createHideList(postgresHiddenProfiles(database), {
+      codec: createCursorCodec({ ...HIDDEN_LIST, kind: 'timestamp' }),
+      signer: cardPhotoSigner,
+    }),
     // MOD-07-API-06: the likes summary and filter.
     discoveryLikesSettings: createLikesSettings({
       reader: postgresLikesReader(database),
@@ -1642,6 +1673,20 @@ const app = createApp({
     privacyDeletions: createAdminDeletionReads(adminDatabase),
     // MOD-16-API-05a (P-0702): A36 legal holds; never the subject's own data.
     privacyLegalHolds: createAdminLegalHoldReads(adminDatabase),
+    // MOD-16-API-06 (P-0706): the consent receipts list.
+    consentReceiptReads: createAdminConsentReceiptReads(adminDatabase),
+    // MOD-16-API-05b (P-0703): the A36 register; completing an erase_account request ends the
+    // member's sessions through the token service, as "Erase now" does.
+    privacyRequests: createAdminPrivacyRequestStore(adminDatabase, {
+      sessions: sessionTokens
+        ? {
+            deny: (ids) => sessionTokens.deny(ids),
+            revoke: (tx, input) => sessionTokens.revoke(tx, input),
+          }
+        : { deny: tokenServiceDown, revoke: tokenServiceDown },
+    }),
+    // MOD-16-API-05c (P-0704): A36 Retention and Biometrics; counts and dates only.
+    privacyRetention: createAdminRetentionReads(adminDatabase),
     // MOD-16-API-03 (P-0627): A36 Exports; never the storage key.
     privacyExports: createAdminExportStore(adminDatabase),
     notificationTemplates: {

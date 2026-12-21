@@ -97,9 +97,12 @@ import { createSafetyAppealsModule } from '../safety-appeals';
 import { createLegalRepository } from '../legal-documents';
 import {
   createAdminConsentReads,
+  createAdminConsentReceiptReads,
   createAdminDeletionReads,
   createAdminLegalHoldReads,
   createAdminExportStore,
+  createAdminPrivacyRequestStore,
+  createAdminRetentionReads,
 } from '../privacy';
 import { newRecoveryCodes } from './domain/recovery-codes';
 import { base32Decode, base32Encode, generateTotpSecret, totpCode, totpStep } from './domain/totp';
@@ -241,6 +244,8 @@ const ERASE_NOW_WRITE =
   'a MOD-16 erase-now request: it needs a reason and a member with no legal hold, and files an approval request under users.erase; the scan sends neither; its answer carries approval fields only, never session, factor or credential data (MOD-16-API-04’s own tests drive it to success)';
 const LEGAL_HOLD_WRITE =
   'a MOD-16 legal-hold write: placing needs a reason, a future review date and an existing subject, and releasing needs a live hold, none of which the scan sends or creates; each files an approval request under privacy.legal_holds and its answer carries approval fields only, never session, factor or credential data (MOD-16-API-05a’s own tests drive each to success)';
+const PRIVACY_REQUEST_WRITE =
+  'a MOD-16 privacy request write: logging one needs a kind, a source and a member or address, and the other writes need an open request, none of which the scan sends or creates; their answers carry the request row, its address always masked, never session, factor or credential data (MOD-16-API-05b’s own tests drive each to success); it answers here with 404 or 422';
 const A36_EXPORT_WRITE =
   'a MOD-16 A36 export write: creating one needs a privacy request of kind access or export naming a member, and a retry needs a failed export, neither of which the scan creates; their answers carry export and request-reference fields only, never the storage key or session, factor or credential data (MOD-16-API-03’s own tests drive each to success); it answers here with 404';
 
@@ -354,6 +359,7 @@ export const NO_SUCCESS: Record<string, string> = {
   'POST /groups/{id}/pause': A18_WRITE,
   'POST /groups/{id}/resume': A18_WRITE,
   'POST /groups/{id}/remove': A18_WRITE,
+  'POST /groups/{id}/dismiss-reports': A18_WRITE,
   'POST /groups/{id}/transfer': A18_WRITE,
   'POST /groups/{id}/request-rename': A18_WRITE,
   'POST /groups/{id}/members/{userId}/remove': A18_WRITE,
@@ -409,6 +415,16 @@ export const NO_SUCCESS: Record<string, string> = {
   // MOD-16-API-05a (P-0702): legal holds, placed and released through approval requests.
   'POST /privacy/legal-holds': LEGAL_HOLD_WRITE,
   'PATCH /privacy/legal-holds/{id}': LEGAL_HOLD_WRITE,
+  // MOD-16-API-05b (P-0703): the A36 privacy request register.
+  'POST /privacy/requests': PRIVACY_REQUEST_WRITE,
+  'PATCH /privacy/requests/{id}': PRIVACY_REQUEST_WRITE,
+  'POST /privacy/requests/{id}/complete': PRIVACY_REQUEST_WRITE,
+  'POST /privacy/requests/{id}/reject': PRIVACY_REQUEST_WRITE,
+  'POST /privacy/requests/{id}/withdraw': PRIVACY_REQUEST_WRITE,
+  'POST /privacy/requests/{id}/rectify-birth-date': PRIVACY_REQUEST_WRITE,
+  // P-0713: the reveal needs a reason and a request the scan does not make; it answers 404 or 422,
+  // and its own tests check the unmasked answer is no-store and audited.
+  'POST /privacy/requests/{id}/reveal': PRIVACY_REQUEST_WRITE,
   'POST /escalations/{id}/acknowledge': A15_WRITE,
   'PATCH /escalations/{id}': A15_WRITE,
   'POST /escalations/{id}/assign': A15_WRITE,
@@ -1083,9 +1099,12 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       },
       // MOD-16-API-02 (P-0592): A36 Consents on the real store.
       privacyConsents: createAdminConsentReads(database),
+      consentReceiptReads: createAdminConsentReceiptReads(database),
       // MOD-16-API-04 (P-0624): A36 Deletions on the real store.
       privacyDeletions: createAdminDeletionReads(database),
       privacyLegalHolds: createAdminLegalHoldReads(database),
+      privacyRequests: createAdminPrivacyRequestStore(database),
+      privacyRetention: createAdminRetentionReads(database),
       // MOD-16-API-03 (P-0627): A36 Exports on the real store; the scan member's export below
       // carries a storage key that no answer may show.
       privacyExports: createAdminExportStore(database),
@@ -1932,6 +1951,10 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
               await tx.execute(sql`
                 INSERT INTO consent_records (user_id, kind, action, version, screen_code, ip, user_agent)
                 VALUES (${id}, 'terms', 'granted', '0.9', 'C5', ${scan.consentIp}::inet, ${scan.userAgent})`);
+              // MOD-16-API-06 (P-0706): a consent receipt for GET /consent-receipts to read.
+              await tx.execute(sql`
+                INSERT INTO consent_receipts (choices, policy_version, gpc, locale)
+                VALUES ('{"analytics": true, "marketing": false}'::jsonb, '1.0', true, 'en')`);
             }
             // Requested the day before: MOD-05-API-03b's tabs (below) file today's export for the same
             // member, and one member files at most one a day (UNIQUE (user_id, requested_on)).
