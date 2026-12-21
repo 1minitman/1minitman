@@ -143,11 +143,13 @@ import {
   mountAdminConsentRoutes,
   mountAdminDeletionRoutes,
   mountAdminLegalHoldRoutes,
+  mountAdminPrivacyRequestRoutes,
   mountMemberConsentRoutes,
   mountMemberDeletionRoutes,
   type AdminConsentReads,
   type AdminDeletionReads,
   type AdminLegalHoldReads,
+  type AdminPrivacyRequestStore,
   type MemberConsents,
   type MemberDeletion,
 } from '../modules/privacy';
@@ -517,6 +519,7 @@ export interface SurfaceDeps {
    */
   privacyDeletions?: AdminDeletionReads;
   privacyLegalHolds?: AdminLegalHoldReads;
+  privacyRequests?: AdminPrivacyRequestStore;
   /** MOD-16-API-03: A36 Exports (`/admin/v1/privacy/exports`, …); absent, they answer 503. */
   privacyExports?: AdminExportStore;
   /** MOD-11 admin templates; absent, the routes answer 503. */
@@ -1220,6 +1223,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       idempotency: deps.idempotency,
       ...(deps.privacyLegalHolds ? { reads: deps.privacyLegalHolds } : {}),
       ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+    });
+    // MOD-16-API-05b (P-0703): the A36 privacy request register.
+    mountAdminPrivacyRequestRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.privacyRequests ? { store: deps.privacyRequests } : {}),
     });
     // MOD-16-API-03 (P-0627): A36 Exports, the export of a privacy request and the retry.
     mountAdminExportRoutes(router, {
