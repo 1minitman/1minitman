@@ -1,4 +1,4 @@
-import { createIpRuleReads, registerIpRuleExecutors } from './modules/network-rules';
+import { createIpRuleCheck, postgresIpRuleLoader } from './platform/ip-rules';
 import { postgresIncidents } from './modules/network-incidents';
 import {
   createMemberStatus,
@@ -150,6 +150,7 @@ import {
   createAdminPrivacyRequestStore,
   createAdminConsentReceiptReads,
   createConsentReceiptStore,
+  createPrivacyEvidenceService,
   createAdminRetentionReads,
   createMemberConsents,
   createMemberDeletion,
@@ -650,8 +651,6 @@ registerPrivacyExecutors(
 );
 // MOD-16-API-05a (P-0702): placing and releasing a legal hold run on approval.
 registerLegalHoldExecutors(adminAccess.approvalRegistry);
-// MOD-17-API-04 (P-0773): IP rule create, update and remove under security.ip_lists.
-registerIpRuleExecutors(adminAccess.approvalRegistry);
 // P-0757 (MOD-16 rule 28): birth-date rectification from a privacy request, under approval.
 registerBirthDateRectifyExecutor(adminAccess.approvalRegistry);
 registerBroadcastExecutors(adminAccess.approvalRegistry);
@@ -1164,6 +1163,8 @@ registerMessagingSocketEvents(gateway, {
 const app = createApp({
   env,
   logger,
+  // MOD-17-API-02 (P-0771): live deny rules from `ip_access_rules`, on the member login.
+  ipRules: createIpRuleCheck({ load: postgresIpRuleLoader(database), logger }),
   observability: { metrics, telemetry },
   checkReadiness: createCheckReadiness({
     database: postgresProbe(database),
@@ -1303,7 +1304,6 @@ const app = createApp({
     },
     // MOD-17-API-05 (P-0656, TRX-437): the security incidents register.
     networkIncidents: postgresIncidents(adminDatabase),
-    networkIpRules: createIpRuleReads(adminDatabase),
     safetyReports: {
       reports: safetyReports,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
@@ -1681,6 +1681,14 @@ const app = createApp({
     consentReceiptReads: createAdminConsentReceiptReads(adminDatabase),
     // MOD-16-API-05b (P-0703): the A36 register; completing an erase_account request ends the
     // member's sessions through the token service, as "Erase now" does.
+    // P-0759 (TRX-536): privacy request evidence, in quarantine then `originals`; 503 without storage.
+    privacyEvidence: createPrivacyEvidenceService({
+      database: adminDatabase,
+      config: platformConfig.remoteConfig,
+      ...(exportsStorage ? { storage: exportsStorage } : {}),
+      appEnv: env.APP_ENV,
+      logger,
+    }),
     privacyRequests: createAdminPrivacyRequestStore(adminDatabase, {
       sessions: sessionTokens
         ? {
