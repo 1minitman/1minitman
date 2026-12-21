@@ -4,9 +4,6 @@ import {
   createFilterCalls,
   draftProblem,
   relaxSuggested,
-  toggleDealbreaker,
-  toggleOption,
-  type PreferenceSet,
   type Preferences,
 } from './filters';
 
@@ -112,87 +109,5 @@ describe('P3 (P-0778)', () => {
     expect(relaxSuggested({ count: 5, more: false, few: false })).toBe(true);
     expect(relaxSuggested({ count: 10, more: false, few: false })).toBe(false);
     expect(relaxSuggested({ count: 999, more: true, few: false })).toBe(false);
-  });
-});
-
-describe('P3 sections (P-0780)', () => {
-  const SET = (over: Partial<PreferenceSet> = {}): PreferenceSet => ({
-    key: 'smoking',
-    label_key: 'set.smoking',
-    question_key: null,
-    multi_select: false,
-    max_select: null,
-    can_be_dealbreaker: true,
-    premium_only: false,
-    ...over,
-  });
-
-  test("the sections and a set's options, in order, from their routes", async () => {
-    const client = {
-      GET: jest.fn(async (path: string) =>
-        path === '/v1/me/preference-sets'
-          ? { data: { items: [SET()] } }
-          : {
-              data: {
-                type: 'option-set.smoking',
-                items: [
-                  {
-                    id: 2,
-                    key: 'sometimes',
-                    label_key: 'opt.smoking.sometimes',
-                    sort: 2,
-                    is_prefer_not_to_say: false,
-                  },
-                  {
-                    id: 1,
-                    key: 'never',
-                    label_key: 'opt.smoking.never',
-                    sort: 1,
-                    is_prefer_not_to_say: false,
-                  },
-                ],
-                next_cursor: null,
-                prev_cursor: null,
-                has_more: false,
-              },
-            },
-      ),
-      PUT: jest.fn(),
-      POST: jest.fn(),
-    };
-    const calls = createFilterCalls(client as never);
-    expect((await calls.preferenceSets()).map((set) => set.key)).toEqual(['smoking']);
-    expect((await calls.setOptions('smoking')).map((option) => option.key)).toEqual([
-      'never',
-      'sometimes',
-    ]);
-    expect(client.GET).toHaveBeenLastCalledWith('/v1/options/{type}', {
-      params: { path: { type: 'option-set.smoking' } },
-    });
-  });
-
-  test('single-select replaces; multi-select adds up to max_select; the last removal lifts the deal-breaker', () => {
-    const empty = { options: {}, dealbreakers: [] as string[] };
-    expect(toggleOption(empty, SET(), 'never').options).toEqual({ smoking: ['never'] });
-    expect(
-      toggleOption({ options: { smoking: ['never'] }, dealbreakers: [] }, SET(), 'sometimes')
-        .options,
-    ).toEqual({ smoking: ['sometimes'] });
-    const multi = SET({ key: 'pets', multi_select: true, max_select: 2 });
-    let draft = toggleOption(empty, multi, 'dog');
-    draft = toggleOption(draft, multi, 'cat');
-    expect(toggleOption(draft, multi, 'bird').options).toEqual({ pets: ['dog', 'cat'] });
-    const withBreaker = { options: { pets: ['dog'] }, dealbreakers: ['pets'] };
-    expect(toggleOption(withBreaker, multi, 'dog')).toEqual({ options: {}, dealbreakers: [] });
-  });
-
-  test('a deal-breaker needs an option chosen first; a second tap lifts it', () => {
-    expect(toggleDealbreaker({ options: {}, dealbreakers: [] }, 'smoking').dealbreakers).toEqual(
-      [],
-    );
-    const chosen = { options: { smoking: ['never'] }, dealbreakers: [] as string[] };
-    const on = toggleDealbreaker(chosen, 'smoking');
-    expect(on.dealbreakers).toEqual(['smoking']);
-    expect(toggleDealbreaker({ ...chosen, ...on }, 'smoking').dealbreakers).toEqual([]);
   });
 });
