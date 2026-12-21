@@ -3,6 +3,8 @@ import { act, renderHook } from '@testing-library/react-native';
 import type { ReactNode } from 'react';
 import type { PickedFile, UploadLimits, UploadState } from './media-upload';
 import { useMediaUpload, type MediaUploadDeps } from './use-media-upload';
+import { useConfigStore } from './config';
+import { CONFIG } from './config.test-support';
 
 jest.mock('./auth/session', () => ({ unsignedApi: { GET: jest.fn() } }));
 jest.mock('./media-upload-ports', () => ({ uploadPorts: {} }));
@@ -95,5 +97,40 @@ describe('useMediaUpload (P-0668)', () => {
     });
     await act(async () => result.current.dismiss());
     expect(result.current.state).toBeNull();
+  });
+});
+
+describe('the limits come from the config store (P-0783)', () => {
+  const KEYS = {
+    'media.upload.mime_types': { photo: ['image/jpeg'], clip: ['video/mp4'] },
+    'media.upload.max_bytes': { photo: 10, clip: 20 },
+  };
+  afterEach(() => useConfigStore.setState({ config: null }));
+
+  test('the store answers: its limits go to the upload, with no config read', async () => {
+    useConfigStore.setState({ config: CONFIG({ config: KEYS }) });
+    const upload = jest.fn(async () => DONE);
+    const { result } = await hook({ pick: jest.fn(async () => PICKED), upload: upload as never });
+    await act(() => result.current.start('photo'));
+    expect(upload).toHaveBeenCalledWith(
+      PICKED,
+      {
+        mimeTypes: { photo: ['image/jpeg'], clip: ['video/mp4'] },
+        maxBytes: { photo: 10, clip: 20 },
+      },
+      {},
+      expect.any(Function),
+    );
+    const { unsignedApi } = jest.requireMock<{ unsignedApi: { GET: jest.Mock } }>('./auth/session');
+    expect(unsignedApi.GET).not.toHaveBeenCalled();
+  });
+
+  test('keys missing from the config: the add fails, nothing is sent', async () => {
+    useConfigStore.setState({ config: CONFIG({ config: {} }) });
+    const upload = jest.fn(async () => DONE);
+    const { result } = await hook({ pick: jest.fn(async () => PICKED), upload: upload as never });
+    await act(() => result.current.start('photo'));
+    expect(upload).not.toHaveBeenCalled();
+    expect(result.current.state).toMatchObject({ phase: 'failed' });
   });
 });

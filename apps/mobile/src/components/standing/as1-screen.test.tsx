@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import type * as ReactNative from 'react-native';
 import BlockedLayout from '@/app/(blocked)/_layout';
 import Restricted from '@/app/account/restricted';
@@ -95,6 +95,38 @@ describe('the restricted banner (P-0715)', () => {
     await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
     expect(mockRouter.push).not.toHaveBeenCalled();
     await fireEvent.press(screen.getByTestId('as1.banner'));
+    expect(mockRouter.push).toHaveBeenCalledWith('/account/restricted');
+  });
+
+  test('once per restriction, after the answer has rendered; a new restriction opens it again (P-0783)', async () => {
+    member('restricted');
+    /** Mounts the banner and lets the read's answer render and its effect run. */
+    const mountSettled = async () => {
+      await withQueries(<RestrictedBanner />);
+      await waitFor(() => expect(read).toHaveBeenCalled());
+      for (let n = 0; n < 3; n += 1) {
+        await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+      }
+    };
+    read.mockResolvedValue(RESTRICTED);
+    await mountSettled();
+    expect(mockRouter.push).toHaveBeenCalledTimes(1);
+    await screen.unmount();
+    // The same restriction again: AS1 stays shut.
+    mockRouter.push.mockClear();
+    read.mockClear();
+    await mountSettled();
+    expect(mockRouter.push).not.toHaveBeenCalled();
+    await screen.unmount();
+    // The control: the same wait is long enough, as a new restriction opens AS1.
+    read.mockClear();
+    read.mockResolvedValue(
+      STANDING({
+        ...RESTRICTED,
+        restriction: { ...RESTRICTED.restriction!, id: '0190f0f0-0000-7000-8000-0000000000f2' },
+      }),
+    );
+    await mountSettled();
     expect(mockRouter.push).toHaveBeenCalledWith('/account/restricted');
   });
 

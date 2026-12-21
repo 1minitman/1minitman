@@ -81,6 +81,8 @@ describe('downloadUrlOf: https on the object store only', () => {
     'https://acct.r2.cloudflarestorage.com.example.test/a',
     'https://example.test/?next=acct.r2.cloudflarestorage.com',
     'https://user:pw@acct.r2.cloudflarestorage.com/a',
+    // A user name alone, with no password, is refused too (P-0783, #721 review).
+    'https://someone@acct.r2.cloudflarestorage.com/a',
     'javascript:alert(1)',
     'not a url',
   ])('refuses %s', (url) => {

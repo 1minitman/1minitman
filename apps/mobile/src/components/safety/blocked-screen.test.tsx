@@ -6,11 +6,39 @@ import { discoveryCalls } from '@/lib/discovery';
 import { AppError } from '@/lib/errors';
 import { useNetworkStore } from '@/lib/network';
 import { blockCalls, listCalls } from '@/lib/safety';
+import type * as ReactNative from 'react-native';
+import { useConfigStore } from '@/lib/config';
+import { CONFIG } from '@/lib/config.test-support';
 
 // H5 (P-0751) with mocked calls. Synthetic ids and names.
 const mockRouter = { back: jest.fn(), push: jest.fn(), replace: jest.fn() };
 const mockHaptic = jest.fn();
 jest.mock('expo-router', () => ({ useRouter: () => mockRouter }));
+// The toast as a stand-in with the same ids that records its deadline (P-0783: the deadline is
+// what the undo_seconds test reads).
+let mockToastUntil: string | null = null;
+jest.mock('@/components/undo-toast', () => {
+  const { Pressable, Text, View } = jest.requireActual<typeof ReactNative>('react-native');
+  return {
+    UndoToast: (props: {
+      message: string;
+      undoLabel: string;
+      until: string;
+      onUndo: () => void;
+      testID: string;
+    }) => {
+      mockToastUntil = props.until;
+      return (
+        <View testID={props.testID}>
+          <Text testID={`${props.testID}.message`}>{props.message}</Text>
+          <Pressable testID={`${props.testID}.undo`} onPress={props.onUndo}>
+            <Text>{props.undoLabel}</Text>
+          </Pressable>
+        </View>
+      );
+    },
+  };
+});
 jest.mock('@/lib/haptics', () => ({ useHaptic: (kind: string) => () => mockHaptic(kind) }));
 jest.mock('@/lib/sentry', () => ({ reportError: jest.fn() }));
 jest.mock('@/lib/safety', () => ({
@@ -168,4 +196,19 @@ test('a list that fails offers a retry; a refused unblock says why and keeps the
   expect(screen.getByTestId('h5.error')).toBeOnTheScreen();
   expect(screen.getByText('Tunde')).toBeOnTheScreen();
   expect(screen.queryByTestId('h5.toast')).toBeNull();
+});
+
+test('the Undo lasts block.undo_seconds from config, not the 6 s default (P-0783)', async () => {
+  const NOW = Date.parse('2026-12-21T12:00:00.000Z');
+  const now = jest.spyOn(Date, 'now').mockReturnValue(NOW);
+  useConfigStore.setState({ config: CONFIG({ config: { 'block.undo_seconds': 9 } }) });
+  blocks.unblock.mockResolvedValue(undefined);
+  try {
+    await show();
+    await press((await screen.findByTestId(`h5.unblock.${id(1)}`)).props.testID);
+    expect(mockToastUntil).toBe(new Date(NOW + 9_000).toISOString());
+  } finally {
+    useConfigStore.setState({ config: null });
+    now.mockRestore();
+  }
 });
