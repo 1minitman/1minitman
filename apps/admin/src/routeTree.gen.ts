@@ -54,6 +54,8 @@ import { Route as EngagementCataloguesIndexRouteImport } from './routes/engageme
 import { Route as PlatformFlagsIndexRouteImport } from './routes/platform.flags.index'
 import { Route as PlatformFlagsKeyRouteImport } from './routes/platform.flags.$key'
 import { Route as PlatformFlagsNewRouteImport } from './routes/platform.flags.new'
+import { Route as SupportInboxIndexRouteImport } from './routes/support.inbox.index'
+import { Route as SupportInboxTicketIdRouteImport } from './routes/support.inbox.$ticketId'
 import { Route as AccessAuditCreatedAtIdRouteImport } from './routes/access.audit.$createdAt.$id'
 import { Route as AccessRolesRoleIdEditRouteImport } from './routes/access.roles.$roleId_.edit'
 import { Route as EngagementCataloguesKindIndexRouteImport } from './routes/engagement.catalogues.$kind.index'
@@ -287,6 +289,16 @@ const PlatformFlagsNewRoute = PlatformFlagsNewRouteImport.update({
   path: '/platform/flags/new',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SupportInboxIndexRoute = SupportInboxIndexRouteImport.update({
+  id: '/support/inbox/',
+  path: '/support/inbox/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SupportInboxTicketIdRoute = SupportInboxTicketIdRouteImport.update({
+  id: '/support/inbox/$ticketId',
+  path: '/support/inbox/$ticketId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AccessAuditCreatedAtIdRoute = AccessAuditCreatedAtIdRouteImport.update({
   id: '/access/audit/$createdAt/$id',
   path: '/access/audit/$createdAt/$id',
@@ -355,6 +367,7 @@ export interface FileRoutesByFullPath {
   '/comms/translations/$key': typeof CommsTranslationsKeyRoute
   '/platform/flags/$key': typeof PlatformFlagsKeyRoute
   '/platform/flags/new': typeof PlatformFlagsNewRoute
+  '/support/inbox/$ticketId': typeof SupportInboxTicketIdRoute
   '/access/admins/': typeof AccessAdminsIndexRoute
   '/access/approvals/': typeof AccessApprovalsIndexRoute
   '/access/audit/': typeof AccessAuditIndexRoute
@@ -362,6 +375,7 @@ export interface FileRoutesByFullPath {
   '/comms/translations/': typeof CommsTranslationsIndexRoute
   '/engagement/catalogues/': typeof EngagementCataloguesIndexRoute
   '/platform/flags/': typeof PlatformFlagsIndexRoute
+  '/support/inbox/': typeof SupportInboxIndexRoute
   '/access/audit/$createdAt/$id': typeof AccessAuditCreatedAtIdRoute
   '/access/roles/$roleId/edit': typeof AccessRolesRoleIdEditRoute
   '/engagement/catalogues/$kind/$id': typeof EngagementCataloguesKindIdRoute
@@ -407,6 +421,7 @@ export interface FileRoutesByTo {
   '/comms/translations/$key': typeof CommsTranslationsKeyRoute
   '/platform/flags/$key': typeof PlatformFlagsKeyRoute
   '/platform/flags/new': typeof PlatformFlagsNewRoute
+  '/support/inbox/$ticketId': typeof SupportInboxTicketIdRoute
   '/access/admins': typeof AccessAdminsIndexRoute
   '/access/approvals': typeof AccessApprovalsIndexRoute
   '/access/audit': typeof AccessAuditIndexRoute
@@ -414,6 +429,7 @@ export interface FileRoutesByTo {
   '/comms/translations': typeof CommsTranslationsIndexRoute
   '/engagement/catalogues': typeof EngagementCataloguesIndexRoute
   '/platform/flags': typeof PlatformFlagsIndexRoute
+  '/support/inbox': typeof SupportInboxIndexRoute
   '/access/audit/$createdAt/$id': typeof AccessAuditCreatedAtIdRoute
   '/access/roles/$roleId/edit': typeof AccessRolesRoleIdEditRoute
   '/engagement/catalogues/$kind/$id': typeof EngagementCataloguesKindIdRoute
@@ -460,6 +476,7 @@ export interface FileRoutesById {
   '/comms/translations/$key': typeof CommsTranslationsKeyRoute
   '/platform/flags/$key': typeof PlatformFlagsKeyRoute
   '/platform/flags/new': typeof PlatformFlagsNewRoute
+  '/support/inbox/$ticketId': typeof SupportInboxTicketIdRoute
   '/access/admins/': typeof AccessAdminsIndexRoute
   '/access/approvals/': typeof AccessApprovalsIndexRoute
   '/access/audit/': typeof AccessAuditIndexRoute
@@ -467,6 +484,7 @@ export interface FileRoutesById {
   '/comms/translations/': typeof CommsTranslationsIndexRoute
   '/engagement/catalogues/': typeof EngagementCataloguesIndexRoute
   '/platform/flags/': typeof PlatformFlagsIndexRoute
+  '/support/inbox/': typeof SupportInboxIndexRoute
   '/access/audit/$createdAt/$id': typeof AccessAuditCreatedAtIdRoute
   '/access/roles/$roleId_/edit': typeof AccessRolesRoleIdEditRoute
   '/engagement/catalogues/$kind/$id': typeof EngagementCataloguesKindIdRoute
@@ -514,6 +532,7 @@ export interface FileRouteTypes {
     | '/comms/translations/$key'
     | '/platform/flags/$key'
     | '/platform/flags/new'
+    | '/support/inbox/$ticketId'
     | '/access/admins/'
     | '/access/approvals/'
     | '/access/audit/'
@@ -521,6 +540,7 @@ export interface FileRouteTypes {
     | '/comms/translations/'
     | '/engagement/catalogues/'
     | '/platform/flags/'
+    | '/support/inbox/'
     | '/access/audit/$createdAt/$id'
     | '/access/roles/$roleId/edit'
     | '/engagement/catalogues/$kind/$id'
@@ -566,6 +586,7 @@ export interface FileRouteTypes {
     | '/comms/translations/$key'
     | '/platform/flags/$key'
     | '/platform/flags/new'
+    | '/support/inbox/$ticketId'
     | '/access/admins'
     | '/access/approvals'
     | '/access/audit'
@@ -573,6 +594,7 @@ export interface FileRouteTypes {
     | '/comms/translations'
     | '/engagement/catalogues'
     | '/platform/flags'
+    | '/support/inbox'
     | '/access/audit/$createdAt/$id'
     | '/access/roles/$roleId/edit'
     | '/engagement/catalogues/$kind/$id'
@@ -618,6 +640,7 @@ export interface FileRouteTypes {
     | '/comms/translations/$key'
     | '/platform/flags/$key'
     | '/platform/flags/new'
+    | '/support/inbox/$ticketId'
     | '/access/admins/'
     | '/access/approvals/'
     | '/access/audit/'
@@ -625,6 +648,7 @@ export interface FileRouteTypes {
     | '/comms/translations/'
     | '/engagement/catalogues/'
     | '/platform/flags/'
+    | '/support/inbox/'
     | '/access/audit/$createdAt/$id'
     | '/access/roles/$roleId_/edit'
     | '/engagement/catalogues/$kind/$id'
@@ -671,6 +695,7 @@ export interface RootRouteChildren {
   CommsTranslationsKeyRoute: typeof CommsTranslationsKeyRoute
   PlatformFlagsKeyRoute: typeof PlatformFlagsKeyRoute
   PlatformFlagsNewRoute: typeof PlatformFlagsNewRoute
+  SupportInboxTicketIdRoute: typeof SupportInboxTicketIdRoute
   AccessAdminsIndexRoute: typeof AccessAdminsIndexRoute
   AccessApprovalsIndexRoute: typeof AccessApprovalsIndexRoute
   AccessAuditIndexRoute: typeof AccessAuditIndexRoute
@@ -678,6 +703,7 @@ export interface RootRouteChildren {
   CommsTranslationsIndexRoute: typeof CommsTranslationsIndexRoute
   EngagementCataloguesIndexRoute: typeof EngagementCataloguesIndexRoute
   PlatformFlagsIndexRoute: typeof PlatformFlagsIndexRoute
+  SupportInboxIndexRoute: typeof SupportInboxIndexRoute
   AccessAuditCreatedAtIdRoute: typeof AccessAuditCreatedAtIdRoute
   AccessRolesRoleIdEditRoute: typeof AccessRolesRoleIdEditRoute
   EngagementCataloguesKindIdRoute: typeof EngagementCataloguesKindIdRoute
@@ -1002,6 +1028,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PlatformFlagsNewRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/support/inbox/': {
+      id: '/support/inbox/'
+      path: '/support/inbox'
+      fullPath: '/support/inbox/'
+      preLoaderRoute: typeof SupportInboxIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/support/inbox/$ticketId': {
+      id: '/support/inbox/$ticketId'
+      path: '/support/inbox/$ticketId'
+      fullPath: '/support/inbox/$ticketId'
+      preLoaderRoute: typeof SupportInboxTicketIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/access/audit/$createdAt/$id': {
       id: '/access/audit/$createdAt/$id'
       path: '/access/audit/$createdAt/$id'
@@ -1079,6 +1119,7 @@ const rootRouteChildren: RootRouteChildren = {
   CommsTranslationsKeyRoute: CommsTranslationsKeyRoute,
   PlatformFlagsKeyRoute: PlatformFlagsKeyRoute,
   PlatformFlagsNewRoute: PlatformFlagsNewRoute,
+  SupportInboxTicketIdRoute: SupportInboxTicketIdRoute,
   AccessAdminsIndexRoute: AccessAdminsIndexRoute,
   AccessApprovalsIndexRoute: AccessApprovalsIndexRoute,
   AccessAuditIndexRoute: AccessAuditIndexRoute,
@@ -1086,6 +1127,7 @@ const rootRouteChildren: RootRouteChildren = {
   CommsTranslationsIndexRoute: CommsTranslationsIndexRoute,
   EngagementCataloguesIndexRoute: EngagementCataloguesIndexRoute,
   PlatformFlagsIndexRoute: PlatformFlagsIndexRoute,
+  SupportInboxIndexRoute: SupportInboxIndexRoute,
   AccessAuditCreatedAtIdRoute: AccessAuditCreatedAtIdRoute,
   AccessRolesRoleIdEditRoute: AccessRolesRoleIdEditRoute,
   EngagementCataloguesKindIdRoute: EngagementCataloguesKindIdRoute,
