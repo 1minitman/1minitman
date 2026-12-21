@@ -2,7 +2,9 @@ import {
   DISCOVERY_COUNT_CAP,
   DiscoveryCountSchema,
   MemberLanguageOptionSchema,
+  MemberOptionSetOptionSchema,
   MemberOptionsPageSchema,
+  PreferenceSetsSchema,
   PREFERENCE_LANGUAGES_MAX,
   PreferencesSchema,
 } from '@1minitman/contracts';
@@ -55,7 +57,16 @@ export interface FilterCalls {
   savedCount: () => Promise<DiscoveryCount>;
   /** `GET /v1/options/languages`, every page: the languages P3 offers. */
   languages: () => Promise<Language[]>;
+  /** `GET /v1/me/preference-sets` (P-0779): the sections P3 asks "open to" about. */
+  preferenceSets: () => Promise<PreferenceSet[]>;
+  /** `GET /v1/options/option-set.<key>`: one section's options, in the catalogue's order. */
+  setOptions: (setKey: string) => Promise<SetOption[]>;
 }
+
+export type PreferenceSet = z.infer<typeof PreferenceSetsSchema>['items'][number];
+export type SetOption = z.infer<typeof MemberOptionSetOptionSchema>;
+export const PREFERENCE_SETS_KEY = ['me', 'preference-sets'] as const;
+export const setOptionsKey = (setKey: string) => ['options', 'option-set', setKey] as const;
 
 export type Language = z.infer<typeof MemberLanguageOptionSchema>;
 
@@ -107,7 +118,61 @@ export const createFilterCalls = (client: FiltersClient): FilterCalls => ({
     }
     return found;
   },
+  preferenceSets: async () =>
+    parseResponse(PreferenceSetsSchema, (await client.GET('/v1/me/preference-sets')).data).items,
+  setOptions: async (setKey) => {
+    const answer = parseResponse(
+      MemberOptionsPageSchema,
+      (
+        await client.GET('/v1/options/{type}', {
+          params: { path: { type: `option-set.${setKey}` } },
+        })
+      ).data,
+    );
+    return answer.items
+      .flatMap((item) => {
+        const option = MemberOptionSetOptionSchema.safeParse(item);
+        return option.success ? [option.data] : [];
+      })
+      .sort((a, b) => a.sort - b.sort);
+  },
 });
+
+/**
+ * A section's options after a tap (P-0780): a single-select set holds one option, a multi-select
+ * set adds or removes up to `max_select`; "prefer not to say" is never a preference to be open to,
+ * so it is not offered. Removing the last option also lifts the section's deal-breaker.
+ */
+export const toggleOption = (
+  draft: Pick<Preferences, 'options' | 'dealbreakers'>,
+  set: PreferenceSet,
+  optionKey: string,
+): Pick<Preferences, 'options' | 'dealbreakers'> => {
+  const current = draft.options[set.key] ?? [];
+  let next: string[];
+  if (current.includes(optionKey)) next = current.filter((key) => key !== optionKey);
+  else if (!set.multi_select) next = [optionKey];
+  else if (set.max_select !== null && current.length >= set.max_select) next = current;
+  else next = [...current, optionKey];
+  const options = { ...draft.options };
+  if (next.length > 0) options[set.key] = next;
+  else delete options[set.key];
+  const dealbreakers =
+    next.length > 0 ? draft.dealbreakers : draft.dealbreakers.filter((key) => key !== set.key);
+  return { options, dealbreakers };
+};
+
+/** A section's deal-breaker switch (Premium): needs options chosen in that section first. */
+export const toggleDealbreaker = (
+  draft: Pick<Preferences, 'options' | 'dealbreakers'>,
+  setKey: string,
+): Pick<Preferences, 'dealbreakers'> => {
+  if (draft.dealbreakers.includes(setKey)) {
+    return { dealbreakers: draft.dealbreakers.filter((key) => key !== setKey) };
+  }
+  if ((draft.options[setKey] ?? []).length === 0) return { dealbreakers: draft.dealbreakers };
+  return { dealbreakers: [...draft.dealbreakers, setKey] };
+};
 
 export const filterCalls = createFilterCalls(api as unknown as FiltersClient);
 
