@@ -79,6 +79,19 @@ export interface RestrictionPort {
     request: SanctionRequest,
     audit?: AuditFn,
   ): Promise<SanctionResult>;
+  /**
+   * P-0680 (TRX-460): lifts the automatic restriction the case holds (an abuse rule's, with no
+   * end, pending review), in the case's transaction, by MOD-05's lift: N35, its audit row, the
+   * moderator as `lifted_by`. A dismissal runs it; `apply` runs it itself before a restriction or
+   * a suspension replaces it. Without it, a case holding one refuses the dismissal (503), so no
+   * automatic restriction outlives its case.
+   */
+  releaseAutomatic?(
+    tx: Tx,
+    actor: CaseActor,
+    request: { caseId: string; note?: string },
+    audit: AuditFn,
+  ): Promise<{ lifted: boolean; afterCommit?: () => Promise<void> }>;
 }
 
 /** Stream events after commit, and the in-transaction decide hook. */

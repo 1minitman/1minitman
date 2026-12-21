@@ -4,6 +4,7 @@ import type { ApprovalAuditFn } from '../../admin-access';
 import { decideCases } from '../../review-queue';
 import type { CaseDecidedHook } from '../application/ports';
 import { queueReportReviewedNotice, resolveReport, sourceOf } from './case-store';
+import { heldAutomaticRestriction } from './restrictions';
 
 // P-0681 (TRX-461; MOD-09 plan rule 20): a ban decided in a case waits for its second admin in
 // `moderation_cases.pending_approval_id`. These run inside the approval's own transaction, called
@@ -55,6 +56,35 @@ export const caseApprovalLink = (deps: { onDecided?: CaseDecidedHook } = {}) => 
       },
       plain: ['status', 'pending_approval_id', 'decision', 'reason_code', 'action_id'],
     });
+    // P-0680 (TRX-460): the ban supersedes the automatic restriction the case held, so none
+    // outlives its case (an overturned ban must not leave it live). It is closed quietly: the
+    // member is banned, so no "restriction lifted" notice (N35); the ledger and the audit record it.
+    const held = await heldAutomaticRestriction(tx, input.caseId);
+    if (held) {
+      const [lifted] = await tx.execute<{ action_id: string | null; reason_code: string }>(sql`
+        UPDATE account_restrictions
+           SET lifted_at = now(), lifted_by = ${input.requestedBy}::uuid
+         WHERE id = ${held.id}::uuid AND lifted_at IS NULL
+        RETURNING action_id::text AS action_id, reason_code`);
+      if (lifted) {
+        await tx.execute(sql`
+          INSERT INTO moderation_actions (actor_kind, admin_id, target_user_id, target_type,
+                                          target_id, action, reason_code, note,
+                                          reverses_action_id, case_id)
+          VALUES ('admin', ${input.requestedBy}::uuid, ${held.memberId}::uuid, 'user',
+                  ${held.memberId}::uuid, 'lift_restriction', ${lifted.reason_code},
+                  'superseded by the ban', ${lifted.action_id}::uuid, ${input.caseId}::uuid)`);
+        await input.audit({
+          action: 'member.restriction.lift',
+          targetType: 'user',
+          targetId: held.memberId,
+          approvalId: input.approvalId,
+          before: { restriction_id: held.id },
+          after: { restriction_id: held.id, superseded_by: 'ban', action_id: input.actionId },
+          plain: ['restriction_id', 'superseded_by', 'action_id'],
+        });
+      }
+    }
     await deps.onDecided?.(tx, {
       caseId: input.caseId,
       decision: 'ban',
