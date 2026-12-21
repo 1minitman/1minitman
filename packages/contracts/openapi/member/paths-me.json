@@ -11410,7 +11410,8 @@
                 "appeal",
                 "export",
                 "help",
-                "sign_out"
+                "sign_out",
+                "delete"
               ]
             }
           },
