@@ -7054,6 +7054,16 @@ export interface components {
         AdminPrivacyRequestWithdraw: {
             reason: string;
         };
+        AdminBirthDateRectify: {
+            /**
+             * Format: date
+             * @description The corrected birth date (YYYY-MM-DD).
+             */
+            birth_date: string;
+            reason: string;
+            /** Format: uuid */
+            approver_id?: string;
+        };
         AdminPrivacyRequestReveal: {
             /** Format: uuid */
             request_id: string;
