@@ -263,9 +263,8 @@ export default function SpecsScreen() {
     }
     if (data?.scarcity) {
       const { scarcity } = data;
-      // `city_name` arrives with P-0730 (GAP-MOD07-43); until then, "your city".
-      const city =
-        (scarcity as { city_name?: string | null }).city_name ?? t('deck.scarcity.yourCity');
+      // The city by name (P-0730, GAP-MOD07-43).
+      const city = scarcity.city_name;
       return (
         <View className="gap-2" testID="deck.scarcity">
           <Text variant="h3" testID="deck.scarcity.left">
