@@ -214,6 +214,8 @@ export const FIELD_CODES = [
   'voip_blocked',
   'not_allowed',
   'self',
+  // P-0773 (MOD-17 rule 9): the change would lock every live super admin out; confirm it.
+  'self_lockout',
 ] as const;
 export type FieldCode = (typeof FIELD_CODES)[number];
 

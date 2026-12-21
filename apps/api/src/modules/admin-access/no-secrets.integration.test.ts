@@ -88,6 +88,7 @@ import { createSafetyRulesModule } from '../safety-rules';
 import { postgresSafetyRisk, registerRiskExecutors } from '../safety-risk';
 import { postgresAdminAnalytics } from '../analytics-admin';
 import { postgresIncidents } from '../network-incidents';
+import { createIpRuleReads } from '../network-rules';
 import { postgresSafetyReports } from '../safety-reports';
 import { postgresCmsSettingsStore, postgresCmsStore } from '../cms';
 import { createWaitlistAdminStore } from '../waitlist';
@@ -243,6 +244,8 @@ const A15_WRITE =
 
 const ERASE_NOW_WRITE =
   'a MOD-16 erase-now request: it needs a reason and a member with no legal hold, and files an approval request under users.erase; the scan sends neither; its answer carries approval fields only, never session, factor or credential data (MOD-16-API-04’s own tests drive it to success)';
+const IP_RULE_WRITE =
+  'a MOD-17 IP rule write: each files an approval request under security.ip_lists (step-up, a second holder approves), and a change needs a rule the scan does not create; the request answers 202 with the approval id only, never the network';
 const LEGAL_HOLD_WRITE =
   'a MOD-16 legal-hold write: placing needs a reason, a future review date and an existing subject, and releasing needs a live hold, none of which the scan sends or creates; each files an approval request under privacy.legal_holds and its answer carries approval fields only, never session, factor or credential data (MOD-16-API-05a’s own tests drive each to success)';
 const PRIVACY_REQUEST_WRITE =
@@ -417,6 +420,8 @@ export const NO_SUCCESS: Record<string, string> = {
   'POST /privacy/exports/{id}/retry': A36_EXPORT_WRITE,
   // MOD-16-API-05a (P-0702): legal holds, placed and released through approval requests.
   'POST /privacy/legal-holds': LEGAL_HOLD_WRITE,
+  'POST /network/ip-rules': IP_RULE_WRITE,
+  'PATCH /network/ip-rules/{id}': IP_RULE_WRITE,
   'PATCH /privacy/legal-holds/{id}': LEGAL_HOLD_WRITE,
   // MOD-16-API-05b (P-0703): the A36 privacy request register.
   'POST /privacy/requests': PRIVACY_REQUEST_WRITE,
@@ -1123,6 +1128,8 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       privacyExports: createAdminExportStore(database),
       // MOD-17-API-05 (P-0656): A32 incidents on the real store; one is opened and contained below.
       networkIncidents: postgresIncidents(database),
+      // MOD-17-API-04 (P-0773): IP rules on the real store.
+      networkIpRules: createIpRuleReads(database),
       // P-0695 (GAP-MOD05-19): the A11 dialogs' options on the real store.
       memberSanctionOptions: postgresSanctionOptions({
         database,
