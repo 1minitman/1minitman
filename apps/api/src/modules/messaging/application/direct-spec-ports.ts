@@ -1,4 +1,5 @@
 import type { DmAnswerResult, SendDirectSpecInput, SendDirectSpecResult } from '@1minitman/db';
+import type { SpamSignals } from '../domain/spam-score';
 import type { Position } from './chat-ports';
 
 // Ports of Direct Specs and DM requests (MOD-08-API-08, P-0452).
@@ -46,4 +47,6 @@ export interface DirectSpecStore {
   /** Slots the member took since 00:00 UTC (TRX-001's count). */
   openedToday(memberId: string): Promise<number>;
   config(key: string): Promise<unknown>;
+  /** The sender's own facts for the spam score (P-0782), read before the request is written. */
+  spamSignals(memberId: string): Promise<Omit<SpamSignals, 'noteFlagged'>>;
 }

@@ -18,6 +18,7 @@ import {
   SLOTS_ENTITLEMENT,
 } from '../domain/direct-specs';
 import { charCount } from '../domain/send';
+import { FILTER_MIN_SCORE_KEY, filterMinScore, isFiltered, spamScore } from '../domain/spam-score';
 import type { ChatSigner } from './chat-ports';
 import type { DirectSpecStore } from './direct-spec-ports';
 import { scrubbed } from './scrub';
@@ -69,7 +70,7 @@ export const createDirectSpecs = (deps: DirectSpecsDeps) => {
   };
 
   return {
-    /** D11: a Gold member's Direct Spec (rules 13, 16, 17). */
+    /** D11: a Gold member's Direct Spec (rules 13, 16, 17, 18). */
     async send(memberId: string, request: DirectSpecRequest, locale: string) {
       const has = await held(memberId);
       const weekly = limitOf(has[DIRECT_SPECS_ENTITLEMENT]);
@@ -92,15 +93,24 @@ export const createDirectSpecs = (deps: DirectSpecsDeps) => {
         subjectRef: null,
       });
       if (check.blocked) throw new ProblemError('safety_filter');
+      // Rule 18 (P-0782, GAP-MOD08-32): likely spam lands in Filtered. A warn or flag match on the
+      // note is one signal; nothing here refuses the request, and the score is never returned.
+      const score = spamScore({
+        ...(await deps.store.spamSignals(memberId)),
+        noteFlagged: check.matches.some((m) => m.action === 'warn_receiver' || m.action === 'flag'),
+      });
+      const filtered = isFiltered(
+        score,
+        filterMinScore(await deps.store.config(FILTER_MIN_SCORE_KEY)),
+      );
       const sent = await scrubbed('direct spec send', async () =>
         deps.store.send(memberId, {
           senderId: memberId,
           targetId: request.target_id,
           note: request.note,
           promptAnswerId: request.prompt_answer_id ?? null,
-          // GAP-MOD08-32: no spam scorer exists yet, so no request is Filtered.
-          spamScore: null,
-          filtered: false,
+          spamScore: score,
+          filtered,
           weekLimit: weekly,
           abroadLimit: intOr(
             await deps.store.config(DS_CONFIG.abroadFirstWeek),
@@ -148,7 +158,8 @@ export const createDirectSpecs = (deps: DirectSpecsDeps) => {
         id: sent.id,
         conversation_id: sent.conversationId,
         kind: 'direct_spec' as const,
-        status: sent.status,
+        // The sender is not told their request was Filtered (P-0782): to them it is pending.
+        status: sent.status === 'filtered' ? ('pending' as const) : sent.status,
         recipient_id: request.target_id,
         note: request.note,
         prompt_answer_id: request.prompt_answer_id ?? null,

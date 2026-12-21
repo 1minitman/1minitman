@@ -733,6 +733,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: 'chat',
   },
+  'dm_request.filter_min_score': {
+    valueType: 'number',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'score',
+    min: 0,
+    max: 1,
+    group: 'chat',
+  },
   'email.footer.address': {
     valueType: 'string',
     isPublic: false,
