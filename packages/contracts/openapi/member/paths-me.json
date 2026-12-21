@@ -11182,6 +11182,20 @@
               "null"
             ]
           },
+          "voice_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uri"
+          },
+          "voice_url_expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
           "moderation_status": {
             "type": "string"
           },
@@ -11197,6 +11211,8 @@
           "text",
           "media_id",
           "voice_duration_ms",
+          "voice_url",
+          "voice_url_expires_at",
           "moderation_status",
           "updated_at"
         ]

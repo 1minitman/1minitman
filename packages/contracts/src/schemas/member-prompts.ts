@@ -31,6 +31,12 @@ export const PromptAnswerSchema = z
     text: z.string().nullable(),
     media_id: z.uuid().nullable(),
     voice_duration_ms: z.number().int().nullable(),
+    /**
+     * The member's own voice answer, signed for them to play back, while pending moderation too
+     * (P-0806, GAP-MOD04-52); null for text, or before the recording is processed or without storage.
+     */
+    voice_url: z.url().nullable(),
+    voice_url_expires_at: z.iso.datetime().nullable(),
     moderation_status: z.string(),
     updated_at: z.iso.datetime(),
   })

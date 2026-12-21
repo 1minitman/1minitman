@@ -47,6 +47,8 @@ const ANSWER = (over: Partial<PromptAnswer> = {}): PromptAnswer => ({
   text: 'Kindness to waiters',
   media_id: null,
   voice_duration_ms: null,
+  voice_url: null,
+  voice_url_expires_at: null,
   moderation_status: 'approved',
   updated_at: '2026-12-21T12:00:00.000Z',
   ...over,
