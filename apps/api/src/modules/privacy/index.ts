@@ -58,6 +58,14 @@ export {
   mountAdminLegalHoldRoutes,
   type AdminLegalHoldRoutesDeps,
 } from './http/admin-legal-hold-routes';
+// P-0757 (TRX-534, rule 28): birth-date rectification through approval.
+export {
+  BIRTH_DATE_RECTIFY_ACTION,
+  createBirthDateRectifyExecutor,
+  RECTIFY_PERMISSION,
+  registerBirthDateRectifyExecutor,
+  type BirthDateRectifyChange,
+} from './infrastructure/birth-date-rectify-executor';
 // MOD-16-API-05b (TRX-481): the A36 privacy request register.
 export type { AdminPrivacyRequestStore } from './application/ports';
 export { createAdminPrivacyRequestStore } from './infrastructure/admin-privacy-request-store';

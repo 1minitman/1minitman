@@ -1,4 +1,5 @@
 import {
+  adminBirthDateRectifyRoute,
   adminPrivacyRequestCompleteRoute,
   adminPrivacyRequestCreateRoute,
   adminPrivacyRequestPatchRoute,
@@ -11,7 +12,18 @@ import { currentAdmin, type AdminGuards } from '../../../platform/auth';
 import { ProblemError } from '../../../platform/errors';
 import type { Router } from '../../../platform/http/router';
 import { idempotent, type IdempotencyStore } from '../../../platform/idempotency';
-import { auditContextFrom, type AuditContext } from '../../admin-access';
+import {
+  approvalAccepted,
+  auditContextFrom,
+  type ApprovalEngine,
+  type AuditContext,
+} from '../../admin-access';
+import type { ProblemDetails } from '../../../platform/errors';
+import {
+  BIRTH_DATE_RECTIFY_ACTION,
+  RECTIFY_PERMISSION,
+  type BirthDateRectifyChange,
+} from '../infrastructure/birth-date-rectify-executor';
 import type { AdminPrivacyRequestStore, AdminPrivacyRequestWrite } from '../application/ports';
 
 // A36 privacy request register (MOD-16-API-05b, P-0703; TRX-481; plan §4.1, rules 21, 22 and
@@ -25,6 +37,8 @@ export interface AdminPrivacyRequestRoutesDeps {
   idempotency: IdempotencyStore;
   /** Absent (documents, tests of other modules): the routes answer 503 after their guard. */
   store?: AdminPrivacyRequestStore;
+  /** P-0757: the MOD-01 engine, for birth-date rectification; absent, that route answers 503. */
+  approvals?: Pick<ApprovalEngine, 'request'>;
 }
 
 const answer = (result: AdminPrivacyRequestWrite) => {
@@ -48,6 +62,13 @@ export const mountAdminPrivacyRequestRoutes = (
   router.on('PATCH', '/privacy/requests/:id', guard, idempotent(deps.idempotency));
   router.on('POST', '/privacy/requests/:id/complete', guard, idempotent(deps.idempotency));
   router.on('POST', '/privacy/requests/:id/reject', guard, idempotent(deps.idempotency));
+  // P-0757 (rule 28): its own permission, with a reason, approval and step-up (migration 0221).
+  router.on(
+    'POST',
+    '/privacy/requests/:id/rectify-birth-date',
+    deps.guards.requireAdmin(RECTIFY_PERMISSION),
+    idempotent(deps.idempotency),
+  );
   // P-0713: the reveal's guard is `users.pii.read` (its reason and step-up flags); the handler
   // asks for `privacy.requests` too. No Idempotency-Key: a value is never kept for a replay.
   router.on('POST', '/privacy/requests/:id/reveal', deps.guards.requireAdmin('users.pii.read'));
@@ -126,6 +147,39 @@ export const mountAdminPrivacyRequestRoutes = (
       reason,
     );
     return c.json(answer(result), 200);
+  });
+
+  router.openapi(adminBirthDateRectifyRoute, async (c) => {
+    if (!deps.approvals) throw new ProblemError('dependency_unavailable');
+    const body = c.req.valid('json');
+    const admin = currentAdmin(c);
+    const context = auditContextFrom(c, { permissionKey: RECTIFY_PERMISSION }) as Extract<
+      AuditContext,
+      { actorKind: 'admin' }
+    >;
+    const change: BirthDateRectifyChange = { birth_date: body.birth_date };
+    const result = await deps.approvals.request(
+      {
+        caller: {
+          ip: context.ip ?? null,
+          userAgent: context.userAgent ?? null,
+          requestId: context.requestId,
+        },
+        adminId: admin.adminId,
+        sessionId: admin.sessionId,
+      },
+      {
+        action: BIRTH_DATE_RECTIFY_ACTION,
+        targetId: c.req.valid('param').id.toLowerCase(),
+        change,
+        reason: body.reason,
+        ...(body.approver_id ? { approverId: body.approver_id } : {}),
+      },
+    );
+    if (!result.ok) {
+      throw new ProblemError(result.code, result.details as ProblemDetails | undefined);
+    }
+    return c.json(approvalAccepted(result), 202);
   });
 
   router.openapi(adminPrivacyRequestRevealRoute, async (c) => {

@@ -150,6 +150,7 @@ import {
   postgresMemberConsentStore,
   postgresMemberDeletionStore,
   privacyVersionFrom,
+  registerBirthDateRectifyExecutor,
   registerLegalHoldExecutors,
   registerPrivacyExecutors,
 } from './modules/privacy';
@@ -642,6 +643,8 @@ registerPrivacyExecutors(
 );
 // MOD-16-API-05a (P-0702): placing and releasing a legal hold run on approval.
 registerLegalHoldExecutors(adminAccess.approvalRegistry);
+// P-0757 (MOD-16 rule 28): birth-date rectification from a privacy request, under approval.
+registerBirthDateRectifyExecutor(adminAccess.approvalRegistry);
 registerBroadcastExecutors(adminAccess.approvalRegistry);
 registerMemberExportExecutors(adminAccess.approvalRegistry);
 // MOD-15-API-08b (P-0645): the waitlist export and the launch message.

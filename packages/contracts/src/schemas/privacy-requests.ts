@@ -145,6 +145,16 @@ export const AdminPrivacyRequestRejectSchema = z
   .strict()
   .openapi('AdminPrivacyRequestReject');
 
+/** `POST /privacy/requests/{id}/rectify-birth-date` (P-0757, MOD-16 rule 28). */
+export const AdminBirthDateRectifySchema = z
+  .object({
+    birth_date: z.iso.date().openapi({ description: 'The corrected birth date (YYYY-MM-DD).' }),
+    reason: AdminReasonSchema,
+    approver_id: z.uuid().optional(),
+  })
+  .strict()
+  .openapi('AdminBirthDateRectify');
+
 /** `POST /privacy/requests/{id}/reveal`: the reason is required (P-0713; GAP-MOD16-55). */
 export const AdminPrivacyRequestRevealRequestSchema = z
   .object({ reason: AdminReasonSchema })
