@@ -7,6 +7,7 @@ import { session } from '@/lib/auth/session';
 import { useCatalogueSync } from '@/lib/catalogue-sync';
 import { useConfigRefresh } from '@/lib/config';
 import { registerReactionSender } from '@/lib/discovery';
+import { registerStatusSender } from '@/lib/status';
 import { watchNetwork } from '@/lib/network';
 import { createQueryClient, watchAppFocus } from '@/lib/query-client';
 import { watchReconnect } from '@/lib/reconnect';
@@ -35,11 +36,14 @@ export const AppProviders = ({ children }: { children: ReactNode }) => {
     const stopReconnect = watchReconnect();
     // D1's reactions kept offline are sent by their module's sender (P-0676).
     const stopReactions = registerReactionSender();
+    // D2's status saved offline (P-0716).
+    const stopStatus = registerStatusSender();
     return () => {
       stopNetwork();
       stopFocus();
       stopReconnect();
       stopReactions();
+      stopStatus();
     };
   }, []);
 

@@ -24,6 +24,7 @@ import { messageOr, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { useDeckStore } from '@/stores/deck';
 import { useMenuStore } from '@/stores/menu';
+import { StatusChip } from '@/components/status/status-chip';
 
 /** Fetch the next page when this many cards are left (10 are served a page, rule 13). */
 const PREFETCH_AT = 3;
@@ -293,6 +294,7 @@ export default function SpecsScreen() {
       <View className="flex-1 px-4">
         <View className="flex-row items-center justify-between pt-2">
           <Text variant="h2">{t('deck.title')}</Text>
+          <StatusChip />
           {/* Until the header photo is built, this opens the menu (D3). */}
           <Button
             label={t('menu.open')}
