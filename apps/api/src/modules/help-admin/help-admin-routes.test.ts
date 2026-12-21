@@ -272,6 +272,7 @@ describe('help admin routes', () => {
       ['GET', `/help/articles/${ID}`],
       ['POST', `/help/articles/${ID}/approve`, { reason: REASON }],
       ['GET', '/support/macros'],
+      ['GET', '/support/reply-macros'],
       ['GET', '/feedback'],
     ] as const) {
       expect((await send(app, method, path, body)).status).toBe(503);
@@ -460,6 +461,23 @@ describe('help admin routes', () => {
       (await send(app, 'POST', '/help/articles/not-an-id/approve', { reason: REASON })).status,
     ).toBe(422);
     expect(calls.filter((c) => c[0] === 'categoryKeyOf').length).toBe(before);
+  });
+
+  test('reply macros (P-0761): support.tickets, active only, without who or when; refused without the permission', async () => {
+    const { app, calls } = wired();
+    guarded.length = 0;
+    const list = await send(app, 'GET', '/support/reply-macros');
+    expect(list.status).toBe(200);
+    expect(guarded).toEqual(['support.tickets']);
+    expect(calls).toEqual([['macros', true]]);
+    expect(await json(list)).toEqual({
+      items: [{ id: ID, name: 'Refund received', body: { en: 'Hi {nickname}' }, topic_key: null }],
+    });
+    const denied = await send(app, 'GET', '/support/reply-macros', undefined, {
+      'x-test-deny': 'support.tickets',
+    });
+    expect(denied.status).toBe(403);
+    expect(calls).toHaveLength(1);
   });
 
   test('support macros: {nickname} only, 422 on body.<locale> otherwise; If-Match; delete with a reason', async () => {

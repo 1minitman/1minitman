@@ -80,7 +80,14 @@ const recording = () => {
     detail: (actor, id) => {
       calls.push(['detail', actor, id]);
       return Promise.resolve(
-        id === ID ? { ticket: ticket(1), messages: [message], version: '17' } : null,
+        id === ID
+          ? {
+              ticket: ticket(1),
+              member: { member_nickname: 'Ada', member_locale: 'pcm' },
+              messages: [message],
+              version: '17',
+            }
+          : null,
       );
     },
     reply: (...args) => {
@@ -183,6 +190,8 @@ describe('admin support routes', () => {
     const detail = await app.request(`/admin/v1/support/tickets/${ID}`);
     expect(detail.status).toBe(200);
     expect(detail.headers.get('etag')).toBe('"17"');
+    // P-0761: the member's nickname and locale beside the ticket, for a reply macro.
+    expect(await detail.json()).toMatchObject({ member_nickname: 'Ada', member_locale: 'pcm' });
     expect((await app.request(`/admin/v1/support/tickets/${crypto.randomUUID()}`)).status).toBe(
       404,
     );
