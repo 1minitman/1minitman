@@ -1,4 +1,5 @@
 import { CASE_PRIORITY } from '@1minitman/db/schema';
+import type { ContactPrivacyTopic } from '@1minitman/contracts';
 import type postgres from 'postgres';
 
 // Where a stored website submission goes (MOD-14-API-followup-submission-routing, P-0640; TRX-424;
@@ -17,7 +18,14 @@ import type postgres from 'postgres';
 //     a ticket (GAP-MOD14-36, GAP-MOD14-51): A29's held list is not one trust and safety can read;
 //   - a case is at `CASE_PRIORITY.highest` only for an urgent report (rule 16); else the column's
 //     default (GAP-MOD14-50);
-//   - every other kind, `data_request` included (GAP-MOD14-34), stays `new` for A29.
+//   - `data_request` whose topic names a request kind → a `privacy_requests` row (P-0764; TRX-539;
+//     GAP-MOD14-34; MOD-14 rule 17, MOD-16 rule 29): `source = 'web_form'`, the submission's
+//     address as `contact_email` (masked on every read), `contact_submission_id`, `due_at` from
+//     `privacy.sla_days.<kind>`, no member (an unverified address is never matched to an account,
+//     rule 22). `withdraw_consent` is `object` (TRX-086). `other`, an unknown topic and
+//     `erase_sensitive` stay `new` for the DPO: `sensitive.erase` would close an erase_sensitive
+//     request naming no member with nothing erased, and A36 cannot complete or reject one;
+//   - every other kind stays `new` for A29.
 
 type Tx = postgres.TransactionSql;
 
@@ -52,11 +60,39 @@ export interface SubmissionRow {
 export interface RoutingPlan {
   ticket: 'web_form' | 'safety' | null;
   safetyCase: boolean;
+  /** The privacy request kind a `data_request` opens (P-0764); absent for the other kinds. */
+  privacyRequest?: RoutedPrivacyKind;
 }
+
+/** `routed_to` of a `data_request` that opened its privacy request (P-0764). */
+export const ROUTED_PRIVACY_REQUEST = 'privacy_request';
+
+/** The privacy request kind each routable W33 topic opens (TRX-086: withdrawing consent objects). */
+export const PRIVACY_TOPIC_KINDS = {
+  access: 'access',
+  export: 'export',
+  rectify: 'rectify',
+  erase_account: 'erase_account',
+  object: 'object',
+  restrict_processing: 'restrict_processing',
+  withdraw_consent: 'object',
+} as const satisfies Partial<Record<ContactPrivacyTopic, string>>;
+export type RoutedPrivacyKind = (typeof PRIVACY_TOPIC_KINDS)[keyof typeof PRIVACY_TOPIC_KINDS];
+/** The topics that route; any other `data_request` stays `new`. */
+export const ROUTABLE_PRIVACY_TOPICS = Object.keys(PRIVACY_TOPIC_KINDS);
+
+const privacyKindOf = (topic: string | null): RoutedPrivacyKind | null =>
+  topic !== null && Object.hasOwn(PRIVACY_TOPIC_KINDS, topic)
+    ? PRIVACY_TOPIC_KINDS[topic as keyof typeof PRIVACY_TOPIC_KINDS]
+    : null;
 
 /** What one submission needs (rule 17 and the rulings above); null: nothing, it stays `new`. */
 export const planRouting = (row: SubmissionRow): RoutingPlan | null => {
   if (row.kind === 'support') return { ticket: 'web_form', safetyCase: false };
+  if (row.kind === 'data_request') {
+    const kind = privacyKindOf(row.topic);
+    return kind ? { ticket: null, safetyCase: false, privacyRequest: kind } : null;
+  }
   if (row.kind !== 'safety') return null;
   if (row.routedTo === HELD_RATE_LIMIT || row.email === null) {
     return { ticket: null, safetyCase: true };
@@ -102,9 +138,17 @@ export type TicketOpener = (
 /** Opens (or finds) the submission's `safety_escalation` case; answers the case id. */
 export type CaseOpener = (tx: Tx, row: SubmissionRow) => Promise<string>;
 
+/** Opens (or finds) the submission's privacy request; answers its id. */
+export type PrivacyRequestOpener = (
+  tx: Tx,
+  row: SubmissionRow,
+  kind: RoutedPrivacyKind,
+) => Promise<string>;
+
 export interface Openers {
   ticket: TicketOpener;
   safetyCase: CaseOpener;
+  privacyRequest: PrivacyRequestOpener;
 }
 
 /**
@@ -136,6 +180,27 @@ export const openTicket: TicketOpener = async (tx, row, channel) => {
 };
 
 /**
+ * The submission's privacy request (P-0764): due `privacy.sla_days.<kind>` days from now, as the
+ * DPO's own create sets it; a missing key throws, so the row stays `new` and the run reports it.
+ * One per submission (`uq_privacy_request_submission`, 0223): a second call finds the first. The
+ * message stays on the submission, which A36 links to; nothing of it is copied.
+ */
+export const openPrivacyRequest: PrivacyRequestOpener = async (tx, row, kind) => {
+  const [made] = await tx<{ id: string }[]>`
+    INSERT INTO privacy_requests (kind, source, contact_email, contact_submission_id, due_at)
+    SELECT ${kind}::privacy_request_t, 'web_form', ${row.email}, ${row.id}::uuid,
+           now() + make_interval(days => (rc.value #>> '{}')::int)
+      FROM remote_config rc WHERE rc.key = ${`privacy.sla_days.${kind}`}
+    ON CONFLICT (contact_submission_id) WHERE contact_submission_id IS NOT NULL DO NOTHING
+    RETURNING id::text AS id`;
+  if (made) return made.id;
+  const [found] = await tx<{ id: string }[]>`
+    SELECT id::text AS id FROM privacy_requests WHERE contact_submission_id = ${row.id}::uuid`;
+  if (!found) throw new Error(`privacy.sla_days.${kind} is not set`);
+  return found.id;
+};
+
+/**
  * MOD-09's case for a website safety report, in P-0552's shape (`supportTicketCases`): kind
  * `safety_escalation`, source `contact_submissions` and the submission's id (TRX-064), no subject
  * or country (a visitor), queued, due at the submission's own `sla_due_at` (rule 16: the trigger
@@ -160,4 +225,8 @@ export const openSafetyCase: CaseOpener = async (tx, row) => {
   return found!.id;
 };
 
-export const sqlOpeners: Openers = { ticket: openTicket, safetyCase: openSafetyCase };
+export const sqlOpeners: Openers = {
+  ticket: openTicket,
+  safetyCase: openSafetyCase,
+  privacyRequest: openPrivacyRequest,
+};
