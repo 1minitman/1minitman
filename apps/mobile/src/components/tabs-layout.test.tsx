@@ -46,7 +46,7 @@ jest.mock('expo-router', () => {
   };
   const { Text } = jest.requireActual<typeof ReactNative>('react-native');
   const Redirect = ({ href }: { href: string }) => <Text testID="redirect">{href}</Text>;
-  return { Tabs, Redirect };
+  return { Tabs, Redirect, useRouter: () => ({ push: jest.fn() }) };
 });
 
 // The phone's text size, which a test sets. 1 is the size the design is drawn at.
