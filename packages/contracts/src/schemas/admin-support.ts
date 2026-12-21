@@ -1,5 +1,5 @@
 import { z } from '@hono/zod-openapi';
-import { CursorSchema } from './primitives';
+import { AppLocaleSchema, CursorSchema } from './primitives';
 import { TICKET_CHANNELS, TICKET_STATUSES } from './support';
 
 // The support inbox for staff (MOD-14-API-03, P-0546; ADM A27; MOD-14 plan §4.1, rules 5, 8–12;
@@ -68,6 +68,13 @@ export const AdminSupportMessageSchema = z
 export const AdminSupportTicketDetailSchema = z
   .object({
     ...AdminSupportTicketSchema.shape,
+    /**
+     * The member's nickname and app locale, for a reply macro (P-0761, GAP-MOD14-62): the console
+     * fills `{nickname}` and picks the text's locale. Null for a contact with no member, and for a
+     * member whose account is deleted.
+     */
+    member_nickname: z.string().nullable(),
+    member_locale: AppLocaleSchema.nullable(),
     /** Oldest first, notes included (staff only). */
     messages: z.array(AdminSupportMessageSchema),
   })

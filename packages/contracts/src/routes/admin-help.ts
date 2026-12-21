@@ -19,6 +19,7 @@ import {
   SupportMacroListSchema,
   SupportMacroPatchSchema,
   SupportMacroSchema,
+  SupportReplyMacroListSchema,
 } from '../schemas/admin-help';
 import { IdempotencyHeadersSchema } from '../schemas/headers';
 import { ETagSchema } from '../schemas/primitives';
@@ -247,6 +248,21 @@ export const adminSupportMacroListRoute = createRoute({
   responses: {
     ...problemResponses(...READ),
     200: { description: 'The macros.', content: body(SupportMacroListSchema) },
+  },
+});
+
+export const adminSupportReplyMacroListRoute = createRoute({
+  ...common(MACROS, 'support.tickets'),
+  method: 'get',
+  path: '/support/reply-macros',
+  summary: 'Macros to insert into a reply',
+  description:
+    'The active support macros, by name, for an agent writing a reply (P-0761, GAP-MOD14-62): ' +
+    'read-only, under `support.tickets`. Inactive and safety macros are never listed; changing ' +
+    'macros stays `macros.manage` (`/support/macros`).',
+  responses: {
+    ...problemResponses(...READ),
+    200: { description: 'The macros.', content: body(SupportReplyMacroListSchema) },
   },
 });
 

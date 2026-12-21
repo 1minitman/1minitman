@@ -26,6 +26,10 @@ const sources = (dir: string): string[] =>
 const SUPPORT_TABLES = [
   'admin_users',
   'open_support_ticket',
+  // P-0761 (GAP-MOD14-62, coordinator 21 Dec 2026): the ticket member's nickname, for a reply
+  // macro, read only for a ticket already in the admin's scope. Not evidence, a chat or a
+  // conversation.
+  'profiles',
   'support_messages',
   'support_ticket_messages',
   'support_tickets',

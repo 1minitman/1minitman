@@ -11,7 +11,7 @@ import {
 } from '@1minitman/ui-web';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, createFileRoute } from '@tanstack/react-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useAdminNames, useHolds } from '../access/rbac-queries';
 import { LoadFailed, Loading } from '../access/rbac-ui';
 import { formatDayTime } from '../auth/format';
@@ -36,6 +36,8 @@ import { PageHeader } from '../shell/page-header';
 import { ticketQuery } from '../support/support-queries';
 import { channelLabel, statusLabel, supportCrumbs } from '../support/support-ui';
 import { InternalNotes, MemberThread } from '../support/ticket-thread';
+import { ReplyMacroPicker } from '../support/reply-macro-picker';
+import { insertAt, placeholdersIn } from '../lib/reply-macros';
 
 // Admin spec A27 `/support/inbox/:id` (MOD-14-ADM, P-0741; MOD-14 plan §4.3 rules 5, 8–11): the
 // ticket, the member thread and the staff-only notes apart (rule 5), a reply or a note, status,
@@ -118,6 +120,23 @@ function Ticket({
   // can only add a note, so a staff note can never go to the member by a mis-click.
   const [replyText, setReplyText] = useState('');
   const [noteText, setNoteText] = useState('');
+  const replyBox = useRef<HTMLTextAreaElement>(null);
+  // P-0761: a member never receives a raw `{word}`; Send waits until each one is replaced.
+  const leftOver = placeholdersIn(replyText);
+  const insertMacro = (text: string) => {
+    const box = replyBox.current;
+    const { text: next, caret } = insertAt(
+      replyText,
+      text,
+      box?.selectionStart ?? replyText.length,
+      box?.selectionEnd ?? replyText.length,
+    );
+    setReplyText(next.slice(0, 4000));
+    requestAnimationFrame(() => {
+      box?.focus();
+      box?.setSelectionRange(caret, caret);
+    });
+  };
   const [busy, setBusy] = useState<string | undefined>();
   const [draft, setDraft] = useState<TicketDraft>({
     status: ticket.status,
@@ -304,10 +323,19 @@ function Ticket({
             <h2 id="support-compose" className="mb-2 text-heading-sm font-bold">
               {t('admin.support.compose')}
             </h2>
+            <ReplyMacroPicker
+              member={{
+                member_nickname: ticket.member_nickname,
+                member_locale: ticket.member_locale,
+              }}
+              disabled={closed || busy !== undefined}
+              onInsert={insertMacro}
+            />
             <Field label={t('admin.support.message')} hint={t('admin.support.reply_hint')}>
               {(control) => (
                 <TextArea
                   {...control}
+                  ref={replyBox}
                   value={replyText}
                   maxLength={4000}
                   rows={5}
@@ -325,9 +353,20 @@ function Ticket({
                 {t('admin.support.secret_warning')}
               </p>
             ) : null}
+            {leftOver.length > 0 ? (
+              <p
+                className="mt-1 text-body-sm text-warning"
+                role="status"
+                data-testid="support.placeholder_left"
+              >
+                {t('admin.support.placeholder_left', { placeholders: leftOver.join(', ') })}
+              </p>
+            ) : null}
             <div className="mt-2">
               <Button
-                disabled={closed || replyText.trim() === '' || busy !== undefined}
+                disabled={
+                  closed || replyText.trim() === '' || leftOver.length > 0 || busy !== undefined
+                }
                 loading={busy === 'reply'}
                 onClick={() => void send('reply')}
                 data-testid="support.send_reply"
