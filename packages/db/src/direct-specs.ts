@@ -38,8 +38,9 @@ export interface SendDirectSpecInput {
   targetId: string;
   note: string;
   promptAnswerId: string | null;
-  /** GAP-MOD08-32: no spam scorer yet, so null and `filtered` false. */
+  /** The API's spam score, 0 to 1 (P-0782), stored for staff; never shown to members. */
   spamScore: number | null;
+  /** The score reached `dm_request.filter_min_score`: the request lands in Filtered (rule 18). */
   filtered: boolean;
   /** `direct_specs.per_week` (null: no limit). */
   weekLimit: number | null;

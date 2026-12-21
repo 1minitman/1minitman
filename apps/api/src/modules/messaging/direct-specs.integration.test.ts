@@ -46,13 +46,18 @@ describe.skipIf(!memberUrl || !adminUrl)(
       return row!.id;
     };
     const store = () => postgresDirectSpecStore(database);
-    const send = async (sender: string, target: string, filtered = false) => {
+    const send = async (
+      sender: string,
+      target: string,
+      filtered = false,
+      spamScore: number | null = null,
+    ) => {
       const sent = await store().send(sender, {
         senderId: sender,
         targetId: target,
         note: `A note ${n}`,
         promptAnswerId: null,
-        spamScore: null,
+        spamScore,
         filtered,
         weekLimit: null,
         abroadLimit: null,
@@ -128,6 +133,71 @@ describe.skipIf(!memberUrl || !adminUrl)(
       });
       expect(await store().decline(me, two.id)).toEqual({ ok: false, refusal: 'not_pending' });
       expect(await store().config('dm_request.expiry_days')).toBe(14);
+    });
+
+    // Rule 18 (P-0782, TRX-557): the spam score's facts are the sender's own Direct Specs, read as
+    // the sender; a scored request is stored Filtered with its score, and can still be accepted.
+    test('rule 18: the spam signals count my own Direct Specs; a Filtered request keeps its score and can be accepted', async () => {
+      const me = await newMember();
+      const other = await newMember();
+      const targets = await Promise.all([1, 2, 3, 4, 5, 6, 7].map(() => newMember()));
+      await admin.db.execute(
+        sql`UPDATE users SET created_at = now() - interval '10 hours' WHERE id = ${me}::uuid`,
+      );
+      const fresh = await store().spamSignals(me);
+      expect(fresh).toMatchObject({
+        sentLastHour: 0,
+        sentLastDay: 0,
+        answeredRecent: 0,
+        declinedRecent: 0,
+      });
+      expect(fresh.accountAgeHours).toBeGreaterThan(9.9);
+      expect(fresh.accountAgeHours).toBeLessThan(10.5);
+
+      const sent = [];
+      for (const t of targets) sent.push(await send(me, t));
+      // Another sender's request to me is not mine to count.
+      await send(other, me);
+      const set = (id: string, at: string, status: string) =>
+        admin.db.execute(sql`
+          UPDATE dm_requests
+             SET created_at = now() - ${at}::interval, status = ${status}::dm_status_t,
+                 responded_at = CASE WHEN ${status} IN ('accepted', 'declined', 'blocked')
+                                     THEN now() ELSE NULL END
+           WHERE id = ${id}::uuid`);
+      await set(sent[0]!.id, '5 minutes', 'pending');
+      await set(sent[1]!.id, '2 hours', 'accepted');
+      await set(sent[2]!.id, '3 hours', 'declined');
+      await set(sent[3]!.id, '2 days', 'declined');
+      await set(sent[4]!.id, '3 days', 'blocked');
+      await set(sent[5]!.id, '29 days', 'expired');
+      // Older than the 30 days looked at: not counted at all.
+      await set(sent[6]!.id, '31 days', 'declined');
+      expect(await store().spamSignals(me)).toMatchObject({
+        sentLastHour: 1,
+        sentLastDay: 3,
+        answeredRecent: 4,
+        declinedRecent: 3,
+      });
+
+      // Scored and Filtered: the recipient's Filtered list, the score stored, still acceptable.
+      const target = await newMember();
+      const filtered = await send(me, target, true, 0.85);
+      expect(filtered.status).toBe('filtered');
+      const [row] = await admin.db.execute<{ spam_score: number; status: string }>(sql`
+        SELECT round(spam_score::numeric, 3)::float8 AS spam_score, status::text AS status
+          FROM dm_requests WHERE id = ${filtered.id}::uuid`);
+      expect(row).toEqual({ spam_score: 0.85, status: 'filtered' });
+      expect((await store().inbox(target, 'filtered', undefined, 10)).map((r) => r.id)).toEqual([
+        filtered.id,
+      ]);
+      expect(await store().inbox(target, 'pending', undefined, 10)).toEqual([]);
+      expect(await store().accept(target, filtered.id, null)).toEqual({
+        ok: true,
+        conversationId: filtered.conversationId,
+      });
+      // The seeded threshold (migration 0226).
+      expect(await store().config('dm_request.filter_min_score')).toBe(0.7);
     });
   },
 );
