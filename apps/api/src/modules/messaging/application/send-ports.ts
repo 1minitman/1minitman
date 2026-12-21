@@ -17,6 +17,11 @@ export interface SendStore {
   send(memberId: string, input: SendMessageInput): Promise<SendMessageResult>;
   /** `record_message_failure()` (migration 0084): the ES6 row, a hash and never the body. */
   recordFailure(memberId: string, input: RecordMessageFailureInput): Promise<void>;
+  /**
+   * P-0804: the stored transcript of the sender's own chat voice note, read at each send (never
+   * cached), so it is checked as text is; null when there is none yet or it is not theirs.
+   */
+  voiceTranscript(memberId: string, mediaId: string): Promise<string | null>;
 }
 
 /** One counted hit of a rate-limit policy for the member (`checkRateLimit`). */
