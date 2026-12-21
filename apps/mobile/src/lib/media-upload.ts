@@ -28,7 +28,13 @@ import { AppError, clientError } from './errors';
  * is an image like a photo, so it is re-encoded and its metadata cut the same way, but it takes no
  * slot and its limits are optional in config (no entry: the API answers 503, so it is not offered).
  */
-export type UploadKind = 'photo' | 'clip' | 'evidence';
+export type UploadKind = 'photo' | 'clip' | 'evidence' | 'voice_prompt';
+
+/**
+ * A voice prompt answer (PM8, P-0800) is recorded on the device and sent as recorded (AAC in
+ * MPEG-4, `audio/mp4`), no longer than the schema's 20 s whatever config says.
+ */
+export const VOICE_SCHEMA_MAX_MS = 20_000;
 
 /** Kinds that are images: always re-encoded to JPEG and sent with no metadata segment. */
 export const isImageKind = (kind: UploadKind): kind is 'photo' | 'evidence' =>
@@ -82,8 +88,11 @@ export const photoResize = (width?: number, height?: number): PhotoResize => {
 
 /** The public limits PM2 checks before asking (`media.upload.mime_types`, `media.upload.max_bytes`). */
 export interface UploadLimits {
-  mimeTypes: Record<'photo' | 'clip', readonly string[]> & { evidence?: readonly string[] };
-  maxBytes: Record<'photo' | 'clip', number> & { evidence?: number };
+  mimeTypes: Record<'photo' | 'clip', readonly string[]> & {
+    evidence?: readonly string[];
+    voice_prompt?: readonly string[];
+  };
+  maxBytes: Record<'photo' | 'clip', number> & { evidence?: number; voice_prompt?: number };
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -101,18 +110,22 @@ export const limitsFromConfig = (config: Record<string, unknown>): UploadLimits 
   for (const kind of ['photo', 'clip'] as const) {
     if (!validList(types[kind]) || !validMax(sizes[kind])) return null;
   }
-  // Evidence is optional (0111: cleared to stop evidence uploads): kept only when both are valid.
+  // Evidence is optional (0111: cleared to stop evidence uploads), and so is voice (P-0800): each
+  // is kept only when both its entries are valid.
   const evidence = validList(types.evidence) && validMax(sizes.evidence);
+  const voice = validList(types.voice_prompt) && validMax(sizes.voice_prompt);
   return {
     mimeTypes: {
       photo: types.photo as string[],
       clip: types.clip as string[],
       ...(evidence ? { evidence: types.evidence as string[] } : {}),
+      ...(voice ? { voice_prompt: types.voice_prompt as string[] } : {}),
     },
     maxBytes: {
       photo: sizes.photo as number,
       clip: sizes.clip as number,
       ...(evidence ? { evidence: sizes.evidence as number } : {}),
+      ...(voice ? { voice_prompt: sizes.voice_prompt as number } : {}),
     },
   };
 };
@@ -133,6 +146,9 @@ export const checkFile = (file: PreparedFile, limits: UploadLimits): Refusal | n
   if (!types || max === undefined) return { reason: 'unavailable' };
   if (!types.includes(file.mimeType)) return { reason: 'unsupported_type' };
   if (file.bytes > max) return { reason: 'too_large', limit: max };
+  if (file.kind === 'voice_prompt' && (file.durationMs ?? 0) > VOICE_SCHEMA_MAX_MS) {
+    return { reason: 'too_long', limit: VOICE_SCHEMA_MAX_MS };
+  }
   if (file.kind === 'clip' && (file.durationMs ?? 0) > CLIP_MAX_MS) {
     return { reason: 'too_long', limit: CLIP_MAX_MS };
   }
