@@ -8,6 +8,7 @@ import type {
   AgeCheckRequestInput,
   AgeCheckView,
 } from '../application/case-extras';
+import type { AuditFn } from '../../admin-access';
 import type { CaseActor, RestrictionPort } from '../application/ports';
 import { caseInScope } from './case-store';
 
@@ -155,7 +156,14 @@ export const decideAgeCheck = async (
   ageCheckId: string,
   result: 'passed' | 'failed',
   restrictions: RestrictionPort,
-): Promise<{ answer: AgeCheckDecideAnswer; caseId: string; memberId: string }> => {
+  audit: AuditFn,
+): Promise<{
+  answer: AgeCheckDecideAnswer;
+  caseId: string;
+  memberId: string;
+  /** P-0681: the ban request's announcement, after the transaction commits. */
+  afterCommit?: () => Promise<void>;
+}> => {
   const [request] = await tx.execute<{
     member: string;
     case_id: string | null;
@@ -189,15 +197,28 @@ export const decideAgeCheck = async (
        WHERE id = ${request.case_id}::uuid`);
     return { ...done, answer: { kind: 'decided', ageCheck: await ageCheckView(tx, ageCheckId) } };
   }
-  const sanction = await restrictions.apply(tx, actor, {
-    caseId: request.case_id,
-    memberId: request.member,
-    action: 'ban',
-    reasonCode: AGE_CHECK_BAN_REASON,
-  });
+  const sanction = await restrictions.apply(
+    tx,
+    actor,
+    {
+      caseId: request.case_id,
+      memberId: request.member,
+      action: 'ban',
+      reasonCode: AGE_CHECK_BAN_REASON,
+    },
+    audit,
+  );
   if (sanction.kind === 'pending_approval') {
+    // Rule 20 (P-0681): the case waits for the ban, claimed by the admin who decided the check.
+    await tx.execute(sql`
+      UPDATE moderation_cases
+         SET status = 'claimed', claimed_by = ${actor.adminId}::uuid,
+             claimed_at = coalesce(claimed_at, now()),
+             pending_approval_id = ${sanction.approvalId}::uuid
+       WHERE id = ${request.case_id}::uuid`);
     return {
       ...done,
+      ...(sanction.afterCommit ? { afterCommit: sanction.afterCommit } : {}),
       answer: {
         kind: 'pending_approval',
         approvalId: sanction.approvalId,

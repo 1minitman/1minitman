@@ -2,6 +2,9 @@ import type {
   AdminConsentAggregateSchema,
   AdminDataExportSchema,
   AdminDeletionItemSchema,
+  AdminLegalHoldSchema,
+  LegalHoldScope,
+  LegalHoldStatus,
   AdminConsentHistoryItemSchema,
   ConsentHistoryItemSchema,
   ConsentRecordKind,
@@ -144,6 +147,24 @@ export interface AdminDeletionQuery extends HistoryQuery {
 /** A36 Deletions on the admin login (BYPASSRLS). */
 export interface AdminDeletionReads {
   list(query: AdminDeletionQuery): Promise<ListPage & { items: AdminDeletionItem[] }>;
+}
+
+// ---- A36 legal holds (MOD-16-API-05a; TRX-480) -------------------------------------------------
+
+export type AdminLegalHold = z.infer<typeof AdminLegalHoldSchema>;
+
+export interface AdminLegalHoldQuery extends HistoryQuery {
+  status?: LegalHoldStatus;
+  scopeKind?: LegalHoldScope;
+  scopeId?: string;
+  /** Only holds still protecting whose `review_at` has passed. */
+  reviewDue?: boolean;
+}
+
+/** A36 legal holds on the admin login (BYPASSRLS). Not audited (plan §4.1). */
+export interface AdminLegalHoldReads {
+  list(query: AdminLegalHoldQuery): Promise<ListPage & { items: AdminLegalHold[] }>;
+  get(id: string): Promise<AdminLegalHold | null>;
 }
 
 // ---- the member data export and A36 Exports (MOD-16-API-03; TRX-411) --------------------------

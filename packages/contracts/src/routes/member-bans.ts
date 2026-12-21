@@ -86,7 +86,9 @@ export const memberDuplicateResolveRoute = createRoute({
   path: '/members/duplicates/resolve',
   summary: 'Ask to resolve a duplicate account',
   description:
-    'Rule 16: one account is closed and nothing is merged. `ban_evasion` bans it on approval; ' +
+    'Rule 16: one account is closed and nothing is merged. `ban_evasion` bans it on approval, ' +
+    'so it also needs `users.ban` over the closed account, of the requester as on the ban route ' +
+    '(403 `permission`, or 404 outside its scope) and of the approver (GAP-MOD05-21); ' +
     '`innocent` schedules its deletion with the 14-day grace. In production `innocent` answers 409 ' +
     '`illegal_state` until a notice template exists (GAP-MOD05-13). Audit ' +
     '`member.duplicate.resolve.request`, then `member.duplicate.resolve`.',

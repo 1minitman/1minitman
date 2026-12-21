@@ -6884,6 +6884,71 @@ export interface components {
             /** Format: uuid */
             approver_id?: string;
         };
+        AdminLegalHolds: {
+            items: components["schemas"]["AdminLegalHold"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminLegalHold: {
+            /** Format: uuid */
+            id: string;
+            /** @description LH-nnn. */
+            public_ref: string;
+            scope_kind: components["schemas"]["LegalHoldScope"];
+            /** Format: uuid */
+            scope_id: string;
+            status: components["schemas"]["LegalHoldStatus"];
+            /** @description A hold still `pending_approval` whose placement request expired undecided. It keeps protecting its subject (fail-safe) until a release is approved (coordinator, 20 Dec 2026). */
+            approval_expired: boolean;
+            reason: string;
+            reference: string | null;
+            /** Format: uuid */
+            requested_by: string;
+            /**
+             * Format: uuid
+             * @description The placement request; once released, the release request.
+             */
+            approval_id: string | null;
+            /** Format: date-time */
+            placed_at: string;
+            /** Format: date-time */
+            review_at: string;
+            /** Format: date-time */
+            released_at: string | null;
+            /** Format: uuid */
+            released_by: string | null;
+            release_note: string | null;
+        };
+        /** @enum {string} */
+        LegalHoldScope: "user" | "report" | "conversation" | "contact_submission";
+        /** @enum {string} */
+        LegalHoldStatus: "pending_approval" | "live" | "rejected" | "released";
+        AdminLegalHoldPlace: {
+            scope_kind: components["schemas"]["LegalHoldScope"];
+            /** Format: uuid */
+            scope_id: string;
+            /** @description Why the data must be kept (5–2000 characters): the hold’s reason and the request’s. */
+            reason: string;
+            /** @description An outside reference (a case or order number); at most 200 characters. */
+            reference?: string;
+            /**
+             * Format: date-time
+             * @description When the hold is reviewed; must be in the future (rule 27).
+             */
+            review_at: string;
+            /** Format: uuid */
+            approver_id?: string;
+        };
+        AdminLegalHoldPatch: {
+            release: {
+                /** @description Why the hold ends (5–2000 characters): the release note and the request’s reason. */
+                note: string;
+            };
+            /** Format: uuid */
+            approver_id?: string;
+        };
         AdminDataExportPage: {
             items: components["schemas"]["AdminDataExport"][];
             next_cursor: string | null;
@@ -7406,6 +7471,7 @@ export interface components {
             /** Format: uuid */
             shared_role_id: string | null;
             shared: boolean;
+            share_active: boolean | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */

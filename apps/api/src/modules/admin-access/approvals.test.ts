@@ -29,6 +29,7 @@ import {
   type AdminAccess,
   type ApprovalExecutor,
 } from './index';
+import { withAuditedAdminTx } from './infrastructure/audit-writer';
 import { sessionCookie } from './infrastructure/session-cookie';
 
 // MOD-01-API-06: the approval engine (rules 7, 32–36 and 47), with a test executor. The executor
@@ -858,6 +859,59 @@ describe.skipIf(!url || !ownerUrl)('the approval engine on PostgreSQL (rules 7, 
       mode = 'ok';
     }
     expect(heard).toEqual(['pending', 'pending', 'executed', 'pending', 'rejected', 'failed']);
+  });
+
+  test('P-0681: requestInTx files in the caller transaction, under its own permission; a rollback leaves nothing and no announcement; a requester without the permission is refused', async () => {
+    const heard: string[] = [];
+    const engine = createApprovalEngine({
+      database,
+      registry: access.approvalRegistry,
+      settled: (event) => {
+        heard.push(`${event.approvalId}:${event.status}`);
+        return Promise.resolve();
+      },
+    });
+    // The caller's own context, as a MOD-09 case decision's (`cases.claim`).
+    const context = (who: Who) => ({
+      actorKind: 'admin' as const,
+      adminId: who.adminId,
+      sessionId: who.sessionId,
+      permissionKey: 'cases.claim',
+      reason: 'a case decision files the change',
+    });
+    const input = (label: string) => ({
+      action: executor.action,
+      targetId: target,
+      change: { description: text(label), country: 'NG' },
+      reason: label,
+    });
+    const rolledBack = `in tx, rolled back ${run}`;
+    await expect(
+      withAuditedAdminTx(database, context(requester), async (tx, audit) => {
+        await engine.requestInTx(tx, audit, actor(requester), input(rolledBack));
+        throw new Error('the caller fails after the request');
+      }),
+    ).rejects.toThrow('the caller fails after the request');
+    const [left] = await database.db.execute<{ n: number }>(sql`
+      SELECT count(*)::int AS n FROM admin_approvals WHERE reason = ${rolledBack}`);
+    expect(left?.n).toBe(0);
+
+    const filed = await withAuditedAdminTx(database, context(requester), (tx, audit) =>
+      engine.requestInTx(tx, audit, actor(requester), input(`in tx, committed ${run}`)),
+    );
+    expect(heard).toEqual([]);
+    await filed.afterCommit();
+    expect(heard).toEqual([`${filed.approvalId}:pending`]);
+    expect((await rowOf(filed.approvalId))?.status).toBe('pending');
+    // The request row carries the request's permission, not the caller's.
+    expect(await auditOf(filed.approvalId)).toEqual([`${executor.action}.request:users.suspend`]);
+    expect((await engine.cancel(actor(requester), filed.approvalId)).ok).toBe(true);
+
+    const refused = await withAuditedAdminTx(database, context(bare), (tx, audit) =>
+      engine.requestInTx(tx, audit, actor(bare), input(`in tx, refused ${run}`)),
+    ).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(ProblemError);
+    expect(refused).toMatchObject({ code: 'permission', details: { permission: 'users.suspend' } });
   });
 
   test('afterRequest runs inside the request, onClosed on reject and cancel only (TRX-122)', async () => {

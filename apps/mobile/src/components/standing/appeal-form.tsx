@@ -1,0 +1,82 @@
+import { Button, Text } from '@1minitman/ui-native';
+import { useState } from 'react';
+import { TextInput, View } from 'react-native';
+import { ErrorText } from '@/components/feedback';
+import { messageKeyFor, toAppError } from '@/lib/errors';
+import { fillMessage } from '@/lib/format';
+import { messageOr, useTranslate } from '@/lib/i18n';
+import { APPEAL_MAX, appealSendable, codePoints, type Appeal } from '@/lib/standing';
+
+/**
+ * The member's side of a decision (H6 "Tell us your side", AS1 "Tell us your side · optional";
+ * P-0715): one text, 1–1500 code points (the contract's `AppealTextSchema`, coordinator ruling on
+ * GAP-MOD05-05), sent once. Offline, it cannot be sent.
+ */
+export const AppealForm = ({
+  title,
+  sendLabel,
+  disabled,
+  send,
+  onSent,
+  onCancel,
+  testID,
+}: {
+  title: string;
+  sendLabel: string;
+  disabled: boolean;
+  send: (text: string) => Promise<Appeal>;
+  onSent: (appeal: Appeal) => void;
+  onCancel?: () => void;
+  testID: string;
+}) => {
+  const t = useTranslate();
+  const [text, setText] = useState('');
+  const [sending, setSending] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+
+  const submit = async () => {
+    if (!appealSendable(text) || sending) return;
+    setSending(true);
+    setFailure(null);
+    try {
+      onSent(await send(text.trim()));
+    } catch (thrown) {
+      setFailure(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <View className="gap-2" testID={testID}>
+      <Text variant="title">{title}</Text>
+      <TextInput
+        multiline
+        value={text}
+        onChangeText={setText}
+        editable={!disabled && !sending}
+        accessibilityLabel={title}
+        className="min-h-[120px] rounded border border-border-strong p-3 text-16 text-fg"
+        testID={`${testID}.text`}
+      />
+      <Text variant="caption" muted className="text-right" testID={`${testID}.count`}>
+        {fillMessage(t('h6.appeal.count'), { count: codePoints(text), max: APPEAL_MAX })}
+      </Text>
+      {failure ? <ErrorText testID={`${testID}.error`}>{failure}</ErrorText> : null}
+      <Button
+        label={sendLabel}
+        disabled={disabled || sending || !appealSendable(text)}
+        onPress={() => void submit()}
+        testID={`${testID}.send`}
+      />
+      {onCancel ? (
+        <Button
+          label={t('h6.appeal.cancel')}
+          variant="ghost"
+          onPress={onCancel}
+          testID={`${testID}.cancel`}
+        />
+      ) : null}
+    </View>
+  );
+};

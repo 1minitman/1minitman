@@ -142,10 +142,12 @@ import { mountLegalAdminRoutes, type LegalRepository } from '../modules/legal-do
 import {
   mountAdminConsentRoutes,
   mountAdminDeletionRoutes,
+  mountAdminLegalHoldRoutes,
   mountMemberConsentRoutes,
   mountMemberDeletionRoutes,
   type AdminConsentReads,
   type AdminDeletionReads,
+  type AdminLegalHoldReads,
   type MemberConsents,
   type MemberDeletion,
 } from '../modules/privacy';
@@ -514,6 +516,7 @@ export interface SurfaceDeps {
    * "Erase now" files its request with `adminAccess.approvals`.
    */
   privacyDeletions?: AdminDeletionReads;
+  privacyLegalHolds?: AdminLegalHoldReads;
   /** MOD-16-API-03: A36 Exports (`/admin/v1/privacy/exports`, …); absent, they answer 503. */
   privacyExports?: AdminExportStore;
   /** MOD-11 admin templates; absent, the routes answer 503. */
@@ -1209,6 +1212,13 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
       ...(deps.privacyDeletions ? { reads: deps.privacyDeletions } : {}),
+      ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+    });
+    // MOD-16-API-05a (P-0702): A36 legal holds; placing and releasing through the approval engine.
+    mountAdminLegalHoldRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.privacyLegalHolds ? { reads: deps.privacyLegalHolds } : {}),
       ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
     });
     // MOD-16-API-03 (P-0627): A36 Exports, the export of a privacy request and the retry.

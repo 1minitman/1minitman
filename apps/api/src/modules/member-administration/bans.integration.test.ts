@@ -41,6 +41,8 @@ describe.skipIf(!url)('ban, unban and duplicates on PostgreSQL (MOD-05-API-06)',
   let access: AdminAccess;
   let requester: Who;
   let decider: Who;
+  /** users.merge and approvals.decide, no users.ban (GAP-MOD05-21). */
+  let mergeDecider: Who;
   const admins: string[] = [];
   const roles: string[] = [];
   const members: string[] = [];
@@ -125,6 +127,18 @@ describe.skipIf(!url)('ban, unban and duplicates on PostgreSQL (MOD-05-API-06)',
     roles.push(roleId);
     requester = await makeAdmin('requester', roleId);
     decider = await makeAdmin('decider', roleId);
+    const mergeRoleId = await withAdminTx(database, async (tx) => {
+      const [role] = await tx
+        .insert(adminRoles)
+        .values({ key: `merge_${letters}`, name: 'Test merge', description: 'merge test role' })
+        .returning({ id: adminRoles.id });
+      for (const permissionKey of ['users.read', 'users.merge', 'approvals.decide']) {
+        await tx.insert(adminRolePermissions).values({ roleId: role!.id, permissionKey });
+      }
+      return role!.id;
+    });
+    roles.push(mergeRoleId);
+    mergeDecider = await makeAdmin('mergedecider', mergeRoleId);
   });
   afterAll(async () => {
     await withSharedTablesLock(
@@ -461,6 +475,58 @@ describe.skipIf(!url)('ban, unban and duplicates on PostgreSQL (MOD-05-API-06)',
       reason: REASON,
     });
     expect(same).toMatchObject({ ok: false, code: 'validation' });
+  });
+
+  test('GAP-MOD05-21: a ban-evasion close is approved only by a holder of users.ban, as a ban is', async () => {
+    const keep = await newMember();
+    // The rule mirrored: member.ban's approver needs users.ban (rule 33); without it, 403.
+    const banned = await newMember();
+    const banAsk = await ask('member.ban', banned, { reason_code: 'harassment' });
+    const banRefusal = await access.approvals.approve(actor(mergeDecider), banAsk, null);
+    expect(banRefusal).toMatchObject({
+      ok: false,
+      code: 'permission',
+      details: { permission: 'users.ban' },
+    });
+    // The same refusal for a ban-evasion close; nothing changes, and a ban holder approves it.
+    const evading = await newMember();
+    const evasion = await ask('member.duplicate.resolve', evading, {
+      keep_id: keep,
+      outcome: 'ban_evasion',
+      reason_code: 'harassment',
+    });
+    const refusal = await access.approvals.approve(actor(mergeDecider), evasion, null);
+    expect(refusal).toEqual(banRefusal);
+    expect((await state(evading)).status).toBe('active');
+    expect(await liveBan(evading)).toBeUndefined();
+    await approve(evasion);
+    expect((await state(evading)).status).toBe('banned');
+    // Naming such an approver is refused at the request, as for a ban.
+    const named = await access.approvals.request(actor(requester), {
+      action: 'member.duplicate.resolve',
+      targetId: await newMember(),
+      change: { keep_id: keep, outcome: 'ban_evasion', reason_code: 'harassment' },
+      reason: REASON,
+      approverId: mergeDecider.adminId,
+    });
+    const namedBan = await access.approvals.request(actor(requester), {
+      action: 'member.ban',
+      targetId: await newMember(),
+      change: { reason_code: 'harassment' },
+      reason: REASON,
+      approverId: mergeDecider.adminId,
+    });
+    expect(named.ok).toBe(false);
+    expect(named).toEqual(namedBan);
+    // An innocent close needs users.merge only: the same admin approves it.
+    const innocent = await newMember();
+    const innocentAsk = await ask('member.duplicate.resolve', innocent, {
+      keep_id: keep,
+      outcome: 'innocent',
+    });
+    const done = await access.approvals.approve(actor(mergeDecider), innocentAsk, null);
+    expect(done.ok).toBe(true);
+    expect((await state(innocent)).status).toBe('deletion_pending');
   });
 
   test('GAP-MOD05-13: in production an innocent duplicate is refused; a ban-evasion one is not', async () => {

@@ -268,7 +268,7 @@ type SourceRow = {
   source_id: string;
 };
 
-const sourceOf = async (tx: Tx, caseId: string): Promise<SourceRow> => {
+export const sourceOf = async (tx: Tx, caseId: string): Promise<SourceRow> => {
   const [row] = await tx.execute<SourceRow>(sql`
     SELECT c.subject_user_id, c.source_table, c.source_id
       FROM moderation_cases c
@@ -296,7 +296,7 @@ const recordAction = (
             ${input.macro_id ?? null}::uuid)`);
 
 /** Rule 18: a report case's report follows the decision. */
-const resolveReport = async (
+export const resolveReport = async (
   tx: Tx,
   source: SourceRow,
   status: 'dismissed' | 'actioned',
@@ -746,7 +746,7 @@ export const postgresCaseStore = (deps: CaseStoreDeps): CaseStore => {
                 },
                 audit,
               );
-              if (result.kind === 'applied') afterCommit = result.afterCommit;
+              afterCommit = result.afterCommit;
               if (result.kind === 'pending_approval') {
                 // Rule 20: the case stays claimed until the approval runs.
                 await tx.execute(sql`
