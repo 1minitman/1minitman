@@ -113,8 +113,22 @@ const fakeReader = (over: Partial<ChatReader> = {}): { reader: ChatReader; calls
           createdAt: T,
           cursorKey: K,
           deletedAt: T,
-          attachments: [{ id: 'a1', mediaId: 'm-1', ownerId: ADA, position: 0 }],
-          reactions: [{ messageId: 'x', userId: ME, emoji: '👍', createdAt: T }],
+          attachments: [
+            {
+              id: '0190a8a4-0000-7000-8000-000000000455',
+              mediaId: '0190a8a4-0000-7000-8000-000000000456',
+              ownerId: ADA,
+              position: 0,
+            },
+          ],
+          reactions: [
+            {
+              messageId: '0190a8a4-0000-7000-8000-000000000453',
+              userId: ME,
+              emoji: '👍',
+              createdAt: T,
+            },
+          ],
         },
       ]);
     },
@@ -122,10 +136,10 @@ const fakeReader = (over: Partial<ChatReader> = {}): { reader: ChatReader; calls
       Promise.resolve([
         {
           id: '0190a8a4-0000-7000-8000-000000000454',
-          mediaId: 'm-2',
+          mediaId: '0190a8a4-0000-7000-8000-000000000457',
           ownerId: ADA,
           position: 0,
-          messageId: 'x',
+          messageId: '0190a8a4-0000-7000-8000-000000000453',
           kind: 'image',
           createdAt: T,
           cursorKey: K,
@@ -216,7 +230,12 @@ describe('the chat service', () => {
     const plain = await service(reader, false).thread(ME, CONV, undefined);
     expect(plain.items[0]).toMatchObject({ body: null, deleted_at: T });
     expect(plain.items[0]!.attachments).toEqual([
-      { id: 'a1', media_id: 'm-1', position: 0, url: 'https://media.test/m-1' },
+      {
+        id: '0190a8a4-0000-7000-8000-000000000455',
+        media_id: '0190a8a4-0000-7000-8000-000000000456',
+        position: 0,
+        url: 'https://media.test/0190a8a4-0000-7000-8000-000000000456',
+      },
     ]);
     expect(plain.read_watermark).toBeNull();
     expect(calls.some((c) => (c as unknown[])[0] === 'watermark')).toBe(false);
@@ -257,7 +276,10 @@ describe('the chat service', () => {
   test('the media: signed, one page', async () => {
     const page = await service(fakeReader().reader).media(ME, CONV, undefined);
     expect(page).toMatchObject({ has_more: false, next_cursor: null });
-    expect(page.items[0]).toMatchObject({ url: 'https://media.test/m-2', kind: 'image' });
+    expect(page.items[0]).toMatchObject({
+      url: 'https://media.test/0190a8a4-0000-7000-8000-000000000457',
+      kind: 'image',
+    });
   });
 });
 

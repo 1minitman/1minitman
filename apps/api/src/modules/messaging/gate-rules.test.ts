@@ -16,6 +16,7 @@ interface Row {
   pending?: string;
   note?: string;
 }
+const ACI = 'apps/api/src/modules/messaging/actions.integration.test.ts';
 const ACT = 'apps/api/src/modules/messaging/actions.test.ts';
 const AUD = 'apps/worker/src/jobs/intro-audio-purge.integration.test.ts';
 const CHAT = 'apps/api/src/modules/messaging/chat.test.ts';
@@ -179,9 +180,9 @@ const GATE_RULES: Record<number, Row> = {
     proof: [
       `${SEND} › rule 22: a repeat returns the original; two at once write one message; a key reused elsewhere is refused`,
       `${SU} › rule 22: a replay returns the original and announces nothing`,
+      `${ACI} › rule 22: the same emoji again returns the stored reaction unchanged; another emoji replaces it`,
+      `${ACT} › rule 22: a reaction replayed with the same emoji returns the original and announces nothing`,
     ],
-    pending:
-      'P-0798: a reaction PUT replayed with the same emoji returns the original row and sends no frame.',
   },
   23: {
     proof: [
@@ -199,7 +200,7 @@ const GATE_RULES: Record<number, Row> = {
 };
 
 /** What waits, and on which task: the gate is claimed when this is empty. */
-const PENDING: Record<number, string> = { 4: 'P-0804', 22: 'P-0798' };
+const PENDING: Record<number, string> = { 4: 'P-0804' };
 
 const ROOT = new URL('../../../../../', import.meta.url);
 

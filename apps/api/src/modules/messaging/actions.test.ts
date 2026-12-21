@@ -72,7 +72,7 @@ const harness = (
     },
     reactionTarget: () => Promise.resolve(target()),
     setReaction: (_m, _t, emoji) =>
-      Promise.resolve({ messageId: MSG, userId: ME, emoji, createdAt: T }),
+      Promise.resolve({ messageId: MSG, userId: ME, emoji, createdAt: T, replayed: false }),
     removeReaction: () => Promise.resolve(true),
     deleteMessage: () =>
       Promise.resolve({ ok: true, deleted: true, conversationId: CONV, deletedAt: new Date(T) }),
@@ -229,6 +229,21 @@ describe('settings, reactions and delete', () => {
       );
       expect(published(refused.calls)).toEqual([]);
     }
+  });
+
+  test('rule 22: a reaction replayed with the same emoji returns the original and announces nothing', async () => {
+    const earlier = '2026-12-12T08:00:00.000000Z';
+    const { actions, calls } = harness({
+      setReaction: (_m, _t, emoji) =>
+        Promise.resolve({ messageId: MSG, userId: ME, emoji, createdAt: earlier, replayed: true }),
+    });
+    expect(await actions.setReaction(ME, MSG, '🔥')).toEqual({
+      message_id: MSG,
+      user_id: ME,
+      emoji: '🔥',
+      created_at: earlier,
+    });
+    expect(published(calls)).toEqual([]);
   });
 
   test('removing: told with emoji null; nothing to remove tells nobody; an unreadable message is 404', async () => {

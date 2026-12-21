@@ -271,6 +271,145 @@
       }
     },
     "/v1/conversations/{id}/messages": {
+      "get": {
+        "tags": [
+          "Chat"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "A chat thread (D9)",
+        "description": "Messages newest first with attachments and reactions, keyset paginated with `before`; the caller’s participant state; the other member’s read watermark for viewers with `chat.read_receipts` only (Gold; rule 12). 404 when the caller is not a participant.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "before",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of the thread.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
+            "x-problem-codes": [
+              "suspended",
+              "ip_blocked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state",
+            "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "tags": [
           "Chat"
@@ -442,7 +581,9 @@
             }
           }
         }
-      },
+      }
+    },
+    "/v1/conversations/{id}/media": {
       "get": {
         "tags": [
           "Chat"
@@ -453,9 +594,7 @@
           }
         ],
         "x-rate-limit-policy": null,
-        "summary": "A chat thread (D9)",
-        "description": "Messages newest first with attachments and reactions, keyset paginated with `before`; the caller’s participant state; the other member’s read watermark for viewers with `chat.read_receipts` only (Gold; rule 12). 404 when the caller is not a participant.",
-        "x-1mm-status": "not-built",
+        "summary": "Shared media (D10)",
         "parameters": [
           {
             "schema": {
@@ -472,17 +611,17 @@
               "minLength": 1
             },
             "required": false,
-            "name": "before",
+            "name": "cursor",
             "in": "query"
           }
         ],
         "responses": {
           "200": {
-            "description": "One page of the thread.",
+            "description": "One page.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ThreadPage"
+                  "$ref": "#/components/schemas/ConversationMediaPage"
                 }
               }
             }
@@ -501,10 +640,38 @@
               }
             }
           },
+          "403": {
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
+            "x-problem-codes": [
+              "suspended",
+              "ip_blocked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "404": {
             "description": "`not_found`: Not found",
             "x-problem-codes": [
               "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state",
+            "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state"
             ],
             "content": {
               "application/problem+json": {
@@ -531,6 +698,19 @@
             "description": "`internal`: Internal error",
             "x-problem-codes": [
               "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
             ],
             "content": {
               "application/problem+json": {
@@ -836,106 +1016,6 @@
             "x-problem-codes": [
               "dependency_unavailable",
               "maintenance"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/conversations/{id}/media": {
-      "get": {
-        "tags": [
-          "Chat"
-        ],
-        "security": [
-          {
-            "memberToken": []
-          }
-        ],
-        "x-rate-limit-policy": null,
-        "summary": "Shared media (D10)",
-        "x-1mm-status": "not-built",
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "required": true,
-            "name": "id",
-            "in": "path"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 1
-            },
-            "required": false,
-            "name": "cursor",
-            "in": "query"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "One page.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ConversationMediaPage"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
-            "x-problem-codes": [
-              "unauthenticated",
-              "session_expired"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "`not_found`: Not found",
-            "x-problem-codes": [
-              "not_found"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "`validation`: Validation failed",
-            "x-problem-codes": [
-              "validation"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "`internal`: Internal error",
-            "x-problem-codes": [
-              "internal"
             ],
             "content": {
               "application/problem+json": {
@@ -1325,19 +1405,82 @@
           "message_created_at"
         ]
       },
-      "SendMessageResult": {
+      "ThreadPage": {
         "type": "object",
         "properties": {
-          "message": {
-            "$ref": "#/components/schemas/Message"
+          "participant": {
+            "$ref": "#/components/schemas/ParticipantState"
           },
-          "replayed": {
-            "type": "boolean"
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Message"
+            }
+          },
+          "next_before": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "read_watermark": {
+            "$ref": "#/components/schemas/ReadWatermark"
           }
         },
         "required": [
-          "message",
-          "replayed"
+          "participant",
+          "items",
+          "next_before",
+          "read_watermark"
+        ]
+      },
+      "ParticipantState": {
+        "type": "object",
+        "properties": {
+          "conversation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ConversationState"
+          },
+          "muted": {
+            "type": "boolean"
+          },
+          "archived": {
+            "type": "boolean"
+          },
+          "send_read_receipts": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "read_only_reason": {
+            "$ref": "#/components/schemas/ReadOnlyReason"
+          },
+          "unread_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "last_read_message_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "conversation_id",
+          "state",
+          "muted",
+          "archived",
+          "send_read_receipts",
+          "read_only_reason",
+          "unread_count",
+          "last_read_message_id"
         ]
       },
       "Message": {
@@ -1488,175 +1631,6 @@
           "url"
         ]
       },
-      "SendMessageRequest": {
-        "type": "object",
-        "properties": {
-          "client_msg_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "text",
-              "voice",
-              "image"
-            ]
-          },
-          "body": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 2000
-          },
-          "effect_key": {
-            "$ref": "#/components/schemas/EffectKey"
-          },
-          "reply_to": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "attachments": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/AttachmentRef"
-            },
-            "maxItems": 10
-          }
-        },
-        "required": [
-          "client_msg_id",
-          "kind"
-        ],
-        "additionalProperties": false
-      },
-      "AttachmentRef": {
-        "type": "object",
-        "properties": {
-          "media_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "position": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9
-          }
-        },
-        "required": [
-          "media_id",
-          "position"
-        ],
-        "additionalProperties": false
-      },
-      "ReadMarkRequest": {
-        "type": "object",
-        "properties": {
-          "last_read_message_id": {
-            "type": "string",
-            "format": "uuid"
-          }
-        },
-        "required": [
-          "last_read_message_id"
-        ],
-        "additionalProperties": false
-      },
-      "ParticipantState": {
-        "type": "object",
-        "properties": {
-          "conversation_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "state": {
-            "$ref": "#/components/schemas/ConversationState"
-          },
-          "muted": {
-            "type": "boolean"
-          },
-          "archived": {
-            "type": "boolean"
-          },
-          "send_read_receipts": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "read_only_reason": {
-            "$ref": "#/components/schemas/ReadOnlyReason"
-          },
-          "unread_count": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "last_read_message_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          }
-        },
-        "required": [
-          "conversation_id",
-          "state",
-          "muted",
-          "archived",
-          "send_read_receipts",
-          "read_only_reason",
-          "unread_count",
-          "last_read_message_id"
-        ]
-      },
-      "ConversationPatch": {
-        "type": "object",
-        "properties": {
-          "muted": {
-            "type": "boolean"
-          },
-          "archived": {
-            "type": "boolean"
-          },
-          "send_read_receipts": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          }
-        },
-        "additionalProperties": false
-      },
-      "ThreadPage": {
-        "type": "object",
-        "properties": {
-          "participant": {
-            "$ref": "#/components/schemas/ParticipantState"
-          },
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Message"
-            }
-          },
-          "next_before": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "minLength": 1
-          },
-          "read_watermark": {
-            "$ref": "#/components/schemas/ReadWatermark"
-          }
-        },
-        "required": [
-          "participant",
-          "items",
-          "next_before",
-          "read_watermark"
-        ]
-      },
       "ReadWatermark": {
         "type": [
           "object",
@@ -1758,6 +1732,112 @@
           "kind",
           "created_at"
         ]
+      },
+      "SendMessageResult": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "$ref": "#/components/schemas/Message"
+          },
+          "replayed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "message",
+          "replayed"
+        ]
+      },
+      "SendMessageRequest": {
+        "type": "object",
+        "properties": {
+          "client_msg_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "text",
+              "voice",
+              "image"
+            ]
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "effect_key": {
+            "$ref": "#/components/schemas/EffectKey"
+          },
+          "reply_to": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "attachments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AttachmentRef"
+            },
+            "maxItems": 10
+          }
+        },
+        "required": [
+          "client_msg_id",
+          "kind"
+        ],
+        "additionalProperties": false
+      },
+      "AttachmentRef": {
+        "type": "object",
+        "properties": {
+          "media_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "position": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9
+          }
+        },
+        "required": [
+          "media_id",
+          "position"
+        ],
+        "additionalProperties": false
+      },
+      "ReadMarkRequest": {
+        "type": "object",
+        "properties": {
+          "last_read_message_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "last_read_message_id"
+        ],
+        "additionalProperties": false
+      },
+      "ConversationPatch": {
+        "type": "object",
+        "properties": {
+          "muted": {
+            "type": "boolean"
+          },
+          "archived": {
+            "type": "boolean"
+          },
+          "send_read_receipts": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
       },
       "CallStartRequest": {
         "type": "object",

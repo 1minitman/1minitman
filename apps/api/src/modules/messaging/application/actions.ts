@@ -91,16 +91,21 @@ export const createConversationActions = (deps: ConversationActionsDeps) => {
       return participantView(participant);
     },
 
-    /** One emoji per member per message; a second PUT replaces it. */
+    /**
+     * One emoji per member per message; a second PUT with another emoji replaces it. The same emoji
+     * again is a replay (rule 22, P-0798): the original reaction, and nothing announced.
+     */
     async setReaction(memberId: string, messageId: string, emoji: string) {
       const found = await target(memberId, messageId, true);
       const row = await deps.store.setReaction(memberId, found, emoji);
-      await announce([found.otherUserId, memberId], 'message.reaction', {
-        conversation_id: found.conversationId,
-        message_id: found.messageId,
-        user_id: memberId,
-        emoji: row.emoji,
-      });
+      if (!row.replayed) {
+        await announce([found.otherUserId, memberId], 'message.reaction', {
+          conversation_id: found.conversationId,
+          message_id: found.messageId,
+          user_id: memberId,
+          emoji: row.emoji,
+        });
+      }
       return {
         message_id: row.messageId,
         user_id: row.userId,

@@ -43,8 +43,15 @@ export interface ActionsStore {
   patchSettings(memberId: string, conversationId: string, patch: SettingsPatch): Promise<boolean>;
   /** The message as the member reads it; null when they cannot read it. */
   reactionTarget(memberId: string, messageId: string): Promise<ReactionTarget | null>;
-  /** Replaces the member's reaction (delete and insert in one transaction). */
-  setReaction(memberId: string, target: ReactionTarget, emoji: string): Promise<ReactionRow>;
+  /**
+   * Replaces the member's reaction (delete and insert in one transaction). The same emoji again is
+   * a replay (rule 22): the stored row comes back unchanged, with `replayed` true.
+   */
+  setReaction(
+    memberId: string,
+    target: ReactionTarget,
+    emoji: string,
+  ): Promise<ReactionRow & { replayed: boolean }>;
   /** True when a reaction of the member's was removed. */
   removeReaction(memberId: string, target: ReactionTarget): Promise<boolean>;
   deleteMessage(memberId: string, messageId: string): Promise<DeleteMessageResult>;

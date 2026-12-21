@@ -87,20 +87,6 @@ export const CONTRACT_VIOLATIONS: Record<string, string> = {
     'measured 16 Dec 2026 (P-0616 part a); triage pending: 200/201 body differs from its schema: route or fixture',
   'member GET /config 200 schema:update.store_url':
     'measured 16 Dec 2026 (P-0616 part a); triage pending: 200/201 body differs from its schema: route or fixture',
-  'member GET /conversations/{id}/media 200 schema:items.*.media_id':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: 200/201 body differs from its schema: route or fixture',
-  'member GET /conversations/{id}/media 200 schema:items.*.message_id':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: 200/201 body differs from its schema: route or fixture',
-  'member GET /conversations/{id}/media 503 undeclared':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: unwired 503 not declared: contract gap',
-  'member GET /conversations/{id}/messages 200 schema:items.*.attachments.*.id':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: 200/201 body differs from its schema: route or fixture',
-  'member GET /conversations/{id}/messages 200 schema:items.*.attachments.*.media_id':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: 200/201 body differs from its schema: route or fixture',
-  'member GET /conversations/{id}/messages 200 schema:items.*.reactions.*.message_id':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: 200/201 body differs from its schema: route or fixture',
-  'member GET /conversations/{id}/messages 503 undeclared':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: unwired 503 not declared: contract gap',
   'member GET /legal/{kind} 200 schema:id':
     'measured 16 Dec 2026 (P-0616 part a); triage pending: 200/201 body differs from its schema: route or fixture',
   'member PATCH /conversations/{id} 429 undeclared':
