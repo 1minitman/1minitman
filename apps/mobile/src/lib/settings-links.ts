@@ -14,12 +14,15 @@ export type SettingsLink =
   | 'deleteAccount'
   | 'phone'
   | 'providers'
-  | 'blocked';
+  | 'blocked'
+  | 'partnerPreferences';
 
 export const SETTINGS_LINKS: Partial<Record<SettingsLink, string>> = {
   security: '/settings/security',
   // H5 Blocked & hidden (P-0751).
   blocked: '/settings/blocked',
+  // P3 (P-0778).
+  partnerPreferences: '/upgrade/preferences',
 };
 
 /** The route a row opens, or null while its screen is not built yet. */
