@@ -48,6 +48,11 @@ REVOKE UPDATE, DELETE ON content_revisions, consent_receipts FROM app_api, app_a
 REVOKE SELECT, UPDATE, DELETE ON report_evidence, appeal_evidence FROM app_api;
 REVOKE INSERT, UPDATE, DELETE ON report_evidence, appeal_evidence FROM app_admin_api;
 REVOKE INSERT, UPDATE ON report_evidence, appeal_evidence FROM app_worker;
+-- Abuse rule hits (migration 0214, TRX-460): the APIs and the worker add them and read them; only
+-- the worker updates one, and only erasure's detach (`user_id`) and `abuse.auto_restrict`'s stamp.
+-- A table REVOKE also takes back column grants of earlier runs.
+REVOKE UPDATE ON abuse_rule_hits FROM app_api, app_admin_api, app_worker;
+GRANT UPDATE (user_id, restriction_handled_at, restriction_id) ON abuse_rule_hits TO app_worker;
 -- Admin / worker only: the member API never sees these.
 REVOKE ALL ON admin_recovery_codes, vendor_settings, offer_codes, offer_claims, waitlist_entries FROM app_api;
 -- CMS and public website (migration 0155, TRX-341, GAP-MOD15-18): written by the admin API, read

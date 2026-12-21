@@ -8,7 +8,6 @@ import {
   type AbuseHitRecorder,
   type AbuseRuleEvaluator,
   type AbuseRuleSource,
-  type RestrictionPort,
   type VelocityCounter,
 } from '../application/abuse-rules';
 import type { AbuseRule } from '../domain/abuse-rules';
@@ -89,19 +88,6 @@ export const rateLimiterVelocityCounter = (limiter: RateLimiter): VelocityCounte
   },
 });
 
-/**
- * PLACEHOLDER (GAP-MOD09-30): no restriction command exists yet (MOD-05), so an `auto_restrict`
- * match is recorded as a hit and logged; no account is restricted. No seeded rule uses it.
- */
-export const loggedRestrictions = (logger: Logger): RestrictionPort => ({
-  async autoRestrict({ ruleId, surface }) {
-    logger.warn('abuse rule asked for a restriction; none is wired yet (GAP-MOD09-30)', {
-      rule: ruleId,
-      surface,
-    });
-  },
-});
-
 /** The evaluator with every PostgreSQL and Redis part wired, as the API uses it. */
 export const postgresAbuseRuleEvaluator = (deps: {
   database: Database;
@@ -114,6 +100,5 @@ export const postgresAbuseRuleEvaluator = (deps: {
     hits: postgresAbuseHitRecorder(deps.database),
     failures: postgresAbuseFailureRecorder(deps.database),
     ...(deps.limiter ? { velocity: rateLimiterVelocityCounter(deps.limiter) } : {}),
-    restrictions: loggedRestrictions(deps.logger),
     logger: deps.logger,
   });
