@@ -12,6 +12,7 @@ import { watchNetwork } from '@/lib/network';
 import { createQueryClient, watchAppFocus } from '@/lib/query-client';
 import { watchReconnect } from '@/lib/reconnect';
 import { clearLocalData } from '@/lib/sign-out';
+import { registerStatusSender } from '@/lib/status';
 
 /** Keeps the configuration and the published copy fresh (MOD-02-MOB-01, P-0714). */
 const ConfigKeeper = () => {
@@ -38,12 +39,15 @@ export const AppProviders = ({ children }: { children: ReactNode }) => {
     const stopReactions = registerReactionSender();
     // OB2's language choice for `users.locale` (P-0733).
     const stopLocale = registerLocaleSender();
+    // D2's status saved offline (P-0716).
+    const stopStatus = registerStatusSender();
     return () => {
       stopNetwork();
       stopFocus();
       stopReconnect();
       stopReactions();
       stopLocale();
+      stopStatus();
     };
   }, []);
 
