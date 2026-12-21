@@ -169,6 +169,9 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
         media: [],
         prompts: { count: 0, positions: [] },
         upgrade_progress: { premium: [], gold: [] },
+        // MOD-07's D2 status (GAP-MOD07-41): online and no note while no status reader is wired.
+        presence_pref: 'online',
+        status_note: null,
       });
       const pendingId = await newMember(true);
       const pending = await json(await call(await signIn(pendingId), 'GET', '/me'));
@@ -178,6 +181,23 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       await admin.db.execute(sql`UPDATE users SET status = 'deleted' WHERE id = ${id}::uuid`);
       expect((await call(pair, 'GET', '/me')).status).toBe(401);
       expect((await app.request('/v1/me')).status).toBe(401);
+    });
+
+    test('GAP-MOD07-41: GET /v1/me carries the D2 status the status reader gives for this member', async () => {
+      const id = await newMember();
+      const asked: string[] = [];
+      const withStatus = appWith({
+        ...fullDeps(),
+        status: {
+          own: (memberId) => {
+            asked.push(memberId);
+            return Promise.resolve({ presence_pref: 'dnd', status_note: 'At the gym' });
+          },
+        },
+      });
+      const me = await json(await call(await signIn(id), 'GET', '/me', undefined, withStatus));
+      expect(me).toMatchObject({ id, presence_pref: 'dnd', status_note: 'At the gym' });
+      expect(asked).toEqual([id]);
     });
 
     test('GAP-MOD03-75: /me and signing out take every status but deleted; the rest the default', async () => {

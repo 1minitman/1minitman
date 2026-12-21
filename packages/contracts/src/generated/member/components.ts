@@ -1431,6 +1431,8 @@ export interface components {
             media: components["schemas"]["MediaSlot"][];
             prompts: components["schemas"]["PromptsSummary"];
             upgrade_progress: components["schemas"]["UpgradeProgress"];
+            presence_pref: components["schemas"]["Presence"];
+            status_note: string | null;
         };
         Profile: {
             nickname: string;
@@ -1463,6 +1465,8 @@ export interface components {
             premium: ("lifestyle" | "career" | "preferences" | "media" | "phone_check" | "international" | "safety_briefing" | "pay")[];
             gold: ("lifestyle" | "career" | "preferences" | "media" | "phone_check" | "international" | "safety_briefing" | "pay")[];
         };
+        /** @enum {string} */
+        Presence: "online" | "away" | "dnd" | "invisible";
         MeEntitlements: {
             /** @enum {string} */
             role: "BASIC" | "PENDING_REVIEW" | "ACTIVE" | "CLASSIC" | "SUPER";
@@ -2019,8 +2023,6 @@ export interface components {
             presence: components["schemas"]["Presence"];
             note: string | null;
         };
-        /** @enum {string} */
-        Presence: "online" | "away" | "dnd" | "invisible";
         MemberStatus: {
             presence: components["schemas"]["Presence"];
             note?: string | null;

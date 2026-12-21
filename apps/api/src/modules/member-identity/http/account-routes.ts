@@ -37,7 +37,20 @@ export interface AccountRoutesDeps {
    * adds (plan §4.1). Absent, those blocks answer empty.
    */
   profile?: { readOwn(memberId: string): Promise<OwnProfileBlocks> };
+  /**
+   * MOD-07's D2 status `GET /v1/me` adds (GAP-MOD07-41, P-0729), passed in as the profile is so
+   * this module does not import discovery. Absent: `online` and no note.
+   */
+  status?: { own(memberId: string): Promise<OwnStatus> };
 }
+
+/** The member's own D2 status in `GET /v1/me`. */
+export interface OwnStatus {
+  presence_pref: 'online' | 'away' | 'dnd' | 'invisible';
+  status_note: string | null;
+}
+
+const NO_STATUS: OwnStatus = { presence_pref: 'online', status_note: null };
 
 /** The blocks of `GET /v1/me` that MOD-04 owns. */
 export interface OwnProfileBlocks {
@@ -87,12 +100,15 @@ export const mountAccountRoutes = (router: Router, deps: AccountRoutesDeps): Rou
   router.openapi(meRoute, async (c) => {
     const memberId = currentMember(c).memberId;
     const me = found(await need(deps.repository).me(memberId));
-    const blocks = deps.profile ? await deps.profile.readOwn(memberId) : NO_PROFILE;
+    const [blocks, status] = await Promise.all([
+      deps.profile ? deps.profile.readOwn(memberId) : NO_PROFILE,
+      deps.status ? deps.status.own(memberId) : NO_STATUS,
+    ]);
     // The profile's version is the `ETag` a `PATCH /v1/me/profile` sends back (rule 1).
     if (blocks.profile) setETag(c, String(blocks.profile.version));
     // The media slots carry short-lived signed URLs (P-0407): never cached past their expiry.
     c.header('Cache-Control', 'no-store');
-    return c.json({ ...me, ...blocks } as never, 200);
+    return c.json({ ...me, ...blocks, ...status } as never, 200);
   });
 
   router.openapi(meEntitlementsRoute, async (c) => {

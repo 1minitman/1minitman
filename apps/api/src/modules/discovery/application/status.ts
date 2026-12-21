@@ -22,6 +22,8 @@ export interface StatusStore {
     presence: Presence,
     note: string | null,
   ): Promise<{ presence: Presence; note: string | null }>;
+  /** What is stored; null when the member has no profile yet. */
+  read(memberId: string): Promise<{ presence: Presence; note: string | null } | null>;
 }
 
 export interface MemberStatusDeps {
@@ -32,6 +34,11 @@ export interface MemberStatusDeps {
 
 export interface MemberStatusService {
   set(memberId: string, input: MemberStatus): Promise<MemberStatusView>;
+  /**
+   * The member's own status for `GET /v1/me` (GAP-MOD07-41, P-0729), as the PUT answers it:
+   * `invisible` without `presence.invisible` reads `online`. No profile yet: `online`, no note.
+   */
+  own(memberId: string): Promise<{ presence_pref: Presence; status_note: string | null }>;
 }
 
 const canBeInvisible = async (entitlements: EntitlementResolver, memberId: string) =>
@@ -72,5 +79,15 @@ export const createMemberStatus = (deps: MemberStatusDeps): MemberStatusService 
     }
     const saved = await deps.store.save(memberId, input.presence, note);
     return { presence: effectivePresence(saved.presence, allowed), note: saved.note };
+  },
+  async own(memberId) {
+    const stored = await deps.store.read(memberId);
+    if (!stored) return { presence_pref: 'online', status_note: null };
+    // The entitlement is read only when it decides the answer.
+    const presence =
+      stored.presence === 'invisible'
+        ? effectivePresence(stored.presence, await canBeInvisible(deps.entitlements, memberId))
+        : stored.presence;
+    return { presence_pref: presence, status_note: stored.note };
   },
 });
