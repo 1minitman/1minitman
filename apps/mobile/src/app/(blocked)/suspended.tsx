@@ -7,6 +7,7 @@ import { ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
 import { AppealForm } from '@/components/standing/appeal-form';
+import { ExportPanel } from '@/components/standing/export-panel';
 import { session } from '@/lib/auth/session';
 import { useConfigSection } from '@/lib/config';
 import { messageKeyFor, toAppError } from '@/lib/errors';
@@ -40,9 +41,9 @@ const appealLine = (t: Translate, appeal: NonNullable<Standing['appeal']>, hours
  * H6, account suspended or banned (MOD-05-MOB-01, P-0715; plan §3.2 and §7). From
  * `GET /v1/me/account-status` in the limited session TRX-005 gives such a member: what happened
  * (the sanction's own message, or a general line), until when, the appeal (once, inside the
- * window, 1–1500 characters), and the actions the server lists. "Download my data" says to
- * contact us: the export needs a re-authentication a suspended or banned session cannot make yet
- * (GAP-MOD03-113, P-0728). Help waits for H1 (P-0718). When the sanction is over, the app starts
+ * window, 1–1500 characters), and the actions the server lists. "Download my data" is the export
+ * panel, with its own re-authentication (P-0728, after GAP-MOD03-113's P-0727). Help waits for H1
+ * (P-0718). When the sanction is over, the app starts
  * again from A0. Offline, the last answer shows and nothing can be sent.
  */
 export default function Suspended() {
@@ -59,7 +60,6 @@ export default function Suspended() {
   });
   const [appealing, setAppealing] = useState(false);
   const [sent, setSent] = useState<Appeal | null>(null);
-  const [exportAsked, setExportAsked] = useState(false);
   // The appeal deadline is judged against when the screen opened (a pure render).
   const [openedAt] = useState(() => Date.now());
 
@@ -167,21 +167,7 @@ export default function Suspended() {
         ) : null}
 
         {data.actions.includes('export') ? (
-          <View className="gap-2">
-            <Button
-              label={t('h6.export')}
-              variant="secondary"
-              onPress={() => setExportAsked(true)}
-              testID="h6.export"
-            />
-            {exportAsked ? (
-              <Text testID="h6.export.contact" selectable>
-                {contact
-                  ? fillMessage(t('h6.export.contact'), { email: contact })
-                  : t('h6.export.contactNoEmail')}
-              </Text>
-            ) : null}
-          </View>
+          <ExportPanel locale={locale} contact={contact} online={online !== false} />
         ) : null}
 
         <Button
