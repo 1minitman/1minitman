@@ -72,15 +72,16 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge MOD-12 pa
     );
     return id;
   };
-  const hold = async (scopeKind: string, scopeId: string) => {
+  const hold = async (scopeKind: string, scopeId: string, status = 'live') => {
     const [row] = await raw(
       (tx) => tx<{ id: string }[]>`
         INSERT INTO legal_holds (scope_kind, scope_id, reason, requested_by, review_at, status)
         VALUES (${scopeKind}, ${scopeId}::uuid, 'Synthetic hold for the group purge',
-                ${crypto.randomUUID()}::uuid, now() + interval '30 days', 'live')
+                ${crypto.randomUUID()}::uuid, now() + interval '30 days', ${status})
         RETURNING id::text AS id`,
     );
     holds.push(row!.id);
+    return row!.id;
   };
   const report = async (subjectType: string, subjectId: string) => {
     const id = crypto.randomUUID();
@@ -183,6 +184,45 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge MOD-12 pa
     // Once the case is no longer open (here: gone), it keeps nothing.
     await owner`DELETE FROM moderation_cases WHERE id = ${c!.id}::uuid`;
     expect(await purge(ids)).toEqual({ groups: 1, held: 4 });
+  });
+
+  // Coordinator, 21 Dec 2026 (review of #758): a member's membership rows and messages are their
+  // data, so a `user` hold (live or pending approval) on any author or any member, current or past,
+  // keeps the whole group.
+  test('held: a hold on an ordinary author, on a past member, or pending approval on a current member', async () => {
+    const authored = await group(100);
+    const author = crypto.randomUUID();
+    await raw(
+      (tx) => tx`
+        INSERT INTO group_messages (group_id, id, created_at, sender_id, kind, body)
+        VALUES (${authored.id}::uuid, ${crypto.randomUUID()}::uuid, now(), ${author}::uuid,
+                'text', 'Hi all')`,
+    );
+    await hold('user', author);
+    const member = async (groupId: string, status: string) => {
+      const userId = crypto.randomUUID();
+      await raw(
+        (tx) => tx`
+          INSERT INTO group_members (group_id, user_id, role, status, joined_at, left_at)
+          VALUES (${groupId}::uuid, ${userId}::uuid, 'member', ${status}::group_member_status_t,
+                  now() - interval '200 days',
+                  ${status === 'left' ? ago(150) : null}::timestamptz)`,
+      );
+      return userId;
+    };
+    const leftGroup = await group(100);
+    await hold('user', await member(leftGroup.id, 'left'));
+    const pendingHold = await group(100);
+    await hold('user', await member(pendingHold.id, 'active'), 'pending_approval');
+    // A rejected hold protects nothing: that member's group goes.
+    const rejected = await group(100);
+    await hold('user', await member(rejected.id, 'active'), 'rejected');
+    const ids = [authored.id, leftGroup.id, pendingHold.id, rejected.id];
+    expect(await purge(ids)).toEqual({ groups: 1, held: 3 });
+    expect(await exists('groups', 'id', rejected.id)).toBe(false);
+    for (const id of [authored.id, leftGroup.id, pendingHold.id]) {
+      expect(await exists('groups', 'id', id)).toBe(true);
+    }
   });
 
   test('invites go 90 days after sending in any state, unless a hold covers the inviter or the invitee', async () => {

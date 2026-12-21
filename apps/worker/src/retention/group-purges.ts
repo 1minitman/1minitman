@@ -19,7 +19,10 @@ import { TIME_PURGE_BATCH } from './time-purges';
 //       - an escalation of one of its meet-ups or their check-ins is still open;
 //       - a moderation case on a report about the group, one of its messages or meet-ups is open;
 //       - a legal hold covers such a report (`report`), the owner (`user`), or a member who
-//         checked in at one of its meet-ups (`user`); legal holds have no group scope.
+//         checked in at one of its meet-ups (`user`); legal holds have no group scope;
+//       - a `user` hold covers anyone with a membership row (current or past, any status) or
+//         anyone who wrote one of its messages: their membership and messages are their data
+//         (coordinator, 21 Dec 2026, review of #758).
 //   * group_invites.old: an invite created more than INVITE_DAYS days ago, in any state (a pending
 //     invite expires at 14 days), unless a `user` hold covers the inviter or the invitee.
 //
@@ -47,6 +50,19 @@ const aboutGroup = (g: SQL) => sql`(
 /** What keeps deleted group `g` (owner `owner`). */
 const groupHeld = (g: SQL, owner: SQL) => sql`(
   has_legal_hold('user', ${owner})
+  -- A member, current or past: one probe of the (group_id, user_id) key per membership row, each
+  -- an index lookup of uq_legal_hold_live.
+  OR EXISTS (
+    SELECT 1 FROM group_members gmb
+     WHERE gmb.group_id = ${g} AND has_legal_hold('user', gmb.user_id))
+  -- An author: driven from the protecting user holds (uq_legal_hold_live, few rows), each probing
+  -- the group's messages by idx_group_msgs_room, so a long room is not walked message by message.
+  OR EXISTS (
+    SELECT 1 FROM legal_holds h
+     WHERE h.scope_kind = 'user' AND h.status IN ('pending_approval', 'live')
+       AND h.released_at IS NULL
+       AND EXISTS (SELECT 1 FROM group_messages gm
+                    WHERE gm.group_id = ${g} AND gm.sender_id = h.scope_id))
   OR EXISTS (
     SELECT 1 FROM meetups mu JOIN safety_checkins sc ON sc.meetup_id = mu.id
      WHERE mu.group_id = ${g}
