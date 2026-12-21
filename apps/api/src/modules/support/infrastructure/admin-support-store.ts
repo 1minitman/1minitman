@@ -69,6 +69,12 @@ export interface AdminMessage {
   created_at: string;
 }
 
+/** The ticket member as a reply macro needs them (P-0761); nulls for a contact or a deleted member. */
+export interface TicketMember {
+  member_nickname: string | null;
+  member_locale: 'en' | 'pcm' | 'fr' | null;
+}
+
 export interface QueueFilter {
   status?: string;
   assigned?: 'me' | 'none' | string;
@@ -123,11 +129,19 @@ export interface AdminSupportStore {
     filter: QueueFilter,
     limit: number,
   ): Promise<(AdminTicket & { position: string })[]>;
-  /** The ticket, its messages (notes included) and its version; null when absent or out of scope. */
+  /**
+   * The ticket, its member's nickname and locale (P-0761), its messages (notes included) and its
+   * version; null when absent or out of scope.
+   */
   detail(
     actor: AdminReader,
     id: string,
-  ): Promise<{ ticket: AdminTicket; messages: AdminMessage[]; version: string } | null>;
+  ): Promise<{
+    ticket: AdminTicket;
+    member: TicketMember;
+    messages: AdminMessage[];
+    version: string;
+  } | null>;
   reply(actor: AdminActor, id: string, body: string): Promise<AdminMessage>;
   note(actor: AdminActor, id: string, body: string): Promise<AdminMessage>;
   patch(
@@ -278,7 +292,21 @@ export const postgresAdminSupportStore = (
         SELECT ${MESSAGE_COLUMNS} FROM support_messages m
           LEFT JOIN admin_users a ON a.id = m.author_admin_id
          WHERE m.ticket_id = ${id}::uuid ORDER BY m.created_at, m.id`)) as unknown as AdminMessage[];
-      return { ticket: strip(ticket), messages, version: ticket.version };
+      // P-0761: read only for a ticket already within the actor's scope (ticketIn above); a
+      // deleted member gives nothing, as list_my_blocks and the hidden list do.
+      const [member] = ticket.member_id
+        ? ((await database.db.execute(sql`
+            SELECT member_profile.nickname AS member_nickname, u.locale::text AS member_locale
+              FROM users u LEFT JOIN profiles member_profile ON member_profile.user_id = u.id
+             WHERE u.id = ${ticket.member_id}::uuid
+               AND u.status <> 'deleted' AND u.deleted_at IS NULL`)) as unknown as TicketMember[])
+        : [];
+      return {
+        ticket: strip(ticket),
+        member: member ?? { member_nickname: null, member_locale: null },
+        messages,
+        version: ticket.version,
+      };
     },
 
     async reply(actor, id, body) {

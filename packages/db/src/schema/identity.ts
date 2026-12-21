@@ -17,7 +17,7 @@ import { actorKind } from './admin';
 import { consentKind, memberRole } from './catalogues';
 import type { AppLocale } from './notifications';
 import { platform } from './platform';
-import { citext, geographyPoint, inet, isoCountry, sha256Hash, TIMESTAMPTZ } from './types';
+import { appLocale, citext, geographyPoint, inet, isoCountry, sha256Hash, TIMESTAMPTZ } from './types';
 
 // Member identity (MOD-03; schema sections 4-5, plan §3.1). Constraints, indexes, foreign keys,
 // triggers and row-level security are owned by the SQL migrations; models carry only what queries
@@ -582,6 +582,22 @@ export const consentRecords = pgTable('consent_records', {
   ip: inet(),
   userAgent: text('user_agent'),
   createdAt: timestamp('created_at', TIMESTAMPTZ).notNull().defaultNow(),
+});
+
+/**
+ * The website's cookie-consent log (W03; MOD-16 rule 24, P-0706): a random receipt id (also in the
+ * `mm_consent` cookie), the choices, the cookie policy version, GPC and the locale. Append-only
+ * (a trigger refuses updates and deletes); never an IP or a user agent. PII: none.
+ */
+export const consentReceipts = pgTable('consent_receipts', {
+  receiptId: uuid('receipt_id').primaryKey().default(uuidV7),
+  choices: jsonb().$type<{ analytics: boolean; marketing: boolean }>().notNull(),
+  policyVersion: text('policy_version').notNull(),
+  gpc: boolean().notNull().default(false),
+  locale: appLocale().notNull().default('en'),
+  createdAt: timestamp('created_at', TIMESTAMPTZ).notNull().defaultNow(),
+  /** No value until the lawyer sets the period (GAP-MOD16-10); nothing purges yet. */
+  retentionUntil: timestamp('retention_until', TIMESTAMPTZ),
 });
 
 /** Versioned legal documents (Terms, Privacy, Guidelines, notices) in Markdown. PII: none. */

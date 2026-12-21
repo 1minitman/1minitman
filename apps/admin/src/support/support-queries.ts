@@ -39,6 +39,14 @@ const readTicket = async (id: string): Promise<TicketRead> => {
   return { ticket, etag: response.headers.get('etag') ?? '' };
 };
 
+/** The active support macros an agent may insert into a reply (P-0761); they change rarely. */
+export const replyMacrosQuery = queryOptions({
+  queryKey: ['support', 'reply-macros'],
+  queryFn: () => call(api.GET('/admin/v1/support/reply-macros')),
+  staleTime: 60_000,
+  retry: false,
+});
+
 export const ticketQuery = (id: string) =>
   queryOptions({
     queryKey: ['support', 'ticket', id],

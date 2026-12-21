@@ -151,6 +151,55 @@ test.describe('support inbox (A27)', () => {
     expect(console.sent(`POST /admin/v1/support/tickets/${TICKET}/messages`)).toEqual([]);
   });
 
+  test('P-0761: Insert macro puts the text in the member’s locale with their nickname, at the caret; the reply is sent as shown', async ({
+    page,
+  }) => {
+    const console = await open(page, `/support/inbox/${TICKET}`);
+    const box = page.getByTestId('support.reply_text');
+    await box.fill('Hello. ');
+    await page.getByTestId('support.macro').selectOption({ label: 'Refund on the way' });
+    await page.getByTestId('support.insert_macro').click();
+    await expect(box).toHaveValue('Hello. How far Adaeze, your refund dey come.');
+    await expect(box).toBeFocused();
+    await expect(page.getByTestId('support.placeholder_left')).toHaveCount(0);
+    await page.getByTestId('support.send_reply').click();
+    await expect(page.getByText('Reply sent.')).toBeVisible();
+    expect(console.sent(`POST /admin/v1/support/tickets/${TICKET}/messages`)).toEqual([
+      { body: 'Hello. How far Adaeze, your refund dey come.' },
+    ]);
+  });
+
+  test('P-0761: no nickname known and a locale the macro lacks: English, {nickname} left, and Send waits until it is replaced', async ({
+    page,
+  }) => {
+    const console = await open(page, `/support/inbox/${OTHER_TICKET}`);
+    await page.getByTestId('support.macro').selectOption({ label: 'Refund on the way' });
+    await page.getByTestId('support.insert_macro').click();
+    const box = page.getByTestId('support.reply_text');
+    await expect(box).toHaveValue('Hi {nickname}, your refund is on the way.');
+    await expect(page.getByTestId('support.placeholder_left')).toContainText('{nickname}');
+    await expect(page.getByTestId('support.send_reply')).toBeDisabled();
+    await box.fill('Hi there, your refund is on the way.');
+    await expect(page.getByTestId('support.placeholder_left')).toHaveCount(0);
+    await expect(page.getByTestId('support.send_reply')).toBeEnabled();
+    expect(console.sent(`POST /admin/v1/support/tickets/${OTHER_TICKET}/messages`)).toEqual([]);
+  });
+
+  test('P-0761: any {word} typed by hand also holds Send; the picker is in the reply composer only', async ({
+    page,
+  }) => {
+    await open(page, `/support/inbox/${TICKET}`);
+    await page.getByTestId('support.reply_text').fill('Dear {first_name}, thanks');
+    await expect(page.getByTestId('support.placeholder_left')).toContainText('{first_name}');
+    await expect(page.getByTestId('support.send_reply')).toBeDisabled();
+    await expect(
+      page.getByTestId('support.composer').getByTestId('support.macro_picker'),
+    ).toBeVisible();
+    await expect(page.getByTestId('support.notes').getByTestId('support.macro_picker')).toHaveCount(
+      0,
+    );
+  });
+
   test('rule 11: naming a password or a code warns, and the reply can still be sent', async ({
     page,
   }) => {

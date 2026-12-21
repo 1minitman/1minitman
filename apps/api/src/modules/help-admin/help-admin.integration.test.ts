@@ -495,6 +495,27 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('help admin on PostgreSQL'
     expect(await actions('admin_macros', safety!.id)).toEqual([]);
   });
 
+  test('reply macros (P-0761): list(true), which GET /support/reply-macros serves, is the active support macros only; never an inactive one, never a safety one', async () => {
+    const manager = await newAdmin('Ebuka');
+    const ctx = actor(manager, 'macros.manage');
+    const [safety] = await owner<{ id: string }[]>`
+      INSERT INTO admin_macros (domain, name, decision, reason_code, is_active)
+      VALUES ('safety', ${`t ${run} r-safety`}, 'warn', 'scan_reason', true) RETURNING id::text AS id`;
+    const on = await macros().create(ctx, { name: `t ${run} r-on`, body: { en: 'On {nickname}' } });
+    const off = await macros().create(ctx, {
+      name: `t ${run} r-off`,
+      body: { en: 'Off' },
+      is_active: false,
+    });
+    const ids = (await macros().list(true)).map((m) => m.id);
+    expect(ids).toContain(on.macro.id);
+    expect(ids).not.toContain(off.macro.id);
+    expect(ids).not.toContain(safety!.id);
+    await macros().remove(ctx, on.macro.id);
+    await macros().remove(ctx, off.macro.id);
+    await owner`DELETE FROM admin_macros WHERE id = ${safety!.id}::uuid`;
+  });
+
   test('feedback: a country admin sees their members’ only, a global admin all; weekly counts and averages', async () => {
     const ng = await newMember('NG');
     const gh = await newMember('GH');

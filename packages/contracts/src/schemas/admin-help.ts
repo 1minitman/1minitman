@@ -236,6 +236,21 @@ export const SupportMacroListSchema = z
   .object({ items: z.array(SupportMacroSchema) })
   .openapi('SupportMacroList');
 
+/**
+ * A macro as an agent inserts it into a reply (P-0761, GAP-MOD14-62): active support macros only,
+ * without who changed them or when. The agent's console fills `{nickname}` and picks the locale.
+ */
+export const SupportReplyMacroSchema = SupportMacroSchema.pick({
+  id: true,
+  name: true,
+  body: true,
+  topic_key: true,
+}).openapi('SupportReplyMacro');
+
+export const SupportReplyMacroListSchema = z
+  .object({ items: z.array(SupportReplyMacroSchema) })
+  .openapi('SupportReplyMacroList');
+
 export const SupportMacroListQuerySchema = z
   .object({ active: z.enum(['true', 'false']).optional() })
   .openapi('SupportMacroListQuery');

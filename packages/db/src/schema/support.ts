@@ -137,7 +137,14 @@ export const WEB_UPLOAD_TARGETS = [
 export type WebUploadTarget = (typeof WEB_UPLOAD_TARGETS)[number];
 
 /** `privacy_requests.status` and `source` CHECKs [SQL]. */
-export const PRIVACY_REQUEST_STATUSES = ['open', 'in_progress', 'completed', 'rejected'] as const;
+export const PRIVACY_REQUEST_STATUSES = [
+  'open',
+  'in_progress',
+  'completed',
+  'rejected',
+  // 0220 (P-0758, GAP-MOD16-45): withdrawn by the requester, recorded by the DPO; closed.
+  'withdrawn',
+] as const;
 export type PrivacyRequestStatus = (typeof PRIVACY_REQUEST_STATUSES)[number];
 export const PRIVACY_REQUEST_SOURCES = ['app', 'web_form', 'email', 'admin'] as const;
 export type PrivacyRequestSource = (typeof PRIVACY_REQUEST_SOURCES)[number];

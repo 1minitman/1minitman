@@ -56,9 +56,29 @@ test('confirm names the person; Block sends once with the surface and the warnin
   await act(async () => finish({ id: 'b1', undo_until: later() }));
   expect(screen.getByTestId('h4.blocked')).toBeOnTheScreen();
   expect(screen.getByTestId('h4.toast.message')).toHaveTextContent('Tunde is blocked');
-  // Hidden until H3 and H5 exist.
-  expect(screen.queryByText('Block and report')).toBeNull();
+  // Hidden until H5 exists (P-0751).
   expect(screen.queryByText('Blocked list')).toBeNull();
+});
+
+test('two presses before a re-render still send once (the in-flight guard)', async () => {
+  calls.block.mockReturnValue(new Promise(() => undefined));
+  await show();
+  // Both presses inside one act: the button has not re-rendered disabled in between.
+  await act(async () => {
+    fireEvent.press(screen.getByTestId('h4.block'));
+    fireEvent.press(screen.getByTestId('h4.block'));
+  });
+  expect(calls.block).toHaveBeenCalledTimes(1);
+});
+
+test('"Block and report" opens H3 with also-block set, in place of the sheet (rule 7)', async () => {
+  await show();
+  await press('h4.blockAndReport');
+  expect(mockRouter.replace).toHaveBeenCalledWith({
+    pathname: '/report/[userId]',
+    params: { userId: USER, context: 'block_sheet', alsoBlock: '1', name: 'Tunde' },
+  });
+  expect(calls.block).not.toHaveBeenCalled();
 });
 
 test('Undo deletes the block, with the selection haptic, and closes the sheet', async () => {

@@ -1,3 +1,4 @@
+import type { ServedRecorder } from './served-recorder';
 import { ProblemError } from '../../../platform/errors';
 import type { CursorCodec } from '../../../platform/pagination';
 import { distanceBand, parseDistanceBands } from '../domain/deck';
@@ -124,6 +125,8 @@ export const createSpecProfiles = (deps: {
   signer: CardPhotoSigner;
   consent: SpecConsent;
   restrictions: RestrictionCheck;
+  /** GAP-MOD07-20 (P-0775): a profile opened joins the served set, so a reaction from D4 is accepted. */
+  served?: ServedRecorder;
 }): SpecProfiles => ({
   async view(viewerId, targetId) {
     const role = await deps.reader.role(viewerId);
@@ -144,6 +147,7 @@ export const createSpecProfiles = (deps: {
       if (signed) photoUrls.push(signed.url);
     }
     const bands = parseDistanceBands(await deps.reader.config('discovery.distance_bands_km'));
+    await deps.served?.record(viewerId, [row.userId]);
     return {
       user_id: row.userId,
       nickname: row.nickname,

@@ -1,4 +1,11 @@
-import { BLOCK_SURFACES, BlockSchema } from '@1minitman/contracts';
+import {
+  BLOCK_SURFACES,
+  BlockSchema,
+  MemberOptionsPageSchema,
+  MemberReportReasonOptionSchema,
+  REPORT_CONTEXTS,
+  ReportCreatedSchema,
+} from '@1minitman/contracts';
 import type { z } from 'zod';
 import { api, parseResponse } from './api';
 
@@ -13,10 +20,14 @@ export type BlockSurface = (typeof BLOCK_SURFACES)[number];
 
 type Call = (
   path: string,
-  init?: { body?: unknown; params?: { path?: Record<string, string> } },
+  init?: {
+    body?: unknown;
+    params?: { path?: Record<string, string>; header?: Record<string, string> };
+  },
 ) => Promise<{ data?: unknown }>;
 /** The verbs these calls use, as `api` has them (tests pass their own). */
 export interface SafetyClient {
+  GET: Call;
   POST: Call;
   DELETE: Call;
 }
@@ -46,3 +57,85 @@ export const blockSurfaceOf = (value: unknown): BlockSurface | null =>
   typeof value === 'string' && (BLOCK_SURFACES as readonly string[]).includes(value)
     ? (value as BlockSurface)
     : null;
+
+// ---- Reports (H3, P-0748, TRX-525) -----------------------------------------------------------
+
+export type ReportContext = (typeof REPORT_CONTEXTS)[number];
+export type ReportReason = z.infer<typeof MemberReportReasonOptionSchema>;
+export type ReportCreated = z.infer<typeof ReportCreatedSchema>;
+
+/** What H3 sends about a person (`subject_type` `user`). */
+export interface PersonReport {
+  userId: string;
+  context: ReportContext;
+  reasonKey: string;
+  details: string | null;
+  includeMessages: boolean;
+  alsoBlock: boolean;
+  /** The caller's own completed `evidence` uploads (P-0749), at most `REPORT_SCREENSHOTS_MAX`. */
+  screenshotIds: readonly string[];
+}
+
+export interface ReportCalls {
+  /** `GET /v1/options/report-reasons`: the active reasons, in the catalogue's order. */
+  reasons: () => Promise<ReportReason[]>;
+  /**
+   * `POST /v1/reports` (rule 6: 20 a day). Online only, never queued; the key makes a retry
+   * answer the first report.
+   */
+  report: (report: PersonReport, idempotencyKey: string) => Promise<ReportCreated>;
+}
+
+export const REPORT_REASONS_KEY = ['options', 'report-reasons'] as const;
+
+export const createReportCalls = (client: SafetyClient): ReportCalls => ({
+  reasons: async () => {
+    const page = parseResponse(
+      MemberOptionsPageSchema,
+      (await client.GET('/v1/options/{type}', { params: { path: { type: 'report-reasons' } } }))
+        .data,
+    );
+    return page.items
+      .flatMap((item) => {
+        const reason = MemberReportReasonOptionSchema.safeParse(item);
+        return reason.success ? [reason.data] : [];
+      })
+      .sort((a, b) => a.sort - b.sort);
+  },
+  report: async (report, idempotencyKey) =>
+    parseResponse(
+      ReportCreatedSchema,
+      (
+        await client.POST('/v1/reports', {
+          params: { header: { 'idempotency-key': idempotencyKey } },
+          body: {
+            subject_type: 'user',
+            reported_user_id: report.userId,
+            context: report.context,
+            reason_key: report.reasonKey,
+            ...(report.details ? { details: report.details } : {}),
+            include_messages: report.includeMessages,
+            also_block: report.alsoBlock,
+            screenshot_media_ids: [...report.screenshotIds],
+          },
+        })
+      ).data,
+    ),
+});
+
+export const reportCalls = createReportCalls(api as unknown as SafetyClient);
+
+/** A context a caller named, when it is one the API knows; otherwise null. */
+export const reportContextOf = (value: unknown): ReportContext | null =>
+  typeof value === 'string' && (REPORT_CONTEXTS as readonly string[]).includes(value)
+    ? (value as ReportContext)
+    : null;
+
+/** Contexts from a conversation, where "attach the last messages" applies (plan §7, H3 step 2). */
+export const CHAT_CONTEXTS: readonly ReportContext[] = ['chat_actions', 'dm_thread'];
+
+/**
+ * Waits before each new try while a screenshot is still being checked (409 `media_not_ready`,
+ * P-0749): no member route reads an upload's status, so H3 sends again, with the same key.
+ */
+export const SCREENSHOT_WAITS_MS = [2000, 4000, 8000] as const;
