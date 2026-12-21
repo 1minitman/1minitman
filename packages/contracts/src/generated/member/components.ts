@@ -2509,6 +2509,7 @@ export interface components {
             key: string;
             label_key: string;
             sort: number;
+            human_within_1h: boolean;
         } | {
             key: string;
             label_key: string;
