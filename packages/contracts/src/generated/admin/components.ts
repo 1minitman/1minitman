@@ -3177,6 +3177,28 @@ export interface components {
                 last_signature_failure_at: string | null;
             }[];
         };
+        AdminConsentReceipts: {
+            items: components["schemas"]["AdminConsentReceipt"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminConsentReceipt: {
+            /** Format: uuid */
+            receipt_id: string;
+            choices: components["schemas"]["ConsentChoices"];
+            policy_version: string;
+            gpc: boolean;
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+            /** Format: date-time */
+            created_at: string;
+        };
+        ConsentChoices: {
+            analytics: boolean;
+            marketing: boolean;
+        };
         AdminEmailSuppressionPage: {
             items: components["schemas"]["AdminEmailSuppression"][];
             next_cursor: string | null;

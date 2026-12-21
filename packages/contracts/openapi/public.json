@@ -905,6 +905,59 @@
           "token"
         ]
       },
+      "ConsentReceiptCreate": {
+        "type": "object",
+        "properties": {
+          "receipt_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Made by the website and kept in the `mm_consent` cookie; one per choice."
+          },
+          "choices": {
+            "$ref": "#/components/schemas/ConsentChoices"
+          },
+          "policy_version": {
+            "type": "string",
+            "pattern": "^[0-9]{1,5}\\.[0-9]{1,5}(\\.[0-9]{1,5})?$",
+            "description": "A version a published cookie policy has had."
+          },
+          "gpc": {
+            "type": "boolean",
+            "default": false
+          },
+          "locale": {
+            "type": "string",
+            "enum": [
+              "en",
+              "pcm",
+              "fr"
+            ]
+          }
+        },
+        "required": [
+          "receipt_id",
+          "choices",
+          "policy_version",
+          "locale"
+        ],
+        "additionalProperties": false
+      },
+      "ConsentChoices": {
+        "type": "object",
+        "properties": {
+          "analytics": {
+            "type": "boolean"
+          },
+          "marketing": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "analytics",
+          "marketing"
+        ],
+        "additionalProperties": false
+      },
       "LegalVersions": {
         "type": "object",
         "properties": {
@@ -2673,6 +2726,139 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "`idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request",
+            "x-problem-codes": [
+              "idempotency_key_required",
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`csrf_failed`: Cross-site request refused",
+            "x-problem-codes": [
+              "csrf_failed"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
+            "x-problem-codes": [
+              "idempotency_key_reused",
+              "idempotency_in_progress"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`unsupported_media_type`: Unsupported media type",
+            "x-problem-codes": [
+              "unsupported_media_type"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`maintenance`: Maintenance; `dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "maintenance",
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/public/v1/consent-receipts": {
+      "post": {
+        "tags": [
+          "Website"
+        ],
+        "summary": "Record a cookie-consent choice (W03)",
+        "description": "Stores the receipt id, the choices, the cookie policy version, GPC and the locale, and nothing else: never an IP or a user agent (rule 24). With GPC (the `gpc` field or the `Sec-GPC: 1` header) marketing is stored off whatever was sent. `policy_version` must be a version a published cookie policy has had (422 `not_allowed` otherwise). A receipt id already recorded answers the same 204 and stores nothing (the first choice stands; a new choice comes with a new id). Kept open during website maintenance (`exempt_forms`).",
+        "security": [],
+        "x-rate-limit-policy": "public.forms",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsentReceiptCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Recorded. `Cache-Control: no-store`."
           },
           "400": {
             "description": "`idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request",
