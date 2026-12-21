@@ -2170,8 +2170,8 @@
         }
       }
     },
-    "/admin/v1/privacy/requests/{id}/reveal": {
-      "post": {
+    "/admin/v1/privacy/retention": {
+      "get": {
         "tags": [
           "Admin privacy"
         ],
@@ -2181,61 +2181,16 @@
           }
         ],
         "x-rate-limit-policy": null,
-        "x-admin-permission": "users.pii.read",
-        "summary": "Reveal a privacy request's address",
-        "description": "GAP-MOD16-55 (P-0713), as MOD-05’s reveal: the requester’s address unmasked, to an admin who holds both `users.pii.read` (this route’s guard: a reason and step-up) and `privacy.requests` (403 `permission` otherwise). One `privacy.request.reveal` audit row names the field, never its value. An unknown request writes one `privacy.request.reveal.denied` row instead, in its own transaction, and answers 404. `reveal_until` is now + `admin.pii_reveal_seconds`. Answered with `Cache-Control: no-store`; no `Idempotency-Key`, so a value is never kept for a replay.",
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "required": true,
-            "name": "id",
-            "in": "path"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AdminPrivacyRequestRevealRequest"
-              }
-            }
-          }
-        },
+        "x-admin-permission": "privacy.requests",
+        "summary": "A36 Retention",
+        "description": "The retention registry (1MM-DB-06 §5), each rule with its jobs: schedule, next run, last run and failures in 7 days from the job queue (`runs_available` false when it cannot be read); rows affected are not recorded yet (GAP-MOD16-56). Then the four compliance checks, each a count where 0 is a pass, with its threshold’s source (our proposal, GAP-MOD16-57). Not audited.",
         "responses": {
           "200": {
-            "description": "The address, unmasked.",
-            "headers": {
-              "Cache-Control": {
-                "schema": {
-                  "type": "string",
-                  "enum": [
-                    "no-store"
-                  ]
-                },
-                "required": true
-              }
-            },
+            "description": "The registry, runs and checks.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AdminPrivacyRequestReveal"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "`bad_request`: Bad request",
-            "x-problem-codes": [
-              "bad_request"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/AdminPrivacyRetention"
                 }
               }
             }
@@ -2273,10 +2228,10 @@
               }
             }
           },
-          "404": {
-            "description": "`not_found`: Not found",
+          "423": {
+            "description": "`locked`: Locked",
             "x-problem-codes": [
-              "not_found"
+              "locked"
             ],
             "content": {
               "application/problem+json": {
@@ -2286,10 +2241,84 @@
               }
             }
           },
-          "422": {
-            "description": "`validation`: Validation failed",
+          "500": {
+            "description": "`internal`: Internal error",
             "x-problem-codes": [
-              "validation"
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/privacy/biometrics": {
+      "get": {
+        "tags": [
+          "Admin privacy"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "x-admin-permission": "privacy.requests",
+        "summary": "A36 Biometrics",
+        "description": "Rule 25: counts only, never a template, a vendor reference or a video. Templates active, deleted and kept for a ban; biometric consent withdrawals in 30 days and how many have no template left at the vendor; liveness sessions awaiting video deletion; the NDPC registration (`privacy.ndpc_registration`), null until filed. Not audited.",
+        "responses": {
+          "200": {
+            "description": "The counts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminPrivacyBiometrics"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "device_required",
+              "permission",
+              "reauth_required"
             ],
             "content": {
               "application/problem+json": {
@@ -3805,42 +3834,271 @@
         ],
         "additionalProperties": false
       },
-      "AdminPrivacyRequestReveal": {
+      "AdminPrivacyRetention": {
         "type": "object",
         "properties": {
-          "request_id": {
-            "type": "string",
-            "format": "uuid"
+          "runs_available": {
+            "type": "boolean",
+            "description": "False when the job queue cannot be read (no worker yet, or no grant): runs are then null."
           },
-          "contact_email": {
+          "rules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RetentionRule"
+            }
+          },
+          "checks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RetentionCheck"
+            },
+            "description": "The four compliance checks, our proposal pending the specification (GAP-MOD16-57)."
+          }
+        },
+        "required": [
+          "runs_available",
+          "rules",
+          "checks"
+        ],
+        "additionalProperties": false
+      },
+      "RetentionRule": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "data": {
+            "type": "string"
+          },
+          "kept_for": {
+            "type": "string"
+          },
+          "then": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "jobs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RetentionJob"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "data",
+          "kept_for",
+          "then",
+          "source",
+          "jobs"
+        ],
+        "additionalProperties": false
+      },
+      "RetentionJob": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "schedule": {
             "type": [
               "string",
               "null"
             ]
           },
-          "reveal_until": {
+          "cron": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "next_run": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "From the cron when it is a simple daily, hourly or every-n-minutes one; else null."
+          },
+          "last_run": {
+            "$ref": "#/components/schemas/RetentionRun"
+          },
+          "failures_7d": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "rows_affected": {
+            "type": "null",
+            "description": "Not recorded by any job yet (GAP-MOD16-56): always null."
+          }
+        },
+        "required": [
+          "name",
+          "schedule",
+          "cron",
+          "next_run",
+          "last_run",
+          "failures_7d",
+          "rows_affected"
+        ],
+        "additionalProperties": false
+      },
+      "RetentionRun": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "state": {
+            "type": "string"
+          },
+          "created_on": {
             "type": "string",
+            "format": "date-time"
+          },
+          "completed_on": {
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "date-time"
           }
         },
         "required": [
-          "request_id",
-          "contact_email",
-          "reveal_until"
+          "state",
+          "created_on",
+          "completed_on"
         ],
         "additionalProperties": false
       },
-      "AdminPrivacyRequestRevealRequest": {
+      "RetentionCheck": {
         "type": "object",
         "properties": {
-          "reason": {
+          "id": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "threshold_source": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "result": {
             "type": "string",
-            "minLength": 5,
-            "maxLength": 2000
+            "enum": [
+              "pass",
+              "fail"
+            ],
+            "description": "`pass` when the count is 0."
           }
         },
         "required": [
-          "reason"
+          "id",
+          "description",
+          "threshold_source",
+          "count",
+          "result"
+        ],
+        "additionalProperties": false
+      },
+      "AdminPrivacyBiometrics": {
+        "type": "object",
+        "properties": {
+          "templates": {
+            "type": "object",
+            "properties": {
+              "active": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "deleted": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "retained_for_ban": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "active",
+              "deleted",
+              "retained_for_ban"
+            ],
+            "additionalProperties": false
+          },
+          "withdrawals_30d": {
+            "type": "object",
+            "properties": {
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "completed": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Of those members, how many have no template left at the vendor."
+              }
+            },
+            "required": [
+              "total",
+              "completed"
+            ],
+            "additionalProperties": false
+          },
+          "sessions_awaiting_video_deletion": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "ndpc_registration": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "reference": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "filed_at": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "tier": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "reference",
+              "filed_at",
+              "tier"
+            ],
+            "additionalProperties": false,
+            "description": "`privacy.ndpc_registration`; null until filed."
+          }
+        },
+        "required": [
+          "templates",
+          "withdrawals_30d",
+          "sessions_awaiting_video_deletion",
+          "ndpc_registration"
         ],
         "additionalProperties": false
       },
