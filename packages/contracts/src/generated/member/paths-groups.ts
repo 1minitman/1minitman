@@ -61,7 +61,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `group_role_required`: Group role required */
+                /** @description `suspended`: Account suspended; `group_role_required`: Group role required; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -173,7 +173,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended */
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -289,7 +289,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `group_role_required`: Group role required */
+                /** @description `suspended`: Account suspended; `group_role_required`: Group role required; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -406,7 +406,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended */
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -518,7 +518,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `entitlement`: Entitlement required */
+                /** @description `suspended`: Account suspended; `entitlement`: Entitlement required; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -629,7 +629,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended */
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -727,7 +727,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `group_role_required`: Group role required */
+                /** @description `suspended`: Account suspended; `group_role_required`: Group role required; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -842,7 +842,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `group_role_required`: Group role required */
+                /** @description `suspended`: Account suspended; `group_role_required`: Group role required; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -982,7 +982,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `group_role_required`: Group role required */
+                /** @description `suspended`: Account suspended; `group_role_required`: Group role required; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1109,7 +1109,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `group_role_required`: Group role required */
+                /** @description `suspended`: Account suspended; `group_role_required`: Group role required; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1220,7 +1220,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `group_role_required`: Group role required */
+                /** @description `suspended`: Account suspended; `group_role_required`: Group role required; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1318,7 +1318,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `group_role_required`: Group role required */
+                /** @description `suspended`: Account suspended; `group_role_required`: Group role required; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1428,7 +1428,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `group_role_required`: Group role required */
+                /** @description `suspended`: Account suspended; `group_role_required`: Group role required; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1543,7 +1543,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `group_role_required`: Group role required */
+                /** @description `suspended`: Account suspended; `group_role_required`: Group role required; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1655,7 +1655,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `entitlement`: Entitlement required; `group_role_required`: Group role required; `restricted`: Account restricted */
+                /** @description `suspended`: Account suspended; `entitlement`: Entitlement required; `group_role_required`: Group role required; `restricted`: Account restricted; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1768,7 +1768,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `group_role_required`: Group role required */
+                /** @description `suspended`: Account suspended; `group_role_required`: Group role required; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1893,7 +1893,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `group_role_required`: Group role required */
+                /** @description `suspended`: Account suspended; `group_role_required`: Group role required; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1991,7 +1991,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended */
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -2116,7 +2116,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `group_role_required`: Group role required */
+                /** @description `suspended`: Account suspended; `group_role_required`: Group role required; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -2229,7 +2229,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `entitlement`: Entitlement required; `group_role_required`: Group role required; `group_banned`: Group banned */
+                /** @description `suspended`: Account suspended; `entitlement`: Entitlement required; `group_role_required`: Group role required; `group_banned`: Group banned; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -2340,7 +2340,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended */
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -2465,7 +2465,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended */
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -2580,7 +2580,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `group_role_required`: Group role required */
+                /** @description `suspended`: Account suspended; `group_role_required`: Group role required; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -2694,7 +2694,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `group_role_required`: Group role required */
+                /** @description `suspended`: Account suspended; `group_role_required`: Group role required; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -2808,7 +2808,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `group_role_required`: Group role required */
+                /** @description `suspended`: Account suspended; `group_role_required`: Group role required; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;

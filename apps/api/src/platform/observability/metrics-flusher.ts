@@ -1,6 +1,7 @@
 import type { Logger } from '../logger';
 import {
   minuteStart,
+  type IpRollupRow,
   type MetricsBatch,
   type RequestMetrics,
   type RollupRow,
@@ -46,6 +47,8 @@ export const FLUSH_DELAY_MS = 1_000;
  */
 export const MAX_PENDING_ROLLUPS = 50_000;
 export const MAX_PENDING_SAMPLES = 20_000;
+/** P-0772: the per-prefix rows waiting, capped as the rollups are (coordinator, 21 Dec 2026). */
+export const MAX_PENDING_IP_ROLLUPS = 50_000;
 
 /** How long `stop()` waits for a write already running. */
 export const STOP_WAIT_MS = 5_000;
@@ -87,6 +90,39 @@ export const mergeRollup = (a: RollupRow, b: RollupRow): RollupRow => {
   };
 };
 
+const ipRollupKey = (row: IpRollupRow) =>
+  [
+    row.bucketStart.getTime(),
+    row.ipPrefix,
+    row.asn,
+    row.country,
+    row.routeKey,
+    row.userAgentFamily,
+  ].join('\u0000');
+
+/** `mergeRollup()`'s rule for a per-prefix row (P-0772); the sink applies it in SQL too. */
+export const mergeIpRollup = (a: IpRollupRow, b: IpRollupRow): IpRollupRow => {
+  const requests = a.requests + b.requests;
+  const weighted =
+    a.p50Ms === null || b.p50Ms === null
+      ? (a.p50Ms ?? b.p50Ms)
+      : Math.round((a.p50Ms * a.requests + b.p50Ms * b.requests) / Math.max(1, requests));
+  const larger = (x: number | null, y: number | null) =>
+    x === null ? y : y === null ? x : Math.max(x, y);
+  return {
+    ...a,
+    requests,
+    errors: a.errors + b.errors,
+    rateLimited: a.rateLimited + b.rateLimited,
+    status4xx: a.status4xx + b.status4xx,
+    status5xx: a.status5xx + b.status5xx,
+    bytesOut: a.bytesOut + b.bytesOut,
+    p50Ms: weighted,
+    p95Ms: larger(a.p95Ms, b.p95Ms),
+    p99Ms: larger(a.p99Ms, b.p99Ms),
+  };
+};
+
 export interface MetricsFlusher {
   /**
    * Drains the finished minutes and writes them with whatever is still pending, after any write
@@ -96,7 +132,7 @@ export interface MetricsFlusher {
   /** Stops the timer and writes everything, the current minute included. */
   stop(): Promise<void>;
   /** Rows waiting for a successful write (tests and the readiness of later alerts). */
-  pending(): { rollups: number; samples: number };
+  pending(): { rollups: number; ipRollups: number; samples: number };
 }
 
 export interface MetricsFlusherOptions {
@@ -119,6 +155,7 @@ export const startMetricsFlusher = ({
   clock = systemClock,
 }: MetricsFlusherOptions): MetricsFlusher => {
   const pendingRollups = new Map<string, RollupRow>();
+  const pendingIpRollups = new Map<string, IpRollupRow>();
   let pendingSamples: SampleRow[] = [];
   let inFlight: Promise<void> | undefined;
   let timer: unknown;
@@ -130,6 +167,11 @@ export const startMetricsFlusher = ({
       const existing = pendingRollups.get(key);
       pendingRollups.set(key, existing ? mergeRollup(existing, row) : row);
     }
+    for (const row of batch.ipRollups) {
+      const key = ipRollupKey(row);
+      const existing = pendingIpRollups.get(key);
+      pendingIpRollups.set(key, existing ? mergeIpRollup(existing, row) : row);
+    }
     pendingSamples.push(...batch.samples);
 
     let droppedRollups = 0;
@@ -139,30 +181,42 @@ export const startMetricsFlusher = ({
       pendingRollups.delete(key);
       droppedRollups += 1;
     }
+    let droppedIpRollups = 0;
+    for (const key of pendingIpRollups.keys()) {
+      if (pendingIpRollups.size <= MAX_PENDING_IP_ROLLUPS) break;
+      pendingIpRollups.delete(key);
+      droppedIpRollups += 1;
+    }
     const droppedSamples = Math.max(0, pendingSamples.length - MAX_PENDING_SAMPLES);
     if (droppedSamples > 0) pendingSamples = pendingSamples.slice(droppedSamples);
-    if (droppedRollups > 0 || droppedSamples > 0) {
+    if (droppedRollups > 0 || droppedIpRollups > 0 || droppedSamples > 0) {
       logger.warn('metrics flush backlog full: oldest rows dropped', {
         dropped_rollup_count: droppedRollups,
+        dropped_ip_rollup_count: droppedIpRollups,
         dropped_sample_count: droppedSamples,
       });
     }
   };
 
   const write = async () => {
-    if (pendingRollups.size === 0 && pendingSamples.length === 0) return;
+    if (pendingRollups.size === 0 && pendingIpRollups.size === 0 && pendingSamples.length === 0) {
+      return;
+    }
     const rollups = [...pendingRollups.values()];
+    const ipRollups = [...pendingIpRollups.values()];
     const samples = pendingSamples;
     pendingRollups.clear();
+    pendingIpRollups.clear();
     pendingSamples = [];
     try {
-      await sink.write({ rollups, samples });
+      await sink.write({ rollups, ipRollups, samples });
     } catch (error) {
       // Put them back for the next tick; anything recorded meanwhile merges in.
-      absorb({ rollups, samples });
+      absorb({ rollups, ipRollups, samples });
       logger.warn('metrics flush failed; will retry next minute', {
         error: error instanceof Error ? error.message : String(error),
         rollup_count: rollups.length,
+        ip_rollup_count: ipRollups.length,
         sample_count: samples.length,
       });
     }
@@ -215,6 +269,10 @@ export const startMetricsFlusher = ({
       }
       await flush(Number.POSITIVE_INFINITY);
     },
-    pending: () => ({ rollups: pendingRollups.size, samples: pendingSamples.length }),
+    pending: () => ({
+      rollups: pendingRollups.size,
+      ipRollups: pendingIpRollups.size,
+      samples: pendingSamples.length,
+    }),
   };
 };

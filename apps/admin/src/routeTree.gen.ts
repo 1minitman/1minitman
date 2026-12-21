@@ -38,6 +38,7 @@ import { Route as PlatformVendorsRouteImport } from './routes/platform.vendors'
 import { Route as PlatformWebhooksRouteImport } from './routes/platform.webhooks'
 import { Route as SignInIndexRouteImport } from './routes/sign-in.index'
 import { Route as SignInMfaRouteImport } from './routes/sign-in.mfa'
+import { Route as SupportFeedbackRouteImport } from './routes/support.feedback'
 import { Route as SupportMacrosRouteImport } from './routes/support.macros'
 import { Route as AccessAdminsIndexRouteImport } from './routes/access.admins.index'
 import { Route as AccessAdminsAdminIdRouteImport } from './routes/access.admins.$adminId'
@@ -210,6 +211,11 @@ const SignInIndexRoute = SignInIndexRouteImport.update({
 const SignInMfaRoute = SignInMfaRouteImport.update({
   id: '/sign-in/mfa',
   path: '/sign-in/mfa',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SupportFeedbackRoute = SupportFeedbackRouteImport.update({
+  id: '/support/feedback',
+  path: '/support/feedback',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SupportMacrosRoute = SupportMacrosRouteImport.update({
@@ -387,6 +393,7 @@ export interface FileRoutesByFullPath {
   '/platform/vendors': typeof PlatformVendorsRoute
   '/platform/webhooks': typeof PlatformWebhooksRoute
   '/sign-in/mfa': typeof SignInMfaRoute
+  '/support/feedback': typeof SupportFeedbackRoute
   '/support/macros': typeof SupportMacrosRoute
   '/members/': typeof MembersIndexRoute
   '/sign-in/': typeof SignInIndexRoute
@@ -446,6 +453,7 @@ export interface FileRoutesByTo {
   '/platform/vendors': typeof PlatformVendorsRoute
   '/platform/webhooks': typeof PlatformWebhooksRoute
   '/sign-in/mfa': typeof SignInMfaRoute
+  '/support/feedback': typeof SupportFeedbackRoute
   '/support/macros': typeof SupportMacrosRoute
   '/members': typeof MembersIndexRoute
   '/sign-in': typeof SignInIndexRoute
@@ -506,6 +514,7 @@ export interface FileRoutesById {
   '/platform/vendors': typeof PlatformVendorsRoute
   '/platform/webhooks': typeof PlatformWebhooksRoute
   '/sign-in/mfa': typeof SignInMfaRoute
+  '/support/feedback': typeof SupportFeedbackRoute
   '/support/macros': typeof SupportMacrosRoute
   '/members/': typeof MembersIndexRoute
   '/sign-in/': typeof SignInIndexRoute
@@ -567,6 +576,7 @@ export interface FileRouteTypes {
     | '/platform/vendors'
     | '/platform/webhooks'
     | '/sign-in/mfa'
+    | '/support/feedback'
     | '/support/macros'
     | '/members/'
     | '/sign-in/'
@@ -626,6 +636,7 @@ export interface FileRouteTypes {
     | '/platform/vendors'
     | '/platform/webhooks'
     | '/sign-in/mfa'
+    | '/support/feedback'
     | '/support/macros'
     | '/members'
     | '/sign-in'
@@ -685,6 +696,7 @@ export interface FileRouteTypes {
     | '/platform/vendors'
     | '/platform/webhooks'
     | '/sign-in/mfa'
+    | '/support/feedback'
     | '/support/macros'
     | '/members/'
     | '/sign-in/'
@@ -745,6 +757,7 @@ export interface RootRouteChildren {
   PlatformVendorsRoute: typeof PlatformVendorsRoute
   PlatformWebhooksRoute: typeof PlatformWebhooksRoute
   SignInMfaRoute: typeof SignInMfaRoute
+  SupportFeedbackRoute: typeof SupportFeedbackRoute
   SupportMacrosRoute: typeof SupportMacrosRoute
   MembersIndexRoute: typeof MembersIndexRoute
   SignInIndexRoute: typeof SignInIndexRoute
@@ -982,6 +995,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SignInMfaRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/support/feedback': {
+      id: '/support/feedback'
+      path: '/support/feedback'
+      fullPath: '/support/feedback'
+      preLoaderRoute: typeof SupportFeedbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/support/macros': {
       id: '/support/macros'
       path: '/support/macros'
@@ -1209,6 +1229,7 @@ const rootRouteChildren: RootRouteChildren = {
   PlatformVendorsRoute: PlatformVendorsRoute,
   PlatformWebhooksRoute: PlatformWebhooksRoute,
   SignInMfaRoute: SignInMfaRoute,
+  SupportFeedbackRoute: SupportFeedbackRoute,
   SupportMacrosRoute: SupportMacrosRoute,
   MembersIndexRoute: MembersIndexRoute,
   SignInIndexRoute: SignInIndexRoute,

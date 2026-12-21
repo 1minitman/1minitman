@@ -64,6 +64,8 @@ import {
 import type { RetentionPart } from '../retention/parts';
 import { appealEvidenceRetentionPart } from '../retention/appeal-evidence';
 import { reportEvidenceRetentionPart } from '../retention/report-evidence';
+import { privacyEvidenceRetentionPart } from '../retention/privacy-evidence';
+import { createPrivacyEvidenceProcess } from './privacy-evidence-process';
 import { unsubscribeTokensRetentionPart } from '../notifications/unsubscribe-tokens-retention';
 import { placeholderTranscriber } from '../media/transcriber';
 import { deliverySettingsFromProcess } from '../notifications/settings';
@@ -104,6 +106,11 @@ export const retentionParts: RetentionPart[] = [
   notificationHistoryRetentionPart(),
   supportRetentionPart(),
   meetupSharesRetentionPart(),
+  // P-0759 (TRX-536): privacy request evidence, closed or unattached.
+  privacyEvidenceRetentionPart({
+    storage: mediaStorageFromProcess,
+    appEnv: process.env.APP_ENV ?? 'local',
+  }),
 ];
 
 /**
@@ -114,6 +121,11 @@ export const retentionParts: RetentionPart[] = [
 export const jobs: JobDefinition[] = [
   // MOD-04-WRK-01: PLACEHOLDER providers (GAP-MOD04-15) until the owner chooses them (GAP-MOD04-04).
   createMediaProcess({
+    storage: mediaStorageFromProcess,
+    providers: placeholderProvidersFromProcess,
+  }) as JobDefinition,
+  // P-0759 (TRX-536): privacy request evidence, cleaned as member evidence (PLACEHOLDER providers).
+  createPrivacyEvidenceProcess({
     storage: mediaStorageFromProcess,
     providers: placeholderProvidersFromProcess,
   }) as JobDefinition,

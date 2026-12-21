@@ -20,7 +20,7 @@ const recorder = () => {
   const seen: RequestObservation[] = [];
   const metrics: RequestMetrics = {
     record: (o) => seen.push(o),
-    drain: () => ({ rollups: [], samples: [] }),
+    drain: () => ({ rollups: [], ipRollups: [], samples: [] }),
   };
   return { metrics, seen };
 };
@@ -166,7 +166,7 @@ describe('observe middleware', () => {
       record: () => {
         throw new Error('metrics broken');
       },
-      drain: () => ({ rollups: [], samples: [] }),
+      drain: () => ({ rollups: [], ipRollups: [], samples: [] }),
     };
     const res = await routedApp(metrics, noopTelemetry).request('/v1/things/1');
     expect(res.status).toBe(200);

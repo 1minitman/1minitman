@@ -73,10 +73,11 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `group_role_required`: Group role required",
+            "description": "`suspended`: Account suspended; `group_role_required`: Group role required; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "suspended",
-              "group_role_required"
+              "group_role_required",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -231,9 +232,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -396,10 +398,11 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `group_role_required`: Group role required",
+            "description": "`suspended`: Account suspended; `group_role_required`: Group role required; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "suspended",
-              "group_role_required"
+              "group_role_required",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -584,9 +587,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -750,10 +754,11 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `entitlement`: Entitlement required",
+            "description": "`suspended`: Account suspended; `entitlement`: Entitlement required; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "suspended",
-              "entitlement"
+              "entitlement",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -899,9 +904,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -1074,10 +1080,11 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `group_role_required`: Group role required",
+            "description": "`suspended`: Account suspended; `group_role_required`: Group role required; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "suspended",
-              "group_role_required"
+              "group_role_required",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -1239,10 +1246,11 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `group_role_required`: Group role required",
+            "description": "`suspended`: Account suspended; `group_role_required`: Group role required; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "suspended",
-              "group_role_required"
+              "group_role_required",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -1418,10 +1426,11 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `group_role_required`: Group role required",
+            "description": "`suspended`: Account suspended; `group_role_required`: Group role required; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "suspended",
-              "group_role_required"
+              "group_role_required",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -1589,10 +1598,11 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `group_role_required`: Group role required",
+            "description": "`suspended`: Account suspended; `group_role_required`: Group role required; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "suspended",
-              "group_role_required"
+              "group_role_required",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -1739,10 +1749,11 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `group_role_required`: Group role required",
+            "description": "`suspended`: Account suspended; `group_role_required`: Group role required; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "suspended",
-              "group_role_required"
+              "group_role_required",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -1887,10 +1898,11 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `group_role_required`: Group role required",
+            "description": "`suspended`: Account suspended; `group_role_required`: Group role required; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "suspended",
-              "group_role_required"
+              "group_role_required",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -2034,10 +2046,11 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `group_role_required`: Group role required",
+            "description": "`suspended`: Account suspended; `group_role_required`: Group role required; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "suspended",
-              "group_role_required"
+              "group_role_required",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -2189,10 +2202,11 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `group_role_required`: Group role required",
+            "description": "`suspended`: Account suspended; `group_role_required`: Group role required; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "suspended",
-              "group_role_required"
+              "group_role_required",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -2356,12 +2370,13 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `entitlement`: Entitlement required; `group_role_required`: Group role required; `restricted`: Account restricted",
+            "description": "`suspended`: Account suspended; `entitlement`: Entitlement required; `group_role_required`: Group role required; `restricted`: Account restricted; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "suspended",
               "entitlement",
               "group_role_required",
-              "restricted"
+              "restricted",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -2509,10 +2524,11 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `group_role_required`: Group role required",
+            "description": "`suspended`: Account suspended; `group_role_required`: Group role required; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "suspended",
-              "group_role_required"
+              "group_role_required",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -2688,10 +2704,11 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `group_role_required`: Group role required",
+            "description": "`suspended`: Account suspended; `group_role_required`: Group role required; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "suspended",
-              "group_role_required"
+              "group_role_required",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -2837,9 +2854,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -3006,10 +3024,11 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `group_role_required`: Group role required",
+            "description": "`suspended`: Account suspended; `group_role_required`: Group role required; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "suspended",
-              "group_role_required"
+              "group_role_required",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -3153,12 +3172,13 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `entitlement`: Entitlement required; `group_role_required`: Group role required; `group_banned`: Group banned",
+            "description": "`suspended`: Account suspended; `entitlement`: Entitlement required; `group_role_required`: Group role required; `group_banned`: Group banned; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "suspended",
               "entitlement",
               "group_role_required",
-              "group_banned"
+              "group_banned",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -3297,9 +3317,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -3467,9 +3488,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -3622,10 +3644,11 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `group_role_required`: Group role required",
+            "description": "`suspended`: Account suspended; `group_role_required`: Group role required; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "suspended",
-              "group_role_required"
+              "group_role_required",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -3780,10 +3803,11 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `group_role_required`: Group role required",
+            "description": "`suspended`: Account suspended; `group_role_required`: Group role required; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "suspended",
-              "group_role_required"
+              "group_role_required",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -3937,10 +3961,11 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `group_role_required`: Group role required",
+            "description": "`suspended`: Account suspended; `group_role_required`: Group role required; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "suspended",
-              "group_role_required"
+              "group_role_required",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {

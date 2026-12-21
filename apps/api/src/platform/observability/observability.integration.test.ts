@@ -62,6 +62,7 @@ describe.skipIf(!url || !workerUrl)('observability on PostgreSQL', () => {
     const to = new Date(T0 + 10 * MINUTE).toISOString();
     await worker.sql`DELETE FROM api_request_rollups WHERE bucket_start >= ${from} AND bucket_start < ${to}`;
     await worker.sql`DELETE FROM api_request_samples WHERE at >= ${from} AND at < ${to}`;
+    await worker.sql`DELETE FROM api_request_ip_rollups WHERE bucket_start >= ${from} AND bucket_start < ${to}`;
     await Promise.all([db.close(), worker.close()]);
   });
 
@@ -155,6 +156,7 @@ describe.skipIf(!url || !workerUrl)('observability on PostgreSQL', () => {
       ['/health', 1],
     ]);
     await postgresMetricsSink(db).write({
+      ipRollups: [],
       rollups: [
         {
           bucketStart: new Date(bucket0),
@@ -205,6 +207,90 @@ describe.skipIf(!url || !workerUrl)('observability on PostgreSQL', () => {
     await flusher.flushNow();
     expect((await rollups(bucket)).map((r) => r.requests)).toEqual([1]);
     await flusher.stop();
+  });
+
+  // P-0772 (MOD-17-API-01): the per-prefix rows, written by app_api and merged across instances.
+  test('IP rollups: one row per prefix and family, merged in place when another instance writes the same minute', async () => {
+    const minute = T0 + 5 * MINUTE - (T0 % MINUTE);
+    const row = (over: Record<string, unknown> = {}) => ({
+      bucketStart: new Date(minute),
+      ipPrefix: '198.51.100.0/24',
+      asn: 0,
+      country: 'NG',
+      routeKey: '/v1/config',
+      userAgentFamily: 'okhttp',
+      requests: 2,
+      errors: 0,
+      rateLimited: 1,
+      status4xx: 1,
+      status5xx: 0,
+      p50Ms: 10,
+      p95Ms: 20,
+      p99Ms: 20,
+      bytesOut: 100,
+      ...over,
+    });
+    const sink = postgresMetricsSink(db);
+    await sink.write({ rollups: [], ipRollups: [row()], samples: [] });
+    await sink.write({
+      rollups: [],
+      ipRollups: [
+        row({
+          requests: 6,
+          errors: 2,
+          rateLimited: 0,
+          status4xx: 0,
+          status5xx: 2,
+          p50Ms: 30,
+          p95Ms: 15,
+          p99Ms: 90,
+          bytesOut: 50,
+        }),
+        row({ ipPrefix: '2001:db8:1::/48', userAgentFamily: 'curl', requests: 1 }),
+      ],
+      samples: [],
+    });
+    const read = await worker.sql<
+      {
+        ip_prefix: string;
+        user_agent_family: string;
+        asn: number;
+        requests: string;
+        errors: string;
+        rate_limited: string;
+        status_4xx: string;
+        status_5xx: string;
+        p50_ms: number;
+        p95_ms: number;
+        p99_ms: number;
+        bytes_out: string;
+      }[]
+    >`SELECT ip_prefix::text AS ip_prefix, user_agent_family, asn, requests, errors, rate_limited,
+         status_4xx, status_5xx, p50_ms, p95_ms, p99_ms, bytes_out
+    FROM api_request_ip_rollups WHERE bucket_start = ${new Date(minute).toISOString()}
+   ORDER BY ip_prefix`;
+    expect(read.map((r) => ({ ...r }))).toEqual([
+      {
+        ip_prefix: '198.51.100.0/24',
+        user_agent_family: 'okhttp',
+        asn: 0,
+        requests: '8',
+        errors: '2',
+        rate_limited: '1',
+        status_4xx: '1',
+        status_5xx: '2',
+        // (10 × 2 + 30 × 6) / 8 = 25; p95 and p99 keep the larger.
+        p50_ms: 25,
+        p95_ms: 20,
+        p99_ms: 90,
+        bytes_out: '150',
+      },
+      expect.objectContaining({
+        ip_prefix: '2001:db8:1::/48',
+        user_agent_family: 'curl',
+        requests: '1',
+      }),
+    ]);
   });
 });
 

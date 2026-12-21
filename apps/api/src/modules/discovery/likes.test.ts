@@ -180,6 +180,29 @@ describe('the likes list', () => {
     expect(b.cleared).toEqual([ME]);
   });
 
+  test('P-0775: received likes shown with their identity join the served set; blurred and sent ones never do', async () => {
+    const recorded: [string, readonly string[]][] = [];
+    const served = {
+      record: (memberId: string, ids: readonly string[]) => {
+        recorded.push([memberId, ids]);
+        return Promise.resolve();
+      },
+    };
+    const make = (entitlements: ReturnType<typeof entitled>) =>
+      createLikes({
+        reader: fakeReader().reader,
+        signer,
+        entitlements,
+        badge: badge().store,
+        served,
+      });
+    await make(entitled({ 'likes.see_who': true })).list(ME, { direction: 'received' });
+    expect(recorded).toEqual([[ME, [ADA, BO]]]);
+    await make(entitled({})).list(ME, { direction: 'received' });
+    await make(entitled({ 'likes.see_who': true })).list(ME, { direction: 'sent' });
+    expect(recorded).toHaveLength(1);
+  });
+
   test('without likes.see_who: kind, time and no image; never an identity (GAP-MOD07-31)', async () => {
     const likes = createLikes({
       reader: fakeReader().reader,

@@ -108,3 +108,14 @@ export {
   mountAdminConsentReceiptRoutes,
   mountConsentReceiptRoutes,
 } from './http/consent-receipt-routes';
+// P-0759 (TRX-536): privacy request evidence (upload, complete, list, audited view).
+export {
+  createPrivacyEvidenceService,
+  EVIDENCE_UPLOAD_ACTION,
+  EVIDENCE_VIEW_ACTION,
+  type PrivacyEvidenceService,
+} from './infrastructure/privacy-evidence-store';
+export {
+  mountAdminPrivacyEvidenceRoutes,
+  type AdminPrivacyEvidenceRoutesDeps,
+} from './http/admin-privacy-evidence-routes';
