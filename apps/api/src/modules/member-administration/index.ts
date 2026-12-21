@@ -24,6 +24,8 @@ export {
   type RevealStore,
 } from './application/reveal';
 export { createRevealStore } from './infrastructure/reveal-store';
+// P-0757 (MOD-16 rule 28): the birth-date write, reached only through MOD-16's approved executor.
+export { adultAtLock, lockBirthDate, rectifyBirthDate } from './infrastructure/birth-date';
 export { memberInScope } from './infrastructure/member-scope';
 export { MEMBER_VIEW_ACTION, recordMemberView } from './infrastructure/member-view';
 export { mountMemberAdminRoutes, type MemberAdminRoutesDeps } from './http/member-admin-routes';

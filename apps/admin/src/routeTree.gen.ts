@@ -56,6 +56,8 @@ import { Route as EngagementCataloguesIndexRouteImport } from './routes/engageme
 import { Route as PlatformFlagsIndexRouteImport } from './routes/platform.flags.index'
 import { Route as PlatformFlagsKeyRouteImport } from './routes/platform.flags.$key'
 import { Route as PlatformFlagsNewRouteImport } from './routes/platform.flags.new'
+import { Route as SupportHelpIndexRouteImport } from './routes/support.help.index'
+import { Route as SupportHelpCategoriesRouteImport } from './routes/support.help.categories'
 import { Route as SupportInboxIndexRouteImport } from './routes/support.inbox.index'
 import { Route as SupportInboxTicketIdRouteImport } from './routes/support.inbox.$ticketId'
 import { Route as AccessAuditCreatedAtIdRouteImport } from './routes/access.audit.$createdAt.$id'
@@ -63,6 +65,8 @@ import { Route as AccessRolesRoleIdEditRouteImport } from './routes/access.roles
 import { Route as EngagementCataloguesKindIndexRouteImport } from './routes/engagement.catalogues.$kind.index'
 import { Route as EngagementCataloguesKindIdRouteImport } from './routes/engagement.catalogues.$kind.$id'
 import { Route as EngagementCataloguesKindNewRouteImport } from './routes/engagement.catalogues.$kind.new'
+import { Route as SupportHelpArticlesArticleIdRouteImport } from './routes/support.help.articles.$articleId'
+import { Route as SupportHelpArticlesNewRouteImport } from './routes/support.help.articles.new'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -301,6 +305,16 @@ const PlatformFlagsNewRoute = PlatformFlagsNewRouteImport.update({
   path: '/platform/flags/new',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SupportHelpIndexRoute = SupportHelpIndexRouteImport.update({
+  id: '/support/help/',
+  path: '/support/help/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SupportHelpCategoriesRoute = SupportHelpCategoriesRouteImport.update({
+  id: '/support/help/categories',
+  path: '/support/help/categories',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SupportInboxIndexRoute = SupportInboxIndexRouteImport.update({
   id: '/support/inbox/',
   path: '/support/inbox/',
@@ -339,6 +353,17 @@ const EngagementCataloguesKindNewRoute =
     path: '/engagement/catalogues/$kind/new',
     getParentRoute: () => rootRouteImport,
   } as any)
+const SupportHelpArticlesArticleIdRoute =
+  SupportHelpArticlesArticleIdRouteImport.update({
+    id: '/support/help/articles/$articleId',
+    path: '/support/help/articles/$articleId',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const SupportHelpArticlesNewRoute = SupportHelpArticlesNewRouteImport.update({
+  id: '/support/help/articles/new',
+  path: '/support/help/articles/new',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -381,6 +406,7 @@ export interface FileRoutesByFullPath {
   '/comms/translations/$key': typeof CommsTranslationsKeyRoute
   '/platform/flags/$key': typeof PlatformFlagsKeyRoute
   '/platform/flags/new': typeof PlatformFlagsNewRoute
+  '/support/help/categories': typeof SupportHelpCategoriesRoute
   '/support/inbox/$ticketId': typeof SupportInboxTicketIdRoute
   '/access/admins/': typeof AccessAdminsIndexRoute
   '/access/approvals/': typeof AccessApprovalsIndexRoute
@@ -389,11 +415,14 @@ export interface FileRoutesByFullPath {
   '/comms/translations/': typeof CommsTranslationsIndexRoute
   '/engagement/catalogues/': typeof EngagementCataloguesIndexRoute
   '/platform/flags/': typeof PlatformFlagsIndexRoute
+  '/support/help/': typeof SupportHelpIndexRoute
   '/support/inbox/': typeof SupportInboxIndexRoute
   '/access/audit/$createdAt/$id': typeof AccessAuditCreatedAtIdRoute
   '/access/roles/$roleId/edit': typeof AccessRolesRoleIdEditRoute
   '/engagement/catalogues/$kind/$id': typeof EngagementCataloguesKindIdRoute
   '/engagement/catalogues/$kind/new': typeof EngagementCataloguesKindNewRoute
+  '/support/help/articles/$articleId': typeof SupportHelpArticlesArticleIdRoute
+  '/support/help/articles/new': typeof SupportHelpArticlesNewRoute
   '/engagement/catalogues/$kind/': typeof EngagementCataloguesKindIndexRoute
 }
 export interface FileRoutesByTo {
@@ -437,6 +466,7 @@ export interface FileRoutesByTo {
   '/comms/translations/$key': typeof CommsTranslationsKeyRoute
   '/platform/flags/$key': typeof PlatformFlagsKeyRoute
   '/platform/flags/new': typeof PlatformFlagsNewRoute
+  '/support/help/categories': typeof SupportHelpCategoriesRoute
   '/support/inbox/$ticketId': typeof SupportInboxTicketIdRoute
   '/access/admins': typeof AccessAdminsIndexRoute
   '/access/approvals': typeof AccessApprovalsIndexRoute
@@ -445,11 +475,14 @@ export interface FileRoutesByTo {
   '/comms/translations': typeof CommsTranslationsIndexRoute
   '/engagement/catalogues': typeof EngagementCataloguesIndexRoute
   '/platform/flags': typeof PlatformFlagsIndexRoute
+  '/support/help': typeof SupportHelpIndexRoute
   '/support/inbox': typeof SupportInboxIndexRoute
   '/access/audit/$createdAt/$id': typeof AccessAuditCreatedAtIdRoute
   '/access/roles/$roleId/edit': typeof AccessRolesRoleIdEditRoute
   '/engagement/catalogues/$kind/$id': typeof EngagementCataloguesKindIdRoute
   '/engagement/catalogues/$kind/new': typeof EngagementCataloguesKindNewRoute
+  '/support/help/articles/$articleId': typeof SupportHelpArticlesArticleIdRoute
+  '/support/help/articles/new': typeof SupportHelpArticlesNewRoute
   '/engagement/catalogues/$kind': typeof EngagementCataloguesKindIndexRoute
 }
 export interface FileRoutesById {
@@ -494,6 +527,7 @@ export interface FileRoutesById {
   '/comms/translations/$key': typeof CommsTranslationsKeyRoute
   '/platform/flags/$key': typeof PlatformFlagsKeyRoute
   '/platform/flags/new': typeof PlatformFlagsNewRoute
+  '/support/help/categories': typeof SupportHelpCategoriesRoute
   '/support/inbox/$ticketId': typeof SupportInboxTicketIdRoute
   '/access/admins/': typeof AccessAdminsIndexRoute
   '/access/approvals/': typeof AccessApprovalsIndexRoute
@@ -502,11 +536,14 @@ export interface FileRoutesById {
   '/comms/translations/': typeof CommsTranslationsIndexRoute
   '/engagement/catalogues/': typeof EngagementCataloguesIndexRoute
   '/platform/flags/': typeof PlatformFlagsIndexRoute
+  '/support/help/': typeof SupportHelpIndexRoute
   '/support/inbox/': typeof SupportInboxIndexRoute
   '/access/audit/$createdAt/$id': typeof AccessAuditCreatedAtIdRoute
   '/access/roles/$roleId_/edit': typeof AccessRolesRoleIdEditRoute
   '/engagement/catalogues/$kind/$id': typeof EngagementCataloguesKindIdRoute
   '/engagement/catalogues/$kind/new': typeof EngagementCataloguesKindNewRoute
+  '/support/help/articles/$articleId': typeof SupportHelpArticlesArticleIdRoute
+  '/support/help/articles/new': typeof SupportHelpArticlesNewRoute
   '/engagement/catalogues/$kind/': typeof EngagementCataloguesKindIndexRoute
 }
 export interface FileRouteTypes {
@@ -552,6 +589,7 @@ export interface FileRouteTypes {
     | '/comms/translations/$key'
     | '/platform/flags/$key'
     | '/platform/flags/new'
+    | '/support/help/categories'
     | '/support/inbox/$ticketId'
     | '/access/admins/'
     | '/access/approvals/'
@@ -560,11 +598,14 @@ export interface FileRouteTypes {
     | '/comms/translations/'
     | '/engagement/catalogues/'
     | '/platform/flags/'
+    | '/support/help/'
     | '/support/inbox/'
     | '/access/audit/$createdAt/$id'
     | '/access/roles/$roleId/edit'
     | '/engagement/catalogues/$kind/$id'
     | '/engagement/catalogues/$kind/new'
+    | '/support/help/articles/$articleId'
+    | '/support/help/articles/new'
     | '/engagement/catalogues/$kind/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -608,6 +649,7 @@ export interface FileRouteTypes {
     | '/comms/translations/$key'
     | '/platform/flags/$key'
     | '/platform/flags/new'
+    | '/support/help/categories'
     | '/support/inbox/$ticketId'
     | '/access/admins'
     | '/access/approvals'
@@ -616,11 +658,14 @@ export interface FileRouteTypes {
     | '/comms/translations'
     | '/engagement/catalogues'
     | '/platform/flags'
+    | '/support/help'
     | '/support/inbox'
     | '/access/audit/$createdAt/$id'
     | '/access/roles/$roleId/edit'
     | '/engagement/catalogues/$kind/$id'
     | '/engagement/catalogues/$kind/new'
+    | '/support/help/articles/$articleId'
+    | '/support/help/articles/new'
     | '/engagement/catalogues/$kind'
   id:
     | '__root__'
@@ -664,6 +709,7 @@ export interface FileRouteTypes {
     | '/comms/translations/$key'
     | '/platform/flags/$key'
     | '/platform/flags/new'
+    | '/support/help/categories'
     | '/support/inbox/$ticketId'
     | '/access/admins/'
     | '/access/approvals/'
@@ -672,11 +718,14 @@ export interface FileRouteTypes {
     | '/comms/translations/'
     | '/engagement/catalogues/'
     | '/platform/flags/'
+    | '/support/help/'
     | '/support/inbox/'
     | '/access/audit/$createdAt/$id'
     | '/access/roles/$roleId_/edit'
     | '/engagement/catalogues/$kind/$id'
     | '/engagement/catalogues/$kind/new'
+    | '/support/help/articles/$articleId'
+    | '/support/help/articles/new'
     | '/engagement/catalogues/$kind/'
   fileRoutesById: FileRoutesById
 }
@@ -721,6 +770,7 @@ export interface RootRouteChildren {
   CommsTranslationsKeyRoute: typeof CommsTranslationsKeyRoute
   PlatformFlagsKeyRoute: typeof PlatformFlagsKeyRoute
   PlatformFlagsNewRoute: typeof PlatformFlagsNewRoute
+  SupportHelpCategoriesRoute: typeof SupportHelpCategoriesRoute
   SupportInboxTicketIdRoute: typeof SupportInboxTicketIdRoute
   AccessAdminsIndexRoute: typeof AccessAdminsIndexRoute
   AccessApprovalsIndexRoute: typeof AccessApprovalsIndexRoute
@@ -729,11 +779,14 @@ export interface RootRouteChildren {
   CommsTranslationsIndexRoute: typeof CommsTranslationsIndexRoute
   EngagementCataloguesIndexRoute: typeof EngagementCataloguesIndexRoute
   PlatformFlagsIndexRoute: typeof PlatformFlagsIndexRoute
+  SupportHelpIndexRoute: typeof SupportHelpIndexRoute
   SupportInboxIndexRoute: typeof SupportInboxIndexRoute
   AccessAuditCreatedAtIdRoute: typeof AccessAuditCreatedAtIdRoute
   AccessRolesRoleIdEditRoute: typeof AccessRolesRoleIdEditRoute
   EngagementCataloguesKindIdRoute: typeof EngagementCataloguesKindIdRoute
   EngagementCataloguesKindNewRoute: typeof EngagementCataloguesKindNewRoute
+  SupportHelpArticlesArticleIdRoute: typeof SupportHelpArticlesArticleIdRoute
+  SupportHelpArticlesNewRoute: typeof SupportHelpArticlesNewRoute
   EngagementCataloguesKindIndexRoute: typeof EngagementCataloguesKindIndexRoute
 }
 
@@ -1068,6 +1121,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PlatformFlagsNewRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/support/help/': {
+      id: '/support/help/'
+      path: '/support/help'
+      fullPath: '/support/help/'
+      preLoaderRoute: typeof SupportHelpIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/support/help/categories': {
+      id: '/support/help/categories'
+      path: '/support/help/categories'
+      fullPath: '/support/help/categories'
+      preLoaderRoute: typeof SupportHelpCategoriesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/support/inbox/': {
       id: '/support/inbox/'
       path: '/support/inbox'
@@ -1117,6 +1184,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof EngagementCataloguesKindNewRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/support/help/articles/$articleId': {
+      id: '/support/help/articles/$articleId'
+      path: '/support/help/articles/$articleId'
+      fullPath: '/support/help/articles/$articleId'
+      preLoaderRoute: typeof SupportHelpArticlesArticleIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/support/help/articles/new': {
+      id: '/support/help/articles/new'
+      path: '/support/help/articles/new'
+      fullPath: '/support/help/articles/new'
+      preLoaderRoute: typeof SupportHelpArticlesNewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -1161,6 +1242,7 @@ const rootRouteChildren: RootRouteChildren = {
   CommsTranslationsKeyRoute: CommsTranslationsKeyRoute,
   PlatformFlagsKeyRoute: PlatformFlagsKeyRoute,
   PlatformFlagsNewRoute: PlatformFlagsNewRoute,
+  SupportHelpCategoriesRoute: SupportHelpCategoriesRoute,
   SupportInboxTicketIdRoute: SupportInboxTicketIdRoute,
   AccessAdminsIndexRoute: AccessAdminsIndexRoute,
   AccessApprovalsIndexRoute: AccessApprovalsIndexRoute,
@@ -1169,11 +1251,14 @@ const rootRouteChildren: RootRouteChildren = {
   CommsTranslationsIndexRoute: CommsTranslationsIndexRoute,
   EngagementCataloguesIndexRoute: EngagementCataloguesIndexRoute,
   PlatformFlagsIndexRoute: PlatformFlagsIndexRoute,
+  SupportHelpIndexRoute: SupportHelpIndexRoute,
   SupportInboxIndexRoute: SupportInboxIndexRoute,
   AccessAuditCreatedAtIdRoute: AccessAuditCreatedAtIdRoute,
   AccessRolesRoleIdEditRoute: AccessRolesRoleIdEditRoute,
   EngagementCataloguesKindIdRoute: EngagementCataloguesKindIdRoute,
   EngagementCataloguesKindNewRoute: EngagementCataloguesKindNewRoute,
+  SupportHelpArticlesArticleIdRoute: SupportHelpArticlesArticleIdRoute,
+  SupportHelpArticlesNewRoute: SupportHelpArticlesNewRoute,
   EngagementCataloguesKindIndexRoute: EngagementCataloguesKindIndexRoute,
 }
 export const routeTree = rootRouteImport

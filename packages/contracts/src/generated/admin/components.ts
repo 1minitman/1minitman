@@ -7016,7 +7016,7 @@ export interface components {
         /** @enum {string} */
         PrivacyRequestKind: "access" | "export" | "rectify" | "erase_account" | "erase_sensitive" | "object" | "restrict_processing";
         /** @enum {string} */
-        PrivacyRequestStatus: "open" | "in_progress" | "completed" | "rejected";
+        PrivacyRequestStatus: "open" | "in_progress" | "completed" | "rejected" | "withdrawn";
         /** @enum {string} */
         PrivacyRequestSource: "app" | "web_form" | "email" | "admin";
         AdminPrivacyRequestCreate: {
@@ -7050,6 +7050,19 @@ export interface components {
         };
         AdminPrivacyRequestReject: {
             reason: string;
+        };
+        AdminPrivacyRequestWithdraw: {
+            reason: string;
+        };
+        AdminBirthDateRectify: {
+            /**
+             * Format: date
+             * @description The corrected birth date (YYYY-MM-DD).
+             */
+            birth_date: string;
+            reason: string;
+            /** Format: uuid */
+            approver_id?: string;
         };
         AdminPrivacyRequestReveal: {
             /** Format: uuid */
