@@ -4256,5 +4256,6 @@
   "settings.blocked": "Blocked & hidden",
   "h4.blockedList": "Blocked list",
   "spec.block": "Block {name}",
-  "spec.report": "Report {name}"
+  "spec.report": "Report {name}",
+  "h6.help": "Help"
 }
