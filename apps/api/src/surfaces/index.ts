@@ -1247,6 +1247,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
       ...(deps.privacyRequests ? { store: deps.privacyRequests } : {}),
+      ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
     });
     // MOD-16-API-06 (P-0706): the consent receipts list.
     mountAdminConsentReceiptRoutes(router, {

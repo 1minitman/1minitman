@@ -162,6 +162,8 @@ export const PROBLEM_CODES = {
   duplicate: def('domain', 409, 'fix', 'Duplicate'),
   already_published: def('domain', 409, 'never', 'Already published'),
   deletion_state: def('domain', 409, 'refresh', 'Deletion state'),
+  // P-0757 (MOD-16 rule 28): a rectified birth date would make the member under 18 at sign-up.
+  minor_at_sign_up: def('domain', 409, 'never', 'Minor at sign-up'),
 
   // ---- 4.6 Admin step-up and approval. The standard gives no retry class for these four
   // codes; `never` follows from the client behaviour it states (GAP-MOD00-15).
