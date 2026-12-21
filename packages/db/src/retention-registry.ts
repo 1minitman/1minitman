@@ -234,8 +234,6 @@ export const RETENTION_REGISTRY: readonly RetentionRule[] = [
     data: 'message_client_ids',
     keptFor: '7 days',
     then: 'Deleted',
-    // DB-06 names retention.purge; the message purge already clears them (0093 pass c,
-    // `chat.client_ids_retention_days`), so its job is named (coordinator, 21 Dec 2026; P-0736).
-    jobs: ['messages.purge'],
+    jobs: ['retention.purge'],
   }),
 ];
