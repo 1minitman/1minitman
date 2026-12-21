@@ -1,11 +1,13 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import type { ProblemCode } from '../errors/registry';
+import { AdminApprovalAcceptedSchema } from '../schemas/admin';
 import { IdempotencyHeadersSchema } from '../schemas/headers';
 import { AdminPrivacyRequestIdParamsSchema } from '../schemas/privacy-exports';
 import {
   AdminPrivacyRequestCompleteSchema,
   AdminPrivacyRequestCreateSchema,
   AdminPrivacyRequestPatchSchema,
+  AdminBirthDateRectifySchema,
   AdminPrivacyRequestRejectSchema,
   AdminPrivacyRequestWithdrawSchema,
   AdminPrivacyRequestRevealRequestSchema,
@@ -187,6 +189,38 @@ export const adminPrivacyRequestWithdrawRoute = createRoute({
   responses: {
     ...problemResponses(...WRITE_PROBLEMS, 'not_found', 'illegal_state'),
     200: { description: 'Withdrawn.', content: json(AdminPrivacyRequestSchema) },
+  },
+});
+
+export const adminBirthDateRectifyRoute = createRoute({
+  ...admin,
+  [ADMIN_PERMISSION_EXTENSION]: 'privacy.rectify',
+  method: 'post',
+  path: '/privacy/requests/{id}/rectify-birth-date',
+  summary: 'Ask to rectify a member’s birth date from a privacy request',
+  description:
+    'MOD-16 rule 28 (P-0757, migration 0221): an approval request (202) under ' +
+    '`privacy.rectify` (reason, step-up, a second holder approves; the requester cannot). The ' +
+    'request must be of kind `rectify` for the field `birth_date`, open or in progress, name a ' +
+    'member, have the requester’s identity recorded when not made in the app (rule 22) and carry ' +
+    'evidence (GAP-MOD16-58). Refused with 409 `illegal_state` while a legal hold (live or ' +
+    'pending) covers the member or an age check of the member is open, for the same date, or ' +
+    'for a date not after 1900 or in the future; 409 `minor_at_sign_up` when the date makes the ' +
+    'member under 18 on the day the birth date was locked (use the age check). Checked when ' +
+    'asked and again when approved; the approval also completes the request. Both dates are ' +
+    'masked in the audit rows. Audited as `privacy.request.birth_date_rectify.request`, then ' +
+    '`privacy.request.birth_date_rectify`.',
+  request: {
+    params: AdminPrivacyRequestIdParamsSchema,
+    headers: IdempotencyHeadersSchema,
+    body: { content: json(AdminBirthDateRectifySchema), required: true },
+  },
+  responses: {
+    ...problemResponses(...WRITE_PROBLEMS, 'not_found', 'illegal_state', 'minor_at_sign_up'),
+    202: {
+      description: 'Sent for approval.',
+      content: json(AdminApprovalAcceptedSchema),
+    },
   },
 });
 
