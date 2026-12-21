@@ -177,6 +177,18 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     `${BILLING}A21 matrix: approved, the cell changes and the version rises; read-only cells are 422 listing them; a retry writes nothing`,
     'MOD-10',
   ),
+  // MOD-10 exports (MOD-10-API-10d, P-0529, TRX-311): A19's is approval-gated (billing.export);
+  // A23's daily totals are queued at once under a reason.
+  'POST /admin/v1/billing/exports': gated(
+    'billing.export',
+    `${BILLING}A19 export: asked for approval, queued for the requester once a second holder approves; a retry files nothing more`,
+    'MOD-10',
+  ),
+  'POST /admin/v1/reports/revenue/exports': {
+    module: 'MOD-10',
+    writes: [['billing.revenue.export']],
+    proof: `${BILLING}A23 export: daily totals queued at once under a reason, audited; analytics.export only`,
+  },
   // MOD-10 A19 writes (MOD-10-API-10b, P-0524, TRX-311): each one audit action with the reason.
   'POST /admin/v1/billing/webhooks/{id}/replay': {
     module: 'MOD-10',
@@ -574,11 +586,18 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   },
   'POST /admin/v1/exports/{id}/download-link': {
     module: 'MOD-01',
-    // One action per page of the export: A07's audit log, A05's permission matrix (P-0538).
-    writes: [['audit.export.download'], ['role.matrix.export.download']],
+    // One action per page of the export: A07's audit log, A05's permission matrix (P-0538); A19
+    // billing and A23 revenue (P-0529).
+    writes: [
+      ['audit.export.download'],
+      ['role.matrix.export.download'],
+      ['billing.export.download'],
+      ['revenue.export.download'],
+    ],
     proof: [
       'exports.test.ts › the link: a GET of the file, ending with the file, counted and audited, replayed by key',
       'exports.test.ts › the link to a permission matrix export (A05): counted and audited role.matrix.export.download',
+      'exports.test.ts › the link to a billing (A19) or revenue (A23) export: audited by its page, under its own permission',
     ],
   },
 
@@ -1434,7 +1453,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus the three privacy evidence writes: upload, complete and view (P-0759).
     // Plus MOD-17-API-04's IP rule create and change requests (P-0773).
     // Plus the detection proposal and dismissal (P-0781).
-    expect(writes.length).toBe(260);
+    // Plus MOD-10-API-10d's A19 billing and A23 revenue export requests (P-0529).
+    expect(writes.length).toBe(262);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
