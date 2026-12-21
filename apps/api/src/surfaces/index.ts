@@ -142,12 +142,12 @@ import { mountLegalAdminRoutes, type LegalRepository } from '../modules/legal-do
 import {
   mountAdminConsentRoutes,
   mountAdminDeletionRoutes,
-  mountAdminPrivacyRequestRoutes,
+  mountAdminLegalHoldRoutes,
   mountMemberConsentRoutes,
   mountMemberDeletionRoutes,
   type AdminConsentReads,
   type AdminDeletionReads,
-  type AdminPrivacyRequestStore,
+  type AdminLegalHoldReads,
   type MemberConsents,
   type MemberDeletion,
 } from '../modules/privacy';
@@ -218,7 +218,12 @@ import {
 import { mountUploadRoute, type UploadRouteDeps } from '../modules/web-uploads';
 import { mountContactRoutes, type ContactDeps } from '../modules/contact';
 import { mountNewsletterRoutes, type NewsletterStore } from '../modules/newsletter';
-import { mountWaitlistRoutes, type WaitlistStore } from '../modules/waitlist';
+import {
+  mountWaitlistAdminRoutes,
+  mountWaitlistRoutes,
+  type WaitlistAdminStore,
+  type WaitlistStore,
+} from '../modules/waitlist';
 import {
   mountActionsRoutes,
   mountChatListRoutes,
@@ -511,7 +516,7 @@ export interface SurfaceDeps {
    * "Erase now" files its request with `adminAccess.approvals`.
    */
   privacyDeletions?: AdminDeletionReads;
-  privacyRequests?: AdminPrivacyRequestStore;
+  privacyLegalHolds?: AdminLegalHoldReads;
   /** MOD-16-API-03: A36 Exports (`/admin/v1/privacy/exports`, …); absent, they answer 503. */
   privacyExports?: AdminExportStore;
   /** MOD-11 admin templates; absent, the routes answer 503. */
@@ -543,6 +548,8 @@ export interface SurfaceDeps {
   };
   /** MOD-15-API-02: the A28 pages, sections and blocks store. */
   cms?: { store?: CmsStore; settings?: CmsSettingsStore };
+  /** MOD-15-API-08b (P-0645): the waitlist in A29. Absent: its routes answer 503. */
+  waitlistAdmin?: WaitlistAdminStore;
   /**
    * MOD-03: the member token service (`POST /v1/auth/refresh`), member sign-in (API-04, with
    * the bound `signInMember` that API-06a and API-07 call) and password reset (API-05); each
@@ -1134,6 +1141,13 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       ...(deps.cms?.settings ? { store: deps.cms.settings } : {}),
       ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
     });
+    // MOD-15-API-08b (P-0645): A29's waitlist, invites, export and launch message.
+    mountWaitlistAdminRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.waitlistAdmin ? { store: deps.waitlistAdmin } : {}),
+      ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+    });
     mountCatalogueAdminRoutes(router, {
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
@@ -1200,11 +1214,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       ...(deps.privacyDeletions ? { reads: deps.privacyDeletions } : {}),
       ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
     });
-    // MOD-16-API-05b (P-0703): the A36 privacy request register.
-    mountAdminPrivacyRequestRoutes(router, {
+    // MOD-16-API-05a (P-0702): A36 legal holds; placing and releasing through the approval engine.
+    mountAdminLegalHoldRoutes(router, {
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
-      ...(deps.privacyRequests ? { store: deps.privacyRequests } : {}),
+      ...(deps.privacyLegalHolds ? { reads: deps.privacyLegalHolds } : {}),
+      ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
     });
     // MOD-16-API-03 (P-0627): A36 Exports, the export of a privacy request and the retry.
     mountAdminExportRoutes(router, {
