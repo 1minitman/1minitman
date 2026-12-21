@@ -155,7 +155,13 @@ test.describe('saved views (A09)', () => {
   }) => {
     const console = await open(page, '/members', [
       { name: 'Held', query: 'status=active', shared_role_id: roleIdOf('super_admin') },
-      { name: 'Gone', query: 'status=banned', shared_role_id: roleIdOf('old_team') },
+      // P-0723: a role the owner no longer holds; the API says the share is paused.
+      {
+        name: 'Gone',
+        query: 'status=banned',
+        shared_role_id: roleIdOf('old_team'),
+        share_active: false,
+      },
     ]);
     const select = page.getByTestId('saved_views.select');
     await select.selectOption({ label: 'Held' });
@@ -167,7 +173,9 @@ test.describe('saved views (A09)', () => {
     await expect(page.getByTestId('saved_views.shared_with')).toHaveText('Shared with super_admin');
 
     await select.selectOption({ label: 'Gone' });
-    await expect(page.getByTestId('saved_views.shared_with')).toHaveText('Shared with a role');
+    await expect(page.getByTestId('saved_views.shared_with')).toHaveText(
+      "Not shared while you don't hold its role",
+    );
     await page.getByTestId('saved_views.stop_sharing').click();
     await expect(page.getByText('“Gone” is now only yours.')).toBeVisible();
     await expect(page.getByTestId('saved_views.shared_with')).toHaveCount(0);
