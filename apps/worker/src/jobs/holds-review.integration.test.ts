@@ -30,7 +30,8 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('holds.review', () => {
     admins.push(row!.id);
     return row!.id;
   };
-  const officer = async (status = 'active') => {
+  /** An admin holding `privacy.legal_holds`; `grant` makes the role grant revoked or expired. */
+  const officer = async (status = 'active', grant: 'live' | 'revoked' | 'expired' = 'live') => {
     const id = await admin(status);
     const [role] = await owner<{ id: string }[]>`
       INSERT INTO admin_roles (key, name, description)
@@ -38,8 +39,12 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('holds.review', () => {
     roles.push(role!.id);
     await owner`INSERT INTO admin_role_permissions (role_id, permission_key)
                 VALUES (${role!.id}::uuid, 'privacy.legal_holds')`;
-    await owner`INSERT INTO admin_user_roles (admin_id, role_id, scope_kind)
-                VALUES (${id}::uuid, ${role!.id}::uuid, 'global')`;
+    await owner`INSERT INTO admin_user_roles (admin_id, role_id, scope_kind, granted_at, expires_at,
+                                              revoked_at, revoked_by)
+                VALUES (${id}::uuid, ${role!.id}::uuid, 'global', now() - interval '10 days',
+                        ${grant === 'expired' ? owner`now() - interval '1 day'` : null},
+                        ${grant === 'revoked' ? owner`now() - interval '1 day'` : null},
+                        ${grant === 'revoked' ? id : null}::uuid)`;
     return id;
   };
   /** A hold placed 40 days ago, reviewed `reviewDays` from now (negative: past), in `status`. */
@@ -114,6 +119,33 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('holds.review', () => {
     const before = (await noticesFor(live)).length + (await noticesFor(pending)).length;
     await runHoldsReview(worker);
     expect((await noticesFor(live)).length + (await noticesFor(pending)).length).toBe(before);
+  });
+
+  // Review of #712 (folded into its merge-up, coordinator, 21 Dec 2026).
+  test('an officer whose grant is revoked or expired is not told', async () => {
+    const requester = await admin();
+    const current = await officer();
+    const revoked = await officer('active', 'revoked');
+    const expired = await officer('active', 'expired');
+    const due = await hold(requester, 'live', -1);
+    await runHoldsReview(worker);
+    const told = await noticesFor(due);
+    expect(told).toContain(current);
+    expect(told).not.toContain(revoked);
+    expect(told).not.toContain(expired);
+  });
+
+  test('a new review date notifies again, once (the dedupe key carries the date)', async () => {
+    const requester = await admin();
+    const due = await hold(requester, 'live', -3);
+    await runHoldsReview(worker);
+    const first = (await noticesFor(due)).filter((who) => who === requester).length;
+    expect(first).toBe(1);
+    // The date moves (by SQL: changing it through A36 is GAP-MOD16-52); still past, so due again.
+    await owner`UPDATE legal_holds SET review_at = review_at + interval '1 day' WHERE id = ${due}::uuid`;
+    await runHoldsReview(worker);
+    await runHoldsReview(worker);
+    expect((await noticesFor(due)).filter((who) => who === requester).length).toBe(2);
   });
 
   test('the job logs counts only', async () => {
