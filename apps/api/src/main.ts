@@ -50,8 +50,8 @@ import {
   redisRefillQueue,
   resolverDeckEntitlements,
   specQuotaPort,
-  pendingActionCaptureVia,
-  reactionReplayer,
+  pendingReactionCapture,
+  pendingReactionReplay,
   postgresRestrictionCheck,
   redisPresence,
   redisUnreadBadge,
@@ -330,13 +330,11 @@ import {
 } from './modules/member-administration';
 import {
   badgePaymentFor,
-  capturePendingAction,
   createPhoneStep,
   ensureDraft,
   markStepDone,
   placeholderNumberLookup,
   postgresBadgeStore,
-  postgresPendingReplay,
   postgresPhoneStepStore,
   postgresSubmissionStore,
   postgresVerificationStore,
@@ -964,20 +962,17 @@ const discovery = createDiscoveryModule({
   publish: (memberId, frame) =>
     withTimeout(gateway.publishToUser(memberId, frame), REALTIME_REDIS_TIMEOUT_MS, 'publish'),
   logger,
-  pendingCapture: pendingActionCaptureVia(capturePendingAction),
+  pendingCapture: pendingReactionCapture(),
   // GAP-MOD07-21: a member restricted from discovery or new conversations cannot react.
   restrictionCheckFor: postgresRestrictionCheck,
 });
 // MOD-06-API-08 (TRX-229): replays a verified member's gated Like or Somewhat once, through
 // MOD-07's live reaction path (P-0776, GAP-MOD07-19: the replayer registered).
-const pendingReplay = postgresPendingReplay(
-  database,
-  [reactionReplayer(discovery.reactions)],
-  (error, actionId) =>
-    logger.warn('pending action replay failed', {
-      action_id: actionId,
-      error: error instanceof Error ? error.name : 'unknown',
-    }),
+const pendingReplay = pendingReactionReplay(database, discovery.reactions, (error, actionId) =>
+  logger.warn('pending action replay failed', {
+    action_id: actionId,
+    error: error instanceof Error ? error.name : 'unknown',
+  }),
 );
 
 // P-0618 (TRX-403), the deck's wiring follow-up: the cards' photo signer (MOD-04's variant

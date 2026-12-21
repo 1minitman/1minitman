@@ -19,11 +19,8 @@ import type { PendingReaction } from './application/pending-action-capture';
 import { reactionReplayer } from './application/reaction-replayer';
 import { createReactions, outboxKeys, type Reactions } from './application/reactions';
 import type { ServedSet } from './application/served-set';
-import {
-  pendingActionCaptureVia,
-  type PendingActionCapture,
-} from './application/pending-action-capture';
-import { capturePendingAction, postgresPendingReplay } from '../verification';
+import type { PendingActionCapture } from './application/pending-action-capture';
+import { pendingReactionCapture, pendingReactionReplay } from './pending-reactions';
 import type { RestrictionScope } from './application/shared-ports';
 import { memberLocalDay } from './infrastructure/member-local-day';
 import { postgresReactionStore } from './infrastructure/postgres-reaction-store';
@@ -392,10 +389,10 @@ describe.skipIf(!ready)('reactions on PostgreSQL and Redis (MOD-07-API-04)', () 
   test('P-0776 end to end: a refused Like is stored by MOD-06, then replayed once after approval through the live path', async () => {
     const [a, b] = await Promise.all([newMember('BASIC'), newMember('ACTIVE')]);
     await serve(a, b);
-    // The wiring main.ts uses: MOD-06's store in the reaction's transaction, and the replayer
-    // registered with MOD-06's pending replay.
-    const live = service({ pendingCapture: pendingActionCaptureVia(capturePendingAction) });
-    const replay = postgresPendingReplay(member, [reactionReplayer(live)]);
+    // The very functions main.ts wires (pending-reactions.ts; pending-wiring.test.ts holds main.ts
+    // to them): MOD-06's store in the reaction's transaction, the replayer registered.
+    const live = service({ pendingCapture: pendingReactionCapture() });
+    const replay = pendingReactionReplay(member, live);
     expect(await problemOf(react(live, a, b, 'like'))).toMatchObject({
       code: 'entitlement',
       upsell: 'B0',

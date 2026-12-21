@@ -24,6 +24,7 @@ export {
 } from './application/pending-action-capture';
 export type { PairMatch, PublishToUser, ReactionOutbox, ReactionStore } from './application/ports';
 export { reactionReplayer, REPLAYED_REACTION_KINDS } from './application/reaction-replayer';
+export { pendingReactionCapture, pendingReactionReplay } from './pending-reactions';
 export {
   BLACK_BADGE_UPSELL,
   createReactions,
