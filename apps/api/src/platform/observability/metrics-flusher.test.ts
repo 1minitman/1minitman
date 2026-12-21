@@ -2,7 +2,9 @@ import { describe, expect, test } from 'bun:test';
 import { createLogger, type Logger } from '../logger';
 import {
   FLUSH_DELAY_MS,
+  MAX_PENDING_IP_ROLLUPS,
   MAX_PENDING_ROLLUPS,
+  mergeIpRollup,
   MAX_PENDING_SAMPLES,
   mergeRollup,
   STOP_WAIT_MS,
@@ -94,6 +96,7 @@ const observation = (
   ipPrefix: null,
   appVersion: null,
   errorCode: null,
+  userAgentFamily: 'unknown',
   ...overrides,
 });
 
@@ -154,7 +157,7 @@ describe('metrics flusher with an injected clock', () => {
     metrics.record(observation(T0 + 2_000, { status: 503 }));
     await time.advance(60_000 + FLUSH_DELAY_MS);
     expect(written).toHaveLength(0);
-    expect(flusher.pending()).toEqual({ rollups: 2, samples: 1 });
+    expect(flusher.pending()).toEqual({ rollups: 2, ipRollups: 0, samples: 1 });
     expect(warnings.map((w) => w.message)).toEqual([
       'metrics flush failed; will retry next minute',
     ]);
@@ -170,7 +173,7 @@ describe('metrics flusher with an injected clock', () => {
     expect(written).toHaveLength(1);
     expect(totalRequests(written)).toBe(3);
     expect(written[0]?.samples).toHaveLength(1);
-    expect(flusher.pending()).toEqual({ rollups: 0, samples: 0 });
+    expect(flusher.pending()).toEqual({ rollups: 0, ipRollups: 0, samples: 0 });
     await flusher.stop();
   });
 
@@ -264,6 +267,23 @@ describe('metrics flusher with an injected clock', () => {
     });
     const big: MetricsBatch = {
       rollups: Array.from({ length: MAX_PENDING_ROLLUPS + 5 }, (_, i) => rollup(i)),
+      ipRollups: Array.from({ length: MAX_PENDING_IP_ROLLUPS + 7 }, (_, i) => ({
+        bucketStart: new Date(T0),
+        ipPrefix: '192.0.2.0/24',
+        asn: 0,
+        country: 'ZZ',
+        routeKey: `/ip${i}`,
+        userAgentFamily: 'unknown',
+        requests: 1,
+        errors: 0,
+        rateLimited: 0,
+        status4xx: 0,
+        status5xx: 0,
+        p50Ms: 1,
+        p95Ms: 1,
+        p99Ms: 1,
+        bytesOut: 0,
+      })),
       samples: Array.from({ length: MAX_PENDING_SAMPLES + 3 }, (_, i) => ({
         at: new Date(T0),
         requestId: `r${i}`,
@@ -276,13 +296,15 @@ describe('metrics flusher with an injected clock', () => {
         appVersion: null,
         errorCode: null,
         country: null,
+        asn: 0,
+        userAgentFamily: 'unknown',
       })),
     };
     let drained = false;
     const metrics: RequestMetrics = {
       record: () => undefined,
       drain: () => {
-        if (drained) return { rollups: [], samples: [] };
+        if (drained) return { rollups: [], ipRollups: [], samples: [] };
         drained = true;
         return big;
       },
@@ -292,12 +314,14 @@ describe('metrics flusher with an injected clock', () => {
     await flusher.flushNow();
     expect(flusher.pending()).toEqual({
       rollups: MAX_PENDING_ROLLUPS,
+      ipRollups: MAX_PENDING_IP_ROLLUPS,
       samples: MAX_PENDING_SAMPLES,
     });
     expect(
       warnings.find((w) => w.message.startsWith('metrics flush backlog full'))?.fields,
     ).toEqual({
       dropped_rollup_count: 5,
+      dropped_ip_rollup_count: 7,
       dropped_sample_count: 3,
     });
     await flusher.stop();
@@ -348,5 +372,72 @@ describe('mergeRollup', () => {
   test('a missing percentile takes the other side', () => {
     expect(mergeRollup(row(1, null, null), row(1, 7, 9))).toMatchObject({ p50Ms: 7, p95Ms: 9 });
     expect(mergeRollup(row(1, 7, 9), row(1, null, null))).toMatchObject({ p50Ms: 7, p95Ms: 9 });
+  });
+
+  test('P-0772: two rows of one prefix bucket merge as the rollups do', () => {
+    const base = {
+      bucketStart: new Date(0),
+      ipPrefix: '192.0.2.0/24',
+      asn: 0,
+      country: 'ZZ',
+      routeKey: '/r',
+      userAgentFamily: 'curl',
+    };
+    expect(
+      mergeIpRollup(
+        {
+          ...base,
+          requests: 1,
+          errors: 0,
+          rateLimited: 1,
+          status4xx: 1,
+          status5xx: 0,
+          p50Ms: 10,
+          p95Ms: 10,
+          p99Ms: 10,
+          bytesOut: 5,
+        },
+        {
+          ...base,
+          requests: 3,
+          errors: 1,
+          rateLimited: 0,
+          status4xx: 0,
+          status5xx: 1,
+          p50Ms: 30,
+          p95Ms: 40,
+          p99Ms: 90,
+          bytesOut: 7,
+        },
+      ),
+    ).toEqual({
+      ...base,
+      requests: 4,
+      errors: 1,
+      rateLimited: 1,
+      status4xx: 1,
+      status5xx: 1,
+      p50Ms: 25,
+      p95Ms: 40,
+      p99Ms: 90,
+      bytesOut: 12,
+    });
+    const nullP50 = {
+      ...base,
+      requests: 1,
+      errors: 0,
+      rateLimited: 0,
+      status4xx: 0,
+      status5xx: 0,
+      p50Ms: null,
+      p95Ms: null,
+      p99Ms: null,
+      bytesOut: 0,
+    };
+    expect(mergeIpRollup(nullP50, { ...nullP50, p50Ms: 8, p95Ms: 9, p99Ms: 9 })).toMatchObject({
+      p50Ms: 8,
+      p95Ms: 9,
+      p99Ms: 9,
+    });
   });
 });
