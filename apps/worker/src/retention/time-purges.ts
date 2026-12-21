@@ -122,7 +122,9 @@ export const notificationHistoryRetentionPart = (): RetentionPart => ({
 /**
  * MOD-14's closed support (DB-06 §5 row 19), registered with MOD-14 as owner (coordinator, 21 Dec
  * 2026): a ticket solved or closed 24 months ago goes with its messages (ON DELETE CASCADE);
- * feedback, which has no close, goes 24 months after it was given.
+ * feedback, which has no close, goes 24 months after it was given. Message attachments
+ * (`attachment_media_ids`, no foreign key) are not built (GAP-MOD14-07); when they are, their media
+ * must go with the ticket (review of #722).
  */
 export const supportRetentionPart = (): RetentionPart => ({
   name: 'support.closed',

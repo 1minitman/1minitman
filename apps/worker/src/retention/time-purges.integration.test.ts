@@ -96,6 +96,15 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge time-base
           RETURNING id::text AS id`;
         return r!.id;
       });
+    const inForce = (who: string) =>
+      row('account_lockouts', 'id', async (tx) => {
+        const [r] = await tx<{ id: string }[]>`
+          INSERT INTO account_lockouts (user_id, subject_kind, subject_hash, reason, locked_at, locked_until)
+          VALUES (${who}::uuid, 'account', ${hash()}, 'risk', ${ago(120)}::timestamptz,
+                  now() + interval '30 days')
+          RETURNING id::text AS id`;
+        return r!.id;
+      });
     const token = (who: string, expiredDaysAgo: number) =>
       row('refresh_tokens', 'id', async (tx) => {
         const session = await tx<{ id: string }[]>`
@@ -120,6 +129,9 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge time-base
       ['account_lockouts', await lockout(free, 91), false],
       ['account_lockouts', await lockout(free, 30), true],
       ['account_lockouts', await lockout(held, 91), true],
+      // Review of #722: locked 120 days ago and still in force for 30 days: purging it would unlock
+      // the account, so the clock is when the lock ends, never when it began.
+      ['account_lockouts', await inForce(free), true],
       ['refresh_tokens', await token(free, 8), false],
       ['refresh_tokens', await token(free, 2), true],
       ['refresh_tokens', await token(held, 8), true],
