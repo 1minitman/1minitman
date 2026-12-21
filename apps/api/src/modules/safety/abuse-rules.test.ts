@@ -11,9 +11,8 @@ import {
   type AbuseFailureRecorder,
   type AbuseHitRecorder,
   type AbuseRule,
-  type RestrictionPort,
 } from './index';
-import { loggedRestrictions, rateLimiterVelocityCounter, velocityKeys } from './index';
+import { rateLimiterVelocityCounter, velocityKeys } from './index';
 
 // MOD-09-API-02 (P-0482), unit level: the evaluator with fakes for every port. MOD-09 rules 28–31
 // and the velocity count of GAP-MOD09-29; rule 32 and the tables are in
@@ -66,7 +65,6 @@ const harness = (
   const state = { rules };
   const hits: Parameters<AbuseHitRecorder['record']>[0][] = [];
   const failures: Parameters<AbuseFailureRecorder['record']>[0][] = [];
-  const restricted: Parameters<RestrictionPort['autoRestrict']>[0][] = [];
   const reads: string[] = [];
   const evaluator = createAbuseRuleEvaluator({
     source: {
@@ -80,12 +78,11 @@ const harness = (
     ...(options.velocity === false
       ? {}
       : { velocity: rateLimiterVelocityCounter(createMemoryRateLimiter(() => 1_000_000)) }),
-    restrictions: { autoRestrict: async (input) => void restricted.push(input) },
     logger: silent,
     ...(options.budgetMs !== undefined ? { budgetMs: options.budgetMs } : {}),
     ...(options.now ? { now: options.now } : {}),
   });
-  return { state, evaluator, hits, failures, restricted, reads };
+  return { state, evaluator, hits, failures, reads };
 };
 
 const member = '00000000-0000-4000-8000-000000000482';
@@ -212,7 +209,7 @@ describe('MOD-09-API-02: the abuse-rule evaluator', () => {
     expect(cap.bestMs).toBeLessThan(EVALUATE_TIME_BUDGET_MS);
   });
 
-  test('rule 30: auto_restrict on a text rule is ignored; on a velocity rule it reaches the port', async () => {
+  test('rule 30: auto_restrict on a text rule is ignored; on a velocity rule its hit is the request', async () => {
     const h = harness([
       rule({ id: 'r1', kind: 'regex', pattern: 'x', action: 'auto_restrict' }),
       rule({
@@ -225,7 +222,15 @@ describe('MOD-09-API-02: the abuse-rule evaluator', () => {
     ]);
     const verdict = await h.evaluator.evaluate(check('x'));
     expect(verdict.matches.map((m) => m.ruleId)).toEqual(['v1']);
-    expect(h.restricted).toEqual([{ userId: member, ruleId: 'v1', surface: 'message' }]);
+    // P-0680 (TRX-460): the recorded hit is what `abuse.auto_restrict` (worker) takes.
+    expect(h.hits).toEqual([
+      {
+        matches: [{ ruleId: 'v1', key: 'v1', action: 'auto_restrict' }],
+        surface: 'message',
+        userId: member,
+        subjectRef: null,
+      },
+    ]);
   });
 
   test('rule 31: hits and failures carry ids, the surface and enums, never the text', async () => {
@@ -267,7 +272,7 @@ describe('MOD-09-API-02: the abuse-rule evaluator', () => {
       matches: [{ ruleId: 'r1', key: 'r1', action: 'block_inline' }],
       blocked: true,
     });
-    expect([h.hits, h.failures, h.restricted]).toEqual([[], [], []]);
+    expect([h.hits, h.failures]).toEqual([[], []]);
     // The refused pattern was not cached as failed by the dry run: a real check records it.
     await h.evaluator.evaluate(check('x'));
     expect(h.failures.map((f) => f.ruleId)).toEqual(['r2']);
@@ -371,13 +376,5 @@ describe('MOD-09-API-02: the abuse-rule evaluator', () => {
       counter: 'rl:abuse_rule.r.v2:m',
       lock: 'lock:abuse_rule.r.v2:m',
     });
-  });
-
-  test('the placeholder restriction port only logs (GAP-MOD09-30)', async () => {
-    const warned: unknown[] = [];
-    const port = loggedRestrictions({ ...silent, warn: (...args) => void warned.push(args) });
-    await port.autoRestrict({ userId: member, ruleId: 'v1', surface: 'report' });
-    expect(warned).toHaveLength(1);
-    expect(JSON.stringify(warned)).not.toContain(member);
   });
 });

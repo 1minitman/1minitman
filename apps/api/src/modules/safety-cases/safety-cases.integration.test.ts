@@ -141,7 +141,7 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
   /** A report and its case, as MOD-09-API-04 will file them. */
   const reportCase = async (
     options: {
-      reason?: 'harass' | 'minor' | 'fake' | 'other';
+      reason?: 'harass' | 'minor' | 'fake' | 'offline' | 'other';
       country?: string;
       dueMinutes?: number;
       priority?: number;
@@ -385,6 +385,18 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
         .status,
     ).toBe(404);
     expect(await auditOf(harass.caseId)).toEqual(['case.claim']);
+  });
+
+  test('rule 13: a possible minor is worked first: claim-next takes it before an older, overdue offline case', async () => {
+    const overdue = await reportCase({ country: 'HM', reason: 'offline', dueMinutes: -30 });
+    const minor = await reportCase({ country: 'HM', reason: 'minor', dueMinutes: 60 });
+    const next = async () => {
+      const res = await call(heardIsland, 'POST', '/cases/claim-next', { kind: 'report', reason });
+      expect(res.status).toBe(200);
+      return (await json(res)).id;
+    };
+    // Priority before due time [OD-27]: minor 5 ahead of offline 4, however late the offline is.
+    expect([await next(), await next()]).toEqual([minor.caseId, overdue.caseId]);
   });
 
   test('rule 13: two reviewers claiming next at once never get the same case', async () => {

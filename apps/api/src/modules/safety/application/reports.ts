@@ -14,7 +14,8 @@ import type { ReportStore } from './report-ports';
  * caller's own screenshots), opens or joins the reported member's case (rule 5), writes the money
  * trust signal (rule 8) and, with `also_block`, blocks the member (rule 7). After it commits, a
  * money report from a reporter not counted before is checked against the `money.reports` velocity
- * rule, whose `auto_restrict` goes to the restriction port (GAP-MOD09-30).
+ * rule, whose `auto_restrict` hit the worker's `abuse.auto_restrict` turns into a restriction pending
+ * review (P-0680, TRX-460).
  *
  * Rule 1: nothing is sent to the reported member, and every refusal that depends on them (unknown,
  * blocked the caller, a subject that is not theirs) is the same 404.

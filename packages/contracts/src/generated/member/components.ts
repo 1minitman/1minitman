@@ -960,6 +960,7 @@ export interface components {
             specs_left: number;
             joined_this_week: number;
             city_id: number;
+            city_name: string;
             suggested_distance_km: number | null;
         };
         DeckEmpty: {
@@ -1461,6 +1462,8 @@ export interface components {
             media: components["schemas"]["MediaSlot"][];
             prompts: components["schemas"]["PromptsSummary"];
             upgrade_progress: components["schemas"]["UpgradeProgress"];
+            presence_pref: components["schemas"]["Presence"];
+            status_note: string | null;
         };
         Profile: {
             nickname: string;
@@ -1493,6 +1496,8 @@ export interface components {
             premium: ("lifestyle" | "career" | "preferences" | "media" | "phone_check" | "international" | "safety_briefing" | "pay")[];
             gold: ("lifestyle" | "career" | "preferences" | "media" | "phone_check" | "international" | "safety_briefing" | "pay")[];
         };
+        /** @enum {string} */
+        Presence: "online" | "away" | "dnd" | "invisible";
         MeEntitlements: {
             /** @enum {string} */
             role: "BASIC" | "PENDING_REVIEW" | "ACTIVE" | "CLASSIC" | "SUPER";
@@ -1906,6 +1911,23 @@ export interface components {
                 checked_at: string;
             } | null;
         };
+        HiddenMemberPage: {
+            items: components["schemas"]["HiddenMember"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        HiddenMember: {
+            /** Format: uuid */
+            user_id: string;
+            nickname: string | null;
+            photo_url: string | null;
+            /** Format: date-time */
+            photo_url_expires_at: string | null;
+            /** Format: date-time */
+            hidden_at: string;
+        };
         LikesFilter: {
             sort: components["schemas"]["LikesSort"];
             kinds: components["schemas"]["LikesKind"][];
@@ -2026,8 +2048,6 @@ export interface components {
             presence: components["schemas"]["Presence"];
             note: string | null;
         };
-        /** @enum {string} */
-        Presence: "online" | "away" | "dnd" | "invisible";
         MemberStatus: {
             presence: components["schemas"]["Presence"];
             note?: string | null;
@@ -2516,6 +2536,7 @@ export interface components {
             key: string;
             label_key: string;
             sort: number;
+            human_within_1h: boolean;
         } | {
             key: string;
             label_key: string;

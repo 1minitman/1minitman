@@ -454,10 +454,12 @@ export const postgresAppealStore = (deps: AppealStoreDeps): AppealStore => {
             kind: row.kind!,
             reversesActionId: row.restriction_action_id,
             reason: input.reason,
+            decisionNote: input.decision_note ?? null,
+            memberMessageKey: input.member_message_key ?? null,
           },
           audit,
         );
-        if (lifted.kind === 'lifted') afterCommit = lifted.afterCommit;
+        afterCommit = lifted.afterCommit;
         if (lifted.kind === 'pending_approval') {
           // The credit belongs to the unban's execution: booked now, a denied or expired approval
           // would leave it for a ban that stands. Until the unban carries it, a ban overturn that

@@ -156,3 +156,6 @@ export {
   SMALL_COUNTRY,
   type DomainFixture,
 } from './test-fixtures-analytics';
+
+// P-0704: a face template row for API tests, which may not name its sealed column (TRX-199).
+export { insertSyntheticFaceTemplate } from './test-fixtures-biometric';

@@ -39,6 +39,9 @@ const ME = {
   media: [],
   prompts: { count: 0, positions: [] },
   upgrade_progress: { premium: [], gold: [] },
+  // P-0729 (#703): D2's own status.
+  presence_pref: 'online',
+  status_note: null,
 };
 const SETTINGS = {
   theme: 'system',

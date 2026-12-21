@@ -767,6 +767,22 @@ describe.skipIf(!adminUrl || !memberUrl)('the catalogue API on PostgreSQL', () =
       for (const item of items) expect(['CLASSIC', 'SUPER']).toContain(item.min_role);
     });
 
+    test('report reasons say whether a person reviews them within the hour (GAP-MOD09-10, P-0753)', async () => {
+      const items = (await json(await get('report-reasons?limit=100'))).items as {
+        key: string;
+        human_within_1h: unknown;
+      }[];
+      expect(items.length).toBeGreaterThan(0);
+      const stored = (await database.db.execute(
+        sql`SELECT key, human_within_1h FROM report_reasons WHERE is_active`,
+      )) as unknown as { key: string; human_within_1h: boolean }[];
+      const byKey = new Map(stored.map((row) => [row.key, row.human_within_1h]));
+      for (const item of items) {
+        expect(typeof item.human_within_1h).toBe('boolean');
+        expect([item.key, item.human_within_1h]).toEqual([item.key, byKey.get(item.key)]);
+      }
+    });
+
     test('an option set has its set fields; an inactive option is not served', async () => {
       const [row] = (await database.db.execute(
         sql`SELECT set_key FROM options WHERE key = ${optionKey}`,
