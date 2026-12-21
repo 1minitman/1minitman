@@ -213,6 +213,7 @@ import { mountAppealRoutes, type SafetyAppeals } from '../modules/safety-appeals
 import type { Database } from '@1minitman/db';
 import { mountReportRoutes, type SafetyReports } from '../modules/safety-reports';
 import { mountIncidentRoutes, type Incidents } from '../modules/network-incidents';
+import { mountIpRuleRoutes, type IpRuleReads } from '../modules/network-rules';
 import { mountRulePackRoutes, type RulePackSource } from '../modules/safety';
 import { mountTrialRoutes, type Trials } from '../modules/billing-trials';
 import type { IdempotencyStore } from '../platform/idempotency';
@@ -462,6 +463,8 @@ export interface SurfaceDeps {
   };
   /** MOD-17-API-05 (P-0656): the security incidents register. Left out, the routes answer 503. */
   networkIncidents?: Incidents;
+  /** MOD-17-API-04 (P-0773): IP allow and deny rules. Left out, the routes answer 503. */
+  networkIpRules?: IpRuleReads;
   /**
    * MOD-12-API-09: A18 Groups for staff. Left out, the routes exist and answer 503; `scopesOf`
    * reads an admin's scopes for a permission (`adminScopes`).
@@ -1328,6 +1331,13 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
       ...(deps.networkIncidents ? { incidents: deps.networkIncidents } : {}),
+    });
+    // MOD-17-API-04 (P-0773): IP rules, each change an approval request under security.ip_lists.
+    mountIpRuleRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.networkIpRules ? { reads: deps.networkIpRules } : {}),
+      ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
     });
     mountGroupsAdminRoutes(router, {
       guards: deps.auth.admin,
