@@ -296,8 +296,8 @@ export const postgresAdminSupportStore = (
       // deleted member gives nothing, as list_my_blocks and the hidden list do.
       const [member] = ticket.member_id
         ? ((await database.db.execute(sql`
-            SELECT p.nickname AS member_nickname, u.locale::text AS member_locale
-              FROM users u LEFT JOIN profiles p ON p.user_id = u.id
+            SELECT member_profile.nickname AS member_nickname, u.locale::text AS member_locale
+              FROM users u LEFT JOIN profiles member_profile ON member_profile.user_id = u.id
              WHERE u.id = ${ticket.member_id}::uuid
                AND u.status <> 'deleted' AND u.deleted_at IS NULL`)) as unknown as TicketMember[])
         : [];

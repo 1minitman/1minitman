@@ -53,6 +53,31 @@ describe('the support inbox never reaches report evidence or member chats (rule 
     expect([...named].sort()).toEqual(SUPPORT_TABLES);
   });
 
+  test('profiles is read for the nickname only (P-0761, coordinator 21 Dec 2026): no other column, no *', () => {
+    const used = new Set<string>();
+    let aliases = 0;
+    for (const file of sources(MODULE)) {
+      const text = readFileSync(file, 'utf8');
+      for (const join of text.matchAll(/\bprofiles\s+(?:AS\s+)?([a-z_]+)\b/g)) {
+        const alias = join[1]!;
+        // A one-letter alias could be another table's elsewhere in the file: the read names its own.
+        expect({ file, alias, distinct: alias.length > 1 }).toEqual({
+          file,
+          alias,
+          distinct: true,
+        });
+        aliases += 1;
+        for (const column of text.matchAll(new RegExp(`\\b${alias}\\.([a-z_]+|\\*)`, 'g'))) {
+          used.add(column[1]!);
+        }
+      }
+      // An unaliased read would escape the check above.
+      expect({ file, bare: /\bprofiles\.[a-z_*]/.test(text) }).toEqual({ file, bare: false });
+    }
+    expect(aliases).toBeGreaterThan(0);
+    expect([...used].sort()).toEqual(['nickname', 'user_id']);
+  });
+
   test('the support module imports no other module but admin access and notifications', () => {
     const modules = join(MODULE, '..');
     const others = new Set<string>();
