@@ -63,6 +63,7 @@ describe.skipIf(!databaseTestsReady)('approvals.expire', () => {
   const requester = crypto.randomUUID();
   const decider = crypto.randomUUID();
   const made: string[] = [];
+  const cases: string[] = [];
 
   const admin = (id: string) => worker.sql`
     INSERT INTO admin_users (id, email, full_name, display_name, status, password_hash)
@@ -128,6 +129,7 @@ describe.skipIf(!databaseTestsReady)('approvals.expire', () => {
   });
 
   afterAll(async () => {
+    await worker.sql`DELETE FROM moderation_cases WHERE id = ANY(${cases}::uuid[])`;
     await worker.sql`DELETE FROM admin_approvals WHERE id = ANY(${made}::uuid[])`;
     await worker.sql`DELETE FROM admin_users WHERE id = ANY(${[requester, decider]}::uuid[])`;
     await worker.close();
@@ -161,6 +163,67 @@ describe.skipIf(!databaseTestsReady)('approvals.expire', () => {
         link: `/access/approvals/${id}`,
       },
     ]);
+  });
+
+  test('P-0681: a case waiting for an expired ban stops waiting, stays claimed, and is audited once', async () => {
+    const id = await request(1, { action: 'member.ban' });
+    const notDue = await request(-1, { action: 'member.ban' });
+    const caseFor = async (approvalId: string) => {
+      const [row] = await worker.sql<{ id: string }[]>`
+        INSERT INTO moderation_cases (kind, source_table, source_id, status, sla_due_at,
+                                      claimed_by, claimed_at, pending_approval_id)
+        VALUES ('report', 'reports', uuid_v7(), 'claimed', now() + interval '24 hours',
+                ${requester}, now(), ${approvalId})
+        RETURNING id::text AS id`;
+      cases.push(row!.id);
+      return row!.id;
+    };
+    const waiting = await caseFor(id);
+    const stillWaiting = await caseFor(notDue);
+    expect(await expireApprovals(worker, { onlyIds: [id, notDue] })).toEqual({
+      expired: 1,
+      batches: 1,
+    });
+    const caseState = async (caseId: string) => {
+      const [row] = await worker.sql<
+        { status: string; claimed_by: string; pending: string | null }[]
+      >`
+        SELECT status::text AS status, claimed_by::text AS claimed_by,
+               pending_approval_id::text AS pending
+          FROM moderation_cases WHERE id = ${caseId}`;
+      return { ...row! };
+    };
+    expect(await caseState(waiting)).toEqual({
+      status: 'claimed',
+      claimed_by: requester,
+      pending: null,
+    });
+    expect(await caseState(stillWaiting)).toMatchObject({ pending: notDue });
+    const closed = [
+      ...(await worker.sql<
+        { actor_kind: string; target_type: string; before: unknown; after: unknown }[]
+      >`
+        SELECT actor_kind::text AS actor_kind, target_type, before, after FROM admin_audit_log
+         WHERE action = 'case.approval_closed' AND target_id = ${waiting}`),
+    ];
+    expect(closed).toEqual([
+      {
+        actor_kind: 'system',
+        target_type: 'moderation_case',
+        before: { pending_approval_id: id },
+        after: { pending_approval_id: null, approval_status: 'expired' },
+      },
+    ]);
+    const [none] = await worker.sql<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM admin_audit_log
+       WHERE action = 'case.approval_closed' AND target_id = ${stillWaiting}`;
+    expect(none!.n).toBe(0);
+    // A second run changes nothing: no second row.
+    await expireApprovals(worker, { onlyIds: [id] });
+    const [again] = await worker.sql<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM admin_audit_log
+       WHERE action = 'case.approval_closed' AND target_id = ${waiting}`;
+    expect(again!.n).toBe(1);
   });
 
   test('left alone: a pending request not yet due, and decided requests past their expiry', async () => {

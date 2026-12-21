@@ -516,6 +516,58 @@ describe.skipIf(!url)('console notifications and saved views on PostgreSQL', () 
     expect(reshare.text).toContain('shared_role_id');
   });
 
+  test('sharing (P-0723): a view shows to others only while its owner holds the role; the owner sees share_active and still edits it; a regrant resumes', async () => {
+    const owner = await makeAdmin('ev');
+    const viewer = await makeAdmin('fa');
+    const team = await role('evteam');
+    await grant(owner.adminId, team);
+    await grant(viewer.adminId, team);
+    const made = await call(owner, 'POST', '/saved-views', {
+      body: { module: MODULE, name: 'Ev team view', query: 'q=1', shared_role_id: team },
+    });
+    expect(made.status).toBe(201);
+    expect(made.json).toMatchObject({ shared_role_id: team, share_active: true });
+    const id = made.json.id as string;
+    type Listed = { id: string; shared: boolean; share_active: boolean | null; version: string };
+    const viewOf = async (who: typeof owner) =>
+      ((await call(who, 'GET', `/saved-views?module=${MODULE}`)).json.items as Listed[]).find(
+        (view) => view.id === id,
+      );
+    // The viewer's copy never says whether or with whom it is shared.
+    expect(await viewOf(viewer)).toMatchObject({ shared: true, share_active: null });
+
+    // The owner loses the role: the viewer no longer sees it; nothing was written to the view.
+    await withAdminTx(database, (tx) =>
+      tx
+        .update(adminUserRoles)
+        .set({ revokedAt: new Date() })
+        .where(and(eq(adminUserRoles.adminId, owner.adminId), eq(adminUserRoles.roleId, team))),
+    );
+    expect(await viewOf(viewer)).toBeUndefined();
+    const paused = await viewOf(owner);
+    expect(paused).toMatchObject({ shared: false, share_active: false });
+    expect(paused!.version).toBe(made.json.version as string);
+    // The owner still edits it; the stored role stays, still paused.
+    const renamed = await call(owner, 'PATCH', `/saved-views/${id}`, {
+      body: { name: 'Ev renamed' },
+      ifMatch: `"${paused!.version}"`,
+    });
+    expect(renamed.status).toBe(200);
+    expect(renamed.json).toMatchObject({ shared_role_id: team, share_active: false });
+    expect(await viewOf(viewer)).toBeUndefined();
+
+    // The role comes back: shared again, with no write.
+    await grant(owner.adminId, team);
+    expect(await viewOf(viewer)).toMatchObject({ shared: true, share_active: null });
+    expect(await viewOf(owner)).toMatchObject({ share_active: true });
+
+    // A view that is not shared says null.
+    const solo = await call(owner, 'POST', '/saved-views', {
+      body: { module: MODULE, name: 'Ev solo', query: '' },
+    });
+    expect(solo.json).toMatchObject({ shared_role_id: null, share_active: null });
+  });
+
   test('sharing (GAP-MOD00-85): only with a role held; read-only to viewers; gone when their grant ends', async () => {
     const refused = await call(ada, 'POST', '/saved-views', {
       body: { module: MODULE, name: 'To no one', query: '', shared_role_id: notHeld },

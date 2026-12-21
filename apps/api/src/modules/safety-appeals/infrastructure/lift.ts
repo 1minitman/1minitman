@@ -4,6 +4,8 @@ import {
   type AccountSignal,
   type BillingPort,
 } from '../../member-administration';
+import type { ApprovalEngine } from '../../admin-access';
+import { approvalActorOf } from '../../safety-cases/infrastructure/restrictions';
 import type { LiftPort } from '../application/ports';
 import { unavailableLift } from './placeholders';
 
@@ -14,6 +16,8 @@ export interface AppealLiftDeps {
   /** The web subscription resumed when a suspension is lifted (GAP-MOD05-10). */
   billing: Pick<BillingPort, 'resumeWebSubscription'>;
   warn: (message: string, fields: Record<string, unknown>) => void;
+  /** P-0681: a ban's overturn files MOD-05's unban in the appeal's own transaction (rule 25). */
+  approvals?: Pick<ApprovalEngine, 'requestInTx'>;
 }
 
 /**
@@ -26,8 +30,32 @@ export interface AppealLiftDeps {
  */
 export const mod05Lift = (deps: AppealLiftDeps): LiftPort => ({
   async lift(tx, actor, request, audit) {
-    if (request.kind === 'banned') return unavailableLift.lift(tx, actor, request, audit);
     if (!audit) throw new Error("an appeal lift needs the appeal transaction's audit");
+    if (request.kind === 'banned') {
+      if (!deps.approvals || !request.caseId) {
+        return unavailableLift.lift(tx, actor, request, audit);
+      }
+      // Rule 25 (P-0681, TRX-461): the unban waits for its second admin; its execution lifts the
+      // ban and overturns the appeal with this decision's note and member message.
+      const filed = await deps.approvals.requestInTx(tx, audit, approvalActorOf(actor.context), {
+        action: 'member.unban',
+        targetId: request.restrictionId,
+        change: {
+          member_id: request.memberId,
+          appeal_id: request.appealId,
+          case_id: request.caseId,
+          decision_note: request.decisionNote ?? null,
+          member_message_key: request.memberMessageKey ?? null,
+        },
+        reason: request.reason,
+      });
+      return {
+        kind: 'pending_approval',
+        approvalId: filed.approvalId,
+        expiresAt: filed.expiresAt.toISOString(),
+        afterCommit: filed.afterCommit,
+      };
+    }
     if (!request.restrictionId) throw new ProblemError('not_found');
     const outcome = await liftSanctionInTx(
       tx,

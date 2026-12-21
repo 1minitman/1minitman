@@ -118,6 +118,7 @@ export function SectionView({
   canReveal,
   onMore,
   loadingMore,
+  rowAction,
 }: {
   tab: ScreenTab;
   section: string;
@@ -126,6 +127,8 @@ export function SectionView({
   canReveal: boolean;
   onMore?: () => void;
   loadingMore?: boolean;
+  /** A control under a row (an identity link's "Resolve duplicate", P-0696), or nothing. */
+  rowAction?: (row: Row) => ReactNode;
 }) {
   const heading = label(section);
   return (
@@ -187,6 +190,7 @@ export function SectionView({
                     );
                   })}
                 </dl>
+                {rowAction ? rowAction(row) : null}
               </li>
             );
           })}

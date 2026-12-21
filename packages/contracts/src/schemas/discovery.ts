@@ -120,6 +120,8 @@ export const DeckScarcitySchema = z
     specs_left: z.number().int().nonnegative(),
     joined_this_week: z.number().int().nonnegative(),
     city_id: CityIdSchema,
+    /** The city's name (`cities.name`), for the scarcity copy (GAP-MOD07-43, P-0730). */
+    city_name: z.string(),
     suggested_distance_km: z.number().int().min(1).max(500).nullable(),
   })
   .openapi('DeckScarcity');

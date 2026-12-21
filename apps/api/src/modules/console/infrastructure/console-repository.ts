@@ -47,6 +47,16 @@ export interface NotificationQuery {
 /** The version token of a view (microseconds of `updated_at`), sent as its `ETag`. */
 const VIEW_VERSION = sql`((extract(epoch from v.updated_at) * 1000000)::bigint)::text`;
 
+/**
+ * A shared view is shared only while its owner holds its role through a live grant, the rule
+ * `heldRoles` applies to the viewer (P-0723, TRX-502): an owner who loses the role stops sharing
+ * the view without any write, and sharing resumes if the role comes back.
+ */
+const OWNER_HOLDS = sql`(v.shared_role_id IS NOT NULL AND EXISTS (
+  SELECT 1 FROM admin_user_roles og
+   WHERE og.admin_id = v.admin_id AND og.role_id = v.shared_role_id AND og.revoked_at IS NULL
+     AND (og.expires_at IS NULL OR og.expires_at > now())))`;
+
 export interface SavedViewWithVersion {
   view: AdminSavedView;
   version: string;
@@ -64,6 +74,8 @@ const viewOut = (row: Row, adminId: string): SavedViewWithVersion => {
       // Who a shared view is shared with is its owner's business (GAP-MOD00-85).
       shared_role_id: own ? ((row.shared_role_id as string | null) ?? null) : null,
       shared: !own,
+      // Only the owner learns whether their share is live (P-0723); null when not shared.
+      share_active: own && row.shared_role_id ? row.share_active === true : null,
       created_at: iso(row.created_at),
       updated_at: iso(row.updated_at),
       // The ETag's token, so a view read from the list can be changed (GAP-MOD00-95, P-0701).
@@ -300,9 +312,11 @@ export const createConsoleRepository = (database: Database): ConsoleRepository =
 
     async listViews(adminId, module) {
       const found = await rows(sql`
-        SELECT v.*, ${VIEW_VERSION} AS version FROM admin_saved_views v
+        SELECT v.*, ${VIEW_VERSION} AS version, ${OWNER_HOLDS} AS share_active
+          FROM admin_saved_views v
         WHERE v.module = ${module}
-          AND (v.admin_id = ${adminId}::uuid OR v.shared_role_id IN (${heldRoles(adminId)}))
+          AND (v.admin_id = ${adminId}::uuid
+            OR (v.shared_role_id IN (${heldRoles(adminId)}) AND ${OWNER_HOLDS}))
         ORDER BY (v.admin_id = ${adminId}::uuid) DESC, lower(v.name), v.id`);
       return found.map((row) => viewOut(row, adminId));
     },
@@ -314,13 +328,13 @@ export const createConsoleRepository = (database: Database): ConsoleRepository =
           sharedRoleRefusal();
         }
         const [row] = (await tx.execute(sql`
-          INSERT INTO admin_saved_views (admin_id, module, name, query, columns, shared_role_id)
+          INSERT INTO admin_saved_views AS v (admin_id, module, name, query, columns, shared_role_id)
           VALUES (${adminId}::uuid, ${input.module}, ${input.name}, ${input.query},
             ${sql`ARRAY[${sql.join(
               input.columns.map((column) => sql`${column}`),
               sql`, `,
             )}]::text[]`}, ${input.shared_role_id}::uuid)
-          RETURNING *, ((extract(epoch from updated_at) * 1000000)::bigint)::text AS version`)) as unknown as Row[];
+          RETURNING v.*, ${VIEW_VERSION} AS version, ${OWNER_HOLDS} AS share_active`)) as unknown as Row[];
         await audit({
           action: 'admin.saved_view.create',
           targetType: 'admin_saved_view',
@@ -360,13 +374,13 @@ export const createConsoleRepository = (database: Database): ConsoleRepository =
               : patch.shared_role_id,
         };
         const [row] = (await tx.execute(sql`
-          UPDATE admin_saved_views SET name = ${next.name}, query = ${next.query},
+          UPDATE admin_saved_views AS v SET name = ${next.name}, query = ${next.query},
             columns = ${sql`ARRAY[${sql.join(
               next.columns.map((column) => sql`${column}`),
               sql`, `,
             )}]::text[]`}, shared_role_id = ${next.shared_role_id}::uuid
-          WHERE id = ${id}::uuid
-          RETURNING *, ((extract(epoch from updated_at) * 1000000)::bigint)::text AS version`)) as unknown as Row[];
+          WHERE v.id = ${id}::uuid
+          RETURNING v.*, ${VIEW_VERSION} AS version, ${OWNER_HOLDS} AS share_active`)) as unknown as Row[];
         await audit({
           action: 'admin.saved_view.update',
           targetType: 'admin_saved_view',

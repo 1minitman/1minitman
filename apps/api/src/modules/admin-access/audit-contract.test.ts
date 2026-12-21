@@ -131,6 +131,9 @@ const BADGE = '../verification/admin-review.integration.test.ts › ';
 const LEGAL_PROOF = "MOD-16's own tests (legal-documents/legal-admin.integration.test.ts)";
 const ERASE_NOW_PROOF =
   "MOD-16's own tests (privacy/privacy-deletions.integration.test.ts › erase now: requested, refused to the requester, approved by a second admin; the member is due now and both audit rows are written)";
+const LEGAL_HOLDS_PROOF =
+  "MOD-16's own tests (privacy/privacy-legal-holds.integration.test.ts › placed pending at once, approved live by a second admin, released on approval; each audit row written)";
+const PRIVACY_REQUESTS_PROOF = "MOD-16's own tests (privacy/privacy-requests.integration.test.ts)";
 const PRIVACY_EXPORTS_PROOF = "MOD-16's own tests (privacy/privacy-exports.integration.test.ts)";
 const mod06 = (proof: string[], ...writes: string[][]): Row => ({
   module: 'MOD-06',
@@ -918,6 +921,17 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     ERASE_NOW_PROOF,
     'MOD-16',
   ),
+  // MOD-16-API-05a (P-0702, TRX-480): legal holds under `privacy.legal_holds` (four eyes).
+  'POST /admin/v1/privacy/legal-holds': gated(
+    'privacy.legal_hold.place',
+    LEGAL_HOLDS_PROOF,
+    'MOD-16',
+  ),
+  'PATCH /admin/v1/privacy/legal-holds/{id}': gated(
+    'privacy.legal_hold.release',
+    LEGAL_HOLDS_PROOF,
+    'MOD-16',
+  ),
   // MOD-15 A28 pages, sections and blocks (MOD-15-API-02, P-0571, TRX-356).
   ...cmsResource('/cms/pages', 'page'),
   'PUT /admin/v1/cms/pages/{id}/sections': mod15('cms.page.update'),
@@ -951,6 +965,27 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     module: 'MOD-16',
     writes: [['privacy.export.retry']],
     proof: PRIVACY_EXPORTS_PROOF,
+  },
+  // MOD-16-API-05b (P-0703, TRX-481): the A36 privacy request register.
+  'POST /admin/v1/privacy/requests': {
+    module: 'MOD-16',
+    writes: [['privacy.request.create']],
+    proof: PRIVACY_REQUESTS_PROOF,
+  },
+  'PATCH /admin/v1/privacy/requests/{id}': {
+    module: 'MOD-16',
+    writes: [['privacy.request.update']],
+    proof: PRIVACY_REQUESTS_PROOF,
+  },
+  'POST /admin/v1/privacy/requests/{id}/complete': {
+    module: 'MOD-16',
+    writes: [['privacy.request.complete']],
+    proof: PRIVACY_REQUESTS_PROOF,
+  },
+  'POST /admin/v1/privacy/requests/{id}/reject': {
+    module: 'MOD-16',
+    writes: [['privacy.request.reject']],
+    proof: PRIVACY_REQUESTS_PROOF,
   },
 
   // MOD-11 templates (MOD-11-API-04a, TRX-152): a create, and a PATCH that is either a direct
@@ -1324,7 +1359,9 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus MOD-16-API-03's export create and retry (P-0627).
     // Plus MOD-17-API-05's two incident writes (P-0656).
     // Plus MOD-15-API-08b's four waitlist writes (P-0645).
-    expect(writes.length).toBe(243);
+    // Plus MOD-16-API-05a's legal-hold place and release requests (P-0702).
+    // Plus MOD-16-API-05b's four privacy request writes (P-0703).
+    expect(writes.length).toBe(249);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
