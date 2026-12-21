@@ -141,11 +141,13 @@ import { createLegalRepository, registerLegalExecutors } from './modules/legal-d
 import {
   createAdminConsentReads,
   createAdminDeletionReads,
+  createAdminLegalHoldReads,
   createMemberConsents,
   createMemberDeletion,
   postgresMemberConsentStore,
   postgresMemberDeletionStore,
   privacyVersionFrom,
+  registerLegalHoldExecutors,
   registerPrivacyExecutors,
 } from './modules/privacy';
 import {
@@ -635,6 +637,8 @@ registerPrivacyExecutors(
       }
     : { deny: tokenServiceDown, revoke: tokenServiceDown },
 );
+// MOD-16-API-05a (P-0702): placing and releasing a legal hold run on approval.
+registerLegalHoldExecutors(adminAccess.approvalRegistry);
 registerBroadcastExecutors(adminAccess.approvalRegistry);
 registerMemberExportExecutors(adminAccess.approvalRegistry);
 // MOD-15-API-08b (P-0645): the waitlist export and the launch message.
@@ -1633,6 +1637,8 @@ const app = createApp({
     privacyConsents: createAdminConsentReads(adminDatabase),
     // MOD-16-API-04 (P-0624): A36 Deletions with the hold state.
     privacyDeletions: createAdminDeletionReads(adminDatabase),
+    // MOD-16-API-05a (P-0702): A36 legal holds; never the subject's own data.
+    privacyLegalHolds: createAdminLegalHoldReads(adminDatabase),
     // MOD-16-API-03 (P-0627): A36 Exports; never the storage key.
     privacyExports: createAdminExportStore(adminDatabase),
     notificationTemplates: {

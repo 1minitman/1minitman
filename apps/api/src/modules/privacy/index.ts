@@ -46,6 +46,18 @@ export {
   mountAdminDeletionRoutes,
   type AdminDeletionRoutesDeps,
 } from './http/admin-deletion-routes';
+// MOD-16-API-05a (TRX-480): A36 legal holds, placed and released through the approval engine.
+export type { AdminLegalHoldReads } from './application/ports';
+export {
+  createAdminLegalHoldReads,
+  LEGAL_HOLD_PLACE_ACTION,
+  LEGAL_HOLD_RELEASE_ACTION,
+  registerLegalHoldExecutors,
+} from './infrastructure/legal-holds';
+export {
+  mountAdminLegalHoldRoutes,
+  type AdminLegalHoldRoutesDeps,
+} from './http/admin-legal-hold-routes';
 // MOD-16-API-03 (TRX-411): the member data export (`/v1/me/export`, its download link) and A36
 // Exports. Building, sending and purging the file is `export.build` / `exports.purge` (MOD-16-WRK-01).
 export {

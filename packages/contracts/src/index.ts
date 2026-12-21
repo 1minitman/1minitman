@@ -72,6 +72,7 @@ export * from './schemas/member-setup';
 export * from './schemas/legal-admin';
 export * from './schemas/privacy-consents';
 export * from './schemas/privacy-deletions';
+export * from './schemas/privacy-legal-holds';
 export * from './schemas/privacy-exports';
 export * from './schemas/badge';
 export * from './schemas/discovery';
