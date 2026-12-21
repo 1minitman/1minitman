@@ -1,7 +1,7 @@
-import { Button, Skeleton, Text } from '@1minitman/ui-native';
+import { Skeleton, Text } from '@1minitman/ui-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
@@ -27,6 +27,7 @@ import {
 import { ME_KEY, settingsCalls, type Me } from '@/lib/settings';
 import { useMediaUpload } from '@/lib/use-media-upload';
 import { usePreferencesStore } from '@/stores/preferences';
+import { UndoToast } from '@/components/undo-toast';
 
 /**
  * PM1 Edit profile (MOD-04-MOB-01b, P-0664): the photo and clip slots up to the plan's caps,
@@ -62,13 +63,8 @@ export default function EditProfile() {
   const [deleted, setDeleted] = useState<{ kind: SlotKind; undoUntil: string; id: string } | null>(
     null,
   );
-  // The Undo bar goes when its window closes.
-  useEffect(() => {
-    if (!deleted) return;
-    const left = Date.parse(deleted.undoUntil) - Date.now();
-    const timer = setTimeout(() => setDeleted(null), Math.max(0, left));
-    return () => clearTimeout(timer);
-  }, [deleted]);
+  // The Undo bar goes when its window closes (the shared UndoToast, P-0754).
+  const clearDeleted = useCallback(() => setDeleted(null), []);
   const entitlements = useQuery({ queryKey: ENTITLEMENTS_KEY, queryFn: profileCalls.entitlements });
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -200,18 +196,13 @@ export default function EditProfile() {
         )}
       </ScrollView>
       {deleted ? (
-        <View
-          className="flex-row items-center justify-between gap-3 border-t border-border bg-bg px-4 py-3"
-          testID="pm1.undo"
-          accessibilityLiveRegion="polite"
-        >
-          <Text className="shrink">{t(`pm2.deleted.${deleted.kind}`)}</Text>
-          <Button
-            label={t('pm2.undo')}
-            variant="secondary"
-            testID="pm1.undo.button"
+        <View className="border-t border-border bg-bg px-4 py-3">
+          <UndoToast
+            message={t(`pm2.deleted.${deleted.kind}`)}
+            undoLabel={t('pm2.undo')}
+            until={deleted.undoUntil}
             disabled={online === false}
-            onPress={() =>
+            onUndo={() =>
               void (async () => {
                 try {
                   await profileCalls.restore(deleted.id);
@@ -222,6 +213,8 @@ export default function EditProfile() {
                 await queryClient.invalidateQueries({ queryKey: ME_KEY });
               })()
             }
+            onExpire={clearDeleted}
+            testID="pm1.undo"
           />
         </View>
       ) : null}
