@@ -316,8 +316,12 @@ describe('D1 My Specs', () => {
     await open();
     expect(await screen.findByText('1 spec left near you today')).toBeOnTheScreen();
     expect(screen.getByText('1 person joined Lagos this week')).toBeOnTheScreen();
-    // Widening waits for D1·F (P-0732, GAP-MOD07-44): never shown, never applied silently.
-    expect(screen.queryByText(/Widen/)).toBeNull();
+    // Widening opens D1·F pre-set to the suggestion (P-0732, GAP-MOD07-44); never applied silently.
+    await fireEvent.press(screen.getByTestId('deck.scarcity.widen'));
+    expect(mockRouter.push).toHaveBeenCalledWith({
+      pathname: '/filters',
+      params: { distance: '25' },
+    });
   });
 
   it('at the daily cap, AS6 leads to who liked you (D7); the upsells wait (GAP-MOD07-37)', async () => {

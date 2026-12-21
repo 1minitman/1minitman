@@ -59,6 +59,20 @@ beforeEach(() => {
   useConfigStore.setState({ config: CONFIG({ contacts: { help: 'help@example.test' } }) });
 });
 
+describe('H6 Help (P-0785)', () => {
+  test('Help opens H1 when the server lists it; not listed, no button', async () => {
+    read.mockResolvedValue(STANDING());
+    await open();
+    await fireEvent.press(await screen.findByTestId('h6.help'));
+    expect(mockRouter.push).toHaveBeenCalledWith('/help');
+    await screen.unmount();
+    read.mockResolvedValue(STANDING({ actions: ['sign_out'] }));
+    await open();
+    expect(await screen.findByTestId('h6.signOut')).toBeOnTheScreen();
+    expect(screen.queryByTestId('h6.help')).toBeNull();
+  });
+});
+
 describe('H6 (P-0715)', () => {
   test('a temporary suspension: title, the general line, the end date, the actions', async () => {
     read.mockResolvedValue(STANDING());

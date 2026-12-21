@@ -6717,6 +6717,111 @@ export interface components {
             /** Format: uuid */
             approver_id?: string;
         };
+        AdminDetectionPage: {
+            items: components["schemas"]["AdminDetection"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminDetection: {
+            /** Format: uuid */
+            id: string;
+            rule_key: string;
+            /** @enum {string} */
+            subject_kind: "ip_prefix" | "asn" | "identifier_hash" | "user_hash" | "destination_prefix";
+            subject_value: string;
+            /** Format: date-time */
+            window_start: string;
+            /** Format: date-time */
+            window_end: string;
+            evidence: {
+                [key: string]: unknown;
+            };
+            /** @enum {string} */
+            status: "open" | "responded" | "dismissed";
+            /** Format: uuid */
+            response_approval_id: string | null;
+            /** @enum {string|null} */
+            response_state: "pending" | "approved" | "executed" | "failed" | "rejected" | "cancelled" | "expired" | null;
+            /** Format: uuid */
+            incident_id: string | null;
+            /** Format: uuid */
+            resolved_by: string | null;
+            /** Format: date-time */
+            resolved_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        AdminNetworkResponsePage: {
+            items: components["schemas"]["AdminNetworkResponse"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminNetworkResponse: {
+            /** Format: uuid */
+            approval_id: string;
+            /** @enum {string} */
+            type: "ip_rule" | "rate_limit";
+            /** @enum {string} */
+            state: "pending" | "approved" | "executed" | "failed" | "rejected" | "cancelled" | "expired";
+            /** Format: uuid */
+            requested_by: string | null;
+            /** Format: date-time */
+            requested_at: string;
+            /** Format: date-time */
+            expires_at: string;
+            target_id: string | null;
+            detection: {
+                /** Format: uuid */
+                id: string;
+                rule_key: string;
+                /** @enum {string} */
+                subject_kind: "ip_prefix" | "asn" | "identifier_hash" | "user_hash" | "destination_prefix";
+                subject_value: string;
+            } | null;
+        };
+        AdminDetectionPropose: {
+            /** @enum {string} */
+            type: "block_ip";
+            reason: string;
+            /** Format: uuid */
+            approver_id?: string;
+            /** @enum {string} */
+            scope: "admin" | "api" | "webhooks" | "all";
+            /** Format: date-time */
+            expires_at: string;
+            label?: string;
+            confirm_lockout?: string;
+        } | {
+            /** @enum {string} */
+            type: "allow_list";
+            reason: string;
+            /** Format: uuid */
+            approver_id?: string;
+            /** @enum {string} */
+            scope: "admin" | "api" | "webhooks" | "all";
+            /** Format: date-time */
+            expires_at?: string;
+            label?: string;
+            confirm_lockout?: string;
+        } | {
+            /** @enum {string} */
+            type: "rate_limit";
+            reason: string;
+            /** Format: uuid */
+            approver_id?: string;
+            policy_key: string;
+            max_requests?: number;
+            window_seconds?: number;
+            lockout_seconds?: number | null;
+            is_active?: boolean;
+        };
+        AdminDetectionDismiss: {
+            reason: string;
+        };
         AdminNotificationPage: {
             items: components["schemas"]["AdminNotification"][];
             next_cursor: string | null;
@@ -7910,6 +8015,13 @@ export interface components {
             status: components["schemas"]["SpotlightStatus"];
             impressions: number;
             likes_received: number;
+            nickname: string | null;
+            photo: {
+                /** Format: uri */
+                url: string | null;
+                /** Format: date-time */
+                url_expires_at: string | null;
+            };
         };
         /** @enum {string} */
         SpotlightStatus: "scheduled" | "live" | "done" | "skipped" | "cancelled";

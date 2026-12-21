@@ -280,7 +280,20 @@ export default function SpecsScreen() {
               { count: scarcity.joined_this_week, city },
             )}
           </Text>
-          {/* "Widen to N km" opens D1·F pre-set, once D1·F exists (P-0732, GAP-MOD07-44). */}
+          {/* D1·F pre-set to the suggested distance (P-0732, GAP-MOD07-44). */}
+          {scarcity.suggested_distance_km ? (
+            <Button
+              label={fillMessage(t('deck.scarcity.widen'), { km: scarcity.suggested_distance_km })}
+              variant="secondary"
+              testID="deck.scarcity.widen"
+              onPress={() =>
+                router.push({
+                  pathname: '/filters',
+                  params: { distance: String(scarcity.suggested_distance_km) },
+                })
+              }
+            />
+          ) : null}
         </View>
       );
     }
@@ -308,6 +321,16 @@ export default function SpecsScreen() {
         <View className="flex-row items-center justify-between pt-2">
           <Text variant="h2">{t('deck.title')}</Text>
           <StatusChip />
+          {/* D1·F (P-0732). */}
+          <Button
+            label={t('filters.open')}
+            variant="ghost"
+            testID="specs.filters"
+            onPress={() => {
+              tap();
+              router.push('/filters');
+            }}
+          />
           {/* Until the header photo is built, this opens the menu (D3). */}
           <Button
             label={t('menu.open')}

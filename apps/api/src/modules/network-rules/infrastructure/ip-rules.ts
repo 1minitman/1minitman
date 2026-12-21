@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { ProblemError, type ProblemDetails } from '../../../platform/errors';
 import { defineKeysetList } from '../../../platform/pagination';
 import type { ApprovalExecutor, ApprovalRegistry } from '../../admin-access';
+import { linkDetection, proposable, reopenDetection } from './detections';
 
 // IP allow and deny rules (MOD-17-API-04, P-0773; TRX-548; MOD-17 plan §4.1, §4.3 rules 1–5 and
 // 9; [ADM A32]; coordinator rulings of 21 Dec 2026). Three approval executors under
@@ -283,11 +284,44 @@ const createChange = z
   .strict();
 export type IpRuleCreateChange = z.infer<typeof createChange>;
 
+/**
+ * P-0781: a response to a detection needs a detection that may take one (open, or its last
+ * response dead, or linked to this request), naming this very IP prefix.
+ */
+const detectionRefusal = async (
+  tx: Tx,
+  self: string | null,
+  c: IpRuleCreateChange,
+): Promise<Refusal | null> => {
+  if (c.detection_id === null) return null;
+  const subject = await proposable(tx, c.detection_id, {
+    action: IP_RULE_CREATE_ACTION,
+    targetId: self,
+  });
+  if (!subject) {
+    return {
+      code: 'illegal_state',
+      details: { detail: 'This detection already has a response, or is dismissed.' },
+    };
+  }
+  if (subject.subjectKind !== 'ip_prefix') {
+    return field('type', 'not_allowed', 'An IP rule answers only a detection of an IP prefix');
+  }
+  const [same] = await rows(
+    tx,
+    sql`SELECT ${subject.subjectValue}::cidr = ${c.cidr}::cidr AS same`,
+  );
+  return same?.same === true
+    ? null
+    : field('cidr', 'not_allowed', 'The rule must cover the detection\u2019s prefix');
+};
+
 const createRefusal = async (
   tx: Tx,
   self: string | null,
   c: IpRuleCreateChange,
 ): Promise<Refusal | null> =>
+  (await detectionRefusal(tx, self, c)) ??
   (await expiryRefusal(tx, c.list, c.expires_at, null)) ??
   ((await duplicate(tx, c.cidr, c.list, c.scope, self))
     ? {
@@ -317,6 +351,19 @@ export const createIpRuleCreateExecutor = (): ApprovalExecutor<IpRuleCreateChang
   },
   maskFor: (reader) =>
     reader.has(IP_LISTS_PERMISSION) ? [] : ['cidr', 'label', 'confirm_lockout'],
+  // P-0781 (rule 7): a response links its detection when asked, and a rejected or cancelled one
+  // reopens it. Expiry is not a close (the engine runs no hook): reads show it as dead instead.
+  async afterRequest(tx, { approvalId, change, requestedBy, audit }) {
+    if (change.detection_id === null) return;
+    await linkDetection(tx, {
+      detectionId: change.detection_id,
+      approvalId,
+      requestedBy,
+      response: change.list === 'deny' ? 'block_ip' : 'allow_list',
+      audit,
+    });
+  },
+  onClosed: (tx, { approvalId }) => reopenDetection(tx, approvalId),
   async execute(tx, { approvalId, targetId, change, requestedBy }) {
     if (!targetId) throw new Error('an IP rule request needs its rule id');
     throwRefusal(await createRefusal(tx, targetId, change));
