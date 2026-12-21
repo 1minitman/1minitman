@@ -135,6 +135,7 @@ const LEGAL_HOLDS_PROOF =
   "MOD-16's own tests (privacy/privacy-legal-holds.integration.test.ts › placed pending at once, approved live by a second admin, released on approval; each audit row written)";
 const PRIVACY_REQUESTS_PROOF = "MOD-16's own tests (privacy/privacy-requests.integration.test.ts)";
 const PRIVACY_EXPORTS_PROOF = "MOD-16's own tests (privacy/privacy-exports.integration.test.ts)";
+const PRIVACY_EVIDENCE_PROOF = "MOD-16's own tests (privacy/privacy-evidence.integration.test.ts)";
 const mod06 = (proof: string[], ...writes: string[][]): Row => ({
   module: 'MOD-06',
   writes,
@@ -1007,6 +1008,24 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     proof: PRIVACY_REQUESTS_PROOF,
   },
 
+  // P-0759 (TRX-536): privacy request evidence. The upload is audited; the complete only checks
+  // the upload (nothing to audit); the view is audited every time with its reason.
+  'POST /admin/v1/privacy/requests/{id}/evidence/upload-url': {
+    module: 'MOD-16',
+    writes: [['privacy.evidence.upload']],
+    proof: PRIVACY_EVIDENCE_PROOF,
+  },
+  'POST /admin/v1/privacy/requests/{id}/evidence/{evidenceId}/complete': {
+    module: 'MOD-16',
+    writes: [[]],
+    proof: PRIVACY_EVIDENCE_PROOF,
+  },
+  'POST /admin/v1/privacy/requests/{id}/evidence/{evidenceId}/view': {
+    module: 'MOD-16',
+    writes: [['privacy.evidence.view']],
+    proof: PRIVACY_EVIDENCE_PROOF,
+  },
+
   // MOD-11 templates (MOD-11-API-04a, TRX-152): a create, and a PATCH that is either a direct
   // edit or, for `required_channels` alone, an approval request (GAP-MOD11-17).
   'POST /admin/v1/templates': {
@@ -1384,7 +1403,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus A18's dismiss-reports (P-0746).
     // Plus the privacy request withdrawal (P-0758).
     // Plus the birth-date rectification request (P-0757).
-    expect(writes.length).toBe(253);
+    // Plus the three privacy evidence writes: upload, complete and view (P-0759).
+    expect(writes.length).toBe(256);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

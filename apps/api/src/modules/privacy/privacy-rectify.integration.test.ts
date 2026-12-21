@@ -142,14 +142,24 @@ describe.skipIf(!ready)('birth-date rectification on PostgreSQL (MOD-16 rule 28)
     } = {},
   ) => {
     const [row] = await owner<{ id: string }[]>`
-      INSERT INTO privacy_requests (user_id, kind, field, due_at, source, status, identity_verified_at,
-                                    evidence_media_ids)
+      INSERT INTO privacy_requests (user_id, kind, field, due_at, source, status, identity_verified_at)
       VALUES (${member}::uuid, ${over.kind ?? 'rectify'}::privacy_request_t,
               ${over.field ?? 'birth_date'}, now() + interval '30 days', 'email',
               ${over.status ?? 'open'},
-              ${over.identity === false ? null : new Date().toISOString()}::timestamptz,
-              ${over.evidence === false ? '{}' : `{${crypto.randomUUID()}}`}::uuid[])
+              ${over.identity === false ? null : new Date().toISOString()}::timestamptz)
       RETURNING id::text AS id`;
+    // Evidence as P-0759 leaves it: a processed file of this request on its list (0222's guard
+    // takes only those).
+    if (over.evidence !== false) {
+      const file = crypto.randomUUID();
+      await owner`
+        INSERT INTO privacy_evidence (id, request_id, storage_key, mime_type, bytes, sha256, status)
+        VALUES (${file}::uuid, ${row!.id}::uuid, ${`privacy/${row!.id}/${file}`}, 'image/jpeg', 10,
+                ${'a'.repeat(64)}, 'active')`;
+      await owner`
+        UPDATE privacy_requests SET evidence_media_ids = ${`{${file}}`}::uuid[]
+         WHERE id = ${row!.id}::uuid`;
+    }
     return row!.id;
   };
 
@@ -230,6 +240,14 @@ describe.skipIf(!ready)('birth-date rectification on PostgreSQL (MOD-16 rule 28)
 
   afterAll(async () => {
     const ids = `{${users.join(',')}}`;
+    // No app login deletes evidence (0222, roles.sql): the owner clears it before its requests go.
+    if (users.length > 0) {
+      await owner`
+        UPDATE privacy_requests SET evidence_media_ids = '{}' WHERE user_id = ANY(${ids}::uuid[])`;
+      await owner`
+        DELETE FROM privacy_evidence WHERE request_id IN (
+          SELECT id FROM privacy_requests WHERE user_id = ANY(${ids}::uuid[]))`;
+    }
     await withSharedTablesLock(
       () =>
         withAdminTx(database, async (tx) => {

@@ -50,6 +50,7 @@ export const NAMED_STEP_TABLES: Readonly<Record<string, string>> = {
   consent_records: 'kept',
   help_article_votes: 'kept',
   privacy_requests: 'kept',
+  privacy_evidence: 'kept',
   moderation_actions: 'kept',
   moderation_cases: 'kept',
   appeals: 'kept',
