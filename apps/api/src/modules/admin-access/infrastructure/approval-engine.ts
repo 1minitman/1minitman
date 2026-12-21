@@ -14,7 +14,7 @@ import {
 import type { Caller } from '../application/sign-in-ports';
 import { AUDIT_MASKED } from '../domain/audit-diff';
 import { scopeAllows, type Scope } from '../domain/scope';
-import { withAuditedAdminTx, type AuditContext } from './audit-writer';
+import { withAuditedAdminTx, type AuditContext, type AuditFn } from './audit-writer';
 
 // The approval engine (MOD-01-API-06; rules 7, 32–36 and 47; [ADM A06]). Four eyes: one admin
 // asks, another decides, and the change runs once, in the transaction that records it.
@@ -89,6 +89,15 @@ export interface ApprovalActor {
   adminId: string;
   sessionId: string;
 }
+
+/** What a request names: the action's executor, its target, the change, the reason. */
+export type ApprovalRequestInput = {
+  action: string;
+  targetId: string | null;
+  change: unknown;
+  reason: string;
+  approverId?: string | null;
+};
 
 export type Refusal = { ok: false; code: ProblemCode; details?: Record<string, unknown> };
 
@@ -354,107 +363,152 @@ export const createApprovalEngine = ({
   };
 
   /**
+   * A request's checks and rows in `tx`: parse, the expiry key (rule 47), the target, the
+   * executor's bars and checks, the optional named approver (GAP-MOD01-10 (b)), the row and its
+   * `<action>.request` audit. A refusal throws `Refused`.
+   */
+  const requestCore = async (
+    tx: Tx,
+    audit: AuditFn,
+    actor: ApprovalActor,
+    input: ApprovalRequestInput,
+    options: { requester: boolean },
+  ): Promise<{ ok: true; approvalId: string; expiresAt: Date }> => {
+    const executor = executorOf(input.action);
+    const change = executor.parse(input.change);
+    if (!change)
+      return refuse('validation', fieldError('', 'invalid_format', 'not a valid change'));
+    if (options.requester) {
+      // P-0681 (coordinator): a request filed inside another module's transaction has no
+      // route guard in front of it, so the requester must hold the request's own
+      // permission in a scope that covers the target, as the route would demand.
+      const scopes = await scopesIn(tx, actor.adminId, executor.permissionKey);
+      if (scopes.length === 0) {
+        return refuse('permission', { permission: executor.permissionKey });
+      }
+      const target = executor.scopeOf ? await executor.scopeOf(tx, input.targetId, change) : {};
+      if (!scopeAllows(scopes, target, actor.adminId)) return refuse('not_found');
+    }
+    const hours = await expiryHours(tx);
+    // Rule 47: the key decides, or nothing is requested (coordinator, 8 Dec 2026).
+    if (hours === null) return refuse('dependency_unavailable');
+    const before = await executor.current(tx, input.targetId, change);
+    if (before === null) return refuse('not_found');
+    if (executor.barred && (await executor.barred(tx, actor.adminId, input.targetId, change))) {
+      return refuse('permission', { permission: executor.permissionKey });
+    }
+    const checked = executor.check ? await executor.check(tx, input.targetId, change) : null;
+    if (checked) return refuse(checked.code, checked.details);
+    if (input.approverId) {
+      if (input.approverId === actor.adminId) {
+        return refuse(
+          'validation',
+          fieldError('approver_id', 'self', 'the requester cannot approve'),
+        );
+      }
+      const refusal = await mayDecide(
+        tx,
+        input.approverId,
+        { permissionKey: executor.permissionKey, targetId: input.targetId },
+        executor,
+        change,
+      );
+      // The named admin cannot decide it: the field is wrong, whatever the reason.
+      if (refusal) {
+        return refuse(
+          'validation',
+          fieldError('approver_id', 'not_allowed', 'this admin cannot decide the request'),
+        );
+      }
+    }
+    const payload: ApprovalPayload = { before, after: change };
+    const [row] = await tx
+      .insert(adminApprovals)
+      .values({
+        permissionKey: executor.permissionKey,
+        action: executor.action,
+        targetType: executor.targetType,
+        targetId: input.targetId,
+        payload,
+        reason: input.reason,
+        requestedBy: actor.adminId,
+        // The transaction's clock, as the audit row's: the detail finds its rows from it.
+        requestedAt: sql`now()`,
+        expiresAt: sql`now() + make_interval(hours => ${hours}::int)`,
+        approverId: input.approverId ?? null,
+      })
+      .returning({ id: adminApprovals.id, expiresAt: adminApprovals.expiresAt });
+    if (!row) throw new Error('admin_approvals insert returned no row');
+    const { expiresAt } = row;
+    await audit({
+      action: `${executor.action}.request`,
+      // Under the request's own permission, also inside another module's transaction.
+      permissionKey: executor.permissionKey,
+      targetType: executor.targetType,
+      ...(input.targetId === null ? {} : { targetId: input.targetId }),
+      approvalId: row.id,
+      before: null,
+      after: {
+        status: 'pending',
+        expires_at: expiresAt.toISOString(),
+        ...(input.approverId ? { approver_id: input.approverId } : {}),
+      },
+      plain: ['status', 'expires_at', 'approver_id'],
+    });
+    await executor.afterRequest?.(tx, {
+      approvalId: row.id,
+      targetId: input.targetId,
+      change,
+      requestedBy: actor.adminId,
+      audit,
+    });
+    return { ok: true as const, approvalId: row.id, expiresAt };
+  };
+
+  /**
    * Rule 7: the action does not run; a request is stored and the route answers 202 with its id
-   * and expiry. `approverId` is the optional named approver (GAP-MOD01-10 (b)): it must be an
-   * admin who could decide the request.
+   * and expiry, in its own audited transaction.
    */
   const request = (
     actor: ApprovalActor,
-    input: {
-      action: string;
-      targetId: string | null;
-      change: unknown;
-      reason: string;
-      approverId?: string | null;
-    },
+    input: ApprovalRequestInput,
   ): Promise<{ ok: true; approvalId: string; expiresAt: Date } | Refusal> => {
     const executor = executorOf(input.action);
     return settle(() =>
       withAuditedAdminTx(
         database,
         contextOf(actor, executor.permissionKey, input.reason),
-        async (tx, audit) => {
-          const change = executor.parse(input.change);
-          if (!change)
-            return refuse('validation', fieldError('', 'invalid_format', 'not a valid change'));
-          const hours = await expiryHours(tx);
-          // Rule 47: the key decides, or nothing is requested (coordinator, 8 Dec 2026).
-          if (hours === null) return refuse('dependency_unavailable');
-          const before = await executor.current(tx, input.targetId, change);
-          if (before === null) return refuse('not_found');
-          if (
-            executor.barred &&
-            (await executor.barred(tx, actor.adminId, input.targetId, change))
-          ) {
-            return refuse('permission', { permission: executor.permissionKey });
-          }
-          const checked = executor.check ? await executor.check(tx, input.targetId, change) : null;
-          if (checked) return refuse(checked.code, checked.details);
-          if (input.approverId) {
-            if (input.approverId === actor.adminId) {
-              return refuse(
-                'validation',
-                fieldError('approver_id', 'self', 'the requester cannot approve'),
-              );
-            }
-            const refusal = await mayDecide(
-              tx,
-              input.approverId,
-              { permissionKey: executor.permissionKey, targetId: input.targetId },
-              executor,
-              change,
-            );
-            // The named admin cannot decide it: the field is wrong, whatever the reason.
-            if (refusal) {
-              return refuse(
-                'validation',
-                fieldError('approver_id', 'not_allowed', 'this admin cannot decide the request'),
-              );
-            }
-          }
-          const payload: ApprovalPayload = { before, after: change };
-          const [row] = await tx
-            .insert(adminApprovals)
-            .values({
-              permissionKey: executor.permissionKey,
-              action: executor.action,
-              targetType: executor.targetType,
-              targetId: input.targetId,
-              payload,
-              reason: input.reason,
-              requestedBy: actor.adminId,
-              // The transaction's clock, as the audit row's: the detail finds its rows from it.
-              requestedAt: sql`now()`,
-              expiresAt: sql`now() + make_interval(hours => ${hours}::int)`,
-              approverId: input.approverId ?? null,
-            })
-            .returning({ id: adminApprovals.id, expiresAt: adminApprovals.expiresAt });
-          if (!row) throw new Error('admin_approvals insert returned no row');
-          const { expiresAt } = row;
-          await audit({
-            action: `${executor.action}.request`,
-            targetType: executor.targetType,
-            ...(input.targetId === null ? {} : { targetId: input.targetId }),
-            approvalId: row.id,
-            before: null,
-            after: {
-              status: 'pending',
-              expires_at: expiresAt.toISOString(),
-              ...(input.approverId ? { approver_id: input.approverId } : {}),
-            },
-            plain: ['status', 'expires_at', 'approver_id'],
-          });
-          await executor.afterRequest?.(tx, {
-            approvalId: row.id,
-            targetId: input.targetId,
-            change,
-            requestedBy: actor.adminId,
-            audit,
-          });
-          return { ok: true as const, approvalId: row.id, expiresAt };
-        },
+        (tx, audit) => requestCore(tx, audit, actor, input, { requester: false }),
       ),
     );
+  };
+
+  /**
+   * The same request filed inside the caller's own audited transaction (P-0681, TRX-461): a ban
+   * decided in a case or an unban from an appeal waits for its approval in the decision's own
+   * transaction. A refusal throws its problem, so the caller's transaction rolls back and nothing
+   * is stored; `afterCommit` announces the request and must run only after the caller commits.
+   */
+  const requestInTx = async (
+    tx: Tx,
+    audit: AuditFn,
+    actor: ApprovalActor,
+    input: ApprovalRequestInput,
+  ): Promise<{ approvalId: string; expiresAt: Date; afterCommit: () => Promise<void> }> => {
+    try {
+      const done = await requestCore(tx, audit, actor, input, { requester: true });
+      const { permissionKey } = executorOf(input.action);
+      return {
+        approvalId: done.approvalId,
+        expiresAt: done.expiresAt,
+        afterCommit: () => announce({ id: done.approvalId, permissionKey, status: 'pending' }),
+      };
+    } catch (error) {
+      if (error instanceof Refused) {
+        throw new ProblemError(error.refusal.code, error.refusal.details ?? {});
+      }
+      throw error;
+    }
   };
 
   /** The checks every decision shares: rules 32, 33 and 36, and the named approver. */
@@ -928,6 +982,7 @@ export const createApprovalEngine = ({
   };
 
   return {
+    requestInTx,
     request: async (...args: Parameters<typeof request>) => {
       const result = await request(...args);
       if (result.ok) {

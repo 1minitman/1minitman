@@ -4,6 +4,7 @@ import { BOOTSTRAP_STEPS, type BootstrapStep } from './bootstrap-steps';
 import { clientError, toAppError, type AppError } from './errors';
 import { isOnline, useNetworkStore } from './network';
 import { REQUEST_POLICY } from './policy';
+import { StartGated } from './version-gate';
 
 /**
  * What the app does between the splash (A0) and its first screen. This task builds the frame
@@ -70,6 +71,8 @@ export type BootstrapState =
   | { status: 'loading' }
   | { status: 'offline' }
   | { status: 'ready' }
+  /** OB1 shows a blocking state (P-0719); `retry` starts again once it clears. */
+  | { status: 'gated' }
   | { status: 'failed'; error: AppError };
 
 /** Runs the start-up once when the splash mounts, and again on `retry`. */
@@ -91,6 +94,10 @@ export const useBootstrap = (
     runBootstrap({ steps: listed, signal: controller.signal }).then(
       () => settle({ status: 'ready' }),
       (thrown: unknown) => {
+        if (thrown instanceof StartGated) {
+          settle({ status: 'gated' });
+          return;
+        }
         const error = toAppError(thrown);
         settle(isOffline(error) ? { status: 'offline' } : { status: 'failed', error });
       },

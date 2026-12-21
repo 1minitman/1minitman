@@ -1,3 +1,4 @@
+import { REAUTH_MEMBER_STATUSES } from '@1minitman/contracts/routes';
 import { RedisClient } from 'bun';
 import { afterAll, describe, expect, spyOn, test } from 'bun:test';
 import { requestContext } from '../http/middleware';
@@ -196,6 +197,13 @@ describe('account status (GAP-MOD03-62, GAP-MOD03-63)', () => {
     expect(asked).toEqual([MEMBER.memberId]);
     expect((await asStatus('active').request('/v1/me', bearer('good.token.sig'))).status).toBe(200);
     expect(DEFAULT_MEMBER_STATUSES).toEqual(['active', 'restricted']);
+  });
+
+  test('re-auth takes exactly the default and suspended and banned, never more (P-0734, GAP-MOD03-113)', () => {
+    // A security set: widening it (deletion_pending, onboarding) must be a decision and a test
+    // change, not a quiet edit. Export and deletion are the M+ routes that admit suspended and
+    // banned; the database refuses their deletion (deletion_state).
+    expect([...REAUTH_MEMBER_STATUSES]).toEqual(['active', 'restricted', 'suspended', 'banned']);
   });
 
   test('every other status is refused by default with its own answer', async () => {

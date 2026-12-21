@@ -54,7 +54,13 @@ export type SanctionResult =
        */
       afterCommit?: () => Promise<void>;
     }
-  | { kind: 'pending_approval'; approvalId: string; expiresAt: string };
+  | {
+      kind: 'pending_approval';
+      approvalId: string;
+      expiresAt: string;
+      /** P-0681: the request's announcement, after the decision's transaction commits. */
+      afterCommit?: () => Promise<void>;
+    };
 
 /**
  * MOD-05's sanction commands, run in the case's own transaction so the case, the sanction, the

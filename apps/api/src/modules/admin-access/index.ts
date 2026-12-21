@@ -422,13 +422,18 @@ export {
   sameFields,
 } from './application/approval-registry';
 export type {
+  ApprovalAuditFn,
   ApprovalExecution,
   ApprovalExecutor,
   ApprovalFields,
   ApprovalPayload,
   ApprovalRegistry,
 } from './application/approval-registry';
-export { APPROVAL_EXPIRY_KEY, createApprovalEngine } from './infrastructure/approval-engine';
+export {
+  APPROVAL_EXPIRY_KEY,
+  createApprovalEngine,
+  type ApprovalRequestInput,
+} from './infrastructure/approval-engine';
 export {
   APPROVAL_CREATED_EVENT,
   APPROVAL_DECIDED_EVENT,

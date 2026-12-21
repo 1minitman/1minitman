@@ -9,7 +9,7 @@ import {
   adminUsers,
 } from '@1minitman/db/schema';
 import { withSharedTablesLock } from '@1minitman/db/test-support';
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import postgres from 'postgres';
 import { createApp } from '../../app';
 import { createAdminGuards } from '../../platform/auth';
@@ -17,6 +17,7 @@ import { testAppDeps } from '../../platform/observability/test-support';
 import { adminScopes, createAdminAccess, type AdminAccess } from '../admin-access';
 import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
 import { createQueueRegistry } from '../review-queue';
+import { billingCreditPort } from '../billing-adapters';
 import { createSafetyAppealsModule, pendingCredits, type CreditPort, type LiftPort } from './index';
 
 // MOD-09-API-08 (P-0494) on PostgreSQL: A16 appeals, rules 21–25 (TRX-284). Every row is
@@ -33,6 +34,7 @@ describe.skipIf(!url)('A16 appeals on PostgreSQL', () => {
   let app: ReturnType<typeof createApp>;
   /** The same routes with MOD-05's lift and a credit port that books, as stubs. */
   let liftApp: ReturnType<typeof createApp>;
+  let billingApp: typeof liftApp;
   /** MOD-05's unban as a stub: it files a real approval row and answers pending (rule 25). */
   let pendingApp: ReturnType<typeof createApp>;
   const run = crypto.randomUUID().slice(0, 8);
@@ -232,6 +234,8 @@ describe.skipIf(!url)('A16 appeals on PostgreSQL', () => {
       },
     };
     pendingApp = build({ lift: unban, credits });
+    // P-0739 (GAP-MOD09-57): the credit as production wires it, MOD-10's billing adapter.
+    billingApp = build({ lift, credits: billingCreditPort() });
   });
 
   afterAll(async () => {
@@ -465,6 +469,51 @@ describe.skipIf(!url)('A16 appeals on PostgreSQL', () => {
     expect(await appealOf(ban.appealId)).toMatchObject({ case_decision: 'unban' });
   });
 
+  test('rule 25 with billing (P-0739, GAP-MOD09-57): an overturn that owes paid days books them, applied, once; no 503', async () => {
+    const paid = await appealed('suspended');
+    const owner = postgres(process.env.DATABASE_MIGRATION_URL ?? '', {
+      max: 1,
+      onnotice: () => {},
+    });
+    try {
+      // Suspended five days ago, on a paid plan the whole time.
+      await owner`
+        UPDATE account_restrictions SET starts_at = now() - interval '5 days'
+         WHERE id = ${paid.restrictionId!}::uuid`;
+      await owner`
+        INSERT INTO entitlement_grants (user_id, source, plan_code, starts_at, ends_at)
+        VALUES (${paid.userId}::uuid, 'subscription', 'premium', now() - interval '30 days', NULL)`;
+      // The live plan the credit is applied to (GAP-MOD10-74: without one it waits unapplied).
+      await owner`
+        INSERT INTO subscriptions (user_id, plan_code, price_id, provider, provider_subscription_id,
+                                   status, current_period_start, current_period_end)
+        SELECT ${paid.userId}::uuid, 'premium', p.id, 'flutterwave', ${`s.${crypto.randomUUID()}`},
+               'active', now() - interval '30 days', now() + interval '5 days'
+          FROM prices p JOIN products pd ON pd.id = p.product_id
+         WHERE pd.code = 'premium_monthly' AND p.provider = 'flutterwave'
+         ORDER BY p.version DESC LIMIT 1`;
+    } finally {
+      await owner.end();
+    }
+    const creditsOf = async () =>
+      (
+        await database.db.execute<{ days: number; applied: boolean; reason: string }>(sql`
+          SELECT days, applied_at IS NOT NULL AS applied, reason FROM billing_credits
+           WHERE restriction_id = ${paid.restrictionId!}::uuid ORDER BY part`)
+      ).map((row) => ({ ...row }));
+    expect((await claim(decider, paid.appealId, billingApp)).status).toBe(200);
+    expect((await decide(decider, paid.appealId, 'overturn', billingApp)).status).toBe(200);
+    const booked = await creditsOf();
+    expect(booked).toHaveLength(1);
+    expect(booked[0]).toMatchObject({ applied: true, reason: 'suspension_overturned' });
+    expect(booked[0]!.days).toBeGreaterThanOrEqual(5);
+    expect(booked[0]!.days).toBeLessThanOrEqual(6);
+    expect(await appealOf(paid.appealId)).toMatchObject({ status: 'overturned' });
+    // A second decision on the decided appeal is refused and books nothing more.
+    expect((await decide(decider, paid.appealId, 'overturn', billingApp)).status).not.toBe(200);
+    expect(await creditsOf()).toEqual(booked);
+  });
+
   test('rule 25: a ban overturn waits for its unban; while it waits, no second decision', async () => {
     const ban = await appealed('banned');
     owed = 0;
@@ -530,6 +579,22 @@ describe.skipIf(!url)('A16 appeals on PostgreSQL', () => {
       pendingCredits.credit(tx, { ...window, days: 2, reason: 'suspension_overturned' }),
     ).catch((error: unknown) => error);
     expect((refused as { code?: string }).code).toBe('dependency_unavailable');
+  });
+
+  test('rule 16 for appeals: evidence needs a fresh step-up; a stale one is 403 reauth_required and audits nothing', async () => {
+    const one = await appealed('suspended');
+    const stepUp = (at: SQL) =>
+      database.db.execute(sql`
+        UPDATE admin_sessions SET reauth_at = ${at} WHERE admin_id = ${decider.adminId}::uuid`);
+    await stepUp(sql`now() - interval '1 hour'`);
+    try {
+      const res = await call(decider, 'POST', `/appeals/${one.appealId}/evidence`, { reason });
+      expect(res.status).toBe(403);
+      expect((await json(res)).reason).toBe('reauth_required');
+      expect(await auditOf(one.appealId)).toEqual([]);
+    } finally {
+      await stepUp(sql`now()`);
+    }
   });
 
   test('evidence: frozen screenshots, signed, watermarked, no-store, one audit row per open', async () => {

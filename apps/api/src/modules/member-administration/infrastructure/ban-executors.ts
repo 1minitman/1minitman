@@ -1,6 +1,12 @@
 import type { Tx } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
-import type { ApprovalExecutor, ApprovalRegistry, ScopeTarget } from '../../admin-access';
+import { ProblemError } from '../../../platform/errors';
+import type {
+  ApprovalAuditFn,
+  ApprovalExecutor,
+  ApprovalRegistry,
+  ScopeTarget,
+} from '../../admin-access';
 import type { SessionTokens } from '../../member-identity';
 import type { AccountSignal } from '../application/account-signal';
 import type {
@@ -25,7 +31,85 @@ export interface BanExecutorDeps {
   logger: ActionLogger;
   /** `APP_ENV`: the innocent duplicate outcome is refused in production (GAP-MOD05-13). */
   appEnv: string;
+  /**
+   * P-0681: MOD-09's side of a ban filed from a case or an unban filed from an appeal. Absent,
+   * such a request cannot execute (`dependency_unavailable`); A11's own bans never need it.
+   */
+  caseLink?: CaseLinkPort;
 }
+
+/** A ban or an unban that a MOD-09 case or appeal is waiting for (P-0681, TRX-461). */
+export interface CaseLinkPort {
+  /** The approved ban ran: the case is decided with it, in the same transaction. */
+  banExecuted(
+    tx: Tx,
+    input: {
+      caseId: string;
+      approvalId: string;
+      actionId: string;
+      reasonCode: string;
+      requestedBy: string;
+      audit: ApprovalAuditFn;
+    },
+  ): Promise<void>;
+  /** The approved unban ran: the appeal is overturned with it, in the same transaction. */
+  unbanExecuted(
+    tx: Tx,
+    input: {
+      appealId: string;
+      caseId: string;
+      approvalId: string;
+      actionId: string;
+      requestedBy: string;
+      decisionNote: string | null;
+      memberMessageKey: string | null;
+      audit: ApprovalAuditFn;
+    },
+  ): Promise<void>;
+  /** The request was rejected or cancelled: the case or appeal stops waiting for it. */
+  approvalClosed(
+    tx: Tx,
+    input: {
+      caseId: string;
+      appealId?: string;
+      approvalId: string;
+      status: 'rejected' | 'cancelled';
+      audit: ApprovalAuditFn;
+    },
+  ): Promise<void>;
+}
+
+const linkMissing = () =>
+  new ProblemError('dependency_unavailable', {
+    detail: 'This request belongs to a case or an appeal, which this server cannot finish.',
+  });
+
+const UUID = /^[0-9a-f-]{36}$/i;
+const uuidOr = (value: unknown): string | undefined | null =>
+  value === undefined ? undefined : typeof value === 'string' && UUID.test(value) ? value : null;
+
+/**
+ * P-0681 (coordinator, 20 Dec 2026): one pending request of `action` per target, from A11 or from
+ * a MOD-09 case or appeal. Checked after the request's own row is written (`afterRequest`), so it
+ * is left out; `current` and `check` hold the target's row lock, so a concurrent request waits
+ * for this one and then sees it.
+ */
+const refusePending = async (tx: Tx, action: string, targetId: string | null, self: string) => {
+  if (!targetId) return;
+  const [row] = await tx.execute<{ id: string }>(sql`
+    SELECT id::text AS id FROM admin_approvals
+     WHERE action = ${action} AND target_id = ${targetId} AND id <> ${self}::uuid
+       AND status = 'pending' AND expires_at > now()
+     LIMIT 1`);
+  if (row) {
+    throw new ProblemError('duplicate', {
+      detail:
+        action === 'member.ban'
+          ? 'A ban of this member is already waiting for approval.'
+          : 'An unban of this ban is already waiting for approval.',
+    });
+  }
+};
 
 /** The refusal shape `check` returns (the registry's `ApprovalCheckRefusal`). */
 type ApprovalCheckRefusal = NonNullable<
@@ -90,15 +174,21 @@ const banMember = async (
     reason?: string;
     approvalId: string;
     requestedBy: string;
+    /** P-0681: the case the ban was decided in, with its ladder (rule 26), as P-0650's rows. */
+    caseLink?: { caseId: string; ladderSuggestion?: unknown; offLadderReason?: string };
   },
 ) => {
-  const { memberId, reasonCode, approvalId, requestedBy } = input;
+  const { memberId, reasonCode, approvalId, requestedBy, caseLink } = input;
   const messageKey = await sanctionMessage(tx, reasonCode);
   const [action] = await tx.execute<{ id: string }>(sql`
-    INSERT INTO moderation_actions (actor_kind, admin_id, target_user_id, target_type, target_id,
-                                    action, reason_code, note, approval_id)
-    VALUES ('admin', ${requestedBy}::uuid, ${memberId}::uuid, 'user', ${memberId}::uuid, 'ban',
-            ${reasonCode}, ${input.reason ?? null}, ${approvalId}::uuid)
+    INSERT INTO moderation_actions (case_id, actor_kind, admin_id, target_user_id, target_type,
+                                    target_id, action, reason_code, note, approval_id,
+                                    ladder_suggestion, off_ladder_reason)
+    VALUES (${caseLink?.caseId ?? null}::uuid, 'admin', ${requestedBy}::uuid, ${memberId}::uuid,
+            'user', ${memberId}::uuid, 'ban', ${reasonCode}, ${input.reason ?? null},
+            ${approvalId}::uuid,
+            ${caseLink?.ladderSuggestion === undefined ? null : JSON.stringify(caseLink.ladderSuggestion)}::jsonb,
+            ${caseLink?.offLadderReason ?? null})
     RETURNING id::text AS id`);
   const [ban] = await tx.execute<{ id: string }>(sql`
     INSERT INTO account_restrictions (user_id, kind, scope, source, reason_code, member_message_key,
@@ -131,7 +221,7 @@ const banMember = async (
     },
     'member ban',
   );
-  return { banId: ban!.id, after };
+  return { banId: ban!.id, actionId: action!.id, after };
 };
 
 /** A reason code that is not an active sanction reason refuses the request (rule 15). */
@@ -142,6 +232,10 @@ const checkReason = async (tx: Tx, code: string) =>
 
 interface BanChange extends Record<string, unknown> {
   reason_code: string;
+  /** P-0681: set only by MOD-09's case adapter, never by A11's route. */
+  case_id?: string;
+  ladder_suggestion?: unknown;
+  off_ladder_reason?: string;
 }
 
 export const memberBanExecutor = (deps: BanExecutorDeps): ApprovalExecutor<BanChange> => ({
@@ -149,8 +243,20 @@ export const memberBanExecutor = (deps: BanExecutorDeps): ApprovalExecutor<BanCh
   permissionKey: 'users.ban',
   targetType: 'user',
   parse: (change) => {
-    const code = (change as { reason_code?: unknown } | null)?.reason_code;
-    return typeof code === 'string' && /^[a-z_]{3,40}$/.test(code) ? { reason_code: code } : null;
+    const raw = (change ?? {}) as Record<string, unknown>;
+    const code = raw.reason_code;
+    if (typeof code !== 'string' || !/^[a-z_]{3,40}$/.test(code)) return null;
+    const caseId = uuidOr(raw.case_id);
+    if (caseId === null) return null;
+    const off = raw.off_ladder_reason;
+    if (off !== undefined && (typeof off !== 'string' || caseId === undefined)) return null;
+    if (raw.ladder_suggestion !== undefined && caseId === undefined) return null;
+    return {
+      reason_code: code,
+      ...(caseId ? { case_id: caseId } : {}),
+      ...(raw.ladder_suggestion !== undefined ? { ladder_suggestion: raw.ladder_suggestion } : {}),
+      ...(typeof off === 'string' ? { off_ladder_reason: off } : {}),
+    };
   },
   async current(tx, targetId) {
     const member = targetId ? await lockMember(tx, targetId) : null;
@@ -162,16 +268,40 @@ export const memberBanExecutor = (deps: BanExecutorDeps): ApprovalExecutor<BanCh
       return refuse('illegal_state', 'The account is already banned.');
     return checkReason(tx, change.reason_code);
   },
+  afterRequest: (tx, { approvalId, targetId }) =>
+    refusePending(tx, 'member.ban', targetId, approvalId),
   scopeOf: (tx, targetId) => (targetId ? memberScope(tx, targetId) : Promise.resolve({})),
-  async execute(tx, { approvalId, targetId, change, requestedBy }) {
+  async execute(tx, { approvalId, targetId, change, requestedBy, audit }) {
     const memberId = targetId!;
+    if (change.case_id && !deps.caseLink) throw linkMissing();
     const before = await lockMember(tx, memberId);
-    const { banId, after } = await banMember(tx, deps, {
+    const { banId, actionId, after } = await banMember(tx, deps, {
       memberId,
       reasonCode: change.reason_code,
       approvalId,
       requestedBy,
+      ...(change.case_id
+        ? {
+            caseLink: {
+              caseId: change.case_id,
+              ...(change.ladder_suggestion !== undefined
+                ? { ladderSuggestion: change.ladder_suggestion }
+                : {}),
+              ...(change.off_ladder_reason ? { offLadderReason: change.off_ladder_reason } : {}),
+            },
+          }
+        : {}),
     });
+    if (change.case_id) {
+      await deps.caseLink!.banExecuted(tx, {
+        caseId: change.case_id,
+        approvalId,
+        actionId,
+        reasonCode: change.reason_code,
+        requestedBy,
+        audit,
+      });
+    }
     return {
       before: { status: before?.status ?? null },
       after: { status: 'banned', ban_id: banId, reason_code: change.reason_code },
@@ -179,10 +309,24 @@ export const memberBanExecutor = (deps: BanExecutorDeps): ApprovalExecutor<BanCh
       afterCommit: after,
     };
   },
+  async onClosed(tx, { approvalId, status, audit }) {
+    const [row] = await tx.execute<{ case_id: string | null }>(sql`
+      SELECT payload->'after'->>'case_id' AS case_id FROM admin_approvals
+       WHERE id = ${approvalId}::uuid`);
+    if (row?.case_id && deps.caseLink) {
+      await deps.caseLink.approvalClosed(tx, { caseId: row.case_id, approvalId, status, audit });
+    }
+  },
 });
 
 interface UnbanChange extends Record<string, unknown> {
   member_id: string;
+  /** P-0681: set only by MOD-09's appeal adapter (rule 25), with the appeal's case. */
+  appeal_id?: string;
+  case_id?: string;
+  /** The overturning admin's note and member message, applied when the unban runs. */
+  decision_note?: string | null;
+  member_message_key?: string | null;
 }
 
 /** The ban row with its member, locked; null when it is not a ban. */
@@ -205,8 +349,31 @@ export const memberUnbanExecutor = (deps: BanExecutorDeps): ApprovalExecutor<Unb
   permissionKey: 'users.ban',
   targetType: 'account_restriction',
   parse: (change) => {
-    const id = (change as { member_id?: unknown } | null)?.member_id;
-    return typeof id === 'string' && /^[0-9a-f-]{36}$/i.test(id) ? { member_id: id } : null;
+    const raw = (change ?? {}) as Record<string, unknown>;
+    const id = raw.member_id;
+    if (typeof id !== 'string' || !UUID.test(id)) return null;
+    const appealId = uuidOr(raw.appeal_id);
+    const caseId = uuidOr(raw.case_id);
+    if (appealId === null || caseId === null) return null;
+    // An appeal's unban names both, or neither; only it carries the decision's note and message.
+    if ((appealId === undefined) !== (caseId === undefined)) return null;
+    const textOr = (value: unknown) =>
+      value === undefined || value === null || typeof value === 'string' ? value : false;
+    const note = textOr(raw.decision_note);
+    const key = textOr(raw.member_message_key);
+    if (note === false || key === false) return null;
+    if (!appealId && (note !== undefined || key !== undefined)) return null;
+    return {
+      member_id: id,
+      ...(appealId && caseId
+        ? {
+            appeal_id: appealId,
+            case_id: caseId,
+            decision_note: note ?? null,
+            member_message_key: key ?? null,
+          }
+        : {}),
+    };
   },
   async current(tx, targetId, change) {
     const ban = targetId ? await lockBan(tx, targetId) : null;
@@ -214,23 +381,29 @@ export const memberUnbanExecutor = (deps: BanExecutorDeps): ApprovalExecutor<Unb
   },
   async check(tx, targetId) {
     const ban = targetId ? await lockBan(tx, targetId) : null;
-    return ban?.lifted_at ? refuse('illegal_state', 'The ban is already lifted.') : null;
+    if (ban?.lifted_at) return refuse('illegal_state', 'The ban is already lifted.');
+    return null;
   },
+  afterRequest: (tx, { approvalId, targetId }) =>
+    refusePending(tx, 'member.unban', targetId, approvalId),
   scopeOf: (_tx, _targetId, change) => memberScope(_tx, change.member_id),
-  async execute(tx, { approvalId, targetId, change, requestedBy }) {
+  async execute(tx, { approvalId, targetId, change, requestedBy, audit }) {
     const banId = targetId!;
     const memberId = change.member_id;
+    if (change.appeal_id && !deps.caseLink) throw linkMissing();
     const member = await lockMember(tx, memberId);
     const ban = await lockBan(tx, banId);
     await tx.execute(sql`
       UPDATE account_restrictions SET lifted_at = now(), lifted_by = ${requestedBy}::uuid
        WHERE id = ${banId}::uuid`);
-    await tx.execute(sql`
-      INSERT INTO moderation_actions (actor_kind, admin_id, target_user_id, target_type, target_id,
-                                      action, reason_code, reverses_action_id, approval_id)
-      SELECT 'admin', ${requestedBy}::uuid, ${memberId}::uuid, 'user', ${memberId}::uuid, 'unban',
-             r.reason_code, r.action_id, ${approvalId}::uuid
-        FROM account_restrictions r WHERE r.id = ${banId}::uuid`);
+    const [unban] = await tx.execute<{ id: string }>(sql`
+      INSERT INTO moderation_actions (case_id, actor_kind, admin_id, target_user_id, target_type,
+                                      target_id, action, reason_code, reverses_action_id,
+                                      approval_id)
+      SELECT ${change.case_id ?? null}::uuid, 'admin', ${requestedBy}::uuid, ${memberId}::uuid,
+             'user', ${memberId}::uuid, 'unban', r.reason_code, r.action_id, ${approvalId}::uuid
+        FROM account_restrictions r WHERE r.id = ${banId}::uuid
+      RETURNING id::text AS id`);
     await tx.execute(
       sql`UPDATE face_templates SET retained_for_ban = false WHERE user_id = ${memberId}::uuid`,
     );
@@ -249,12 +422,38 @@ export const memberUnbanExecutor = (deps: BanExecutorDeps): ApprovalExecutor<Unb
       await unhideProfile(tx, memberId, 'banned');
       await unhideProfile(tx, memberId, 'suspended');
     }
+    if (change.appeal_id && change.case_id) {
+      await deps.caseLink!.unbanExecuted(tx, {
+        appealId: change.appeal_id,
+        caseId: change.case_id,
+        approvalId,
+        actionId: unban!.id,
+        requestedBy,
+        decisionNote: change.decision_note ?? null,
+        memberMessageKey: change.member_message_key ?? null,
+        audit,
+      });
+    }
     return {
       before: { lifted: false, status: member?.status ?? null },
       after: { lifted: true, status },
       plain: ['lifted', 'status'],
       afterCommit: afterCommit(deps, () => deps.signal.changed(memberId, status), 'member unban'),
     };
+  },
+  async onClosed(tx, { approvalId, status, audit }) {
+    const [row] = await tx.execute<{ appeal_id: string | null; case_id: string | null }>(sql`
+      SELECT payload->'after'->>'appeal_id' AS appeal_id, payload->'after'->>'case_id' AS case_id
+        FROM admin_approvals WHERE id = ${approvalId}::uuid`);
+    if (row?.appeal_id && row.case_id && deps.caseLink) {
+      await deps.caseLink.approvalClosed(tx, {
+        caseId: row.case_id,
+        appealId: row.appeal_id,
+        approvalId,
+        status,
+        audit,
+      });
+    }
   },
 });
 

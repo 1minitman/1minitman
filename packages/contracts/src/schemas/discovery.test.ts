@@ -119,7 +119,13 @@ describe('the deck', () => {
     expect(
       ok(DeckSchema, {
         ...base,
-        scarcity: { specs_left: 3, joined_this_week: 12, city_id: 4, suggested_distance_km: null },
+        scarcity: {
+          specs_left: 3,
+          joined_this_week: 12,
+          city_id: 4,
+          city_name: 'Lagos',
+          suggested_distance_km: null,
+        },
       }),
     ).toBe(true);
     expect(
