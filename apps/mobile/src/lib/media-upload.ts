@@ -23,7 +23,16 @@ import { AppError, clientError } from './errors';
  * Foreground only: uploading in the background stays RES-01's spike.
  */
 
-export type UploadKind = 'photo' | 'clip';
+/**
+ * A profile photo or clip (PM1), or `evidence`: a report's screenshot (H3, P-0749, TRX-526). Evidence
+ * is an image like a photo, so it is re-encoded and its metadata cut the same way, but it takes no
+ * slot and its limits are optional in config (no entry: the API answers 503, so it is not offered).
+ */
+export type UploadKind = 'photo' | 'clip' | 'evidence';
+
+/** Kinds that are images: always re-encoded to JPEG and sent with no metadata segment. */
+export const isImageKind = (kind: UploadKind): kind is 'photo' | 'evidence' =>
+  kind === 'photo' || kind === 'evidence';
 export type MediaUpload = z.infer<typeof MediaUploadSchema>;
 export type MediaAssetState = z.infer<typeof MediaAssetStateSchema>;
 
@@ -73,8 +82,8 @@ export const photoResize = (width?: number, height?: number): PhotoResize => {
 
 /** The public limits PM2 checks before asking (`media.upload.mime_types`, `media.upload.max_bytes`). */
 export interface UploadLimits {
-  mimeTypes: Record<UploadKind, readonly string[]>;
-  maxBytes: Record<UploadKind, number>;
+  mimeTypes: Record<'photo' | 'clip', readonly string[]> & { evidence?: readonly string[] };
+  maxBytes: Record<'photo' | 'clip', number> & { evidence?: number };
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -85,16 +94,26 @@ export const limitsFromConfig = (config: Record<string, unknown>): UploadLimits 
   const types = config['media.upload.mime_types'];
   const sizes = config['media.upload.max_bytes'];
   if (!isRecord(types) || !isRecord(sizes)) return null;
-  const kinds: UploadKind[] = ['photo', 'clip'];
-  for (const kind of kinds) {
-    const list = types[kind];
-    const max = sizes[kind];
-    if (!Array.isArray(list) || !list.every((t) => typeof t === 'string')) return null;
-    if (typeof max !== 'number' || !Number.isInteger(max) || max <= 0) return null;
+  const validList = (list: unknown): list is string[] =>
+    Array.isArray(list) && list.every((t) => typeof t === 'string');
+  const validMax = (max: unknown): max is number =>
+    typeof max === 'number' && Number.isInteger(max) && max > 0;
+  for (const kind of ['photo', 'clip'] as const) {
+    if (!validList(types[kind]) || !validMax(sizes[kind])) return null;
   }
+  // Evidence is optional (0111: cleared to stop evidence uploads): kept only when both are valid.
+  const evidence = validList(types.evidence) && validMax(sizes.evidence);
   return {
-    mimeTypes: { photo: types.photo as string[], clip: types.clip as string[] },
-    maxBytes: { photo: sizes.photo as number, clip: sizes.clip as number },
+    mimeTypes: {
+      photo: types.photo as string[],
+      clip: types.clip as string[],
+      ...(evidence ? { evidence: types.evidence as string[] } : {}),
+    },
+    maxBytes: {
+      photo: sizes.photo as number,
+      clip: sizes.clip as number,
+      ...(evidence ? { evidence: sizes.evidence as number } : {}),
+    },
   };
 };
 
@@ -103,14 +122,17 @@ export type Refusal =
   | { reason: 'unreadable' }
   | { reason: 'unsupported_type' }
   | { reason: 'too_large'; limit: number }
-  | { reason: 'too_long'; limit: number };
+  | { reason: 'too_long'; limit: number }
+  /** No limits for this kind in config (evidence cleared): not offered now. */
+  | { reason: 'unavailable' };
 
 /** Why a prepared file would be refused, checked before any call; null when it may go. */
 export const checkFile = (file: PreparedFile, limits: UploadLimits): Refusal | null => {
-  if (!limits.mimeTypes[file.kind].includes(file.mimeType)) return { reason: 'unsupported_type' };
-  if (file.bytes > limits.maxBytes[file.kind]) {
-    return { reason: 'too_large', limit: limits.maxBytes[file.kind] };
-  }
+  const types = limits.mimeTypes[file.kind];
+  const max = limits.maxBytes[file.kind];
+  if (!types || max === undefined) return { reason: 'unavailable' };
+  if (!types.includes(file.mimeType)) return { reason: 'unsupported_type' };
+  if (file.bytes > max) return { reason: 'too_large', limit: max };
   if (file.kind === 'clip' && (file.durationMs ?? 0) > CLIP_MAX_MS) {
     return { reason: 'too_long', limit: CLIP_MAX_MS };
   }
@@ -263,7 +285,7 @@ export const uploadMedia = async (
     try {
       file = await ports.prepare(
         picked,
-        picked.kind === 'photo' ? photoResize(picked.width, picked.height) : null,
+        isImageKind(picked.kind) ? photoResize(picked.width, picked.height) : null,
       );
     } catch {
       return report({ phase: 'refused', refusal: { reason: 'unreadable' } });
@@ -273,7 +295,7 @@ export const uploadMedia = async (
     let bytes = await ports.readBytes(file.uri);
     // A photo leaves the phone only as a JPEG with no metadata segment (P-0668): never its EXIF
     // or location. Its metadata segments are cut out here; what is not a JPEG is not sent.
-    if (file.kind === 'photo') {
+    if (isImageKind(file.kind)) {
       const clean = stripJpegMetadata(new Uint8Array(bytes));
       if (!clean || !jpegMetadataFree(clean)) {
         return report({ phase: 'refused', refusal: { reason: 'unreadable' } });

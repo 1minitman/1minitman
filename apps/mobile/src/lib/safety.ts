@@ -72,6 +72,8 @@ export interface PersonReport {
   details: string | null;
   includeMessages: boolean;
   alsoBlock: boolean;
+  /** The caller's own completed `evidence` uploads (P-0749), at most `REPORT_SCREENSHOTS_MAX`. */
+  screenshotIds: readonly string[];
 }
 
 export interface ReportCalls {
@@ -114,7 +116,7 @@ export const createReportCalls = (client: SafetyClient): ReportCalls => ({
             ...(report.details ? { details: report.details } : {}),
             include_messages: report.includeMessages,
             also_block: report.alsoBlock,
-            screenshot_media_ids: [],
+            screenshot_media_ids: [...report.screenshotIds],
           },
         })
       ).data,
@@ -131,3 +133,9 @@ export const reportContextOf = (value: unknown): ReportContext | null =>
 
 /** Contexts from a conversation, where "attach the last messages" applies (plan §7, H3 step 2). */
 export const CHAT_CONTEXTS: readonly ReportContext[] = ['chat_actions', 'dm_thread'];
+
+/**
+ * Waits before each new try while a screenshot is still being checked (409 `media_not_ready`,
+ * P-0749): no member route reads an upload's status, so H3 sends again, with the same key.
+ */
+export const SCREENSHOT_WAITS_MS = [2000, 4000, 8000] as const;
