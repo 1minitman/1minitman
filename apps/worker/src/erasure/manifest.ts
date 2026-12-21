@@ -755,6 +755,16 @@ export const ERASURE_MANIFEST: readonly ErasureManifestRow[] = [
     counselSigned: false,
   },
   {
+    // No member column: owned by the request, never by a member (0222).
+    table: 'privacy_evidence',
+    columns: [],
+    action: 'keep',
+    note: 'keep with privacy_requests (owned by the request; files purged by retention.purge after the request closes)',
+    source: 'P-0759 (TRX-536); GAP-MOD16-60',
+    counsel: true,
+    counselSigned: false,
+  },
+  {
     table: 'data_export_requests',
     columns: ['user_id'],
     action: 'delete',

@@ -5,6 +5,7 @@ import { matchedRoutes } from 'hono/route';
 import { ProblemError } from '../errors';
 import type { AppEnv } from '../http/context';
 import { ipPrefix } from './ip-prefix';
+import { userAgentFamily } from './user-agent';
 import {
   ROLLUP_METHODS,
   UNKNOWN_COUNTRY,
@@ -141,6 +142,7 @@ export const observe = ({ metrics, telemetry, now = Date.now }: ObserveOptions) 
             ipPrefix: ipPrefix(c.get('clientIp')),
             appVersion: version && SEMVER.test(version) ? version : null,
             errorCode: errorCode(c, status),
+            userAgentFamily: userAgentFamily(c.req.header('user-agent')),
           });
         } catch {
           // Observability never fails a request.

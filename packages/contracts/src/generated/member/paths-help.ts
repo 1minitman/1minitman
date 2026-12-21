@@ -37,6 +37,15 @@ export interface paths {
                         "application/json": components["schemas"]["HelpCategories"];
                     };
                 };
+                /** @description `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `validation`: Validation failed */
                 422: {
                     headers: {
@@ -109,6 +118,15 @@ export interface paths {
                         "application/json": components["schemas"]["HelpArticlePage"];
                     };
                 };
+                /** @description `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `validation`: Validation failed */
                 422: {
                     headers: {
@@ -177,6 +195,15 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["HelpArticle"];
+                    };
+                };
+                /** @description `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
                 /** @description `not_found`: Not found */
@@ -280,7 +307,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended */
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;

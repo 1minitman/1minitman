@@ -232,7 +232,13 @@ export interface AdminPrivacyRequestQuery extends HistoryQuery {
 
 export type AdminPrivacyRequestWrite =
   | { ok: true; value: AdminPrivacyRequest }
-  | { ok: false; code: 'not_found' | 'illegal_state' | 'validation'; detail?: string };
+  | {
+      ok: false;
+      code: 'not_found' | 'illegal_state' | 'validation';
+      detail?: string;
+      /** The refused field of a `validation` refusal; `user_id` when absent. */
+      path?: string;
+    };
 
 /** A36 privacy requests on the admin login (BYPASSRLS); each write is one audited transaction. */
 export interface AdminPrivacyRequestStore {
@@ -252,10 +258,18 @@ export interface AdminPrivacyRequestStore {
   update(
     context: AuditContext,
     id: string,
-    input: { status?: 'in_progress'; notes?: string; identityVerified?: boolean },
+    input: {
+      status?: 'in_progress';
+      notes?: string;
+      identityVerified?: boolean;
+      /** The evidence list, whole (P-0759): this request's processed files, each once. */
+      evidenceIds?: string[];
+    },
   ): Promise<AdminPrivacyRequestWrite>;
   complete(context: AuditContext, id: string, note: string): Promise<AdminPrivacyRequestWrite>;
   reject(context: AuditContext, id: string, reason: string): Promise<AdminPrivacyRequestWrite>;
+  /** GAP-MOD16-45 (P-0758): the requester withdrew; unbuilt exports go, a building one refuses. */
+  withdraw(context: AuditContext, id: string, reason: string): Promise<AdminPrivacyRequestWrite>;
   /**
    * The requester's address, unmasked, with the `privacy.request.reveal` row naming the field
    * (P-0713, GAP-MOD16-55); null for an unknown request, after its `.denied` row.

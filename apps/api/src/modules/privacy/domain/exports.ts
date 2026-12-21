@@ -36,11 +36,12 @@ export const createdStatus = (request: {
     : 'requested';
 
 /**
- * `privacy_requests.status` values of a request that is over ([SQL] CHECK: `open`,
- * `in_progress`, `completed`, `rejected`). The coordinator's "closed" is `completed`, "rejected" is
- * `rejected`; the schema has no "withdrawn" status (coordinator ruling, 16 Dec 2026).
+ * `privacy_requests.status` values of a request that is over (`ck_privacy_requests_status`: `open`,
+ * `in_progress`, `completed`, `rejected`, `withdrawn`). The coordinator's "closed" is `completed`,
+ * "rejected" is `rejected` (ruling, 16 Dec 2026); `withdrawn` came with 0220 (P-0758,
+ * GAP-MOD16-45: the requester withdrew).
  */
-export const CLOSED_REQUEST_STATUSES = ['completed', 'rejected'] as const;
+export const CLOSED_REQUEST_STATUSES = ['completed', 'rejected', 'withdrawn'] as const;
 
 /** Why a privacy request cannot have an export (ruling Q3), or null when it can. */
 export const exportRefusal = (request: {

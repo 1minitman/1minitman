@@ -208,6 +208,20 @@ export const NAVIGATION: NavGroup[] = [
         milestone: 'M6',
         permission: 'macros.manage',
       },
+      {
+        label: 'admin.nav.support_help',
+        to: '/support/help',
+        module: 'A27',
+        milestone: 'M6',
+        permission: 'help.manage',
+      },
+      {
+        label: 'admin.nav.support_feedback',
+        to: '/support/feedback',
+        module: 'A27',
+        milestone: 'M6',
+        permission: 'support.tickets',
+      },
     ],
   },
   {

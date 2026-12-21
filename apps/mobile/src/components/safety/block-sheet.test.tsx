@@ -1,0 +1,136 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import BlockSheet from '@/app/block/[userId]';
+import { AppError } from '@/lib/errors';
+import { useNetworkStore } from '@/lib/network';
+import { blockCalls } from '@/lib/safety';
+
+// H4 (P-0747) with mocked calls and router. Synthetic ids and names.
+const USER = '0190f0f0-0000-7000-8000-0000000000b1';
+const mockRouter = { back: jest.fn(), replace: jest.fn(), push: jest.fn() };
+let mockParams: Record<string, string | undefined> = {};
+const mockHaptic = jest.fn();
+jest.mock('expo-router', () => ({
+  useRouter: () => mockRouter,
+  useLocalSearchParams: () => mockParams,
+  Stack: { Screen: () => null },
+}));
+jest.mock('@/lib/haptics', () => ({ useHaptic: (kind: string) => () => mockHaptic(kind) }));
+jest.mock('@/lib/sentry', () => ({ reportError: jest.fn() }));
+jest.mock('@/lib/safety', () => ({
+  ...jest.requireActual('@/lib/safety'),
+  blockCalls: { block: jest.fn(), unblock: jest.fn() },
+}));
+
+const calls = jest.mocked(blockCalls);
+// Far enough ahead that the toast stays up for the test.
+const later = () => new Date(Date.now() + 60_000).toISOString();
+const show = async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  await render(
+    <QueryClientProvider client={client}>
+      <BlockSheet />
+    </QueryClientProvider>,
+  );
+};
+const press = (id: string) => act(async () => fireEvent.press(screen.getByTestId(id)));
+const disabled = (id: string) => screen.getByTestId(id).props.accessibilityState?.disabled;
+
+beforeEach(() => {
+  jest.resetAllMocks();
+  useNetworkStore.setState({ online: true });
+  mockParams = { userId: USER, surface: 'spec_profile', name: 'Tunde' };
+});
+
+test('confirm names the person; Block sends once with the surface and the warning haptic', async () => {
+  let finish: (value: { id: string; undo_until: string }) => void = () => undefined;
+  calls.block.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+  await show();
+  expect(screen.getByText('Block Tunde?')).toBeOnTheScreen();
+  expect(screen.getByTestId('h4.block')).toHaveTextContent('Block Tunde');
+  await press('h4.block');
+  await press('h4.block');
+  expect(calls.block).toHaveBeenCalledTimes(1);
+  expect(calls.block).toHaveBeenCalledWith(USER, 'spec_profile');
+  expect(mockHaptic).toHaveBeenCalledWith('warning');
+  await act(async () => finish({ id: 'b1', undo_until: later() }));
+  expect(screen.getByTestId('h4.blocked')).toBeOnTheScreen();
+  expect(screen.getByTestId('h4.toast.message')).toHaveTextContent('Tunde is blocked');
+  // Hidden until H5 exists (P-0751).
+  expect(screen.queryByText('Blocked list')).toBeNull();
+});
+
+test('two presses before a re-render still send once (the in-flight guard)', async () => {
+  calls.block.mockReturnValue(new Promise(() => undefined));
+  await show();
+  // Both presses inside one act: the button has not re-rendered disabled in between.
+  await act(async () => {
+    fireEvent.press(screen.getByTestId('h4.block'));
+    fireEvent.press(screen.getByTestId('h4.block'));
+  });
+  expect(calls.block).toHaveBeenCalledTimes(1);
+});
+
+test('"Block and report" opens H3 with also-block set, in place of the sheet (rule 7)', async () => {
+  await show();
+  await press('h4.blockAndReport');
+  expect(mockRouter.replace).toHaveBeenCalledWith({
+    pathname: '/report/[userId]',
+    params: { userId: USER, context: 'block_sheet', alsoBlock: '1', name: 'Tunde' },
+  });
+  expect(calls.block).not.toHaveBeenCalled();
+});
+
+test('Undo deletes the block, with the selection haptic, and closes the sheet', async () => {
+  calls.block.mockResolvedValue({ id: 'b1', undo_until: later() });
+  calls.unblock.mockResolvedValue(undefined);
+  await show();
+  await press('h4.block');
+  await press('h4.toast.undo');
+  expect(calls.unblock).toHaveBeenCalledWith('b1');
+  expect(mockHaptic).toHaveBeenCalledWith('selection');
+  expect(mockRouter.back).toHaveBeenCalled();
+});
+
+test('Back to Chats leaves for the Chats tab', async () => {
+  calls.block.mockResolvedValue({ id: 'b1', undo_until: later() });
+  await show();
+  await press('h4.block');
+  await press('h4.backToChats');
+  expect(mockRouter.replace).toHaveBeenCalledWith('/chats');
+});
+
+test('offline: never sent, and it says a connection is needed', async () => {
+  useNetworkStore.setState({ online: false });
+  await show();
+  expect(screen.getByTestId('h4.offline')).toBeOnTheScreen();
+  expect(disabled('h4.block')).toBe(true);
+  await press('h4.block');
+  expect(calls.block).not.toHaveBeenCalled();
+});
+
+test('a refusal shows on the sheet, which stays on confirm', async () => {
+  calls.block.mockRejectedValue(
+    new AppError({
+      reason: 'not_found',
+      status: 404,
+      requestId: 'req-1',
+      retry: 'never',
+      fields: [],
+      upsell: null,
+      until: null,
+      retryAfterSeconds: null,
+    }),
+  );
+  await show();
+  await press('h4.block');
+  expect(screen.getByTestId('h4.error')).toBeOnTheScreen();
+  expect(screen.getByTestId('h4.confirm')).toBeOnTheScreen();
+});
+
+test('an unknown surface or no person: nothing to block', async () => {
+  mockParams = { userId: USER, surface: 'nowhere' };
+  await show();
+  expect(screen.getByTestId('h4.invalid')).toBeOnTheScreen();
+  expect(screen.queryByTestId('h4.block')).toBeNull();
+});

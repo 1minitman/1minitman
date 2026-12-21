@@ -12,6 +12,28 @@ export const GONE_TICKET = '0191a2b3-c4d5-7e6f-8a9b-5e0000000099';
 export const TICKET_MEMBER = '0191a2b3-c4d5-7e6f-8a9b-0c1d2e3f4a5b';
 export const NOTE_TEXT = 'Staff only: member called twice, check the refund log';
 export const CASE_REF = 'CASE-2041';
+/** P-0761: the reply macros an agent may insert, and each ticket's member as a macro needs them. */
+export const REPLY_MACROS = [
+  {
+    id: '0191a2b3-c4d5-7e6f-8a9b-6e0000000001',
+    name: 'Refund on the way',
+    body: {
+      en: 'Hi {nickname}, your refund is on the way.',
+      pcm: 'How far {nickname}, your refund dey come.',
+    },
+    topic_key: 'billing',
+  },
+  {
+    id: '0191a2b3-c4d5-7e6f-8a9b-6e0000000002',
+    name: 'Thanks',
+    body: { en: 'Thanks for waiting.' },
+    topic_key: null,
+  },
+];
+const MEMBERS: Record<string, { member_nickname: string | null; member_locale: string | null }> = {
+  [TICKET]: { member_nickname: 'Adaeze', member_locale: 'pcm' },
+  [OTHER_TICKET]: { member_nickname: null, member_locale: 'fr' },
+};
 
 const at = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
@@ -121,6 +143,10 @@ export const answerSupportInbox = (console: FakeConsole) => {
     item.updated_at = new Date().toISOString();
   };
 
+  console.answer('GET /admin/v1/support/reply-macros', () => ({
+    status: 200,
+    json: { items: REPLY_MACROS },
+  }));
   console.answer('GET /admin/v1/support/tickets', (_body, _state, _path, query) => {
     let items = [...tickets];
     for (const key of ['status', 'channel'] as const) {
@@ -164,7 +190,11 @@ export const answerSupportInbox = (console: FakeConsole) => {
       if (!item) return problem(404, 'not_found');
       return {
         status: 200,
-        json: { ...out(item), messages: item.messages },
+        json: {
+          ...out(item),
+          ...(MEMBERS[item.id] ?? { member_nickname: null, member_locale: null }),
+          messages: item.messages,
+        },
         headers: { etag: etag(item) },
       };
     });

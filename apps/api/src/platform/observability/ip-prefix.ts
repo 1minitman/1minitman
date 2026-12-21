@@ -1,7 +1,7 @@
 import { isIP } from 'node:net';
 
 /** Expands an IPv6 address to its eight 16-bit groups, or null when it is not one. */
-const ipv6Groups = (address: string): number[] | null => {
+export const ipv6Groups = (address: string): number[] | null => {
   let text = address.toLowerCase();
   // An embedded IPv4 tail (`::ffff:192.0.2.1`) becomes two groups.
   const v4 = /(\d+\.\d+\.\d+\.\d+)$/.exec(text);

@@ -141,7 +141,7 @@ export const mountAdminSupportRoutes = (router: Router, deps: AdminSupportRoutes
     );
     if (!found) throw new ProblemError('not_found');
     setETag(c as unknown as Context<AppEnv>, found.version);
-    return c.json({ ...found.ticket, messages: found.messages } as never, 200);
+    return c.json({ ...found.ticket, ...found.member, messages: found.messages } as never, 200);
   });
 
   router.openapi(adminSupportReplyRoute, async (c) => {

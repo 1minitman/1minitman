@@ -59,6 +59,8 @@ export const BLOCK_SURFACES = [
   'call_ended',
   'group',
   'report',
+  // H5's Undo of an unblock made on the blocked list (migration 0218, P-0755, TRX-532).
+  'blocked_list',
 ] as const;
 /** The `blocks.unblock_via` CHECK. */
 export const UNBLOCK_VIA = ['undo_toast', 'blocked_list'] as const;

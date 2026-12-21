@@ -113,7 +113,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // (TRX-309) adds the two webhooks.retry settings, set and neither public. 0204 (TRX-433,
     // P-0652) adds retention.report_evidence_months, not public, set to 12. 0214 (TRX-460, P-0680)
     // adds safety.auto_restrict_case_sla_minutes, not public, set to 1440 (proposed, GAP-MOD09-84).
-    expect(row).toEqual({ all: 180, public: 60, notSet: 15 });
+    expect(row).toEqual({ all: 181, public: 60, notSet: 15 });
     const [snooze] = await admin.db
       .select()
       .from(remoteConfig)
@@ -237,13 +237,14 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // `web_uploads.scan` by 0138 (P-0537, TRX-322; 0164, TRX-352, finds it there), and
     // `cms.media.process` and `site.rebuild` by 0152 (TRX-058), and
     // `contact.route_submissions` by 0198 (TRX-424), `reports.urgent_notify` by 0202 (TRX-432),
-    // and `abuse.auto_restrict` by 0214 (TRX-460).
+    // and `abuse.auto_restrict` by 0214 (TRX-460), and `privacy_evidence.process` by 0222
+    // (TRX-536).
     // Seeded jobs only: the API and worker tests add `test_wrk_` rows while this suite runs.
     const jobs = await admin.db
       .select()
       .from(workerJobs)
       .where(sql`NOT starts_with(${workerJobs.name}, ${TEST_JOB_PREFIX})`);
-    expect(jobs).toHaveLength(87);
+    expect(jobs).toHaveLength(88);
     expect(jobs.filter((job) => job.isDestructive && job.runNowAllowed)).toEqual([]);
   });
 
@@ -300,7 +301,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     expect(byKey.get('banner')).toMatchObject({ enabled: false });
     expect(byKey.get('maintenance')).toMatchObject({
       enabled: false,
-      exempt_forms: ['safety_report'],
+      exempt_forms: ['safety_report', 'consent_receipts'],
     });
   });
 
