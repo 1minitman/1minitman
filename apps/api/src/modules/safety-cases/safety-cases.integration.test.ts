@@ -829,7 +829,7 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
     expect(await caseOf(kase.caseId)).toMatchObject({ status: 'claimed' });
   });
 
-  test('P-0807: the reasons a decision may give, open to cases.claim, each with the decisions the server accepts', async () => {
+  test('P-0807, P-0819: the reasons a decision may give, open to cases.claim or macros.manage, each with the decisions the server accepts', async () => {
     const res = await call(global, 'GET', '/cases/reasons');
     expect(res.status).toBe(200);
     const { items } = (await json(res)) as {
@@ -859,7 +859,11 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
     expect((await call(claimer, 'GET', '/cases/reasons')).status).toBe(200);
     // …while a case itself still needs cases.read.
     expect((await call(claimer, 'GET', `/cases/${crypto.randomUUID()}`)).status).toBe(403);
-    // Without cases.claim there is nothing to decide, so no reasons.
+    // P-0819: macros.manage alone too, for the safety macro editor; still not a case.
+    const editor = await makeAdmin('reasonseditor', { kind: 'global' }, ['macros.manage']);
+    expect((await call(editor, 'GET', '/cases/reasons')).status).toBe(200);
+    expect((await call(editor, 'GET', `/cases/${crypto.randomUUID()}`)).status).toBe(403);
+    // Holding neither, there is nothing to decide or edit, so no reasons.
     const reader = await makeAdmin('reasonsreader', { kind: 'global' }, ['cases.read']);
     const refused = await call(reader, 'GET', '/cases/reasons');
     expect(refused.status).toBe(403);
