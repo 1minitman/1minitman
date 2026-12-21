@@ -61,6 +61,50 @@ interface TabBody {
   sections: Record<string, Section>;
 }
 
+/**
+ * Whether `body` shows `form`. A bare decimal coordinate ("6.5244") counts only where no digit
+ * comes right before it: inside a longer number it is not a coordinate, and Member 360's
+ * timestamps carry microseconds, so "…T14:22:13.379212Z" would otherwise read as the longitude
+ * 3.3792 (P-0796: a false leak once in a full run, never a location). A coordinate written out
+ * ("6.5244", "POINT(3.3792 6.5244)", "[3.3792,6.5244]", "lat":6.52441) is still found; every
+ * other form is a plain substring, as before.
+ */
+export const showsForm = (body: string, form: string): boolean => {
+  if (!/^-?\d+\.\d+$/.test(form)) return body.includes(form);
+  return new RegExp(`(?<![0-9])${form.replace('.', '\\.')}`).test(body);
+};
+
+describe('the leak check (P-0796)', () => {
+  test('a coordinate written out is a leak; the same digits inside a timestamp or longer number are not', () => {
+    for (const shown of [
+      'POINT(3.3792 6.5244)',
+      '{"type":"Point","coordinates":[3.3792,6.5244]}',
+      '{"lat":6.52441,"lng":3.37921}',
+      'near 6.5244 north',
+      '-6.5244',
+    ]) {
+      expect({ shown, leak: showsForm(shown, '6.5244') || showsForm(shown, '3.3792') }).toEqual({
+        shown,
+        leak: true,
+      });
+    }
+    for (const innocent of [
+      '"created_at":"2026-12-21T14:22:13.379212Z"',
+      '"created_at":"2026-12-21T14:22:16.524412Z"',
+      'id 1773.3792',
+      '106.52440',
+    ]) {
+      expect({
+        innocent,
+        leak: showsForm(innocent, '6.5244') || showsForm(innocent, '3.3792'),
+      }).toEqual({ innocent, leak: false });
+    }
+    // Every other form is matched as before.
+    expect(showsForm('…POINT(3.3792 6.5244)…', 'POINT(3.3792 6.5244)')).toBe(true);
+    expect(showsForm('christian', 'christian')).toBe(true);
+  });
+});
+
 describe.skipIf(!url || !ownerUrl)('Member 360 on PostgreSQL (MOD-05-API-03a)', () => {
   let database: Database;
   let access: AdminAccess;
@@ -468,7 +512,7 @@ describe.skipIf(!url || !ownerUrl)('Member 360 on PostgreSQL (MOD-05-API-03a)', 
 
   const leaks = (body: string) =>
     neverReturned()
-      .filter(([, forms]) => forms.some((form) => form.length >= 5 && body.includes(form)))
+      .filter(([, forms]) => forms.some((form) => form.length >= 5 && showsForm(body, form)))
       .map(([label]) => label);
 
   const get = (who: Who, path: string) =>
