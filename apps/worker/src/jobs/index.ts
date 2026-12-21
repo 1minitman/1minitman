@@ -76,6 +76,8 @@ import { restrictionsExpire } from './restrictions-expire';
 import { createVendorHealth } from './vendor-health';
 import { cooldownsPurge } from './cooldowns-purge';
 import { groupInvitesExpire } from './group-invites-expire';
+import { waitlistPurge } from './waitlist-purge';
+import { betaInvitesExpire } from './beta-invites-expire';
 import { newsletterPurge } from './newsletter-purge';
 import { quotaReset } from './quota-reset';
 import { createContactRetention } from './contact-retention';
@@ -139,6 +141,9 @@ export const jobs: JobDefinition[] = [
   cooldownsPurge,
   feedRefill,
   groupInvitesExpire,
+  // MOD-15-WRK-02a (P-0766, TRX-541): the waitlist's retention and the beta invites' expiry.
+  waitlistPurge,
+  betaInvitesExpire,
   // MOD-11-API-07 (P-0559): the website newsletter's 7- and 30-day deletions.
   newsletterPurge,
   quotaReset,
