@@ -873,6 +873,19 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   // open one `report.evidence.view` row with its reason (rule 16); a refusal writes none.
   // MOD-17 security incidents register (MOD-17-API-05, P-0656, TRX-437): one action per write; a
   // refused write (step-up, If-Match, a step back) writes none.
+  // MOD-17-API-04 (P-0773, TRX-548): IP rules under `security.ip_lists` (four eyes); a PATCH asks
+  // for an update or a removal.
+  'POST /admin/v1/network/ip-rules': gated(
+    'security.ip_rule.create',
+    '../network-rules/network-rules.integration.test.ts',
+    'MOD-17',
+  ),
+  'PATCH /admin/v1/network/ip-rules/{id}': {
+    module: 'MOD-17',
+    writes: [['security.ip_rule.update.request'], ['security.ip_rule.remove.request']],
+    executes: 'security.ip_rule.update',
+    proof: '../network-rules/network-rules.integration.test.ts',
+  },
   'POST /admin/v1/network/incidents': {
     module: 'MOD-17',
     writes: [['security.incident.create'], []],
@@ -1404,7 +1417,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus the privacy request withdrawal (P-0758).
     // Plus the birth-date rectification request (P-0757).
     // Plus the three privacy evidence writes: upload, complete and view (P-0759).
-    expect(writes.length).toBe(256);
+    // Plus MOD-17-API-04's IP rule create and change requests (P-0773).
+    expect(writes.length).toBe(258);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
