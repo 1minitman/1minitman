@@ -47,7 +47,7 @@ describe.skipIf(!ready)('the website config on PostgreSQL', () => {
     expect(settings.get('banner')).toMatchObject({ enabled: false });
     expect(settings.get('maintenance')).toMatchObject({
       enabled: false,
-      exempt_forms: ['safety_report'],
+      exempt_forms: ['safety_report', 'consent_receipts'],
     });
     expect(settings.get('locales')).toEqual(['en', 'pcm', 'fr']);
     expect(settings.get('app')).toMatchObject({ countries_available: ['NG'] });

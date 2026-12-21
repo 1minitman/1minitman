@@ -95,3 +95,16 @@ export { postgresMemberExportStore } from './infrastructure/member-export-store'
 export { createAdminExportStore } from './infrastructure/admin-export-store';
 export { mountMemberExportRoutes, type MemberExportRoutesDeps } from './http/member-export-routes';
 export { mountAdminExportRoutes, type AdminExportRoutesDeps } from './http/admin-export-routes';
+// MOD-16-API-06 (P-0706): consent receipts (W03) and their admin list.
+export {
+  createAdminConsentReceiptReads,
+  createConsentReceiptStore,
+  honouredChoices,
+  type AdminConsentReceiptReads,
+  type ConsentReceiptStore,
+} from './infrastructure/consent-receipt-store';
+export {
+  CONSENT_RECEIPTS_FORM,
+  mountAdminConsentReceiptRoutes,
+  mountConsentReceiptRoutes,
+} from './http/consent-receipt-routes';

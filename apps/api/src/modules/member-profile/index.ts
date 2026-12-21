@@ -61,3 +61,10 @@ export {
   type SignedVariant,
   type VariantSigner,
 } from './infrastructure/variant-signer';
+// P-0760 (TRX-537): console links to processed evidence, signed in `originals`.
+export {
+  isSignableEvidence,
+  signEvidenceOriginal,
+  type EvidenceAsset,
+  type SignedEvidence,
+} from './infrastructure/evidence-signer';

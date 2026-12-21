@@ -1,6 +1,7 @@
 import { z } from '@hono/zod-openapi';
 import { AdminReasonSchema } from './admin';
 import { IntentionSchema } from './member-onboarding';
+import { cursorPage } from './pagination';
 import { CalendarDateSchema, CursorSchema } from './primitives';
 import { boundedText } from './text';
 
@@ -410,3 +411,21 @@ export const AdminSpotlightActionSchema = z
   .object({ reason: AdminReasonSchema })
   .strict()
   .openapi('AdminSpotlightAction');
+
+/**
+ * One person on H5's hidden list (`GET /v1/me/hidden`, P-0752, TRX-529): the counterpart of
+ * `DELETE /v1/me/hidden/{userId}`. Nickname and photo are null when the member is no longer shown
+ * to the viewer (deleted, blocked either way, or their profile hidden); the row stays so it can be
+ * shown again, as the blocked list keeps a member deleted since.
+ */
+export const HiddenMemberSchema = z
+  .object({
+    user_id: z.uuid(),
+    nickname: z.string().nullable(),
+    /** A signed GET of the main photo's processed rendition; null when there is none. */
+    photo_url: z.string().nullable(),
+    photo_url_expires_at: z.iso.datetime().nullable(),
+    hidden_at: z.iso.datetime(),
+  })
+  .openapi('HiddenMember');
+export const HiddenMemberPageSchema = cursorPage(HiddenMemberSchema).openapi('HiddenMemberPage');

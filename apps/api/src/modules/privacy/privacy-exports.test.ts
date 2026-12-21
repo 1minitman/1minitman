@@ -147,8 +147,9 @@ describe('the export rules', () => {
     for (const kind of ['rectify', 'erase_account', 'erase_sensitive', 'object']) {
       expect(exportRefusal({ ...open, kind })).not.toBeNull();
     }
-    // Coordinator ruling, 16 Dec 2026: a closed (`completed`) or `rejected` request has none.
-    for (const status of ['completed', 'rejected']) {
+    // Coordinator ruling, 16 Dec 2026: a closed (`completed`) or `rejected` request has none;
+    // nor, from 0220 (P-0758, GAP-MOD16-45), a `withdrawn` one.
+    for (const status of ['completed', 'rejected', 'withdrawn']) {
       expect(exportRefusal({ ...open, kind: 'access', status })).toBe('The request is closed.');
     }
   });
