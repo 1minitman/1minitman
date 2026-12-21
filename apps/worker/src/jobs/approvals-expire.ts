@@ -134,6 +134,24 @@ export const expireApprovals = async (
           FROM unnest(${admins}::uuid[], ${titles}::text[], ${links}::text[], ${keys}::text[])
                AS t(admin_id, title, link, dedupe_key)
         ON CONFLICT (admin_id, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING`;
+      // P-0681 (MOD-09 rules 20 and 25): a case or an appeal waiting for an expired ban or unban
+      // stops waiting; it stays claimed (or in review) for its admin to decide again.
+      await tx`
+        WITH waiting AS (
+          SELECT id, pending_approval_id AS approval_id FROM moderation_cases
+           WHERE pending_approval_id = ANY(${ids}::uuid[])
+             FOR UPDATE),
+        cleared AS (
+          UPDATE moderation_cases c SET pending_approval_id = NULL
+            FROM waiting w
+           WHERE c.id = w.id
+          RETURNING c.id, w.approval_id)
+        INSERT INTO admin_audit_log (actor_kind, action, target_type, target_id, approval_id,
+                                     before, after)
+        SELECT 'system', 'case.approval_closed', 'moderation_case', id::text, approval_id,
+               jsonb_build_object('pending_approval_id', approval_id),
+               '{"pending_approval_id":null,"approval_status":"expired"}'::jsonb
+          FROM cleared ORDER BY id`;
       return closed;
     });
     if (rows.length === 0) break;

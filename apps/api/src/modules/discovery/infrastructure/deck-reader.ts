@@ -19,12 +19,14 @@ export const postgresDeckReader = (
   return {
     localDay,
     async cityOf(memberId) {
+      // The name comes with the id in the same read, for the scarcity copy (GAP-MOD07-43).
       const [row] = await read(memberId, (tx) =>
-        tx.execute<{ city_id: number | null }>(
-          sql`SELECT city_id FROM profiles WHERE user_id = ${memberId}::uuid`,
+        tx.execute<{ city_id: number; name: string }>(
+          sql`SELECT p.city_id, c.name FROM profiles p JOIN cities c ON c.id = p.city_id
+               WHERE p.user_id = ${memberId}::uuid`,
         ),
       );
-      return row?.city_id === null || row?.city_id === undefined ? null : Number(row.city_id);
+      return row ? { id: Number(row.city_id), name: row.name } : null;
     },
     async filters(memberId) {
       const [row] = await read(memberId, (tx) =>

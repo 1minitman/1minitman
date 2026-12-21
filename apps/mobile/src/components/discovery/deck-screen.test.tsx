@@ -304,7 +304,13 @@ describe('D1 My Specs', () => {
   it('the scarcity card uses real counts, widening only when the API suggests it', async () => {
     calls.deck.mockResolvedValue(
       deckOf([], {
-        scarcity: { specs_left: 3, joined_this_week: 12, city_id: 1, suggested_distance_km: null },
+        scarcity: {
+          specs_left: 3,
+          joined_this_week: 12,
+          city_id: 1,
+          city_name: 'Lagos',
+          suggested_distance_km: null,
+        },
       }),
     );
     await open();
@@ -316,7 +322,13 @@ describe('D1 My Specs', () => {
   it('the scarcity card names the wider radius when there is one', async () => {
     calls.deck.mockResolvedValue(
       deckOf([], {
-        scarcity: { specs_left: 1, joined_this_week: 2, city_id: 1, suggested_distance_km: 25 },
+        scarcity: {
+          specs_left: 1,
+          joined_this_week: 2,
+          city_id: 1,
+          city_name: 'Lagos',
+          suggested_distance_km: 25,
+        },
       }),
     );
     await open();

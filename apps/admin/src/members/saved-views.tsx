@@ -62,7 +62,9 @@ export function SavedViews({
   const current = items.find((view) => view.id === chosen);
   const editable = current && !current.shared;
   const changed = current ? !isCurrentView(current.query, search) : false;
-  const sharing = editable ? sharedWith(current.shared_role_id, roles) : undefined;
+  const sharing = editable
+    ? sharedWith(current.shared_role_id, current.share_active, roles)
+    : undefined;
 
   const write = async (run: () => Promise<unknown>, done: string) => {
     setBusy(true);
@@ -238,7 +240,9 @@ export function SavedViews({
           <span className="text-body-sm text-fg-2" data-testid="saved_views.shared_with">
             {sharing.kind === 'role'
               ? t('admin.saved_views.shared_with', { role: sharing.name })
-              : t('admin.saved_views.shared_with_role')}
+              : sharing.kind === 'paused'
+                ? t('admin.saved_views.share_paused')
+                : t('admin.saved_views.shared_with_role')}
           </span>
           <Button
             variant="ghost"

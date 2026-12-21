@@ -320,6 +320,23 @@ describe.skipIf(!memberUrl || !workerUrl)('blocks on PostgreSQL (MOD-09-API-03)'
     }
   });
 
+  test('rule 10: an unblock from H5 has its Undo: blocking again at once hides the pair again, with a new Undo window', async () => {
+    const chat = await newMatchChat();
+    const block = await blockBy(chat.a, chat.b);
+    await windowOver(String(block.body!.id));
+    expect((await call(chat.a, 'DELETE', `/v1/blocks/${String(block.body!.id)}`)).status).toBe(204);
+    expect(await blockedPair(chat.a, chat.b)).toBe(false);
+    // H5's Undo on the unblock: the same member blocks again straight away.
+    const again = await blockBy(chat.a, chat.b);
+    expect(again.status).toBe(201);
+    expect(again.body!.id).not.toBe(block.body!.id);
+    expect(Date.parse(String(again.body!.undo_until))).toBeGreaterThan(Date.now());
+    expect(await blockedPair(chat.a, chat.b)).toBe(true);
+    // And that block's own Undo still works inside its window.
+    expect((await call(chat.a, 'DELETE', `/v1/blocks/${String(again.body!.id)}`)).status).toBe(204);
+    expect(await blockedPair(chat.a, chat.b)).toBe(false);
+  });
+
   test('both block each other at once: one Undo leaves the pair hidden while the other block stands', async () => {
     const chat = await newMatchChat();
     const ab = await blockBy(chat.a, chat.b);
