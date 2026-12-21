@@ -62,10 +62,11 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `entitlement`: Entitlement required",
+            "description": "`suspended`: Account suspended; `entitlement`: Entitlement required; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "suspended",
-              "entitlement"
+              "entitlement",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -183,6 +184,19 @@
               }
             }
           },
+          "403": {
+            "description": "`ip_blocked`: IP blocked",
+            "x-problem-codes": [
+              "ip_blocked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "500": {
             "description": "`internal`: Internal error",
             "x-problem-codes": [
@@ -251,9 +265,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -345,9 +360,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -460,9 +476,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -567,6 +584,19 @@
               }
             }
           },
+          "403": {
+            "description": "`ip_blocked`: IP blocked",
+            "x-problem-codes": [
+              "ip_blocked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "500": {
             "description": "`internal`: Internal error",
             "x-problem-codes": [
@@ -616,6 +646,19 @@
             "x-problem-codes": [
               "unauthenticated",
               "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`ip_blocked`: IP blocked",
+            "x-problem-codes": [
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -687,6 +730,19 @@
             "x-problem-codes": [
               "unauthenticated",
               "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`ip_blocked`: IP blocked",
+            "x-problem-codes": [
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -807,10 +863,11 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `reauth_required`: Re-authentication required",
+            "description": "`suspended`: Account suspended; `reauth_required`: Re-authentication required; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "suspended",
-              "reauth_required"
+              "reauth_required",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -964,9 +1021,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -1134,11 +1192,12 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `entitlement`: Entitlement required; `consent_missing`: Consent missing",
+            "description": "`suspended`: Account suspended; `entitlement`: Entitlement required; `consent_missing`: Consent missing; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "suspended",
               "entitlement",
-              "consent_missing"
+              "consent_missing",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -1280,10 +1339,11 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `entitlement`: Entitlement required",
+            "description": "`suspended`: Account suspended; `entitlement`: Entitlement required; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "suspended",
-              "entitlement"
+              "entitlement",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -1387,9 +1447,105 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state",
+            "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/preference-sets": {
+      "get": {
+        "tags": [
+          "Member profile"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "The preference sections P3 asks about",
+        "description": "P3 (GAP-MOD04-49, P-0779): the option sets with `in_preferences`, in the catalogue’s order, for \"open to\" and the deal-breaker switches; read each set’s options with `GET /v1/options/option-set.<key>`. A set that needs a consent (faith, genotype) is listed only while the member’s latest record of that consent is a grant (rule 4).",
+        "responses": {
+          "200": {
+            "description": "The sections.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreferenceSets"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
+            "x-problem-codes": [
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -1504,9 +1660,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -1649,10 +1806,11 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `entitlement`: Entitlement required",
+            "description": "`suspended`: Account suspended; `entitlement`: Entitlement required; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "suspended",
-              "entitlement"
+              "entitlement",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -1781,10 +1939,11 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `entitlement`: Entitlement required",
+            "description": "`suspended`: Account suspended; `entitlement`: Entitlement required; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "suspended",
-              "entitlement"
+              "entitlement",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -1913,9 +2072,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -2045,9 +2205,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -2178,9 +2339,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -2311,10 +2473,11 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `entitlement`: Entitlement required",
+            "description": "`suspended`: Account suspended; `entitlement`: Entitlement required; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "suspended",
-              "entitlement"
+              "entitlement",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -2472,6 +2635,19 @@
               }
             }
           },
+          "403": {
+            "description": "`ip_blocked`: IP blocked",
+            "x-problem-codes": [
+              "ip_blocked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "404": {
             "description": "`not_found`: Not found",
             "x-problem-codes": [
@@ -2604,10 +2780,11 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `age_gate_blocked`: Age gate blocked",
+            "description": "`suspended`: Account suspended; `age_gate_blocked`: Age gate blocked; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "suspended",
-              "age_gate_blocked"
+              "age_gate_blocked",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -2713,9 +2890,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -2825,9 +3003,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -2958,11 +3137,12 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `invite_required`: Invite required; `market_waitlist`: Market waitlist",
+            "description": "`suspended`: Account suspended; `invite_required`: Invite required; `market_waitlist`: Market waitlist; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "suspended",
               "invite_required",
-              "market_waitlist"
+              "market_waitlist",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -3088,9 +3268,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -3218,9 +3399,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -3361,9 +3543,10 @@
             }
           },
           "403": {
-            "description": "`reauth_required`: Re-authentication required",
+            "description": "`reauth_required`: Re-authentication required; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "reauth_required"
+              "reauth_required",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -3462,9 +3645,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -3581,9 +3765,10 @@
             }
           },
           "403": {
-            "description": "`reauth_required`: Re-authentication required",
+            "description": "`reauth_required`: Re-authentication required; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "reauth_required"
+              "reauth_required",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -3699,6 +3884,19 @@
               }
             }
           },
+          "403": {
+            "description": "`ip_blocked`: IP blocked",
+            "x-problem-codes": [
+              "ip_blocked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "404": {
             "description": "`not_found`: Not found",
             "x-problem-codes": [
@@ -3780,9 +3978,10 @@
             }
           },
           "403": {
-            "description": "`reauth_required`: Re-authentication required",
+            "description": "`reauth_required`: Re-authentication required; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "reauth_required"
+              "reauth_required",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -3900,9 +4099,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -4028,9 +4228,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -4167,9 +4368,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -4312,9 +4514,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -4468,9 +4671,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -4576,9 +4780,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -4669,9 +4874,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -4756,10 +4962,11 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `reauth_required`: Re-authentication required",
+            "description": "`suspended`: Account suspended; `reauth_required`: Re-authentication required; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "suspended",
-              "reauth_required"
+              "reauth_required",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -4857,9 +5064,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -4998,9 +5206,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -5128,10 +5337,11 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `entitlement`: Entitlement required",
+            "description": "`suspended`: Account suspended; `entitlement`: Entitlement required; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "suspended",
-              "entitlement"
+              "entitlement",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -5257,9 +5467,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -5384,9 +5595,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -5491,10 +5703,11 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `restricted`: Account restricted",
+            "description": "`suspended`: Account suspended; `restricted`: Account restricted; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "suspended",
-              "restricted"
+              "restricted",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -5619,9 +5832,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -5750,9 +5964,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -5907,10 +6122,11 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `entitlement`: Entitlement required",
+            "description": "`suspended`: Account suspended; `entitlement`: Entitlement required; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "suspended",
-              "entitlement"
+              "entitlement",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -6016,9 +6232,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -6132,10 +6349,11 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `reauth_required`: Re-authentication required",
+            "description": "`suspended`: Account suspended; `reauth_required`: Re-authentication required; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "suspended",
-              "reauth_required"
+              "reauth_required",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -6272,10 +6490,11 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `reauth_required`: Re-authentication required",
+            "description": "`suspended`: Account suspended; `reauth_required`: Re-authentication required; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "suspended",
-              "reauth_required"
+              "reauth_required",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -6395,9 +6614,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -6525,9 +6745,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -6659,9 +6880,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -6793,9 +7015,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -6928,6 +7151,19 @@
               }
             }
           },
+          "403": {
+            "description": "`ip_blocked`: IP blocked",
+            "x-problem-codes": [
+              "ip_blocked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "500": {
             "description": "`internal`: Internal error",
             "x-problem-codes": [
@@ -7019,9 +7255,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -7157,9 +7394,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -7268,9 +7506,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -7413,9 +7652,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -7534,9 +7774,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -7641,9 +7882,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -7756,10 +7998,11 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `consent_missing`: Consent missing",
+            "description": "`suspended`: Account suspended; `consent_missing`: Consent missing; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "suspended",
-              "consent_missing"
+              "consent_missing",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -7886,9 +8129,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -7986,9 +8230,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -8820,6 +9065,64 @@
           "answers"
         ],
         "additionalProperties": false
+      },
+      "PreferenceSets": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PreferenceSet"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "PreferenceSet": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[a-z_]{2,40}$",
+            "description": "An option set (`option_sets.key`).",
+            "example": "smoking"
+          },
+          "label_key": {
+            "type": "string"
+          },
+          "question_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "multi_select": {
+            "type": "boolean"
+          },
+          "max_select": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "can_be_dealbreaker": {
+            "type": "boolean"
+          },
+          "premium_only": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "key",
+          "label_key",
+          "question_key",
+          "multi_select",
+          "max_select",
+          "can_be_dealbreaker",
+          "premium_only"
+        ]
       },
       "LapseChoices": {
         "type": "object",

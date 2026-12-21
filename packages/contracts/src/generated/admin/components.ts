@@ -7106,6 +7106,8 @@ export interface components {
              * @enum {boolean}
              */
             identity_verified?: true;
+            /** @description The request’s evidence list, whole (P-0759, rule 28): processed files uploaded to this request, each once. Only while the request is open or in progress. An id already on the list may stay after its file was purged. */
+            evidence_media_ids?: string[];
             reason: string;
         };
         AdminPrivacyRequestComplete: {
@@ -7135,6 +7137,51 @@ export interface components {
             reveal_until: string;
         };
         AdminPrivacyRequestRevealRequest: {
+            reason: string;
+        };
+        PrivacyEvidenceUpload: {
+            /** Format: uuid */
+            evidence_id: string;
+            /** Format: uri */
+            url: string;
+            headers: {
+                [key: string]: string;
+            };
+            /** Format: date-time */
+            expires_at: string;
+        };
+        PrivacyEvidenceUploadRequest: {
+            /** @enum {string} */
+            mime_type: "image/jpeg" | "image/png" | "image/webp" | "image/heic" | "application/pdf";
+            bytes: number;
+            sha256: string;
+            reason: string;
+        };
+        PrivacyEvidence: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            mime_type: "image/jpeg" | "image/png" | "image/webp" | "image/heic" | "application/pdf";
+            bytes: number;
+            /** @enum {string} */
+            status: "quarantine" | "processing" | "active" | "rejected" | "deleted";
+            /** @description In the request’s `evidence_media_ids`. */
+            listed: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            deleted_at: string | null;
+        };
+        PrivacyEvidenceList: {
+            items: components["schemas"]["PrivacyEvidence"][];
+        };
+        PrivacyEvidenceLink: {
+            /** Format: uri */
+            url: string;
+            /** Format: date-time */
+            expires_at: string;
+        };
+        PrivacyEvidenceViewRequest: {
             reason: string;
         };
         AdminPrivacyRetention: {

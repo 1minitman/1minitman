@@ -1,7 +1,7 @@
 import { Button, Skeleton, Text } from '@1minitman/ui-native';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { SpecCardView } from '@/components/discovery/spec-card';
@@ -26,6 +26,7 @@ import { useIsOnline } from '@/lib/network';
 import { useDeckStore } from '@/stores/deck';
 import { useMenuStore } from '@/stores/menu';
 import { StatusChip } from '@/components/status/status-chip';
+import { UndoToast } from '@/components/undo-toast';
 
 /** Fetch the next page when this many cards are left (10 are served a page, rule 13). */
 const PREFETCH_AT = 3;
@@ -104,15 +105,8 @@ export default function SpecsScreen() {
       });
   }, [base, queue.length, cursor, tab, pageFailed]);
 
-  // The Undo toast goes when its window closes.
-  useEffect(() => {
-    if (notice?.kind !== 'undo') return;
-    const timer = setTimeout(
-      () => setNotice(null),
-      Math.max(0, Date.parse(notice.until) - Date.now()),
-    );
-    return () => clearTimeout(timer);
-  }, [notice]);
+  // The Undo toast goes when its window closes (the shared UndoToast, P-0754).
+  const clearNotice = useCallback(() => setNotice(null), []);
 
   const card = queue[0] ?? null;
 
@@ -358,21 +352,24 @@ export default function SpecsScreen() {
         ) : null}
         <View className="mt-3 flex-1">{body()}</View>
       </View>
-      {notice ? (
+      {notice?.kind === 'undo' ? (
+        <View className="border-t border-border px-4 py-3">
+          <UndoToast
+            message={t('deck.notice.undo')}
+            undoLabel={t('deck.undo')}
+            until={notice.until}
+            onUndo={() => void undo(notice.card)}
+            onExpire={clearNotice}
+            testID="deck.notice.undo"
+          />
+        </View>
+      ) : notice ? (
         <View
           className="flex-row items-center justify-between gap-3 border-t border-border px-4 py-3"
           accessibilityLiveRegion="polite"
           testID={`deck.notice.${notice.kind}`}
         >
           <Text className="shrink">{t(`deck.notice.${notice.kind}`)}</Text>
-          {notice.kind === 'undo' ? (
-            <Button
-              label={t('deck.undo')}
-              variant="secondary"
-              testID="deck.undo"
-              onPress={() => void undo(notice.card)}
-            />
-          ) : null}
         </View>
       ) : null}
       {/* C8: the first-run coach over My Specs, once (MOD-03-MOB-05). */}

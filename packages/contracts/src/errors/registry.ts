@@ -81,6 +81,8 @@ export const PROBLEM_CODES = {
   idempotency_key_reused: def('platform', 409, 'never', 'Idempotency-Key reused'),
   idempotency_in_progress: def('platform', 409, 'backoff', 'Request in progress'),
   rate_limited: def('platform', 429, 'after', 'Too many requests', ['retry_after_seconds']),
+  // P-0771 (MOD-17-API-02): the client IP lies in a live deny rule for this surface.
+  ip_blocked: def('platform', 403, 'never', 'IP blocked'),
   locked: def('platform', 423, 'after', 'Locked', ['until']),
   payload_too_large: def('platform', 413, 'fix', 'Payload too large'),
   unsupported_media_type: def('platform', 415, 'fix', 'Unsupported media type'),

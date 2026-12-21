@@ -70,7 +70,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `entitlement`: Entitlement required; `restricted`: Account restricted */
+                /** @description `suspended`: Account suspended; `entitlement`: Entitlement required; `restricted`: Account restricted; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;

@@ -56,8 +56,9 @@ test('confirm names the person; Block sends once with the surface and the warnin
   await act(async () => finish({ id: 'b1', undo_until: later() }));
   expect(screen.getByTestId('h4.blocked')).toBeOnTheScreen();
   expect(screen.getByTestId('h4.toast.message')).toHaveTextContent('Tunde is blocked');
-  // Hidden until H5 exists (P-0751).
-  expect(screen.queryByText('Blocked list')).toBeNull();
+  // H5 (P-0751).
+  await press('h4.blockedList');
+  expect(mockRouter.replace).toHaveBeenCalledWith('/settings/blocked');
 });
 
 test('two presses before a re-render still send once (the in-flight guard)', async () => {

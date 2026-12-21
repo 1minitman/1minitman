@@ -318,7 +318,7 @@ describe('PM1 Edit profile', () => {
     await fireEvent.press(await screen.findByTestId('pm1.slot.photo.1'));
     await fireEvent.press(screen.getByTestId('pm2.delete'));
     expect(await screen.findByTestId('pm1.undo')).toHaveTextContent(/Photo deleted\./);
-    await fireEvent.press(screen.getByTestId('pm1.undo.button'));
+    await fireEvent.press(screen.getByTestId('pm1.undo.undo'));
     await waitFor(() => expect(calls.restore).toHaveBeenCalledWith(MEDIA[1]!.media_id));
     await waitFor(() => expect(screen.queryByTestId('pm1.undo')).toBeNull());
 

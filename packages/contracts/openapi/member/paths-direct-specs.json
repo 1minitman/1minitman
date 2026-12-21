@@ -86,11 +86,12 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `entitlement`: Entitlement required; `restricted`: Account restricted",
+            "description": "`suspended`: Account suspended; `entitlement`: Entitlement required; `restricted`: Account restricted; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "suspended",
               "entitlement",
-              "restricted"
+              "restricted",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
