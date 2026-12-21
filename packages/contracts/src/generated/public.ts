@@ -916,6 +916,119 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/public/v1/consent-receipts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record a cookie-consent choice (W03)
+         * @description Stores the receipt id, the choices, the cookie policy version, GPC and the locale, and nothing else: never an IP or a user agent (rule 24). With GPC (the `gpc` field or the `Sec-GPC: 1` header) marketing is stored off whatever was sent. `policy_version` must be a version a published cookie policy has had (422 `not_allowed` otherwise). A receipt id already recorded answers the same 204 and stores nothing (the first choice stands; a new choice comes with a new id). Kept open during website maintenance (`exempt_forms`).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ConsentReceiptCreate"];
+                };
+            };
+            responses: {
+                /** @description Recorded. `Cache-Control: no-store`. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description `idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `csrf_failed`: Cross-site request refused */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unsupported_media_type`: Unsupported media type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `maintenance`: Maintenance; `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/public/v1/legal/{kind}/versions": {
         parameters: {
             query?: never;
@@ -2212,6 +2325,24 @@ export interface components {
         WaitlistConfirmRequest: {
             /** @description From the confirmation e-mail (W01). */
             token: string;
+        };
+        ConsentReceiptCreate: {
+            /**
+             * Format: uuid
+             * @description Made by the website and kept in the `mm_consent` cookie; one per choice.
+             */
+            receipt_id: string;
+            choices: components["schemas"]["ConsentChoices"];
+            /** @description A version a published cookie policy has had. */
+            policy_version: string;
+            /** @default false */
+            gpc: boolean;
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+        };
+        ConsentChoices: {
+            analytics: boolean;
+            marketing: boolean;
         };
         LegalVersions: {
             kind: components["schemas"]["LegalKind"];

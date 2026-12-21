@@ -300,7 +300,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     expect(byKey.get('banner')).toMatchObject({ enabled: false });
     expect(byKey.get('maintenance')).toMatchObject({
       enabled: false,
-      exempt_forms: ['safety_report'],
+      exempt_forms: ['safety_report', 'consent_receipts'],
     });
   });
 
