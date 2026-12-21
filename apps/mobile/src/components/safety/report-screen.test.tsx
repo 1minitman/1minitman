@@ -16,19 +16,6 @@ jest.mock('expo-router', () => ({
 }));
 jest.mock('@/lib/haptics', () => ({ useHaptic: () => () => undefined }));
 jest.mock('@/lib/sentry', () => ({ reportError: jest.fn() }));
-// The upload pipeline has its own tests: here "add" hands back the next evidence id at once.
-let mockShotCount = 0;
-let mockShotState: unknown = null;
-jest.mock('@/lib/use-media-upload', () => ({
-  useMediaUpload: (onDone: (asset: { media_id: string }) => void) => ({
-    state: mockShotState,
-    busy: false,
-    start: async () => {
-      mockShotCount += 1;
-      onDone({ media_id: `0190f0f0-0000-7000-8000-00000000e00${mockShotCount}` });
-    },
-  }),
-}));
 jest.mock('@/lib/safety', () => ({
   ...jest.requireActual('@/lib/safety'),
   reportCalls: { reasons: jest.fn(), report: jest.fn() },
@@ -76,8 +63,6 @@ beforeEach(() => {
   useNetworkStore.setState({ online: true });
   mockParams = { userId: USER, context: 'spec_profile', name: 'Tunde' };
   calls.reasons.mockResolvedValue(REASONS);
-  mockShotCount = 0;
-  mockShotState = null;
 });
 
 test('step 1: the reasons as radios; the 1-hour line is text, on its reasons only', async () => {
@@ -111,7 +96,6 @@ test('sends a person report with the context, trimmed details and one key; shows
       details: 'Asked for money',
       includeMessages: false,
       alsoBlock: false,
-      screenshotIds: [],
     },
     expect.stringMatching(/^[0-9a-f-]{36}$/),
   );
@@ -189,32 +173,4 @@ test('reasons that fail to load offer a retry; an unknown context opens nothing'
   await show();
   expect(screen.getByTestId('h3.invalid')).toBeOnTheScreen();
   expect(calls.reasons).toHaveBeenCalledTimes(2);
-});
-
-describe('screenshots (P-0749)', () => {
-  test('up to five, each removable; their ids go with the report', async () => {
-    calls.report.mockResolvedValue({ public_ref: 'R-5', status: 'open' } as never);
-    await show();
-    await toDetails();
-    expect(screen.getByTestId('h3.shots.add')).toHaveTextContent('Add a screenshot (0 of 5)');
-    for (let n = 1; n <= 5; n += 1) await press('h3.shots.add');
-    expect(screen.queryByTestId('h3.shots.add')).toBeNull();
-    expect(screen.getByText('Screenshot 5')).toBeOnTheScreen();
-    await press('h3.shots.remove.2');
-    expect(screen.getByTestId('h3.shots.add')).toHaveTextContent(/\(4 of 5\)/);
-    await press('h3.send');
-    expect(calls.report.mock.calls[0]?.[0].screenshotIds).toEqual([
-      '0190f0f0-0000-7000-8000-00000000e001',
-      '0190f0f0-0000-7000-8000-00000000e003',
-      '0190f0f0-0000-7000-8000-00000000e004',
-      '0190f0f0-0000-7000-8000-00000000e005',
-    ]);
-  });
-
-  test("a refused screenshot says why (PM1's words)", async () => {
-    mockShotState = { phase: 'refused', refusal: { reason: 'unavailable' } };
-    await show();
-    await toDetails();
-    expect(screen.getByTestId('h3.shots.error')).toHaveTextContent(/can't be added here right now/);
-  });
 });

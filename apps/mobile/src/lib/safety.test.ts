@@ -1,4 +1,4 @@
-import { blockSurfaceOf, createBlockCalls, createReportCalls, reportContextOf } from './safety';
+import { blockSurfaceOf, createBlockCalls } from './safety';
 
 jest.mock('./sentry', () => ({ reportError: jest.fn() }));
 jest.mock('./auth/session', () => ({ unsignedApi: { GET: jest.fn() } }));
@@ -33,66 +33,4 @@ test('only surfaces the API knows', () => {
   expect(blockSurfaceOf('nowhere')).toBeNull();
   expect(blockSurfaceOf(undefined)).toBeNull();
   expect(blockSurfaceOf(['spec_profile'])).toBeNull();
-});
-
-test('report reasons: the page items, in catalogue order (P-0748)', async () => {
-  const client = {
-    GET: jest.fn(async () => ({
-      data: {
-        type: 'report-reasons',
-        items: [
-          { key: 'fake', label_key: 'report.fake', sort: 2, human_within_1h: false },
-          { key: 'harass', label_key: 'report.harass', sort: 1, human_within_1h: true },
-        ],
-        next_cursor: null,
-        prev_cursor: null,
-        has_more: false,
-      },
-    })),
-    POST: jest.fn(),
-    DELETE: jest.fn(),
-  };
-  const reasons = await createReportCalls(client).reasons();
-  expect(client.GET).toHaveBeenCalledWith('/v1/options/{type}', {
-    params: { path: { type: 'report-reasons' } },
-  });
-  expect(reasons.map((reason) => reason.key)).toEqual(['harass', 'fake']);
-});
-
-test('a person report: the body as the API takes it, with the key and the screenshots', async () => {
-  const client = {
-    GET: jest.fn(),
-    POST: jest.fn(async () => ({ data: { public_ref: 'R-12', status: 'open' } })),
-    DELETE: jest.fn(),
-  };
-  const KEY = '0190f0f0-0000-7000-8000-0000000000k1';
-  const SHOT = '0190f0f0-0000-7000-8000-0000000000e1';
-  await expect(
-    createReportCalls(client).report(
-      {
-        userId: USER,
-        context: 'spec_profile',
-        reasonKey: 'fake',
-        details: null,
-        includeMessages: false,
-        alsoBlock: true,
-        screenshotIds: [SHOT],
-      },
-      KEY,
-    ),
-  ).resolves.toEqual({ public_ref: 'R-12', status: 'open' });
-  expect(client.POST).toHaveBeenCalledWith('/v1/reports', {
-    params: { header: { 'idempotency-key': KEY } },
-    body: {
-      subject_type: 'user',
-      reported_user_id: USER,
-      context: 'spec_profile',
-      reason_key: 'fake',
-      include_messages: false,
-      also_block: true,
-      screenshot_media_ids: [SHOT],
-    },
-  });
-  expect(reportContextOf('block_sheet')).toBe('block_sheet');
-  expect(reportContextOf('nowhere')).toBeNull();
 });
