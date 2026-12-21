@@ -42,8 +42,8 @@ const appealLine = (t: Translate, appeal: NonNullable<Standing['appeal']>, hours
  * `GET /v1/me/account-status` in the limited session TRX-005 gives such a member: what happened
  * (the sanction's own message, or a general line), until when, the appeal (once, inside the
  * window, 1–1500 characters), and the actions the server lists. "Download my data" is the export
- * panel, with its own re-authentication (P-0728, after GAP-MOD03-113's P-0727). Help waits for H1
- * (P-0718). When the sanction is over, the app starts
+ * panel, with its own re-authentication (P-0728, after GAP-MOD03-113's P-0727). Help opens H1
+ * (P-0785). When the sanction is over, the app starts
  * again from A0. Offline, the last answer shows and nothing can be sent.
  */
 export default function Suspended() {
@@ -168,6 +168,16 @@ export default function Suspended() {
 
         {data.actions.includes('export') ? (
           <ExportPanel locale={locale} contact={contact} online={online !== false} />
+        ) : null}
+
+        {/* H1, now open to them (P-0785, GAP-MOD14-64). */}
+        {data.actions.includes('help') ? (
+          <Button
+            label={t('h6.help')}
+            variant="secondary"
+            onPress={() => router.push('/help')}
+            testID="h6.help"
+          />
         ) : null}
 
         <Button

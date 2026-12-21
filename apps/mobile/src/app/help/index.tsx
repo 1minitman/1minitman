@@ -22,6 +22,7 @@ import {
 import { messageOr, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { usePreferencesStore } from '@/stores/preferences';
+import { useSessionStore } from '@/stores/session';
 
 type FeatherName = ComponentProps<typeof Feather>['name'];
 const SEARCH_DEBOUNCE_MS = 350;
@@ -71,6 +72,11 @@ export default function Help() {
   const online = useIsOnline();
   const locale = usePreferencesStore((state) => state.locale);
   const contacts = useConfigSection('contacts');
+  // A suspended or banned member reads help (P-0785) but cannot send feedback or support mail
+  // from here: those stay with the default guard (GAP-MOD14-64).
+  const blocked = useSessionStore(
+    (state) => state.member?.status === 'suspended' || state.member?.status === 'banned',
+  );
   const select = useHaptic('selection');
   const [typed, setTyped] = useState('');
   const [query, setQuery] = useState('');
@@ -191,7 +197,7 @@ export default function Help() {
           )}
         </View>
 
-        {email ? (
+        {email && !blocked ? (
           <View className="gap-1" testID="help.contact">
             <Text variant="label">{t('help.contact')}</Text>
             <Button
@@ -203,56 +209,58 @@ export default function Help() {
           </View>
         ) : null}
 
-        <View className="gap-2" testID="help.feedback">
-          <Text variant="title">{t('help.feedback.title')}</Text>
-          <View className="flex-row gap-2" accessibilityRole="radiogroup">
-            {[1, 2, 3, 4, 5].map((value) => (
-              <Pressable
-                key={value}
-                accessibilityRole="radio"
-                accessibilityState={{ selected: rating === value }}
-                accessibilityLabel={fillMessage(t('help.feedback.rating'), { count: value })}
-                onPress={() => {
-                  select();
-                  setRating(value);
-                  setSent(null);
-                }}
-                className="h-11 w-11 items-center justify-center"
-                testID={`help.rating.${value}`}
-              >
-                <Feather
-                  name="star"
-                  size={24}
-                  color={fg}
-                  style={{ opacity: value <= rating ? 1 : 0.3 }}
-                />
-              </Pressable>
-            ))}
-          </View>
-          <TextInput
-            multiline
-            value={text}
-            onChangeText={(next) => setText(next.slice(0, FEEDBACK_MAX))}
-            placeholder={t('help.feedback.placeholder')}
-            accessibilityLabel={t('help.feedback.placeholder')}
-            className="min-h-[96px] rounded border border-border-strong p-3 text-16 text-fg"
-            testID="help.feedback.text"
-          />
-          <Text variant="caption" muted className="text-right" testID="help.feedback.count">
-            {fillMessage(t('help.feedback.count'), { count: text.length, max: FEEDBACK_MAX })}
-          </Text>
-          <Button
-            label={t('help.feedback.send')}
-            disabled={rating < 1}
-            onPress={send}
-            testID="help.feedback.send"
-          />
-          {sent ? (
-            <Text muted testID="help.feedback.done">
-              {t(sent === 'queued' ? 'help.feedback.queued' : 'help.feedback.sent')}
+        {blocked ? null : (
+          <View className="gap-2" testID="help.feedback">
+            <Text variant="title">{t('help.feedback.title')}</Text>
+            <View className="flex-row gap-2" accessibilityRole="radiogroup">
+              {[1, 2, 3, 4, 5].map((value) => (
+                <Pressable
+                  key={value}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: rating === value }}
+                  accessibilityLabel={fillMessage(t('help.feedback.rating'), { count: value })}
+                  onPress={() => {
+                    select();
+                    setRating(value);
+                    setSent(null);
+                  }}
+                  className="h-11 w-11 items-center justify-center"
+                  testID={`help.rating.${value}`}
+                >
+                  <Feather
+                    name="star"
+                    size={24}
+                    color={fg}
+                    style={{ opacity: value <= rating ? 1 : 0.3 }}
+                  />
+                </Pressable>
+              ))}
+            </View>
+            <TextInput
+              multiline
+              value={text}
+              onChangeText={(next) => setText(next.slice(0, FEEDBACK_MAX))}
+              placeholder={t('help.feedback.placeholder')}
+              accessibilityLabel={t('help.feedback.placeholder')}
+              className="min-h-[96px] rounded border border-border-strong p-3 text-16 text-fg"
+              testID="help.feedback.text"
+            />
+            <Text variant="caption" muted className="text-right" testID="help.feedback.count">
+              {fillMessage(t('help.feedback.count'), { count: text.length, max: FEEDBACK_MAX })}
             </Text>
-          ) : null}
-        </View>
+            <Button
+              label={t('help.feedback.send')}
+              disabled={rating < 1}
+              onPress={send}
+              testID="help.feedback.send"
+            />
+            {sent ? (
+              <Text muted testID="help.feedback.done">
+                {t(sent === 'queued' ? 'help.feedback.queued' : 'help.feedback.sent')}
+              </Text>
+            ) : null}
+          </View>
+        )}
       </ScrollView>
     </SafeAreaView>
   );
