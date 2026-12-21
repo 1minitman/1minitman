@@ -7029,6 +7029,16 @@ export interface components {
         AdminPrivacyRequestReject: {
             reason: string;
         };
+        AdminPrivacyRequestReveal: {
+            /** Format: uuid */
+            request_id: string;
+            contact_email: string | null;
+            /** Format: date-time */
+            reveal_until: string;
+        };
+        AdminPrivacyRequestRevealRequest: {
+            reason: string;
+        };
         AdminDataExportPage: {
             items: components["schemas"]["AdminDataExport"][];
             next_cursor: string | null;
