@@ -57,6 +57,8 @@ test.describe('navigation', () => {
     const headings: Record<string, string> = {
       '/access/sessions': 'Sessions',
       '/platform/flags': 'Flags',
+      // A27 (P-0741): the item "Inbox" in the Support group opens the page "Support inbox".
+      '/support/inbox': 'Support inbox',
     };
 
     for (const item of items) {
