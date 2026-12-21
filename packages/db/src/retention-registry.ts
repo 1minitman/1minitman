@@ -96,6 +96,23 @@ export const RETENTION_REGISTRY: readonly RetentionRule[] = [
     then: 'Expired; rows purged at 30 days',
     jobs: ['share_links.expire', 'retention.purge'],
   }),
+  // Not 1MM-DB-06 §5 rows: MOD-12's groups and invites ([DD §7], TRX-058; P-0765; GAP-MOD12-12).
+  {
+    id: 'groups_deleted',
+    data: 'groups (deleted), with their rules, members, invites, messages and meet-ups',
+    keptFor: '30 days after deletion',
+    then: 'Hard-deleted; kept while a check-in location, an open escalation or case, or a legal hold remains',
+    jobs: ['retention.purge'],
+    source: 'P-0765 ([DD §7], TRX-058; GAP-MOD12-12); not in 1MM-DB-06 §5',
+  },
+  {
+    id: 'group_invites',
+    data: 'group_invites',
+    keptFor: '90 days after sending',
+    then: 'Deleted; kept while a legal hold covers the inviter or the invitee',
+    jobs: ['retention.purge'],
+    source: 'P-0765 ([DD §7], TRX-058; GAP-MOD12-12); not in 1MM-DB-06 §5',
+  },
   row(11, {
     id: 'pair_cooldowns',
     data: 'pair_cooldowns',

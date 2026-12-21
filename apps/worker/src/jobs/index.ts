@@ -55,6 +55,7 @@ import { livenessTemplateSettingsFromProcess } from '../verification/liveness-te
 import { createMediaTranscribe } from './media-transcribe';
 import { createRetentionPurge } from './retention-purge';
 import { mediaRetentionPart } from '../media/purge';
+import { deletedGroupsRetentionPart, groupInvitesRetentionPart } from '../retention/group-purges';
 import {
   authRecordsRetentionPart,
   meetupSharesRetentionPart,
@@ -111,6 +112,9 @@ export const retentionParts: RetentionPart[] = [
     storage: mediaStorageFromProcess,
     appEnv: process.env.APP_ENV ?? 'local',
   }),
+  // MOD-12-WRK-01 (P-0765): deleted groups after 30 days, invites after 90 ([DD §7]).
+  deletedGroupsRetentionPart(),
+  groupInvitesRetentionPart(),
 ];
 
 /**
