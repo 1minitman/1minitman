@@ -38,6 +38,7 @@ import { Route as PlatformVendorsRouteImport } from './routes/platform.vendors'
 import { Route as PlatformWebhooksRouteImport } from './routes/platform.webhooks'
 import { Route as SignInIndexRouteImport } from './routes/sign-in.index'
 import { Route as SignInMfaRouteImport } from './routes/sign-in.mfa'
+import { Route as SupportMacrosRouteImport } from './routes/support.macros'
 import { Route as AccessAdminsIndexRouteImport } from './routes/access.admins.index'
 import { Route as AccessAdminsAdminIdRouteImport } from './routes/access.admins.$adminId'
 import { Route as AccessAdminsInviteRouteImport } from './routes/access.admins.invite'
@@ -207,6 +208,11 @@ const SignInMfaRoute = SignInMfaRouteImport.update({
   path: '/sign-in/mfa',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SupportMacrosRoute = SupportMacrosRouteImport.update({
+  id: '/support/macros',
+  path: '/support/macros',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AccessAdminsIndexRoute = AccessAdminsIndexRouteImport.update({
   id: '/access/admins/',
   path: '/access/admins/',
@@ -356,6 +362,7 @@ export interface FileRoutesByFullPath {
   '/platform/vendors': typeof PlatformVendorsRoute
   '/platform/webhooks': typeof PlatformWebhooksRoute
   '/sign-in/mfa': typeof SignInMfaRoute
+  '/support/macros': typeof SupportMacrosRoute
   '/members/': typeof MembersIndexRoute
   '/sign-in/': typeof SignInIndexRoute
   '/access/admins/$adminId': typeof AccessAdminsAdminIdRoute
@@ -410,6 +417,7 @@ export interface FileRoutesByTo {
   '/platform/vendors': typeof PlatformVendorsRoute
   '/platform/webhooks': typeof PlatformWebhooksRoute
   '/sign-in/mfa': typeof SignInMfaRoute
+  '/support/macros': typeof SupportMacrosRoute
   '/members': typeof MembersIndexRoute
   '/sign-in': typeof SignInIndexRoute
   '/access/admins/$adminId': typeof AccessAdminsAdminIdRoute
@@ -465,6 +473,7 @@ export interface FileRoutesById {
   '/platform/vendors': typeof PlatformVendorsRoute
   '/platform/webhooks': typeof PlatformWebhooksRoute
   '/sign-in/mfa': typeof SignInMfaRoute
+  '/support/macros': typeof SupportMacrosRoute
   '/members/': typeof MembersIndexRoute
   '/sign-in/': typeof SignInIndexRoute
   '/access/admins/$adminId': typeof AccessAdminsAdminIdRoute
@@ -521,6 +530,7 @@ export interface FileRouteTypes {
     | '/platform/vendors'
     | '/platform/webhooks'
     | '/sign-in/mfa'
+    | '/support/macros'
     | '/members/'
     | '/sign-in/'
     | '/access/admins/$adminId'
@@ -575,6 +585,7 @@ export interface FileRouteTypes {
     | '/platform/vendors'
     | '/platform/webhooks'
     | '/sign-in/mfa'
+    | '/support/macros'
     | '/members'
     | '/sign-in'
     | '/access/admins/$adminId'
@@ -629,6 +640,7 @@ export interface FileRouteTypes {
     | '/platform/vendors'
     | '/platform/webhooks'
     | '/sign-in/mfa'
+    | '/support/macros'
     | '/members/'
     | '/sign-in/'
     | '/access/admins/$adminId'
@@ -684,6 +696,7 @@ export interface RootRouteChildren {
   PlatformVendorsRoute: typeof PlatformVendorsRoute
   PlatformWebhooksRoute: typeof PlatformWebhooksRoute
   SignInMfaRoute: typeof SignInMfaRoute
+  SupportMacrosRoute: typeof SupportMacrosRoute
   MembersIndexRoute: typeof MembersIndexRoute
   SignInIndexRoute: typeof SignInIndexRoute
   AccessAdminsAdminIdRoute: typeof AccessAdminsAdminIdRoute
@@ -916,6 +929,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SignInMfaRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/support/macros': {
+      id: '/support/macros'
+      path: '/support/macros'
+      fullPath: '/support/macros'
+      preLoaderRoute: typeof SupportMacrosRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/access/admins/': {
       id: '/access/admins/'
       path: '/access/admins'
@@ -1108,6 +1128,7 @@ const rootRouteChildren: RootRouteChildren = {
   PlatformVendorsRoute: PlatformVendorsRoute,
   PlatformWebhooksRoute: PlatformWebhooksRoute,
   SignInMfaRoute: SignInMfaRoute,
+  SupportMacrosRoute: SupportMacrosRoute,
   MembersIndexRoute: MembersIndexRoute,
   SignInIndexRoute: SignInIndexRoute,
   AccessAdminsAdminIdRoute: AccessAdminsAdminIdRoute,
