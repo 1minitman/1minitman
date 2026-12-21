@@ -310,6 +310,55 @@ describe.skipIf(!url)('bans and unbans from cases and appeals (P-0681)', () => {
     expect(decided?.n).toBe(1);
   });
 
+  test('P-0680: an executed case ban closes the automatic restriction the case held, quietly (no N35), in the ledger and the audit', async () => {
+    const { memberId, caseId } = await memberWithCase(lead);
+    // As abuse.auto_restrict leaves it: a system restriction, no end, whose ledger row names the case.
+    const [auto] = await database.db.execute<{ id: string }>(sql`
+      INSERT INTO moderation_actions (case_id, actor_kind, target_user_id, target_type, target_id,
+                                      action, reason_code, note)
+      VALUES (${caseId}::uuid, 'system', ${memberId}::uuid, 'user', ${memberId}::uuid, 'restrict',
+              'abuse_rule', 'abuse rule synthetic v1 on message')
+      RETURNING id::text AS id`);
+    const [restriction] = await database.db.execute<{ id: string }>(sql`
+      INSERT INTO account_restrictions (user_id, kind, source, reason_code, action_id, ends_at)
+      VALUES (${memberId}::uuid, 'restricted', 'rules_engine', 'abuse_rule', ${auto!.id}::uuid, NULL)
+      RETURNING id::text AS id`);
+    await database.db.execute(sql`
+      UPDATE users SET status = 'restricted' WHERE id = ${memberId}::uuid`);
+    const answer = await store.decide(caseActor(lead), caseId, banDecision(reasonCode));
+    expect(answer.kind).toBe('pending_approval');
+    const approvalId = (answer as { approvalId: string }).approvalId;
+    const liftedAt = async () => {
+      const [row] = await database.db.execute<{ lifted: boolean; by: string | null }>(sql`
+        SELECT lifted_at IS NOT NULL AS lifted, lifted_by::text AS by
+          FROM account_restrictions WHERE id = ${restriction!.id}::uuid`);
+      return { ...row! };
+    };
+    // Waiting for the second admin, the restriction still holds.
+    expect(await liftedAt()).toEqual({ lifted: false, by: null });
+
+    await approve(approvalId);
+    expect(await memberStatus(memberId)).toBe('banned');
+    expect(await liftedAt()).toEqual({ lifted: true, by: lead.adminId });
+    const ledger = await database.db.execute<{ action: string; reverses: string | null }>(sql`
+      SELECT action::text AS action, reverses_action_id::text AS reverses FROM moderation_actions
+       WHERE target_user_id = ${memberId}::uuid AND case_id = ${caseId}::uuid
+       ORDER BY created_at, id`);
+    expect(ledger.map((r) => ({ ...r }))).toContainEqual({
+      action: 'lift_restriction',
+      reverses: auto!.id,
+    });
+    const [notices] = await database.db.execute<{ n: number }>(sql`
+      SELECT count(*)::int AS n FROM notifications
+       WHERE user_id = ${memberId}::uuid AND template_code = 'N35'`);
+    expect(notices!.n).toBe(0);
+    const [audited] = await database.db.execute<{ n: number }>(sql`
+      SELECT count(*)::int AS n FROM admin_audit_log
+       WHERE action = 'member.restriction.lift' AND target_id = ${memberId}
+         AND approval_id = ${approvalId}::uuid`);
+    expect(audited!.n).toBe(1);
+  });
+
   test('a reviewer without users.ban is refused 403 and told to escalate; a lead files the same ban', async () => {
     const { memberId, caseId } = await memberWithCase(reviewer);
     const refused = await store
