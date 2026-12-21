@@ -1432,7 +1432,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/v1/privacy/requests/{id}/rectify-birth-date": {
+    "/admin/v1/privacy/requests/{id}/withdraw": {
         parameters: {
             query?: never;
             header?: never;
@@ -1442,8 +1442,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Ask to rectify a member’s birth date from a privacy request
-         * @description MOD-16 rule 28 (P-0757, migration 0221): an approval request (202) under `privacy.rectify` (reason, step-up, a second holder approves; the requester cannot). The request must be of kind `rectify` for the field `birth_date`, open or in progress, name a member, have the requester’s identity recorded when not made in the app (rule 22) and carry evidence (GAP-MOD16-58). Refused with 409 `illegal_state` while a legal hold (live or pending) covers the member or an age check of the member is open, for the same date, or for a date not after 1900 or in the future; 409 `minor_at_sign_up` when the date makes the member under 18 on the day the birth date was locked (use the age check). Checked when asked and again when approved; the approval also completes the request. Both dates are masked in the audit rows. Audited as `privacy.request.birth_date_rectify.request`, then `privacy.request.birth_date_rectify`.
+         * Record that the requester withdrew a privacy request
+         * @description GAP-MOD16-45 (P-0758, migration 0220): an open or in-progress request becomes `withdrawn`, closed like a completed one, with the requester’s reason added to `notes`. Its exports not yet built (`requested`, `held`) are deleted in the same transaction; one being built refuses (409, try once the build ends). An `erase_sensitive` request opened in the app by a consent withdrawal is refused (409): rule 10 erases those answers, and granting the consent again is the member’s way back. Audited as `privacy.request.withdraw`.
          */
         post: {
             parameters: {
@@ -1458,17 +1458,17 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["AdminBirthDateRectify"];
+                    "application/json": components["schemas"]["AdminPrivacyRequestWithdraw"];
                 };
             };
             responses: {
-                /** @description Sent for approval. */
-                202: {
+                /** @description Withdrawn. */
+                200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["AdminApprovalAccepted"];
+                        "application/json": components["schemas"]["AdminPrivacyRequest"];
                     };
                 };
                 /** @description `idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request */
@@ -1507,7 +1507,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `illegal_state`: Illegal state; `minor_at_sign_up`: Minor at sign-up */
+                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `illegal_state`: Illegal state */
                 409: {
                     headers: {
                         [name: string]: unknown;

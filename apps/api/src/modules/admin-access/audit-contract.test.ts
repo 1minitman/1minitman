@@ -746,6 +746,7 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   'POST /admin/v1/groups/{id}/pause': mod12(['group.pause']),
   'POST /admin/v1/groups/{id}/resume': mod12(['group.resume']),
   'POST /admin/v1/groups/{id}/remove': mod12(['group.remove']),
+  'POST /admin/v1/groups/{id}/dismiss-reports': mod12(['group.reports.dismiss']),
   'POST /admin/v1/groups/{id}/transfer': mod12(['group.transfer']),
   'POST /admin/v1/groups/{id}/request-rename': mod12(['group.reject_name']),
   'POST /admin/v1/groups/{id}/members/{userId}/remove': mod12(['group.member_remove']),
@@ -987,12 +988,12 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     writes: [['privacy.request.reject']],
     proof: PRIVACY_REQUESTS_PROOF,
   },
-  // P-0757 (MOD-16 rule 28): birth-date rectification under `privacy.rectify` (four eyes).
-  'POST /admin/v1/privacy/requests/{id}/rectify-birth-date': gated(
-    'privacy.request.birth_date_rectify',
-    "MOD-16's own tests (privacy/privacy-rectify.integration.test.ts)",
-    'MOD-16',
-  ),
+  // P-0758 (GAP-MOD16-45): the requester's withdrawal, recorded by the DPO.
+  'POST /admin/v1/privacy/requests/{id}/withdraw': {
+    module: 'MOD-16',
+    writes: [['privacy.request.withdraw']],
+    proof: PRIVACY_REQUESTS_PROOF,
+  },
   // P-0713 (GAP-MOD16-55): the audited reveal of a requester's address, as MOD-05's.
   'POST /admin/v1/privacy/requests/{id}/reveal': {
     module: 'MOD-16',
@@ -1374,8 +1375,9 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus MOD-16-API-05a's legal-hold place and release requests (P-0702).
     // Plus MOD-16-API-05b's four privacy request writes (P-0703).
     // Plus the privacy request reveal (P-0713).
-    // Plus the birth-date rectification request (P-0757).
-    expect(writes.length).toBe(251);
+    // Plus A18's dismiss-reports (P-0746).
+    // Plus the privacy request withdrawal (P-0758).
+    expect(writes.length).toBe(252);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
