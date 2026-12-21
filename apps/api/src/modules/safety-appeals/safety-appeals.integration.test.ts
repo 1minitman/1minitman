@@ -9,7 +9,7 @@ import {
   adminUsers,
 } from '@1minitman/db/schema';
 import { withSharedTablesLock } from '@1minitman/db/test-support';
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import postgres from 'postgres';
 import { createApp } from '../../app';
 import { createAdminGuards } from '../../platform/auth';
@@ -530,6 +530,22 @@ describe.skipIf(!url)('A16 appeals on PostgreSQL', () => {
       pendingCredits.credit(tx, { ...window, days: 2, reason: 'suspension_overturned' }),
     ).catch((error: unknown) => error);
     expect((refused as { code?: string }).code).toBe('dependency_unavailable');
+  });
+
+  test('rule 16 for appeals: evidence needs a fresh step-up; a stale one is 403 reauth_required and audits nothing', async () => {
+    const one = await appealed('suspended');
+    const stepUp = (at: SQL) =>
+      database.db.execute(sql`
+        UPDATE admin_sessions SET reauth_at = ${at} WHERE admin_id = ${decider.adminId}::uuid`);
+    await stepUp(sql`now() - interval '1 hour'`);
+    try {
+      const res = await call(decider, 'POST', `/appeals/${one.appealId}/evidence`, { reason });
+      expect(res.status).toBe(403);
+      expect((await json(res)).reason).toBe('reauth_required');
+      expect(await auditOf(one.appealId)).toEqual([]);
+    } finally {
+      await stepUp(sql`now()`);
+    }
   });
 
   test('evidence: frozen screenshots, signed, watermarked, no-store, one audit row per open', async () => {

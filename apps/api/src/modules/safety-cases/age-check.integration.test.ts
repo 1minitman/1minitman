@@ -217,7 +217,7 @@ describe.skipIf(!url)('A14 age check on PostgreSQL', () => {
     ]);
   });
 
-  test('a request hides the profile as age_check, waits the case, writes the ledger and the audit', async () => {
+  test('rule 19: a request hides the profile as age_check, waits the case, writes the ledger and the audit', async () => {
     const me = await admin();
     const subject = await member();
     const caseId = await reportCase(subject, me);
@@ -344,7 +344,7 @@ describe.skipIf(!url)('A14 age check on PostgreSQL', () => {
     });
   });
 
-  test('failed: banned with reason minor through MOD-05; the profile stays hidden; 202 when sent for approval', async () => {
+  test('rule 19: failed: banned with reason minor through MOD-05; the profile stays hidden; 202 when sent for approval', async () => {
     const me = await admin();
     const results: unknown[] = [];
     for (const mode of ['applied', 'pending'] as const) {
