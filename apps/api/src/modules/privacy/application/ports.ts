@@ -256,8 +256,6 @@ export interface AdminPrivacyRequestStore {
   ): Promise<AdminPrivacyRequestWrite>;
   complete(context: AuditContext, id: string, note: string): Promise<AdminPrivacyRequestWrite>;
   reject(context: AuditContext, id: string, reason: string): Promise<AdminPrivacyRequestWrite>;
-  /** GAP-MOD16-45 (P-0758): the requester withdrew; unbuilt exports go, a building one refuses. */
-  withdraw(context: AuditContext, id: string, reason: string): Promise<AdminPrivacyRequestWrite>;
   /**
    * The requester's address, unmasked, with the `privacy.request.reveal` row naming the field
    * (P-0713, GAP-MOD16-55); null for an unknown request, after its `.denied` row.

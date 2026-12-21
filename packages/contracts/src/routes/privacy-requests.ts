@@ -7,7 +7,6 @@ import {
   AdminPrivacyRequestCreateSchema,
   AdminPrivacyRequestPatchSchema,
   AdminPrivacyRequestRejectSchema,
-  AdminPrivacyRequestWithdrawSchema,
   AdminPrivacyRequestRevealRequestSchema,
   AdminPrivacyRequestRevealSchema,
   AdminPrivacyRequestSchema,
@@ -164,29 +163,6 @@ export const adminPrivacyRequestRejectRoute = createRoute({
   responses: {
     ...problemResponses(...WRITE_PROBLEMS, 'not_found', 'illegal_state'),
     200: { description: 'Rejected.', content: json(AdminPrivacyRequestSchema) },
-  },
-});
-
-export const adminPrivacyRequestWithdrawRoute = createRoute({
-  ...admin,
-  method: 'post',
-  path: '/privacy/requests/{id}/withdraw',
-  summary: 'Record that the requester withdrew a privacy request',
-  description:
-    'GAP-MOD16-45 (P-0758, migration 0220): an open or in-progress request becomes `withdrawn`, ' +
-    'closed like a completed one, with the requester’s reason added to `notes`. Its exports not ' +
-    'yet built (`requested`, `held`) are deleted in the same transaction; one being built refuses ' +
-    '(409, try once the build ends). An `erase_sensitive` request opened in the app by a consent ' +
-    'withdrawal is refused (409): rule 10 erases those answers, and granting the consent again is ' +
-    'the member’s way back. Audited as `privacy.request.withdraw`.',
-  request: {
-    params: AdminPrivacyRequestIdParamsSchema,
-    headers: IdempotencyHeadersSchema,
-    body: { content: json(AdminPrivacyRequestWithdrawSchema), required: true },
-  },
-  responses: {
-    ...problemResponses(...WRITE_PROBLEMS, 'not_found', 'illegal_state'),
-    200: { description: 'Withdrawn.', content: json(AdminPrivacyRequestSchema) },
   },
 });
 

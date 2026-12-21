@@ -6,7 +6,6 @@ import {
   adminPrivacyRequestRevealRoute,
   adminPrivacyRequestRoute,
   adminPrivacyRequestsRoute,
-  adminPrivacyRequestWithdrawRoute,
 } from '@1minitman/contracts/routes';
 import { currentAdmin, type AdminGuards } from '../../../platform/auth';
 import { ProblemError } from '../../../platform/errors';
@@ -49,7 +48,6 @@ export const mountAdminPrivacyRequestRoutes = (
   router.on('PATCH', '/privacy/requests/:id', guard, idempotent(deps.idempotency));
   router.on('POST', '/privacy/requests/:id/complete', guard, idempotent(deps.idempotency));
   router.on('POST', '/privacy/requests/:id/reject', guard, idempotent(deps.idempotency));
-  router.on('POST', '/privacy/requests/:id/withdraw', guard, idempotent(deps.idempotency));
   // P-0713: the reveal's guard is `users.pii.read` (its reason and step-up flags); the handler
   // asks for `privacy.requests` too. No Idempotency-Key: a value is never kept for a replay.
   router.on('POST', '/privacy/requests/:id/reveal', deps.guards.requireAdmin('users.pii.read'));
@@ -123,17 +121,6 @@ export const mountAdminPrivacyRequestRoutes = (
   router.openapi(adminPrivacyRequestRejectRoute, async (c) => {
     const { reason } = c.req.valid('json');
     const result = await store().reject(
-      auditContextFrom(c, { permissionKey: PERMISSION, reason }),
-      c.req.valid('param').id.toLowerCase(),
-      reason,
-    );
-    return c.json(answer(result), 200);
-  });
-
-  // P-0758 (GAP-MOD16-45): the requester withdrew; the DPO records it with their reason.
-  router.openapi(adminPrivacyRequestWithdrawRoute, async (c) => {
-    const { reason } = c.req.valid('json');
-    const result = await store().withdraw(
       auditContextFrom(c, { permissionKey: PERMISSION, reason }),
       c.req.valid('param').id.toLowerCase(),
       reason,
