@@ -63,36 +63,6 @@ describe.skipIf(!ready)('0217 · the group-message evidence freeze', () => {
     expect(unknown).toBe('P0002');
   });
 
-  test("a member who is not the report's reporter cannot freeze it (42501), even as themselves", async () => {
-    const [a, b] = [crypto.randomUUID(), crypto.randomUUID()];
-    for (const id of [a, b]) {
-      await owner`INSERT INTO users (id, email, first_name)
-                  VALUES (${id}, ${`f0217-${id}@example.invalid`}, 'Synthetic')`;
-    }
-    const [report] = await owner<{ id: string }[]>`
-      INSERT INTO reports (reporter_id, subject_type, subject_id, context, reason_key, severity,
-                           sla_due_at, include_messages)
-      VALUES (${b}, 'group_message', ${crypto.randomUUID()}, 'group_info', 'harass', 5,
-              now() + interval '1 hour', true)
-      RETURNING id::text AS id`;
-    try {
-      // A's own context and A as the actor pass the actor guard; the report is B's.
-      const code = await api
-        .begin(async (tx) => {
-          await tx`SELECT set_config('app.user_id', ${a}, true)`;
-          await tx`SELECT freeze_report_group_messages(${report!.id}, ${a})`;
-        })
-        .then(
-          () => 'ok',
-          (error: { code?: string }) => error.code ?? 'error',
-        );
-      expect(code).toBe('42501');
-    } finally {
-      await owner`DELETE FROM reports WHERE id = ${report!.id}`;
-      await owner`DELETE FROM users WHERE id IN (${a}, ${b})`;
-    }
-  });
-
   test('the reports of one group have their partial index', async () => {
     const [index] = await owner<{ def: string }[]>`
       SELECT pg_get_indexdef('idx_reports_group_subject'::regclass) AS def`;

@@ -161,19 +161,6 @@ const detailOf = async (tx: Reader, groupId: string) => {
   };
 };
 
-/**
- * The open review cases opened by reports of the group (P-0738, coordinator Q5 (c)): sourced on
- * their first report, found through the reports' subject. Locked for the decision.
- */
-const openReportCases = (tx: Tx, groupId: string) =>
-  tx.execute<{ id: string }>(sql`
-    SELECT c.id::text AS id FROM moderation_cases c
-      JOIN reports r ON c.source_table = 'reports' AND r.id = c.source_id
-     WHERE c.kind = 'group_review' AND r.subject_type = 'group' AND r.subject_id = ${groupId}::uuid
-       AND c.status IN ('queued', 'claimed')
-     ORDER BY c.id
-       FOR UPDATE OF c`);
-
 /** The open review case decided, and the ledger row of the decision (insert-only). */
 const decide = async (
   tx: Tx,
@@ -186,7 +173,13 @@ const decide = async (
   // P-0738 (coordinator, Q5 (c)): the open review cases opened by reports of this group, sourced
   // on their first report, are decided with it; their reports are resolved (the group removed:
   // actioned; approved: dismissed).
-  const reported = await openReportCases(tx, row.id);
+  const reported = await tx.execute<{ id: string }>(sql`
+    SELECT c.id::text AS id FROM moderation_cases c
+      JOIN reports r ON c.source_table = 'reports' AND r.id = c.source_id
+     WHERE c.kind = 'group_review' AND r.subject_type = 'group' AND r.subject_id = ${row.id}::uuid
+       AND c.status IN ('queued', 'claimed')
+     ORDER BY c.id
+       FOR UPDATE OF c`);
   await decideCases(tx, [...open.map((c) => c.id), ...reported.map((c) => c.id)], action);
   if (reported.length > 0) {
     await tx.execute(sql`
@@ -359,48 +352,6 @@ export const postgresGroupsAdminStore = (database: Database): GroupsAdminStore =
         before: { owner_id: row.owner_id },
         after: { owner_id: userId },
         plain: ['owner_id'],
-      });
-      return detailOf(tx, groupId);
-    }),
-
-  dismissReports: (actor, groupId) =>
-    audited(database, actor, async (tx, audit) => {
-      const row = await loadForWrite(tx, actor, groupId);
-      // P-0746 (GAP-MOD12-48): the group is kept as it is; only its reports are closed.
-      const open = await openReportCases(tx, groupId);
-      if (open.length === 0) {
-        throw new ProblemError('illegal_state', {
-          detail: 'No report of this group is waiting for a decision.',
-        });
-      }
-      const ids = open.map((c) => c.id);
-      await decideCases(tx, ids, 'dismiss');
-      const reason = actor.context.reason ?? '';
-      // One ledger row per case (insert-only), as a dismissal from A14 writes.
-      await tx.execute(sql`
-        INSERT INTO moderation_actions (case_id, actor_kind, admin_id, target_user_id, target_type,
-                                        target_id, action, reason_code, note)
-        SELECT c, 'admin', ${actor.adminId}::uuid, NULL, 'group', ${groupId}::uuid, 'dismiss',
-               'dismiss', ${reason}
-          FROM unnest(${`{${ids.join(',')}}`}::uuid[]) AS c`);
-      const dismissed = await tx.execute<{ id: string }>(sql`
-        UPDATE reports
-           SET status = 'dismissed', resolution_code = 'dismiss', resolved_at = now(),
-               updated_at = now()
-         WHERE case_id = ANY(${`{${ids.join(',')}}`}::uuid[])
-           AND status NOT IN ('actioned', 'dismissed', 'duplicate')
-        RETURNING id::text AS id`);
-      await audit({
-        action: 'group.reports.dismiss',
-        targetType: 'group',
-        targetId: groupId,
-        before: { status: row.status, open_report_cases: ids.length },
-        after: {
-          status: row.status,
-          open_report_cases: 0,
-          reports_dismissed: dismissed.length,
-        },
-        plain: ['status', 'open_report_cases', 'reports_dismissed'],
       });
       return detailOf(tx, groupId);
     }),
