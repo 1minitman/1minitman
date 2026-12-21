@@ -33,11 +33,6 @@ export type { EnqueueNotification, EnqueueResult } from './notification-outbox';
 // MOD-16-API-05c (P-0704): the retention registry, from 1MM-DB-06 §5, read by A36 and the worker.
 export { RETENTION_REGISTRY, type RetentionRule } from './retention-registry';
 export {
-  CHECKIN_LOCATION_DAYS,
-  expiredCheckinLocations,
-  OPEN_ESCALATION_STATUSES,
-} from './checkin-location';
-export {
   forgetDevicePushTokens,
   forgetEndedSessionsPushTokens,
   forgetPushToken,

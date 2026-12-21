@@ -46,6 +46,25 @@ export {
   mountAdminDeletionRoutes,
   type AdminDeletionRoutesDeps,
 } from './http/admin-deletion-routes';
+// MOD-16-API-05a (TRX-480): A36 legal holds, placed and released through the approval engine.
+export type { AdminLegalHoldReads } from './application/ports';
+export {
+  createAdminLegalHoldReads,
+  LEGAL_HOLD_PLACE_ACTION,
+  LEGAL_HOLD_RELEASE_ACTION,
+  registerLegalHoldExecutors,
+} from './infrastructure/legal-holds';
+export {
+  mountAdminLegalHoldRoutes,
+  type AdminLegalHoldRoutesDeps,
+} from './http/admin-legal-hold-routes';
+// MOD-16-API-05b (TRX-481): the A36 privacy request register.
+export type { AdminPrivacyRequestStore } from './application/ports';
+export { createAdminPrivacyRequestStore } from './infrastructure/admin-privacy-request-store';
+export {
+  mountAdminPrivacyRequestRoutes,
+  type AdminPrivacyRequestRoutesDeps,
+} from './http/admin-privacy-request-routes';
 // MOD-16-API-05c (TRX-482): A36 Retention (the registry, runs and checks) and Biometrics (counts).
 export {
   createAdminRetentionReads,

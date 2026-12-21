@@ -1,4 +1,4 @@
-import { expiredCheckinLocations, RETENTION_REGISTRY, type Database } from '@1minitman/db';
+import { RETENTION_REGISTRY, type Database } from '@1minitman/db';
 import type {
   AdminPrivacyBiometricsSchema,
   AdminPrivacyRetentionSchema,
@@ -28,8 +28,8 @@ export const LIVENESS_VIDEO_MAX_DAYS = 30;
  * (coordinator, 20 Dec 2026).
  */
 export const FACE_TEMPLATE_VENDOR_GRACE_DAYS = 1;
-// DB-06 §5 row 9 (a check-in's location, "30 days after the meet-up"): its period and its holds
-// are `@1minitman/db`'s `expiredCheckinLocations`, shared with `safety.location.purge` (P-0735).
+/** DB-06 §5 row 9: a check-in's location is kept "30 days after the meet-up". */
+export const CHECKIN_LOCATION_DAYS = 30;
 
 const days = (n: number) => sql`make_interval(days => ${n}::int)`;
 
@@ -74,13 +74,13 @@ export const RETENTION_CHECKS: readonly {
   },
   {
     id: 'checkin_locations_overdue',
-    description:
-      'Check-in locations kept past 30 days after the meet-up, other than those under a legal hold or an open escalation',
+    description: 'Check-in locations kept past 30 days after the meet-up',
     thresholdSource:
-      '1MM-DB-06 §5 row 9 (30 days after the meet-up) plus one daily run of safety.location.purge; legal holds and open escalations keep a location',
-    // Held rows (a legal hold, an open escalation) are kept on purpose and never count (P-0735).
-    query: sql`SELECT count(*)::int AS n
-                 FROM ${expiredCheckinLocations({ graceDays: DAILY_RUN_GRACE_DAYS })} AS expired`,
+      '1MM-DB-06 §5 row 9 (30 days after the meet-up) plus one daily run of safety.location.purge',
+    query: sql`SELECT count(*)::int AS n FROM safety_checkins c
+                 JOIN meetups m ON m.id = c.meetup_id
+                WHERE c.last_coarse_location IS NOT NULL
+                  AND m.starts_at < now() - ${days(CHECKIN_LOCATION_DAYS + DAILY_RUN_GRACE_DAYS)}`,
   },
 ];
 
