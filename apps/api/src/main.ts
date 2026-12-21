@@ -35,7 +35,9 @@ import {
   createLikes,
   createLikesSettings,
   createMatchViews,
+  createServedRecorder,
   createSpecProfiles,
+  memberLocalDay,
   postgresLikesReader,
   postgresHiddenProfiles,
   postgresMatchReader,
@@ -53,7 +55,7 @@ import {
   redisUnreadBadge,
   variantCardPhotoSigner,
 } from './modules/discovery';
-import { assertAppEnv, createDatabase } from '@1minitman/db';
+import { assertAppEnv, createDatabase, withMemberTx } from '@1minitman/db';
 import { INBOX_CHANGED_EVENT } from '@1minitman/contracts';
 import { RedisClient } from 'bun';
 import { createApp } from './app';
@@ -983,11 +985,23 @@ const onBadgeError = (error: unknown) =>
   logger.warn('unread badge update failed', {
     error: error instanceof Error ? error.message : String(error),
   });
+// GAP-MOD07-20 (P-0775, TRX-550): what D7 and D4 show joins the served set, so liking back works;
+// the reaction still spends the day's quota (rule 10). A failed add is logged; the read stands.
+const discoveryServedRecorder = createServedRecorder({
+  served: discovery.servedSet,
+  localDay: (memberId) =>
+    withMemberTx(database, memberId, (tx) => memberLocalDay(tx, memberId, new Date())),
+  onError: (error) =>
+    logger.warn('served set not updated', {
+      error: error instanceof Error ? error.message : String(error),
+    }),
+});
 const discoverySpecProfiles = createSpecProfiles({
   reader: postgresSpecProfileReader(database),
   signer: cardPhotoSigner,
   consent: specConsent,
   restrictions: postgresRestrictionCheck(database),
+  served: discoveryServedRecorder,
 });
 const discoveryLikes = createLikes({
   reader: postgresLikesReader(database),
@@ -995,6 +1009,7 @@ const discoveryLikes = createLikes({
   entitlements: memberEntitlements,
   badge: unreadBadge,
   onBadgeError,
+  served: discoveryServedRecorder,
 });
 const discoveryMatchViews = createMatchViews({
   reader: postgresMatchReader(database),
