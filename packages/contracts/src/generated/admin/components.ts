@@ -7836,6 +7836,9 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             updated_at: string;
+            member_nickname: string | null;
+            /** @enum {string|null} */
+            member_locale: "en" | "pcm" | "fr" | null;
             messages: components["schemas"]["AdminSupportMessage"][];
         };
         AdminSupportMessage: {
@@ -7890,6 +7893,20 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             updated_at: string;
+        };
+        SupportReplyMacroList: {
+            items: components["schemas"]["SupportReplyMacro"][];
+        };
+        SupportReplyMacro: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            body: {
+                en: string;
+                pcm?: string;
+                fr?: string;
+            };
+            topic_key: string | null;
         };
         SupportMacroCreate: {
             name: string;
