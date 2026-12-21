@@ -624,6 +624,24 @@ describe.skipIf(!url || !ownerUrl)('A14 reports on PostgreSQL', () => {
     expect(await reportRow(c.id)).toMatchObject({ status: 'open', duplicate_of: null });
   });
 
+  test('rule 17: the watermark names the viewing admin and the time of this open, fresh on each open', async () => {
+    const r = await report();
+    const open = async () => {
+      const before = Date.now();
+      const res = await call(global, 'POST', `/reports/${r.id}/evidence`, { reason });
+      expect(res.status).toBe(200);
+      const watermark = (await json(res)).watermark as { display_name: string; opened_at: string };
+      const at = Date.parse(watermark.opened_at);
+      expect(watermark.display_name).toBe('Rev global');
+      expect(at).toBeGreaterThanOrEqual(before - 1000);
+      expect(at).toBeLessThanOrEqual(Date.now() + 1000);
+      return watermark.opened_at;
+    };
+    const first = await open();
+    await Bun.sleep(5);
+    expect(await open()).not.toBe(first);
+  });
+
   test('rules 16–17: frozen evidence only, roles not names, signed media, no-store, one audit row per open with its reason', async () => {
     const r = await report();
     const [media] = await database.db.execute<{ id: string }>(sql`

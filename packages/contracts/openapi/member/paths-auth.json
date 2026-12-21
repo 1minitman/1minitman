@@ -1087,7 +1087,7 @@
           "Member auth"
         ],
         "summary": "E-mail a re-authentication code",
-        "description": "For members who re-authenticate with a code instead of a password (GAP-MOD03-44).",
+        "description": "For members who re-authenticate with a code instead of a password (GAP-MOD03-44). A suspended or banned member may too, for the data export (GAP-MOD03-113, TRX-005).",
         "security": [
           {
             "memberToken": []
@@ -1110,19 +1110,6 @@
             "x-problem-codes": [
               "unauthenticated",
               "session_expired"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`suspended`: Account suspended",
-            "x-problem-codes": [
-              "suspended"
             ],
             "content": {
               "application/problem+json": {
@@ -1209,7 +1196,7 @@
           "Member auth"
         ],
         "summary": "Re-authenticate this session",
-        "description": "The password, or the code from `reauth/start`, opens a 5-minute window in which sensitive endpoints accept this session (rule 25). A wrong password counts toward the sign-in pause.",
+        "description": "The password, or the code from `reauth/start`, opens a 5-minute window in which sensitive endpoints accept this session (rule 25). A wrong password counts toward the sign-in pause. A suspended or banned member may re-authenticate, for the data export (GAP-MOD03-113, TRX-005); their other routes still refuse them.",
         "security": [
           {
             "memberToken": []
@@ -1249,19 +1236,6 @@
               "unauthenticated",
               "session_expired",
               "invalid_credentials"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`suspended`: Account suspended",
-            "x-problem-codes": [
-              "suspended"
             ],
             "content": {
               "application/problem+json": {
