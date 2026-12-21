@@ -1,6 +1,8 @@
 import {
   BLOCK_SURFACES,
+  BlockedMemberPageSchema,
   BlockSchema,
+  HiddenMemberPageSchema,
   MemberOptionsPageSchema,
   MemberReportReasonOptionSchema,
   REPORT_CONTEXTS,
@@ -22,7 +24,11 @@ type Call = (
   path: string,
   init?: {
     body?: unknown;
-    params?: { path?: Record<string, string>; header?: Record<string, string> };
+    params?: {
+      path?: Record<string, string>;
+      header?: Record<string, string>;
+      query?: Record<string, string>;
+    };
   },
 ) => Promise<{ data?: unknown }>;
 /** The verbs these calls use, as `api` has them (tests pass their own). */
@@ -139,3 +145,42 @@ export const CHAT_CONTEXTS: readonly ReportContext[] = ['chat_actions', 'dm_thre
  * P-0749): no member route reads an upload's status, so H3 sends again, with the same key.
  */
 export const SCREENSHOT_WAITS_MS = [2000, 4000, 8000] as const;
+
+// ---- H5 Blocked & hidden (P-0751, TRX-528) ---------------------------------------------------
+
+export type BlockedPage = z.infer<typeof BlockedMemberPageSchema>;
+export type BlockedMember = BlockedPage['items'][number];
+export type HiddenPage = z.infer<typeof HiddenMemberPageSchema>;
+export type HiddenMember = HiddenPage['items'][number];
+
+export const BLOCKED_KEY = ['me', 'blocked'] as const;
+export const HIDDEN_KEY = ['me', 'hidden'] as const;
+
+export interface ListCalls {
+  /** `GET /v1/me/blocked`: live blocks the member made, newest first. */
+  blocked: (cursor: string | null) => Promise<BlockedPage>;
+  /** `GET /v1/me/hidden` (P-0752): people the member hid, newest first. */
+  hidden: (cursor: string | null) => Promise<HiddenPage>;
+  /** `DELETE /v1/me/hidden/{userId}`: they can show in My Specs again. */
+  unhide: (userId: string) => Promise<void>;
+}
+
+const pageQuery = (cursor: string | null) => (cursor ? { query: { cursor } } : {});
+
+export const createListCalls = (client: SafetyClient): ListCalls => ({
+  blocked: async (cursor) =>
+    parseResponse(
+      BlockedMemberPageSchema,
+      (await client.GET('/v1/me/blocked', { params: pageQuery(cursor) })).data,
+    ),
+  hidden: async (cursor) =>
+    parseResponse(
+      HiddenMemberPageSchema,
+      (await client.GET('/v1/me/hidden', { params: pageQuery(cursor) })).data,
+    ),
+  unhide: async (userId) => {
+    await client.DELETE('/v1/me/hidden/{userId}', { params: { path: { userId } } });
+  },
+});
+
+export const listCalls = createListCalls(api as unknown as SafetyClient);

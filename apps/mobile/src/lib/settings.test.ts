@@ -132,7 +132,11 @@ describe('D17 row rules', () => {
   });
 
   it('a row opens only a built screen', () => {
-    expect(SETTINGS_LINKS).toEqual({ security: '/settings/security' });
+    expect(SETTINGS_LINKS).toEqual({
+      security: '/settings/security',
+      // H5 (P-0751).
+      blocked: '/settings/blocked',
+    });
     expect(settingsLink('security')).toBe('/settings/security');
     expect(settingsLink('plan')).toBeNull();
     expect(settingsLink('plan', { plan: '/billing' })).toBe('/billing');
