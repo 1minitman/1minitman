@@ -31,6 +31,7 @@ import {
   createDiscoveryModule,
   databaseAppliedSpecConsent,
   createHideList,
+  HIDDEN_LIST,
   createLikes,
   createLikesSettings,
   createMatchViews,
@@ -274,6 +275,7 @@ import {
 } from './platform/auth';
 import { createRedisIdempotencyStore } from './platform/idempotency';
 import { createLogger } from './platform/logger';
+import { createCursorCodec } from './platform/pagination';
 import { createR2Storage, DEFAULT_DOWNLOAD_URL_SECONDS, r2ConfigFromEnv } from './platform/storage';
 import { createTranslationsModule, snapshotStoreFromEnv, icuProblem } from './modules/translations';
 import { createPlans, postgresPlansStore } from './modules/billing-plans';
@@ -1615,7 +1617,10 @@ const app = createApp({
     memberCalls: { flags: platformConfig.flags },
     discoveryReactions: discovery.reactions,
     // MOD-07-API-05: the hide list (H5).
-    discoveryHideList: createHideList(postgresHiddenProfiles(database)),
+    discoveryHideList: createHideList(postgresHiddenProfiles(database), {
+      codec: createCursorCodec({ ...HIDDEN_LIST, kind: 'timestamp' }),
+      signer: cardPhotoSigner,
+    }),
     // MOD-07-API-06: the likes summary and filter.
     discoveryLikesSettings: createLikesSettings({
       reader: postgresLikesReader(database),

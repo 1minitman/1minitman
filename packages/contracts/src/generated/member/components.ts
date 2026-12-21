@@ -1903,6 +1903,23 @@ export interface components {
                 checked_at: string;
             } | null;
         };
+        HiddenMemberPage: {
+            items: components["schemas"]["HiddenMember"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        HiddenMember: {
+            /** Format: uuid */
+            user_id: string;
+            nickname: string | null;
+            photo_url: string | null;
+            /** Format: date-time */
+            photo_url_expires_at: string | null;
+            /** Format: date-time */
+            hidden_at: string;
+        };
         LikesFilter: {
             sort: components["schemas"]["LikesSort"];
             kinds: components["schemas"]["LikesKind"][];
