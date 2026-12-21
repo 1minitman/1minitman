@@ -6884,71 +6884,150 @@ export interface components {
             /** Format: uuid */
             approver_id?: string;
         };
-        AdminPrivacyRetention: {
-            /** @description False when the job queue cannot be read (no worker yet, or no grant): runs are then null. */
-            runs_available: boolean;
-            rules: components["schemas"]["RetentionRule"][];
-            /** @description The four compliance checks, our proposal pending the specification (GAP-MOD16-57). */
-            checks: components["schemas"]["RetentionCheck"][];
+        AdminLegalHolds: {
+            items: components["schemas"]["AdminLegalHold"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
         };
-        RetentionRule: {
+        AdminLegalHold: {
+            /** Format: uuid */
             id: string;
-            data: string;
-            kept_for: string;
-            then: string;
-            source: string;
-            jobs: components["schemas"]["RetentionJob"][];
+            /** @description LH-nnn. */
+            public_ref: string;
+            scope_kind: components["schemas"]["LegalHoldScope"];
+            /** Format: uuid */
+            scope_id: string;
+            status: components["schemas"]["LegalHoldStatus"];
+            /** @description A hold still `pending_approval` whose placement request expired undecided. It keeps protecting its subject (fail-safe) until a release is approved (coordinator, 20 Dec 2026). */
+            approval_expired: boolean;
+            reason: string;
+            reference: string | null;
+            /** Format: uuid */
+            requested_by: string;
+            /**
+             * Format: uuid
+             * @description The placement request; once released, the release request.
+             */
+            approval_id: string | null;
+            /** Format: date-time */
+            placed_at: string;
+            /** Format: date-time */
+            review_at: string;
+            /** Format: date-time */
+            released_at: string | null;
+            /** Format: uuid */
+            released_by: string | null;
+            release_note: string | null;
         };
-        RetentionJob: {
-            name: string;
-            schedule: string | null;
-            cron: string | null;
+        /** @enum {string} */
+        LegalHoldScope: "user" | "report" | "conversation" | "contact_submission";
+        /** @enum {string} */
+        LegalHoldStatus: "pending_approval" | "live" | "rejected" | "released";
+        AdminLegalHoldPlace: {
+            scope_kind: components["schemas"]["LegalHoldScope"];
+            /** Format: uuid */
+            scope_id: string;
+            /** @description Why the data must be kept (5–2000 characters): the hold’s reason and the request’s. */
+            reason: string;
+            /** @description An outside reference (a case or order number); at most 200 characters. */
+            reference?: string;
             /**
              * Format: date-time
-             * @description From the cron when it is a simple daily, hourly or every-n-minutes one; else null.
+             * @description When the hold is reviewed; must be in the future (rule 27).
              */
-            next_run: string | null;
-            last_run: components["schemas"]["RetentionRun"];
-            failures_7d: number | null;
-            /** @description Not recorded by any job yet (GAP-MOD16-56): always null. */
-            rows_affected: null;
+            review_at: string;
+            /** Format: uuid */
+            approver_id?: string;
         };
-        RetentionRun: {
-            state: string;
-            /** Format: date-time */
-            created_on: string;
-            /** Format: date-time */
-            completed_on: string | null;
-        } | null;
-        RetentionCheck: {
+        AdminLegalHoldPatch: {
+            release: {
+                /** @description Why the hold ends (5–2000 characters): the release note and the request’s reason. */
+                note: string;
+            };
+            /** Format: uuid */
+            approver_id?: string;
+        };
+        AdminPrivacyRequests: {
+            items: components["schemas"]["AdminPrivacyRequest"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminPrivacyRequest: {
+            /** Format: uuid */
             id: string;
-            description: string;
-            threshold_source: string;
-            count: number;
+            /** @description PR-n. */
+            public_ref: string;
+            kind: components["schemas"]["PrivacyRequestKind"];
+            field: string | null;
+            status: components["schemas"]["PrivacyRequestStatus"];
+            source: components["schemas"]["PrivacyRequestSource"];
+            /** Format: uuid */
+            user_id: string | null;
+            /** @description The requester’s address, always masked: a full address is an audited reveal (GAP-MOD16-55; 1MM-DB-06 §9). */
+            contact_email: string | null;
+            contact_email_masked: boolean;
+            /** Format: uuid */
+            contact_submission_id: string | null;
+            /** Format: date-time */
+            identity_verified_at: string | null;
+            /** Format: date-time */
+            due_at: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            completed_at: string | null;
+            /** Format: uuid */
+            handled_by: string | null;
+            notes: string | null;
+            rejection_reason: string | null;
+            evidence_count: number;
             /**
-             * @description `pass` when the count is 0.
+             * Format: uuid
+             * @description For `erase_account`: the member’s scheduled or executed deletion of source `privacy_request` that this request completed into, if any.
+             */
+            deletion_id: string | null;
+        };
+        /** @enum {string} */
+        PrivacyRequestKind: "access" | "export" | "rectify" | "erase_account" | "erase_sensitive" | "object" | "restrict_processing";
+        /** @enum {string} */
+        PrivacyRequestStatus: "open" | "in_progress" | "completed" | "rejected";
+        /** @enum {string} */
+        PrivacyRequestSource: "app" | "web_form" | "email" | "admin";
+        AdminPrivacyRequestCreate: {
+            kind: components["schemas"]["PrivacyRequestKind"];
+            /**
+             * @description `email`: received at the privacy mailbox; `admin`: raised by staff.
              * @enum {string}
              */
-            result: "pass" | "fail";
+            source: "email" | "admin";
+            /** Format: uuid */
+            user_id?: string;
+            /** Format: email */
+            contact_email?: string;
+            field?: string;
+            notes?: string;
+            reason: string;
         };
-        AdminPrivacyBiometrics: {
-            templates: {
-                active: number;
-                deleted: number;
-                retained_for_ban: number;
-            };
-            withdrawals_30d: {
-                total: number;
-                /** @description Of those members, how many have no template left at the vendor. */
-                completed: number;
-            };
-            sessions_awaiting_video_deletion: number;
-            /** @description `privacy.ndpc_registration`; null until filed. */
-            ndpc_registration: {
-                reference: string | null;
-                filed_at: string | null;
-                tier: string | null;
-            } | null;
+        AdminPrivacyRequestPatch: {
+            /** @enum {string} */
+            status?: "in_progress";
+            notes?: string;
+            /**
+             * @description Records that the requester’s identity is confirmed (once). The request’s `held` exports become `requested` in the same transaction (GAP-MOD16-39).
+             * @enum {boolean}
+             */
+            identity_verified?: true;
+            reason: string;
+        };
+        AdminPrivacyRequestComplete: {
+            note: string;
+        };
+        AdminPrivacyRequestReject: {
+            reason: string;
         };
         AdminDataExportPage: {
             items: components["schemas"]["AdminDataExport"][];
@@ -7472,6 +7551,7 @@ export interface components {
             /** Format: uuid */
             shared_role_id: string | null;
             shared: boolean;
+            share_active: boolean | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
