@@ -41,6 +41,9 @@ const PROFILE: SpecProfile = {
   bio: 'Books and jollof.',
   distance_band: 'Within 5 km',
   shared_specs: ['Books'],
+  // P-0786: D4's clip and prompts (GAP-MOD07-12).
+  clip: null,
+  prompts: [],
 };
 const refusal = (reason: string, status: number) =>
   new AppError({
@@ -181,6 +184,27 @@ describe('D4 a spec profile', () => {
     await waitFor(() => expect(calls.hide).toHaveBeenCalledWith(ID));
     expect(useDeckStore.getState().gone.has(ID)).toBe(true);
     expect(mockRouter.back).toHaveBeenCalled();
+  });
+
+  it('Block and Report open H4 and H3 for this person, from this surface (P-0750)', async () => {
+    await open();
+    await screen.findByText('Amaka, 27');
+    await fireEvent.press(screen.getByTestId('spec.more'));
+    expect(screen.getByTestId('spec.block')).toHaveTextContent('Block Amaka');
+    await fireEvent.press(screen.getByTestId('spec.block'));
+    expect(mockRouter.push).toHaveBeenCalledWith({
+      pathname: '/block/[userId]',
+      params: { userId: ID, surface: 'spec_profile', name: 'Amaka' },
+    });
+    expect(screen.queryByTestId('spec.actions')).toBeNull();
+    await fireEvent.press(screen.getByTestId('spec.more'));
+    expect(screen.getByTestId('spec.report')).toHaveTextContent('Report Amaka');
+    await fireEvent.press(screen.getByTestId('spec.report'));
+    expect(mockRouter.push).toHaveBeenLastCalledWith({
+      pathname: '/report/[userId]',
+      params: { userId: ID, context: 'spec_profile', name: 'Amaka' },
+    });
+    expect(calls.hide).not.toHaveBeenCalled();
   });
 
   it('a refused hide says why; the sheet closes', async () => {

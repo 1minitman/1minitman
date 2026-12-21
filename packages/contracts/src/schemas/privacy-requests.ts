@@ -1,6 +1,7 @@
 import { z } from '@hono/zod-openapi';
 import { AdminReasonSchema } from './admin';
 import { cursorPage, CursorQuerySchema } from './pagination';
+import { PRIVACY_EVIDENCE_MAX_LISTED } from './privacy-evidence';
 import { boundedText } from './text';
 
 /*
@@ -135,6 +136,16 @@ export const AdminPrivacyRequestPatchSchema = z
           'Records that the requester’s identity is confirmed (once). The request’s `held` ' +
           'exports become `requested` in the same transaction (GAP-MOD16-39).',
       }),
+    evidence_media_ids: z
+      .array(z.uuid())
+      .max(PRIVACY_EVIDENCE_MAX_LISTED)
+      .optional()
+      .openapi({
+        description:
+          'The request’s evidence list, whole (P-0759, rule 28): processed files uploaded to this ' +
+          'request, each once. Only while the request is open or in progress. An id already on ' +
+          'the list may stay after its file was purged.',
+      }),
     reason: AdminReasonSchema,
   })
   .strict()
@@ -157,6 +168,16 @@ export const AdminPrivacyRequestWithdrawSchema = z
   .object({ reason: AdminReasonSchema })
   .strict()
   .openapi('AdminPrivacyRequestWithdraw');
+
+/** `POST /privacy/requests/{id}/rectify-birth-date` (P-0757, MOD-16 rule 28). */
+export const AdminBirthDateRectifySchema = z
+  .object({
+    birth_date: z.iso.date().openapi({ description: 'The corrected birth date (YYYY-MM-DD).' }),
+    reason: AdminReasonSchema,
+    approver_id: z.uuid().optional(),
+  })
+  .strict()
+  .openapi('AdminBirthDateRectify');
 
 /** `POST /privacy/requests/{id}/reveal`: the reason is required (P-0713; GAP-MOD16-55). */
 export const AdminPrivacyRequestRevealRequestSchema = z

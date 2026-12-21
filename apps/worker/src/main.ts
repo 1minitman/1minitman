@@ -17,6 +17,10 @@ import { createShutdown } from './platform/shutdown';
 import { MEDIA_POLL_INTERVAL_MS, pollMediaPipeline } from './media/poller';
 import { LIVENESS_POLL_INTERVAL_MS, pollLivenessTemplates } from './verification/poller';
 import { pollTranscriptions, TRANSCRIBE_POLL_INTERVAL_MS } from './media/transcribe-poller';
+import {
+  pollPrivacyEvidence,
+  PRIVACY_EVIDENCE_POLL_INTERVAL_MS,
+} from './media/privacy-evidence-poller';
 
 const env = loadEnv();
 const logger = createLogger(env.LOG_LEVEL, { service: 'worker' });
@@ -88,6 +92,14 @@ const transcriptions = startPollLoop({
   pass: () => pollTranscriptions({ database, queue: boss }),
 });
 
+// P-0759 (TRX-536): privacy request evidence the admin API marked `processing`.
+const privacyEvidence = startPollLoop({
+  name: 'privacy_evidence',
+  intervalMs: PRIVACY_EVIDENCE_POLL_INTERVAL_MS,
+  logger,
+  pass: () => pollPrivacyEvidence({ database, queue: boss }),
+});
+
 const shutdown = createShutdown({
   logger,
   steps: [
@@ -95,6 +107,7 @@ const shutdown = createShutdown({
     () => mediaPipeline.stop(),
     () => livenessTemplates.stop(),
     () => transcriptions.stop(),
+    () => privacyEvidence.stop(),
     () => boss.stop({ graceful: true, timeout: 20_000 }),
     () => reporter.flush(2_000),
     () => database.close(),

@@ -135,6 +135,7 @@ const LEGAL_HOLDS_PROOF =
   "MOD-16's own tests (privacy/privacy-legal-holds.integration.test.ts › placed pending at once, approved live by a second admin, released on approval; each audit row written)";
 const PRIVACY_REQUESTS_PROOF = "MOD-16's own tests (privacy/privacy-requests.integration.test.ts)";
 const PRIVACY_EXPORTS_PROOF = "MOD-16's own tests (privacy/privacy-exports.integration.test.ts)";
+const PRIVACY_EVIDENCE_PROOF = "MOD-16's own tests (privacy/privacy-evidence.integration.test.ts)";
 const mod06 = (proof: string[], ...writes: string[][]): Row => ({
   module: 'MOD-06',
   writes,
@@ -872,6 +873,19 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   // open one `report.evidence.view` row with its reason (rule 16); a refusal writes none.
   // MOD-17 security incidents register (MOD-17-API-05, P-0656, TRX-437): one action per write; a
   // refused write (step-up, If-Match, a step back) writes none.
+  // MOD-17-API-04 (P-0773, TRX-548): IP rules under `security.ip_lists` (four eyes); a PATCH asks
+  // for an update or a removal.
+  'POST /admin/v1/network/ip-rules': gated(
+    'security.ip_rule.create',
+    '../network-rules/network-rules.integration.test.ts',
+    'MOD-17',
+  ),
+  'PATCH /admin/v1/network/ip-rules/{id}': {
+    module: 'MOD-17',
+    writes: [['security.ip_rule.update.request'], ['security.ip_rule.remove.request']],
+    executes: 'security.ip_rule.update',
+    proof: '../network-rules/network-rules.integration.test.ts',
+  },
   'POST /admin/v1/network/incidents': {
     module: 'MOD-17',
     writes: [['security.incident.create'], []],
@@ -994,11 +1008,35 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     writes: [['privacy.request.withdraw']],
     proof: PRIVACY_REQUESTS_PROOF,
   },
+  // P-0757 (MOD-16 rule 28): birth-date rectification under `privacy.rectify` (four eyes).
+  'POST /admin/v1/privacy/requests/{id}/rectify-birth-date': gated(
+    'privacy.request.birth_date_rectify',
+    "MOD-16's own tests (privacy/privacy-rectify.integration.test.ts)",
+    'MOD-16',
+  ),
   // P-0713 (GAP-MOD16-55): the audited reveal of a requester's address, as MOD-05's.
   'POST /admin/v1/privacy/requests/{id}/reveal': {
     module: 'MOD-16',
     writes: [[], ['privacy.request.reveal'], ['privacy.request.reveal.denied']],
     proof: PRIVACY_REQUESTS_PROOF,
+  },
+
+  // P-0759 (TRX-536): privacy request evidence. The upload is audited; the complete only checks
+  // the upload (nothing to audit); the view is audited every time with its reason.
+  'POST /admin/v1/privacy/requests/{id}/evidence/upload-url': {
+    module: 'MOD-16',
+    writes: [['privacy.evidence.upload']],
+    proof: PRIVACY_EVIDENCE_PROOF,
+  },
+  'POST /admin/v1/privacy/requests/{id}/evidence/{evidenceId}/complete': {
+    module: 'MOD-16',
+    writes: [[]],
+    proof: PRIVACY_EVIDENCE_PROOF,
+  },
+  'POST /admin/v1/privacy/requests/{id}/evidence/{evidenceId}/view': {
+    module: 'MOD-16',
+    writes: [['privacy.evidence.view']],
+    proof: PRIVACY_EVIDENCE_PROOF,
   },
 
   // MOD-11 templates (MOD-11-API-04a, TRX-152): a create, and a PATCH that is either a direct
@@ -1377,7 +1415,10 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus the privacy request reveal (P-0713).
     // Plus A18's dismiss-reports (P-0746).
     // Plus the privacy request withdrawal (P-0758).
-    expect(writes.length).toBe(252);
+    // Plus the birth-date rectification request (P-0757).
+    // Plus the three privacy evidence writes: upload, complete and view (P-0759).
+    // Plus MOD-17-API-04's IP rule create and change requests (P-0773).
+    expect(writes.length).toBe(258);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

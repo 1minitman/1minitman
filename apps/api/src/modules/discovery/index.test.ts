@@ -9,6 +9,7 @@ describe('createDiscoveryModule', () => {
     outbox: { enqueue: () => Promise.resolve() },
     publish: () => Promise.resolve(),
     logger: createLogger('error'),
+    pendingCapture: { capture: () => Promise.resolve() },
   };
 
   test('defaults to the Redis served set', async () => {

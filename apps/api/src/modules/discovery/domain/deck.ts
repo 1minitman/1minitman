@@ -68,6 +68,30 @@ export const parseDistanceBands = (value: unknown): number[] => {
 };
 
 /**
+ * GAP-MOD07-06 (P-0777, TRX-552): `discovery.distance_steps_km` (migration 0224), the radii the
+ * scarcity card offers to widen to, ascending, within the preferences' 1–500 km. Unlike the card
+ * bands they go up to the preferences' maximum. A missing or invalid list gives null: no
+ * suggestion, never an error.
+ */
+export const DISTANCE_STEP_MAX_KM = 500;
+
+export const parseDistanceSteps = (value: unknown): number[] | null => {
+  if (!Array.isArray(value) || value.length === 0) return null;
+  let previous = 0;
+  for (const step of value) {
+    if (!Number.isInteger(step) || step <= previous || step > DISTANCE_STEP_MAX_KM) return null;
+    previous = step as number;
+  }
+  return value as number[];
+};
+
+/** The smallest step strictly above the member's saved radius; null at or past the last one. */
+export const suggestedDistance = (
+  currentKm: number,
+  steps: readonly number[] | null,
+): number | null => steps?.find((step) => step > currentKm) ?? null;
+
+/**
  * Rule 15: never a distance, only a band: the smallest band's upper bound in km that holds the
  * distance ("5"), or past the last band its bound with a plus ("100+"); null without a distance.
  */

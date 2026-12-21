@@ -19,15 +19,20 @@ jest.mock('@/lib/sentry', () => ({ reportError: jest.fn() }));
 // The upload pipeline has its own tests: here "add" hands back the next evidence id at once.
 let mockShotCount = 0;
 let mockShotState: unknown = null;
+let mockLateDone: (() => void) | null = null;
 jest.mock('@/lib/use-media-upload', () => ({
-  useMediaUpload: (onDone: (asset: { media_id: string }) => void) => ({
-    state: mockShotState,
-    busy: false,
-    start: async () => {
-      mockShotCount += 1;
-      onDone({ media_id: `0190f0f0-0000-7000-8000-00000000e00${mockShotCount}` });
-    },
-  }),
+  useMediaUpload: (onDone: (asset: { media_id: string }) => void) => {
+    // A finished upload that arrives after the list is full (P-0783).
+    mockLateDone = () => onDone({ media_id: '0190f0f0-0000-7000-8000-00000000e009' });
+    return {
+      state: mockShotState,
+      busy: false,
+      start: async () => {
+        mockShotCount += 1;
+        onDone({ media_id: `0190f0f0-0000-7000-8000-00000000e00${mockShotCount}` });
+      },
+    };
+  },
 }));
 jest.mock('@/lib/safety', () => ({
   ...jest.requireActual('@/lib/safety'),
@@ -216,5 +221,29 @@ describe('screenshots (P-0749)', () => {
     await show();
     await toDetails();
     expect(screen.getByTestId('h3.shots.error')).toHaveTextContent(/can't be added here right now/);
+  });
+});
+
+describe('guards (P-0783)', () => {
+  test('two presses before a re-render send one report (the in-flight guard)', async () => {
+    calls.report.mockReturnValue(new Promise(() => undefined));
+    await show();
+    await toDetails();
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('h3.send'));
+      fireEvent.press(screen.getByTestId('h3.send'));
+    });
+    expect(calls.report).toHaveBeenCalledTimes(1);
+  });
+
+  test('a sixth screenshot is never kept, even if an upload finishes late', async () => {
+    calls.report.mockResolvedValue({ public_ref: 'R-6', status: 'open' } as never);
+    await show();
+    await toDetails();
+    for (let n = 1; n <= 5; n += 1) await press('h3.shots.add');
+    // The Add button is gone at five; a late upload still calls onDone.
+    await act(async () => mockLateDone?.());
+    await press('h3.send');
+    expect(calls.report.mock.calls[0]?.[0].screenshotIds).toHaveLength(5);
   });
 });

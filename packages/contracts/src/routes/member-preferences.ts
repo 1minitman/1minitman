@@ -3,6 +3,7 @@ import {
   AnswersPutSchema,
   AnswersSchema,
   DiscoveryCountSchema,
+  PreferenceSetsSchema,
   PreferencesSchema,
 } from '../schemas/member-preferences';
 import { MEMBER_TOKEN_SECURITY, problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operation';
@@ -125,5 +126,23 @@ export const discoveryDraftCountRoute = createRoute({
       'rate_limited',
     ),
     200: { description: 'The count.', content: json(DiscoveryCountSchema) },
+  },
+});
+
+export const preferenceSetsRoute = createRoute({
+  tags: ['Member profile'],
+  security: MEMBER_TOKEN_SECURITY,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  method: 'get',
+  path: '/me/preference-sets',
+  summary: 'The preference sections P3 asks about',
+  description:
+    'P3 (GAP-MOD04-49, P-0779): the option sets with `in_preferences`, in the catalogue’s ' +
+    'order, for "open to" and the deal-breaker switches; read each set’s options with ' +
+    '`GET /v1/options/option-set.<key>`. A set that needs a consent (faith, genotype) is listed ' +
+    'only while the member’s latest record of that consent is a grant (rule 4).',
+  responses: {
+    ...problemResponses(...memberGuardProblems(), 'dependency_unavailable'),
+    200: { description: 'The sections.', content: json(PreferenceSetsSchema) },
   },
 });

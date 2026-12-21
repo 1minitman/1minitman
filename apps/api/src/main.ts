@@ -1,3 +1,5 @@
+import { createIpRuleReads, registerIpRuleExecutors } from './modules/network-rules';
+import { createIpRuleCheck, postgresIpRuleLoader } from './platform/ip-rules';
 import { postgresIncidents } from './modules/network-incidents';
 import {
   createMemberStatus,
@@ -35,7 +37,9 @@ import {
   createLikes,
   createLikesSettings,
   createMatchViews,
+  createServedRecorder,
   createSpecProfiles,
+  memberLocalDay,
   postgresLikesReader,
   postgresHiddenProfiles,
   postgresMatchReader,
@@ -47,13 +51,14 @@ import {
   redisRefillQueue,
   resolverDeckEntitlements,
   specQuotaPort,
-  noPendingActionCapture,
+  pendingReactionCapture,
+  pendingReactionReplay,
   postgresRestrictionCheck,
   redisPresence,
   redisUnreadBadge,
   variantCardPhotoSigner,
 } from './modules/discovery';
-import { assertAppEnv, createDatabase } from '@1minitman/db';
+import { assertAppEnv, createDatabase, withMemberTx } from '@1minitman/db';
 import { INBOX_CHANGED_EVENT } from '@1minitman/contracts';
 import { RedisClient } from 'bun';
 import { createApp } from './app';
@@ -147,12 +152,14 @@ import {
   createAdminPrivacyRequestStore,
   createAdminConsentReceiptReads,
   createConsentReceiptStore,
+  createPrivacyEvidenceService,
   createAdminRetentionReads,
   createMemberConsents,
   createMemberDeletion,
   postgresMemberConsentStore,
   postgresMemberDeletionStore,
   privacyVersionFrom,
+  registerBirthDateRectifyExecutor,
   registerLegalHoldExecutors,
   registerPrivacyExecutors,
 } from './modules/privacy';
@@ -329,7 +336,6 @@ import {
   markStepDone,
   placeholderNumberLookup,
   postgresBadgeStore,
-  postgresPendingReplay,
   postgresPhoneStepStore,
   postgresSubmissionStore,
   postgresVerificationStore,
@@ -379,14 +385,6 @@ const database = createDatabase({
   applicationName: 'api',
   instrument: telemetry.instrumentSql,
 });
-// MOD-06-API-08 (TRX-229): replays a verified member's gated Like or Somewhat once. MOD-07
-// registers its replayer here; until then none is registered and those actions wait.
-const pendingReplay = postgresPendingReplay(database, [], (error, actionId) =>
-  logger.warn('pending action replay failed', {
-    action_id: actionId,
-    error: error instanceof Error ? error.name : 'unknown',
-  }),
-);
 // The admin surface has its own pool and login; admin modules take it through withAdminTx.
 const adminDatabase = createDatabase({
   url: env.ADMIN_DATABASE_URL,
@@ -646,6 +644,10 @@ registerPrivacyExecutors(
 );
 // MOD-16-API-05a (P-0702): placing and releasing a legal hold run on approval.
 registerLegalHoldExecutors(adminAccess.approvalRegistry);
+// MOD-17-API-04 (P-0773): IP rule create, update and remove under security.ip_lists.
+registerIpRuleExecutors(adminAccess.approvalRegistry);
+// P-0757 (MOD-16 rule 28): birth-date rectification from a privacy request, under approval.
+registerBirthDateRectifyExecutor(adminAccess.approvalRegistry);
 registerBroadcastExecutors(adminAccess.approvalRegistry);
 registerMemberExportExecutors(adminAccess.approvalRegistry);
 // MOD-15-API-08b (P-0645): the waitlist export and the launch message.
@@ -954,8 +956,8 @@ const analytics = createAnalyticsModule({
   remoteConfig: platformConfig.remoteConfig,
 });
 // Reactions, Undo and Rewind (MOD-07-API-04): the Redis served set, the restriction read, the
-// N01–N03 outbox and the match events after commit. A refused Like's pending action is not stored until MOD-06's store
-// is wired (PLACEHOLDER, GAP-MOD07-18).
+// N01–N03 outbox and the match events after commit. A refused Like's pending action is stored in
+// the reaction's transaction by MOD-06's store (P-0776, GAP-MOD07-18).
 const discovery = createDiscoveryModule({
   database,
   redis,
@@ -963,10 +965,18 @@ const discovery = createDiscoveryModule({
   publish: (memberId, frame) =>
     withTimeout(gateway.publishToUser(memberId, frame), REALTIME_REDIS_TIMEOUT_MS, 'publish'),
   logger,
-  pendingCapture: noPendingActionCapture,
+  pendingCapture: pendingReactionCapture(),
   // GAP-MOD07-21: a member restricted from discovery or new conversations cannot react.
   restrictionCheckFor: postgresRestrictionCheck,
 });
+// MOD-06-API-08 (TRX-229): replays a verified member's gated Like or Somewhat once, through
+// MOD-07's live reaction path (P-0776, GAP-MOD07-19: the replayer registered).
+const pendingReplay = pendingReactionReplay(database, discovery.reactions, (error, actionId) =>
+  logger.warn('pending action replay failed', {
+    action_id: actionId,
+    error: error instanceof Error ? error.name : 'unknown',
+  }),
+);
 
 // P-0618 (TRX-403), the deck's wiring follow-up: the cards' photo signer (MOD-04's variant
 // signer, null without storage) and the consent port (applied by `shared_spec_keys()` in the
@@ -980,11 +990,23 @@ const onBadgeError = (error: unknown) =>
   logger.warn('unread badge update failed', {
     error: error instanceof Error ? error.message : String(error),
   });
+// GAP-MOD07-20 (P-0775, TRX-550): what D7 and D4 show joins the served set, so liking back works;
+// the reaction still spends the day's quota (rule 10). A failed add is logged; the read stands.
+const discoveryServedRecorder = createServedRecorder({
+  served: discovery.servedSet,
+  localDay: (memberId) =>
+    withMemberTx(database, memberId, (tx) => memberLocalDay(tx, memberId, new Date())),
+  onError: (error) =>
+    logger.warn('served set not updated', {
+      error: error instanceof Error ? error.message : String(error),
+    }),
+});
 const discoverySpecProfiles = createSpecProfiles({
   reader: postgresSpecProfileReader(database),
   signer: cardPhotoSigner,
   consent: specConsent,
   restrictions: postgresRestrictionCheck(database),
+  served: discoveryServedRecorder,
 });
 const discoveryLikes = createLikes({
   reader: postgresLikesReader(database),
@@ -992,6 +1014,7 @@ const discoveryLikes = createLikes({
   entitlements: memberEntitlements,
   badge: unreadBadge,
   onBadgeError,
+  served: discoveryServedRecorder,
 });
 const discoveryMatchViews = createMatchViews({
   reader: postgresMatchReader(database),
@@ -1143,6 +1166,8 @@ registerMessagingSocketEvents(gateway, {
 const app = createApp({
   env,
   logger,
+  // MOD-17-API-02 (P-0771): live deny rules from `ip_access_rules`, on the member login.
+  ipRules: createIpRuleCheck({ load: postgresIpRuleLoader(database), logger }),
   observability: { metrics, telemetry },
   checkReadiness: createCheckReadiness({
     database: postgresProbe(database),
@@ -1282,6 +1307,7 @@ const app = createApp({
     },
     // MOD-17-API-05 (P-0656, TRX-437): the security incidents register.
     networkIncidents: postgresIncidents(adminDatabase),
+    networkIpRules: createIpRuleReads(adminDatabase),
     safetyReports: {
       reports: safetyReports,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
@@ -1659,6 +1685,14 @@ const app = createApp({
     consentReceiptReads: createAdminConsentReceiptReads(adminDatabase),
     // MOD-16-API-05b (P-0703): the A36 register; completing an erase_account request ends the
     // member's sessions through the token service, as "Erase now" does.
+    // P-0759 (TRX-536): privacy request evidence, in quarantine then `originals`; 503 without storage.
+    privacyEvidence: createPrivacyEvidenceService({
+      database: adminDatabase,
+      config: platformConfig.remoteConfig,
+      ...(exportsStorage ? { storage: exportsStorage } : {}),
+      appEnv: env.APP_ENV,
+      logger,
+    }),
     privacyRequests: createAdminPrivacyRequestStore(adminDatabase, {
       sessions: sessionTokens
         ? {
@@ -1727,7 +1761,7 @@ const app = createApp({
     // MOD-07-API-08: Spotlight (member reads in the member's transaction; admin changes audited).
     spotlight: {
       member: createSpotlightMember(postgresSpotlightMember(database)),
-      admin: postgresSpotlightAdmin(adminDatabase),
+      admin: postgresSpotlightAdmin(adminDatabase, variantSigner ? { signer: variantSigner } : {}),
       scopesOf: (adminId) => adminScopes(adminDatabase, adminId, SPOTLIGHT_PERMISSION),
     },
     // MOD-15-API-02: A28 pages, sections and blocks, as the admin API (never the member API, TRX-341).

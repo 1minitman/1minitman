@@ -88,6 +88,7 @@ import { createSafetyRulesModule } from '../safety-rules';
 import { postgresSafetyRisk, registerRiskExecutors } from '../safety-risk';
 import { postgresAdminAnalytics } from '../analytics-admin';
 import { postgresIncidents } from '../network-incidents';
+import { createIpRuleReads } from '../network-rules';
 import { postgresSafetyReports } from '../safety-reports';
 import { postgresCmsSettingsStore, postgresCmsStore } from '../cms';
 import { createWaitlistAdminStore } from '../waitlist';
@@ -102,6 +103,7 @@ import {
   createAdminLegalHoldReads,
   createAdminExportStore,
   createAdminPrivacyRequestStore,
+  createPrivacyEvidenceService,
   createAdminRetentionReads,
 } from '../privacy';
 import { newRecoveryCodes } from './domain/recovery-codes';
@@ -242,10 +244,14 @@ const A15_WRITE =
 
 const ERASE_NOW_WRITE =
   'a MOD-16 erase-now request: it needs a reason and a member with no legal hold, and files an approval request under users.erase; the scan sends neither; its answer carries approval fields only, never session, factor or credential data (MOD-16-API-04’s own tests drive it to success)';
+const IP_RULE_WRITE =
+  'a MOD-17 IP rule write: each files an approval request under security.ip_lists (step-up, a second holder approves), and a change needs a rule the scan does not create; the request answers 202 with the approval id only, never the network';
 const LEGAL_HOLD_WRITE =
   'a MOD-16 legal-hold write: placing needs a reason, a future review date and an existing subject, and releasing needs a live hold, none of which the scan sends or creates; each files an approval request under privacy.legal_holds and its answer carries approval fields only, never session, factor or credential data (MOD-16-API-05a’s own tests drive each to success)';
 const PRIVACY_REQUEST_WRITE =
   'a MOD-16 privacy request write: logging one needs a kind, a source and a member or address, and the other writes need an open request, none of which the scan sends or creates; their answers carry the request row, its address always masked, never session, factor or credential data (MOD-16-API-05b’s own tests drive each to success); it answers here with 404 or 422';
+const PRIVACY_EVIDENCE_WRITE =
+  'a MOD-16 privacy evidence write (P-0759): an upload needs an open privacy request and the evidence upload limits, a complete needs an upload in quarantine, neither of which the scan creates; their answers carry the evidence id, type, size and state, a presigned PUT, never a stored key, a hash, a download link or session, factor or credential data (privacy/privacy-evidence.integration.test.ts drives each to success); it answers here with 404 or 503';
 const A36_EXPORT_WRITE =
   'a MOD-16 A36 export write: creating one needs a privacy request of kind access or export naming a member, and a retry needs a failed export, neither of which the scan creates; their answers carry export and request-reference fields only, never the storage key or session, factor or credential data (MOD-16-API-03’s own tests drive each to success); it answers here with 404';
 
@@ -414,6 +420,8 @@ export const NO_SUCCESS: Record<string, string> = {
   'POST /privacy/exports/{id}/retry': A36_EXPORT_WRITE,
   // MOD-16-API-05a (P-0702): legal holds, placed and released through approval requests.
   'POST /privacy/legal-holds': LEGAL_HOLD_WRITE,
+  'POST /network/ip-rules': IP_RULE_WRITE,
+  'PATCH /network/ip-rules/{id}': IP_RULE_WRITE,
   'PATCH /privacy/legal-holds/{id}': LEGAL_HOLD_WRITE,
   // MOD-16-API-05b (P-0703): the A36 privacy request register.
   'POST /privacy/requests': PRIVACY_REQUEST_WRITE,
@@ -421,6 +429,10 @@ export const NO_SUCCESS: Record<string, string> = {
   'POST /privacy/requests/{id}/complete': PRIVACY_REQUEST_WRITE,
   'POST /privacy/requests/{id}/reject': PRIVACY_REQUEST_WRITE,
   'POST /privacy/requests/{id}/withdraw': PRIVACY_REQUEST_WRITE,
+  'POST /privacy/requests/{id}/rectify-birth-date': PRIVACY_REQUEST_WRITE,
+  'POST /privacy/requests/{id}/evidence/upload-url': PRIVACY_EVIDENCE_WRITE,
+  'POST /privacy/requests/{id}/evidence/{evidenceId}/complete': PRIVACY_EVIDENCE_WRITE,
+  'POST /privacy/requests/{id}/evidence/{evidenceId}/view': PRIVACY_EVIDENCE_WRITE,
   // P-0713: the reveal needs a reason and a request the scan does not make; it answers 404 or 422,
   // and its own tests check the unmasked answer is no-store and audited.
   'POST /privacy/requests/{id}/reveal': PRIVACY_REQUEST_WRITE,
@@ -1103,12 +1115,21 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       privacyDeletions: createAdminDeletionReads(database),
       privacyLegalHolds: createAdminLegalHoldReads(database),
       privacyRequests: createAdminPrivacyRequestStore(database),
+      // P-0759: evidence on the real store; no storage, so its writes answer 503 after their checks.
+      privacyEvidence: createPrivacyEvidenceService({
+        database,
+        config: { get: () => Promise.resolve(null) } as never,
+        appEnv: 'local',
+        logger: base.logger,
+      }),
       privacyRetention: createAdminRetentionReads(database),
       // MOD-16-API-03 (P-0627): A36 Exports on the real store; the scan member's export below
       // carries a storage key that no answer may show.
       privacyExports: createAdminExportStore(database),
       // MOD-17-API-05 (P-0656): A32 incidents on the real store; one is opened and contained below.
       networkIncidents: postgresIncidents(database),
+      // MOD-17-API-04 (P-0773): IP rules on the real store.
+      networkIpRules: createIpRuleReads(database),
       // P-0695 (GAP-MOD05-19): the A11 dialogs' options on the real store.
       memberSanctionOptions: postgresSanctionOptions({
         database,

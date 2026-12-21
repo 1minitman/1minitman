@@ -688,6 +688,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: 'discovery',
   },
+  'discovery.distance_steps_km': {
+    valueType: 'json',
+    isPublic: true,
+    permissionKey: 'config.remote',
+    unit: null,
+    min: null,
+    max: null,
+    group: 'discovery',
+  },
   'discovery.pass_memory_days': {
     valueType: 'int',
     isPublic: false,
@@ -1209,6 +1218,15 @@ export const REMOTE_CONFIG_KEYS = {
     min: null,
     max: null,
     group: 'presence',
+  },
+  'privacy.evidence_retention_days': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'days',
+    min: 1,
+    max: 3650,
+    group: 'privacy',
   },
   'privacy.ndpc_registration': {
     valueType: 'json',

@@ -50,6 +50,19 @@ export const REAUTH_MEMBER_STATUSES: readonly AccountStatus[] = [
   'banned',
 ];
 
+/**
+ * `POST /v1/help/articles/{slug}/vote` (GAP-MOD14-64, P-0784): the default statuses and a
+ * suspended or banned member, who most needs the help articles (how appeals work) and reads them
+ * without a guard; H6 opens H1 for them (P-0785). Only the vote: feedback and support requests
+ * keep the default guard.
+ */
+export const HELP_VOTE_MEMBER_STATUSES: readonly AccountStatus[] = [
+  'active',
+  'restricted',
+  'suspended',
+  'banned',
+];
+
 /** The sign-in routes a signed-in member of any live status uses (sign-in-routes.ts). */
 export const SIGNED_IN_MEMBER_STATUSES: readonly AccountStatus[] = [
   'active',

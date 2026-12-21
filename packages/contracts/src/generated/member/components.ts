@@ -16,7 +16,7 @@ export interface components {
             errors?: {
                 path: string;
                 /** @enum {string} */
-                code: "required" | "invalid_format" | "too_short" | "too_long" | "out_of_range" | "contact_details" | "reserved" | "breached" | "disposable_email" | "provider_email_unverified" | "voip_blocked" | "not_allowed" | "self";
+                code: "required" | "invalid_format" | "too_short" | "too_long" | "out_of_range" | "contact_details" | "reserved" | "breached" | "disposable_email" | "provider_email_unverified" | "voip_blocked" | "not_allowed" | "self" | "self_lockout";
                 message: string;
             }[];
             entitlement?: string;
@@ -1592,6 +1592,22 @@ export interface components {
                 [key: string]: string[];
             };
         };
+        PreferenceSets: {
+            items: components["schemas"]["PreferenceSet"][];
+        };
+        PreferenceSet: {
+            /**
+             * @description An option set (`option_sets.key`).
+             * @example smoking
+             */
+            key: string;
+            label_key: string;
+            question_key: string | null;
+            multi_select: boolean;
+            max_select: number | null;
+            can_be_dealbreaker: boolean;
+            premium_only: boolean;
+        };
         LapseChoices: {
             subscription_id: string;
             /** @enum {string} */
@@ -2702,6 +2718,28 @@ export interface components {
             bio: string | null;
             distance_band: string | null;
             shared_specs: string[];
+            clip: components["schemas"]["SpecProfileClip"];
+            prompts: components["schemas"]["SpecProfilePrompt"][];
+        };
+        SpecProfileClip: {
+            /** Format: uri */
+            url: string;
+            /** Format: date-time */
+            url_expires_at: string;
+            duration_ms: number | null;
+        } | null;
+        SpecProfilePrompt: {
+            position: number;
+            prompt_id: number;
+            text_key: string;
+            /** @enum {string} */
+            kind: "text" | "voice";
+            text: string | null;
+            /** Format: uri */
+            voice_url: string | null;
+            /** Format: date-time */
+            voice_url_expires_at: string | null;
+            voice_duration_ms: number | null;
         };
         SpotlightView: {
             turn: components["schemas"]["SpotlightTurn"];

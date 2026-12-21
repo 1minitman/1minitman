@@ -149,6 +149,9 @@ describe('D4 (P-0678)', () => {
       bio: null,
       distance_band: null,
       shared_specs: [],
+      // P-0786: D4's clip and prompts (GAP-MOD07-12).
+      clip: null,
+      prompts: [],
     };
     const GET = jest.fn(async () => ({ data: profile }));
     const POST = jest.fn(async () => ({ data: undefined }));

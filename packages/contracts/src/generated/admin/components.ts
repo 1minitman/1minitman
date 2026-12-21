@@ -16,7 +16,7 @@ export interface components {
             errors?: {
                 path: string;
                 /** @enum {string} */
-                code: "required" | "invalid_format" | "too_short" | "too_long" | "out_of_range" | "contact_details" | "reserved" | "breached" | "disposable_email" | "provider_email_unverified" | "voip_blocked" | "not_allowed" | "self";
+                code: "required" | "invalid_format" | "too_short" | "too_long" | "out_of_range" | "contact_details" | "reserved" | "breached" | "disposable_email" | "provider_email_unverified" | "voip_blocked" | "not_allowed" | "self" | "self_lockout";
                 message: string;
             }[];
             entitlement?: string;
@@ -6654,6 +6654,69 @@ export interface components {
             links?: components["schemas"]["IncidentLink"][];
             reason: string;
         };
+        AdminIpRulePage: {
+            items: components["schemas"]["AdminIpRule"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminIpRule: {
+            /** Format: uuid */
+            id: string;
+            cidr: string;
+            /** @enum {string} */
+            list: "allow" | "deny";
+            /** @enum {string} */
+            scope: "admin" | "api" | "webhooks" | "all";
+            label: string | null;
+            reason: string;
+            /** Format: date-time */
+            expires_at: string | null;
+            /** @enum {string} */
+            state: "live" | "expired" | "removed";
+            /** Format: uuid */
+            created_by: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            removed_at: string | null;
+            /** Format: uuid */
+            approval_id: string | null;
+            /** Format: uuid */
+            detection_id: string | null;
+            /** Format: date-time */
+            synced_at: string | null;
+            sync_error: string | null;
+        };
+        AdminIpRuleCreate: {
+            /** @description A canonical network in CIDR form (`198.51.100.0/24`, `2001:db8::/48`). */
+            cidr: string;
+            /** @enum {string} */
+            list: "allow" | "deny";
+            /** @enum {string} */
+            scope: "admin" | "api" | "webhooks" | "all";
+            label?: string;
+            reason: string;
+            /** Format: date-time */
+            expires_at?: string;
+            /** @description Rule 9: required, equal to the rule’s canonical CIDR, when the change would leave no live super-admin session able to reach the console; otherwise 422 with field code `self_lockout`. */
+            confirm_lockout?: string;
+            /** Format: uuid */
+            approver_id?: string;
+        };
+        AdminIpRulePatch: {
+            reason: string;
+            /** Format: date-time */
+            expires_at?: string;
+            label?: string;
+            /** @enum {boolean} */
+            remove?: true;
+            /** @description Rule 9: required, equal to the rule’s canonical CIDR, when the change would leave no live super-admin session able to reach the console; otherwise 422 with field code `self_lockout`. */
+            confirm_lockout?: string;
+            /** Format: uuid */
+            approver_id?: string;
+        };
         AdminNotificationPage: {
             items: components["schemas"]["AdminNotification"][];
             next_cursor: string | null;
@@ -7043,6 +7106,8 @@ export interface components {
              * @enum {boolean}
              */
             identity_verified?: true;
+            /** @description The request’s evidence list, whole (P-0759, rule 28): processed files uploaded to this request, each once. Only while the request is open or in progress. An id already on the list may stay after its file was purged. */
+            evidence_media_ids?: string[];
             reason: string;
         };
         AdminPrivacyRequestComplete: {
@@ -7054,6 +7119,16 @@ export interface components {
         AdminPrivacyRequestWithdraw: {
             reason: string;
         };
+        AdminBirthDateRectify: {
+            /**
+             * Format: date
+             * @description The corrected birth date (YYYY-MM-DD).
+             */
+            birth_date: string;
+            reason: string;
+            /** Format: uuid */
+            approver_id?: string;
+        };
         AdminPrivacyRequestReveal: {
             /** Format: uuid */
             request_id: string;
@@ -7062,6 +7137,51 @@ export interface components {
             reveal_until: string;
         };
         AdminPrivacyRequestRevealRequest: {
+            reason: string;
+        };
+        PrivacyEvidenceUpload: {
+            /** Format: uuid */
+            evidence_id: string;
+            /** Format: uri */
+            url: string;
+            headers: {
+                [key: string]: string;
+            };
+            /** Format: date-time */
+            expires_at: string;
+        };
+        PrivacyEvidenceUploadRequest: {
+            /** @enum {string} */
+            mime_type: "image/jpeg" | "image/png" | "image/webp" | "image/heic" | "application/pdf";
+            bytes: number;
+            sha256: string;
+            reason: string;
+        };
+        PrivacyEvidence: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            mime_type: "image/jpeg" | "image/png" | "image/webp" | "image/heic" | "application/pdf";
+            bytes: number;
+            /** @enum {string} */
+            status: "quarantine" | "processing" | "active" | "rejected" | "deleted";
+            /** @description In the request’s `evidence_media_ids`. */
+            listed: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            deleted_at: string | null;
+        };
+        PrivacyEvidenceList: {
+            items: components["schemas"]["PrivacyEvidence"][];
+        };
+        PrivacyEvidenceLink: {
+            /** Format: uri */
+            url: string;
+            /** Format: date-time */
+            expires_at: string;
+        };
+        PrivacyEvidenceViewRequest: {
             reason: string;
         };
         AdminPrivacyRetention: {
@@ -7790,6 +7910,13 @@ export interface components {
             status: components["schemas"]["SpotlightStatus"];
             impressions: number;
             likes_received: number;
+            nickname: string | null;
+            photo: {
+                /** Format: uri */
+                url: string | null;
+                /** Format: date-time */
+                url_expires_at: string | null;
+            };
         };
         /** @enum {string} */
         SpotlightStatus: "scheduled" | "live" | "done" | "skipped" | "cancelled";

@@ -68,3 +68,13 @@ export {
   type EvidenceAsset,
   type SignedEvidence,
 } from './infrastructure/evidence-signer';
+
+// P-0759 (TRX-536): the upload limits and file signatures privacy evidence is checked against.
+export {
+  hasSignature,
+  limitsOfKind,
+  matchesSignature,
+  parseUploadLimits,
+  pdfEvidenceRefused,
+  urlTtlSeconds,
+} from './domain/media';

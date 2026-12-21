@@ -57,6 +57,8 @@ const reader = (over: Partial<SpecProfileReader> & { row?: SpecProfileRow | null
     interests: () => Promise.resolve(['afrobeats', 'hiking']),
     sharedSpecKeys: () => Promise.resolve(['smoking:never', 'faith:christian']),
     config: () => Promise.resolve([5, 10, 25]),
+    clip: () => Promise.resolve(null),
+    prompts: () => Promise.resolve([]),
   };
   return { reader: { ...base, ...over }, calls };
 };
@@ -114,6 +116,77 @@ describe('the spec profile rules', () => {
 });
 
 describe('the spec profile service', () => {
+  test('P-0786: the first shown clip and the approved prompts, signed; a voice answer that will not sign is left out', async () => {
+    const { reader: r } = reader({
+      clip: () => Promise.resolve({ mediaId: 'm-clip', durationMs: 12_000 }),
+      prompts: () =>
+        Promise.resolve([
+          {
+            position: 1,
+            promptId: 4,
+            textKey: 'prompt.weekend',
+            kind: 'text',
+            text: 'Hiking',
+            mediaId: null,
+            voiceDurationMs: null,
+          },
+          {
+            position: 2,
+            promptId: 7,
+            textKey: 'prompt.laugh',
+            kind: 'voice',
+            text: null,
+            mediaId: 'm-voice',
+            voiceDurationMs: 6_500,
+          },
+          {
+            position: 3,
+            promptId: 9,
+            textKey: 'prompt.song',
+            kind: 'voice',
+            text: null,
+            mediaId: 'm-unsignable',
+            voiceDurationMs: 4_000,
+          },
+        ]),
+    });
+    const profile = await specs({ reader: r }).view(VIEWER, TARGET);
+    expect(profile.clip).toEqual({
+      url: 'https://media.test/m-clip',
+      url_expires_at: '2026-12-12T10:00:00Z',
+      duration_ms: 12_000,
+    });
+    expect(profile.prompts).toEqual([
+      {
+        position: 1,
+        prompt_id: 4,
+        text_key: 'prompt.weekend',
+        kind: 'text',
+        text: 'Hiking',
+        voice_url: null,
+        voice_url_expires_at: null,
+        voice_duration_ms: null,
+      },
+      {
+        position: 2,
+        prompt_id: 7,
+        text_key: 'prompt.laugh',
+        kind: 'voice',
+        text: null,
+        voice_url: 'https://media.test/m-voice',
+        voice_url_expires_at: '2026-12-12T10:00:00Z',
+        voice_duration_ms: 6_500,
+      },
+    ]);
+  });
+
+  test('P-0786: a clip that will not sign is null, not an unsigned link', async () => {
+    const { reader: r } = reader({
+      clip: () => Promise.resolve({ mediaId: 'm-unsignable', durationMs: null }),
+    });
+    expect((await specs({ reader: r }).view(VIEWER, TARGET)).clip).toBeNull();
+  });
+
   test('the profile: photos signed in order (one that will not sign left out), interests, a band, sensitive specs only with both consents', async () => {
     expect(await specs().view(VIEWER, TARGET)).toEqual({
       user_id: TARGET,
@@ -126,6 +199,8 @@ describe('the spec profile service', () => {
       bio: 'Hi',
       distance_band: '10',
       shared_specs: ['smoking:never'],
+      clip: null,
+      prompts: [],
     });
     expect((await specs({ viewerConsents: true }).view(VIEWER, TARGET)).shared_specs).toEqual([
       'smoking:never',
@@ -157,6 +232,34 @@ describe('the spec profile service', () => {
       reader: reader({ row: { ...ROW, incognito: true, likedViewerOrMatched: true } }).reader,
     });
     expect((await liked.view(VIEWER, TARGET)).user_id).toBe(TARGET);
+  });
+
+  test('P-0775: a profile shown joins the viewer’s served set; one refused is never recorded', async () => {
+    const recorded: [string, readonly string[]][] = [];
+    const served = {
+      record: (memberId: string, ids: readonly string[]) => {
+        recorded.push([memberId, ids]);
+        return Promise.resolve();
+      },
+    };
+    const shown = createSpecProfiles({
+      reader: reader().reader,
+      signer,
+      consent: consent(false),
+      restrictions: restrictions(false),
+      served,
+    });
+    await shown.view(VIEWER, TARGET);
+    expect(recorded).toEqual([[VIEWER, [TARGET]]]);
+    const hidden = createSpecProfiles({
+      reader: reader({ row: null }).reader,
+      signer,
+      consent: consent(false),
+      restrictions: restrictions(false),
+      served,
+    });
+    expect((await problemOf(() => hidden.view(VIEWER, TARGET)))?.code).toBe('not_found');
+    expect(recorded).toHaveLength(1);
   });
 
   test('no distance gives no band', async () => {

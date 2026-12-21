@@ -17,6 +17,14 @@ jest.mock('@/lib/auth/session', () => ({
   session: { signOut: jest.fn(() => Promise.resolve()) },
   unsignedApi: { GET: jest.fn() },
 }));
+jest.mock('@/lib/data-export', () => ({
+  ...jest.requireActual('@/lib/data-export'),
+  dataExportCalls: {
+    latest: jest.fn(async () => null),
+    request: jest.fn(),
+    downloadLink: jest.fn(),
+  },
+}));
 jest.mock('@/lib/standing', () => ({
   ...jest.requireActual('@/lib/standing'),
   standingCalls: { read: jest.fn(), appeal: jest.fn() },
@@ -59,7 +67,7 @@ describe('H6 (P-0715)', () => {
     expect(screen.getByTestId('h6.body')).toHaveTextContent(/Community Guidelines/);
     expect(screen.getByTestId('h6.until')).toHaveTextContent('Until 28 December 2026');
     expect(screen.getByTestId('h6.appeal')).toBeOnTheScreen();
-    expect(screen.getByTestId('h6.export')).toBeOnTheScreen();
+    expect(await screen.findByTestId('h6.export.panel')).toBeOnTheScreen();
     expect(screen.getByTestId('h6.signOut')).toBeOnTheScreen();
   });
 
@@ -137,28 +145,16 @@ describe('H6 (P-0715)', () => {
     expect(screen.queryByTestId('h6.appeal')).toBeNull();
   });
 
-  test('"Download my data" only when the server lists it; it says to contact us (GAP-MOD03-113)', async () => {
+  test('"Download my data" is the export panel, only when the server lists it (P-0728)', async () => {
     read.mockResolvedValue(STANDING());
     await open();
-    await fireEvent.press(await screen.findByTestId('h6.export'));
-    expect(screen.getByTestId('h6.export.contact')).toHaveTextContent(
-      'To download your data, contact us at help@example.test.',
-    );
-  });
-
-  test('with no contact in config, the line has no address; not listed, no button', async () => {
-    useConfigStore.setState({ config: CONFIG({ contacts: {} }) });
-    read.mockResolvedValue(STANDING());
-    await open();
-    await fireEvent.press(await screen.findByTestId('h6.export'));
-    expect(screen.getByTestId('h6.export.contact')).toHaveTextContent(
-      'To download your data, contact us.',
-    );
+    expect(await screen.findByTestId('h6.export.panel')).toBeOnTheScreen();
+    expect(await screen.findByTestId('h6.export.request')).toBeOnTheScreen();
     await screen.unmount();
     read.mockResolvedValue(STANDING({ actions: ['help', 'sign_out'] }));
     await open();
     expect(await screen.findByTestId('h6.signOut')).toBeOnTheScreen();
-    expect(screen.queryByTestId('h6.export')).toBeNull();
+    expect(screen.queryByTestId('h6.export.panel')).toBeNull();
   });
 
   test('signing out ends the session and goes back to the entry', async () => {

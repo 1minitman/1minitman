@@ -36,6 +36,19 @@
               }
             }
           },
+          "403": {
+            "description": "`ip_blocked`: IP blocked",
+            "x-problem-codes": [
+              "ip_blocked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "422": {
             "description": "`validation`: Validation failed",
             "x-problem-codes": [
@@ -155,6 +168,19 @@
               }
             }
           },
+          "403": {
+            "description": "`ip_blocked`: IP blocked",
+            "x-problem-codes": [
+              "ip_blocked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "422": {
             "description": "`validation`: Validation failed",
             "x-problem-codes": [
@@ -242,6 +268,19 @@
               }
             }
           },
+          "403": {
+            "description": "`ip_blocked`: IP blocked",
+            "x-problem-codes": [
+              "ip_blocked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "404": {
             "description": "`not_found`: Not found",
             "x-problem-codes": [
@@ -303,7 +342,7 @@
           "Help"
         ],
         "summary": "Was this helpful?",
-        "description": "One vote per member, or per visit without a member token (`visit_id`, DEC-039; only its hash is kept), per article; voting again changes the answer. The counters move with the vote (rule 3). No rate-limit policy covers it yet (GAP-MOD14-22).",
+        "description": "One vote per member, or per visit without a member token (`visit_id`, DEC-039; only its hash is kept), per article; voting again changes the answer. The counters move with the vote (rule 3). No rate-limit policy covers it yet (GAP-MOD14-22). A suspended or banned member may vote, as they may read (GAP-MOD14-64).",
         "security": [
           {},
           {
@@ -378,9 +417,9 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {

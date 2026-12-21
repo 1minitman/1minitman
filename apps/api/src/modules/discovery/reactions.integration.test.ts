@@ -4,7 +4,11 @@ import {
   type ServerFrame,
 } from '@1minitman/contracts';
 import { createDatabase, enqueueNotification, withMemberTx, type Database } from '@1minitman/db';
-import { databaseReady, withSharedTablesLock } from '@1minitman/db/test-support';
+import {
+  databaseReady,
+  setMemberRoleForTest,
+  withSharedTablesLock,
+} from '@1minitman/db/test-support';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { RedisClient } from 'bun';
 import { sql } from 'drizzle-orm';
@@ -15,6 +19,8 @@ import type { PendingReaction } from './application/pending-action-capture';
 import { reactionReplayer } from './application/reaction-replayer';
 import { createReactions, outboxKeys, type Reactions } from './application/reactions';
 import type { ServedSet } from './application/served-set';
+import type { PendingActionCapture } from './application/pending-action-capture';
+import { pendingReactionCapture, pendingReactionReplay } from './pending-reactions';
 import type { RestrictionScope } from './application/shared-ports';
 import { memberLocalDay } from './infrastructure/member-local-day';
 import { postgresReactionStore } from './infrastructure/postgres-reaction-store';
@@ -91,13 +97,18 @@ const serve = async (memberId: string, ...targets: string[]) => {
 const frames: { to: string; frame: ServerFrame }[] = [];
 const captured: PendingReaction[] = [];
 const service = (
-  overrides: { servedSet?: ServedSet; publishFails?: boolean; now?: Date } = {},
+  overrides: {
+    servedSet?: ServedSet;
+    publishFails?: boolean;
+    now?: Date;
+    pendingCapture?: PendingActionCapture;
+  } = {},
 ): Reactions =>
   createReactions({
     store: postgresReactionStore(member),
     servedSet: overrides.servedSet ?? served,
     restrictionCheckFor: postgresRestrictionCheck,
-    pendingCapture: {
+    pendingCapture: overrides.pendingCapture ?? {
       capture: (_tx, action) => {
         captured.push(action);
         return Promise.resolve();
@@ -373,6 +384,49 @@ describe.skipIf(!ready)('reactions on PostgreSQL and Redis (MOD-07-API-04)', () 
     expect(await outboxOf(b)).toEqual([]);
     // A Pass is open to everyone.
     expect((await react(service(), a, b, 'pass')).undo_until).toBeDefined();
+  });
+
+  test('P-0776 end to end: a refused Like is stored by MOD-06, then replayed once after approval through the live path', async () => {
+    const [a, b] = await Promise.all([newMember('BASIC'), newMember('ACTIVE')]);
+    await serve(a, b);
+    // The very functions main.ts wires (pending-reactions.ts; pending-wiring.test.ts holds main.ts
+    // to them): MOD-06's store in the reaction's transaction, the replayer registered.
+    const live = service({ pendingCapture: pendingReactionCapture() });
+    const replay = pendingReactionReplay(member, live);
+    expect(await problemOf(react(live, a, b, 'like'))).toMatchObject({
+      code: 'entitlement',
+      upsell: 'B0',
+    });
+    const pendingOf = () =>
+      worker.db.execute<{
+        id: string;
+        kind: string;
+        target: string;
+        gate: string;
+        done: boolean;
+      }>(sql`
+        SELECT id::text AS id, kind, target_user_id::text AS target, gate, completed_at IS NOT NULL AS done
+          FROM pending_actions WHERE user_id = ${a}::uuid`);
+    const [stored] = await pendingOf();
+    expect(stored).toMatchObject({ kind: 'like', target: b, gate: 'black_badge', done: false });
+    expect(await reactionRow(a, b)).toBeUndefined();
+
+    // Not yet verified: nothing is replayed.
+    expect(await replay.replay(a)).toEqual({ replayed: 0, failed: 0 });
+    expect(await reactionRow(a, b)).toBeUndefined();
+
+    // The Black Badge is approved: the Like is made, keyed on the pending action's id.
+    // Roles change only through refresh_member_role(); the test helper sets them as the owner.
+    await setMemberRoleForTest(a, { role: 'ACTIVE', verified: true });
+    expect(await replay.replay(a)).toEqual({ replayed: 1, failed: 0 });
+    expect(await reactionRow(a, b)).toEqual({ kind: 'like', client_reaction_id: stored!.id });
+    expect((await pendingOf())[0]?.done).toBe(true);
+    expect(await outboxOf(b)).toContain(`N01 ${outboxKeys.n01(NOW)}:push`);
+
+    // Again: nothing left to replay, nothing written twice.
+    const outbox = await outboxOf(b);
+    expect(await replay.replay(a)).toEqual({ replayed: 0, failed: 0 });
+    expect(await outboxOf(b)).toEqual(outbox);
   });
 
   test('blocked either way is 403 blocked; self is 422 self; an unknown target is 404', async () => {

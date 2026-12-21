@@ -13,7 +13,7 @@ import {
   problemResponses,
   RATE_LIMIT_POLICY_EXTENSION,
 } from './operation';
-import { memberGuardProblems } from './member-guard';
+import { HELP_VOTE_MEMBER_STATUSES, memberGuardProblems } from './member-guard';
 
 // `/v1/help` (MOD-14-API-01, P-0540; MOD-14 plan §4.1; rules 1, 3; TRX-325).
 
@@ -81,7 +81,8 @@ export const helpVoteRoute = createRoute({
   description:
     'One vote per member, or per visit without a member token (`visit_id`, DEC-039; only its hash ' +
     'is kept), per article; voting again changes the answer. The counters move with the vote ' +
-    '(rule 3). No rate-limit policy covers it yet (GAP-MOD14-22).',
+    '(rule 3). No rate-limit policy covers it yet (GAP-MOD14-22). A suspended or banned member ' +
+    'may vote, as they may read (GAP-MOD14-64).',
   security: [{}, ...MEMBER_TOKEN_SECURITY],
   [RATE_LIMIT_POLICY_EXTENSION]: null,
   request: {
@@ -92,7 +93,7 @@ export const helpVoteRoute = createRoute({
   },
   responses: {
     ...problemResponses(
-      ...memberGuardProblems(),
+      ...memberGuardProblems(HELP_VOTE_MEMBER_STATUSES),
       'validation',
       'not_found',
       'dependency_unavailable',

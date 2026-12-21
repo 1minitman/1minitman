@@ -58,6 +58,14 @@ export {
   mountAdminLegalHoldRoutes,
   type AdminLegalHoldRoutesDeps,
 } from './http/admin-legal-hold-routes';
+// P-0757 (TRX-534, rule 28): birth-date rectification through approval.
+export {
+  BIRTH_DATE_RECTIFY_ACTION,
+  createBirthDateRectifyExecutor,
+  RECTIFY_PERMISSION,
+  registerBirthDateRectifyExecutor,
+  type BirthDateRectifyChange,
+} from './infrastructure/birth-date-rectify-executor';
 // MOD-16-API-05b (TRX-481): the A36 privacy request register.
 export type { AdminPrivacyRequestStore } from './application/ports';
 export { createAdminPrivacyRequestStore } from './infrastructure/admin-privacy-request-store';
@@ -100,3 +108,14 @@ export {
   mountAdminConsentReceiptRoutes,
   mountConsentReceiptRoutes,
 } from './http/consent-receipt-routes';
+// P-0759 (TRX-536): privacy request evidence (upload, complete, list, audited view).
+export {
+  createPrivacyEvidenceService,
+  EVIDENCE_UPLOAD_ACTION,
+  EVIDENCE_VIEW_ACTION,
+  type PrivacyEvidenceService,
+} from './infrastructure/privacy-evidence-store';
+export {
+  mountAdminPrivacyEvidenceRoutes,
+  type AdminPrivacyEvidenceRoutesDeps,
+} from './http/admin-privacy-evidence-routes';

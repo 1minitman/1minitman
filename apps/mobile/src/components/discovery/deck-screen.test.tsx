@@ -174,7 +174,7 @@ describe('D1 My Specs', () => {
     await screen.findByText('Amaka, 26');
     await fireEvent.press(screen.getByTestId('deck.react.pass'));
     expect(await screen.findByTestId('deck.notice.undo')).toHaveTextContent(/Passed\./);
-    await fireEvent.press(screen.getByTestId('deck.undo'));
+    await fireEvent.press(screen.getByTestId('deck.notice.undo.undo'));
     await waitFor(() => expect(calls.undo).toHaveBeenCalledWith(card(1).user_id));
     expect(await screen.findByText('Amaka, 26')).toBeOnTheScreen();
   });

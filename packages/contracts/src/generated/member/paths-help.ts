@@ -37,6 +37,15 @@ export interface paths {
                         "application/json": components["schemas"]["HelpCategories"];
                     };
                 };
+                /** @description `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `validation`: Validation failed */
                 422: {
                     headers: {
@@ -109,6 +118,15 @@ export interface paths {
                         "application/json": components["schemas"]["HelpArticlePage"];
                     };
                 };
+                /** @description `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `validation`: Validation failed */
                 422: {
                     headers: {
@@ -179,6 +197,15 @@ export interface paths {
                         "application/json": components["schemas"]["HelpArticle"];
                     };
                 };
+                /** @description `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `not_found`: Not found */
                 404: {
                     headers: {
@@ -236,7 +263,7 @@ export interface paths {
         put?: never;
         /**
          * Was this helpful?
-         * @description One vote per member, or per visit without a member token (`visit_id`, DEC-039; only its hash is kept), per article; voting again changes the answer. The counters move with the vote (rule 3). No rate-limit policy covers it yet (GAP-MOD14-22).
+         * @description One vote per member, or per visit without a member token (`visit_id`, DEC-039; only its hash is kept), per article; voting again changes the answer. The counters move with the vote (rule 3). No rate-limit policy covers it yet (GAP-MOD14-22). A suspended or banned member may vote, as they may read (GAP-MOD14-64).
          */
         post: {
             parameters: {
@@ -280,7 +307,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended */
+                /** @description `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;

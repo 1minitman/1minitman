@@ -43,9 +43,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -175,10 +176,11 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `entitlement`: Entitlement required",
+            "description": "`suspended`: Account suspended; `entitlement`: Entitlement required; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "suspended",
-              "entitlement"
+              "entitlement",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -321,6 +323,16 @@
             "items": {
               "type": "string"
             }
+          },
+          "clip": {
+            "$ref": "#/components/schemas/SpecProfileClip"
+          },
+          "prompts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SpecProfilePrompt"
+            },
+            "maxItems": 3
           }
         },
         "required": [
@@ -333,7 +345,98 @@
           "interests",
           "bio",
           "distance_band",
-          "shared_specs"
+          "shared_specs",
+          "clip",
+          "prompts"
+        ]
+      },
+      "SpecProfileClip": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "url_expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "duration_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": [
+          "url",
+          "url_expires_at",
+          "duration_ms"
+        ]
+      },
+      "SpecProfilePrompt": {
+        "type": "object",
+        "properties": {
+          "position": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3
+          },
+          "prompt_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0
+          },
+          "text_key": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "text",
+              "voice"
+            ]
+          },
+          "text": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "voice_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uri"
+          },
+          "voice_url_expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "voice_duration_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": [
+          "position",
+          "prompt_id",
+          "text_key",
+          "kind",
+          "text",
+          "voice_url",
+          "voice_url_expires_at",
+          "voice_duration_ms"
         ]
       }
     }

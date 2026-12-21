@@ -584,6 +584,35 @@
           "likes_received": {
             "type": "integer",
             "minimum": 0
+          },
+          "nickname": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "photo": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uri"
+              },
+              "url_expires_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "url",
+              "url_expires_at"
+            ]
           }
         },
         "required": [
@@ -598,7 +627,9 @@
           "ends_at",
           "status",
           "impressions",
-          "likes_received"
+          "likes_received",
+          "nickname",
+          "photo"
         ]
       },
       "SpotlightStatus": {

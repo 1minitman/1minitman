@@ -11,6 +11,10 @@ export interface CatalogueOption {
 
 export interface CatalogueSet {
   key: string;
+  labelKey: string;
+  questionKey: string | null;
+  /** The catalogue's order. */
+  sort: number;
   inProfile: boolean;
   /** Asked on P3 as "open to". */
   inPreferences: boolean;
@@ -132,3 +136,34 @@ export const checkAnswers = (
   }
   return writes.map(({ setKey, optionIds }) => ({ setKey, optionIds }));
 };
+
+/** One preference section as `GET /v1/me/preference-sets` answers it (P-0779). */
+export interface PreferenceSet {
+  key: string;
+  label_key: string;
+  question_key: string | null;
+  multi_select: boolean;
+  max_select: number | null;
+  can_be_dealbreaker: boolean;
+  premium_only: boolean;
+}
+
+/**
+ * The sets P3 asks about (GAP-MOD04-49): `in_preferences`, in the catalogue's order, and a set
+ * that needs a consent only while the member's latest record of it is a grant (rule 4), so a
+ * member who never consented, or withdrew, is not shown that section at all.
+ */
+export const preferenceSetsFor = (catalogue: Catalogue, writer: Writer): PreferenceSet[] =>
+  [...catalogue.values()]
+    .filter((set) => set.inPreferences)
+    .filter((set) => set.needsConsent === null || writer.consents.has(set.needsConsent))
+    .sort((a, b) => a.sort - b.sort || a.key.localeCompare(b.key))
+    .map((set) => ({
+      key: set.key,
+      label_key: set.labelKey,
+      question_key: set.questionKey,
+      multi_select: set.multiSelect,
+      max_select: set.maxSelect,
+      can_be_dealbreaker: set.canBeDealbreaker,
+      premium_only: set.premiumOnly,
+    }));

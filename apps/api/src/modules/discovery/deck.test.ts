@@ -12,6 +12,8 @@ import {
   positiveIntOr,
   servePage,
   showScarcity,
+  parseDistanceSteps,
+  suggestedDistance,
   type DeckCandidate,
 } from './domain/deck';
 import {
@@ -75,6 +77,32 @@ describe('domain', () => {
     expect(distanceBand(-1, bands)).toBeNull();
   });
 
+  test('P-0777: distance steps parse as an ascending list within 1–500, else null', () => {
+    expect(parseDistanceSteps([10, 25, 50, 100, 200, 500])).toEqual([10, 25, 50, 100, 200, 500]);
+    for (const bad of [
+      undefined,
+      null,
+      '10,25',
+      [],
+      [25, 10],
+      [10, 10],
+      [0, 5],
+      [10, 501],
+      [2.5],
+    ]) {
+      expect(parseDistanceSteps(bad)).toBeNull();
+    }
+  });
+
+  test('P-0777: the suggestion is the smallest step above the saved distance; none at or past the last', () => {
+    const steps = [10, 25, 50, 100, 200, 500];
+    expect(suggestedDistance(5, steps)).toBe(10);
+    expect(suggestedDistance(10, steps)).toBe(25);
+    expect(suggestedDistance(30, steps)).toBe(50);
+    expect(suggestedDistance(500, steps)).toBeNull();
+    expect(suggestedDistance(30, null)).toBeNull();
+  });
+
   test('scarcity below the threshold; ES1 reasons; config integers', () => {
     expect(showScarcity(4, 5)).toBe(true);
     expect(showScarcity(5, 5)).toBe(false);
@@ -130,6 +158,8 @@ interface Options {
   gone?: string[];
   quota?: { used: number; limit: number | null; remaining: number | null };
   outstanding?: number;
+  /** P-0777: the `discovery.distance_steps_km` value read; absent when unset. */
+  steps?: unknown;
 }
 
 const harness = (options: Options = {}) => {
@@ -187,7 +217,14 @@ const harness = (options: Options = {}) => {
       joinedThisWeek: () => Promise.resolve(options.joined ?? 20),
       otherMarketOpen: () => Promise.resolve(options.otherMarket ?? false),
       waitlistCount: () => Promise.resolve(12),
-      config: (key) => Promise.resolve(key === 'discovery.scarcity_threshold' ? 5 : undefined),
+      config: (key) =>
+        Promise.resolve(
+          key === 'discovery.scarcity_threshold'
+            ? 5
+            : key === 'discovery.distance_steps_km'
+              ? options.steps
+              : undefined,
+        ),
     },
     signer: {
       sign: ({ mediaId }) =>
@@ -439,6 +476,26 @@ describe('deck', () => {
         }
       ).scarcity,
     ).toBeUndefined();
+  });
+
+  test('P-0777: the scarcity card suggests the next step above the saved 30 km; international and bad config suggest none', async () => {
+    const candidates = Array.from({ length: 12 }, (_, i) => candidate(i + 1));
+    const steps = [10, 25, 50, 100, 200, 500];
+    const scarcityOf = async (options: Options, on: DeckTab = tab) =>
+      (
+        (await harness({ candidates, joined: 3, ...options }).deck.deck(VIEWER, on)) as {
+          scarcity?: { suggested_distance_km: number | null };
+        }
+      ).scarcity;
+    expect((await scarcityOf({ steps }))?.suggested_distance_km).toBe(50);
+    expect((await scarcityOf({ steps: [10, 20] }))?.suggested_distance_km).toBeNull();
+    expect((await scarcityOf({ steps: 'wide' }))?.suggested_distance_km).toBeNull();
+    const international = await scarcityOf(
+      { steps, international: true, otherMarket: true },
+      'international',
+    );
+    expect(international).toBeDefined();
+    expect(international?.suggested_distance_km).toBeNull();
   });
 
   test('restricted from discovery is 403 restricted before anything else', async () => {
