@@ -144,6 +144,7 @@ import {
   createAdminDeletionReads,
   createAdminLegalHoldReads,
   createAdminPrivacyRequestStore,
+  createAdminRetentionReads,
   createMemberConsents,
   createMemberDeletion,
   postgresMemberConsentStore,
@@ -1653,6 +1654,8 @@ const app = createApp({
           }
         : { deny: tokenServiceDown, revoke: tokenServiceDown },
     }),
+    // MOD-16-API-05c (P-0704): A36 Retention and Biometrics; counts and dates only.
+    privacyRetention: createAdminRetentionReads(adminDatabase),
     // MOD-16-API-03 (P-0627): A36 Exports; never the storage key.
     privacyExports: createAdminExportStore(adminDatabase),
     notificationTemplates: {
