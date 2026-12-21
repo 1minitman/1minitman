@@ -31,6 +31,7 @@ import {
   createDiscoveryModule,
   databaseAppliedSpecConsent,
   createHideList,
+  HIDDEN_LIST,
   createLikes,
   createLikesSettings,
   createMatchViews,
@@ -84,6 +85,7 @@ import {
 import { createModerationModule } from './modules/media-moderation';
 import { createSafetyCatalogueModule, registerReasonExecutors } from './modules/safety-catalogue';
 import {
+  caseApprovalLink,
   createCaseExtras,
   createSafetyCasesModule,
   mod05Restrictions,
@@ -95,7 +97,7 @@ import { postgresAdminAnalytics } from './modules/analytics-admin';
 import { postgresSafetyReports } from './modules/safety-reports';
 import { banRequesterFrom, createBadgeReviewModule } from './modules/verification';
 import { registerLadderExecutor } from './modules/safety-ladder';
-import { createSafetyAppealsModule, mod05Lift } from './modules/safety-appeals';
+import { appealApprovalLink, createSafetyAppealsModule, mod05Lift } from './modules/safety-appeals';
 import { createQueueRegistry, moderationCaseReassigner } from './modules/review-queue';
 import { createRangeBreachCheck, dummyPasswordHash } from './platform/passwords';
 import { createFieldCipher, fieldKeySourceFromEnv } from './platform/crypto';
@@ -113,6 +115,7 @@ import {
   registerBillingExecutors,
   registerBillingWebhooks,
 } from './modules/billing';
+import { billingCreditPort } from './modules/billing-adapters';
 import { createTrials } from './modules/billing-trials';
 import {
   createSpotlightMember,
@@ -141,6 +144,8 @@ import {
   createAdminConsentReads,
   createAdminDeletionReads,
   createAdminLegalHoldReads,
+  createAdminPrivacyRequestStore,
+  createAdminRetentionReads,
   createMemberConsents,
   createMemberDeletion,
   postgresMemberConsentStore,
@@ -270,6 +275,7 @@ import {
 } from './platform/auth';
 import { createRedisIdempotencyStore } from './platform/idempotency';
 import { createLogger } from './platform/logger';
+import { createCursorCodec } from './platform/pagination';
 import { createR2Storage, DEFAULT_DOWNLOAD_URL_SECONDS, r2ConfigFromEnv } from './platform/storage';
 import { createTranslationsModule, snapshotStoreFromEnv, icuProblem } from './modules/translations';
 import { createPlans, postgresPlansStore } from './modules/billing-plans';
@@ -739,6 +745,10 @@ const memberSanctions = sessionTokens
   : null;
 // MOD-05-API-06: ban, unban and duplicate resolution, executed by a second admin's approval. A ban
 // ends the member's sessions through MOD-03's session tokens, so without them the routes answer 503.
+// P-0681 (TRX-461): a ban filed from a MOD-09 case or an unban from an appeal finishes the case or
+// the appeal when its approval executes, and frees it when the request is rejected or cancelled.
+const caseApprovalSide = caseApprovalLink({ onDecided: watchersOnDecide });
+const appealApprovalSide = appealApprovalLink();
 if (sessionTokens) {
   registerMemberAdminExecutors(adminAccess.approvalRegistry, {
     sessions: sessionTokens,
@@ -747,6 +757,14 @@ if (sessionTokens) {
     billing: noopBillingPort,
     logger,
     appEnv: env.APP_ENV,
+    caseLink: {
+      banExecuted: caseApprovalSide.banExecuted,
+      unbanExecuted: appealApprovalSide.unbanExecuted,
+      approvalClosed: (tx, input) =>
+        input.appealId
+          ? appealApprovalSide.approvalClosed(tx, { ...input, appealId: input.appealId })
+          : caseApprovalSide.approvalClosed(tx, input),
+    },
   });
 }
 // `i18n` in the bootstrap is each locale's published catalogue version (TRX-035, TRX-142).
@@ -853,10 +871,12 @@ const mediaModeration = createModerationModule({
 // (GAP-MOD09-40, partly closed). A suspension ends sessions, so without MOD-03's session tokens
 // the placeholder stays.
 // MOD-09-API-08: A16 appeals on the same registry. P-0650: an overturn lifts a restriction or a
-// suspension through MOD-05's lift; a ban's unban answers 503 until P-0681 (GAP-MOD09-56, partly
-// closed); owed paid days until MOD-10's (GAP-MOD09-57).
+// suspension through MOD-05's lift; P-0681: a ban's overturn files MOD-05's unban for a second
+// admin (GAP-MOD09-56); owed paid days are booked and applied by MOD-10's billing adapter in the
+// appeal's transaction (P-0739, GAP-MOD09-57; P-0522's `billingCreditPort`, database writes only).
 const safetyAppeals = createSafetyAppealsModule({
   database: adminDatabase,
+  credits: billingCreditPort(),
   config: platformConfig.remoteConfig,
   registry: reviewQueues,
   ...(exportsStorage ? { storage: exportsStorage } : {}),
@@ -864,8 +884,23 @@ const safetyAppeals = createSafetyAppealsModule({
     signal: accountSignal,
     billing: noopBillingPort,
     warn: (message, fields) => logger.warn(message, fields),
+    // The unban executes only where MOD-05's executors are registered (session tokens).
+    ...(sessionTokens ? { approvals: adminAccess.approvals } : {}),
   }),
 });
+// P-0650, P-0681: a case's (and a failed age check's) sanctions through MOD-05, a ban filed for
+// its second admin in the decision's transaction. Needs MOD-03's session tokens, as A11 does.
+const caseRestrictions = sessionTokens
+  ? mod05Restrictions({
+      revoker: sessionTokens,
+      denyList: sessionTokens,
+      signal: accountSignal,
+      billing: noopBillingPort,
+      durations: () => platformConfig.remoteConfig.getOr('safety.sanction_durations', {}),
+      warn: (message, fields) => logger.warn(message, fields),
+      approvals: adminAccess.approvals,
+    })
+  : undefined;
 const safetyCases = createSafetyCasesModule({
   database: adminDatabase,
   config: platformConfig.remoteConfig,
@@ -875,23 +910,12 @@ const safetyCases = createSafetyCasesModule({
   // MOD-09-API-06b (P-0490): watchers hear of a decision in its own transaction.
   onDecided: watchersOnDecide,
   logger,
-  ...(sessionTokens
-    ? {
-        restrictions: mod05Restrictions({
-          revoker: sessionTokens,
-          denyList: sessionTokens,
-          signal: accountSignal,
-          billing: noopBillingPort,
-          durations: () => platformConfig.remoteConfig.getOr('safety.sanction_durations', {}),
-          warn: (message, fields) => logger.warn(message, fields),
-        }),
-      }
-    : {}),
+  ...(caseRestrictions ? { restrictions: caseRestrictions } : {}),
 });
 // MOD-09-API-06b (P-0490): watch, QA and the age check. A failed age check bans through the same
-// RestrictionPort as a case decision (unavailable until MOD-05's commands merge, GAP-MOD09-40).
+// RestrictionPort as a case decision: a `minor` ban filed for its second admin (P-0681, rule 19).
 // The ID links sign in `originals` when storage is set; without it that route answers 503.
-const caseExtras = createCaseExtras(adminDatabase, undefined, exportsStorage ?? undefined);
+const caseExtras = createCaseExtras(adminDatabase, caseRestrictions, exportsStorage ?? undefined);
 // MOD-09-API-07 (P-0491): A14 reports and the frozen evidence viewer; evidence media is signed
 // with P-0407's signer for the console (at most 5 minutes), none without storage.
 const safetyReports = postgresSafetyReports({
@@ -1593,7 +1617,10 @@ const app = createApp({
     memberCalls: { flags: platformConfig.flags },
     discoveryReactions: discovery.reactions,
     // MOD-07-API-05: the hide list (H5).
-    discoveryHideList: createHideList(postgresHiddenProfiles(database)),
+    discoveryHideList: createHideList(postgresHiddenProfiles(database), {
+      codec: createCursorCodec({ ...HIDDEN_LIST, kind: 'timestamp' }),
+      signer: cardPhotoSigner,
+    }),
     // MOD-07-API-06: the likes summary and filter.
     discoveryLikesSettings: createLikesSettings({
       reader: postgresLikesReader(database),
@@ -1622,6 +1649,18 @@ const app = createApp({
     privacyDeletions: createAdminDeletionReads(adminDatabase),
     // MOD-16-API-05a (P-0702): A36 legal holds; never the subject's own data.
     privacyLegalHolds: createAdminLegalHoldReads(adminDatabase),
+    // MOD-16-API-05b (P-0703): the A36 register; completing an erase_account request ends the
+    // member's sessions through the token service, as "Erase now" does.
+    privacyRequests: createAdminPrivacyRequestStore(adminDatabase, {
+      sessions: sessionTokens
+        ? {
+            deny: (ids) => sessionTokens.deny(ids),
+            revoke: (tx, input) => sessionTokens.revoke(tx, input),
+          }
+        : { deny: tokenServiceDown, revoke: tokenServiceDown },
+    }),
+    // MOD-16-API-05c (P-0704): A36 Retention and Biometrics; counts and dates only.
+    privacyRetention: createAdminRetentionReads(adminDatabase),
     // MOD-16-API-03 (P-0627): A36 Exports; never the storage key.
     privacyExports: createAdminExportStore(adminDatabase),
     notificationTemplates: {
