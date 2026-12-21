@@ -1,7 +1,6 @@
 import {
   createPromptCalls,
   promptsFor,
-  saveVoiceAnswer,
   textLength,
   type Prompt,
   type PromptAnswer,
@@ -69,40 +68,4 @@ test('a slot offers text prompts not answered in another slot (its own stays)', 
 
 test('the length is counted in code points, trimmed', () => {
   expect(textLength('  🙂🙂  ')).toBe(2);
-});
-
-describe('voice answers (P-0800)', () => {
-  const notReady = Object.assign(new Error('not ready'), { reason: 'media_not_ready' });
-  const MEDIA = '0190f0f0-0000-7000-8000-0000000000v1';
-
-  test('a voice answer names the upload; prompts offered for voice allow voice', async () => {
-    const client = {
-      GET: jest.fn(),
-      PUT: jest.fn(async () => ({ data: answer(1, 1) })),
-      POST: jest.fn(),
-      DELETE: jest.fn(),
-    };
-    await createPromptCalls(client).answerVoice(1, 1, MEDIA);
-    expect(client.PUT).toHaveBeenCalledWith('/v1/me/prompts/{position}', {
-      params: { path: { position: '1' } },
-      body: { prompt_id: 1, kind: 'voice', media_id: MEDIA },
-    });
-    const catalogue = [prompt(1, 'a', { allows_voice: false }), prompt(2, 'b')];
-    expect(promptsFor(catalogue, [], 1, 'voice').map((p) => p.key)).toEqual(['b']);
-  });
-
-  test('still processing: tried again after 2, 4 and 8 s with the same upload, then given up', async () => {
-    const sleep = jest.fn(async () => undefined);
-    const ok = { answerVoice: jest.fn() };
-    ok.answerVoice.mockRejectedValueOnce(notReady).mockResolvedValueOnce(answer(1, 1));
-    await saveVoiceAnswer(1, 1, MEDIA, ok, sleep);
-    expect(ok.answerVoice).toHaveBeenCalledTimes(2);
-    expect(sleep.mock.calls).toEqual([[2000]]);
-    const never = { answerVoice: jest.fn().mockRejectedValue(notReady) };
-    await expect(saveVoiceAnswer(1, 1, MEDIA, never, sleep)).rejects.toBe(notReady);
-    expect(never.answerVoice).toHaveBeenCalledTimes(4);
-    const other = { answerVoice: jest.fn().mockRejectedValue(new Error('refused')) };
-    await expect(saveVoiceAnswer(1, 1, MEDIA, other, sleep)).rejects.toThrow('refused');
-    expect(other.answerVoice).toHaveBeenCalledTimes(1);
-  });
 });

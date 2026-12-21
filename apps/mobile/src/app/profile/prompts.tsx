@@ -7,9 +7,7 @@ import { Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText } from '@/components/feedback';
-import { VoiceAnswer } from '@/components/profile/voice-answer';
 import { UndoToast } from '@/components/undo-toast';
-import { useConfig } from '@/lib/config';
 import { messageKeyFor, toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
@@ -25,17 +23,10 @@ import {
   textLength,
   type PromptAnswer,
   type PromptPosition,
-  voiceCapMs,
 } from '@/lib/prompts';
 import { ME_KEY } from '@/lib/settings';
-import { z } from 'zod';
 
-type Editing = {
-  position: PromptPosition;
-  promptId: number | null;
-  text: string;
-  mode: 'text' | 'voice';
-};
+type Editing = { position: PromptPosition; promptId: number | null; text: string };
 type Removed = { position: PromptPosition; until: string };
 
 /**
@@ -44,8 +35,7 @@ type Removed = { position: PromptPosition; until: string };
  * pending, or that review removed it), with Edit and Remove; an empty one picks a prompt from the
  * catalogue (text answers allowed, not already used) and takes a text answer of 1–150 characters.
  * Remove goes at once with Undo until the API's `undo_until`. Online only: offline, the answers
- * stay readable and the buttons are off. A voice answer (P-0800) is recorded here when the prompt
- * allows one: see `VoiceAnswer`.
+ * stay readable and the buttons are off. A voice answer shows as such; recording one is P-0800.
  * Preview on D4 waits (GAP-MOD04-01).
  */
 export default function Prompts() {
@@ -61,9 +51,6 @@ export default function Prompts() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const sending = useRef(false);
-  // The server's own limit for voice prompts (intro.voice_max_seconds), at most 20 s (P-0800).
-  const capMs = voiceCapMs(useConfig('intro.voice_max_seconds', z.number(), 20));
-  const voiceOffered = (catalogue.data ?? []).some((prompt) => prompt.allows_voice);
 
   const answers = mine.data?.items ?? [];
   const answerAt = (position: PromptPosition) =>
@@ -153,7 +140,6 @@ export default function Prompts() {
                 position: answer.position as PromptPosition,
                 promptId: answer.prompt_id,
                 text: answer.text ?? '',
-                mode: 'text',
               })
             }
             disabled={busy || !online}
@@ -173,30 +159,11 @@ export default function Prompts() {
 
   const editor = (state: Editing) => (
     <View className="gap-3" testID="pm8.editor">
-      {voiceOffered ? (
-        <View accessibilityRole="radiogroup" className="flex-row gap-2">
-          {(['text', 'voice'] as const).map((mode) => {
-            const on = state.mode === mode;
-            return (
-              <Pressable
-                key={mode}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: on }}
-                onPress={() => setEditing({ ...state, mode, promptId: null })}
-                className={`min-h-11 justify-center rounded px-3 ${on ? 'bg-inverse-bg' : 'border border-border'}`}
-                testID={`pm8.mode.${mode}`}
-              >
-                <Text className={on ? 'text-inverse-fg' : 'text-fg'}>{t(`pm8.mode.${mode}`)}</Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      ) : null}
       <Text variant="label" muted>
         {t('pm8.pick')}
       </Text>
       <View accessibilityRole="radiogroup" className="gap-1">
-        {promptsFor(catalogue.data ?? [], answers, state.position, state.mode).map((prompt) => {
+        {promptsFor(catalogue.data ?? [], answers, state.position).map((prompt) => {
           const on = prompt.id === state.promptId;
           return (
             <Pressable
@@ -217,49 +184,32 @@ export default function Prompts() {
           );
         })}
       </View>
-      {state.mode === 'voice' ? (
-        state.promptId ? (
-          <VoiceAnswer
-            position={state.position}
-            promptId={state.promptId}
-            capMs={capMs}
-            online={online}
-            onSaved={() => {
-              setEditing(null);
-              void refresh();
-            }}
-          />
-        ) : null
-      ) : (
-        <TextField
-          label={t('pm8.answer')}
-          value={state.text}
-          onChangeText={(text) => setEditing({ ...state, text })}
-          multiline
-          hint={fillMessage(t('pm8.count'), {
-            count: textLength(state.text),
-            max: PROMPT_TEXT_MAX,
-          })}
-          error={
-            tooLong
-              ? fillMessage(t('error.field.too_long'), {
-                  label: t('pm8.answer'),
-                  max: PROMPT_TEXT_MAX,
-                })
-              : null
-          }
-          testID="pm8.text"
-        />
-      )}
+      <TextField
+        label={t('pm8.answer')}
+        value={state.text}
+        onChangeText={(text) => setEditing({ ...state, text })}
+        multiline
+        hint={fillMessage(t('pm8.count'), {
+          count: textLength(state.text),
+          max: PROMPT_TEXT_MAX,
+        })}
+        error={
+          tooLong
+            ? fillMessage(t('error.field.too_long'), {
+                label: t('pm8.answer'),
+                max: PROMPT_TEXT_MAX,
+              })
+            : null
+        }
+        testID="pm8.text"
+      />
       <View className="flex-row gap-2">
-        {state.mode === 'text' ? (
-          <Button
-            label={t('pm8.save')}
-            onPress={() => void save()}
-            disabled={busy || !online || !state.promptId || empty || tooLong}
-            testID="pm8.save"
-          />
-        ) : null}
+        <Button
+          label={t('pm8.save')}
+          onPress={() => void save()}
+          disabled={busy || !online || !state.promptId || empty || tooLong}
+          testID="pm8.save"
+        />
         <Button
           label={t('pm8.cancel')}
           variant="ghost"
@@ -299,7 +249,7 @@ export default function Prompts() {
                   <Button
                     label={t('pm8.add')}
                     variant="secondary"
-                    onPress={() => setEditing({ position, promptId: null, text: '', mode: 'text' })}
+                    onPress={() => setEditing({ position, promptId: null, text: '' })}
                     disabled={busy || !online || editing !== null}
                     testID={`pm8.add.${position}`}
                   />

@@ -10,14 +10,6 @@ const mockRouter = { back: jest.fn(), push: jest.fn(), replace: jest.fn() };
 jest.mock('expo-router', () => ({ useRouter: () => mockRouter }));
 jest.mock('@/lib/haptics', () => ({ useHaptic: () => () => undefined }));
 jest.mock('@/lib/sentry', () => ({ reportError: jest.fn() }));
-// The voice answer has its own test (P-0800): here, what PM8 hands it.
-let mockVoiceProps: Record<string, unknown> | null = null;
-jest.mock('@/components/profile/voice-answer', () => ({
-  VoiceAnswer: (props: Record<string, unknown>) => {
-    mockVoiceProps = props;
-    return null;
-  },
-}));
 jest.mock('@/lib/prompts', () => ({
   ...jest.requireActual('@/lib/prompts'),
   promptCalls: {
@@ -46,14 +38,6 @@ const CATALOGUE = [
     allows_text: true,
     allows_voice: true,
     sort: 2,
-  },
-  {
-    id: 3,
-    key: 'most_lagos_habit',
-    text_key: 'prompt.most_lagos_habit',
-    allows_text: true,
-    allows_voice: false,
-    sort: 3,
   },
 ];
 const ANSWER = (over: Partial<PromptAnswer> = {}): PromptAnswer => ({
@@ -164,28 +148,4 @@ test('offline: readable, the buttons are off', async () => {
   expect(screen.getByTestId('pm8.offline')).toBeOnTheScreen();
   expect(screen.getByTestId('pm8.add.2').props.accessibilityState?.disabled).toBe(true);
   expect(screen.getByTestId('pm8.remove.1').props.accessibilityState?.disabled).toBe(true);
-});
-
-test('Record: only prompts that take voice; the voice answer gets the slot, prompt and config cap (P-0800)', async () => {
-  const { useConfigStore } = jest.requireActual<{
-    useConfigStore: { setState: (s: unknown) => void };
-  }>('@/lib/config');
-  const { CONFIG } = jest.requireActual<{ CONFIG: (over: unknown) => unknown }>(
-    '@/lib/config.test-support',
-  );
-  useConfigStore.setState({ config: CONFIG({ config: { 'intro.voice_max_seconds': 15 } }) });
-  calls.mine.mockResolvedValue(mine([]));
-  try {
-    await show();
-    await press('pm8.add.1');
-    await press('pm8.mode.voice');
-    expect(screen.queryByTestId('pm8.prompt.most_lagos_habit')).toBeNull();
-    expect(screen.queryByTestId('pm8.save')).toBeNull();
-    await press('pm8.prompt.green_flag');
-    expect(mockVoiceProps).toMatchObject({ position: 1, promptId: 1, capMs: 15_000, online: true });
-    await press('pm8.mode.text');
-    expect(screen.getByTestId('pm8.prompt.most_lagos_habit')).toBeOnTheScreen();
-  } finally {
-    useConfigStore.setState({ config: null });
-  }
 });
