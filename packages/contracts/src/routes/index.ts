@@ -71,6 +71,7 @@ export * from './privacy-consents';
 export * from './privacy-deletions';
 export * from './privacy-legal-holds';
 export * from './privacy-exports';
+export * from './privacy-requests';
 export * from './plans';
 export * from './admin-cms';
 export * from './admin-cms-settings';

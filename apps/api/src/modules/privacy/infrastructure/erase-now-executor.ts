@@ -113,8 +113,12 @@ export interface EraseNowSessions {
   revoke: RevokeSessions;
 }
 
-/** Rule 14's session step, in the approval's transaction. */
-const endSessions = async (tx: Tx, memberId: string, sessions: EraseNowSessions) => {
+/**
+ * Rule 14's session step, in the caller's transaction: every live session is locked, deny-listed
+ * and revoked as `deletion`, with its push tokens forgotten. Also used by a privacy request's
+ * completion into a deletion (P-0703, rule 30).
+ */
+export const endSessions = async (tx: Tx, memberId: string, sessions: EraseNowSessions) => {
   const rows = (await tx.execute(sql`
     SELECT id::text AS id FROM sessions
      WHERE user_id = ${memberId}::uuid AND revoked_at IS NULL

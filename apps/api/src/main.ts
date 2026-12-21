@@ -143,6 +143,7 @@ import {
   createAdminConsentReads,
   createAdminDeletionReads,
   createAdminLegalHoldReads,
+  createAdminPrivacyRequestStore,
   createMemberConsents,
   createMemberDeletion,
   postgresMemberConsentStore,
@@ -1642,6 +1643,16 @@ const app = createApp({
     privacyDeletions: createAdminDeletionReads(adminDatabase),
     // MOD-16-API-05a (P-0702): A36 legal holds; never the subject's own data.
     privacyLegalHolds: createAdminLegalHoldReads(adminDatabase),
+    // MOD-16-API-05b (P-0703): the A36 register; completing an erase_account request ends the
+    // member's sessions through the token service, as "Erase now" does.
+    privacyRequests: createAdminPrivacyRequestStore(adminDatabase, {
+      sessions: sessionTokens
+        ? {
+            deny: (ids) => sessionTokens.deny(ids),
+            revoke: (tx, input) => sessionTokens.revoke(tx, input),
+          }
+        : { deny: tokenServiceDown, revoke: tokenServiceDown },
+    }),
     // MOD-16-API-03 (P-0627): A36 Exports; never the storage key.
     privacyExports: createAdminExportStore(adminDatabase),
     notificationTemplates: {

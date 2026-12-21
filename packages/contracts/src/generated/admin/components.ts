@@ -6949,6 +6949,86 @@ export interface components {
             /** Format: uuid */
             approver_id?: string;
         };
+        AdminPrivacyRequests: {
+            items: components["schemas"]["AdminPrivacyRequest"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminPrivacyRequest: {
+            /** Format: uuid */
+            id: string;
+            /** @description PR-n. */
+            public_ref: string;
+            kind: components["schemas"]["PrivacyRequestKind"];
+            field: string | null;
+            status: components["schemas"]["PrivacyRequestStatus"];
+            source: components["schemas"]["PrivacyRequestSource"];
+            /** Format: uuid */
+            user_id: string | null;
+            /** @description The requester’s address, always masked: a full address is an audited reveal (GAP-MOD16-55; 1MM-DB-06 §9). */
+            contact_email: string | null;
+            contact_email_masked: boolean;
+            /** Format: uuid */
+            contact_submission_id: string | null;
+            /** Format: date-time */
+            identity_verified_at: string | null;
+            /** Format: date-time */
+            due_at: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            completed_at: string | null;
+            /** Format: uuid */
+            handled_by: string | null;
+            notes: string | null;
+            rejection_reason: string | null;
+            evidence_count: number;
+            /**
+             * Format: uuid
+             * @description For `erase_account`: the member’s scheduled or executed deletion of source `privacy_request` that this request completed into, if any.
+             */
+            deletion_id: string | null;
+        };
+        /** @enum {string} */
+        PrivacyRequestKind: "access" | "export" | "rectify" | "erase_account" | "erase_sensitive" | "object" | "restrict_processing";
+        /** @enum {string} */
+        PrivacyRequestStatus: "open" | "in_progress" | "completed" | "rejected";
+        /** @enum {string} */
+        PrivacyRequestSource: "app" | "web_form" | "email" | "admin";
+        AdminPrivacyRequestCreate: {
+            kind: components["schemas"]["PrivacyRequestKind"];
+            /**
+             * @description `email`: received at the privacy mailbox; `admin`: raised by staff.
+             * @enum {string}
+             */
+            source: "email" | "admin";
+            /** Format: uuid */
+            user_id?: string;
+            /** Format: email */
+            contact_email?: string;
+            field?: string;
+            notes?: string;
+            reason: string;
+        };
+        AdminPrivacyRequestPatch: {
+            /** @enum {string} */
+            status?: "in_progress";
+            notes?: string;
+            /**
+             * @description Records that the requester’s identity is confirmed (once). The request’s `held` exports become `requested` in the same transaction (GAP-MOD16-39).
+             * @enum {boolean}
+             */
+            identity_verified?: true;
+            reason: string;
+        };
+        AdminPrivacyRequestComplete: {
+            note: string;
+        };
+        AdminPrivacyRequestReject: {
+            reason: string;
+        };
         AdminDataExportPage: {
             items: components["schemas"]["AdminDataExport"][];
             next_cursor: string | null;

@@ -1,0 +1,165 @@
+import { createRoute } from '@hono/zod-openapi';
+import type { ProblemCode } from '../errors/registry';
+import { IdempotencyHeadersSchema } from '../schemas/headers';
+import { AdminPrivacyRequestIdParamsSchema } from '../schemas/privacy-exports';
+import {
+  AdminPrivacyRequestCompleteSchema,
+  AdminPrivacyRequestCreateSchema,
+  AdminPrivacyRequestPatchSchema,
+  AdminPrivacyRequestRejectSchema,
+  AdminPrivacyRequestSchema,
+  AdminPrivacyRequestsQuerySchema,
+  AdminPrivacyRequestsSchema,
+} from '../schemas/privacy-requests';
+import {
+  ADMIN_PERMISSION_EXTENSION,
+  ADMIN_SESSION_PROBLEMS,
+  ADMIN_SESSION_SECURITY,
+} from './admin';
+import { problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operation';
+
+// A36 privacy request register (MOD-16-API-05b; MOD-16 plan §4.1, rules 21, 22 and 28–30;
+// [ADM A36]; TRX-481; GAP-MOD16-31, -39, -53, -54; coordinator rulings of 20 Dec 2026).
+// `privacy.requests` is global only and asks for a fresh step-up. The requester's address is
+// always masked (coordinator, 20 Dec 2026).
+
+const json = <T>(schema: T) => ({ 'application/json': { schema } });
+
+const IDEMPOTENCY = [
+  'idempotency_key_required',
+  'idempotency_key_reused',
+  'idempotency_in_progress',
+] as const satisfies readonly ProblemCode[];
+
+const admin = {
+  tags: ['Admin privacy'],
+  security: ADMIN_SESSION_SECURITY,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  [ADMIN_PERMISSION_EXTENSION]: 'privacy.requests',
+};
+
+const READ_PROBLEMS = [
+  ...ADMIN_SESSION_PROBLEMS,
+  'permission',
+  'reauth_required',
+  'validation',
+  'dependency_unavailable',
+] as const satisfies readonly ProblemCode[];
+
+const WRITE_PROBLEMS = [...READ_PROBLEMS, ...IDEMPOTENCY] as const;
+
+export const adminPrivacyRequestsRoute = createRoute({
+  ...admin,
+  method: 'get',
+  path: '/privacy/requests',
+  summary: 'A36 privacy requests',
+  description:
+    'The register, newest first, filtered by status, kind, source, member or `overdue` (open or ' +
+    'in progress past `due_at`). The requester’s address is always masked (a full address is ' +
+    'an audited reveal, GAP-MOD16-55). Not audited.',
+  request: { query: AdminPrivacyRequestsQuerySchema },
+  responses: {
+    ...problemResponses(...READ_PROBLEMS),
+    200: { description: 'One page of requests.', content: json(AdminPrivacyRequestsSchema) },
+  },
+});
+
+export const adminPrivacyRequestRoute = createRoute({
+  ...admin,
+  method: 'get',
+  path: '/privacy/requests/{id}',
+  summary: 'One privacy request',
+  description: 'One request, as the register shows it. Not audited.',
+  request: { params: AdminPrivacyRequestIdParamsSchema },
+  responses: {
+    ...problemResponses(...READ_PROBLEMS, 'not_found'),
+    200: { description: 'The request.', content: json(AdminPrivacyRequestSchema) },
+  },
+});
+
+export const adminPrivacyRequestCreateRoute = createRoute({
+  ...admin,
+  method: 'post',
+  path: '/privacy/requests',
+  summary: 'Log a privacy request',
+  description:
+    'Rule 29: the DPO logs a request received at the privacy mailbox (`email`) or raised by ' +
+    'staff (`admin`), naming a member, an address or both. Rule 21: `due_at` is now plus ' +
+    '`privacy.sla_days.<kind>`, and the PR-n reference is assigned. 422 when the member does ' +
+    'not exist. Audited as `privacy.request.create`.',
+  request: {
+    headers: IdempotencyHeadersSchema,
+    body: { content: json(AdminPrivacyRequestCreateSchema), required: true },
+  },
+  responses: {
+    ...problemResponses(...WRITE_PROBLEMS),
+    201: { description: 'Logged.', content: json(AdminPrivacyRequestSchema) },
+  },
+});
+
+export const adminPrivacyRequestPatchRoute = createRoute({
+  ...admin,
+  method: 'patch',
+  path: '/privacy/requests/{id}',
+  summary: 'Work a privacy request',
+  description:
+    'Moves an open request to `in_progress`, replaces the notes, and records that the ' +
+    'requester’s identity is confirmed (rule 22). Recording identity sets ' +
+    '`identity_verified_at` once and, in the same transaction, turns the request’s `held` ' +
+    'exports into `requested` for `export.build` (GAP-MOD16-39). The admin becomes ' +
+    '`handled_by`. 409 `illegal_state` on a completed or rejected request. Audited as ' +
+    '`privacy.request.update`.',
+  request: {
+    params: AdminPrivacyRequestIdParamsSchema,
+    headers: IdempotencyHeadersSchema,
+    body: { content: json(AdminPrivacyRequestPatchSchema), required: true },
+  },
+  responses: {
+    ...problemResponses(...WRITE_PROBLEMS, 'not_found', 'illegal_state'),
+    200: { description: 'Updated.', content: json(AdminPrivacyRequestSchema) },
+  },
+});
+
+export const adminPrivacyRequestCompleteRoute = createRoute({
+  ...admin,
+  method: 'post',
+  path: '/privacy/requests/{id}/complete',
+  summary: 'Complete a privacy request',
+  description:
+    'Rule 21: a note is required. Rule 22: a request not made in the app is refused (409 ' +
+    '`illegal_state`) until its identity is recorded. `erase_sensitive` requests are completed ' +
+    'by `sensitive.erase` and refused here. For `erase_account` naming a member (rule 30), the ' +
+    'member’s deletion is scheduled in the same transaction (source `privacy_request`, 14 days; ' +
+    'the account is `deletion_pending`, the profile hidden, sessions ended, N20 queued), unless ' +
+    'one is already scheduled, which the request is linked to; legal holds are checked when the ' +
+    'deletion runs. Audited as `privacy.request.complete`.',
+  request: {
+    params: AdminPrivacyRequestIdParamsSchema,
+    headers: IdempotencyHeadersSchema,
+    body: { content: json(AdminPrivacyRequestCompleteSchema), required: true },
+  },
+  responses: {
+    ...problemResponses(...WRITE_PROBLEMS, 'not_found', 'illegal_state'),
+    200: { description: 'Completed.', content: json(AdminPrivacyRequestSchema) },
+  },
+});
+
+export const adminPrivacyRequestRejectRoute = createRoute({
+  ...admin,
+  method: 'post',
+  path: '/privacy/requests/{id}/reject',
+  summary: 'Reject a privacy request',
+  description:
+    'Rule 21: a reason is required; it is stored as `rejection_reason`. Sending it to the ' +
+    'requester has no template yet (GAP-MOD16-53). `erase_sensitive` requests are refused (409). ' +
+    'Audited as `privacy.request.reject`.',
+  request: {
+    params: AdminPrivacyRequestIdParamsSchema,
+    headers: IdempotencyHeadersSchema,
+    body: { content: json(AdminPrivacyRequestRejectSchema), required: true },
+  },
+  responses: {
+    ...problemResponses(...WRITE_PROBLEMS, 'not_found', 'illegal_state'),
+    200: { description: 'Rejected.', content: json(AdminPrivacyRequestSchema) },
+  },
+});
