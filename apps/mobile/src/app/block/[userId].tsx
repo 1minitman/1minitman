@@ -18,8 +18,8 @@ import { blockCalls, blockSurfaceOf, type Block } from '@/lib/safety';
  * the `warning` haptic), then blocked, with the Undo toast until `undo_until`, then the way out.
  * Instant and silent (rule 9). Online only: it is never queued, so offline the button is off and
  * says why. A double tap sends once (the API also answers an existing block with 200).
- * "Block and report" opens H3 with "also block" set (rule 7, P-0748); "Blocked list" comes with H5
- * (P-0751), not shown until then. The opener passes `userId`, the `surface` it is (`BLOCK_SURFACES`) and the `name` to show.
+ * "Block and report" comes with H3 (P-0748) and "Blocked list" with H5 (P-0751): not shown until
+ * then. The opener passes `userId`, the `surface` it is (`BLOCK_SURFACES`) and the `name` to show.
  */
 export default function BlockSheet() {
   const t = useTranslate();
@@ -134,24 +134,6 @@ export default function BlockSheet() {
             onPress={() => void confirm()}
             disabled={busy || !online}
             testID="h4.block"
-          />
-          {/* H3 files the report with also_block (rule 7, P-0748). */}
-          <Button
-            label={t('h4.blockAndReport')}
-            variant="secondary"
-            onPress={() =>
-              router.replace({
-                pathname: '/report/[userId]',
-                params: {
-                  userId,
-                  context: 'block_sheet',
-                  alsoBlock: '1',
-                  ...(name ? { name } : {}),
-                },
-              })
-            }
-            disabled={busy}
-            testID="h4.blockAndReport"
           />
           <Button
             label={t('h4.cancel')}

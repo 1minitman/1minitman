@@ -12,7 +12,6 @@ const BLOCK = {
 
 test('block posts the person and the surface; unblock deletes by id', async () => {
   const client = {
-    GET: jest.fn(),
     POST: jest.fn(async () => ({ data: BLOCK })),
     DELETE: jest.fn(async () => ({ data: undefined })),
   };
