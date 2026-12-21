@@ -14,6 +14,7 @@ import { spotlightStart } from './spotlight-start';
 import { feedRefill } from './feed-refill';
 import { reportsUrgentNotify } from './reports-urgent-notify';
 import { safetyLocationPurge } from './safety-location-purge';
+import { abuseAutoRestrict } from './abuse-auto-restrict';
 import { statsRefresh } from './stats-refresh';
 import { checkinDue, checkinEscalate } from './checkin-jobs';
 import { dmExpire } from './dm-expire';
@@ -141,6 +142,8 @@ export const jobs: JobDefinition[] = [
   reportsUrgentNotify,
   // MOD-13-WRK-04 (P-0735, TRX-513): check-in locations deleted 30 days after the meet-up.
   safetyLocationPurge,
+  // MOD-09 rules 8 and 30 (P-0680, TRX-460): an auto_restrict hit restricts, pending review.
+  abuseAutoRestrict,
   // MOD-18-WRK-01 (P-0654, TRX-435): the analytics views, each at its cadence.
   statsRefresh,
   // MOD-07-WRK-02 (P-0436, TRX-240): Spotlight planning and turns.
