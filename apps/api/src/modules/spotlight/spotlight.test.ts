@@ -123,6 +123,8 @@ const adminTurn = (status: string): AdminSpotlightTurn => ({
   status,
   impressions: 0,
   likes_received: 0,
+  nickname: 'Ada',
+  photo: { url: null, url_expires_at: null },
 });
 
 const app = (options: {

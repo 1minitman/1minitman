@@ -7910,6 +7910,13 @@ export interface components {
             status: components["schemas"]["SpotlightStatus"];
             impressions: number;
             likes_received: number;
+            nickname: string | null;
+            photo: {
+                /** Format: uri */
+                url: string | null;
+                /** Format: date-time */
+                url_expires_at: string | null;
+            };
         };
         /** @enum {string} */
         SpotlightStatus: "scheduled" | "live" | "done" | "skipped" | "cancelled";
