@@ -1,6 +1,7 @@
 import {
   adminGroupApproveRoute,
   adminGroupDetailRoute,
+  adminGroupDismissReportsRoute,
   adminGroupMemberRemoveRoute,
   adminGroupPauseRoute,
   adminGroupRemoveRoute,
@@ -46,6 +47,7 @@ export const mountGroupsAdminRoutes = (router: Router, deps: GroupsAdminRoutesDe
       `/groups/:id${ID}/pause`,
       `/groups/:id${ID}/resume`,
       `/groups/:id${ID}/remove`,
+      `/groups/:id${ID}/dismiss-reports`,
       `/groups/:id${ID}/transfer`,
       `/groups/:id${ID}/request-rename`,
       `/groups/:id${ID}/members/:userId${ID}/remove`,
@@ -89,6 +91,14 @@ export const mountGroupsAdminRoutes = (router: Router, deps: GroupsAdminRoutesDe
       );
     });
   }
+  router.openapi(adminGroupDismissReportsRoute, async (c) => {
+    const groups = service();
+    const { reason } = c.req.valid('json');
+    return c.json(
+      (await groups.dismissReports(await actor(c, reason), c.req.valid('param').id)) as never,
+      200,
+    );
+  });
   router.openapi(adminGroupTransferRoute, async (c) => {
     const groups = service();
     const { reason, user_id } = c.req.valid('json');

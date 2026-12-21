@@ -445,6 +445,108 @@ describe.skipIf(!adminUrl || !ownerUrl || !memberUrl)(
       });
     });
 
+    test('P-0738: reports of a group are counted and listed; removal decides their shared review case and resolves them; the creation case is untouched', async () => {
+      const ownerId = await person();
+      const [r1, r2] = [await person(), await person()];
+      const g = await group(ownerId, {
+        status: 'pending_review',
+        name: letters(`Reported ${run}`),
+      });
+      expect(await problem(s().act(global, g, 'approve'))).toBe('ok');
+      // Two reports of the group sharing one review case sourced on the first, as the member API
+      // files them (safety report-subjects.integration.test.ts proves the joining).
+      const report = async (by: string) => {
+        const [row] = await owner<{ id: string }[]>`
+          INSERT INTO reports (reporter_id, subject_type, subject_id, context, reason_key, severity,
+                               sla_due_at)
+          VALUES (${by}, 'group', ${g}, 'group_info', 'other', 2, now() + interval '1 day')
+          RETURNING id::text AS id`;
+        return row!.id;
+      };
+      const first = await report(r1);
+      const second = await report(r2);
+      const [kase] = await owner<{ id: string }[]>`
+        INSERT INTO moderation_cases (kind, source_table, source_id, priority, status, sla_due_at)
+        VALUES ('group_review', 'reports', ${first}, 2, 'queued', now() + interval '1 day')
+        RETURNING id::text AS id`;
+      await owner`UPDATE reports SET case_id = ${kase!.id} WHERE id IN (${first}, ${second})`;
+      const detail = (await s().detail(global, g)) as Record<string, unknown>;
+      const listed = (await s().list(global, { status: 'active', has_reports: true } as never)) as {
+        items: { id: string }[];
+      };
+      expect(detail.report_count).toBe(2);
+      expect(listed.items.map((i) => i.id)).toContain(g);
+
+      expect(await problem(s().act(global, g, 'remove'))).toBe('ok');
+      const cases = await owner<{ source: string; status: string; decision: string | null }[]>`
+        SELECT source_table AS source, status::text AS status, decision::text AS decision
+          FROM moderation_cases
+         WHERE (source_table = 'groups' AND source_id = ${g}) OR id = ${kase!.id}
+         ORDER BY source_table`;
+      expect(cases.map((c) => ({ ...c }))).toEqual([
+        // The creation review, decided at approval, keeps that decision.
+        { source: 'groups', status: 'decided', decision: 'approve_group' },
+        { source: 'reports', status: 'decided', decision: 'remove_group' },
+      ]);
+      const resolved = await owner<{ status: string; code: string | null }[]>`
+        SELECT status::text AS status, resolution_code AS code FROM reports
+         WHERE id IN (${first}, ${second})`;
+      expect(resolved.map((r) => ({ ...r }))).toEqual([
+        { status: 'actioned', code: 'remove_group' },
+        { status: 'actioned', code: 'remove_group' },
+      ]);
+    });
+
+    test('P-0746: keep a group and dismiss its reports: the report case decided dismiss, its reports dismissed, the ledger and the audit; none open is 409; the group and its creation case untouched', async () => {
+      const ownerId = await person();
+      const [r1, r2] = [await person(), await person()];
+      const g = await group(ownerId, { status: 'pending_review', name: letters(`Kept ${run}`) });
+      expect(await problem(s().act(global, g, 'approve'))).toBe('ok');
+      expect(await problem(s().dismissReports(global, g))).toBe('illegal_state');
+      const report = async (by: string) => {
+        const [row] = await owner<{ id: string }[]>`
+          INSERT INTO reports (reporter_id, subject_type, subject_id, context, reason_key, severity,
+                               sla_due_at)
+          VALUES (${by}, 'group', ${g}, 'group_info', 'other', 2, now() + interval '1 day')
+          RETURNING id::text AS id`;
+        return row!.id;
+      };
+      const first = await report(r1);
+      const second = await report(r2);
+      const [kase] = await owner<{ id: string }[]>`
+        INSERT INTO moderation_cases (kind, source_table, source_id, priority, status, sla_due_at)
+        VALUES ('group_review', 'reports', ${first}, 2, 'queued', now() + interval '1 day')
+        RETURNING id::text AS id`;
+      await owner`UPDATE reports SET case_id = ${kase!.id} WHERE id IN (${first}, ${second})`;
+
+      const kept = actorOf([{ kind: 'global', value: null }], 'Nothing against the guidelines');
+      expect(await problem(s().dismissReports(kept, g))).toBe('ok');
+      const [state] = await owner<{ status: string }[]>`
+        SELECT status::text AS status FROM groups WHERE id = ${g}`;
+      expect(state!.status).toBe('active');
+      const cases = await owner<{ source: string; status: string; decision: string | null }[]>`
+        SELECT source_table AS source, status::text AS status, decision::text AS decision
+          FROM moderation_cases
+         WHERE (source_table = 'groups' AND source_id = ${g}) OR id = ${kase!.id}
+         ORDER BY source_table`;
+      expect(cases.map((c) => ({ ...c }))).toEqual([
+        { source: 'groups', status: 'decided', decision: 'approve_group' },
+        { source: 'reports', status: 'decided', decision: 'dismiss' },
+      ]);
+      const resolved = await owner<{ status: string }[]>`
+        SELECT status::text AS status FROM reports WHERE id IN (${first}, ${second})`;
+      expect(resolved.map((r) => r.status)).toEqual(['dismissed', 'dismissed']);
+      const [ledger] = await owner<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM moderation_actions
+         WHERE case_id = ${kase!.id} AND action = 'dismiss' AND target_type = 'group'`;
+      expect(ledger!.n).toBe(1);
+      expect(await audits(g)).toContain('group.reports.dismiss:Nothing against the guidelines');
+      // Nothing left open: a second call is 409, and changes nothing.
+      expect(await problem(s().dismissReports(global, g))).toBe('illegal_state');
+      // The detail test's "has reports" filter reads every group: these reports go.
+      await owner`DELETE FROM reports WHERE id IN (${first}, ${second})`;
+    });
+
     test('the detail: rules, counts by role and status, flagged messages counted, never a body; the list pages oldest first', async () => {
       const ownerId = await person();
       const [m1, m2] = [await person(), await person()];

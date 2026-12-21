@@ -358,6 +358,7 @@ export const NO_SUCCESS: Record<string, string> = {
   'POST /groups/{id}/pause': A18_WRITE,
   'POST /groups/{id}/resume': A18_WRITE,
   'POST /groups/{id}/remove': A18_WRITE,
+  'POST /groups/{id}/dismiss-reports': A18_WRITE,
   'POST /groups/{id}/transfer': A18_WRITE,
   'POST /groups/{id}/request-rename': A18_WRITE,
   'POST /groups/{id}/members/{userId}/remove': A18_WRITE,
@@ -418,6 +419,9 @@ export const NO_SUCCESS: Record<string, string> = {
   'PATCH /privacy/requests/{id}': PRIVACY_REQUEST_WRITE,
   'POST /privacy/requests/{id}/complete': PRIVACY_REQUEST_WRITE,
   'POST /privacy/requests/{id}/reject': PRIVACY_REQUEST_WRITE,
+  // P-0713: the reveal needs a reason and a request the scan does not make; it answers 404 or 422,
+  // and its own tests check the unmasked answer is no-store and audited.
+  'POST /privacy/requests/{id}/reveal': PRIVACY_REQUEST_WRITE,
   'POST /escalations/{id}/acknowledge': A15_WRITE,
   'PATCH /escalations/{id}': A15_WRITE,
   'POST /escalations/{id}/assign': A15_WRITE,

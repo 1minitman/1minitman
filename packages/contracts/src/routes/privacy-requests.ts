@@ -1,4 +1,4 @@
-import { createRoute } from '@hono/zod-openapi';
+import { createRoute, z } from '@hono/zod-openapi';
 import type { ProblemCode } from '../errors/registry';
 import { IdempotencyHeadersSchema } from '../schemas/headers';
 import { AdminPrivacyRequestIdParamsSchema } from '../schemas/privacy-exports';
@@ -7,6 +7,8 @@ import {
   AdminPrivacyRequestCreateSchema,
   AdminPrivacyRequestPatchSchema,
   AdminPrivacyRequestRejectSchema,
+  AdminPrivacyRequestRevealRequestSchema,
+  AdminPrivacyRequestRevealSchema,
   AdminPrivacyRequestSchema,
   AdminPrivacyRequestsQuerySchema,
   AdminPrivacyRequestsSchema,
@@ -161,5 +163,35 @@ export const adminPrivacyRequestRejectRoute = createRoute({
   responses: {
     ...problemResponses(...WRITE_PROBLEMS, 'not_found', 'illegal_state'),
     200: { description: 'Rejected.', content: json(AdminPrivacyRequestSchema) },
+  },
+});
+
+export const adminPrivacyRequestRevealRoute = createRoute({
+  tags: ['Admin privacy'],
+  security: ADMIN_SESSION_SECURITY,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  [ADMIN_PERMISSION_EXTENSION]: 'users.pii.read',
+  method: 'post',
+  path: '/privacy/requests/{id}/reveal',
+  summary: "Reveal a privacy request's address",
+  description:
+    'GAP-MOD16-55 (P-0713), as MOD-05’s reveal: the requester’s address unmasked, to an admin ' +
+    'who holds both `users.pii.read` (this route’s guard: a reason and step-up) and ' +
+    '`privacy.requests` (403 `permission` otherwise). One `privacy.request.reveal` audit row ' +
+    'names the field, never its value. An unknown request writes one ' +
+    '`privacy.request.reveal.denied` row instead, in its own transaction, and answers 404. ' +
+    '`reveal_until` is now + `admin.pii_reveal_seconds`. Answered with `Cache-Control: ' +
+    'no-store`; no `Idempotency-Key`, so a value is never kept for a replay.',
+  request: {
+    params: AdminPrivacyRequestIdParamsSchema,
+    body: { content: json(AdminPrivacyRequestRevealRequestSchema), required: true },
+  },
+  responses: {
+    ...problemResponses(...READ_PROBLEMS, 'not_found'),
+    200: {
+      description: 'The address, unmasked.',
+      headers: z.object({ 'Cache-Control': z.literal('no-store') }),
+      content: json(AdminPrivacyRequestRevealSchema),
+    },
   },
 });

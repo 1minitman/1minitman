@@ -7029,6 +7029,16 @@ export interface components {
         AdminPrivacyRequestReject: {
             reason: string;
         };
+        AdminPrivacyRequestReveal: {
+            /** Format: uuid */
+            request_id: string;
+            contact_email: string | null;
+            /** Format: date-time */
+            reveal_until: string;
+        };
+        AdminPrivacyRequestRevealRequest: {
+            reason: string;
+        };
         AdminPrivacyRetention: {
             /** @description False when the job queue cannot be read (no worker yet, or no grant): runs are then null. */
             runs_available: boolean;
@@ -7371,7 +7381,7 @@ export interface components {
             }[];
             by_surface: {
                 /** @enum {string} */
-                surface: "chat_actions" | "spec_profile" | "dm_thread" | "call_ended" | "group" | "report";
+                surface: "chat_actions" | "spec_profile" | "dm_thread" | "call_ended" | "group" | "report" | "blocked_list";
                 count: number;
             }[];
             blocked_by_many: {
