@@ -124,7 +124,7 @@ describe.skipIf(!memberUrl || !adminUrl)('the member side of MOD-09 (MOD-09-API-
     });
   });
 
-  test('a warning is appealed once, by its member, inside the window; a reversed or old one is not', async () => {
+  test('rules 22 and 23: a warning is appealed once, by its member, inside the window; a reversed or old one is not', async () => {
     const member = await newMember();
     const other = await newMember();
     const live = await warn(member, 1);

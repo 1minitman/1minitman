@@ -79,9 +79,12 @@ const EMPTY: Draft = {
   creditReason: '',
 };
 
+/** The actions with their own dialog here; "Resolve duplicate" has its own (P-0696). */
+type DialogAction = Exclude<ActionKey, 'resolve_duplicate'>;
+
 /** The request of an action: method, path and body (the reason added at confirm). */
 const requestOf = (
-  action: ActionKey,
+  action: DialogAction,
   memberId: string,
   member: MemberState,
   draft: Draft,
@@ -168,16 +171,21 @@ export function MemberActions({
   member,
   wide,
   online,
+  onResolveDuplicate,
 }: {
   memberId: string;
   member: MemberState;
   wide: boolean;
   online: boolean;
+  /** Opens the duplicate dialog (P-0696), which the page holds: identity links open it too. */
+  onResolveDuplicate?: () => void;
 }) {
   const { holds } = useHolds();
-  const actions = availableActions(holds, member, { wide, online });
+  const actions = availableActions(holds, member, { wide, online }).filter(
+    (item) => item !== 'resolve_duplicate' || onResolveDuplicate !== undefined,
+  );
   const [open, setOpen] = useState(false);
-  const [action, setAction] = useState<ActionKey | undefined>();
+  const [action, setAction] = useState<DialogAction | undefined>();
   const [draft, setDraft] = useState<Draft>(EMPTY);
   const [busy, setBusy] = useState(false);
   const { sent, add } = useSent();
@@ -530,9 +538,13 @@ export function MemberActions({
                 variant="ghost"
                 size="compact"
                 onClick={() => {
+                  setOpen(false);
+                  if (item === 'resolve_duplicate') {
+                    onResolveDuplicate?.();
+                    return;
+                  }
                   setDraft(EMPTY);
                   setAction(item);
-                  setOpen(false);
                 }}
                 data-testid={`member_actions.${item}`}
               >

@@ -11,7 +11,39 @@ import {
   type SanctionLink,
   type SessionDenyList,
 } from '../../member-administration';
+import type { ApprovalEngine, AuditContext } from '../../admin-access';
 import type { RestrictionPort } from '../application/ports';
+
+/** The approval engine's requester, from the decision's own audit context (P-0681). */
+export const approvalActorOf = (context: AuditContext) => {
+  if (context.actorKind !== 'admin' || !context.sessionId) {
+    throw new Error('a ban request from a case needs the deciding admin and their session');
+  }
+  return {
+    adminId: context.adminId,
+    sessionId: context.sessionId,
+    caller: {
+      ip: context.ip ?? null,
+      userAgent: context.userAgent ?? null,
+      ...(context.requestId ? { requestId: context.requestId } : {}),
+    },
+  };
+};
+
+/**
+ * Coordinator, 20 Dec 2026: filing a ban needs `users.ban` in a scope that covers the member; a
+ * reviewer or admin without it is told to escalate the case to a trust and safety lead.
+ */
+export const banPermissionHelp = (error: unknown): never => {
+  if (error instanceof ProblemError && error.code === 'permission') {
+    throw new ProblemError('permission', {
+      ...error.details,
+      detail:
+        'Filing a ban needs the users.ban permission. Escalate the case to a trust and safety lead, who can file it.',
+    });
+  }
+  throw error;
+};
 
 /**
  * PLACEHOLDER (GAP-MOD09-40): MOD-05's restrict, suspend and ban commands (#395, #403) are not on
@@ -41,6 +73,8 @@ export interface CaseRestrictionDeps {
   billing: Pick<BillingPort, 'pauseWebSubscription'>;
   /** `safety.sanction_durations`, read per decision. */
   durations: () => Promise<unknown>;
+  /** P-0681: a ban waits for its second admin, filed in the case's own transaction (rule 20). */
+  approvals?: Pick<ApprovalEngine, 'requestInTx'>;
   warn: (message: string, fields: Record<string, unknown>) => void;
 }
 
@@ -68,8 +102,35 @@ const followUps =
  */
 export const mod05Restrictions = (deps: CaseRestrictionDeps): RestrictionPort => ({
   async apply(tx, actor, request, audit) {
-    if (request.action === 'ban') return unavailableRestrictions.apply(tx, actor, request, audit);
     if (!audit) throw new Error("a case sanction needs the case transaction's audit");
+    if (request.action === 'ban') {
+      if (!deps.approvals) return unavailableRestrictions.apply(tx, actor, request, audit);
+      // Rule 20 (P-0681, TRX-461): MOD-05's `member.ban` request, in this transaction; the
+      // approval's execution decides the case. Rule 15's ban-only reasons pass as on A11.
+      const filed = await deps.approvals
+        .requestInTx(tx, audit, approvalActorOf(actor.context), {
+          action: 'member.ban',
+          targetId: request.memberId,
+          change: {
+            reason_code: request.reasonCode,
+            case_id: request.caseId,
+            ...(request.ladderSuggestion !== undefined
+              ? { ladder_suggestion: request.ladderSuggestion }
+              : {}),
+            ...(request.offLadderReason !== undefined
+              ? { off_ladder_reason: request.offLadderReason }
+              : {}),
+          },
+          reason: request.note ?? `Case ${request.caseId}`,
+        })
+        .catch(banPermissionHelp);
+      return {
+        kind: 'pending_approval',
+        approvalId: filed.approvalId,
+        expiresAt: filed.expiresAt.toISOString(),
+        afterCommit: filed.afterCommit,
+      };
+    }
     const link: SanctionLink = {
       caseId: request.caseId,
       ...(request.ladderSuggestion !== undefined

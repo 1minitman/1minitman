@@ -134,6 +134,8 @@ interface Options {
 
 const harness = (options: Options = {}) => {
   const calls: string[] = [];
+  /** How often the viewer's city (with its name) is read: once a page, never per card. */
+  const cityReads = { count: 0 };
   const store = new Map<string, DeckCandidate[]>();
   if (options.cached) store.set('for_you', options.cached);
   const served = new Set(options.served ?? []);
@@ -163,7 +165,11 @@ const harness = (options: Options = {}) => {
     },
     reader: {
       localDay: () => Promise.resolve('2026-12-12'),
-      cityOf: () => Promise.resolve(options.city === undefined ? 7 : options.city),
+      cityOf: () => {
+        cityReads.count += 1;
+        const id = options.city === undefined ? 7 : options.city;
+        return Promise.resolve(id === null ? null : { id, name: 'Lagos' });
+      },
       filters: () => Promise.resolve({ max_distance_km: 30, age_min: 25, age_max: 40 }),
       cards: (_v, ids) =>
         Promise.resolve(
@@ -215,7 +221,7 @@ const harness = (options: Options = {}) => {
         }
       : {}),
   };
-  return { deck: createDeck(deps), calls, store, served };
+  return { deck: createDeck(deps), calls, store, served, cityReads };
 };
 
 describe('deck', () => {
@@ -407,13 +413,19 @@ describe('deck', () => {
 
   test('rule 16: scarcity with real counts below the threshold only, and only with a city', async () => {
     const candidates = Array.from({ length: 12 }, (_, i) => candidate(i + 1));
-    const scarce = (await harness({ candidates, joined: 3 }).deck.deck(VIEWER, tab)) as {
+    const once = harness({ candidates, joined: 3 });
+    const scarce = (await once.deck.deck(VIEWER, tab)) as {
       scarcity: unknown;
+      cards: unknown[];
     };
+    // GAP-MOD07-43: the city's name comes with its id in one read for the page, not one a card.
+    expect(scarce.cards).toHaveLength(10);
+    expect(once.cityReads.count).toBe(1);
     expect(scarce.scarcity).toEqual({
       specs_left: 2,
       joined_this_week: 3,
       city_id: 7,
+      city_name: 'Lagos',
       suggested_distance_km: null,
     });
     expect(

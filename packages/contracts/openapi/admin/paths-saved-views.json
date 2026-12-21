@@ -747,6 +747,12 @@
           "shared": {
             "type": "boolean"
           },
+          "share_active": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -768,6 +774,7 @@
           "columns",
           "shared_role_id",
           "shared",
+          "share_active",
           "created_at",
           "updated_at",
           "version"

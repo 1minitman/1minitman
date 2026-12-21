@@ -7,6 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { SpecCardView } from '@/components/discovery/spec-card';
 import { ErrorText } from '@/components/feedback';
 import { FirstRunCoach } from '@/components/set-up/first-run-coach';
+import { RestrictedBanner } from '@/components/standing/restricted-banner';
 import {
   deckKey,
   discoveryCalls,
@@ -291,6 +292,7 @@ export default function SpecsScreen() {
 
   return (
     <SafeAreaView className="flex-1 bg-bg" testID="screen.D1">
+      <RestrictedBanner />
       <View className="flex-1 px-4">
         <View className="flex-row items-center justify-between pt-2">
           <Text variant="h2">{t('deck.title')}</Text>
