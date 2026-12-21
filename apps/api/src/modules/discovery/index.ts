@@ -46,6 +46,7 @@ export {
   type ReactionUndone,
 } from './application/reactions';
 export { previousDay, type ServedSet } from './application/served-set';
+export { createServedRecorder, type ServedRecorder } from './application/served-recorder';
 export type { RestrictionCheck, RestrictionScope } from './application/shared-ports';
 export { mountReactionRoutes, type ReactionRoutesDeps } from './http/reaction-routes';
 export { localDayIn, memberLocalDay } from './infrastructure/member-local-day';

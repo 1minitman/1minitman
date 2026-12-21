@@ -1,3 +1,4 @@
+import type { ServedRecorder } from './served-recorder';
 import type { EntitlementResolver } from '@1minitman/entitlements';
 import { ProblemError } from '../../../platform/errors';
 import {
@@ -123,6 +124,11 @@ export const createLikes = (deps: {
   badge: UnreadBadge;
   /** A failed badge clear is reported here; the page stands. */
   onBadgeError?: (error: unknown) => void;
+  /**
+   * GAP-MOD07-20 (P-0775): the received likes shown with their identity join the served set, so
+   * liking back from D7 is accepted. Blurred items carry no identity and are never added.
+   */
+  served?: ServedRecorder;
 }): Likes => {
   const held = (memberId: string) => heldBy(deps.entitlements, memberId);
   const photo = async (row: LikeRow) =>
@@ -174,6 +180,11 @@ export const createLikes = (deps: {
           kinds: query.kinds !== undefined ? parseKinds(query.kinds) : base.kinds,
         };
         ({ rows, total } = await deps.reader.received(memberId, { ...filter, ...page }));
+        if (seeWho)
+          await deps.served?.record(
+            memberId,
+            rows.map((row) => row.userId),
+          );
         items = seeWho
           ? await Promise.all(rows.map(sharp))
           : rows.map((row) => ({
