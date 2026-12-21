@@ -23,6 +23,7 @@ import {
   type ObserveOptions,
 } from './platform/observability';
 import { adminEdgeGate } from './platform/auth/admin-edge';
+import { ipRuleGuard, type IpRuleCheck } from './platform/ip-rules';
 import { originLock } from './platform/origin';
 import { createSurfaceRouter, createWebhooksRouter, type SurfaceDeps } from './surfaces';
 
@@ -40,6 +41,11 @@ export interface AppDeps {
    * the flushed metrics and Sentry; left out (tests), nothing is measured or traced.
    */
   observability?: ObserveOptions;
+  /**
+   * MOD-17-API-02 (P-0771): the IP deny check, right after the origin lock. Left out (tests of
+   * other modules), no IP rule is checked.
+   */
+  ipRules?: IpRuleCheck;
 }
 
 const SERVICE = '1minitman-api';
@@ -76,6 +82,8 @@ export const createApp = (deps: AppDeps) => {
   // Rule 9: outside local only Cloudflare traffic is served, and the client IP comes from
   // CF-Connecting-IP alone (MOD-00-API-05). Right after the request id, so a refusal is logged.
   app.use('*', originLock({ appEnv: deps.env.APP_ENV, secret: deps.env.ORIGIN_SHARED_SECRET }));
+  // MOD-17-API-02 (P-0771): a live deny rule for the surface refuses, before any rate limiter.
+  if (deps.ipRules) app.use('*', ipRuleGuard(deps.ipRules));
   // TRX-182: the visitor city only where the deployment trusts the edge to have written it.
   app.use('*', edgeCity({ trusted: deps.env.TRUST_EDGE_CITY_HEADER === true }));
   app.use('*', secureHeaders());

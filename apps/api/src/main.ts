@@ -1,3 +1,4 @@
+import { createIpRuleCheck, postgresIpRuleLoader } from './platform/ip-rules';
 import { postgresIncidents } from './modules/network-incidents';
 import {
   createMemberStatus,
@@ -1162,6 +1163,8 @@ registerMessagingSocketEvents(gateway, {
 const app = createApp({
   env,
   logger,
+  // MOD-17-API-02 (P-0771): live deny rules from `ip_access_rules`, on the member login.
+  ipRules: createIpRuleCheck({ load: postgresIpRuleLoader(database), logger }),
   observability: { metrics, telemetry },
   checkReadiness: createCheckReadiness({
     database: postgresProbe(database),
