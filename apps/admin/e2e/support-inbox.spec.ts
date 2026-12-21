@@ -72,13 +72,13 @@ test.describe('support inbox (A27)', () => {
     page,
   }) => {
     const console = await open(page, `/support/inbox/${TICKET}`);
-    await page.getByTestId('support.text').fill('Your Premium is on now.');
+    await page.getByTestId('support.reply_text').fill('Your Premium is on now.');
     await page.getByTestId('support.send_reply').click();
     await expect(page.getByText('Reply sent.')).toBeVisible();
     await expect(page.getByTestId('support.thread')).toContainText('Your Premium is on now.');
-    await expect(page.getByTestId('support.text')).toHaveValue('');
+    await expect(page.getByTestId('support.reply_text')).toHaveValue('');
 
-    await page.getByTestId('support.text').fill('Refund checked with billing');
+    await page.getByTestId('support.note_text').fill('Refund checked with billing');
     await page.getByTestId('support.add_note').click();
     await expect(page.getByText('Note added.')).toBeVisible();
     await expect(page.getByTestId('support.notes')).toContainText('Refund checked with billing');
@@ -96,13 +96,68 @@ test.describe('support inbox (A27)', () => {
     }
   });
 
+  test('P-0756: the notes panel only adds notes; its box and button sit inside the staff-only panel', async ({
+    page,
+  }) => {
+    const console = await open(page, `/support/inbox/${TICKET}`);
+    const notes = page.getByTestId('support.notes');
+    await expect(notes.getByTestId('support.note_text')).toBeVisible();
+    await expect(notes.getByTestId('support.add_note')).toBeVisible();
+    await expect(notes.getByTestId('support.send_reply')).toHaveCount(0);
+    await notes.getByTestId('support.note_text').fill('Only staff should read this');
+    // The reply button reads only the reply box, which is empty: it cannot send the note.
+    await expect(page.getByTestId('support.send_reply')).toBeDisabled();
+    await notes.getByTestId('support.add_note').click();
+    await expect(page.getByText('Note added.')).toBeVisible();
+    expect(console.sent(`POST /admin/v1/support/tickets/${TICKET}/notes`)).toEqual([
+      { body: 'Only staff should read this' },
+    ]);
+    expect(console.sent(`POST /admin/v1/support/tickets/${TICKET}/messages`)).toEqual([]);
+  });
+
+  test('P-0756: the reply box only replies; it sits outside the notes panel', async ({ page }) => {
+    const console = await open(page, `/support/inbox/${TICKET}`);
+    const composer = page.getByTestId('support.composer');
+    await expect(composer.getByTestId('support.add_note')).toHaveCount(0);
+    await expect(page.getByTestId('support.notes').getByTestId('support.reply_text')).toHaveCount(
+      0,
+    );
+    await composer.getByTestId('support.reply_text').fill('We have fixed it.');
+    // The note button reads only the note box, which is empty: it cannot post the reply as a note.
+    await expect(page.getByTestId('support.add_note')).toBeDisabled();
+    await composer.getByTestId('support.send_reply').click();
+    await expect(page.getByText('Reply sent.')).toBeVisible();
+    expect(console.sent(`POST /admin/v1/support/tickets/${TICKET}/messages`)).toEqual([
+      { body: 'We have fixed it.' },
+    ]);
+    expect(console.sent(`POST /admin/v1/support/tickets/${TICKET}/notes`)).toEqual([]);
+  });
+
+  test('P-0756: the two drafts never carry over; sending one leaves the other as typed', async ({
+    page,
+  }) => {
+    const console = await open(page, `/support/inbox/${TICKET}`);
+    await page.getByTestId('support.reply_text').fill('Draft reply');
+    await expect(page.getByTestId('support.note_text')).toHaveValue('');
+    await page.getByTestId('support.note_text').fill('Draft note');
+    await expect(page.getByTestId('support.reply_text')).toHaveValue('Draft reply');
+    await page.getByTestId('support.add_note').click();
+    await expect(page.getByText('Note added.')).toBeVisible();
+    await expect(page.getByTestId('support.note_text')).toHaveValue('');
+    await expect(page.getByTestId('support.reply_text')).toHaveValue('Draft reply');
+    expect(console.sent(`POST /admin/v1/support/tickets/${TICKET}/notes`)).toEqual([
+      { body: 'Draft note' },
+    ]);
+    expect(console.sent(`POST /admin/v1/support/tickets/${TICKET}/messages`)).toEqual([]);
+  });
+
   test('rule 11: naming a password or a code warns, and the reply can still be sent', async ({
     page,
   }) => {
     const console = await open(page, `/support/inbox/${TICKET}`);
-    await page.getByTestId('support.text').fill('Hi, thanks for waiting.');
+    await page.getByTestId('support.reply_text').fill('Hi, thanks for waiting.');
     await expect(page.getByTestId('support.secret_warning')).toHaveCount(0);
-    await page.getByTestId('support.text').fill('Please tell me the code we sent you');
+    await page.getByTestId('support.reply_text').fill('Please tell me the code we sent you');
     await expect(page.getByTestId('support.secret_warning')).toBeVisible();
     await expect(page.getByTestId('support.send_reply')).toBeEnabled();
     await page.getByTestId('support.send_reply').click();
@@ -156,7 +211,7 @@ test.describe('support inbox (A27)', () => {
     page,
   }) => {
     await open(page, `/support/inbox/${CLOSED_TICKET}`);
-    await page.getByTestId('support.text').fill('Archived note');
+    await page.getByTestId('support.note_text').fill('Archived note');
     await expect(page.getByTestId('support.send_reply')).toBeDisabled();
     await expect(page.getByTestId('support.add_note')).toBeEnabled();
     await expect(page.getByTestId('support.header')).toContainText('j***@example.test');

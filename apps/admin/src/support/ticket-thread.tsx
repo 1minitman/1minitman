@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { formatDayTime } from '../auth/format';
 import { t } from '../lib/i18n';
 import { internalNotes, memberThread, type SupportMessage } from '../lib/support';
@@ -52,7 +53,14 @@ export function MemberThread({ messages }: { messages: readonly SupportMessage[]
 }
 
 /** Staff only (rule 5). */
-export function InternalNotes({ messages }: { messages: readonly SupportMessage[] }) {
+/** The staff-only notes, and (P-0756) the only place a note is written: `children` is its composer. */
+export function InternalNotes({
+  messages,
+  children,
+}: {
+  messages: readonly SupportMessage[];
+  children?: ReactNode;
+}) {
   const notes = internalNotes(messages);
   return (
     <section aria-labelledby="support-notes" data-testid="support.notes" className="mb-6">
@@ -69,6 +77,11 @@ export function InternalNotes({ messages }: { messages: readonly SupportMessage[
           ))}
         </ol>
       )}
+      {children ? (
+        <div className="mt-3" data-testid="support.note_composer">
+          {children}
+        </div>
+      ) : null}
     </section>
   );
 }
