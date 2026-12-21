@@ -182,6 +182,13 @@ export default function Settings() {
                 onChange={(on) => void save({ show_active_status: on })}
                 testID="settings.activeNow"
               />
+              {/* P3 (P-0778). */}
+              <Row
+                label={t('settings.partnerPreferences')}
+                value=""
+                onPress={open('partnerPreferences')}
+                testID="settings.partnerPreferences"
+              />
             </Section>
             <Section label={t('settings.app')}>
               <Row

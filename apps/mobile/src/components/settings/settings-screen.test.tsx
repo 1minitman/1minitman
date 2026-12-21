@@ -131,6 +131,9 @@ describe('D17 settings', () => {
     ]) {
       expect(screen.queryByText(hidden)).toBeNull();
     }
+    // P3 (P-0778): partner preferences.
+    await fireEvent.press(screen.getByTestId('settings.partnerPreferences'));
+    expect(mockRouter.push).toHaveBeenCalledWith('/upgrade/preferences');
     // OB2 (P-0733): the language row opens the language sheet.
     await fireEvent.press(screen.getByTestId('settings.language'));
     expect(mockRouter.push).toHaveBeenCalledWith('/language');
