@@ -211,6 +211,29 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       expect(row!.n).toBe(0);
     });
 
+    test('preference sets: in_preferences in catalogue order; a consent-gated one only while granted (P-0779)', async () => {
+      const id = await person();
+      const sets = await admin.db.execute<{
+        key: string;
+        needs_consent: string | null;
+      }>(sql`
+      SELECT key, needs_consent::text AS needs_consent FROM option_sets
+       WHERE in_preferences ORDER BY sort, key`);
+      const open = sets.filter((set) => set.needs_consent === null).map((set) => set.key);
+      const gated = sets.find((set) => set.needs_consent !== null);
+      const listed = async () => (await service.preferenceSets(id)).items.map((set) => set.key);
+      // No consent: only the open sets, in the catalogue's order.
+      expect(await listed()).toEqual(open);
+      expect(open.length).toBeGreaterThan(0);
+      if (!gated) return;
+      await grantConsent(id, gated.needs_consent!);
+      expect(await listed()).toContain(gated.key);
+      // The latest record decides: a withdrawal hides the section again (rule 4).
+      await grantConsent(id, gated.needs_consent!, 'withdrawn');
+      expect(await listed()).not.toContain(gated.key);
+      expect(await listed()).toEqual(open);
+    });
+
     test('a premium-only set is refused from an unverified member and stored from a verified one (TRX-068)', async () => {
       const unverified = await person();
       expect(

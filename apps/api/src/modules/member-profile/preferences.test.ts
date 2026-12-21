@@ -15,7 +15,12 @@ import {
 } from '../../platform/rate-limit';
 import { answeredCount, createPreferencesService } from './application/preferences';
 import type { CountQuery, PreferencesStore, PreferencesTx } from './application/preferences-ports';
-import { checkAnswers, type Catalogue, type CatalogueSet } from './domain/options';
+import {
+  checkAnswers,
+  preferenceSetsFor,
+  type Catalogue,
+  type CatalogueSet,
+} from './domain/options';
 import {
   checkPreferences,
   DEFAULT_PREFERENCES,
@@ -28,6 +33,9 @@ const SESSION = '0190a000-0000-7000-8000-000000000386';
 
 const set = (key: string, values: Partial<CatalogueSet>, optionKeys: string[]): CatalogueSet => ({
   key,
+  labelKey: `set.${key}`,
+  questionKey: null,
+  sort: 0,
   inProfile: true,
   inPreferences: true,
   multiSelect: false,
@@ -519,6 +527,18 @@ describe('the routes', () => {
     expect(anonymous.status).toBe(401);
   });
 
+  test('GET /v1/me/preference-sets answers the sections; without a service, 503; without a token, 401 (P-0779)', async () => {
+    const ok = await call(appWith(service()), 'GET', '/v1/me/preference-sets');
+    expect(ok.status).toBe(200);
+    const body = (await ok.json()) as { items: { key: string }[] };
+    // This member holds the faith consent, so the consent-gated faith set is listed (the
+    // no-consent and withdrawn cases: the unit and integration tests).
+    expect(body.items.map((item) => item.key)).toContain('faith');
+    expect((await call(appWith(), 'GET', '/v1/me/preference-sets')).status).toBe(503);
+    const anonymous = await appWith(service()).request('/v1/me/preference-sets');
+    expect(anonymous.status).toBe(401);
+  });
+
   test('GET /v1/me/preferences answers the saved document, or the defaults (GAP-MOD07-44)', async () => {
     const none = await call(appWith(service()), 'GET', '/v1/me/preferences');
     expect(none.status).toBe(200);
@@ -616,5 +636,39 @@ describe('has_current_consent() (TRX-208)', () => {
       'utf8',
     );
     expect(store).toContain('dealbreakerMatchCountSql(');
+  });
+});
+
+describe('preference sets (P-0779)', () => {
+  const writer = (consents: string[] = []) => ({ verified: false, consents: new Set(consents) });
+  const listed = (consents?: string[]) =>
+    preferenceSetsFor(
+      new Map([
+        ['faith', set('faith', { needsConsent: 'faith', sort: 1 }, ['christian'])],
+        ['smoking', set('smoking', { sort: 3 }, ['never'])],
+        ['drinking', set('drinking', { sort: 2, canBeDealbreaker: false }, ['never'])],
+        ['height', set('height', { inPreferences: false, sort: 0 }, ['tall'])],
+      ]),
+      writer(consents),
+    );
+
+  test('in_preferences only, in catalogue order, with what P3 needs', () => {
+    expect(listed()).toEqual([
+      {
+        key: 'drinking',
+        label_key: 'set.drinking',
+        question_key: null,
+        multi_select: false,
+        max_select: null,
+        can_be_dealbreaker: false,
+        premium_only: false,
+      },
+      expect.objectContaining({ key: 'smoking', can_be_dealbreaker: true }),
+    ]);
+  });
+
+  test('a consent-gated set only with that consent granted', () => {
+    expect(listed(['faith']).map((s) => s.key)).toEqual(['faith', 'drinking', 'smoking']);
+    expect(listed(['genotype']).map((s) => s.key)).toEqual(['drinking', 'smoking']);
   });
 });

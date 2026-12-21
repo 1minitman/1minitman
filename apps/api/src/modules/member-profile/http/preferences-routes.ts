@@ -4,6 +4,7 @@ import {
   discoveryDraftCountRoute,
   preferencesGetRoute,
   preferencesPutRoute,
+  preferenceSetsRoute,
 } from '@1minitman/contracts/routes';
 import { currentMember, type MemberGuards } from '../../../platform/auth/member';
 import { ProblemError } from '../../../platform/errors';
@@ -26,6 +27,7 @@ export interface PreferencesRoutesDeps {
 export const mountPreferencesRoutes = (router: Router, deps: PreferencesRoutesDeps): Router => {
   router.use('/me/answers', deps.guards.requireMember());
   router.use('/me/preferences', deps.guards.requireMember());
+  router.use('/me/preference-sets', deps.guards.requireMember());
   router.use('/discovery/count', deps.guards.requireMember());
   // Both counts, saved and draft, share one budget (GAP-MOD07-44).
   router.use('/discovery/count', rateLimit(deps.rateLimits, 'discovery.count'));
@@ -49,6 +51,11 @@ export const mountPreferencesRoutes = (router: Router, deps: PreferencesRoutesDe
 
   router.openapi(preferencesGetRoute, async (c) =>
     c.json((await service().preferences(currentMember(c).memberId)) as never, 200),
+  );
+
+  // P3's sections (P-0779, GAP-MOD04-49): per member, as consent-gated sets depend on them.
+  router.openapi(preferenceSetsRoute, async (c) =>
+    c.json(await service().preferenceSets(currentMember(c).memberId), 200),
   );
 
   router.openapi(discoveryCountRoute, async (c) =>

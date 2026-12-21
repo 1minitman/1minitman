@@ -4,7 +4,7 @@ import {
   DISCOVERY_COUNT_STEP,
 } from '@1minitman/contracts';
 import type { EntitlementResolver } from '@1minitman/entitlements';
-import { checkAnswers } from '../domain/options';
+import { checkAnswers, preferenceSetsFor } from '../domain/options';
 import {
   checkPreferences,
   DEFAULT_PREFERENCES,
@@ -126,6 +126,14 @@ export const createPreferencesService = (deps: PreferencesServiceDeps) => {
     },
 
     /** `GET /v1/me/preferences` (GAP-MOD07-44): what the PUT answers, or the defaults. */
+    /** `GET /v1/me/preference-sets` (P-0779): the sections P3 asks about, for this member. */
+    async preferenceSets(memberId: string) {
+      return deps.store.inTransaction(memberId, async (tx) => {
+        const [catalogue, writer] = await Promise.all([tx.catalogue(), tx.writer()]);
+        return { items: preferenceSetsFor(catalogue, writer) };
+      });
+    },
+
     async preferences(memberId: string): Promise<PreferencesDocument> {
       return deps.store.inTransaction(
         memberId,
