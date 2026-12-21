@@ -218,6 +218,40 @@ describe('rule 16: frozen evidence as an admin reads it', () => {
     for (const value of [0, 121, 2.5, '10', null]) expect(idleMinutes(value)).toBe(10);
   });
 
+  test('evidence isolation, every MOD-09 admin module: none reads a message body; the risk view counts warned messages only', () => {
+    // Plan §10: no admin route returns live message content. The admin login cannot select
+    // `messages.body` at all (packages/db mod09-gate.test.ts); this scan covers the modules' SQL.
+    // One read of `messages` is allowed: A17's risk view counts warned messages by country and day.
+    const read = /\b(FROM|JOIN)\s+(public\.)?messages\b/i;
+    const body = /\b(m|messages)\.body\b/;
+    const allowed = new Set(['safety-risk/infrastructure/risk-store.ts']);
+    const modules = [
+      'safety',
+      'safety-age-check',
+      'safety-appeals',
+      'safety-blocks',
+      'safety-cases',
+      'safety-catalogue',
+      'safety-ladder',
+      'safety-reports',
+      'safety-risk',
+      'safety-rules',
+      'member-administration',
+    ];
+    const offenders: string[] = [];
+    for (const module of modules) {
+      const root = new URL(`../${module}`, import.meta.url).pathname;
+      for (const entry of readdirSync(root, { recursive: true })) {
+        const file = `${module}/${String(entry)}`;
+        if (!file.endsWith('.ts') || file.includes('.test.')) continue;
+        const source = readFileSync(join(root, String(entry)), 'utf8');
+        if (body.test(source)) offenders.push(`${file} (body)`);
+        else if (read.test(source) && !allowed.has(file)) offenders.push(file);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
   test('evidence isolation: no admin module reads the live messages table', () => {
     // Rule 16 and the exit gate: evidence comes from report_evidence only. Every admin-facing
     // safety module's SQL is scanned for a read of `messages` (as a table, not a word in text).

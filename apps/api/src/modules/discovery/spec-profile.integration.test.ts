@@ -249,6 +249,77 @@ describe.skipIf(!ready)('the spec profile on PostgreSQL (MOD-07-API-05)', () => 
     expect(await inDeckSource(viewer, target)).toBe(true);
   });
 
+  test('MOD-09 rule 12 (GAP-MOD09-25): a blocked pair reads as an unknown member on D4, both ways: no profile, no photos', async () => {
+    const viewer = await member();
+    const blocker = await member({ east: 5 });
+    const blockedByViewer = await member({ east: 6 });
+    await photo(blocker, 'active', true, 1);
+    await photo(blockedByViewer, 'active', true, 1);
+    await admin.db.execute(sql`
+      INSERT INTO blocks (blocker_id, blocked_id, surface) VALUES
+        (${blocker}::uuid, ${viewer}::uuid, 'spec_profile'),
+        (${viewer}::uuid, ${blockedByViewer}::uuid, 'spec_profile')`);
+    const nobody = crypto.randomUUID();
+    const seen = async (target: string) => ({
+      profile: await reader().profile(viewer, target),
+      photos: await reader().photoIds(viewer, target),
+    });
+    const unknown = await seen(nobody);
+    expect(unknown).toEqual({ profile: null, photos: [] });
+    // GET /v1/specs/{id} answers 404 on a null profile (createSpecProfiles), so the member who was
+    // blocked gets exactly what an id nobody holds gets, and nothing says why.
+    expect(await seen(blocker)).toEqual(unknown);
+    expect(await seen(blockedByViewer)).toEqual(unknown);
+  });
+
+  test('GET /v1/me/hidden (P-0752): newest first by keyset; someone no longer shown keeps the row without nickname or photo', async () => {
+    const viewer = await member();
+    const [a, b, c] = [await member(), await member(), await member()];
+    const main = await photo(a, 'active', true, 1);
+    for (const target of [a, b, c]) expect(await hidden().hide(viewer, target)).toBe('hidden');
+    // Fixed times, so the order does not depend on the clock.
+    for (const [target, minutes] of [
+      [a, 30],
+      [b, 20],
+      [c, 10],
+    ] as const) {
+      await admin.db.execute(sql`
+        UPDATE hidden_profiles SET created_at = now() - ${minutes} * interval '1 minute'
+         WHERE user_id = ${viewer}::uuid AND hidden_user_id = ${target}::uuid`);
+    }
+    // Another viewer's hides are never listed.
+    const other = await member();
+    expect(await hidden().hide(other, a)).toBe('hidden');
+
+    const all = await hidden().list(viewer, { cursor: null, limit: 10 });
+    expect(all.map((row) => row.userId)).toEqual([c, b, a]);
+    expect(all.find((row) => row.userId === a)).toMatchObject({
+      nickname: expect.stringMatching(/^Spc/),
+      mainPhotoMediaId: main,
+    });
+    // Keyset: the second page starts after the first page's last row.
+    const first = await hidden().list(viewer, { cursor: null, limit: 2 });
+    expect(first.map((row) => row.userId)).toEqual([c, b]);
+    const second = await hidden().list(viewer, {
+      cursor: { key: first[1]!.key, id: first[1]!.userId },
+      limit: 2,
+    });
+    expect(second.map((row) => row.userId)).toEqual([a]);
+
+    // b blocks the viewer and c's account is deleted: both rows stay, with neither name nor photo.
+    await admin.db.execute(sql`
+      INSERT INTO blocks (blocker_id, blocked_id, surface)
+      VALUES (${b}::uuid, ${viewer}::uuid, 'spec_profile')`);
+    await admin.db.execute(sql`
+      UPDATE users SET status = 'deleted'::account_status_t, deleted_at = now() WHERE id = ${c}::uuid`);
+    const after = await hidden().list(viewer, { cursor: null, limit: 10 });
+    expect(after.map((row) => [row.userId, row.nickname, row.mainPhotoMediaId])).toEqual([
+      [c, null, null],
+      [b, null, null],
+      [a, expect.stringMatching(/^Spc/), main],
+    ]);
+  });
+
   test('hide refuses self, an unknown member and a blocked pair; unhide refuses only an unknown member', async () => {
     const viewer = await member();
     const blocked = await member();

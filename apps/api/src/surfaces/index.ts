@@ -140,12 +140,22 @@ import {
 } from '../modules/notifications';
 import { mountLegalAdminRoutes, type LegalRepository } from '../modules/legal-documents';
 import {
+  mountAdminConsentReceiptRoutes,
   mountAdminConsentRoutes,
+  mountConsentReceiptRoutes,
   mountAdminDeletionRoutes,
+  mountAdminLegalHoldRoutes,
+  mountAdminPrivacyRequestRoutes,
+  mountAdminRetentionRoutes,
   mountMemberConsentRoutes,
   mountMemberDeletionRoutes,
   type AdminConsentReads,
+  type AdminConsentReceiptReads,
+  type ConsentReceiptStore,
   type AdminDeletionReads,
+  type AdminLegalHoldReads,
+  type AdminPrivacyRequestStore,
+  type AdminRetentionReads,
   type MemberConsents,
   type MemberDeletion,
 } from '../modules/privacy';
@@ -384,6 +394,8 @@ export interface SurfaceDeps {
   newsletter?: NewsletterStore;
   /** MOD-15-API-08 (P-0620, TRX-427): the website waitlist. Absent: its routes answer 503. */
   waitlist?: WaitlistStore;
+  /** MOD-16-API-06 (P-0706, TRX-484): W03's consent receipts. Absent: the route answers 503. */
+  consentReceipts?: ConsentReceiptStore;
   // Absent in tests of other surfaces and in the document emitter: the route answers 503.
   /** MOD-01: what the admin-access routes read (`GET /admin/v1/me`). */
   adminAccess: {
@@ -514,6 +526,11 @@ export interface SurfaceDeps {
    * "Erase now" files its request with `adminAccess.approvals`.
    */
   privacyDeletions?: AdminDeletionReads;
+  privacyLegalHolds?: AdminLegalHoldReads;
+  privacyRequests?: AdminPrivacyRequestStore;
+  /** MOD-16-API-06 (P-0706): the consent receipts list; absent, it answers 503. */
+  consentReceiptReads?: AdminConsentReceiptReads;
+  privacyRetention?: AdminRetentionReads;
   /** MOD-16-API-03: A36 Exports (`/admin/v1/privacy/exports`, …); absent, they answer 503. */
   privacyExports?: AdminExportStore;
   /** MOD-11 admin templates; absent, the routes answer 503. */
@@ -745,6 +762,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       ...deps.memberIdentity,
       guards: deps.auth.member,
       ...(deps.memberProfile ? { profile: deps.memberProfile } : {}),
+      ...(deps.memberStatus ? { status: deps.memberStatus } : {}),
     });
     mountProfileRoutes(router, {
       guards: deps.auth.member,
@@ -752,6 +770,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     });
     mountPreferencesRoutes(router, {
       guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
       ...(deps.profilePreferences ? { preferences: deps.profilePreferences } : {}),
     });
     mountMemberPlanChoicesRoutes(router, {
@@ -1053,6 +1072,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       forms,
       ...(deps.waitlist ? { store: deps.waitlist } : {}),
     });
+    // MOD-16-API-06 (P-0706, TRX-484): W03's consent receipts, open during maintenance (0219).
+    mountConsentReceiptRoutes(router, {
+      forms,
+      ...(deps.consentReceipts ? { store: deps.consentReceipts } : {}),
+    });
     // MOD-16-API-01 (P-0575; GAP-MOD16-19, TRX-021): W35's version list.
     mountPublicLegalRoutes(router, { ...(deps.memberSetup ? { setup: deps.memberSetup } : {}) });
     mountUploadRoute(router, { forms, ...(deps.webUploads ?? { appEnv: 'local' }) });
@@ -1210,6 +1234,29 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       idempotency: deps.idempotency,
       ...(deps.privacyDeletions ? { reads: deps.privacyDeletions } : {}),
       ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+    });
+    // MOD-16-API-05a (P-0702): A36 legal holds; placing and releasing through the approval engine.
+    mountAdminLegalHoldRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.privacyLegalHolds ? { reads: deps.privacyLegalHolds } : {}),
+      ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+    });
+    // MOD-16-API-05b (P-0703): the A36 privacy request register.
+    mountAdminPrivacyRequestRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.privacyRequests ? { store: deps.privacyRequests } : {}),
+    });
+    // MOD-16-API-06 (P-0706): the consent receipts list.
+    mountAdminConsentReceiptRoutes(router, {
+      guards: deps.auth.admin,
+      ...(deps.consentReceiptReads ? { reads: deps.consentReceiptReads } : {}),
+    });
+    // MOD-16-API-05c (P-0704): A36 Retention and Biometrics.
+    mountAdminRetentionRoutes(router, {
+      guards: deps.auth.admin,
+      ...(deps.privacyRetention ? { reads: deps.privacyRetention } : {}),
     });
     // MOD-16-API-03 (P-0627): A36 Exports, the export of a privacy request and the retry.
     mountAdminExportRoutes(router, {

@@ -24,6 +24,9 @@ import { PageHeader } from '../shell/page-header';
 import { useOnline } from '../shell/use-online';
 import { useWide } from '../shell/use-wide';
 import { MemberActions } from '../members/action-dialogs';
+import { DuplicateDialog } from '../members/duplicate-dialog';
+import { SentNotices, useSent } from '../access/rbac-ui';
+import { availableActions } from '../lib/member-actions';
 
 // Admin spec A10 `/members/{id}` (MOD-05-ADM-02, P-0689; MOD-05 plan §3.2 A10, §5). The header and
 // overview come with `GET /members/{id}` (the API writes `member.view`); each tab is read when it
@@ -69,6 +72,17 @@ function Member360Page({ memberId }: { memberId: string }) {
   const canReveal = holds('users.pii.read') && online;
   const tabs = visibleTabs(holds);
   const wide = useWide();
+  // "Resolve duplicate" (P-0696): opened from the Actions menu or an identity link; each opening
+  // mounts a fresh dialog.
+  const [duplicate, setDuplicate] = useState<{ opening: number; otherId?: string }>({
+    opening: 0,
+  });
+  const [duplicateOpen, setDuplicateOpen] = useState(false);
+  const duplicateSent = useSent();
+  const openDuplicate = (otherId?: string) => {
+    setDuplicate((current) => ({ opening: current.opening + 1, ...(otherId ? { otherId } : {}) }));
+    setDuplicateOpen(true);
+  };
 
   if (query.isPending) return <Loading />;
   if (query.isError) {
@@ -89,6 +103,13 @@ function Member360Page({ memberId }: { memberId: string }) {
     );
   }
   const { header, overview } = query.data;
+  const memberState = {
+    status: header.status,
+    live: overview.restrictions.map((item) => ({ id: item.id, kind: item.kind })),
+  };
+  const canResolve = availableActions(holds, memberState, { wide, online }).includes(
+    'resolve_duplicate',
+  );
   const choose = (next: ScreenTab) =>
     void navigate({ search: next === 'overview' ? {} : { tab: next }, replace: true });
 
@@ -105,13 +126,12 @@ function Member360Page({ memberId }: { memberId: string }) {
           <>
             <MemberActions
               memberId={memberId}
-              member={{
-                status: header.status,
-                live: overview.restrictions.map((item) => ({ id: item.id, kind: item.kind })),
-              }}
+              member={memberState}
               wide={wide}
               online={online}
+              onResolveDuplicate={() => openDuplicate()}
             />
+            <SentNotices sent={duplicateSent.sent} />
             <Button
               variant="ghost"
               size="compact"
@@ -156,6 +176,16 @@ function Member360Page({ memberId }: { memberId: string }) {
         </div>
       </div>
       {revealer.dialog}
+      {duplicate.opening > 0 ? (
+        <DuplicateDialog
+          key={duplicate.opening}
+          self={{ id: header.id, nickname: header.nickname }}
+          open={duplicateOpen}
+          {...(duplicate.otherId ? { initialOtherId: duplicate.otherId } : {})}
+          onOpenChange={setDuplicateOpen}
+          onSent={duplicateSent.add}
+        />
+      ) : null}
       <div className="mb-4 lg:hidden">
         <Select
           aria-label={t('admin.member360.tabs')}
@@ -208,7 +238,13 @@ function Member360Page({ memberId }: { memberId: string }) {
             />
           </div>
         ) : (
-          <TabPanel memberId={memberId} tab={tab} reveal={revealer.control} canReveal={canReveal} />
+          <TabPanel
+            memberId={memberId}
+            tab={tab}
+            reveal={revealer.control}
+            canReveal={canReveal}
+            {...(canResolve ? { onResolveDuplicate: openDuplicate } : {})}
+          />
         )}
       </div>
     </>
@@ -258,11 +294,14 @@ function TabPanel({
   tab,
   reveal,
   canReveal,
+  onResolveDuplicate,
 }: {
   memberId: string;
   tab: Member360Tab;
   reveal: Parameters<typeof SectionView>[0]['reveal'];
   canReveal: boolean;
+  /** An identity link whose other account is shown opens "Resolve duplicate" with it (P-0696). */
+  onResolveDuplicate?: (otherId: string) => void;
 }) {
   const queryClient = useQueryClient();
   const query = useQuery(member360TabQuery(memberId, tab));
@@ -335,6 +374,22 @@ function TabPanel({
             reveal={reveal}
             canReveal={canReveal}
             loadingMore={loading === section}
+            {...(section === 'identity_links' && onResolveDuplicate
+              ? {
+                  rowAction: (row: Row) =>
+                    typeof row.other_user_id === 'string' ? (
+                      <Button
+                        variant="secondary"
+                        size="compact"
+                        className="mt-2"
+                        onClick={() => onResolveDuplicate(row.other_user_id as string)}
+                        data-testid="member360.resolve_duplicate"
+                      >
+                        {t('admin.member_actions.action_resolve_duplicate')}
+                      </Button>
+                    ) : null,
+                }
+              : {})}
             onMore={page.next_cursor ? () => void loadMore(section, page.next_cursor!) : undefined}
           />
         );

@@ -246,7 +246,11 @@ describe.skipIf(!ready)('0127 · the definers behind MOD-10’s adapters', () =>
       const unknown = await ask(web, 'refund');
       return {
         shapes: ids.map((id) => (id ?? '').replace(sub, 'S').replace(/:[0-9a-f-]{36}$/, ':R')),
-        rows: rows.map((r) => `${r.type}/${r.source}/${r.member === web}`),
+        // P-0763: this test writes every hand-off in one transaction, so all share one received_at
+        // (now()), and a uuid_v7 id does not keep insertion order inside one millisecond. The rows
+        // are compared as a sorted list: how many of each hand-off. Production writes one hand-off
+        // per transaction (strictly later received_at), so billing.sync's order is not at stake.
+        rows: rows.map((r) => `${r.type}/${r.source}/${r.member === web}`).sort(),
         store: await ask(store, 'pause'),
         member: memberCalls.ok ? 'ok' : memberCalls.code,
         unknown,
@@ -255,11 +259,11 @@ describe.skipIf(!ready)('0127 · the definers behind MOD-10’s adapters', () =>
     expect(seen).toEqual({
       shapes: ['pause:S:R', 'pause:S:R', 'resume:S:R', 'cancel:S', 'cancel:S', 'erasure_cancel:S'],
       rows: [
+        'subscription.cancel/cancel/true',
+        'subscription.erasure_cancel/erasure_cancel/true',
         'subscription.pause/pause/true',
         'subscription.pause/pause/true',
         'subscription.resume/resume/true',
-        'subscription.cancel/cancel/true',
-        'subscription.erasure_cancel/erasure_cancel/true',
       ],
       store: null,
       member: '42501',

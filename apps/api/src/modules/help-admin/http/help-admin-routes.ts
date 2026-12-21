@@ -15,6 +15,7 @@ import {
   adminSupportMacroCreateRoute,
   adminSupportMacroDeleteRoute,
   adminSupportMacroListRoute,
+  adminSupportReplyMacroListRoute,
   adminSupportMacroPatchRoute,
 } from '@1minitman/contracts/routes';
 import type { Context } from 'hono';
@@ -49,6 +50,8 @@ import type { MacroBody, SupportMacroStore } from '../infrastructure/support-mac
 export const HELP_PERMISSION = 'help.manage';
 export const MACROS_PERMISSION = 'macros.manage';
 export const FEEDBACK_PERMISSION = 'support.tickets';
+/** P-0761 (GAP-MOD14-62): the agents who answer tickets read the macros they insert. */
+export const REPLY_MACROS_PERMISSION = 'support.tickets';
 export const ADMIN_HELP_PAGE = 50;
 
 export interface HelpAdminRoutesDeps {
@@ -155,6 +158,8 @@ export const mountHelpAdminRoutes = (router: Router, deps: HelpAdminRoutesDeps):
   );
   router.on('POST', '/help/articles/:id/approve', guards.requireAdminSession(), reviewGuard, once);
   router.on('GET', '/support/macros', macroGuard);
+  // P-0761 (GAP-MOD14-62): an agent reads the active macros to insert into a reply.
+  router.on('GET', '/support/reply-macros', guards.requireAdmin(REPLY_MACROS_PERMISSION));
   router.on('POST', '/support/macros', macroGuard, once);
   router.on('PATCH', '/support/macros/:id', macroGuard, requireIfMatch());
   router.on('DELETE', '/support/macros/:id', macroGuard, once);
@@ -281,6 +286,16 @@ export const mountHelpAdminRoutes = (router: Router, deps: HelpAdminRoutesDeps):
   router.openapi(adminSupportMacroListRoute, async (c) => {
     const { active } = c.req.valid('query');
     const items = await macros().list(active === undefined ? undefined : active === 'true');
+    return c.json({ items } as never, 200);
+  });
+
+  router.openapi(adminSupportReplyMacroListRoute, async (c) => {
+    const items = (await macros().list(true)).map(({ id, name, body, topic_key }) => ({
+      id,
+      name,
+      body,
+      topic_key,
+    }));
     return c.json({ items } as never, 200);
   });
 

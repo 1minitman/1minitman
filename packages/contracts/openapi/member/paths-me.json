@@ -157,7 +157,7 @@
         ],
         "x-rate-limit-policy": null,
         "summary": "The signed-in member",
-        "description": "Identity, status, role, plan, onboarding step and language. `deletion_scheduled_for` is present only while the account is `deletion_pending` (rule 26).",
+        "description": "Identity, status, role, plan, onboarding step and language. `deletion_scheduled_for` is present only while the account is `deletion_pending` (rule 26). `presence_pref` and `status_note` are the member’s own D2 status as `PUT /v1/me/status` answers it (GAP-MOD07-41).",
         "responses": {
           "200": {
             "description": "The member.",
@@ -1338,6 +1338,98 @@
             "x-problem-codes": [
               "dependency_unavailable",
               "maintenance"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Member profile"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Read partner preferences",
+        "description": "P3 and D1·F (GAP-MOD07-44): the document `PUT /v1/me/preferences` accepts and answers, as saved, or the defaults when nothing is saved yet.",
+        "responses": {
+          "200": {
+            "description": "The preferences as saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preferences"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended",
+            "x-problem-codes": [
+              "suspended"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state",
+            "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
             ],
             "content": {
               "application/problem+json": {
@@ -4847,6 +4939,133 @@
         }
       }
     },
+    "/v1/me/hidden": {
+      "get": {
+        "tags": [
+          "Discovery"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "The people the caller hid (H5)",
+        "description": "Members hidden from My Specs (D4), newest first: the counterpart of `DELETE /v1/me/hidden/{userId}`. Nickname and photo are null for someone no longer shown to the caller (deleted, blocked either way, or their profile hidden); the row stays so it can be shown again. The blocked list is MOD-09's `GET /v1/me/blocked`.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "number",
+              "default": 50
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "cursor",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of hidden members.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HiddenMemberPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended",
+            "x-problem-codes": [
+              "suspended"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state",
+            "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/me/likes-filter": {
       "put": {
         "tags": [
@@ -7944,6 +8163,15 @@
           },
           "upgrade_progress": {
             "$ref": "#/components/schemas/UpgradeProgress"
+          },
+          "presence_pref": {
+            "$ref": "#/components/schemas/Presence"
+          },
+          "status_note": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -7963,7 +8191,9 @@
           "profile",
           "media",
           "prompts",
-          "upgrade_progress"
+          "upgrade_progress",
+          "presence_pref",
+          "status_note"
         ]
       },
       "Profile": {
@@ -8168,6 +8398,15 @@
         "required": [
           "premium",
           "gold"
+        ]
+      },
+      "Presence": {
+        "type": "string",
+        "enum": [
+          "online",
+          "away",
+          "dnd",
+          "invisible"
         ]
       },
       "MeEntitlements": {
@@ -8581,115 +8820,6 @@
           "answers"
         ],
         "additionalProperties": false
-      },
-      "Preferences": {
-        "type": "object",
-        "properties": {
-          "show_me": {
-            "$ref": "#/components/schemas/Interest"
-          },
-          "age_min": {
-            "type": "integer",
-            "minimum": 18,
-            "maximum": 99
-          },
-          "age_max": {
-            "type": "integer",
-            "minimum": 18,
-            "maximum": 99
-          },
-          "max_distance_km": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 500
-          },
-          "intentions": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Intention"
-            },
-            "minItems": 1,
-            "maxItems": 5
-          },
-          "verified_only": {
-            "type": "boolean"
-          },
-          "active_this_week": {
-            "type": "boolean"
-          },
-          "include_international": {
-            "type": "boolean",
-            "description": "Gold (`discovery.international`); stored from a verified member (TRX-068)."
-          },
-          "open_to_long_distance": {
-            "type": "boolean"
-          },
-          "open_to_relocating": {
-            "type": "boolean"
-          },
-          "open_when_travelling": {
-            "type": "boolean"
-          },
-          "options": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "array",
-              "items": {
-                "type": "string",
-                "pattern": "^[a-z0-9_]{1,40}$",
-                "description": "An option of that set (`options.key`).",
-                "example": "never"
-              },
-              "maxItems": 20
-            },
-            "description": "The options the member is open to, per set that can be a deal-breaker."
-          },
-          "dealbreakers": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "pattern": "^[a-z_]{2,40}$",
-              "description": "An option set (`option_sets.key`).",
-              "example": "smoking"
-            },
-            "maxItems": 30,
-            "description": "Sets that must match (Premium, `profile.premium_sections`; stored from a verified member, TRX-068). Each needs options in `options`."
-          },
-          "languages": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "pattern": "^[a-z]{2,3}(-[a-z0-9]{2,8})?$",
-              "example": "yo"
-            },
-            "maxItems": 34
-          }
-        },
-        "required": [
-          "show_me",
-          "age_min",
-          "age_max",
-          "max_distance_km",
-          "intentions",
-          "verified_only",
-          "active_this_week",
-          "include_international",
-          "open_to_long_distance",
-          "open_to_relocating",
-          "open_when_travelling",
-          "options",
-          "dealbreakers",
-          "languages"
-        ],
-        "additionalProperties": false
-      },
-      "Interest": {
-        "type": "string",
-        "enum": [
-          "men",
-          "women",
-          "both"
-        ]
       },
       "LapseChoices": {
         "type": "object",
@@ -9930,6 +10060,83 @@
           "verified_since"
         ]
       },
+      "HiddenMemberPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HiddenMember"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "prev_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "count_estimate": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "prev_cursor",
+          "has_more"
+        ]
+      },
+      "HiddenMember": {
+        "type": "object",
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nickname": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "photo_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "photo_url_expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "hidden_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "user_id",
+          "nickname",
+          "photo_url",
+          "photo_url_expires_at",
+          "hidden_at"
+        ]
+      },
       "LikesFilter": {
         "type": "object",
         "properties": {
@@ -10480,15 +10687,6 @@
         "required": [
           "presence",
           "note"
-        ]
-      },
-      "Presence": {
-        "type": "string",
-        "enum": [
-          "online",
-          "away",
-          "dnd",
-          "invisible"
         ]
       },
       "MemberStatus": {

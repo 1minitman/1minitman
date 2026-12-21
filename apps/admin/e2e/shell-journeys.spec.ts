@@ -50,13 +50,15 @@ test.describe('navigation', () => {
           href: link.getAttribute('href') ?? '',
         })),
       );
-    expect(items).toHaveLength(41);
-    expect(new Set(items.map((item) => item.href)).size).toBe(41);
+    expect(items).toHaveLength(43);
+    expect(new Set(items.map((item) => item.href)).size).toBe(43);
     // A page that is built names itself as its board does (A03b: the item "Sessions &
     // security" opens the page "Sessions"); a page still to come carries the item's name.
     const headings: Record<string, string> = {
       '/access/sessions': 'Sessions',
       '/platform/flags': 'Flags',
+      // A27 (P-0741): the item "Inbox" in the Support group opens the page "Support inbox".
+      '/support/inbox': 'Support inbox',
     };
 
     for (const item of items) {

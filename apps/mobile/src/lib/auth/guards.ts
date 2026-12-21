@@ -41,6 +41,8 @@ export const destinationFor = (member: SessionMember | null): Destination => {
 /** The route of each destination whose screens exist in this build. */
 const ROUTES: Partial<Record<Exclude<Destination['area'], 'onboarding'>, string>> = {
   home: '/specs',
+  // H6 (MOD-05-MOB-01, P-0715; GAP-MOD03-91).
+  account_status: '/suspended',
 };
 
 /**
@@ -61,9 +63,9 @@ const ONBOARDING_ROUTES: Partial<Record<number, string>> = {
 };
 
 /**
- * The route a destination opens, or null while its screens are not built yet: sign-in
- * (MOD-03-MOB-06), the set-up steps C1–C6 (MOD-03-MOB-05), H6 and AS5 (MOD-05). The entry route
- * keeps today's first screen for those until they exist (GAP-MOD03-91).
+ * The route a destination opens, or null while its screens are not built yet (AS5, MOD-16); the
+ * entry route keeps today's first screen for those until they exist. H6 is built (P-0715,
+ * GAP-MOD03-91).
  */
 export const routeFor = (
   destination: Destination,

@@ -31,6 +31,7 @@ type Json = Record<string, unknown>;
 const CODE = 'possible_minor';
 
 describe.skipIf(!url)('A14 watch, QA and age-check routes', () => {
+  const fakeApprovalId = crypto.randomUUID();
   let database: Database;
   let access: AdminAccess;
   let app: ReturnType<typeof createApp>;
@@ -146,12 +147,21 @@ describe.skipIf(!url)('A14 watch, QA and age-check routes', () => {
       logger: base.logger,
     });
     const pending: RestrictionPort = {
-      apply: () =>
-        Promise.resolve({
+      apply: async (tx, actor) => {
+        // P-0681: the case now waits on the request, so it must exist (the case's foreign key).
+        await tx.execute(sql`
+          INSERT INTO admin_approvals (id, permission_key, action, target_type, reason, requested_by,
+                                     payload)
+          VALUES (${fakeApprovalId}::uuid, 'users.ban', 'member.ban', 'user',
+                  'an age-check ban, for a second admin', ${actor.adminId}::uuid,
+                '{"before":{},"after":{"reason_code":"minor"}}'::jsonb)
+          ON CONFLICT (id) DO NOTHING`);
+        return {
           kind: 'pending_approval',
-          approvalId: '00000000-0000-7000-8000-0000000000bb',
+          approvalId: fakeApprovalId,
           expiresAt: '2030-01-01T00:00:00.000Z',
-        }),
+        };
+      },
     };
     const build = (extras?: ReturnType<typeof createCaseExtras>) =>
       createApp({
@@ -294,7 +304,7 @@ describe.skipIf(!url)('A14 watch, QA and age-check routes', () => {
       failed: [
         202,
         {
-          approval_id: '00000000-0000-7000-8000-0000000000bb',
+          approval_id: fakeApprovalId,
           status: 'pending',
           expires_at: '2030-01-01T00:00:00.000Z',
         },

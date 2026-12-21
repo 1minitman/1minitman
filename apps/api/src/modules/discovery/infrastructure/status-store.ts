@@ -25,4 +25,11 @@ export const postgresStatusStore = (database: Database): StatusStore => ({
       if (!row) throw new ProblemError('illegal_state', { detail: 'There is no profile yet.' });
       return row;
     }),
+  read: (memberId) =>
+    withMemberTx(database, memberId, async (tx) => {
+      const [row] = await tx.execute<{ presence: Presence; note: string | null }>(sql`
+        SELECT presence_pref::text AS presence, status_note AS note
+          FROM profiles WHERE user_id = ${memberId}::uuid`);
+      return row ?? null;
+    }),
 });

@@ -12,6 +12,7 @@ export type ActionKey =
   | 'lift_suspension'
   | 'ban'
   | 'unban'
+  | 'resolve_duplicate'
   | 'hide'
   | 'revoke_sessions'
   | 'rectify'
@@ -28,6 +29,7 @@ export const ACTION_PERMISSIONS: Record<ActionKey, string> = {
   lift_suspension: 'users.suspend',
   ban: 'users.ban',
   unban: 'users.ban',
+  resolve_duplicate: 'users.merge',
   hide: 'users.restrict',
   revoke_sessions: 'sessions.revoke',
   rectify: 'users.update',
@@ -45,6 +47,7 @@ export const ACTION_ORDER: readonly ActionKey[] = [
   'lift_suspension',
   'ban',
   'unban',
+  'resolve_duplicate',
   'hide',
   'revoke_sessions',
   'rectify',
@@ -55,7 +58,11 @@ export const ACTION_ORDER: readonly ActionKey[] = [
 ];
 
 /** Actions that go to a second admin (202 "Sent for approval"). */
-export const APPROVAL_ACTIONS: ReadonlySet<ActionKey> = new Set(['ban', 'unban']);
+export const APPROVAL_ACTIONS: ReadonlySet<ActionKey> = new Set([
+  'ban',
+  'unban',
+  'resolve_duplicate',
+]);
 
 export interface MemberState {
   /** `users.status` from the header. */

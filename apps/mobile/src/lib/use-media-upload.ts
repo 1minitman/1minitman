@@ -8,6 +8,7 @@ import { pickMedia } from './media-picker';
 import {
   limitsFromConfig,
   uploadMedia,
+  type MediaAssetState,
   type UploadKind,
   type UploadLimits,
   type UploadState,
@@ -36,7 +37,10 @@ export interface MediaUploadDeps {
  * state is what the screen shows; `onDone` reads the member again so the new slot appears.
  * Cancelling the picker changes nothing.
  */
-export const useMediaUpload = (onDone: () => void, deps?: Partial<MediaUploadDeps>) => {
+export const useMediaUpload = (
+  onDone: (asset: MediaAssetState) => void,
+  deps?: Partial<MediaUploadDeps>,
+) => {
   const queryClient = useQueryClient();
   const [state, setState] = useState<UploadState | null>(null);
   const running = useRef(false);
@@ -68,7 +72,7 @@ export const useMediaUpload = (onDone: () => void, deps?: Partial<MediaUploadDep
         return;
       }
       const last = await upload(picked, known, uploadPorts, setState);
-      if (last.phase === 'done') onDone();
+      if (last.phase === 'done') onDone(last.asset);
     } finally {
       running.current = false;
     }

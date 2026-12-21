@@ -54,7 +54,12 @@ describe('value lists match the baseline', () => {
   });
 
   test('CHECK lists', () => {
-    expect([...BLOCK_SURFACES] as string[]).toEqual(checkValues('blocks', 'surface'));
+    // The baseline's six, then `blocked_list` from migration 0218 (P-0755); the live CHECK is held
+    // equal to BLOCK_SURFACES by the API's blocks integration test.
+    expect([...BLOCK_SURFACES] as string[]).toEqual([
+      ...checkValues('blocks', 'surface'),
+      'blocked_list',
+    ]);
     expect([...UNBLOCK_VIA] as string[]).toEqual(checkValues('blocks', 'unblock_via'));
     const appliesTo = baseline.match(
       /applies_to\s+text\[\] NOT NULL CHECK \(applies_to <@ ARRAY\[([^\]]+)\]/,
