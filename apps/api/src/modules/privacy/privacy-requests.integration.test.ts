@@ -415,6 +415,33 @@ describe.skipIf(!ready)('A36 privacy request register on PostgreSQL (MOD-16-API-
     expect(await insert(false).then(() => 'ok')).toBe('ok');
   });
 
+  test('GAP-MOD16-62: an account under a live ban keeps its face fingerprint when erase_account schedules it; one whose ban is lifted does not', async () => {
+    const schedule = async (status: string, ban: 'live' | 'lifted') => {
+      const member = await addMember(status);
+      await database.db.execute(sql`
+        INSERT INTO account_restrictions (user_id, kind, source, reason_code, lifted_at)
+        VALUES (${member}::uuid, 'banned', 'moderator', 'harassment',
+                ${ban === 'lifted' ? sql`now()` : sql`NULL`})`);
+      const id = (await create({ kind: 'erase_account', user_id: member })).value.id as string;
+      await call(officer, 'PATCH', `/privacy/requests/${id}`, {
+        identity_verified: true,
+        reason: REASON,
+      });
+      const done = await json(
+        await call(officer, 'POST', `/privacy/requests/${id}/complete`, { note: NOTE }),
+      );
+      const [row] = (await database.db.execute(sql`
+        SELECT keep_face_fingerprint AS keep, previous_status::text AS previous
+          FROM account_deletions WHERE id = ${done.deletion_id as string}::uuid`)) as unknown as {
+        keep: boolean;
+        previous: string;
+      }[];
+      return row;
+    };
+    expect(await schedule('banned', 'live')).toEqual({ keep: true, previous: 'banned' });
+    expect(await schedule('active', 'lifted')).toEqual({ keep: false, previous: 'active' });
+  });
+
   test('rule 30: an account still onboarding, already erased, or pending with no scheduled row is not scheduled (409)', async () => {
     const cases = [
       await addMember('onboarding'),

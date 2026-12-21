@@ -174,16 +174,23 @@ export const createEraseNowExecutor = (
       const [row] = (await tx.execute(sql`
         UPDATE account_deletions
            SET source = 'admin_erase', reauth_method = NULL, scheduled_for = now(),
-               requested_by_admin = ${requestedBy}::uuid, approval_id = ${approvalId}::uuid
+               requested_by_admin = ${requestedBy}::uuid, approval_id = ${approvalId}::uuid,
+               -- GAP-MOD16-62 (P-0797): a ban keeps the fingerprint; it is never cleared here.
+               keep_face_fingerprint = keep_face_fingerprint OR
+                 EXISTS (SELECT 1 FROM account_restrictions r
+                        WHERE r.user_id = ${targetId}::uuid AND r.kind = 'banned' AND r.lifted_at IS NULL)
          WHERE id = ${scheduled.id}::uuid
          RETURNING id::text AS id`)) as unknown as { id: string }[];
       deletionId = row!.id;
     } else {
       const [row] = (await tx.execute(sql`
         INSERT INTO account_deletions (user_id, reauth_method, status, requested_at, scheduled_for,
-                                       source, requested_by_admin, approval_id, previous_status)
+                                       source, requested_by_admin, approval_id, previous_status,
+                                       keep_face_fingerprint)
         VALUES (${targetId}::uuid, NULL, 'scheduled', now(), now(), 'admin_erase',
-                ${requestedBy}::uuid, ${approvalId}::uuid, ${member.status}::account_status_t)
+                ${requestedBy}::uuid, ${approvalId}::uuid, ${member.status}::account_status_t,
+                EXISTS (SELECT 1 FROM account_restrictions r
+                        WHERE r.user_id = ${targetId}::uuid AND r.kind = 'banned' AND r.lifted_at IS NULL))
         RETURNING id::text AS id`)) as unknown as { id: string }[];
       deletionId = row!.id;
     }

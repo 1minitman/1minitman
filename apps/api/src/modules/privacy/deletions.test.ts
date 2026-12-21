@@ -874,7 +874,8 @@ describe('the erase-now executor (rule 20)', () => {
     const done = await eraseNowExecutor.execute(tx, RUN);
     const insert = seen.find((s) => s.text.includes('INSERT INTO account_deletions'));
     expect(insert?.text).toContain("'admin_erase'");
-    expect(insert?.params).toEqual([MEMBER, ADMIN.adminId, RUN.approvalId, 'active']);
+    // The last parameter is the live-ban check's member (GAP-MOD16-62, P-0797).
+    expect(insert?.params).toEqual([MEMBER, ADMIN.adminId, RUN.approvalId, 'active', MEMBER]);
     expect(
       seen.some((s) => s.text.includes('UPDATE profiles') && s.text.includes('NOT is_hidden')),
     ).toBe(true);

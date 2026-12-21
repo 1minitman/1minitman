@@ -659,6 +659,45 @@ describe.skipIf(!ready)('member deletion, Keep and Erase now on PostgreSQL (MOD-
     expect(res.status).toBe(409);
   });
 
+  test('GAP-MOD16-62: erase now keeps the face fingerprint of an account under a live ban, and of a deletion scheduled while banned; not otherwise', async () => {
+    const keepOf = async (id: string) => {
+      const [row] = (await database.db.execute(sql`
+        SELECT keep_face_fingerprint AS keep FROM account_deletions WHERE user_id = ${id}::uuid
+         ORDER BY requested_at DESC LIMIT 1`)) as unknown as { keep: boolean }[];
+      return row?.keep;
+    };
+    const ban = (id: string) =>
+      database.db.execute(sql`
+        INSERT INTO account_restrictions (user_id, kind, source, reason_code)
+        VALUES (${id}::uuid, 'banned', 'moderator', 'harassment')`);
+    const erase = async (id: string) => {
+      const asked = await eraseNow(id);
+      expect(asked.status).toBe(202);
+      expect(await approve((await json(asked)).approval_id as string)).toMatchObject({ ok: true });
+    };
+    // A new row: kept under a live ban, not for a member never banned.
+    const banned = await addMember('banned');
+    await ban(banned);
+    await erase(banned);
+    expect(await keepOf(banned)).toBe(true);
+    const plain = await addMember('restricted');
+    await erase(plain);
+    expect(await keepOf(plain)).toBe(false);
+    // A scheduled row (here written as the privacy request writes it for a banned member) keeps
+    // its true through erase now, which never clears it.
+    const pending = await addMember('active');
+    await database.db.execute(sql`
+      INSERT INTO account_deletions (user_id, reauth_method, status, requested_at, scheduled_for,
+                                     source, previous_status, keep_face_fingerprint)
+      VALUES (${pending}::uuid, NULL, 'scheduled', now(), now() + interval '14 days',
+              'privacy_request', 'banned', true)`);
+    await database.db.execute(sql`
+      UPDATE users SET status = 'deletion_pending', deletion_scheduled_for = now() + interval '14 days'
+       WHERE id = ${pending}::uuid`);
+    await erase(pending);
+    expect(await keepOf(pending)).toBe(true);
+  });
+
   test('rule 20: a held member is refused 409 illegal_state, live or pending, and a hold placed after the request refuses the approval', async () => {
     for (const status of ['live', 'pending_approval'] as const) {
       const id = await addMember();

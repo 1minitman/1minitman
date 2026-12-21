@@ -477,6 +477,64 @@ describe.skipIf(!url)('ban, unban and duplicates on PostgreSQL (MOD-05-API-06)',
     expect(same).toMatchObject({ ok: false, code: 'validation' });
   });
 
+  test('GAP-MOD16-62: a scheduled deletion keeps the fingerprint while the ban lasts and loses it with the unban; no ban on a scheduled deletion; no innocent close of a banned account', async () => {
+    const keepOf = async (id: string) => {
+      const [row] = await database.db.execute<{ keep: boolean }>(sql`
+        SELECT keep_face_fingerprint AS keep FROM account_deletions
+         WHERE user_id = ${id}::uuid AND status = 'scheduled'`);
+      return row?.keep;
+    };
+    /** A deletion scheduled as the privacy request writes it for a banned member. */
+    const scheduled = (id: string) =>
+      database.db.execute(sql`
+        INSERT INTO account_deletions (user_id, reauth_method, status, requested_at, scheduled_for,
+                                       source, previous_status, keep_face_fingerprint)
+        VALUES (${id}::uuid, NULL, 'scheduled', now(), now() + interval '14 days',
+                'privacy_request', 'banned', true)`);
+    // The last ban lifted: the scheduled deletion no longer keeps the fingerprint.
+    const one = await newMember();
+    await approve(await ask('member.ban', one, { reason_code: 'harassment' }));
+    await scheduled(one);
+    await approve(await ask('member.unban', (await liveBan(one))!, { member_id: one }));
+    expect(await keepOf(one)).toBe(false);
+    // A ban, or a ban-evasion close, of an account whose deletion is scheduled: 409, never a 500.
+    const pending = await newMember();
+    await database.db.execute(sql`
+      UPDATE users SET status = 'deletion_pending', deletion_scheduled_for = now() + interval '14 days'
+       WHERE id = ${pending}::uuid`);
+    const keep = await newMember();
+    for (const [action, change] of [
+      ['member.ban', { reason_code: 'harassment' }],
+      [
+        'member.duplicate.resolve',
+        { keep_id: keep, outcome: 'ban_evasion', reason_code: 'harassment' },
+      ],
+    ] as const) {
+      const refused = await access.approvals.request(actor(requester), {
+        action,
+        targetId: pending,
+        change,
+        reason: REASON,
+      });
+      expect(refused).toMatchObject({ ok: false, code: 'illegal_state' });
+    }
+    // An innocent close of a banned account: 409; of an active one, nothing kept.
+    const bannedDup = await newMember();
+    await approve(await ask('member.ban', bannedDup, { reason_code: 'harassment' }));
+    const innocentBanned = await access.approvals.request(actor(requester), {
+      action: 'member.duplicate.resolve',
+      targetId: bannedDup,
+      change: { keep_id: keep, outcome: 'innocent' },
+      reason: REASON,
+    });
+    expect(innocentBanned).toMatchObject({ ok: false, code: 'illegal_state' });
+    const innocent = await newMember();
+    await approve(
+      await ask('member.duplicate.resolve', innocent, { keep_id: keep, outcome: 'innocent' }),
+    );
+    expect(await keepOf(innocent)).toBe(false);
+  });
+
   test('GAP-MOD05-21: a ban-evasion close is approved only by a holder of users.ban, as a ban is', async () => {
     const keep = await newMember();
     // The rule mirrored: member.ban's approver needs users.ban (rule 33); without it, 403.
