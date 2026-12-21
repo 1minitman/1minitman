@@ -48,14 +48,17 @@ describe('the retention read', () => {
     );
   });
 
-  test('any other error reading the queue is not hidden', async () => {
+  test('any other error reading the queue is not hidden (review of #710)', async () => {
+    // Only the two queue reads fail, with a code that is not a missing queue; everything else answers.
     const reads = createAdminRetentionReads(
       fake((n) => {
-        if (n === 1) return [];
-        throw Object.assign(new Error('boom'), { cause: { code: '57014' } });
+        if (n === 2 || n === 3) {
+          throw Object.assign(new Error('internal error'), { cause: { code: 'XX000' } });
+        }
+        return n === 1 ? [] : [{ n: 0 }];
       }),
     );
-    await expect(reads.retention()).rejects.toThrow('boom');
+    await expect(reads.retention()).rejects.toThrow('internal error');
   });
 });
 
