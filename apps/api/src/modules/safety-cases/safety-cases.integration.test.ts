@@ -857,8 +857,17 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
     // cases.claim alone is enough: the `/cases/{id}` read guard does not run on this path.
     const claimer = await makeAdmin('reasonsclaimer', { kind: 'global' }, ['cases.claim']);
     expect((await call(claimer, 'GET', '/cases/reasons')).status).toBe(200);
-    // …while a case itself still needs cases.read.
+    // …while a case itself still needs cases.read: the read guard skips only the exact segment.
     expect((await call(claimer, 'GET', `/cases/${crypto.randomUUID()}`)).status).toBe(403);
+    for (const near of ['reasonsx', 'Reasons', 'reasons%20', 'xreasons', 'reasons.']) {
+      const answer = await call(claimer, 'GET', `/cases/${near}`);
+      expect({ near, status: answer.status }).toEqual({ near, status: 403 });
+    }
+    // The router decodes the path, so an encoded `reasons` is this same route, under the same
+    // cases.claim guard: the skip and the route agree on what the segment is.
+    expect((await call(claimer, 'GET', '/cases/%72easons')).status).toBe(200);
+    const readerOnly = await makeAdmin('reasonsreadonly', { kind: 'global' }, ['cases.read']);
+    expect((await call(readerOnly, 'GET', '/cases/%72easons')).status).toBe(403);
     // Without cases.claim there is nothing to decide, so no reasons.
     const reader = await makeAdmin('reasonsreader', { kind: 'global' }, ['cases.read']);
     const refused = await call(reader, 'GET', '/cases/reasons');
