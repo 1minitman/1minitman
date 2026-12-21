@@ -12,16 +12,10 @@ export type ReportSubject = (typeof REPORT_SUBJECTS)[number];
 export const CHAT_CONTEXTS: readonly ReportContext[] = ['chat_actions', 'dm_thread'];
 
 /** Subjects that are a chat item; they freeze their own conversation (0100). */
-export const CHAT_SUBJECTS: readonly ReportSubject[] = ['message', 'dm_request'];
+export const CHAT_SUBJECTS: readonly ReportSubject[] = ['message', 'dm_request', 'group_message'];
 
 /** Rule 8: the `report_reasons` keys of the money category (the seeded `money` reason). */
 export const MONEY_REASONS: readonly string[] = ['money'];
-
-/**
- * Subjects whose module is not built yet (groups MOD-12, meet-ups MOD-13): none can be resolved,
- * so a report of one answers 404 like any subject the caller cannot see (GAP-MOD09-35).
- */
-export const UNRESOLVED_SUBJECTS: readonly ReportSubject[] = ['group', 'group_message', 'meetup'];
 
 /** True when the report asks for the pair's messages (rule 3). */
 export const asksForMessages = (input: {

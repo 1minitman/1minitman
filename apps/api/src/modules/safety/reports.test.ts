@@ -67,6 +67,15 @@ const harness = (
       calls.push('freeze');
       return 3;
     },
+    freezeGroupMessages: async () => {
+      calls.push('freeze-group');
+      return 4;
+    },
+    openOrJoinGroupCase: async (row) => {
+      calls.push(`group-case:${row.groupId}`);
+      written.groupCase = row;
+      return 'case-g';
+    },
     freezeCall: async (_, callId) => void calls.push(`call:${callId}`),
     addScreenshots: async (_, ids) => void calls.push(`shots:${ids.join(',')}`),
     openOrJoinCase: async (row) => {
@@ -288,6 +297,44 @@ describe('MOD-09-API-04: filing a report', () => {
     await other.reports.file(ME, input({ reason_key: 'harass' }));
     expect(other.evaluated).toEqual([]);
     expect(isMoneyReason('money')).toBe(true);
+  });
+
+  test('P-0738: a group is about no member: no messages, money signal or block; its reports join one A18 review case', async () => {
+    const h = harness({ subject: { reportedUserId: null, groupId: 'group-1' } });
+    await h.reports.file(
+      ME,
+      input({
+        subject_type: 'group',
+        subject_id: 'group-1',
+        reported_user_id: undefined,
+        context: 'group_info',
+        reason_key: 'money',
+        include_messages: true,
+        also_block: true,
+      }),
+    );
+    expect(h.calls).toEqual(['resolve', 'insert', 'group-case:group-1']);
+    expect(h.written.report).toMatchObject({ reportedUserId: null, includeMessages: false });
+    expect(h.evaluated).toEqual([]);
+  });
+
+  test('P-0738: a group message with include_messages freezes the room through 0217, not a chat', async () => {
+    const h = harness({
+      subject: { reportedUserId: THEM, groupMessage: true },
+      conversation: false,
+    });
+    await h.reports.file(
+      ME,
+      input({
+        subject_type: 'group_message',
+        subject_id: 'gm-1',
+        context: 'group_info',
+        include_messages: true,
+      }),
+    );
+    expect(h.calls).toContain('freeze-group');
+    expect(h.calls).not.toContain('freeze');
+    expect(h.written.report).toMatchObject({ reportedUserId: THEM, includeMessages: true });
   });
 
   test('rule 8: a failing rule check after the report never fails the report', async () => {

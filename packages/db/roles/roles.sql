@@ -550,6 +550,7 @@ GRANT EXECUTE ON FUNCTION finalize_block(uuid) TO app_worker;
 -- message's sender, for the member API only, for the caller's own report.
 GRANT EXECUTE ON FUNCTION freeze_report_messages(uuid, uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION report_message_sender(uuid, uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION freeze_report_group_messages(uuid, uuid) TO app_api;
 -- MOD-16-API-04 (P-0624, TRX-407, migration 0196): AS3 deletion and AS5 Keep, for the member API
 -- only, for the caller's own account (0007 actor guard). MOD-16-API-05 grants its own caller.
 GRANT EXECUTE ON FUNCTION request_account_deletion(uuid, text[], text, boolean, text, boolean, text) TO app_api;
