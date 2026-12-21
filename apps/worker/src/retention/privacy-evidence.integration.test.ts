@@ -258,6 +258,35 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)(
       expect(await state(f)).toEqual(KEPT);
     });
 
+    test('a legal hold on the request’s contact submission keeps the file, counted as held (no member)', async () => {
+      const heldRequest = await request('completed', 100);
+      const [sub] = await owner<{ id: string }[]>`
+        INSERT INTO contact_submissions (kind, name, email, message, retention_until)
+        VALUES ('support', 'Synthetic', ${`p0759-${crypto.randomUUID()}@example.invalid`}::citext,
+                'Synthetic message', now() + interval '30 days')
+        RETURNING id::text AS id`;
+      const submission = sub!.id;
+      try {
+        await owner`
+          UPDATE privacy_requests SET contact_submission_id = ${submission}::uuid
+           WHERE id = ${heldRequest}::uuid`;
+        const f = await file(heldRequest, 150);
+        await owner`
+          INSERT INTO legal_holds (scope_kind, scope_id, reason, requested_by, review_at, status)
+          VALUES ('contact_submission', ${submission}::uuid, 'Synthetic hold', ${admin}::uuid,
+                  now() + interval '30 days', 'live')`;
+        expect(await purge([heldRequest])).toEqual({ closed: 0, unattached: 0, held: 1 });
+        expect(await state(f)).toEqual(KEPT);
+      } finally {
+        await owner`
+          UPDATE privacy_requests SET contact_submission_id = NULL WHERE id = ${heldRequest}::uuid`;
+        await owner`
+          DELETE FROM legal_holds WHERE scope_kind = 'contact_submission'
+             AND scope_id = ${submission}::uuid`;
+        await owner`DELETE FROM contact_submissions WHERE id = ${submission}::uuid`;
+      }
+    });
+
     test('a storage failure keeps the row and its file and fails the part', async () => {
       const failing = await request('completed', 100);
       const f = await file(failing, 150);
