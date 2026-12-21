@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { appInfo } from './app-info';
 import { unsignedApi } from './auth/session';
+import { useConfigStore } from './config';
 import { clientError } from './errors';
 import { pickMedia } from './media-picker';
 import {
@@ -47,14 +48,19 @@ export const useMediaUpload = (
 
   const pick = deps?.pick ?? pickMedia;
   const upload = deps?.upload ?? uploadMedia;
+  // From the config store, which P-0714 keeps fresh (P-0783); a one-off read only before the
+  // first config has arrived. Keys missing from the config: null, so the add says it failed.
   const limits =
     deps?.limits ??
-    (() =>
-      queryClient.fetchQuery({
+    (async () => {
+      const config = useConfigStore.getState().config;
+      if (config) return limitsFromConfig(config.config);
+      return queryClient.fetchQuery({
         queryKey: UPLOAD_LIMITS_KEY,
         queryFn: fetchUploadLimits,
         staleTime: Infinity,
-      }));
+      });
+    });
 
   const start = async (kind: UploadKind) => {
     if (running.current) return;
