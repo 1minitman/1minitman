@@ -8,6 +8,7 @@ import { CONFIG } from '@/lib/config.test-support';
 import { AppError } from '@/lib/errors';
 import { helpCalls, queueFeedback, voteOnce } from '@/lib/help';
 import { useNetworkStore } from '@/lib/network';
+import { useSessionStore } from '@/stores/session';
 
 // H1 and H1A (P-0718) against a stand-in API and router.
 const mockRouter = { push: jest.fn(), back: jest.fn(), replace: jest.fn() };
@@ -106,6 +107,26 @@ describe('H1 (P-0718)', () => {
     await withQueries(<Help />);
     await screen.findByTestId('help.topic.verification');
     expect(screen.queryByTestId('help.email')).toBeNull();
+  });
+});
+
+describe('H1 for a suspended or banned member (P-0785)', () => {
+  afterEach(() => useSessionStore.getState().clear());
+  test('help reads as usual, but no email and no feedback', async () => {
+    for (const status of ['suspended', 'banned']) {
+      useSessionStore.setState({ member: { id: 'm', status, onboarding_step: 10 } as never });
+      await withQueries(<Help />);
+      expect(await screen.findByTestId('help.topic.verification')).toBeOnTheScreen();
+      expect(screen.queryByTestId('help.contact')).toBeNull();
+      expect(screen.queryByTestId('help.feedback')).toBeNull();
+      await screen.unmount();
+    }
+    useSessionStore.setState({
+      member: { id: 'm', status: 'active', onboarding_step: 10 } as never,
+    });
+    await withQueries(<Help />);
+    expect(await screen.findByTestId('help.feedback')).toBeOnTheScreen();
+    expect(screen.getByTestId('help.contact')).toBeOnTheScreen();
   });
 });
 
