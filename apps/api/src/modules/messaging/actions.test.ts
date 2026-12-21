@@ -144,7 +144,7 @@ describe('read marking (rule 12)', () => {
     expect(calls.find((c) => c[0] === 'entitlements')).toEqual(['entitlements', ADA]);
   });
 
-  test('each condition alone stops the frame: not moved, receipts off, a request, a block, not Gold', async () => {
+  test('rule 12: each condition alone stops the frame: not moved, receipts off, a request, a block, not Gold', async () => {
     const cases = [
       harness({
         markRead: () =>

@@ -217,7 +217,7 @@ describe.skipIf(!memberUrl || !adminUrl)('intro open and message on PostgreSQL',
     expect(frames).toEqual([]);
   });
 
-  test('the first open tells the other member once; the timer starts when both are present', async () => {
+  test('rule 2: the first open tells the other member once; the timer starts when both are present', async () => {
     double = presenceDouble();
     frames.length = 0;
     const i = await intro();
@@ -339,6 +339,41 @@ describe.skipIf(!memberUrl || !adminUrl)('intro open and message on PostgreSQL',
     } finally {
       verdict = 'clean';
     }
+  });
+
+  test('rule 3 boundaries: text of 1 and of intro.text_max_chars is sent; a voice note of exactly intro.voice_max_seconds is sent, one millisecond more is not; the schema holds 20 s', async () => {
+    double = presenceDouble();
+    const one = await live();
+    expect(await service().message(one.a, one.id, { kind: 'text', body: 'x' }, 'en')).toMatchObject(
+      { kind: 'text', body: 'x' },
+    );
+    // 280 characters as the member sees them: emoji count once each.
+    const long = '😀'.repeat(280);
+    expect(
+      await service().message(one.b, one.id, { kind: 'text', body: long }, 'en'),
+    ).toMatchObject({ kind: 'text', body: long });
+    const two = await live();
+    const send = async (member: string, ms: number) =>
+      service().message(
+        member,
+        two.id,
+        { kind: 'voice', media_id: await voice(member, 'active', ms) },
+        'en',
+      );
+    // At the seeded 20 s: exactly 20 s is sent.
+    expect(await send(two.b, 20000)).toMatchObject({ kind: 'voice', duration_ms: 20000 });
+    // Lowered to 19 s: one millisecond over is refused, exactly 19 s is sent.
+    await withSharedTablesLock(async () => {
+      await setConfig('intro.voice_max_seconds', 19);
+      try {
+        expect(await refusal(send(two.a, 19001))).toBe('validation');
+        expect(await send(two.a, 19000)).toMatchObject({ kind: 'voice', duration_ms: 19000 });
+      } finally {
+        await setConfig('intro.voice_max_seconds', 20);
+      }
+    }, adminUrl);
+    // Over 20 s no voice intro can exist: media_assets' CHECK refuses it.
+    await expect(voice(two.a, 'active', 20001)).rejects.toThrow();
   });
 
   test('a voice note: the member’s own, processed, and within intro.voice_max_seconds', async () => {

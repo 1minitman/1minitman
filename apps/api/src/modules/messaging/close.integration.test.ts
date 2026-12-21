@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
-import { withSharedTablesLock } from '@1minitman/db/test-support';
+import { withRemoteConfigForTest, withSharedTablesLock } from '@1minitman/db/test-support';
 import type { EntitlementResolver } from '@1minitman/entitlements';
 import { sql } from 'drizzle-orm';
 import type { Logger } from '../../platform/logger';
@@ -88,7 +88,43 @@ describe.skipIf(!memberUrl || !workerUrl)('the close store on PostgreSQL (MOD-08
     return row!;
   };
 
-  test('unmatch: reports the conversation it closed, once; a stranger is not a participant', async () => {
+  test('rule 1: a match and a maybe-match both get intro.window_hours; a later change leaves an open window alone', async () => {
+    /** The pair's match after `first` then `second` react: its kind and window in hours. */
+    const pair = async (first: 'like' | 'somewhat', second: 'like' | 'somewhat') => {
+      const [a, b] = [await newMember(), await newMember()];
+      await worker.db.execute(
+        sql`SELECT * FROM record_reaction(${a}::uuid, ${b}::uuid, ${first}::reaction_t, ${crypto.randomUUID()})`,
+      );
+      const [m] = await worker.db.execute<{ id: string }>(sql`
+        SELECT o_match_id::text AS id
+          FROM record_reaction(${b}::uuid, ${a}::uuid, ${second}::reaction_t, ${crypto.randomUUID()})`);
+      return m!.id;
+    };
+    const windowOf = async (match: string) => {
+      const [row] = await worker.db.execute<{ kind: string; hours: number; at: string }>(sql`
+        SELECT kind::text AS kind, intro_expires_at::text AS at,
+               round(extract(epoch FROM intro_expires_at - created_at) / 3600)::int AS hours
+          FROM matches WHERE id = ${match}::uuid`);
+      return row!;
+    };
+    const { match, maybe } = await withRemoteConfigForTest(
+      { 'intro.window_hours': 6 },
+      async () => ({
+        match: await pair('like', 'like'),
+        maybe: await pair('like', 'somewhat'),
+      }),
+    );
+    const before = { match: await windowOf(match), maybe: await windowOf(maybe) };
+    expect(before.match).toMatchObject({ kind: 'match', hours: 6 });
+    expect(before.maybe).toMatchObject({ kind: 'maybe', hours: 6 });
+    // The key back at its seed (24): new pairs get 24 h, the two above keep their 6 h.
+    const later = await pair('somewhat', 'somewhat');
+    expect(await windowOf(later)).toMatchObject({ kind: 'maybe', hours: 24 });
+    expect(await windowOf(match)).toEqual(before.match);
+    expect(await windowOf(maybe)).toEqual(before.maybe);
+  });
+
+  test('rule 19: unmatch: reports the conversation it closed, once; a stranger is not a participant', async () => {
     const chat = await newMatchChat();
     const stranger = await newMember();
     const store = postgresCloseStore(database);

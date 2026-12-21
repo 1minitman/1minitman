@@ -340,7 +340,7 @@ describe.skipIf(!ready)('decide_intro() through decideIntro', () => {
     expect(none).toEqual([]);
   });
 
-  test('a recorded decision cannot be changed in place: trg_intro_decisions_final (42501)', async () => {
+  test('MOD-08 rule 5: a recorded decision cannot be changed in place: trg_intro_decisions_final (42501)', async () => {
     const [a, b] = [await newMember(), await newMember()];
     const { sessionId } = await newMatch(a, b);
     await decide(sessionId, a, 'keep');

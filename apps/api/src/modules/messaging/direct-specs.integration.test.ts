@@ -111,6 +111,46 @@ describe.skipIf(!memberUrl || !adminUrl)(
       expect(await store().inbox(a!, 'pending', undefined, 10)).toEqual([]);
     });
 
+    test('rules 13 and 16: a restricted sender is refused; the week’s 21st Direct Spec is refused, the 20th is not', async () => {
+      const raw = (sender: string, target: string, weekLimit: number | null) =>
+        store().send(sender, {
+          senderId: sender,
+          targetId: target,
+          note: 'Rule 16',
+          promptAnswerId: null,
+          spamScore: null,
+          filtered: false,
+          weekLimit,
+          abroadLimit: null,
+          expiryDays: 14,
+        });
+      // Rule 13: a restriction from Direct Specs refuses before anything is written.
+      const restricted = await newMember();
+      const target = await newMember();
+      await admin.db.execute(sql`
+        INSERT INTO account_restrictions (user_id, kind, scope, source, reason_code)
+        VALUES (${restricted}::uuid, 'restricted', '{direct_specs}', 'moderator', 'test')`);
+      expect(await raw(restricted, target, 20)).toEqual({ ok: false, refusal: 'restricted' });
+      const [written] = await admin.db.execute<{ n: number }>(sql`
+        SELECT count(*)::int AS n FROM dm_requests WHERE sender_id = ${restricted}::uuid`);
+      expect(written!.n).toBe(0);
+      await admin.db.execute(
+        sql`DELETE FROM account_restrictions WHERE user_id = ${restricted}::uuid`,
+      );
+      // Rule 16: 20 a week (direct_specs.per_week, passed down by the service).
+      const gold = await newMember();
+      const targets = await Promise.all(Array.from({ length: 21 }, () => newMember()));
+      for (const [i, t] of targets.slice(0, 20).entries()) {
+        const sent = await raw(gold, t, 20);
+        if (!sent.ok) throw new Error(`request ${i + 1} of 20 refused: ${sent.refusal}`);
+      }
+      expect(await raw(gold, targets[20]!, 20)).toEqual({
+        ok: false,
+        refusal: 'week_limit',
+        used: 20,
+      });
+    });
+
     test('answering: the context is the recipient’s only; accept and decline reach the functions; today’s slots count', async () => {
       const me = await newMember();
       const [a, b] = [await newMember(), await newMember()];

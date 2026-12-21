@@ -78,7 +78,7 @@ describe.skipIf(!databaseTestsReady)('intro.audio.purge', () => {
     return [row!.messages, row!.media];
   };
 
-  test('kept audio survives; unkept audio, its asset and its object in both media buckets are deleted', async () => {
+  test('MOD-08 rule 4: kept audio survives; unkept audio, its asset and its object in both media buckets are deleted', async () => {
     const kept = await intro();
     await worker.sql`UPDATE intro_messages SET kept = true WHERE intro_session_id = ${kept.session}`;
     const due = await intro();
