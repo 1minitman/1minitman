@@ -189,16 +189,24 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge MOD-12 pa
   // Coordinator, 21 Dec 2026 (review of #758): a member's membership rows and messages are their
   // data, so a `user` hold (live or pending approval) on any author or any member, current or past,
   // keeps the whole group.
-  test('held: a hold on an ordinary author, on a past member, or pending approval on a current member', async () => {
-    const authored = await group(100);
+  test('held: a hold on an ordinary author (live or pending approval), on a past member, or pending approval on a current member', async () => {
+    // An author with no membership row: only the author clause can keep the group.
+    const authoredBy = async (author: string) => {
+      const g = await group(100);
+      await raw(
+        (tx) => tx`
+          INSERT INTO group_messages (group_id, id, created_at, sender_id, kind, body)
+          VALUES (${g.id}::uuid, ${crypto.randomUUID()}::uuid, now(), ${author}::uuid,
+                  'text', 'Hi all')`,
+      );
+      return g;
+    };
     const author = crypto.randomUUID();
-    await raw(
-      (tx) => tx`
-        INSERT INTO group_messages (group_id, id, created_at, sender_id, kind, body)
-        VALUES (${authored.id}::uuid, ${crypto.randomUUID()}::uuid, now(), ${author}::uuid,
-                'text', 'Hi all')`,
-    );
+    const authored = await authoredBy(author);
     await hold('user', author);
+    const pendingAuthor = crypto.randomUUID();
+    const authoredPending = await authoredBy(pendingAuthor);
+    await hold('user', pendingAuthor, 'pending_approval');
     const member = async (groupId: string, status: string) => {
       const userId = crypto.randomUUID();
       await raw(
@@ -217,10 +225,10 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge MOD-12 pa
     // A rejected hold protects nothing: that member's group goes.
     const rejected = await group(100);
     await hold('user', await member(rejected.id, 'active'), 'rejected');
-    const ids = [authored.id, leftGroup.id, pendingHold.id, rejected.id];
-    expect(await purge(ids)).toEqual({ groups: 1, held: 3 });
+    const ids = [authored.id, authoredPending.id, leftGroup.id, pendingHold.id, rejected.id];
+    expect(await purge(ids)).toEqual({ groups: 1, held: 4 });
     expect(await exists('groups', 'id', rejected.id)).toBe(false);
-    for (const id of [authored.id, leftGroup.id, pendingHold.id]) {
+    for (const id of [authored.id, authoredPending.id, leftGroup.id, pendingHold.id]) {
       expect(await exists('groups', 'id', id)).toBe(true);
     }
   });
