@@ -215,7 +215,12 @@ import { mountAppealRoutes, type SafetyAppeals } from '../modules/safety-appeals
 import type { Database } from '@1minitman/db';
 import { mountReportRoutes, type SafetyReports } from '../modules/safety-reports';
 import { mountIncidentRoutes, type Incidents } from '../modules/network-incidents';
-import { mountIpRuleRoutes, type IpRuleReads } from '../modules/network-rules';
+import {
+  mountDetectionRoutes,
+  mountIpRuleRoutes,
+  type DetectionStore,
+  type IpRuleReads,
+} from '../modules/network-rules';
 import { mountRulePackRoutes, type RulePackSource } from '../modules/safety';
 import { mountTrialRoutes, type Trials } from '../modules/billing-trials';
 import type { IdempotencyStore } from '../platform/idempotency';
@@ -467,6 +472,8 @@ export interface SurfaceDeps {
   networkIncidents?: Incidents;
   /** MOD-17-API-04 (P-0773): IP allow and deny rules. Left out, the routes answer 503. */
   networkIpRules?: IpRuleReads;
+  /** MOD-17-API-04 (P-0781): detections and responses. Left out, the routes answer 503. */
+  networkDetections?: DetectionStore;
   /**
    * MOD-12-API-09: A18 Groups for staff. Left out, the routes exist and answer 503; `scopesOf`
    * reads an admin's scopes for a permission (`adminScopes`).
@@ -1347,6 +1354,14 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
       ...(deps.networkIpRules ? { reads: deps.networkIpRules } : {}),
+      ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+    });
+    // MOD-17-API-04 (P-0781): detections, proposals, dismissal and responses.
+    mountDetectionRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.networkDetections ? { detections: deps.networkDetections } : {}),
+      ...(deps.networkIpRules ? { ipRules: deps.networkIpRules } : {}),
       ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
     });
     mountGroupsAdminRoutes(router, {
