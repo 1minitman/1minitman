@@ -1,5 +1,4 @@
 import { createRoute, z } from '@hono/zod-openapi';
-import type { ProblemCode } from '../errors/registry';
 import { MatchIdParamsSchema } from '../schemas/discovery';
 import { IdempotencyKeySchema } from '../schemas/headers';
 import {
@@ -60,7 +59,6 @@ const route = (tag: string, policy: string | null = null) => ({
   security: MEMBER_TOKEN_SECURITY,
   [RATE_LIMIT_POLICY_EXTENSION]: policy,
 });
-const SESSION = ['unauthenticated', 'session_expired'] as const satisfies readonly ProblemCode[];
 
 // ---- Matches ----
 
@@ -223,7 +221,7 @@ export const conversationThreadRoute = createRoute({
     'Messages newest first with attachments and reactions, keyset paginated with `before`; the caller’s participant state; the other member’s read watermark for viewers with `chat.read_receipts` only (Gold; rule 12). 404 when the caller is not a participant.',
   request: { params: ConversationIdParamsSchema, query: ThreadQuerySchema },
   responses: {
-    ...problemResponses(...SESSION, 'validation', 'not_found'),
+    ...problemResponses(...memberGuardProblems(), 'validation', 'not_found'),
     200: { description: 'One page of the thread.', content: json(ThreadPageSchema) },
   },
 });
@@ -296,7 +294,7 @@ export const conversationMediaRoute = createRoute({
   summary: 'Shared media (D10)',
   request: { params: ConversationIdParamsSchema, query: CursorOnlyQuerySchema },
   responses: {
-    ...problemResponses(...SESSION, 'validation', 'not_found'),
+    ...problemResponses(...memberGuardProblems(), 'validation', 'not_found'),
     200: { description: 'One page.', content: json(ConversationMediaPageSchema) },
   },
 });

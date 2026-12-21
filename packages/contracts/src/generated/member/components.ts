@@ -790,9 +790,23 @@ export interface components {
             /** Format: date-time */
             message_created_at: string | null;
         };
-        SendMessageResult: {
-            message: components["schemas"]["Message"];
-            replayed: boolean;
+        ThreadPage: {
+            participant: components["schemas"]["ParticipantState"];
+            items: components["schemas"]["Message"][];
+            next_before: string | null;
+            read_watermark: components["schemas"]["ReadWatermark"];
+        };
+        ParticipantState: {
+            /** Format: uuid */
+            conversation_id: string;
+            state: components["schemas"]["ConversationState"];
+            muted: boolean;
+            archived: boolean;
+            send_read_receipts: boolean | null;
+            read_only_reason: components["schemas"]["ReadOnlyReason"];
+            unread_count: number;
+            /** Format: uuid */
+            last_read_message_id: string | null;
         };
         Message: {
             /** Format: uuid */
@@ -830,49 +844,6 @@ export interface components {
             /** Format: uri */
             url: string | null;
         };
-        SendMessageRequest: {
-            /** Format: uuid */
-            client_msg_id: string;
-            /** @enum {string} */
-            kind: "text" | "voice" | "image";
-            body?: string;
-            effect_key?: components["schemas"]["EffectKey"];
-            /** Format: uuid */
-            reply_to?: string;
-            attachments?: components["schemas"]["AttachmentRef"][];
-        };
-        AttachmentRef: {
-            /** Format: uuid */
-            media_id: string;
-            position: number;
-        };
-        ReadMarkRequest: {
-            /** Format: uuid */
-            last_read_message_id: string;
-        };
-        ParticipantState: {
-            /** Format: uuid */
-            conversation_id: string;
-            state: components["schemas"]["ConversationState"];
-            muted: boolean;
-            archived: boolean;
-            send_read_receipts: boolean | null;
-            read_only_reason: components["schemas"]["ReadOnlyReason"];
-            unread_count: number;
-            /** Format: uuid */
-            last_read_message_id: string | null;
-        };
-        ConversationPatch: {
-            muted?: boolean;
-            archived?: boolean;
-            send_read_receipts?: boolean | null;
-        };
-        ThreadPage: {
-            participant: components["schemas"]["ParticipantState"];
-            items: components["schemas"]["Message"][];
-            next_before: string | null;
-            read_watermark: components["schemas"]["ReadWatermark"];
-        };
         ReadWatermark: {
             /** Format: uuid */
             user_id: string;
@@ -899,6 +870,35 @@ export interface components {
             kind: components["schemas"]["MessageKind"];
             /** Format: date-time */
             created_at: string;
+        };
+        SendMessageResult: {
+            message: components["schemas"]["Message"];
+            replayed: boolean;
+        };
+        SendMessageRequest: {
+            /** Format: uuid */
+            client_msg_id: string;
+            /** @enum {string} */
+            kind: "text" | "voice" | "image";
+            body?: string;
+            effect_key?: components["schemas"]["EffectKey"];
+            /** Format: uuid */
+            reply_to?: string;
+            attachments?: components["schemas"]["AttachmentRef"][];
+        };
+        AttachmentRef: {
+            /** Format: uuid */
+            media_id: string;
+            position: number;
+        };
+        ReadMarkRequest: {
+            /** Format: uuid */
+            last_read_message_id: string;
+        };
+        ConversationPatch: {
+            muted?: boolean;
+            archived?: boolean;
+            send_read_receipts?: boolean | null;
         };
         CallStartRequest: {
             kind: components["schemas"]["CallKind"];

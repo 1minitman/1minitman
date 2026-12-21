@@ -243,6 +243,7 @@ import {
 import {
   mountActionsRoutes,
   mountChatListRoutes,
+  mountChatThreadRoutes,
   mountIntroRoutes,
   mountSendRoutes,
   mountDirectSpecRoutes,
@@ -904,6 +905,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       ...(deps.memberGroupsCreate ? { groups: deps.memberGroupsCreate } : {}),
     });
     mountChatListRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberChat ? { chat: deps.memberChat } : {}),
+    });
+    // MOD-08-API-05, mounted by P-0798: the thread and media. Attachment URLs are null until chat
+    // media is signed (GAP-MOD08-25, GAP-MOD08-55; P-0804); text chat is whole.
+    mountChatThreadRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberChat ? { chat: deps.memberChat } : {}),
     });

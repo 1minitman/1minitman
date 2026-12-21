@@ -62,9 +62,9 @@
   "MOD-08": {
     "title": "1-Minute Intro, chat, Direct Specs and calls",
     "plan": "execution/1MM-EXE-MOD-08-INTRO-CHAT-AND-DIRECT-SPECS.md",
-    "state": "API in progress",
-    "since": "13 Dec 2026",
-    "openGaps": 13,
+    "state": "API gate passed",
+    "since": "21 Dec 2026",
+    "openGaps": 8,
     "lastEntryBefore": "P-0005"
   },
   "MOD-09": {

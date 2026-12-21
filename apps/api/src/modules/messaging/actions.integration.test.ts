@@ -232,6 +232,35 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       expect((await store().reactionTarget(other, live))!.writable).toBe(true);
     });
 
+    test('rule 22: the same emoji again returns the stored reaction unchanged; another emoji replaces it', async () => {
+      const me = await member();
+      const ada = await member();
+      const conv = await conversation(me, ada);
+      const msg = await send(conv, ada, 'react twice');
+      const found = (await store().reactionTarget(me, msg))!;
+      const first = await store().setReaction(me, found, '👍');
+      expect(first).toMatchObject({ emoji: '👍', replayed: false });
+      await owner`UPDATE message_reactions SET created_at = created_at - interval '1 hour'
+                   WHERE message_id = ${msg}::uuid`;
+      const [stored] = await owner<{ at: string }[]>`
+        SELECT to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at
+          FROM message_reactions WHERE message_id = ${msg}::uuid`;
+      const again = await store().setReaction(me, found, '👍');
+      expect(again).toEqual({
+        messageId: msg,
+        userId: me,
+        emoji: '👍',
+        createdAt: stored!.at,
+        replayed: true,
+      });
+      const replaced = await store().setReaction(me, found, '🔥');
+      expect(replaced).toMatchObject({ emoji: '🔥', replayed: false });
+      expect(replaced.createdAt > stored!.at).toBe(true);
+      const [count] = await owner<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM message_reactions WHERE message_id = ${msg}::uuid`;
+      expect(count!.n).toBe(1);
+    });
+
     test('delete: the sender once; the preview cleared when last; the other member’s unread lowered only when unread', async () => {
       const me = await member();
       const ada = await member();

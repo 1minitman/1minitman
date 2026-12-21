@@ -12,9 +12,7 @@ const EXPECTED = [
   'POST /v1/verification/liveness/session',
   'POST /v1/verification/liveness/result',
   // MOD-08-API-04
-  // MOD-08-API-05
-  'GET /v1/conversations/{id}/messages',
-  'GET /v1/conversations/{id}/media',
+  // MOD-08-API-05 (mounted by P-0798)
   // MOD-08-API-06
   // MOD-08-API-07
   // MOD-08-API-08
@@ -83,6 +81,17 @@ describe('docs-only member routes', () => {
         ...(method === 'GET' ? {} : { body: '{}' }),
       });
       expect({ name, status: res.status }).toEqual({ name, status: 404 });
+    }
+  });
+
+  test('MOD-08 (P-0798): the thread and media reads are mounted: signed out, each asks for sign-in', async () => {
+    const app = createApp(testAppDeps());
+    for (const path of [
+      '/v1/conversations/0190a5a0-0000-7000-8000-000000000000/messages',
+      '/v1/conversations/0190a5a0-0000-7000-8000-000000000000/media',
+    ]) {
+      const res = await app.request(path, { headers: { authorization: 'Bearer not-a-token' } });
+      expect({ path, status: res.status }).toEqual({ path, status: 401 });
     }
   });
 });
