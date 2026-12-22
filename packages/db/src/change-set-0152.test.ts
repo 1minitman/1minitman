@@ -230,7 +230,7 @@ describe.skipIf(!ready)('migration 0152: CMS schema gaps', () => {
         run_now_allowed: true,
         is_destructive: false,
         is_active: true,
-        cron: null,
+        // cron is owned by change-set-0250.test.ts: migration 0250 (P-0853) gives site.rebuild its cron.
       },
       { name: 'waitlist.purge', is_destructive: true },
     ]);

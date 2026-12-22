@@ -1,11 +1,17 @@
 import type { Database } from '@1minitman/db';
 
-/** Why a job ended without completing. */
-export type JobFailureReason = 'retries_exhausted' | 'invalid_payload';
+/**
+ * Why a job ended without completing; `run_failed`: the job completed but what it ran failed, as a
+ * `site.publish` build that was rolled back (P-0853, TRX-627).
+ */
+export type JobFailureReason = 'retries_exhausted' | 'invalid_payload' | 'run_failed';
 
 export interface JobFailure {
   job: string;
-  /** pg-boss job id: one notification per failed job, however often this is called. */
+  /**
+   * pg-boss job id (for `run_failed`, the id of what failed, as the publish run): one notification
+   * per failed job, however often this is called.
+   */
   jobId: string;
   reason: JobFailureReason;
 }
