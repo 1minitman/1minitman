@@ -78,6 +78,16 @@ const address = (label: string) => {
   return email;
 };
 const sha = (value: string) => createHash('sha256').update(value).digest('hex');
+const banDevice = async (db: NonNullable<typeof admin>, hash: string) => {
+  await db.db.execute(sql`
+    INSERT INTO risk_devices (fingerprint_hash, banned_at, ban_reason)
+    VALUES (${Buffer.from(hash, 'hex')}, now(), 'Synthetic test ban')
+    ON CONFLICT (fingerprint_hash) DO UPDATE SET banned_at = now()`);
+  return () =>
+    db.db.execute(
+      sql`DELETE FROM risk_devices WHERE fingerprint_hash = ${Buffer.from(hash, 'hex')}`,
+    );
+};
 const device = (label: string) => {
   const id = `install-${run}-${label}`;
   deviceHashes.add(sha(id));
@@ -302,6 +312,41 @@ describe.skipIf(!ready)('email sign-up on PostgreSQL and Redis (MOD-03-API-03a)'
     const [count] = await admin!.db.execute<{ n: number }>(sql`
       SELECT count(*)::int AS n FROM users WHERE lower(email) = ${email}`);
     expect(count!.n).toBe(1);
+  });
+
+  test('P-0864 (GAP-MOD09-68): a device banned in A17 is refused at sign-up start and verify as device_unavailable; no code is sent', async () => {
+    const policies = createPolicyStore(postgresPolicySource(database!), logger);
+    await policies.reload();
+    const sent: Parameters<CodeEmailSender['send']>[0][] = [];
+    const signup = createEmailSignupModule({
+      database: database!,
+      redis: redis!,
+      rateLimits: { policies, limiter: createRedisRateLimiter(redis!) },
+      flags: { isOn: () => Promise.resolve(true) },
+      integrity: localIntegrityVerifier,
+      sessions: sessions(),
+      sender: { send: (input) => Promise.resolve(void sent.push(input)) },
+      logger,
+    });
+    const phone = device('banned');
+    const unban = await banDevice(admin!, phone.hash);
+    try {
+      const input = {
+        email: address('banned'),
+        deviceId: phone.id,
+        integrityToken: 'local:meets_strong',
+        locale: 'en' as const,
+        platform: 'ios' as const,
+        ip: '192.0.2.21',
+      };
+      await expect(signup.start(input)).rejects.toMatchObject({ code: 'device_unavailable' });
+      await expect(
+        signup.verify({ ...input, clientKind: 'app', code: '123456' }),
+      ).rejects.toMatchObject({ code: 'device_unavailable' });
+      expect(sent).toEqual([]);
+    } finally {
+      await unban();
+    }
   });
 
   test('start then verify, end to end, with the code from the sender', async () => {

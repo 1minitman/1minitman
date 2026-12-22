@@ -91,7 +91,45 @@ export interface SendText {
   clientMsgId: string;
   body: string;
   replyTo: string | null;
+  /** Images (P-0817): uploaded `chat_image` media, in order; the body is then their caption. */
+  images?: readonly string[];
+  /** A voice note (P-0863): one uploaded `chat_voice` medium. */
+  voice?: string;
+  /** A message effect (P-0836), sent with the message as `effect_key`. */
+  effectKey?: string | null;
 }
+
+/** `chat.voice_max_seconds`: the seeded default (range 5–300). */
+export const CHAT_VOICE_MAX_DEFAULT = 60;
+export const ChatVoiceMaxSchema = z.number().int().min(5).max(300);
+
+/** `chat.images_per_message_max`: the seeded default and the schema's ceiling. */
+export const IMAGES_MAX_DEFAULT = 10;
+export const ImagesMaxSchema = z.number().int().min(1).max(10);
+
+/**
+ * Waits before each new try of a send whose images may still be processing (P-0817). The API
+ * answers 422 `validation` on `attachments` both while an image is processing and when it can never
+ * be sent (GAP-MOD08-67; P-0862 gives processing its own 409), so a few tries, then the member's.
+ */
+export const MEDIA_WAITS_MS = [2_000, 4_000, 8_000, 16_000] as const;
+
+/**
+ * A refusal that may only mean "not processed yet" (GAP-MOD08-67): 422 on a chat message's
+ * `attachments`, or on an intro note's `media_id` (P-0863).
+ */
+export const mayBeProcessing = (error: {
+  reason: string;
+  fields: readonly { path: string; code: string }[];
+}) =>
+  // P-0862 (#838) answers 409 `media_not_ready` while processing; until it lands, the 422 below.
+  error.reason === 'media_not_ready' ||
+  (error.reason === 'validation' &&
+    error.fields.some(
+      (field) =>
+        (field.path.startsWith('attachments') || field.path === 'media_id') &&
+        (field.code === 'invalid_format' || field.code === 'not_allowed'),
+    ));
 
 export interface ThreadCalls {
   page: (conversationId: string, before?: string | null) => Promise<ThreadPage>;
@@ -131,9 +169,16 @@ export const createThreadCalls = (client: ThreadClient): ThreadCalls => ({
           params: id(conversationId),
           body: {
             client_msg_id: text.clientMsgId,
-            kind: 'text',
-            body: text.body,
+            kind: text.voice ? 'voice' : text.images?.length ? 'image' : 'text',
+            ...(text.effectKey ? { effect_key: text.effectKey } : {}),
+            ...(text.body ? { body: text.body } : {}),
             ...(text.replyTo ? { reply_to: text.replyTo } : {}),
+            ...(text.voice ? { attachments: [{ media_id: text.voice, position: 0 }] } : {}),
+            ...(!text.voice && text.images?.length
+              ? {
+                  attachments: text.images.map((media_id, position) => ({ media_id, position })),
+                }
+              : {}),
           },
         })
       ).data,

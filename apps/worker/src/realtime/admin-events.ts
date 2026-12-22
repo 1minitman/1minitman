@@ -56,6 +56,24 @@ export const approvalDecidedMessage = (approvalId: string, status: string, at: D
     at: TimestampSchema.parse(at.toISOString()),
   });
 
+/** The API's `SECURITY_ALERT_EVENT` (admin-access `security-alerts.ts`). */
+export const SECURITY_ALERT_EVENT = 'security.alert';
+/** Who can act on a detection (MOD-17 plan §4.3 rule 1; coordinator, 22 Dec 2026). */
+export const DETECTION_ALERT_PERMISSION = 'network.respond';
+
+/**
+ * `security.alert` for a new detection (MOD-17-WRK-02, P-0846; plan §4.2), to `ch:admin:all` for
+ * holders of `network.respond`, in MOD-01's alert shape `{id, rule, admin_id}`: the detection's id
+ * and rule, no admin, and never its subject (no address or prefix travels, TRX-116).
+ */
+export const detectionAlertMessage = (detectionId: string, rule: string, at: Date) =>
+  JSON.stringify({
+    type: EventTypeSchema.parse(SECURITY_ALERT_EVENT),
+    data: { id: detectionId, rule, admin_id: null },
+    permission: DETECTION_ALERT_PERMISSION,
+    at: TimestampSchema.parse(at.toISOString()),
+  });
+
 /** The part of Bun's `RedisClient` this needs. */
 export interface AdminEventRedis {
   publish(channel: string, message: string): Promise<unknown>;
@@ -67,6 +85,8 @@ export interface AdminEvents {
   approvalDecided(adminId: string, approvalId: string, status: string): Promise<void>;
   /** `escalation.created` to the desk, on every API instance (`checkin.escalate`). */
   escalationCreated(row: EscalationQueueRow, country: string | null): Promise<void>;
+  /** `security.alert` for a new detection, on every API instance (`security.detect`, P-0846). */
+  detectionRaised(detectionId: string, rule: string): Promise<void>;
   close(): void;
 }
 
@@ -100,6 +120,12 @@ export const createAdminEvents = (
   async escalationCreated(row, country) {
     await withTimeout(
       redis.publish(ADMIN_ALL_CHANNEL, escalationCreatedMessage(row, country, now())),
+      timeoutMs,
+    );
+  },
+  async detectionRaised(detectionId, rule) {
+    await withTimeout(
+      redis.publish(ADMIN_ALL_CHANNEL, detectionAlertMessage(detectionId, rule, now())),
       timeoutMs,
     );
   },

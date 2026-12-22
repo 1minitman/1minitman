@@ -26,6 +26,7 @@ import {
 import { postgresOnboardingStore, redisSessionCleanup } from './infrastructure/onboarding-store';
 import { betaInviteCodeHash } from '@1minitman/db';
 import type { SessionTokens } from './infrastructure/token-sessions';
+import { postgresDeviceBans } from './infrastructure/device-bans';
 
 /** The flag that pauses sign-ups (A5) [SQL] `feature_flags`. */
 export const REGISTRATION_OPEN_FLAG = 'registration.open';
@@ -58,6 +59,7 @@ export const createEmailSignupModule = (deps: EmailSignupModuleDeps) => {
   return createEmailSignup({
     gate,
     ageGate: postgresAgeGate(deps.database),
+    deviceBans: postgresDeviceBans(deps.database),
     counter,
     integrity: deps.integrity,
     abuse: postgresAbuseRuleEvaluator({

@@ -558,8 +558,9 @@ GRANT EXECUTE ON FUNCTION finalize_block(uuid) TO app_worker;
 GRANT EXECUTE ON FUNCTION freeze_report_messages(uuid, uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION report_message_sender(uuid, uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION freeze_report_group_messages(uuid, uuid) TO app_api;
--- P-0809 (TRX-584, migration 0230): the renditions of chat attachments and intro voice notes the
--- caller may see, for the member API only (0007 actor guard; never across a block).
+-- P-0809 (TRX-584, migration 0230; P-0862, 0247 adds the duration): the renditions of chat
+-- attachments and intro voice notes the caller may see, for the member API only (0007 actor
+-- guard; never across a block).
 GRANT EXECUTE ON FUNCTION chat_media_variants(uuid, uuid[]) TO app_api;
 -- P-0852 (TRX-626, TRX-639, migration 0248): the edge's /get and QR counts, member API only (the
 -- route checks the edge's signature first; web_redirects_daily itself stays out of app_api's reach).

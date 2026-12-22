@@ -120,15 +120,22 @@ export const createMessageSender = (deps: MessageSenderDeps) => {
           throw new ProblemError('dependency_unavailable');
         }
       }
+      // P-0862 (GAP-MOD08-67): an attachment still on its way (processing, moderation pending or
+      // flagged, a voice note without its transcript) is 409 media_not_ready, so the client
+      // retries; a rejected one, another kind or one not the sender's stays the definer's 422.
+      const mediaIds = (request.attachments ?? []).map((a) => a.media_id);
+      if (mediaIds.length > 0 && (await deps.store.mediaNotReady(memberId, mediaIds))) {
+        throw new ProblemError('media_not_ready');
+      }
       // Rule 14: block_inline refuses (never stored); warn_receiver stores the message warned. A
-      // voice note is checked by its transcript, on the same surface and at every send (P-0804);
-      // with no transcript yet it cannot be sent.
+      // voice note is checked by its transcript, on the same surface and at every send (P-0804).
+      // Past the readiness check, no transcript means it is not the sender's chat voice note.
       let text = request.body;
       if (request.kind === 'voice') {
         const mediaId = request.attachments?.[0]?.media_id;
         const transcript = mediaId ? await deps.store.voiceTranscript(memberId, mediaId) : null;
         if (transcript === null) {
-          throw invalid('attachments', 'not_allowed', 'This voice note cannot be sent yet.');
+          throw invalid('attachments', 'not_allowed', 'This voice note cannot be sent.');
         }
         text = transcript;
       }

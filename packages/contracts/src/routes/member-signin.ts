@@ -53,6 +53,7 @@ export const passwordLoginRoute = createRoute({
       'invalid_credentials',
       'locked',
       'integrity_failed',
+      'device_unavailable',
       'rate_limited',
       'dependency_unavailable',
     ),

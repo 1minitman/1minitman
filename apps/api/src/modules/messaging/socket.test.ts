@@ -240,6 +240,7 @@ describe('two gateway instances on one relay (the done-when)', () => {
       send: () =>
         Promise.resolve({ ok: true, replayed: false, messageId: MSG, createdAt: new Date(T) }),
       voiceTranscript: () => Promise.resolve(null),
+      mediaNotReady: () => Promise.resolve(false),
       recordFailure: (_m: string, _i: RecordMessageFailureInput) => Promise.resolve(),
     };
     const reader = {
