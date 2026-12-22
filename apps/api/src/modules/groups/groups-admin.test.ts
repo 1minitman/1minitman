@@ -53,7 +53,7 @@ const membership = {
   requestedAt: null,
 };
 
-const appWith = (store: Partial<GroupsAdminStore> | null) => {
+const appWith = (store: Partial<GroupsAdminStore> | null, enabled = true) => {
   const calls: unknown[][] = [];
   const published: [string, string, string][] = [];
   const record =
@@ -103,6 +103,7 @@ const appWith = (store: Partial<GroupsAdminStore> | null) => {
               return Promise.resolve();
             },
             logger,
+            flags: { isOn: () => Promise.resolve(enabled) },
           }),
         }),
   });
@@ -174,6 +175,25 @@ describe('the A18 Groups routes', () => {
       frames: 7,
     });
     expect(published[0]).toEqual([U, 'group.updated', 'paused']);
+  });
+
+  test('rule 1 (member-facing): with groups.enabled off every staff write still answers and reaches the store, and no member gets group.updated', async () => {
+    const { app, calls, published } = appWith({}, false);
+    const answers = [
+      await call(app, 'POST', `/groups/${G}/approve`, { reason }),
+      await call(app, 'POST', `/groups/${G}/pause`, { reason }),
+      await call(app, 'POST', `/groups/${G}/transfer`, { reason, user_id: U }),
+      await call(app, 'POST', `/groups/${G}/request-rename`, {
+        reason,
+        note_key: 'groups.review.rename',
+      }),
+      await call(app, 'POST', `/groups/${G}/members/${U}/remove`, { reason }),
+    ].map(([status]) => status);
+    expect({ answers, calls: calls.length, frames: published }).toEqual({
+      answers: [200, 200, 200, 200, 200],
+      calls: 5,
+      frames: [],
+    });
   });
 
   test('P-0746: dismiss-reports reaches the store with the scopes and the reason; the group is unchanged, so no frame; a reason is required', async () => {

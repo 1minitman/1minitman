@@ -246,7 +246,7 @@ describe('the invite routes', () => {
     });
   });
 
-  test('the flag off is 404 feature_disabled; no service is 503; a malformed id is 422', async () => {
+  test('rule 1: the flag off is 404 feature_disabled; no service is 503; a malformed id is 422', async () => {
     expect([
       (await call(appWith({}, false), 'GET', '/me/group-invites'))[0],
       (await call(appWith(null), 'GET', '/groups/invite-candidates'))[0],
