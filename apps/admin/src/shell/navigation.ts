@@ -82,6 +82,13 @@ export const NAVIGATION: NavGroup[] = [
         permission: 'cases.read',
       },
       {
+        label: 'admin.nav.safety_reports',
+        to: '/safety/reports',
+        module: 'A14',
+        milestone: 'M4',
+        permission: 'reports.read',
+      },
+      {
         label: 'admin.nav.safety_desk',
         to: '/safety/desk',
         module: 'A15',
