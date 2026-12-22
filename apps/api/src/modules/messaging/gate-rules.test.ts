@@ -60,10 +60,11 @@ const GATE_RULES: Record<number, Row> = {
     proof: [
       `${AUD} › MOD-08 rule 4: kept audio survives; unkept audio, its asset and its object in both media buckets are deleted`,
       `${CS74} › delete_after follows intro.audio_retention_days`,
-      `${MEDIA} › GAP-MOD08-58 (MOD-08 rule 4): voice_intro, chat_voice and chat_image cannot be uploaded, so no unprocessed or unmoderated intro or chat media exists until P-0803 and P-0804`,
+      `${INT} › GAP-MOD08-58 (MOD-08 rule 4): an uploaded voice_intro that media.process has not handled (quarantine or processing, no duration, not moderated) is refused as an intro message`,
+      `${MEDIA} › GAP-MOD08-58 (MOD-08 rule 4): the upload URL is the API’s only writer of media_assets, so an uploaded intro or chat asset exists only as media.process leaves it`,
     ],
     pending:
-      'P-0804 (GAP-MOD08-58): the Opus rendition and the transcript moderation of a voice intro. Carried: no voice intro can be uploaded until P-0803, which the GAP-MOD08-58 test proves.',
+      'P-0804 (GAP-MOD08-58): the Opus rendition and the transcript moderation of a voice intro. Carried: since P-0803 a voice intro can be uploaded, but media.process leaves it unprocessed and an unprocessed asset cannot be sent.',
   },
   5: {
     proof: [

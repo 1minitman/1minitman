@@ -13,6 +13,8 @@ const ANSWER: AnswerRow = {
   text: 'Hi',
   media_id: null,
   voice_duration_ms: null,
+  voice_url: null,
+  voice_url_expires_at: null,
   moderation_status: 'pending',
   updated_at: '2026-12-12T10:00:00.000Z',
 };

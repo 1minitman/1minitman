@@ -102,9 +102,10 @@ describe('the client policy and the limits', () => {
       'media.upload.mime_types': { photo: ['image/jpeg'], clip: ['video/mp4'], voice_prompt: [] },
       'media.upload.max_bytes': { photo: 15, clip: 100, voice_prompt: 2 },
     };
+    // A voice entry is kept when valid (P-0800); an empty list accepts no type.
     expect(limitsFromConfig(config)).toEqual({
-      mimeTypes: { photo: ['image/jpeg'], clip: ['video/mp4'] },
-      maxBytes: { photo: 15, clip: 100 },
+      mimeTypes: { photo: ['image/jpeg'], clip: ['video/mp4'], voice_prompt: [] },
+      maxBytes: { photo: 15, clip: 100, voice_prompt: 2 },
     });
     expect(limitsFromConfig({})).toBeNull();
     expect(limitsFromConfig({ ...config, 'media.upload.max_bytes': { photo: 15 } })).toBeNull();
@@ -380,5 +381,61 @@ describe('evidence: a report screenshot (P-0749)', () => {
     const sent = new Uint8Array(jest.mocked(ports.put).mock.calls[0]![1]);
     expect(Array.from(sent)).toEqual([0xff, 0xd8, 0xff, 0xda, 0xff, 0xd9]);
     expect(last.phase).toBe('done');
+  });
+});
+
+describe('voice_prompt: a recorded answer (P-0800)', () => {
+  const VOICE: PickedFile = {
+    uri: 'file:///answer.m4a',
+    kind: 'voice_prompt',
+    mimeType: 'audio/mp4',
+    durationMs: 12_000,
+  };
+  const WITH_VOICE: UploadLimits = {
+    mimeTypes: { ...LIMITS.mimeTypes, voice_prompt: ['audio/mp4'] },
+    maxBytes: { ...LIMITS.maxBytes, voice_prompt: 2_097_152 },
+  };
+
+  test('sent as recorded (no image handling), declared as voice_prompt', async () => {
+    const bytes = new Uint8Array([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70]);
+    const ports = portsWith({
+      prepare: jest.fn(async (file) => ({
+        uri: file.uri,
+        kind: file.kind,
+        mimeType: file.mimeType,
+        bytes: 0,
+      })),
+      readBytes: jest.fn(async () => bytes.buffer),
+    });
+    const last = await uploadMedia(VOICE, WITH_VOICE, ports);
+    expect(ports.prepare).toHaveBeenCalledWith(VOICE, null);
+    expect(ports.requestUpload).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'voice_prompt', mime_type: 'audio/mp4', bytes: 8 }),
+    );
+    expect(Array.from(new Uint8Array(jest.mocked(ports.put).mock.calls[0]![1]))).toEqual(
+      Array.from(bytes),
+    );
+    expect(last.phase).toBe('done');
+  });
+
+  test('over the 20 s schema ceiling, or with no voice limits, refused before any call', async () => {
+    const long = { ...VOICE, durationMs: 20_001 };
+    const prepare = jest.fn(async (file: PickedFile) => ({
+      uri: file.uri,
+      kind: file.kind,
+      mimeType: file.mimeType,
+      bytes: 0,
+      durationMs: file.durationMs,
+    }));
+    const ports = portsWith({ prepare });
+    expect(await uploadMedia(long, WITH_VOICE, ports)).toEqual({
+      phase: 'refused',
+      refusal: { reason: 'too_long', limit: 20_000 },
+    });
+    expect(await uploadMedia(VOICE, LIMITS, portsWith({ prepare }))).toEqual({
+      phase: 'refused',
+      refusal: { reason: 'unavailable' },
+    });
+    expect(ports.requestUpload).not.toHaveBeenCalled();
   });
 });

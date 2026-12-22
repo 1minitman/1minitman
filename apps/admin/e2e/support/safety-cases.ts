@@ -51,6 +51,37 @@ const make = (over: Partial<Case> & Pick<Case, 'id'>): Case => ({
   ...over,
 });
 
+/** P-0807's reasons as the API answers them: each with the decisions the server accepts. */
+export const CASE_REASONS = [
+  {
+    code: 'harassment',
+    category: 'harass',
+    label_key: 'reasons.harassment',
+    member_message_key: 'sanction.message.harassment',
+    is_permanent: false,
+    allowed_actions: ['dismiss', 'warn', 'restrict', 'suspend', 'ban', 'escalate'],
+  },
+  {
+    code: 'minor',
+    category: 'minor',
+    label_key: 'reasons.minor',
+    member_message_key: 'sanction.message.minor',
+    is_permanent: true,
+    allowed_actions: ['dismiss', 'ban', 'escalate'],
+  },
+  {
+    code: 'quiet_note',
+    category: 'other',
+    label_key: 'reasons.quiet_note',
+    member_message_key: null,
+    is_permanent: false,
+    allowed_actions: ['dismiss', 'warn', 'ban', 'escalate'],
+  },
+];
+
+/** What the next decide answers, for the refusals; `ok` decides (a ban goes for approval). */
+export type DecideMode = 'ok' | 'unavailable' | 'claimed_elsewhere';
+
 const DETAIL_EXTRAS = {
   auto_decided: false,
   sampled_for_qa: false,
@@ -107,6 +138,26 @@ export const answerSafetyCases = (console: FakeConsole) => {
     }),
   ];
   const find = (path: string) => cases.find((item) => path.includes(item.id));
+  // P-0789: my claimed case carries a history and a watcher; the others the empty extras.
+  const extras: Record<string, Record<string, unknown>> = {
+    [MINE_CASE]: {
+      sampled_for_qa: true,
+      history: [
+        {
+          id: '0191a2b3-c4d5-7e6f-8a9b-9f0000000001',
+          action: 'warn',
+          reason_code: 'harassment',
+          admin: other,
+          expires_at: null,
+          reverses_action_id: null,
+          created_at: at(-60 * 24 * 10),
+        },
+      ],
+      watchers: [other],
+      watching: false,
+    },
+  };
+  const state = { decideMode: 'ok' as DecideMode };
   const ordered = (items: Case[], sort: string | null) =>
     [...items].sort((a, b) =>
       sort === 'created_at:desc'
@@ -162,7 +213,7 @@ export const answerSafetyCases = (console: FakeConsole) => {
     console.answer(`GET /admin/v1/cases/${id}`, (_body, _state, path) => {
       const item = find(path);
       return item
-        ? { status: 200, json: { ...item, ...DETAIL_EXTRAS } }
+        ? { status: 200, json: { ...item, ...DETAIL_EXTRAS, ...extras[item.id] } }
         : problem(404, 'not_found');
     });
     console.answer(`POST /admin/v1/cases/${id}/claim`, (_body, _state, path) => {
@@ -187,6 +238,58 @@ export const answerSafetyCases = (console: FakeConsole) => {
       return { status: 200, json: item };
     });
   }
+  console.answer('GET /admin/v1/cases/reasons', () => ({
+    status: 200,
+    json: { items: CASE_REASONS },
+  }));
+  for (const item of cases) {
+    console.answer(`POST /admin/v1/cases/${item.id}/decide`, (body) => {
+      const sent = body as {
+        decision: string;
+        off_ladder_reason?: string;
+        duration_hours?: number;
+      };
+      if (state.decideMode === 'unavailable') return problem(503, 'dependency_unavailable');
+      if (state.decideMode === 'claimed_elsewhere' || item.claimed_by?.admin_id !== ADMIN_ID) {
+        return problem(409, 'already_claimed');
+      }
+      // Rule 26 as the API applies it: the ladder suggests 72 hours for a suspension.
+      if (sent.decision === 'suspend' && sent.duration_hours !== 72 && !sent.off_ladder_reason) {
+        return problem(422, 'validation', {
+          errors: [
+            { path: 'off_ladder_reason', code: 'required', message: 'The ladder suggests…' },
+          ],
+        });
+      }
+      if (sent.decision === 'ban') {
+        item.pending_approval_id = '0191a2b3-c4d5-7e6f-8a9b-9a0000000001';
+        return {
+          status: 202,
+          json: {
+            approval_id: item.pending_approval_id,
+            status: 'pending',
+            expires_at: at(60 * 24),
+          },
+        };
+      }
+      item.status = sent.decision === 'escalate' ? 'queued' : 'decided';
+      item.decision = sent.decision;
+      item.decided_at = new Date().toISOString();
+      return { status: 200, json: item };
+    });
+    for (const method of ['PUT', 'DELETE'] as const) {
+      console.answer(`${method} /admin/v1/cases/${item.id}/watch`, () => {
+        const watching = method === 'PUT';
+        extras[item.id] = {
+          ...extras[item.id],
+          watching,
+          watchers: watching ? [other, me] : [other],
+        };
+        return { status: 200, json: { case_id: item.id, watching } };
+      });
+    }
+  }
+
   /** Another admin claims a case behind the page's back, for the 409 case. */
   const claimElsewhere = (id: string) => {
     const item = cases.find((c) => c.id === id);
@@ -196,5 +299,5 @@ export const answerSafetyCases = (console: FakeConsole) => {
       item.claimed_at = new Date().toISOString();
     }
   };
-  return { cases, claimElsewhere };
+  return { cases, claimElsewhere, state };
 };

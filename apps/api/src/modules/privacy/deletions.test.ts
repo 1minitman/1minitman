@@ -242,7 +242,7 @@ const fakeDeletion = (options: FakeOptions = {}) => {
     },
     keep: () => {
       kept += 1;
-      return options.refuse ? Promise.reject(options.refuse) : Promise.resolve();
+      return options.refuse ? Promise.reject(options.refuse) : Promise.resolve('restricted');
     },
   };
   const sessions: DeletionSessions = {
@@ -255,14 +255,14 @@ const fakeDeletion = (options: FakeOptions = {}) => {
       return options.denyFails ? Promise.reject(new Error('redis down')) : Promise.resolve();
     },
   };
-  const news: string[] = [];
+  const news: [string, string][] = [];
   const { logger, lines } = recordingLogger();
   const deletion = createMemberDeletion({
     store,
     sessions,
     logger,
-    statusChanged: (memberId) => {
-      news.push(memberId);
+    statusChanged: (memberId, status) => {
+      news.push([memberId, status]);
       return Promise.resolve();
     },
   });
@@ -297,7 +297,7 @@ describe('request and Keep (rules 13–17)', () => {
     ]);
     expect(f.denied).toEqual([[SESSION, OTHER_SESSION]]);
     expect(f.committed()).toBe(1);
-    expect(f.news).toEqual([MEMBER]);
+    expect(f.news).toEqual([[MEMBER, 'deletion_pending']]);
   });
 
   test('rule 16: the store warning is set only while a store subscription is live', async () => {
@@ -349,11 +349,11 @@ describe('request and Keep (rules 13–17)', () => {
     }
   });
 
-  test('rule 17: Keep calls the store and announces; a refusal is passed on', async () => {
+  test('rule 17: Keep calls the store and announces the status it put back; a refusal is passed on', async () => {
     const f = fakeDeletion();
     await f.deletion.keep(MEMBER);
     expect(f.kept()).toBe(1);
-    expect(f.news).toEqual([MEMBER]);
+    expect(f.news).toEqual([[MEMBER, 'restricted']]);
     const refused = fakeDeletion({ refuse: new ProblemError('deletion_state') });
     expect((await problemOf(refused.deletion.keep(MEMBER))).code).toBe('deletion_state');
     expect(refused.news).toEqual([]);
@@ -364,7 +364,7 @@ describe('request and Keep (rules 13–17)', () => {
     const deletion = createMemberDeletion({
       store: {
         inTransaction: (_m, run) => run({} as MemberDeletionTx),
-        keep: () => Promise.resolve(),
+        keep: () => Promise.resolve('active'),
       },
       sessions: { reauthMethod: () => Promise.resolve('password'), deny: () => Promise.resolve() },
       logger,

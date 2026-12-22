@@ -376,6 +376,25 @@ describe.skipIf(!memberUrl || !adminUrl)('intro open and message on PostgreSQL',
     await expect(voice(two.a, 'active', 20001)).rejects.toThrow();
   });
 
+  test('GAP-MOD08-58 (MOD-08 rule 4): an uploaded voice_intro that media.process has not handled (quarantine or processing, no duration, not moderated) is refused as an intro message', async () => {
+    double = presenceDouble();
+    const i = await live();
+    for (const status of ['quarantine', 'processing']) {
+      const [row] = await admin.db.execute<{ id: string }>(sql`
+        INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status,
+                                  moderation_status)
+        VALUES (${i.a}::uuid, 'voice_intro', ${`v/${run}/${crypto.randomUUID()}`}, 'audio/mp4',
+                100, ${status}, 'pending')
+        RETURNING id::text AS id`);
+      expect(
+        await refusal(service().message(i.a, i.id, { kind: 'voice', media_id: row!.id }, 'en')),
+      ).toBe('validation');
+    }
+    const [none] = await admin.db.execute<{ n: number }>(sql`
+      SELECT count(*)::int AS n FROM intro_messages WHERE intro_session_id = ${i.id}::uuid`);
+    expect(none!.n).toBe(0);
+  });
+
   test('a voice note: the member’s own, processed, and within intro.voice_max_seconds', async () => {
     double = presenceDouble();
     const i = await live();

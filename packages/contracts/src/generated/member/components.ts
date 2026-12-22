@@ -2112,6 +2112,10 @@ export interface components {
             /** Format: uuid */
             media_id: string | null;
             voice_duration_ms: number | null;
+            /** Format: uri */
+            voice_url: string | null;
+            /** Format: date-time */
+            voice_url_expires_at: string | null;
             moderation_status: string;
             /** Format: date-time */
             updated_at: string;
@@ -2156,7 +2160,7 @@ export interface components {
             appeal_until: string | null;
             appeal_reply_hours: number;
             credited_days: number;
-            actions: ("appeal" | "export" | "help" | "sign_out")[];
+            actions: ("appeal" | "export" | "help" | "sign_out" | "delete")[];
             age_check: components["schemas"]["AgeCheck"];
             warnings: {
                 /** Format: uuid */
@@ -2349,7 +2353,7 @@ export interface components {
         };
         MediaUploadRequest: {
             /** @enum {string} */
-            kind: "photo" | "clip" | "voice_prompt" | "evidence";
+            kind: "photo" | "clip" | "voice_prompt" | "evidence" | "voice_intro" | "chat_voice" | "chat_image";
             mime_type: string;
             bytes: number;
             sha256: string;
@@ -2358,7 +2362,7 @@ export interface components {
             /** Format: uuid */
             media_id: string;
             /** @enum {string} */
-            kind: "photo" | "clip" | "voice_prompt" | "evidence";
+            kind: "photo" | "clip" | "voice_prompt" | "evidence" | "voice_intro" | "chat_voice" | "chat_image";
             /** @enum {string} */
             status: "quarantine" | "processing" | "active" | "hidden" | "rejected" | "deleted";
             /** @enum {string} */

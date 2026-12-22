@@ -2,6 +2,7 @@ import { recordWebhookEvent, type Database, type Tx } from '@1minitman/db';
 import { sql, type SQL } from 'drizzle-orm';
 import { ProblemError } from '../../../platform/errors';
 import { withAuditedAdminTx, type AuditContext } from '../../admin-access';
+import { queueRevenueExport, type RevenueExportRequest } from './billing-exports';
 
 // Admin billing writes (MOD-10-API-10b part a, P-0524; [ADM A19]; TRX-311). Each is one audited
 // transaction with the admin's reason (rule 37); none moves money. Replays and resyncs hand the
@@ -31,6 +32,9 @@ const adminOf = (context: AuditContext): string => {
 };
 
 export const createAdminBillingWrites = (database: Database) => ({
+  /** A23's export (P-0529): daily totals, queued at once under a reason. */
+  queueRevenueExport: (context: AuditContext, request: RevenueExportRequest) =>
+    queueRevenueExport(database, context, request),
   /** A failed, signed billing event back to `received`; anything else is `illegal_state`. */
   replayWebhook: (context: AuditContext, id: string) =>
     withAuditedAdminTx(database, context, async (tx, audit) => {

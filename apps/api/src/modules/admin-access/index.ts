@@ -382,6 +382,10 @@ export { scopeAllows } from './domain/scope';
 export type { Scope, ScopeKind, ScopeTarget } from './domain/scope';
 export { mountAdminAccessRoutes } from './http/routes';
 export type { AuditLog } from './application/audit-log';
+// P-0529: other modules' exports file `admin_exports` rows and answer with the same item.
+export type { QueuedExportRow } from './application/audit-log';
+export { EXPORT_COLUMNS } from './infrastructure/exports-repository';
+export { exportItem } from './http/export-routes';
 export { createPasskeyVerifier } from './infrastructure/passkey-verifier';
 export { inviteTokenDigest, newInviteToken } from './application/sign-in';
 // MOD-01-API-09 (d): the first admins, for the bootstrap CLI (TRX-134).

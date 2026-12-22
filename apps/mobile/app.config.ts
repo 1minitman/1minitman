@@ -78,6 +78,13 @@ export const LOCATION_PURPOSE =
 export const PHOTOS_PURPOSE =
   '1minitman opens your photo library only when you add a photo or clip to your profile. Location and other details are removed from photos before they leave your phone.';
 
+/**
+ * The microphone purpose, iOS NSMicrophoneUsageDescription (PM8's voice answers, P-0800). Native
+ * config by necessity; mobile-agent's wording until the owner's review (GAP-MOD04-51).
+ */
+export const MICROPHONE_PURPOSE =
+  '1minitman uses your microphone only while you record a voice answer to a prompt. You can listen before you save it.';
+
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: '1minitman',
@@ -104,6 +111,10 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ios: {
     supportsTablet: false,
     bundleIdentifier: appId('APP_IOS_BUNDLE_ID'),
+    // PM8's voice answers (P-0800). Set here as well as through the expo-audio plugin: its 58.0.12
+    // plugin drops the iOS key (`withAudio` discards the permissions plugin's result), so without
+    // this the build would have no microphone purpose and recording would crash on iOS.
+    infoPlist: { NSMicrophoneUsageDescription: MICROPHONE_PURPOSE },
   },
   android: {
     adaptiveIcon: {
@@ -132,17 +143,22 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     // Sign in with Apple (AP1, MOD-03-MOB-04): adds the iOS capability.
     'expo-apple-authentication',
     // PM1/PM2's photos and clips (P-0668): the photo library only. No camera (GAP-MOD07-39 if a
-    // screen ever needs one) and no microphone; both Android permissions are blocked, as the
-    // library's own manifest asks for the camera.
-    [
-      'expo-image-picker',
-      { photosPermission: PHOTOS_PURPOSE, cameraPermission: false, microphonePermission: false },
-    ],
-    // D5's match chime (P-0668, GAP-MOD07-38): playback only, in the foreground. No microphone,
-    // no background playback (no audio background mode, no foreground service).
+    // screen ever needs one): its Android permission is blocked, as the library's own manifest asks
+    // for it. The picker never records (library only, no camera), so its microphone option is left
+    // unset (P-0800): `false` would delete the iOS microphone purpose and block RECORD_AUDIO for the
+    // whole app, which PM8's voice answers (expo-audio, below) need.
+    ['expo-image-picker', { photosPermission: PHOTOS_PURPOSE, cameraPermission: false }],
+    // D5's match chime (P-0668) and PM8's voice answers (P-0800): the microphone for recording in
+    // the foreground only (it stops when the app leaves the foreground), and no background
+    // playback (no audio background mode, no foreground service). The image picker keeps its
+    // microphone off.
     [
       'expo-audio',
-      { microphonePermission: false, recordAudioAndroid: false, enableBackgroundPlayback: false },
+      {
+        microphonePermission: MICROPHONE_PURPOSE,
+        recordAudioAndroid: true,
+        enableBackgroundPlayback: false,
+      },
     ],
     [
       '@sentry/react-native/expo',

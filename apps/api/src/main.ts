@@ -206,7 +206,6 @@ import {
   createResetStore,
   createPhoneSignInModule,
   createSessionTokens,
-  entitlementCacheKey,
   createOAuthModule,
   createSignInMethodsModule,
   createSignInModule,
@@ -1092,7 +1091,12 @@ const memberPhone = memberSignIn
   : null;
 // MOD-03-API-06b: D17's sign-in methods, beside the providers they link.
 // MOD-04-API-03: PM8 prompts. Profile strength (API-01) is recomputed on each change once it lands.
-const memberPrompts = createPromptsModule({ database, config: platformConfig, logger });
+const memberPrompts = createPromptsModule({
+  database,
+  config: platformConfig,
+  logger,
+  ...(variantSigner ? { signer: variantSigner } : {}),
+});
 const memberSignInMethods = memberOAuth
   ? createSignInMethodsModule({
       database,
@@ -1373,8 +1377,8 @@ const app = createApp({
       privacyVersion: privacyVersionFrom((kind, locale) => memberSetup.readLegal(kind, locale)),
     }),
     // MOD-16-API-04 (P-0624): account deletion and Keep on the token service's re-auth window and
-    // deny list; after a change the entitlement cache goes (the realtime account signal is not on
-    // this base, GAP-MOD16-33).
+    // deny list; after a change the account signal clears the entitlement cache and tells the
+    // member's sockets the new status (P-0801, GAP-MOD16-33).
     ...(sessionTokens
       ? {
           memberDeletion: createMemberDeletion({
@@ -1383,13 +1387,7 @@ const app = createApp({
             ),
             sessions: sessionTokens,
             logger,
-            statusChanged: async (memberId) => {
-              await withTimeout(
-                redis.del(entitlementCacheKey(memberId)),
-                REALTIME_REDIS_TIMEOUT_MS,
-                'ent clear',
-              );
-            },
+            statusChanged: (memberId, status) => accountSignal.changed(memberId, status),
           }),
         }
       : {}),

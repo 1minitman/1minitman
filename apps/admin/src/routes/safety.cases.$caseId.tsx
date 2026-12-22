@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { useHolds } from '../access/rbac-queries';
 import { LoadFailed, Loading } from '../access/rbac-ui';
 import { formatDayTime } from '../auth/format';
+import { canDecide, type AdminCaseDetail } from '../lib/case-decide';
 import { CLAIM_REASON_SUGGESTIONS, claimState, subjectOf } from '../lib/case-queue';
 import { t, type MessageKey } from '../lib/i18n';
 import { problemOf } from '../lib/problem';
@@ -12,15 +13,31 @@ import { ClaimReasonDialog } from '../review-queue/claim-dialog';
 import { SlaCell } from '../review-queue/sla-cell';
 import { useCaseClaims, type ClaimAction } from '../safety/case-claims';
 import { caseQuery1 } from '../safety/case-queries';
+import { CaseFlags, CaseRecord } from '../safety/case-record';
+import { DecidePanel } from '../safety/decide-panel';
 import { PageHeader } from '../shell/page-header';
 import { breadcrumbsFor } from '../shell/page-title';
 
-// Admin spec A14 `/safety/cases/:id`, its header only (MOD-09-ADM-01a, P-0788): the case a claim
-// opens, with its kind, status, priority, SLA, subject and claim, and Claim or Release. The
-// decision panel, history, watchers, QA and age check arrive with MOD-09-ADM-01b (P-0789).
-// Opening the case writes `member.view` for its subject (the API's).
+// Admin spec A14 `/safety/cases/:id` (MOD-09-ADM-01a, P-0788; MOD-09-ADM-01b, P-0789): the case
+// a claim opens, with its kind, status, priority, SLA, subject and claim, Claim or Release; the
+// decide panel on the reviewer's own claim; the subject's sanction history, the watchers, the age
+// check and QA. Opening the case writes `member.view` for its subject (the API's).
 
 export const Route = createFileRoute('/safety/cases/$caseId')({ component: CaseHeaderPage });
+
+/** Why the decide panel is not shown. */
+const whyNoDecision = (
+  item: AdminCaseDetail,
+  state: ReturnType<typeof claimState>,
+  canClaim: boolean,
+): MessageKey => {
+  if (item.status === 'decided' || item.status === 'closed') return 'admin.case_decide.why_decided';
+  if (item.pending_approval_id) return 'admin.case_decide.why_pending';
+  if (!canClaim) return 'admin.case_decide.why_no_permission';
+  if (state === 'mine') return 'admin.case_decide.why_waiting';
+  if (state === 'unclaimed') return 'admin.case_decide.why_unclaimed';
+  return 'admin.case_decide.why_others';
+};
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -142,9 +159,15 @@ function CaseHeaderPage() {
           <dd>{formatDayTime(item.created_at)}</dd>
         </dl>
       </section>
-      <p className="mt-3 text-body-sm text-fg-2" data-testid="case.decisions_later">
-        {t('admin.cases.decisions_later')}
-      </p>
+      <CaseFlags item={item} />
+      {canClaim && canDecide(item, me?.admin.id) ? (
+        <DecidePanel key={item.id} item={item} />
+      ) : (
+        <p className="mt-3 text-body-sm text-fg-2" data-testid="case_decide.why_not">
+          {t(whyNoDecision(item, state, canClaim))}
+        </p>
+      )}
+      <CaseRecord item={item} />
       <ClaimReasonDialog
         key={pending ? pending.kind : 'none'}
         open={pending !== undefined}

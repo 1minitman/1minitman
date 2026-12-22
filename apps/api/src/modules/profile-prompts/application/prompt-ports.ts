@@ -19,6 +19,9 @@ export type AnswerRow = {
   text: string | null;
   media_id: string | null;
   voice_duration_ms: number | null;
+  /** P-0806: the member's own voice answer, signed for them (null for text or when unsignable). */
+  voice_url: string | null;
+  voice_url_expires_at: string | null;
   moderation_status: string;
   updated_at: string;
 };
