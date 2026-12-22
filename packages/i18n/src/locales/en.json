@@ -5233,7 +5233,6 @@
   "spec.prompt.stop": "Stop",
   "spec.prompt.playAnswer": "Play the voice answer to “{prompt}”",
   "spec.prompt.stopAnswer": "Stop the voice answer to “{prompt}”",
-  "spec.prompt.reply": "Reply with a Direct Spec",
-  "spec.prompt.replyTo": "Reply to “{prompt}” with a Direct Spec",
-  "d11.replyingTo": "Replying to: {prompt}"
+  "spec.clip": "{name}'s clip",
+  "spec.clipSeconds": "{name}'s clip, {seconds} s"
 }
