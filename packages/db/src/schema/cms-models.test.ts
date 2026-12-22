@@ -30,6 +30,7 @@ import {
   journalCategories,
   MEDIA_LIBRARY_KIND,
   MEDIA_LIBRARY_LICENCE,
+  MEDIA_LIBRARY_STATUS,
   mediaLibrary,
   PRESS_ITEMS_KIND,
   pressItems,
@@ -98,6 +99,7 @@ const LISTS: [string, string, readonly string[]][] = [
   ['site_blocks', 'kind', SITE_BLOCKS_KIND],
   ['media_library', 'kind', MEDIA_LIBRARY_KIND],
   ['media_library', 'licence', MEDIA_LIBRARY_LICENCE],
+  ['media_library', 'status', MEDIA_LIBRARY_STATUS],
   ['redirects', 'source', REDIRECTS_SOURCE],
   ['content_revisions', 'entity_type', CONTENT_REVISIONS_ENTITY_TYPE],
   ['content_revisions', 'kind', CONTENT_REVISIONS_KIND],
@@ -260,6 +262,10 @@ describe.skipIf(!ready)('MOD-15 CMS models on PostgreSQL', () => {
       renditions: [],
       internalOnly: false,
       isRealMemberOrModel: false,
+      // 0237: a new row is uploading until the API's complete check makes it ready.
+      status: 'uploading',
+      version: 1,
+      sha256: null,
     });
     expect(read.block).toMatchObject({ status: 'draft', reusable: true, version: 1 });
     expect(read.page).toMatchObject({

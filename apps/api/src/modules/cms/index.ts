@@ -19,3 +19,13 @@ export {
   REDIRECT_HOSTS,
   checkSetting,
 } from './domain/settings';
+export { mountCmsMediaAdminRoutes, type CmsMediaAdminDeps } from './http/media-routes';
+export {
+  createCmsMediaService,
+  mediaUsage,
+  MEDIA_COMPLETE_ACTION,
+  MEDIA_UPDATE_ACTION,
+  MEDIA_UPLOAD_ACTION,
+  type CmsMediaService,
+} from './infrastructure/media-store';
+export { cmsKindLimits, cmsMediaKey, mediaIssues, REFUSED_MEDIA_KINDS } from './domain/media';

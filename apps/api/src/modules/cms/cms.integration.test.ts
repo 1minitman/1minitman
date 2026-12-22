@@ -837,6 +837,8 @@ describe.skipIf(!url)('MOD-15-API-02: A28 pages, sections and blocks', () => {
       isRealMemberOrModel: true,
       expiresAt: new Date('2030-01-01T00:00:00Z'),
       archivedAt: new Date('2026-12-01T00:00:00Z'),
+      // 0237 (P-0769): a row inserted without the API's complete check is still uploading.
+      ready: false,
     });
     expect(seen.approver).toEqual([
       { legal: true, safety: false },
