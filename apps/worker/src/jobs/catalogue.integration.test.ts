@@ -37,7 +37,7 @@ describe.skipIf(!databaseTestsReady)('job catalogue against worker_jobs', () => 
     });
   });
 
-  test('every catalogued cron has five fields, and no destructive job runs on demand', async () => {
+  test('rule 26: every catalogued cron has five fields, and no destructive job runs on demand', async () => {
     for (const row of await catalogued()) {
       if (row.cron !== null) expect(row.cron.trim().split(/\s+/)).toHaveLength(5);
       expect(row.runNowAllowed && row.isDestructive).toBe(false);

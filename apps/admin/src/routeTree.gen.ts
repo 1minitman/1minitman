@@ -36,6 +36,7 @@ import { Route as PlatformRateLimitsRouteImport } from './routes/platform.rate-l
 import { Route as PlatformRemoteConfigRouteImport } from './routes/platform.remote-config'
 import { Route as PlatformVendorsRouteImport } from './routes/platform.vendors'
 import { Route as PlatformWebhooksRouteImport } from './routes/platform.webhooks'
+import { Route as SafetyMacrosRouteImport } from './routes/safety.macros'
 import { Route as SignInIndexRouteImport } from './routes/sign-in.index'
 import { Route as SignInMfaRouteImport } from './routes/sign-in.mfa'
 import { Route as SupportFeedbackRouteImport } from './routes/support.feedback'
@@ -203,6 +204,11 @@ const PlatformVendorsRoute = PlatformVendorsRouteImport.update({
 const PlatformWebhooksRoute = PlatformWebhooksRouteImport.update({
   id: '/platform/webhooks',
   path: '/platform/webhooks',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SafetyMacrosRoute = SafetyMacrosRouteImport.update({
+  id: '/safety/macros',
+  path: '/safety/macros',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SignInIndexRoute = SignInIndexRouteImport.update({
@@ -404,6 +410,7 @@ export interface FileRoutesByFullPath {
   '/platform/remote-config': typeof PlatformRemoteConfigRoute
   '/platform/vendors': typeof PlatformVendorsRoute
   '/platform/webhooks': typeof PlatformWebhooksRoute
+  '/safety/macros': typeof SafetyMacrosRoute
   '/sign-in/mfa': typeof SignInMfaRoute
   '/support/feedback': typeof SupportFeedbackRoute
   '/support/macros': typeof SupportMacrosRoute
@@ -466,6 +473,7 @@ export interface FileRoutesByTo {
   '/platform/remote-config': typeof PlatformRemoteConfigRoute
   '/platform/vendors': typeof PlatformVendorsRoute
   '/platform/webhooks': typeof PlatformWebhooksRoute
+  '/safety/macros': typeof SafetyMacrosRoute
   '/sign-in/mfa': typeof SignInMfaRoute
   '/support/feedback': typeof SupportFeedbackRoute
   '/support/macros': typeof SupportMacrosRoute
@@ -529,6 +537,7 @@ export interface FileRoutesById {
   '/platform/remote-config': typeof PlatformRemoteConfigRoute
   '/platform/vendors': typeof PlatformVendorsRoute
   '/platform/webhooks': typeof PlatformWebhooksRoute
+  '/safety/macros': typeof SafetyMacrosRoute
   '/sign-in/mfa': typeof SignInMfaRoute
   '/support/feedback': typeof SupportFeedbackRoute
   '/support/macros': typeof SupportMacrosRoute
@@ -593,6 +602,7 @@ export interface FileRouteTypes {
     | '/platform/remote-config'
     | '/platform/vendors'
     | '/platform/webhooks'
+    | '/safety/macros'
     | '/sign-in/mfa'
     | '/support/feedback'
     | '/support/macros'
@@ -655,6 +665,7 @@ export interface FileRouteTypes {
     | '/platform/remote-config'
     | '/platform/vendors'
     | '/platform/webhooks'
+    | '/safety/macros'
     | '/sign-in/mfa'
     | '/support/feedback'
     | '/support/macros'
@@ -717,6 +728,7 @@ export interface FileRouteTypes {
     | '/platform/remote-config'
     | '/platform/vendors'
     | '/platform/webhooks'
+    | '/safety/macros'
     | '/sign-in/mfa'
     | '/support/feedback'
     | '/support/macros'
@@ -780,6 +792,7 @@ export interface RootRouteChildren {
   PlatformRemoteConfigRoute: typeof PlatformRemoteConfigRoute
   PlatformVendorsRoute: typeof PlatformVendorsRoute
   PlatformWebhooksRoute: typeof PlatformWebhooksRoute
+  SafetyMacrosRoute: typeof SafetyMacrosRoute
   SignInMfaRoute: typeof SignInMfaRoute
   SupportFeedbackRoute: typeof SupportFeedbackRoute
   SupportMacrosRoute: typeof SupportMacrosRoute
@@ -1005,6 +1018,13 @@ declare module '@tanstack/react-router' {
       path: '/platform/webhooks'
       fullPath: '/platform/webhooks'
       preLoaderRoute: typeof PlatformWebhooksRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/safety/macros': {
+      id: '/safety/macros'
+      path: '/safety/macros'
+      fullPath: '/safety/macros'
+      preLoaderRoute: typeof SafetyMacrosRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/sign-in/': {
@@ -1268,6 +1288,7 @@ const rootRouteChildren: RootRouteChildren = {
   PlatformRemoteConfigRoute: PlatformRemoteConfigRoute,
   PlatformVendorsRoute: PlatformVendorsRoute,
   PlatformWebhooksRoute: PlatformWebhooksRoute,
+  SafetyMacrosRoute: SafetyMacrosRoute,
   SignInMfaRoute: SignInMfaRoute,
   SupportFeedbackRoute: SupportFeedbackRoute,
   SupportMacrosRoute: SupportMacrosRoute,
