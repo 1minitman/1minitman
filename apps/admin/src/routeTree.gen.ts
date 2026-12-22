@@ -37,6 +37,7 @@ import { Route as PlatformRemoteConfigRouteImport } from './routes/platform.remo
 import { Route as PlatformVendorsRouteImport } from './routes/platform.vendors'
 import { Route as PlatformWebhooksRouteImport } from './routes/platform.webhooks'
 import { Route as SafetyMacrosRouteImport } from './routes/safety.macros'
+import { Route as SafetyRiskRouteImport } from './routes/safety.risk'
 import { Route as SafetySanctionsRouteImport } from './routes/safety.sanctions'
 import { Route as SignInIndexRouteImport } from './routes/sign-in.index'
 import { Route as SignInMfaRouteImport } from './routes/sign-in.mfa'
@@ -217,6 +218,11 @@ const PlatformWebhooksRoute = PlatformWebhooksRouteImport.update({
 const SafetyMacrosRoute = SafetyMacrosRouteImport.update({
   id: '/safety/macros',
   path: '/safety/macros',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SafetyRiskRoute = SafetyRiskRouteImport.update({
+  id: '/safety/risk',
+  path: '/safety/risk',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SafetySanctionsRoute = SafetySanctionsRouteImport.update({
@@ -459,6 +465,7 @@ export interface FileRoutesByFullPath {
   '/platform/vendors': typeof PlatformVendorsRoute
   '/platform/webhooks': typeof PlatformWebhooksRoute
   '/safety/macros': typeof SafetyMacrosRoute
+  '/safety/risk': typeof SafetyRiskRoute
   '/safety/sanctions': typeof SafetySanctionsRoute
   '/sign-in/mfa': typeof SignInMfaRoute
   '/support/feedback': typeof SupportFeedbackRoute
@@ -530,6 +537,7 @@ export interface FileRoutesByTo {
   '/platform/vendors': typeof PlatformVendorsRoute
   '/platform/webhooks': typeof PlatformWebhooksRoute
   '/safety/macros': typeof SafetyMacrosRoute
+  '/safety/risk': typeof SafetyRiskRoute
   '/safety/sanctions': typeof SafetySanctionsRoute
   '/sign-in/mfa': typeof SignInMfaRoute
   '/support/feedback': typeof SupportFeedbackRoute
@@ -602,6 +610,7 @@ export interface FileRoutesById {
   '/platform/vendors': typeof PlatformVendorsRoute
   '/platform/webhooks': typeof PlatformWebhooksRoute
   '/safety/macros': typeof SafetyMacrosRoute
+  '/safety/risk': typeof SafetyRiskRoute
   '/safety/sanctions': typeof SafetySanctionsRoute
   '/sign-in/mfa': typeof SignInMfaRoute
   '/support/feedback': typeof SupportFeedbackRoute
@@ -675,6 +684,7 @@ export interface FileRouteTypes {
     | '/platform/vendors'
     | '/platform/webhooks'
     | '/safety/macros'
+    | '/safety/risk'
     | '/safety/sanctions'
     | '/sign-in/mfa'
     | '/support/feedback'
@@ -746,6 +756,7 @@ export interface FileRouteTypes {
     | '/platform/vendors'
     | '/platform/webhooks'
     | '/safety/macros'
+    | '/safety/risk'
     | '/safety/sanctions'
     | '/sign-in/mfa'
     | '/support/feedback'
@@ -817,6 +828,7 @@ export interface FileRouteTypes {
     | '/platform/vendors'
     | '/platform/webhooks'
     | '/safety/macros'
+    | '/safety/risk'
     | '/safety/sanctions'
     | '/sign-in/mfa'
     | '/support/feedback'
@@ -889,6 +901,7 @@ export interface RootRouteChildren {
   PlatformVendorsRoute: typeof PlatformVendorsRoute
   PlatformWebhooksRoute: typeof PlatformWebhooksRoute
   SafetyMacrosRoute: typeof SafetyMacrosRoute
+  SafetyRiskRoute: typeof SafetyRiskRoute
   SafetySanctionsRoute: typeof SafetySanctionsRoute
   SignInMfaRoute: typeof SignInMfaRoute
   SupportFeedbackRoute: typeof SupportFeedbackRoute
@@ -1129,6 +1142,13 @@ declare module '@tanstack/react-router' {
       path: '/safety/macros'
       fullPath: '/safety/macros'
       preLoaderRoute: typeof SafetyMacrosRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/safety/risk': {
+      id: '/safety/risk'
+      path: '/safety/risk'
+      fullPath: '/safety/risk'
+      preLoaderRoute: typeof SafetyRiskRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/safety/sanctions': {
@@ -1449,6 +1469,7 @@ const rootRouteChildren: RootRouteChildren = {
   PlatformVendorsRoute: PlatformVendorsRoute,
   PlatformWebhooksRoute: PlatformWebhooksRoute,
   SafetyMacrosRoute: SafetyMacrosRoute,
+  SafetyRiskRoute: SafetyRiskRoute,
   SafetySanctionsRoute: SafetySanctionsRoute,
   SignInMfaRoute: SignInMfaRoute,
   SupportFeedbackRoute: SupportFeedbackRoute,

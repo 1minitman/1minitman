@@ -1,8 +1,8 @@
 import type { Member360Tab } from '@1minitman/contracts';
 import { Button, EmptyState, Select, TierBadge } from '@1minitman/ui-web';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { createFileRoute } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { Link, createFileRoute } from '@tanstack/react-router';
+import { Fragment, useEffect, useState } from 'react';
 import { useHolds } from '../access/rbac-queries';
 import { LoadFailed, Loading } from '../access/rbac-ui';
 import { t, type MessageKey } from '../lib/i18n';
@@ -245,6 +245,7 @@ function Member360Page({ memberId }: { memberId: string }) {
             reveal={revealer.control}
             canReveal={canReveal}
             {...(canResolve ? { onResolveDuplicate: openDuplicate } : {})}
+            relatedAccounts={holds('cases.read')}
           />
         )}
       </div>
@@ -296,6 +297,7 @@ function TabPanel({
   reveal,
   canReveal,
   onResolveDuplicate,
+  relatedAccounts = false,
 }: {
   memberId: string;
   tab: Member360Tab;
@@ -303,6 +305,8 @@ function TabPanel({
   canReveal: boolean;
   /** An identity link whose other account is shown opens "Resolve duplicate" with it (P-0696). */
   onResolveDuplicate?: (otherId: string) => void;
+  /** The identity links lead to A17's related accounts, where each is reviewed (P-0795). */
+  relatedAccounts?: boolean;
 }) {
   const queryClient = useQueryClient();
   const query = useQuery(member360TabQuery(memberId, tab));
@@ -367,32 +371,47 @@ function TabPanel({
         const page = more[section] ?? sections[section];
         if (!page) return null;
         return (
-          <SectionView
-            key={section}
-            tab={tab}
-            section={section}
-            page={page}
-            reveal={reveal}
-            canReveal={canReveal}
-            loadingMore={loading === section}
-            {...(section === 'identity_links' && onResolveDuplicate
-              ? {
-                  rowAction: (row: Row) =>
-                    typeof row.other_user_id === 'string' ? (
-                      <Button
-                        variant="secondary"
-                        size="compact"
-                        className="mt-2"
-                        onClick={() => onResolveDuplicate(row.other_user_id as string)}
-                        data-testid="member360.resolve_duplicate"
-                      >
-                        {t('admin.member_actions.action_resolve_duplicate')}
-                      </Button>
-                    ) : null,
-                }
-              : {})}
-            onMore={page.next_cursor ? () => void loadMore(section, page.next_cursor!) : undefined}
-          />
+          <Fragment key={section}>
+            {section === 'identity_links' && relatedAccounts ? (
+              <p className="mb-2 text-body-sm">
+                <Link
+                  to="/safety/risk"
+                  search={{ tab: 'links', user: memberId }}
+                  className="font-bold underline"
+                  data-testid="member360.related_accounts"
+                >
+                  {t('admin.member360.related_accounts')}
+                </Link>
+              </p>
+            ) : null}
+            <SectionView
+              tab={tab}
+              section={section}
+              page={page}
+              reveal={reveal}
+              canReveal={canReveal}
+              loadingMore={loading === section}
+              {...(section === 'identity_links' && onResolveDuplicate
+                ? {
+                    rowAction: (row: Row) =>
+                      typeof row.other_user_id === 'string' ? (
+                        <Button
+                          variant="secondary"
+                          size="compact"
+                          className="mt-2"
+                          onClick={() => onResolveDuplicate(row.other_user_id as string)}
+                          data-testid="member360.resolve_duplicate"
+                        >
+                          {t('admin.member_actions.action_resolve_duplicate')}
+                        </Button>
+                      ) : null,
+                  }
+                : {})}
+              onMore={
+                page.next_cursor ? () => void loadMore(section, page.next_cursor!) : undefined
+              }
+            />
+          </Fragment>
         );
       })}
     </>
