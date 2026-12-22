@@ -93,7 +93,7 @@ import { createDetectionStore, createIpRuleReads } from '../network-rules';
 import { postgresSafetyReports } from '../safety-reports';
 import { createCmsMediaService, postgresCmsSettingsStore, postgresCmsStore } from '../cms';
 import { createWaitlistAdminStore } from '../waitlist';
-import { createEscalations, postgresEscalationsStore } from '../meetups';
+import { createEscalations, postgresAdminEventsStore, postgresEscalationsStore } from '../meetups';
 import { createBadgeReviewModule } from '../verification';
 import { createSafetyAppealsModule } from '../safety-appeals';
 import { createLegalRepository } from '../legal-documents';
@@ -242,6 +242,8 @@ const A28_WRITES = Object.fromEntries(
 );
 const A28_MEDIA_WRITE =
   'a MOD-15 A28 media library write (P-0769): an upload URL needs a reason, the item’s rule 6 fields and the cms.media limits, a complete needs an uploading item with its file in storage, and an edit needs an existing item with its ETag, none of which the scan sends or creates; their answers carry media fields, usage and a presigned PUT only, never a stored key, a hash or session, factor or credential data (cms/media.integration.test.ts drives each to success); it answers here with 422, 428 or 503 (no storage)';
+const A18_MEETUP_WRITE =
+  'a MOD-13 A18 write (P-0849): an event cancel needs a group meet-up the scan does not create (404), a venue add needs a reason and a venue body the scan does not send (422), and a venue edit an If-Match and an existing venue (428 or 404); their answers carry event and venue fields only (a venue is a public place), never session, factor or credential data (meetups/admin-events.integration.test.ts drives each to success)';
 const A15_WRITE =
   'a MOD-13 A15 desk write: it needs a member’s open safety escalation, which the scan does not create; its answer is the queue row (no name, number, place, admin, session or factor data), and MOD-13’s own tests drive each to success (meetups/escalations.integration.test.ts); it answers here with 404';
 
@@ -448,6 +450,9 @@ export const NO_SUCCESS: Record<string, string> = {
   // P-0713: the reveal needs a reason and a request the scan does not make; it answers 404 or 422,
   // and its own tests check the unmasked answer is no-store and audited.
   'POST /privacy/requests/{id}/reveal': PRIVACY_REQUEST_WRITE,
+  'POST /events/{id}/cancel': A18_MEETUP_WRITE,
+  'POST /venues': A18_MEETUP_WRITE,
+  'PATCH /venues/{id}': A18_MEETUP_WRITE,
   'POST /escalations/{id}/acknowledge': A15_WRITE,
   'PATCH /escalations/{id}': A15_WRITE,
   'POST /escalations/{id}/assign': A15_WRITE,
@@ -1128,6 +1133,12 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
           events: { created: () => Promise.resolve(), updated: () => Promise.resolve() },
           logger: base.logger,
         }),
+        scopesOf: (adminId: string, permission: string) =>
+          adminScopes(database, adminId, permission),
+      },
+      // MOD-13-API-10a (P-0849): A18 group events and venues on the real store.
+      adminEvents: {
+        events: postgresAdminEventsStore(database),
         scopesOf: (adminId: string, permission: string) =>
           adminScopes(database, adminId, permission),
       },

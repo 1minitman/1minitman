@@ -26,6 +26,8 @@ import {
 } from '../modules/groups';
 import {
   mountEscalationRoutes,
+  mountAdminEventsRoutes,
+  type AdminEvents,
   mountMeetupsRoutes,
   mountShareRoutes,
   type EscalationRoutesDeps,
@@ -493,6 +495,14 @@ export interface SurfaceDeps {
    */
   safetyDesk?: {
     escalations: Escalations;
+    scopesOf: EscalationRoutesDeps['scopesOf'];
+  };
+  /**
+   * MOD-13-API-10a (P-0849): A18 group events and venues. Left out, the routes exist and answer
+   * 503.
+   */
+  adminEvents?: {
+    events: AdminEvents;
     scopesOf: EscalationRoutesDeps['scopesOf'];
   };
   /**
@@ -1403,6 +1413,13 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       idempotency: deps.idempotency,
       scopesOf: deps.safetyDesk?.scopesOf ?? noScopes,
       ...(deps.safetyDesk ? { escalations: deps.safetyDesk.escalations } : {}),
+    });
+    // MOD-13-API-10a (P-0849): A18 group events (list, cancel) and venues (list, read, add, edit).
+    mountAdminEventsRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      scopesOf: deps.adminEvents?.scopesOf ?? noScopes,
+      ...(deps.adminEvents ? { events: deps.adminEvents.events } : {}),
     });
     mountBadgeAdminRoutes(router, {
       guards: deps.auth.admin,
