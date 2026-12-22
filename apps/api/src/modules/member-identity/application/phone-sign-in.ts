@@ -10,6 +10,7 @@ import type { CodePhoneSender, CodeSent } from './member-sign-in';
 import type { OtpService } from './otp-service';
 import { phoneSignInBlocked, type SimSwapSignal } from './sim-swap';
 import type { SignInInput, SignInMember, SignInOutcome, SignInStore } from './sign-in';
+import { refuseBannedDevice, type DeviceBans } from './device-bans';
 
 /*
  * Phone sign-in, P1 (MOD-03-API-07; GAP-MOD03-34 to -40; TRX-163).
@@ -50,6 +51,8 @@ export interface PhoneSignInStore {
 }
 
 export interface PhoneSignInDeps {
+  /** A17 device bans (P-0864): a banned device is refused first, as `device_unavailable`. */
+  deviceBans: DeviceBans;
   database: Database;
   store: PhoneSignInStore;
   otp: OtpService;
@@ -171,6 +174,7 @@ export const createPhoneSignIn = (deps: PhoneSignInDeps) => {
   const start = async (input: PhoneStartInput): Promise<PhoneCodeSent> => {
     const sender = senderOrUnavailable();
     const fingerprint = deviceHash(input.deviceId);
+    await refuseBannedDevice(deps.deviceBans, fingerprint);
     await integrityOf(input, phoneStartNonce(input.deviceId, input.e164), {
       identifierHash: sha256(input.e164),
       fingerprint,
@@ -220,6 +224,7 @@ export const createPhoneSignIn = (deps: PhoneSignInDeps) => {
   const verify = async (input: PhoneVerifyInput): Promise<SignInOutcome> => {
     senderOrUnavailable();
     const fingerprint = deviceHash(input.deviceId);
+    await refuseBannedDevice(deps.deviceBans, fingerprint);
     const integrity = await integrityOf(
       input,
       phoneVerifyNonce(input.deviceId, input.challengeId),

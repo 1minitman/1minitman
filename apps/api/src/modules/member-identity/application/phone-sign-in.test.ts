@@ -36,6 +36,7 @@ const decoy: OtpChallenge = {
 const serviceWith = (calls: string[]) =>
   createPhoneSignIn({
     database: {} as Database,
+    deviceBans: { isBanned: () => Promise.resolve(false) },
     store: {
       accountByPhone: () => Promise.resolve(null),
       accountById: () => Promise.resolve(null),
@@ -107,6 +108,7 @@ describe('phone sign-in, unit (MOD-03-API-07)', () => {
     const startWith = (calls: string[], extra: Partial<PhoneSignInDeps>) =>
       createPhoneSignIn({
         database: {} as Database,
+        deviceBans: { isBanned: () => Promise.resolve(false) },
         store: {
           accountByPhone: () => {
             calls.push('lookup');

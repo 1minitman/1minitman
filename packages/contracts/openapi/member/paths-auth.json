@@ -753,10 +753,11 @@
             }
           },
           "403": {
-            "description": "`csrf_failed`: Cross-site request refused; `integrity_failed`: Integrity check failed; `ip_blocked`: IP blocked",
+            "description": "`csrf_failed`: Cross-site request refused; `integrity_failed`: Integrity check failed; `device_unavailable`: Device unavailable; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "csrf_failed",
               "integrity_failed",
+              "device_unavailable",
               "ip_blocked"
             ],
             "content": {
@@ -1471,11 +1472,12 @@
             }
           },
           "403": {
-            "description": "`registration_closed`: Registration closed; `age_gate_blocked`: Age gate blocked; `integrity_failed`: Integrity check failed; `ip_blocked`: IP blocked",
+            "description": "`registration_closed`: Registration closed; `age_gate_blocked`: Age gate blocked; `integrity_failed`: Integrity check failed; `device_unavailable`: Device unavailable; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "registration_closed",
               "age_gate_blocked",
               "integrity_failed",
+              "device_unavailable",
               "ip_blocked"
             ],
             "content": {
@@ -1638,10 +1640,11 @@
             }
           },
           "403": {
-            "description": "`age_gate_blocked`: Age gate blocked; `integrity_failed`: Integrity check failed; `csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked",
+            "description": "`age_gate_blocked`: Age gate blocked; `integrity_failed`: Integrity check failed; `device_unavailable`: Device unavailable; `csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "age_gate_blocked",
               "integrity_failed",
+              "device_unavailable",
               "csrf_failed",
               "ip_blocked"
             ],
@@ -1806,9 +1809,10 @@
             }
           },
           "403": {
-            "description": "`integrity_failed`: Integrity check failed; `registration_closed`: Registration closed; `age_gate_blocked`: Age gate blocked; `csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked",
+            "description": "`integrity_failed`: Integrity check failed; `device_unavailable`: Device unavailable; `registration_closed`: Registration closed; `age_gate_blocked`: Age gate blocked; `csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "integrity_failed",
+              "device_unavailable",
               "registration_closed",
               "age_gate_blocked",
               "csrf_failed",
@@ -1974,9 +1978,10 @@
             }
           },
           "403": {
-            "description": "`integrity_failed`: Integrity check failed; `registration_closed`: Registration closed; `age_gate_blocked`: Age gate blocked; `csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked",
+            "description": "`integrity_failed`: Integrity check failed; `device_unavailable`: Device unavailable; `registration_closed`: Registration closed; `age_gate_blocked`: Age gate blocked; `csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "integrity_failed",
+              "device_unavailable",
               "registration_closed",
               "age_gate_blocked",
               "csrf_failed",
@@ -2447,9 +2452,10 @@
             }
           },
           "403": {
-            "description": "`integrity_failed`: Integrity check failed; `ip_blocked`: IP blocked",
+            "description": "`integrity_failed`: Integrity check failed; `device_unavailable`: Device unavailable; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "integrity_failed",
+              "device_unavailable",
               "ip_blocked"
             ],
             "content": {
@@ -2612,9 +2618,10 @@
             }
           },
           "403": {
-            "description": "`integrity_failed`: Integrity check failed; `csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked",
+            "description": "`integrity_failed`: Integrity check failed; `device_unavailable`: Device unavailable; `csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "integrity_failed",
+              "device_unavailable",
               "csrf_failed",
               "ip_blocked"
             ],

@@ -41,6 +41,7 @@ const providerRoute = (provider: 'google' | 'apple', label: string, screen: stri
         'validation',
         'provider_token_invalid',
         'integrity_failed',
+        'device_unavailable',
         'registration_closed',
         'age_gate_blocked',
         'provider_conflict',

@@ -1,4 +1,4 @@
-import type { Tx } from '@1minitman/db';
+import { forgetEndedSessionsPushTokens, type Tx } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApprovalExecutor, ApprovalRegistry } from '../../admin-access';
@@ -8,8 +8,9 @@ import { DEVICE_BAN_ACTION, DEVICE_TARGET, DEVICE_UNBAN_ACTION, USERS_BAN } from
 // registered with the MOD-01 approval engine: always four eyes under `users.ban`. The target is
 // the device row (`risk_device/<fingerprint hash, 64 hex characters>`); the touched field is `banned_at`. No
 // `scopeOf`: a device spans countries, so the target is global and only a global `users.ban`
-// may decide (GAP-MOD09-71). A ban is recorded here; nothing yet refuses a banned device at
-// sign-in or sign-up (GAP-MOD09-68, blocking for launch).
+// may decide (GAP-MOD09-71). A banned device is refused at sign-in, sign-up and refresh with
+// `device_unavailable` (member-identity, P-0864, TRX-638), and the ban signs it out at once: every
+// live session on the device ends here, in the approval's transaction (reason `admin`).
 
 type Row = Record<string, unknown>;
 
@@ -58,6 +59,18 @@ export const deviceBanExecutor: ApprovalExecutor<BanChange> = {
          SET banned_at = now(), ban_reason = ${change.ban_reason},
              banned_by = ${requestedBy}::uuid, ban_approval_id = ${approvalId}::uuid
        WHERE fingerprint_hash = decode(${targetId}, 'hex')`);
+    // P-0864: the device's live sessions end with the ban, and their push tokens with them
+    // (a refresh then meets the revoked session first, so it cannot forget them later).
+    const ended = await tx.execute<{ id: string; user_id: string }>(sql`
+      UPDATE sessions SET revoked_at = now(), revoke_reason = 'admin'
+       WHERE revoked_at IS NULL
+         AND device_id IN (SELECT id FROM devices
+                            WHERE fingerprint_hash = decode(${targetId}, 'hex'))
+      RETURNING id::text AS id, user_id::text AS user_id`);
+    const byMember = new Map<string, string[]>();
+    for (const row of ended)
+      byMember.set(row.user_id, [...(byMember.get(row.user_id) ?? []), row.id]);
+    for (const [memberId, ids] of byMember) await forgetEndedSessionsPushTokens(tx, memberId, ids);
     return { before, after: await lockDevice(tx, targetId), plain: PLAIN };
   },
 };

@@ -35,6 +35,7 @@ export const phoneStartRoute = createRoute({
     ...problemResponses(
       'validation',
       'integrity_failed',
+      'device_unavailable',
       'cooldown',
       'locked',
       'rate_limited',
@@ -67,6 +68,7 @@ export const phoneVerifyRoute = createRoute({
     ...problemResponses(
       'validation',
       'integrity_failed',
+      'device_unavailable',
       'code_wrong',
       'code_expired',
       'locked',
