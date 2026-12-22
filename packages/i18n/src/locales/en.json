@@ -5237,5 +5237,15 @@
   "spec.clipSeconds": "{name}'s clip, {seconds} s",
   "spec.prompt.reply": "Reply with a Direct Spec",
   "spec.prompt.replyTo": "Reply to “{prompt}” with a Direct Spec",
-  "d11.replyingTo": "Replying to: {prompt}"
+  "d11.replyingTo": "Replying to: {prompt}",
+  "chat.image.add": "Add a photo",
+  "chat.image.chip": "Photo {position} ✕",
+  "chat.image.remove": "Remove photo {position}",
+  "chat.image.full": "You can send up to {max} photos at a time.",
+  "chat.image.count": "{count} photos",
+  "chat.image.processing": "Getting your photos ready…",
+  "chat.image.stillProcessing": "Your photos are still being checked. Try again in a moment.",
+  "chat.image.label": "Photo {position} of {count}",
+  "chat.image.unavailable": "Photo not available",
+  "chat.image.tapToLoad": "Tap to load"
 }
