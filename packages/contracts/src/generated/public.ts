@@ -1038,6 +1038,101 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/public/v1/redirect-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record /get and QR redirect counts (edge only)
+         * @description The website edge posts its `/get` and QR counts by UTC day and dimension; each row adds its `hits` to the day’s counter (`web_redirects_daily`). Signed (TRX-639): `x-edge-timestamp` (unix seconds) and `x-edge-signature: sha256=<hex HMAC-SHA256(edge secret, timestamp + "." + raw body)>`. The signature is checked over the raw bytes before the body is read: a missing, malformed or wrong signature, or a timestamp more than 300 s from the API clock, is 401 `unauthenticated`, the same answer whichever check failed; a signed body that is not JSON is 400. 503 `dependency_unavailable` while the edge secret is not set. No row may carry an IP, an agent or any other field (422; rule 21), and the route sets no cookie.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["RedirectEventsBatch"];
+                };
+            };
+            responses: {
+                /** @description Counted. `Cache-Control: no-store`. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/public/v1/legal/{kind}/versions": {
         parameters: {
             query?: never;
@@ -2424,6 +2519,26 @@ export interface components {
         ConsentChoices: {
             analytics: boolean;
             marketing: boolean;
+        };
+        RedirectEventsBatch: {
+            rows: components["schemas"]["RedirectCount"][];
+        };
+        RedirectCount: {
+            /**
+             * Format: date
+             * @description UTC day, from two days ago to today.
+             */
+            day: string;
+            /** @enum {string} */
+            event: "store_redirect" | "qr_scan";
+            /** @enum {string} */
+            store: "app_store" | "google_play" | "download" | "waitlist";
+            src: string;
+            placement: string;
+            campaign: string;
+            /** @description ISO country, or empty. */
+            country: string;
+            hits: number;
         };
         LegalVersions: {
             kind: components["schemas"]["LegalKind"];

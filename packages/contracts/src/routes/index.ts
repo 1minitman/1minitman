@@ -76,6 +76,7 @@ export * from './privacy-exports';
 export * from './privacy-requests';
 export * from './member-privacy-requests';
 export * from './consent-receipts';
+export * from './redirect-events';
 export * from './privacy-evidence';
 export * from './privacy-retention';
 export * from './plans';

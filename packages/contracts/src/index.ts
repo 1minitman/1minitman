@@ -73,6 +73,7 @@ export * from './schemas/member-setup';
 export * from './schemas/legal-admin';
 export * from './schemas/privacy-consents';
 export * from './schemas/consent-receipts';
+export * from './schemas/redirect-events';
 export * from './schemas/privacy-evidence';
 export * from './schemas/privacy-deletions';
 export * from './schemas/privacy-legal-holds';
