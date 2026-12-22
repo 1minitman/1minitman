@@ -143,6 +143,8 @@ import {
   type TemplateRepository,
 } from '../modules/notifications';
 import { mountLegalAdminRoutes, type LegalRepository } from '../modules/legal-documents';
+import { mountRedirectEventsRoutes, type RedirectCountStore } from '../modules/redirect-events';
+import type { Logger } from '../platform/logger';
 import {
   mountAdminConsentReceiptRoutes,
   mountAdminConsentRoutes,
@@ -413,6 +415,8 @@ export interface SurfaceDeps {
   waitlist?: WaitlistStore;
   /** MOD-16-API-06 (P-0706, TRX-484): W03's consent receipts. Absent: the route answers 503. */
   consentReceipts?: ConsentReceiptStore;
+  /** MOD-15-API-10 (P-0852, TRX-639): the edge's redirect counts. Absent or no secret: 503. */
+  redirectEvents?: { secret: string; store: RedirectCountStore; logger?: Logger };
   // Absent in tests of other surfaces and in the document emitter: the route answers 503.
   /** MOD-01: what the admin-access routes read (`GET /admin/v1/me`). */
   adminAccess: {
@@ -1127,6 +1131,8 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       forms,
       ...(deps.consentReceipts ? { store: deps.consentReceipts } : {}),
     });
+    // MOD-15-API-10 (P-0852, TRX-639): the edge's signed /get and QR counts (no form pipeline).
+    mountRedirectEventsRoutes(router, { ...(deps.redirectEvents ?? {}) });
     // MOD-16-API-01 (P-0575; GAP-MOD16-19, TRX-021): W35's version list.
     mountPublicLegalRoutes(router, { ...(deps.memberSetup ? { setup: deps.memberSetup } : {}) });
     mountUploadRoute(router, { forms, ...(deps.webUploads ?? { appEnv: 'local' }) });

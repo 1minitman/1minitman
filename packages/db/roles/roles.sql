@@ -562,6 +562,9 @@ GRANT EXECUTE ON FUNCTION freeze_report_group_messages(uuid, uuid) TO app_api;
 -- attachments and intro voice notes the caller may see, for the member API only (0007 actor
 -- guard; never across a block).
 GRANT EXECUTE ON FUNCTION chat_media_variants(uuid, uuid[]) TO app_api;
+-- P-0852 (TRX-626, TRX-639, migration 0248): the edge's /get and QR counts, member API only (the
+-- route checks the edge's signature first; web_redirects_daily itself stays out of app_api's reach).
+GRANT EXECUTE ON FUNCTION record_redirect_counts(jsonb) TO app_api;
 -- MOD-16-API-04 (P-0624, TRX-407, migration 0196): AS3 deletion and AS5 Keep, for the member API
 -- only, for the caller's own account (0007 actor guard). MOD-16-API-05 grants its own caller.
 GRANT EXECUTE ON FUNCTION request_account_deletion(uuid, text[], text, boolean, text, boolean, text) TO app_api;
