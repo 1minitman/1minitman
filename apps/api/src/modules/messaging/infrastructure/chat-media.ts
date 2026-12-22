@@ -41,26 +41,17 @@ export const chatMediaSigning =
     return signed;
   };
 
-/** A shown profile photo, signed (the cards' photo signer, P-0618: MOD-07's `variantCardPhotoSigner`). */
-export interface ShownPhotoSigner {
-  sign(input: { userId: string; mediaId: string }): Promise<{ url: string } | null>;
-}
-
 /**
- * The chat reads' and the send's signer. `photo` (P-0825, TRX-599; GAP-MOD08-62) signs the other
- * member's main photo through the cards' photo signer. The readers give a photo id only when the
- * viewer may see it (0071's `v_chat_list` and 0077's `media_assets_shown_read`: no id for a hidden
- * profile, a block, or a photo no longer active and approved), and the cards' signer signs only a
- * shown photo, so a hidden, blocked or removed photo signs to null.
+ * The chat reads' and the send's signer. `photo` stays null until P-0825 wires the shown main
+ * photo (GAP-MOD08-62).
  */
 export const postgresChatSigner = (
   database: Database,
   signer: VariantSigner | undefined,
-  photos?: ShownPhotoSigner,
 ): ChatSigner => {
   const sign = chatMediaSigning(signer);
   return {
-    photo: async (input) => (photos ? ((await photos.sign(input))?.url ?? null) : null),
+    photo: () => Promise.resolve(null),
     attachments: (viewerId, mediaIds) =>
       !signer || mediaIds.length === 0
         ? Promise.resolve(NONE)

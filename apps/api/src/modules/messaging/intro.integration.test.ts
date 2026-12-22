@@ -553,7 +553,7 @@ describe.skipIf(!memberUrl || !adminUrl)('intro open and message on PostgreSQL',
     expect(signed.size).toBe(0);
   });
 
-  test('P-0809: the chat signer signs through the definer in the viewer’s own transaction; without storage nothing; no photo signer, no photo', async () => {
+  test('P-0809: the chat signer signs through the definer in the viewer’s own transaction; without storage nothing; photos wait for P-0825', async () => {
     double = presenceDouble();
     const i = await live();
     const media = await voice(i.a);
