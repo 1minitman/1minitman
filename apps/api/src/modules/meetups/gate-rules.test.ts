@@ -188,7 +188,7 @@ const GATE_RULES: Record<number, Row> = {
   },
   26: {
     proof: [
-      `${AEI} › rule 26: an admin cancel stores the admin, the reason code and the note, winds the event down and is audited with the members going; outside the scopes 404, once cancelled 409`,
+      `${AEI} › rule 26: an admin cancel stores the admin, the reason code and the note, winds the event down (a pending proposal declined, a live share revoked, a scheduled check-in cancelled) and is audited with the members going; outside the scopes 404, once cancelled 409`,
     ],
     pending:
       "GAP-MOD13-06: rule 26's notify half is open: the members' notice of an admin cancel waits for the owner's wording (no placeholder copy, no inactive template); the members going are counted and audited (P-0849). The group's existing card shows the cancelled state",

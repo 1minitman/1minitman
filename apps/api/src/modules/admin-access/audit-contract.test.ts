@@ -751,7 +751,7 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   ),
   // MOD-13 A18 (MOD-13-API-10a, P-0849): an event cancel, a venue add, edit or deactivation.
   'POST /admin/v1/events/{id}/cancel': mod13a18(
-    'rule 26: an admin cancel stores the admin, the reason code and the note, winds the event down and is audited with the members going; outside the scopes 404, once cancelled 409',
+    'rule 26: an admin cancel stores the admin, the reason code and the note, winds the event down (a pending proposal declined, a live share revoked, a scheduled check-in cancelled) and is audited with the members going; outside the scopes 404, once cancelled 409',
     ['event.cancel'],
   ),
   'POST /admin/v1/venues': mod13a18(

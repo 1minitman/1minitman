@@ -280,11 +280,24 @@ describe.skipIf(!url)('A18 group events and venues on PostgreSQL', () => {
     expect(res.status).toBe(404);
   });
 
-  test('rule 26: an admin cancel stores the admin, the reason code and the note, winds the event down and is audited with the members going; outside the scopes 404, once cancelled 409', async () => {
+  test('rule 26: an admin cancel stores the admin, the reason code and the note, winds the event down (a pending proposal declined, a live share revoked, a scheduled check-in cancelled) and is audited with the members going; outside the scopes 404, once cancelled 409', async () => {
     const event = await groupEvent(lagos, 3);
     await database.db.execute(sql`
       INSERT INTO meetup_time_proposals (meetup_id, proposed_by, starts_at, status)
       VALUES (${event.meetupId}::uuid, ${event.owner}::uuid, now() + interval '8 days', 'pending')`);
+    // A live share to the owner's active trusted contact, and the owner's scheduled check-in.
+    const [contact] = await database.db.execute<{ id: string }>(sql`
+      INSERT INTO trusted_contacts (user_id, name, phone, channel, status, opted_in_at)
+      VALUES (${event.owner}::uuid, 'Kemi', '+2348000000001', 'sms', 'active', now())
+      RETURNING id::text AS id`);
+    await database.db.execute(sql`
+      INSERT INTO meetup_shares (meetup_id, user_id, trusted_contact_id, token_hash, expires_at)
+      VALUES (${event.meetupId}::uuid, ${event.owner}::uuid, ${contact!.id}::uuid,
+              ${Buffer.alloc(32, n)}, now() + interval '8 days')`);
+    await database.db.execute(sql`
+      INSERT INTO safety_checkins (meetup_id, user_id, status, due_at, respond_by)
+      VALUES (${event.meetupId}::uuid, ${event.owner}::uuid, 'scheduled',
+              now() + interval '7 days 2 hours', now() + interval '7 days 2 hours 15 minutes')`);
     expect(
       (
         await call(ghana, 'POST', `/events/${event.meetupId}/cancel`, {
@@ -318,6 +331,10 @@ describe.skipIf(!url)('A18 group events and venues on PostgreSQL', () => {
     const [proposal] = await database.db.execute<{ status: string }>(sql`
       SELECT status FROM meetup_time_proposals WHERE meetup_id = ${event.meetupId}::uuid`);
     expect(proposal!.status).toBe('declined');
+    const [wound] = await database.db.execute<{ revoked: boolean; checkin: string }>(sql`
+      SELECT (SELECT revoked_at IS NOT NULL FROM meetup_shares WHERE meetup_id = ${event.meetupId}::uuid) AS revoked,
+             (SELECT status::text FROM safety_checkins WHERE meetup_id = ${event.meetupId}::uuid) AS checkin`);
+    expect(wound).toEqual({ revoked: true, checkin: 'cancelled' });
     const audit = await auditOf(event.meetupId);
     expect(audit.map((row) => row.action)).toEqual(['event.cancel']);
     expect(audit[0]!.after).toMatchObject({ status: 'cancelled', members_going: 3 });
@@ -332,6 +349,29 @@ describe.skipIf(!url)('A18 group events and venues on PostgreSQL', () => {
       (await call(global, 'POST', `/events/${fresh.meetupId}/cancel`, { reason_code: 'other' }))
         .status,
     ).toBe(422);
+  });
+
+  test('rule 26: an event that has ended cannot be cancelled: 409, the row untouched, nothing audited', async () => {
+    const event = await groupEvent(lagos);
+    // Ended an hour ago, but nothing has marked it completed yet.
+    await database.db.execute(sql`
+      UPDATE meetups SET starts_at = now() - interval '3 hours', ends_at = now() - interval '1 hour'
+       WHERE id = ${event.meetupId}::uuid`);
+    const before = await database.db.execute<Json>(sql`
+      SELECT status::text AS status, cancelled_at, cancelled_by_admin::text AS admin,
+             cancel_reason_code FROM meetups WHERE id = ${event.meetupId}::uuid`);
+    const res = await call(global, 'POST', `/events/${event.meetupId}/cancel`, {
+      reason_code: 'other',
+      reason,
+    });
+    expect(res.status).toBe(409);
+    expect(await json(res)).toMatchObject({ reason: 'illegal_state' });
+    const after = await database.db.execute<Json>(sql`
+      SELECT status::text AS status, cancelled_at, cancelled_by_admin::text AS admin,
+             cancel_reason_code FROM meetups WHERE id = ${event.meetupId}::uuid`);
+    expect([...after]).toEqual([...before]);
+    expect(before[0]).toMatchObject({ status: 'scheduled', admin: null });
+    expect(await auditOf(event.meetupId)).toEqual([]);
   });
 
   test('rule 27: a venue is always a public place: no is_public_place field is accepted, and the table’s CHECK refuses false', async () => {
