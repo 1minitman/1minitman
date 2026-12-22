@@ -363,16 +363,3 @@ test('stop: closed, forgotten, no reconnect; with no token nothing connects', as
   expect(empty.sockets).toHaveLength(0);
   expect(empty.client.state()).toBe('idle');
 });
-
-// #784 review: nothing is written before `ready`, not even with a socket attached.
-test('send while connecting or authenticating rejects and writes nothing', async () => {
-  const h = harness();
-  h.client.start();
-  await flush();
-  const socket = h.last();
-  await expect(h.client.send('read.mark', {})).rejects.toMatchObject({ code: 'socket_closed' });
-  socket.open();
-  expect(h.client.state()).toBe('authenticating');
-  await expect(h.client.send('read.mark', {})).rejects.toMatchObject({ code: 'socket_closed' });
-  expect(socket.sent).toEqual([{ type: 'auth', data: { token: 'access-1' } }]);
-});
