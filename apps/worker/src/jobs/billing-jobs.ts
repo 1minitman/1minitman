@@ -25,8 +25,8 @@ import {
 /**
  * `billing.grace`: N15 on days 1, 4 and 6, and the end of grace. The Redis for the signal is opened
  * when a run starts and closed when it ends; without `REDIS_URL` (local only) the cached record
- * rebuilds on its next read. The lapse port is a no-op until MOD-10-API-07 wires BL6's defaults
- * (GAP-MOD10-66).
+ * rebuilds on its next read. The lapse port is a no-op: BL6's choices and defaults are applied in
+ * the database on the plan drop (migration 0232, P-0820; GAP-MOD10-66 closed).
  */
 export const createBillingGrace = (options: {
   redis: () => SignalRedis | null;

@@ -44,6 +44,7 @@ import { dataTableLabels, dateRangeLabels, filterBarLabels } from '../lib/labels
 import { ApiError } from '../lib/problem';
 import { shortId } from '../lib/rbac';
 import { PageHeader } from '../shell/page-header';
+import { useValidSearch } from '../lib/route-search';
 
 // Admin spec A07 `/access/audit` (MOD-01-ADM-05a), boards A07a and A07e. The range is required
 // (default the last 24 hours); the API refuses more than `admin.audit_query_max_days` and says
@@ -97,7 +98,7 @@ const chipValue = (
 };
 
 function AuditLog() {
-  const search = Route.useSearch();
+  const search = useValidSearch(Route);
   const navigate = Route.useNavigate();
   const { names, admins, allowed: canListAdmins } = useAdminNames();
   const { me, holds } = useHolds();

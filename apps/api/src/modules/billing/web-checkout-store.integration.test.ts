@@ -126,6 +126,48 @@ describe.skipIf(!ready)('the web checkout store on PostgreSQL', () => {
     });
   });
 
+  test('rule 5 (P-0818): a held store subscription (on_hold) or a paused one is still live, so a new plan is refused', async () => {
+    const store = postgresWebCheckoutStore(database);
+    for (const status of ['on_hold', 'paused', 'grace', 'cancelled'] as const) {
+      const id = await member(true);
+      await owner`
+        INSERT INTO subscriptions (user_id, plan_code, price_id, provider, provider_subscription_id,
+                                   environment, status, current_period_start, current_period_end,
+                                   latest_event_at, grace_ends_at, paused_at, paused_reason)
+        VALUES (${id}::uuid, 'premium', ${prices.premium_monthly!.id}::uuid, 'flutterwave',
+                ${`sub-${status}-${id}`}, 'sandbox', ${status}::subscription_status_t, now(),
+                now() + interval '1 month', now(),
+                ${status === 'grace' ? new Date(Date.now() + 86_400_000) : null},
+                ${status === 'paused' ? new Date() : null},
+                ${status === 'paused' ? 'suspension' : null})`;
+      expect({ status, live: (await store.facts(id)).liveSubscription }).toEqual({
+        status,
+        live: true,
+      });
+    }
+    // Ended ones are not: a lapsed plan leaves the member free to buy again.
+    const ended = await member(true);
+    await owner`
+      INSERT INTO subscriptions (user_id, plan_code, price_id, provider, provider_subscription_id,
+                                 environment, status, current_period_start, current_period_end,
+                                 latest_event_at, lapsed_at)
+      VALUES (${ended}::uuid, 'premium', ${prices.premium_monthly!.id}::uuid, 'flutterwave',
+              ${`sub-lapsed-${ended}`}, 'sandbox', 'lapsed', now() - interval '2 months',
+              now() - interval '1 month', now(), now() - interval '1 month')`;
+    expect((await store.facts(ended)).liveSubscription).toBe(false);
+  });
+
+  test('rule 1 (P-0818): a paid Black Badge is a product, never a subscription: no live plan to change or cancel', async () => {
+    const store = postgresWebCheckoutStore(database);
+    const id = await member(true);
+    await payment(id, 'black_badge', 'succeeded');
+    expect(await store.facts(id)).toMatchObject({ badgePaid: true, liveSubscription: false });
+    expect(await store.livePlan(id)).toBeNull();
+    const [rows] = await owner<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM subscriptions WHERE user_id = ${id}::uuid`;
+    expect(rows!.n).toBe(0);
+  });
+
   test('price: the active Flutterwave price for a product; none for an unknown code', async () => {
     const store = postgresWebCheckoutStore(database);
     const badge = await store.price('black_badge');

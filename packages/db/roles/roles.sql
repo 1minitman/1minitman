@@ -563,6 +563,9 @@ GRANT EXECUTE ON FUNCTION chat_media_variants(uuid, uuid[]) TO app_api;
 -- only, for the caller's own account (0007 actor guard). MOD-16-API-05 grants its own caller.
 GRANT EXECUTE ON FUNCTION request_account_deletion(uuid, text[], text, boolean, text, boolean, text) TO app_api;
 GRANT EXECUTE ON FUNCTION cancel_account_deletion(uuid) TO app_api;
+-- P-0802 (TRX-577, migration 0233): a member opens their own privacy request (0007 actor guard);
+-- the member API holds no other write on privacy_requests than 0184's erase_sensitive insert.
+GRANT EXECUTE ON FUNCTION open_member_privacy_request(uuid, privacy_request_t, text) TO app_api;
 
 -- MOD-16-API-03 (P-0627, TRX-411, migration 0197): the member's own export download stamp, for
 -- the member API only (it holds no UPDATE on data_export_requests).

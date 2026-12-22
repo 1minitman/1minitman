@@ -94,6 +94,17 @@ export type { AdminExportStore, MemberExportStore } from './application/ports';
 export { postgresMemberExportStore } from './infrastructure/member-export-store';
 export { createAdminExportStore } from './infrastructure/admin-export-store';
 export { mountMemberExportRoutes, type MemberExportRoutesDeps } from './http/member-export-routes';
+// P-0802 (TRX-577, GAP-MOD16-63): the member's own privacy requests.
+export {
+  postgresMemberPrivacyRequests,
+  privacyRequestRefusal,
+  type MemberPrivacyRequests,
+} from './infrastructure/member-privacy-request-store';
+export {
+  mountMemberPrivacyRequestRoutes,
+  PRIVACY_REQUEST_RATE_POLICY,
+  type MemberPrivacyRequestRoutesDeps,
+} from './http/member-privacy-request-routes';
 export { mountAdminExportRoutes, type AdminExportRoutesDeps } from './http/admin-export-routes';
 // MOD-16-API-06 (P-0706): consent receipts (W03) and their admin list.
 export {

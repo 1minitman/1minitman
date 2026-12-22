@@ -133,7 +133,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('MOD-10 billing jobs', () 
         { onlyUsers: users },
       );
 
-    test('N15 on days 1, 4 and 6, once each; nothing on the days between', async () => {
+    test('rule 9: N15 on days 1, 4 and 6, once each; nothing on the days between', async () => {
       const user = await member();
       // Grace began at T0 and lasts billing.grace_days (7): it ends at T0 + 7 days.
       await subscription(user, { status: 'grace', graceEnds: new Date(T0.getTime() + 7 * DAY) });

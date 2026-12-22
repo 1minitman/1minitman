@@ -19,6 +19,7 @@ import { PageHeader } from '../shell/page-header';
 import { MacroEditor } from '../support/macro-editor';
 import { macrosQuery } from '../support/macro-queries';
 import { supportCrumbs } from '../support/support-ui';
+import { useValidSearch } from '../lib/route-search';
 
 // Admin spec A27 `/support/macros` (MOD-14-ADM, P-0742; MOD-14-API-04): the support macros by
 // name (the safety ones are MOD-09's, never here), all or by state in the URL, and an editor beside
@@ -32,7 +33,7 @@ export const Route = createFileRoute('/support/macros')({
 
 function Macros() {
   const navigate = Route.useNavigate();
-  const search = Route.useSearch();
+  const search = useValidSearch(Route);
   const { me, holds } = useHolds();
   const allowed = !me || holds('macros.manage');
   const query = useQuery({ ...macrosQuery(search.active), enabled: allowed });

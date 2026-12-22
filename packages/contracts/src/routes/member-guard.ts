@@ -63,6 +63,18 @@ export const HELP_VOTE_MEMBER_STATUSES: readonly AccountStatus[] = [
   'banned',
 ];
 
+/**
+ * `POST` and `GET /v1/me/privacy-requests` (P-0802, GAP-MOD16-63): the default statuses and the
+ * two refused AS2's self-service deletion, whose limited session asks the DPO here instead
+ * (coordinator, 21 Dec 2026). A scheduled deletion is not among them: AS5 Keep comes first.
+ */
+export const PRIVACY_REQUEST_MEMBER_STATUSES: readonly AccountStatus[] = [
+  'active',
+  'restricted',
+  'suspended',
+  'banned',
+];
+
 /** The sign-in routes a signed-in member of any live status uses (sign-in-routes.ts). */
 export const SIGNED_IN_MEMBER_STATUSES: readonly AccountStatus[] = [
   'active',

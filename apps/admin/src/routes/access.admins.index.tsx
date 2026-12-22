@@ -35,6 +35,7 @@ import {
 import { t, type MessageKey } from '../lib/i18n';
 import { dataTableLabels, filterBarLabels } from '../lib/labels';
 import { PageHeader } from '../shell/page-header';
+import { useValidSearch } from '../lib/route-search';
 
 // Admin spec A08 `/access/admins` (MOD-01-ADM-06a), read only. Every filter and the sort are URL
 // parameters with the contract's bounds (`AdminUserListQuerySchema`). An admin with no live
@@ -55,7 +56,7 @@ const FILTER_LABEL: Record<FilterKey, MessageKey> = {
 };
 
 function Admins() {
-  const search = Route.useSearch();
+  const search = useValidSearch(Route);
   const navigate = Route.useNavigate();
   const { me, holds } = useHolds();
   const roles = useQuery({ ...rolesQuery, enabled: holds('roles.read') });
