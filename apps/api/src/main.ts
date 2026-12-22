@@ -3,6 +3,9 @@ import {
   createIpRuleReads,
   registerIpRuleExecutors,
 } from './modules/network-rules';
+import { createTrafficStore } from './modules/network-traffic';
+import { createLiveSamplePublisher, createNetworkStream } from './modules/network-live';
+import { NETWORK_SAMPLES_CHANNEL } from './platform/realtime/channels';
 import { createIpRuleCheck, postgresIpRuleLoader } from './platform/ip-rules';
 import { postgresIncidents } from './modules/network-incidents';
 import {
@@ -282,6 +285,7 @@ import {
   createEscalations,
   escalationEvents,
   postgresEscalationsStore,
+  postgresAdminEventsStore,
   escalationReassigner,
 } from './modules/meetups';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
@@ -727,7 +731,15 @@ if (!snapshots.durable) {
 
 // Request rollups (MOD-00 behaviour 15): measured in memory, flushed each minute to
 // api_request_rollups and api_request_samples on the member pool, off the request path.
-const metrics = createRequestMetrics();
+// MOD-17-API-03b (P-0845): each sample also goes to the A32 Live view over the relay, only while a
+// stream is open on some instance; Redis down only pauses the view (never a request or the flusher).
+const networkSamplesWatchers = async () => {
+  const answer = (await redis.send('PUBSUB', ['NUMSUB', NETWORK_SAMPLES_CHANNEL])) as unknown[];
+  return Number(answer[1] ?? 0);
+};
+const liveSamples = createLiveSamplePublisher({ relay, watchers: networkSamplesWatchers, logger });
+const networkLive = createNetworkStream({ relay, access: adminAccess.streamFilter, logger });
+const metrics = createRequestMetrics({ onSample: liveSamples.offer });
 const metricsFlusher = startMetricsFlusher({
   metrics,
   sink: postgresMetricsSink(database),
@@ -1331,6 +1343,8 @@ const app = createApp({
     networkIncidents: postgresIncidents(adminDatabase),
     networkIpRules: createIpRuleReads(adminDatabase),
     networkDetections: createDetectionStore(adminDatabase),
+    networkTraffic: createTrafficStore(adminDatabase),
+    networkLive,
     safetyReports: {
       reports: safetyReports,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
@@ -1348,6 +1362,10 @@ const app = createApp({
     },
     safetyDesk: {
       escalations: safetyDesk,
+      scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
+    },
+    adminEvents: {
+      events: postgresAdminEventsStore(adminDatabase),
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
     },
     badgeReview: {
@@ -1821,6 +1839,7 @@ const shutdown = async (signal: string) => {
   // Drain: admin streams end and sockets close with 1001 so clients reconnect to another
   // replica; an open stream would otherwise keep server.stop() waiting.
   adminStream.close();
+  networkLive.close();
   await gateway.close();
   await server.stop();
   await stopPolicyReload().catch(() => {});

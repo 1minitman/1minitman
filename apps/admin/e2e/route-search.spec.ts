@@ -39,6 +39,7 @@ const PAGES: { path: string; api: string }[] = [
   { path: '/safety/rules', api: '/admin/v1/abuse-rules' },
   { path: '/safety/appeals', api: '/admin/v1/appeals' },
   { path: '/safety/sanctions', api: '/admin/v1/sanctions/ladder' },
+  { path: '/safety/risk', api: '/admin/v1/risk/cross-border' },
 ];
 
 const listRequest = (page: Page, api: string) =>

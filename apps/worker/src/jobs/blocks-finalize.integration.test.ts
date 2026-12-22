@@ -159,6 +159,50 @@ describe.skipIf(!databaseTestsReady || !memberUrl)('blocks.finalize', () => {
     expect(frames).toHaveLength(2);
   });
 
+  /** An accepted date of the pair in their conversation, `startsInHours` from now. */
+  const dateOf = async (p: { a: string; conversation: string }, startsInHours: number) => {
+    const [venue] = await db.db.execute<{ id: string }>(sql`
+      INSERT INTO venues (name, area, category, location)
+      VALUES (${`Finalize ${run} ${n}`}, 'Lekki', 'cafe', 'SRID=4326;POINT(3.4219 6.4281)')
+      RETURNING id::text AS id`);
+    const [m] = await db.db.execute<{ id: string }>(sql`
+      INSERT INTO meetups (kind, title, created_by, conversation_id, venue_id, starts_at, ends_at,
+                           status)
+      VALUES ('date', 'Coffee', ${p.a}::uuid, ${p.conversation}::uuid, ${venue!.id}::uuid,
+              now() + make_interval(hours => ${startsInHours}),
+              now() + make_interval(hours => ${startsInHours + 2}), 'accepted')
+      RETURNING id::text AS id`);
+    return { meetup: m!.id, venue: venue!.id };
+  };
+  const dateState = async (id: string) => {
+    const [row] = await db.db.execute<{ status: string; reason: string | null }>(sql`
+      SELECT status::text AS status, cancel_reason_code AS reason FROM meetups
+       WHERE id = ${id}::uuid`);
+    return row!;
+  };
+
+  test('rule 29 (P-0850): the job’s finalize cancels the pair’s open date as member_cancelled; inside the window it stays open', async () => {
+    const p = await pair();
+    const { meetup, venue } = await dateOf(p, 24);
+    const id = await block(p.a, p.b, 60);
+    const finalizeNow = (now: Date) =>
+      finalizeBlocks(db, {
+        logger: recordingLogger(),
+        now,
+        events: recordingEvents().events,
+        onlyIds: [id],
+      });
+    await finalizeNow(await dbNow());
+    expect(await dateState(meetup)).toEqual({ status: 'accepted', reason: null });
+    await db.db.execute(
+      sql`UPDATE blocks SET undo_until = now() - interval '5 seconds' WHERE id = ${id}::uuid`,
+    );
+    await finalizeNow(await dbNow());
+    expect(await dateState(meetup)).toEqual({ status: 'cancelled', reason: 'member_cancelled' });
+    await db.db.execute(sql`DELETE FROM meetups WHERE id = ${meetup}::uuid`);
+    await db.db.execute(sql`DELETE FROM venues WHERE id = ${venue}::uuid`);
+  });
+
   test('an Undo in time is never finalized', async () => {
     const p = await pair();
     const id = await block(p.a, p.b, 30);

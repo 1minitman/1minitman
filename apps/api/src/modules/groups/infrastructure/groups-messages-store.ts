@@ -240,5 +240,18 @@ export const postgresGroupsMessagesStore = (database: Database): GroupsMessagesS
           )
         ).map((row) => row.user_id),
       ),
+    reactionFrames: (memberId, groupId, messageId) =>
+      as(memberId, async (tx) =>
+        (
+          await rows<{ recipient: string; reactions: { emoji: string; count: number }[] }>(
+            tx,
+            sql`SELECT f.recipient::text AS recipient, f.reactions
+                  FROM group_reaction_frames(${memberId}::uuid, ${groupId}::uuid, ${messageId}::uuid) f`,
+          )
+        ).map((row) => ({
+          recipient: row.recipient,
+          reactions: row.reactions.map((r) => ({ emoji: String(r.emoji), count: Number(r.count) })),
+        })),
+      ),
   };
 };

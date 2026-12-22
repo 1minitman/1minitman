@@ -245,6 +245,8 @@ GRANT EXECUTE ON FUNCTION mark_group_read(uuid, uuid, uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION set_group_reaction(uuid, uuid, uuid, text) TO app_api;
 GRANT EXECUTE ON FUNCTION remove_group_reaction(uuid, uuid, uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION group_message_audience(uuid, uuid, uuid) TO app_api;
+-- Migration 0240 (TRX-608, P-0834): each audience member's own group.message.reaction counts.
+GRANT EXECUTE ON FUNCTION group_reaction_frames(uuid, uuid, uuid) TO app_api;
 -- Migration 0171 (TRX-361): the group system card, for the calling member only (MOD-13's create).
 GRANT EXECUTE ON FUNCTION post_group_system_message(uuid, uuid, uuid, boolean) TO app_api;
 -- Migration 0175 (TRX-365): the owner and admin controls, for the calling member only.

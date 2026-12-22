@@ -44,7 +44,10 @@ export const mockSystem = async (page: Page, environment: Environment | 'down' =
 export const ALL_VIEW_PERMISSIONS = [
   ...new Set(
     NAVIGATION.flatMap((group) =>
-      group.items.flatMap((item) => (item.permission ? [item.permission] : [])),
+      group.items.flatMap((item) => [
+        ...(item.permission ? [item.permission] : []),
+        ...(item.alsoFor ?? []),
+      ]),
     ),
   ),
 ];

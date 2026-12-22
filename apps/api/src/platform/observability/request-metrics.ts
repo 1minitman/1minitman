@@ -139,6 +139,11 @@ export interface RequestMetrics {
 export interface RequestMetricsOptions {
   /** Uniform in [0, 1); replaced in tests. */
   random?: () => number;
+  /**
+   * Each sample as it is taken (MOD-17-API-03b, P-0845: the Live view). Called synchronously and
+   * guarded: whatever it throws is dropped, so it can never fail a request.
+   */
+  onSample?: (sample: SampleRow) => void;
 }
 
 export const minuteStart = (ms: number): number => Math.floor(ms / MINUTE_MS) * MINUTE_MS;
@@ -242,7 +247,7 @@ export const createRequestMetrics = (options: RequestMetricsOptions = {}): Reque
       }
 
       if (o.status >= 500 || random() < SAMPLE_RATE_NON_ERROR) {
-        samples.push({
+        const sample: SampleRow = {
           at: new Date(o.at),
           requestId: o.requestId,
           routeKey: o.routeKey,
@@ -256,7 +261,13 @@ export const createRequestMetrics = (options: RequestMetricsOptions = {}): Reque
           country: o.country,
           asn: UNKNOWN_ASN,
           userAgentFamily: o.userAgentFamily,
-        });
+        };
+        samples.push(sample);
+        try {
+          options.onSample?.(sample);
+        } catch {
+          // The Live view never fails a request.
+        }
       }
     } catch {
       // Metrics never fail a request.

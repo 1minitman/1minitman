@@ -14,6 +14,11 @@ export interface NavItem {
   /** The permission that shows the item; null when every admin has the page. */
   permission: string | null;
   /**
+   * Other permissions that also show it, any one being enough: a page whose tabs each need their
+   * own (A17's risk tabs, `cases.read` or `network.read`; coordinator, 22 Dec 2026).
+   */
+  alsoFor?: readonly string[];
+  /**
    * Other routes of the same module, with the pages under them: the item stays current there
    * (A05's permissions, matrix and grants pages sit under "Roles" on the boards).
    */
@@ -115,6 +120,14 @@ export const NAVIGATION: NavGroup[] = [
         module: 'A16',
         milestone: 'M4',
         permission: 'sanctions.manage',
+      },
+      {
+        label: 'admin.nav.safety_risk',
+        to: '/safety/risk',
+        module: 'A17',
+        milestone: 'M4',
+        permission: 'cases.read',
+        alsoFor: ['network.read'],
       },
       {
         label: 'admin.nav.safety_macros',
