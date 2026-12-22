@@ -535,6 +535,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: 2000,
     group: 'chat',
   },
+  'chat.reaction_set': {
+    valueType: 'json',
+    isPublic: true,
+    permissionKey: 'config.remote',
+    unit: null,
+    min: null,
+    max: null,
+    group: 'chat',
+  },
   'chat.voice_max_seconds': {
     valueType: 'int',
     isPublic: true,

@@ -45,6 +45,7 @@ const harness = (
     context?: ReadContext | null;
     gold?: boolean;
     publish?: () => Promise<unknown>;
+    reactionSet?: unknown;
   } = {},
 ) => {
   const calls: Call[] = [];
@@ -109,6 +110,7 @@ const harness = (
       return over.publish ? over.publish() : Promise.resolve();
     },
     logger,
+    reactionSet: () => Promise.resolve(over.reactionSet ?? null),
   });
   return { actions, calls, lines };
 };
@@ -204,6 +206,7 @@ describe('settings, reactions and delete', () => {
       entitlements: { resolve: () => Promise.resolve(null) },
       publish: () => Promise.resolve(),
       logger: createLogger('error'),
+      reactionSet: () => Promise.resolve(null),
     });
     expect((await problemOf(() => noState.patch(ME, CONV, { archived: true })))?.code).toBe(
       'not_found',
@@ -244,6 +247,37 @@ describe('settings, reactions and delete', () => {
       created_at: earlier,
     });
     expect(published(calls)).toEqual([]);
+  });
+
+  test('P-0805 (GAP-MOD08-09): while chat.reaction_set is not set, any single emoji and nothing else; once set, only its emoji; nothing stored or told when refused', async () => {
+    const unset = harness();
+    for (const emoji of ['👍', '❤️', '👍🏽', '👨‍👩‍👧', '🏴󠁧󠁢󠁥󠁮󠁧󠁿']) {
+      expect((await unset.actions.setReaction(ME, MSG, emoji)).emoji).toBe(emoji);
+    }
+    for (const emoji of ['a', 'ok', '👍👍', '👍a', '1️⃣', '🇳🇬', ' ', '<b>']) {
+      // Storing would throw: a refusal must come before the store.
+      const refused = harness({ setReaction: () => Promise.reject(new Error('stored')) });
+      const problem = await problemOf(() => refused.actions.setReaction(ME, MSG, emoji));
+      expect({ emoji, code: problem?.code }).toEqual({ emoji, code: 'validation' });
+      expect(refused.calls.filter((c) => c[0] === 'publish')).toEqual([]);
+    }
+    const set = harness({ reactionSet: ['👍', '❤️'] });
+    expect((await set.actions.setReaction(ME, MSG, '❤️')).emoji).toBe('❤️');
+    const outside = harness({
+      reactionSet: ['👍', '❤️'],
+      setReaction: () => Promise.reject(new Error('stored')),
+    });
+    expect((await problemOf(() => outside.actions.setReaction(ME, MSG, '🔥')))?.code).toBe(
+      'validation',
+    );
+    expect(outside.calls.filter((c) => c[0] === 'publish')).toEqual([]);
+    // A key that is not a usable list (empty, or not strings) counts as not set.
+    expect((await harness({ reactionSet: [] }).actions.setReaction(ME, MSG, '🔥')).emoji).toBe(
+      '🔥',
+    );
+    expect((await harness({ reactionSet: [1, 2] }).actions.setReaction(ME, MSG, '🔥')).emoji).toBe(
+      '🔥',
+    );
   });
 
   test('removing: told with emoji null; nothing to remove tells nobody; an unreadable message is 404', async () => {
