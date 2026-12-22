@@ -130,6 +130,7 @@ export const createChatReads = (deps: ChatReadsDeps) => {
           rows.map(async (r) => ({
             conversation_id: r.conversationId,
             kind: r.kind,
+            match_id: r.matchId,
             state: r.state,
             other_user_id: r.otherUserId,
             other_nickname: r.otherNickname,
@@ -217,8 +218,20 @@ export const createChatReads = (deps: ChatReadsDeps) => {
         ? await deps.reader.watermark(memberId, conversationId)
         : null;
       const last = rows.at(-1);
+      const other = await deps.reader.other(memberId, conversationId);
       return {
         participant: participantView(participant),
+        // P-0837 (GAP-MOD08-64): D10's Unmatch target.
+        match_id: other?.matchId ?? null,
+        // P-0837 (GAP-MOD08-63): D9's header and Report/Block target.
+        other: other
+          ? {
+              user_id: other.userId,
+              nickname: other.nickname,
+              photo_url: await photo(other.userId, other.mainPhotoMediaId),
+              is_verified: other.isVerified,
+            }
+          : null,
         items: await messageViews(rows, deps.signer, memberId),
         next_before:
           more && last

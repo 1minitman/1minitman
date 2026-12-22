@@ -794,6 +794,8 @@ export interface components {
             kind: components["schemas"]["ConversationKind"];
             state: components["schemas"]["ConversationState"];
             /** Format: uuid */
+            match_id: string | null;
+            /** Format: uuid */
             other_user_id: string;
             other_nickname: string | null;
             /** Format: uri */
@@ -835,6 +837,9 @@ export interface components {
         };
         ThreadPage: {
             participant: components["schemas"]["ParticipantState"];
+            /** Format: uuid */
+            match_id: string | null;
+            other: components["schemas"]["ThreadOther"];
             items: components["schemas"]["Message"][];
             next_before: string | null;
             read_watermark: components["schemas"]["ReadWatermark"];
@@ -851,6 +856,14 @@ export interface components {
             /** Format: uuid */
             last_read_message_id: string | null;
         };
+        ThreadOther: {
+            /** Format: uuid */
+            user_id: string;
+            nickname: string | null;
+            /** Format: uri */
+            photo_url: string | null;
+            is_verified: boolean;
+        } | null;
         Message: {
             /** Format: uuid */
             id: string;
