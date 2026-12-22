@@ -67,9 +67,12 @@ describe.skipIf(!memberUrl || !adminUrl)('intro open and message on PostgreSQL',
         entitlements: { 'intro.one_minute': entitled } as never,
       }),
   };
+  /** What the abuse rules were asked to read, in order (P-0804). */
+  const checked: { surface: string; text: string }[] = [];
   const abuse: AbuseRuleEvaluator = {
-    evaluate: () =>
-      Promise.resolve(
+    evaluate: (check) => {
+      checked.push({ surface: check.surface, text: check.text });
+      return Promise.resolve(
         verdict === 'clean'
           ? { matches: [], blocked: false }
           : {
@@ -82,7 +85,8 @@ describe.skipIf(!memberUrl || !adminUrl)('intro open and message on PostgreSQL',
               ],
               blocked: verdict === 'block',
             },
-      ),
+      );
+    },
   };
   const logger = createLogger('error');
   let double = presenceDouble();
@@ -139,12 +143,19 @@ describe.skipIf(!memberUrl || !adminUrl)('intro open and message on PostgreSQL',
     await service().open(i.b, i.id);
     return i;
   };
-  const voice = async (userId: string, status = 'active', durationMs = 8000) => {
+  /** A voice intro as media.process and media.transcribe leave it (P-0804: with a transcript). */
+  const voice = async (
+    userId: string,
+    status = 'active',
+    durationMs = 8000,
+    transcript: string | null = 'Hello, nice to meet you',
+  ) => {
     const [row] = await admin.db.execute<{ id: string }>(sql`
       INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status, duration_ms,
-                                face_match, moderation_status)
+                                face_match, moderation_status, transcript)
       VALUES (${userId}::uuid, 'voice_intro', ${`v/${run}/${crypto.randomUUID()}`}, 'audio/ogg', 100,
-              ${status}, ${durationMs}, 'not_required', ${status === 'active' ? 'approved' : 'pending'})
+              ${status}, ${durationMs}, 'not_required', ${status === 'active' ? 'approved' : 'pending'},
+              ${transcript})
       RETURNING id::text AS id`);
     return row!.id;
   };
@@ -390,9 +401,75 @@ describe.skipIf(!memberUrl || !adminUrl)('intro open and message on PostgreSQL',
         await refusal(service().message(i.a, i.id, { kind: 'voice', media_id: row!.id }, 'en')),
       ).toBe('validation');
     }
+    // Already approved, with a duration and a transcript: only the status clause refuses it.
+    const [approved] = await admin.db.execute<{ id: string }>(sql`
+      INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status,
+                                moderation_status, duration_ms, transcript)
+      VALUES (${i.a}::uuid, 'voice_intro', ${`v/${run}/${crypto.randomUUID()}`}, 'audio/mp4',
+              100, 'processing', 'approved', 8000, 'Hello, nice to meet you')
+      RETURNING id::text AS id`);
+    expect(
+      await refusal(service().message(i.a, i.id, { kind: 'voice', media_id: approved!.id }, 'en')),
+    ).toBe('validation');
     const [none] = await admin.db.execute<{ n: number }>(sql`
       SELECT count(*)::int AS n FROM intro_messages WHERE intro_session_id = ${i.id}::uuid`);
     expect(none!.n).toBe(0);
+  });
+
+  test('P-0804 (rule 14): an intro voice note is checked by its transcript as message_early at every send; blocked, warned, or with no transcript', async () => {
+    double = presenceDouble();
+    // Blocked: refused with nothing stored, and refused again when the member sends the same
+    // note a second time (the check runs at every send; nothing is cached on the asset).
+    verdict = 'block';
+    try {
+      const i = await live();
+      const id = await voice(i.a, 'active', 8000, 'send me money first');
+      checked.length = 0;
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        expect(
+          await refusal(service().message(i.a, i.id, { kind: 'voice', media_id: id }, 'en')),
+        ).toBe('safety_filter');
+      }
+      expect(checked).toEqual([
+        { surface: 'message_early', text: 'send me money first' },
+        { surface: 'message_early', text: 'send me money first' },
+      ]);
+      const [none] = await admin.db.execute<{ n: number }>(sql`
+        SELECT count(*)::int AS n FROM intro_messages WHERE intro_session_id = ${i.id}::uuid`);
+      expect(none!.n).toBe(0);
+    } finally {
+      verdict = 'clean';
+    }
+    // No transcript yet: 422, nothing checked.
+    const waiting = await live();
+    checked.length = 0;
+    expect(
+      await refusal(
+        service().message(
+          waiting.a,
+          waiting.id,
+          { kind: 'voice', media_id: await voice(waiting.a, 'active', 8000, null) },
+          'en',
+        ),
+      ),
+    ).toBe('validation');
+    expect(checked).toEqual([]);
+    // Warned: stored warned, as intro text is.
+    verdict = 'warn';
+    try {
+      const warned = await live();
+      const sent = await service().message(
+        warned.a,
+        warned.id,
+        { kind: 'voice', media_id: await voice(warned.a) },
+        'en',
+      );
+      const [row] = await admin.db.execute<{ verdict: string }>(sql`
+        SELECT safety_verdict::text AS verdict FROM intro_messages WHERE id = ${sent.id}::uuid`);
+      expect(row!.verdict).toBe('warned');
+    } finally {
+      verdict = 'clean';
+    }
   });
 
   test('a voice note: the member’s own, processed, and within intro.voice_max_seconds', async () => {

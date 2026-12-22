@@ -10,6 +10,7 @@ import {
 import type { EntitlementResolver } from '@1minitman/entitlements';
 import { sql } from 'drizzle-orm';
 import { ProblemError } from '../../../platform/errors';
+import { messageSurface } from '../domain/send';
 import type { Logger } from '../../../platform/logger';
 import type { AbuseRuleEvaluator } from '../../member-identity';
 import {
@@ -342,7 +343,7 @@ export const createIntroService = (deps: IntroServiceDeps): IntroService => {
           }
           // GAP-MOD08-21: the intro message is checked as an early-chat message (rule 14).
           const check = await deps.abuse.evaluate({
-            surface: 'message_early',
+            surface: messageSurface({ intro: true }),
             text: input.body,
             locale,
             userId: memberId,
@@ -353,8 +354,11 @@ export const createIntroService = (deps: IntroServiceDeps): IntroService => {
           if (check.matches.some((m) => m.action === 'warn_receiver')) verdict = 'warned';
         } else {
           // Only a processed, moderated recording of the member's own reaches the other member.
-          const [media] = await tx.execute<{ duration_ms: number | null }>(sql`
-            SELECT duration_ms FROM media_assets
+          const [media] = await tx.execute<{
+            duration_ms: number | null;
+            transcript: string | null;
+          }>(sql`
+            SELECT duration_ms, transcript FROM media_assets
              WHERE id = ${input.media_id}::uuid AND user_id = ${memberId}::uuid
                AND kind = 'voice_intro' AND status = 'active' AND deleted_at IS NULL`);
           if (!media || media.duration_ms === null) {
@@ -375,6 +379,28 @@ export const createIntroService = (deps: IntroServiceDeps): IntroService => {
               ],
             });
           }
+          // P-0804: checked by its transcript as intro text is (rule 14, message_early), at every
+          // send; with no transcript yet it cannot be sent.
+          if (media.transcript === null) {
+            throw new ProblemError('validation', {
+              errors: [
+                {
+                  path: 'media_id',
+                  code: 'invalid_format',
+                  message: 'This voice note cannot be sent yet.',
+                },
+              ],
+            });
+          }
+          const check = await deps.abuse.evaluate({
+            surface: messageSurface({ intro: true }),
+            text: media.transcript,
+            locale,
+            userId: memberId,
+            subjectRef: row.id,
+          });
+          if (check.blocked) throw new ProblemError('safety_filter');
+          if (check.matches.some((m) => m.action === 'warn_receiver')) verdict = 'warned';
           voice = { media_id: input.media_id, duration_ms: media.duration_ms };
         }
         // `send_intro_message()` (TRX-250) re-checks live state and media ownership under a lock

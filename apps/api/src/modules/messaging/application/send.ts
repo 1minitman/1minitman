@@ -4,7 +4,7 @@ import type { EntitlementResolver } from '@1minitman/entitlements';
 import { ProblemError } from '../../../platform/errors';
 import type { Logger } from '../../../platform/logger';
 import type { AbuseRuleEvaluator } from '../../member-identity';
-import { abuseSurfaceFor, bodyHash, charCount } from '../domain/send';
+import { messageSurface, bodyHash, charCount } from '../domain/send';
 import { messageView, type MessageView } from './chat';
 import type { ChatReader, ChatSigner } from './chat-ports';
 import { scrubbed } from './scrub';
@@ -120,13 +120,27 @@ export const createMessageSender = (deps: MessageSenderDeps) => {
           throw new ProblemError('dependency_unavailable');
         }
       }
-      // Rule 14: block_inline refuses (never stored); warn_receiver stores the message warned.
+      // Rule 14: block_inline refuses (never stored); warn_receiver stores the message warned. A
+      // voice note is checked by its transcript, on the same surface and at every send (P-0804);
+      // with no transcript yet it cannot be sent.
+      let text = request.body;
+      if (request.kind === 'voice') {
+        const mediaId = request.attachments?.[0]?.media_id;
+        const transcript = mediaId ? await deps.store.voiceTranscript(memberId, mediaId) : null;
+        if (transcript === null) {
+          throw invalid('attachments', 'not_allowed', 'This voice note cannot be sent yet.');
+        }
+        text = transcript;
+      }
       let verdict: 'clean' | 'warned' = 'clean';
       let flags: string[] = [];
-      if (request.body !== undefined) {
+      if (text !== undefined) {
         const check = await deps.abuse.evaluate({
-          surface: abuseSurfaceFor(context.messageCount, context.earlyCount),
-          text: request.body,
+          surface: messageSurface({
+            messageCount: context.messageCount,
+            earlyCount: context.earlyCount,
+          }),
+          text,
           locale,
           userId: memberId,
           subjectRef: conversationId,
