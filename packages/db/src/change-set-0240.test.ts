@@ -105,6 +105,21 @@ describe.skipIf(!ready)('0240 · group_reaction_frames (GAP-MOD12-41)', () => {
     });
   });
 
+  test('rule 19: a reactor blocked both ways is left out once: R and X block each other, Y’s 👍 still counts, so R sees 1 (#821 review)', async () => {
+    const [actor, sender, r, x, y] = Array.from({ length: 5 }, () => randomUUID());
+    const seen = await rolledBack(async (tx) => {
+      const { group, message } = await seed(tx, [actor!, sender!, r!, x!, y!], sender!);
+      await react(tx, group, message, x!, '👍');
+      await react(tx, group, message, y!, '👍');
+      // Two live block rows for one pair (uq_blocks_active is on the ordered pair).
+      await block(tx, r!, x!);
+      await block(tx, x!, r!);
+      return frames(tx, actor!, group, message);
+    });
+    expect(seen[r!]).toEqual([{ emoji: '👍', count: 1 }]);
+    expect(seen[sender!]).toEqual([{ emoji: '👍', count: 2 }]);
+  });
+
   test('a deleted message gives no rows; a recipient with nothing visible gets []', async () => {
     const [actor, other] = [randomUUID(), randomUUID()];
     const seen = await rolledBack(async (tx) => {
