@@ -2767,6 +2767,8 @@ export interface components {
             duration_ms: number | null;
         } | null;
         SpecProfilePrompt: {
+            /** Format: uuid */
+            id: string;
             position: number;
             prompt_id: number;
             text_key: string;

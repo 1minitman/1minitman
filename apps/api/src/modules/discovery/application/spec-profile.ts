@@ -31,6 +31,8 @@ export interface SpecProfileRow {
 
 /** One approved prompt answer as the reader returns it (P-0786). */
 export interface SpecPromptRow {
+  /** `prompt_answers.id` (P-0839). */
+  id: string;
   position: number;
   promptId: number;
   textKey: string;
@@ -99,6 +101,7 @@ export interface SpecProfile {
   clip: { url: string; url_expires_at: string; duration_ms: number | null } | null;
   /** P-0786: the approved prompt answers in position order (a voice one only when it signs). */
   prompts: {
+    id: string;
     position: number;
     prompt_id: number;
     text_key: string;
@@ -181,6 +184,7 @@ const signedPrompts = async (
   for (const row of await deps.reader.prompts(viewerId, targetId)) {
     if (row.kind === 'text') {
       out.push({
+        id: row.id,
         position: row.position,
         prompt_id: row.promptId,
         text_key: row.textKey,
@@ -197,6 +201,7 @@ const signedPrompts = async (
       : null;
     if (!signed) continue;
     out.push({
+      id: row.id,
       position: row.position,
       prompt_id: row.promptId,
       text_key: row.textKey,
