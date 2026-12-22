@@ -24,7 +24,7 @@ export { CASE_KINDS, CASE_STATUSES, REPORT_CONTEXTS };
 export const CASE_SORTS = ['priority:desc', 'sla_due_at:asc', 'created_at:desc'] as const;
 export type CaseSort = (typeof CASE_SORTS)[number];
 
-/** The priorities, highest first (1–5; rule 13). Their words arrive with P-0791. */
+/** The priorities, highest first (1–5; rule 13); their words are `admin.priority.1`–`5` (P-0791). */
 export const CASE_PRIORITIES = [5, 4, 3, 2, 1] as const;
 
 export interface CaseSearch {
