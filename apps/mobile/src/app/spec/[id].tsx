@@ -17,6 +17,8 @@ import { messageKeyFor, toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
 import { messageOr, useTranslate } from '@/lib/i18n';
+import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
+import { perWeek } from '@/lib/requests';
 import { useDeckStore } from '@/stores/deck';
 
 /**
@@ -26,7 +28,9 @@ import { useDeckStore } from '@/stores/deck';
  * interests and shared specs. The reaction bar reacts from here (on the tab the card came from)
  * and goes back to the deck without the card; a match opens D5. The actions sheet has Hide (the
  * member is not told, rule 22), then Block (H4) and Report (H3), MOD-09's screens (P-0750), each
- * opened with this surface (`spec_profile`) and the nickname.
+ * opened with this surface (`spec_profile`) and the nickname. With Gold (`direct_specs.per_week`)
+ * it starts with "Send a Direct Spec" (D11, P-0815); without it the row is not offered
+ * (GAP-MOD07-37).
  * Without the Black Badge the API answers 403: the copy says to verify, with no button while
  * B0 is not built (GAP-MOD07-37). A profile that is not available (404) says so.
  */
@@ -45,6 +49,8 @@ export default function SpecProfileScreen() {
     queryKey: ['discovery', 'spec', params.id],
     queryFn: () => discoveryCalls.spec(params.id),
   });
+  const entitlements = useQuery({ queryKey: ENTITLEMENTS_KEY, queryFn: profileCalls.entitlements });
+  const canDirectSpec = perWeek(entitlements.data?.entitlements) !== null;
   const [photo, setPhoto] = useState(0);
   const [actions, setActions] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -198,6 +204,16 @@ export default function SpecProfileScreen() {
             testID="spec.actions.backdrop"
           />
           <View className="gap-2 rounded-t-lg bg-bg px-4 pb-8 pt-4" testID="spec.actions">
+            {canDirectSpec ? (
+              <Button
+                label={fillMessage(t('spec.directSpec'), { name: profile.nickname })}
+                testID="spec.directSpec"
+                onPress={() => {
+                  setActions(false);
+                  router.push(`/direct-spec/${profile.user_id}`);
+                }}
+              />
+            ) : null}
             <Button
               label={fillMessage(t('spec.hide'), { name: profile.nickname })}
               variant="secondary"

@@ -4,6 +4,7 @@ import { AccessibilityInfo } from 'react-native';
 import SpecProfileScreen from '@/app/spec/[id]';
 import { discoveryCalls, react, type SpecProfile } from '@/lib/discovery';
 import { AppError } from '@/lib/errors';
+import { profileCalls } from '@/lib/profile';
 import { useDeckStore } from '@/stores/deck';
 
 // MOD-07-MOB-05 (P-0678): D4 against a stand-in API and router.
@@ -28,6 +29,19 @@ jest.mock('@/lib/discovery', () => ({
   react: jest.fn(),
 }));
 
+jest.mock('@/lib/profile', () => ({
+  ...jest.requireActual('@/lib/profile'),
+  profileCalls: { entitlements: jest.fn() },
+}));
+const entitlements = jest.mocked(profileCalls.entitlements);
+const plan = (perWeek: number) =>
+  ({
+    role: 'member',
+    plan: perWeek > 0 ? 'gold' : 'premium',
+    is_verified: true,
+    is_restricted: false,
+    entitlements: { 'direct_specs.per_week': perWeek },
+  }) as never;
 const calls = jest.mocked(discoveryCalls);
 const reactTo = jest.mocked(react);
 const PROFILE: SpecProfile = {
@@ -70,6 +84,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   for (const mock of [calls.spec, calls.hide, reactTo]) mock.mockReset();
   mockParams = { id: ID, tab: 'international' };
+  entitlements.mockResolvedValue(plan(0));
   useDeckStore.setState({ gone: new Set() });
   jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
   calls.spec.mockResolvedValue(PROFILE);
@@ -184,6 +199,23 @@ describe('D4 a spec profile', () => {
     await waitFor(() => expect(calls.hide).toHaveBeenCalledWith(ID));
     expect(useDeckStore.getState().gone.has(ID)).toBe(true);
     expect(mockRouter.back).toHaveBeenCalled();
+  });
+
+  it('with Gold the sheet starts with a Direct Spec (D11, P-0815); without it there is none', async () => {
+    calls.spec.mockResolvedValue(PROFILE);
+    await open();
+    await screen.findByText('Amaka, 27');
+    await fireEvent.press(screen.getByTestId('spec.more'));
+    expect(screen.queryByTestId('spec.directSpec')).toBeNull();
+    await screen.unmount();
+    entitlements.mockResolvedValue(plan(20));
+    await open();
+    await screen.findByText('Amaka, 27');
+    await waitFor(() => expect(entitlements).toHaveBeenCalledTimes(2));
+    await fireEvent.press(screen.getByTestId('spec.more'));
+    await fireEvent.press(await screen.findByTestId('spec.directSpec'));
+    expect(mockRouter.push).toHaveBeenCalledWith(`/direct-spec/${ID}`);
+    expect(screen.queryByTestId('spec.actions')).toBeNull();
   });
 
   it('Block and Report open H4 and H3 for this person, from this surface (P-0750)', async () => {
