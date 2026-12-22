@@ -19,13 +19,12 @@ import { api, parseResponse } from './api';
  */
 
 /**
- * The thread page, reading `match_id` when the API sends it (GAP-MOD08-64: website's P-0837 adds
- * it, nullable; null for a Direct Spec chat). Until then it is absent and D10 hides Unmatch.
+ * The thread page. Since P-0837 it names the other member (`other`: who they are, their photo and
+ * the verified mark) and the conversation's `match_id` (null for a Direct Spec chat), which D9's
+ * header, D10 and Unmatch read.
  */
-const ThreadPageWithMatchSchema = ThreadPageSchema.extend({
-  match_id: z.uuid().nullable().optional(),
-});
-export type ThreadPage = z.infer<typeof ThreadPageWithMatchSchema>;
+export type ThreadPage = z.infer<typeof ThreadPageSchema>;
+export type ThreadOther = NonNullable<ThreadPage['other']>;
 export type Message = ThreadPage['items'][number];
 export type Participant = ThreadPage['participant'];
 export type ReadWatermark = NonNullable<ThreadPage['read_watermark']>;
@@ -117,7 +116,7 @@ const id = (value: string) => ({ path: { id: value } });
 export const createThreadCalls = (client: ThreadClient): ThreadCalls => ({
   page: async (conversationId, before) =>
     parseResponse(
-      ThreadPageWithMatchSchema,
+      ThreadPageSchema,
       (
         await client.GET('/v1/conversations/{id}/messages', {
           params: { ...id(conversationId), ...(before ? { query: { before } } : {}) },

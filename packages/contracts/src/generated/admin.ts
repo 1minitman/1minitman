@@ -29,6 +29,7 @@ import type { paths as paths_consent_receipts } from './admin/paths-consent-rece
 import type { paths as paths_email_suppressions } from './admin/paths-email-suppressions';
 import type { paths as paths_entitlements } from './admin/paths-entitlements';
 import type { paths as paths_escalations } from './admin/paths-escalations';
+import type { paths as paths_events } from './admin/paths-events';
 import type { paths as paths_exports } from './admin/paths-exports';
 import type { paths as paths_feedback } from './admin/paths-feedback';
 import type { paths as paths_grants } from './admin/paths-grants';
@@ -65,6 +66,7 @@ import type { paths as paths_stream } from './admin/paths-stream';
 import type { paths as paths_support } from './admin/paths-support';
 import type { paths as paths_templates } from './admin/paths-templates';
 import type { paths as paths_trials } from './admin/paths-trials';
+import type { paths as paths_venues } from './admin/paths-venues';
 
 export interface paths
   extends paths__root,
@@ -92,6 +94,7 @@ export interface paths
     paths_email_suppressions,
     paths_entitlements,
     paths_escalations,
+    paths_events,
     paths_exports,
     paths_feedback,
     paths_grants,
@@ -127,7 +130,8 @@ export interface paths
     paths_stream,
     paths_support,
     paths_templates,
-    paths_trials {}
+    paths_trials,
+    paths_venues {}
 export type { components };
 export type webhooks = Record<string, never>;
 export type $defs = Record<string, never>;

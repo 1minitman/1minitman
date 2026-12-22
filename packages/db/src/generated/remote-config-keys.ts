@@ -1129,6 +1129,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: 'safety',
   },
+  'network.max_range_days': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'days',
+    min: 1,
+    max: 90,
+    group: 'network',
+  },
   'newsletter.confirm_resend_hours': {
     valueType: 'int',
     isPublic: false,

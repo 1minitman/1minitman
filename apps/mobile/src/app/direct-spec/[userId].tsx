@@ -1,3 +1,4 @@
+import type { MessageKey } from '@1minitman/i18n';
 import { Button, Skeleton, Text, TextField } from '@1minitman/ui-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
@@ -42,7 +43,10 @@ export default function DirectSpecScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const online = useIsOnline();
-  const { userId } = useLocalSearchParams<{ userId: string }>();
+  const { userId, promptAnswerId } = useLocalSearchParams<{
+    userId: string;
+    promptAnswerId?: string;
+  }>();
   const spec = useQuery({
     queryKey: ['discovery', 'spec', userId],
     queryFn: () => discoveryCalls.spec(userId),
@@ -56,6 +60,10 @@ export default function DirectSpecScreen() {
   const key = useRef<string | null>(null);
 
   const name = spec.data?.nickname ?? '';
+  // A reply to a prompt answer (P-0840): only one the member still shows; otherwise a plain note.
+  const replyTo = promptAnswerId
+    ? (spec.data?.prompts.find((prompt) => prompt.id === promptAnswerId) ?? null)
+    : null;
   const week = perWeek(entitlements.data?.entitlements);
   const tooLong = length(note) > noteMax;
 
@@ -66,7 +74,12 @@ export default function DirectSpecScreen() {
     setSending(true);
     setRefused(null);
     try {
-      await requestsCalls.send({ targetId: userId, note: text, idempotencyKey: key.current });
+      await requestsCalls.send({
+        targetId: userId,
+        note: text,
+        idempotencyKey: key.current,
+        promptAnswerId: replyTo?.id ?? null,
+      });
       key.current = null;
       void queryClient.invalidateQueries({ queryKey: CONVERSATIONS_KEY });
       setStop({ kind: 'sent' });
@@ -159,6 +172,18 @@ export default function DirectSpecScreen() {
 
   return frame(
     <>
+      {replyTo ? (
+        <View className="gap-1 border-l-2 border-border pl-3" testID="d11.replyTo">
+          <Text variant="caption" muted>
+            {fillMessage(t('d11.replyingTo'), {
+              prompt: messageOr(t, replyTo.text_key as MessageKey, 'pm8.prompt'),
+            })}
+          </Text>
+          <Text variant="body-sm" numberOfLines={3}>
+            {replyTo.kind === 'text' ? (replyTo.text ?? '') : t('spec.prompt.voice')}
+          </Text>
+        </View>
+      ) : null}
       <Text muted testID="d11.week">
         {fillMessage(t('d11.week'), { count: week })}
       </Text>

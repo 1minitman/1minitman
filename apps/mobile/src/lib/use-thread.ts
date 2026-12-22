@@ -101,6 +101,10 @@ export const useThread = (conversationId: string, me: string | null) => {
     thread,
     messages: threadMessages(thread.data),
     participant: first?.participant ?? null,
+    /** The other member (P-0837); null only for a conversation with no other member row. */
+    other: first?.other ?? null,
+    /** The conversation's match (P-0837); null for a Direct Spec chat. */
+    matchId: first?.match_id ?? null,
     watermark: first?.read_watermark ?? null,
     closed,
     typing,

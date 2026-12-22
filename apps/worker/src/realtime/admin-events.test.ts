@@ -7,6 +7,7 @@ import {
   approvalDecidedMessage,
   createAdminEvents,
   type AdminEventRedis,
+  detectionAlertMessage,
 } from './admin-events';
 
 // GAP-MOD01-30: the worker's admin stream event must be the message the API's hub publishes, or
@@ -136,5 +137,32 @@ describe('escalation.created (MOD-13-API-09, P-0587)', () => {
     await events.escalationCreated(row, 'NG');
     expect(sent).toEqual([[ADMIN_ALL_CHANNEL, escalationCreatedMessage(row, 'NG', AT)]]);
     expect(ADMIN_ALL_CHANNEL).toBe('ch:admin:all');
+  });
+});
+
+describe('security.alert for a new detection (MOD-17-WRK-02a, P-0846)', () => {
+  test("MOD-01's alert shape on ch:admin:all for network.respond: the detection's id and rule, no admin, never its subject", async () => {
+    const sent: [string, string][] = [];
+    const events = createAdminEvents(
+      {
+        publish: (channel, message) => {
+          sent.push([channel, message]);
+          return Promise.resolve(1);
+        },
+        close: () => {},
+      },
+      { now: () => AT },
+    );
+    const id = '01900000-0000-7000-8000-000000000001';
+    await events.detectionRaised(id, 'credential_stuffing');
+    expect(sent).toEqual([
+      [ADMIN_ALL_CHANNEL, detectionAlertMessage(id, 'credential_stuffing', AT)],
+    ]);
+    expect(JSON.parse(sent[0]![1])).toEqual({
+      type: 'security.alert',
+      data: { id, rule: 'credential_stuffing', admin_id: null },
+      permission: 'network.respond',
+      at: AT.toISOString(),
+    });
   });
 });
