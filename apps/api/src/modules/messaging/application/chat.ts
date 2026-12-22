@@ -86,6 +86,9 @@ export const messageView = (row: MessageRow, urls: ReadonlyMap<string, SignedMed
     media_id: a.mediaId,
     position: a.position,
     url: urls.get(a.mediaId)?.url ?? null,
+    // P-0862 (GAP-MOD08-67): when the link lapses, and a voice note's length; null when unsigned.
+    url_expires_at: urls.get(a.mediaId)?.expiresAt ?? null,
+    duration_ms: urls.get(a.mediaId)?.durationMs ?? null,
   })),
   reactions: row.reactions.map((r) => ({
     message_id: r.messageId,
@@ -269,6 +272,8 @@ export const createChatReads = (deps: ChatReadsDeps) => {
             media_id: r.mediaId,
             position: r.position,
             url: urls.get(r.mediaId)?.url ?? null,
+            url_expires_at: urls.get(r.mediaId)?.expiresAt ?? null,
+            duration_ms: urls.get(r.mediaId)?.durationMs ?? null,
             message_id: r.messageId,
             kind: r.kind,
             created_at: r.createdAt,

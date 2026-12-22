@@ -308,7 +308,7 @@ export interface paths {
         put?: never;
         /**
          * Send a message (D9)
-         * @description Needs `chat.full` (403 `entitlement`, upsell `D15` Premium; rule 8); effects need `chat.message_effects` and an active effect the sender’s role meets (rule 11). Limited by `messages.user` (30 a minute) and `messages.daily` (1,000 a day; rule 21). A repeat of `client_msg_id` returns the original message with `replayed: true` (rule 22). Failures map to `send_failure_t` (ES6): 422 `safety_filter` (the message is not stored and never auto-resent; rule 14), 403 `conversation_limit` (upsell `D15` Premium or Gold), 403 `restricted` (new threads only; rule 13), 429 `rate_limited`. 409 `conversation_not_live` when the conversation is not open, and also when either member has blocked the other, so a block is never revealed (TRX-257; 1MM-STD-13 §4.5). `body` at most `chat.message_max_chars` (ceiling 2,000).
+         * @description Needs `chat.full` (403 `entitlement`, upsell `D15` Premium; rule 8); effects need `chat.message_effects` and an active effect the sender’s role meets (rule 11). Limited by `messages.user` (30 a minute) and `messages.daily` (1,000 a day; rule 21). A repeat of `client_msg_id` returns the original message with `replayed: true` (rule 22). Failures map to `send_failure_t` (ES6): 422 `safety_filter` (the message is not stored and never auto-resent; rule 14), 403 `conversation_limit` (upsell `D15` Premium or Gold), 403 `restricted` (new threads only; rule 13), 429 `rate_limited`. 409 `conversation_not_live` when the conversation is not open, and also when either member has blocked the other, so a block is never revealed (TRX-257; 1MM-STD-13 §4.5). `body` at most `chat.message_max_chars` (ceiling 2,000). 409 `media_not_ready` while an attachment is still being processed, moderated or (a voice note) transcribed (P-0862, GAP-MOD08-67): retry later; 422 `validation` for one rejected, of another kind or not the sender’s.
          */
         post: {
             parameters: {
@@ -370,7 +370,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `conversation_not_live`: Conversation not live */
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `conversation_not_live`: Conversation not live; `media_not_ready`: Media not ready */
                 409: {
                     headers: {
                         [name: string]: unknown;

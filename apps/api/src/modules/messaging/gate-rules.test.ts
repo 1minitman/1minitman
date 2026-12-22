@@ -65,7 +65,7 @@ const GATE_RULES: Record<number, Row> = {
       `${MPI} › P-0804: voice_intro, chat_voice and chat_image are processed with no face check, no slot and no blur; an over-long voice intro is rejected`,
       `${MTI} › P-0804: an intro or chat voice note gets its transcript stored and nothing else: no rule runs here (it is checked at each send), no hit, no answer`,
       `${INT} › P-0804 (rule 14): an intro voice note is checked by its transcript as message_early at every send; blocked, warned, or with no transcript`,
-      `${INT} › GAP-MOD08-58 (MOD-08 rule 4): an uploaded voice_intro that media.process has not handled (quarantine or processing, no duration, not moderated) is refused as an intro message`,
+      `${INT} › GAP-MOD08-58 (MOD-08 rule 4) and GAP-MOD08-67: an uploaded voice_intro that media.process has not handled (quarantine or processing, no duration, not moderated) is refused as an intro message, 409 media_not_ready`,
       `${MEDIA} › GAP-MOD08-58 (MOD-08 rule 4): the upload URL is the API’s only writer of media_assets, so an uploaded intro or chat asset exists only as media.process leaves it`,
     ],
     note: 'The Opus encoding itself is the transcoder provider’s (GAP-MOD04-04, the placeholder GAP-MOD04-15), as for voice prompts; media.process stores its rendition as `review`.',

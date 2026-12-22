@@ -4,8 +4,8 @@ import type { VariantSigner } from '../../member-profile/infrastructure/variant-
 import type { ChatSigner, SignedMedia } from '../application/chat-ports';
 
 // The chat media signer (P-0809, TRX-584; GAP-MOD08-25, GAP-MOD08-55). Since 0077 the member API
-// cannot read another member's chat attachment, so `chat_media_variants()` (migration 0230)
-// answers the renditions of only those the viewer may see. That means a live message's attachment,
+// cannot read another member's chat attachment, so `chat_media_variants()` (migration 0230; 0247
+// adds a voice note's duration, P-0862) answers the renditions of only those the viewer may see. That means a live message's attachment,
 // sent by its owner, in a conversation the viewer takes part in and has not hidden, or the owner's
 // voice note in the viewer's intro session. The asset must be active, approved and not deleted, and
 // is never answered across a block. #400's variant signer then signs the `review` rendition, never
@@ -25,8 +25,13 @@ export const chatMediaSigning =
   async (tx, viewerId, mediaIds) => {
     const ids = [...new Set(mediaIds)];
     if (!signer || ids.length === 0) return NONE;
-    const rows = await tx.execute<{ media_id: string; user_id: string; variants: unknown }>(sql`
-      SELECT media_id::text AS media_id, user_id::text AS user_id, variants
+    const rows = await tx.execute<{
+      media_id: string;
+      user_id: string;
+      variants: unknown;
+      duration_ms: number | null;
+    }>(sql`
+      SELECT media_id::text AS media_id, user_id::text AS user_id, variants, duration_ms
         FROM chat_media_variants(${viewerId}::uuid, ${`{${ids.join(',')}}`}::uuid[])`);
     const signed = new Map<string, SignedMedia>();
     for (const row of rows) {
@@ -36,7 +41,13 @@ export const chatMediaSigning =
         mediaId: row.media_id,
         audience: 'member',
       });
-      if (link) signed.set(row.media_id, { url: link.url, expiresAt: link.expires_at });
+      if (link) {
+        signed.set(row.media_id, {
+          url: link.url,
+          expiresAt: link.expires_at,
+          durationMs: row.duration_ms === null ? null : Number(row.duration_ms),
+        });
+      }
     }
     return signed;
   };

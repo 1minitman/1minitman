@@ -50,6 +50,8 @@ const harness = (
     unreadable?: boolean;
     /** The stored transcript of a chat voice note (P-0804); null: none yet. */
     transcript?: string | null;
+    /** P-0862: an attachment still on its way (processing, moderation pending, no transcript). */
+    notReady?: boolean;
   } = {},
 ) => {
   const calls: Calls = [];
@@ -84,6 +86,10 @@ const harness = (
     voiceTranscript: (_memberId, mediaId) => {
       calls.push({ kind: 'transcript', value: mediaId });
       return Promise.resolve(over.transcript === undefined ? 'hello there' : over.transcript);
+    },
+    mediaNotReady: (_memberId, mediaIds) => {
+      calls.push({ kind: 'ready', value: mediaIds });
+      return Promise.resolve(over.notReady ?? false);
     },
   };
   const reader = {
@@ -391,12 +397,50 @@ describe('the send service', () => {
       text: 'see you soon',
     });
     expect(late.calls.some((c) => c.kind === 'send')).toBe(true);
-    // No transcript yet: 422, nothing checked or sent.
+    // Past the readiness check (P-0862), no transcript means the note is not the sender's chat
+    // voice note: 422, nothing checked or sent.
     const none = harness({ transcript: null });
     expect(
       (await problemOf(() => none.sender.send(ME, CONV, voice(crypto.randomUUID()), 'en')))?.code,
     ).toBe('validation');
     expect(none.calls.some((c) => c.kind === 'abuse' || c.kind === 'send')).toBe(false);
+  });
+
+  test('GAP-MOD08-67 (P-0862): an attachment still on its way is 409 media_not_ready, before any rule check or send; the ids asked are the request’s', async () => {
+    const IMAGE = '0190a8a4-0000-7000-8000-000000000507';
+    const VOICE = '0190a8a4-0000-7000-8000-000000000508';
+    for (const [kind, media] of [
+      ['image', IMAGE],
+      ['voice', VOICE],
+    ] as const) {
+      const waiting = harness({ notReady: true });
+      const problem = await problemOf(() =>
+        waiting.sender.send(
+          ME,
+          CONV,
+          request({
+            client_msg_id: crypto.randomUUID(),
+            kind,
+            body: undefined,
+            attachments: [{ media_id: media, position: 0 }],
+          }),
+          'en',
+        ),
+      );
+      expect({ kind, code: problem?.code, status: problem?.status }).toEqual({
+        kind,
+        code: 'media_not_ready',
+        status: 409,
+      });
+      expect(waiting.calls.find((c) => c.kind === 'ready')!.value).toEqual([media]);
+      expect(waiting.calls.some((c) => ['abuse', 'send', 'transcript'].includes(c.kind))).toBe(
+        false,
+      );
+    }
+    // A text message asks nothing.
+    const text = harness({ notReady: true });
+    await text.sender.send(ME, CONV, request(), 'en');
+    expect(text.calls.some((c) => c.kind === 'ready')).toBe(false);
   });
 
   test('rule 14: warn_receiver sends the message warned, flagged with the matched rules', async () => {

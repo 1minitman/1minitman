@@ -226,6 +226,8 @@ describe('D10 details', () => {
       media_id: `0190f0f0-0000-7000-8000-00000000b${n}00`,
       position: 0,
       url,
+      url_expires_at: url ? '2030-01-01T00:00:00.000Z' : null,
+      duration_ms: null,
       message_id: msg(n, OTHER).id,
       kind: 'image' as const,
       created_at: msg(n, OTHER).created_at,

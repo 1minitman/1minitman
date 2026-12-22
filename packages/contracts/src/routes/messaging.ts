@@ -119,7 +119,7 @@ export const introMessageRoute = createRoute({
   path: '/intros/{id}/message',
   summary: 'Send the one intro message: text or voice note (D6, MF2)',
   description:
-    'One per member per session (`UNIQUE (intro_session_id, sender_id)`; 409 `already_sent`). Text at most `intro.text_max_chars` (ceiling 1,000), or a completed `voice_intro` upload at most `intro.voice_max_seconds` (ceiling 20 s): 422 `validation` with field code `too_long`. 422 `safety_filter` when the filter refuses it; 409 `conversation_not_live` when the intro is not live (rule 3).',
+    'One per member per session (`UNIQUE (intro_session_id, sender_id)`; 409 `already_sent`). Text at most `intro.text_max_chars` (ceiling 1,000), or a completed `voice_intro` upload at most `intro.voice_max_seconds` (ceiling 20 s): 422 `validation` with field code `too_long`. 422 `safety_filter` when the filter refuses it; 409 `conversation_not_live` when the intro is not live (rule 3). 409 `media_not_ready` while the voice note is still being processed, moderated or transcribed (P-0862); 422 for one rejected, of another kind or not the member’s.',
   request: {
     params: IntroIdParamsSchema,
     body: { content: json(IntroMessageRequestSchema), required: true },
@@ -134,6 +134,7 @@ export const introMessageRoute = createRoute({
       'conversation_not_live',
       'not_found',
       'rate_limited',
+      'media_not_ready',
     ),
     200: { description: 'The stored intro message.', content: json(IntroMessageSchema) },
   },
@@ -232,7 +233,7 @@ export const messageSendRoute = createRoute({
   path: '/conversations/{id}/messages',
   summary: 'Send a message (D9)',
   description:
-    'Needs `chat.full` (403 `entitlement`, upsell `D15` Premium; rule 8); effects need `chat.message_effects` and an active effect the sender’s role meets (rule 11). Limited by `messages.user` (30 a minute) and `messages.daily` (1,000 a day; rule 21). A repeat of `client_msg_id` returns the original message with `replayed: true` (rule 22). Failures map to `send_failure_t` (ES6): 422 `safety_filter` (the message is not stored and never auto-resent; rule 14), 403 `conversation_limit` (upsell `D15` Premium or Gold), 403 `restricted` (new threads only; rule 13), 429 `rate_limited`. 409 `conversation_not_live` when the conversation is not open, and also when either member has blocked the other, so a block is never revealed (TRX-257; 1MM-STD-13 §4.5). `body` at most `chat.message_max_chars` (ceiling 2,000).',
+    'Needs `chat.full` (403 `entitlement`, upsell `D15` Premium; rule 8); effects need `chat.message_effects` and an active effect the sender’s role meets (rule 11). Limited by `messages.user` (30 a minute) and `messages.daily` (1,000 a day; rule 21). A repeat of `client_msg_id` returns the original message with `replayed: true` (rule 22). Failures map to `send_failure_t` (ES6): 422 `safety_filter` (the message is not stored and never auto-resent; rule 14), 403 `conversation_limit` (upsell `D15` Premium or Gold), 403 `restricted` (new threads only; rule 13), 429 `rate_limited`. 409 `conversation_not_live` when the conversation is not open, and also when either member has blocked the other, so a block is never revealed (TRX-257; 1MM-STD-13 §4.5). `body` at most `chat.message_max_chars` (ceiling 2,000). 409 `media_not_ready` while an attachment is still being processed, moderated or (a voice note) transcribed (P-0862, GAP-MOD08-67): retry later; 422 `validation` for one rejected, of another kind or not the sender’s.',
   request: {
     params: ConversationIdParamsSchema,
     body: { content: json(SendMessageRequestSchema), required: true },
@@ -248,6 +249,7 @@ export const messageSendRoute = createRoute({
       'rate_limited',
       'conversation_not_live',
       'not_found',
+      'media_not_ready',
     ),
     200: { description: 'The message.', content: json(SendMessageResultSchema) },
   },
