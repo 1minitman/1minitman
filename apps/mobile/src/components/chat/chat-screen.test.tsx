@@ -533,6 +533,17 @@ describe('D9 options', () => {
     });
   });
 
+  it('an unverified member has no verified mark', async () => {
+    calls.page.mockResolvedValue(
+      pageOf([msg(2, OTHER)], {
+        other: { user_id: OTHER, nickname: 'Amaka', photo_url: null, is_verified: false },
+      }),
+    );
+    await open();
+    expect(screen.getByRole('header')).toHaveTextContent('Amaka');
+    expect(screen.queryByTestId('chat.verified')).toBeNull();
+  });
+
   it('without the row (GAP-MOD08-63) the name is a placeholder and there are no options', async () => {
     jest
       .mocked(chatsCalls.conversations)
