@@ -77,6 +77,15 @@ describe('thread calls', () => {
     });
   });
 
+  it('sends a voice note as a voice message with its one attachment (P-0863)', async () => {
+    client.POST.mockResolvedValue({ data: { message: msg(2, ME), replayed: false } });
+    await calls.send(CID, { clientMsgId: 'k5', body: '', replyTo: null, voice: 'v1' });
+    expect(client.POST).toHaveBeenLastCalledWith('/v1/conversations/{id}/messages', {
+      params: at(CID),
+      body: { client_msg_id: 'k5', kind: 'voice', attachments: [{ media_id: 'v1', position: 0 }] },
+    });
+  });
+
   it('deletes, reacts, removes the reaction and marks read', async () => {
     const id = msg(1, OTHER).id;
     client.DELETE.mockResolvedValue({});
@@ -289,6 +298,13 @@ describe('a photo that may still be processing (GAP-MOD08-67)', () => {
     expect(
       mayBeProcessing({ reason: 'validation', fields: [field('body', 'invalid_format')] }),
     ).toBe(false);
+    // An intro voice note's refusal names `media_id` (P-0863).
+    expect(
+      mayBeProcessing({ reason: 'validation', fields: [field('media_id', 'invalid_format')] }),
+    ).toBe(true);
+    expect(mayBeProcessing({ reason: 'validation', fields: [field('media_id', 'too_long')] })).toBe(
+      false,
+    );
     expect(
       mayBeProcessing({
         reason: 'safety_filter',

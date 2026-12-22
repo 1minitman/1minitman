@@ -1,6 +1,7 @@
 import { Button, Text } from '@1minitman/ui-native';
 import { Pressable, View } from 'react-native';
 import { ImageGrid } from '@/components/chat/chat-images';
+import { VoicePlayer } from '@/components/chat/voice-note';
 import { fillMessage } from '@/lib/format';
 import { useTranslate } from '@/lib/i18n';
 import { reactionCounts, type Message } from '@/lib/thread';
@@ -12,6 +13,8 @@ export interface PendingMessage {
   replyTo: string | null;
   /** Uploaded photos (P-0817), sent as an image message. */
   images?: readonly string[];
+  /** An uploaded voice note (P-0863), sent as a voice message. */
+  voice?: string;
   /** `processing`: the API may still be getting a photo ready, so the send is tried again. */
   status: 'sending' | 'processing' | 'failed';
   error: string | null;
@@ -72,6 +75,8 @@ export const MessageRow = ({
   const t = useTranslate();
   const text = messageText(t, message);
   const photos = message.kind === 'image' && !message.deleted_at;
+  const voice = message.kind === 'voice' && !message.deleted_at;
+  const media = photos || voice;
   if (message.kind === 'system' || message.kind === 'intro_recap') {
     return (
       <View className="items-center px-6 py-2" testID={`chat.msg.${message.id}`}>
@@ -115,12 +120,22 @@ export const MessageRow = ({
           </Text>
         ) : null}
         {photos ? <ImageGrid message={message} dataSaver={dataSaver} onBroken={onBroken} /> : null}
-        {photos && !message.body ? null : (
+        {voice ? (
+          <VoicePlayer
+            url={message.attachments[0]?.url ?? null}
+            durationMs={null}
+            label={
+              mine ? t('chat.voice.mine') : fillMessage(t('chat.voice.label'), { name: senderName })
+            }
+            testID={`chat.voice.${message.id}`}
+          />
+        ) : null}
+        {media && !message.body ? null : (
           <Text
             muted={Boolean(message.deleted_at)}
             className={mine && !message.deleted_at ? 'text-inverse-fg' : undefined}
           >
-            {photos ? message.body : text}
+            {media ? message.body : text}
           </Text>
         )}
       </Pressable>
@@ -168,6 +183,11 @@ export const PendingRow = ({
   return (
     <View className="items-end px-4 py-1" testID={`chat.pending.${pending.clientMsgId}`}>
       <View className="max-w-[85%] rounded-lg bg-inverse-bg px-3 py-2 opacity-70">
+        {pending.voice ? (
+          <Text className="text-inverse-fg" testID={`chat.pending.voice.${pending.clientMsgId}`}>
+            {t('chat.voice.pending')}
+          </Text>
+        ) : null}
         {pending.images?.length ? (
           <Text className="text-inverse-fg" testID={`chat.pending.photos.${pending.clientMsgId}`}>
             {fillMessage(t('chat.image.count'), { count: pending.images.length })}
@@ -184,7 +204,7 @@ export const PendingRow = ({
         {failed
           ? (pending.error ?? t('chat.notSent'))
           : pending.status === 'processing'
-            ? t('chat.image.processing')
+            ? t(pending.voice ? 'chat.voice.processing' : 'chat.image.processing')
             : t('chat.sending')}
       </Text>
       {failed ? (

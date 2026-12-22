@@ -28,8 +28,46 @@ jest.mock('@/lib/discovery', () => ({
 }));
 jest.mock('@/lib/intros', () => ({
   ...jest.requireActual('@/lib/intros'),
-  introCalls: { open: jest.fn(), sendText: jest.fn(), decide: jest.fn(), skip: jest.fn() },
+  introCalls: {
+    open: jest.fn(),
+    sendText: jest.fn(),
+    sendVoice: jest.fn(),
+    decide: jest.fn(),
+    skip: jest.fn(),
+  },
 }));
+jest.mock('@/lib/thread', () => ({
+  ...jest.requireActual('@/lib/thread'),
+  MEDIA_WAITS_MS: [1, 1],
+}));
+jest.mock('expo-audio', () => ({
+  useAudioPlayer: () => ({ play: jest.fn(), pause: jest.fn(), seekTo: jest.fn(async () => {}) }),
+  useAudioPlayerStatus: () => ({ playing: false }),
+}));
+jest.mock('@/components/chat/voice-note', () => {
+  const { Pressable, Text } = jest.requireActual('react-native');
+  return {
+    ...jest.requireActual('@/components/chat/voice-note'),
+    VoiceRecorder: ({
+      testID,
+      onUploaded,
+      onCancel,
+    }: {
+      testID: string;
+      onUploaded: (mediaId: string, durationMs: number) => void;
+      onCancel: () => void;
+    }) => (
+      <>
+        <Pressable testID={`${testID}.stubSend`} onPress={() => onUploaded('v1', 3000)}>
+          <Text>send</Text>
+        </Pressable>
+        <Pressable testID={`${testID}.stubCancel`} onPress={onCancel}>
+          <Text>cancel</Text>
+        </Pressable>
+      </>
+    ),
+  };
+});
 const mockBus = createEventBus();
 jest.mock('@/lib/realtime/realtime', () => ({ realtime: () => ({ bus: mockBus }) }));
 
@@ -203,4 +241,71 @@ test('a match without a session has no intro to open', async () => {
   await open();
   expect(screen.getByTestId('intro.unavailable')).toBeOnTheScreen();
   expect(calls.open).not.toHaveBeenCalled();
+});
+
+describe('MF2 voice notes (P-0863)', () => {
+  const voice = (sender: string, url: string | null, durationMs: number) => ({
+    ...message(sender, ''),
+    kind: 'voice' as const,
+    body: null,
+    media_id: '0190f0f0-0000-7000-8000-0000000bb0f1',
+    duration_ms: durationMs,
+    url,
+    url_expires_at: url ? '2026-12-22T12:05:00.000Z' : null,
+  });
+
+  it('their voice note plays, with its length', async () => {
+    calls.open.mockResolvedValue(
+      sessionFixture({ messages: [voice(OTHER, 'https://m.example.test/t.m4a', 9_000)] }),
+    );
+    await open();
+    expect(screen.getByTestId('intro.theirVoice')).toHaveTextContent(/Voice note, 0:09/);
+    expect(screen.getByTestId('intro.theirVoice.play').props.accessibilityLabel).toBe(
+      "Play Amaka's voice note",
+    );
+  });
+
+  it('a recorded note is sent instead of text, and then shows as mine', async () => {
+    calls.sendVoice.mockResolvedValue(voice(ME, 'https://m.example.test/m.m4a', 6_000));
+    await open();
+    await fireEvent.press(screen.getByTestId('intro.voice.open'));
+    expect(screen.queryByTestId('d6-msg')).toBeNull();
+    await fireEvent.press(screen.getByTestId('intro.voice.stubSend'));
+    await flush();
+    expect(calls.sendVoice).toHaveBeenCalledWith(SID, 'v1');
+    expect(screen.getByTestId('intro.myVoice')).toHaveTextContent(/Voice note, 0:06/);
+  });
+
+  it('a note still processing is sent again, then says so; Type instead goes back', async () => {
+    calls.sendVoice.mockRejectedValue(
+      new AppError({
+        reason: 'validation',
+        status: 422,
+        requestId: 'req-1',
+        retry: 'never',
+        fields: [{ path: 'media_id', code: 'invalid_format', message: 'x' }],
+        upsell: null,
+        until: null,
+        retryAfterSeconds: null,
+      }),
+    );
+    await open();
+    await fireEvent.press(screen.getByTestId('intro.voice.open'));
+    await fireEvent.press(screen.getByTestId('intro.voice.stubSend'));
+    for (let i = 0; i < 5; i += 1) await act(() => new Promise((r) => setTimeout(r, 5)));
+    expect(calls.sendVoice).toHaveBeenCalledTimes(3);
+    expect(screen.getByTestId('intro.voice.status')).toHaveTextContent(/still being checked/);
+    await fireEvent.press(screen.getByTestId('intro.voice.stubCancel'));
+    expect(screen.getByTestId('d6-msg')).toBeOnTheScreen();
+  });
+
+  it('a refusal for what the note says is shown, not retried', async () => {
+    calls.sendVoice.mockRejectedValue(problem('safety_filter', 422));
+    await open();
+    await fireEvent.press(screen.getByTestId('intro.voice.open'));
+    await fireEvent.press(screen.getByTestId('intro.voice.stubSend'));
+    await flush();
+    expect(calls.sendVoice).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('intro.voice.error')).toBeOnTheScreen();
+  });
 });
