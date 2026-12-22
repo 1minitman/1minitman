@@ -64,7 +64,7 @@
     "plan": "execution/1MM-EXE-MOD-08-INTRO-CHAT-AND-DIRECT-SPECS.md",
     "state": "API gate passed",
     "since": "21 Dec 2026",
-    "openGaps": 6,
+    "openGaps": 7,
     "lastEntryBefore": "P-0005"
   },
   "MOD-09": {

@@ -5,7 +5,7 @@ import { ProblemError } from '../../../platform/errors';
 import type { Logger } from '../../../platform/logger';
 import type { AbuseRuleEvaluator } from '../../member-identity';
 import { messageSurface, bodyHash, charCount } from '../domain/send';
-import { messageViews, type MessageView } from './chat';
+import { messageView, type MessageView } from './chat';
 import type { ChatReader, ChatSigner } from './chat-ports';
 import { scrubbed } from './scrub';
 import type { PublishToUser, SendLimiter, SendStore } from './send-ports';
@@ -198,8 +198,7 @@ export const createMessageSender = (deps: MessageSenderDeps) => {
       }
       const row = await deps.reader.message(memberId, conversationId, sent.messageId);
       if (!row) throw new Error('sent message not readable');
-      const [message] = await messageViews([row], deps.signer, memberId);
-      if (!message) throw new Error('sent message not readable');
+      const message = await messageView(row, deps.signer);
       // A replay is the original: it was announced when it was first sent.
       if (!sent.replayed) await announce([context.otherUserId, memberId], message);
       return { message, replayed: sent.replayed };
