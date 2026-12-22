@@ -735,11 +735,11 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   // MOD-13 A15 (MOD-13-API-09, P-0587, P-0588, TRX-026): each desk write one audit action; a reveal
   // one row for its kind, naming the field, never its value (rule 24).
   'POST /admin/v1/escalations/{id}/acknowledge': mod13(
-    'acknowledge: sets acknowledged_at, appends acknowledged and writes escalation.acknowledge',
+    'rule 23: acknowledge: sets acknowledged_at, appends acknowledged and writes escalation.acknowledge',
     ['escalation.acknowledge'],
   ),
   'PATCH /admin/v1/escalations/{id}': mod13(
-    'a timeline step: a note writes escalation.note.add; a status step escalation.status.update',
+    'rule 23: a timeline step: a note writes escalation.note.add; a status step escalation.status.update',
     ['escalation.note.add'],
     ['escalation.status.update'],
   ),

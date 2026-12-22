@@ -142,7 +142,7 @@ describe.skipIf(!memberUrl || !ownerUrl)('meet-ups on PostgreSQL', () => {
     ).rejects.toMatchObject({ code: 'illegal_state' });
   });
 
-  test('a group event: counts and the caller’s own RSVP only, a member blocked with the caller not counted (rule 19); join rules through the service', async () => {
+  test('a group event: counts and the caller’s own RSVP only, a member blocked with the caller not counted (blocked pairs, MOD-12 rule 19); join rules through the service', async () => {
     const [host, c, d, blocked] = [
       await person(),
       await person(),

@@ -452,7 +452,7 @@ describe.skipIf(!databaseTestsReady)('the trusted-contact sender', () => {
     expect(sent).toEqual([]);
   });
 
-  test('the share expires share_link.expiry_hours_after hours after the meet-up ends', async () => {
+  test('rule 17: the share expires share_link.expiry_hours_after hours after the meet-up ends', async () => {
     const member = await user('Ada');
     const c = await contact(member, '+2348030000512');
     const m = await meetup(member);
