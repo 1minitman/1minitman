@@ -68,6 +68,8 @@ const SEEDED: [string, string, number, number, number | null][] = [
   ['media.upload', 'account', 30, 3600, null],
   ['reports.user', 'account', 20, 86400, null],
   ['export.user', 'account', 1, 86400, null],
+  // P-0802 (TRX-577, migration 0233): a member's privacy requests, 5 a day.
+  ['privacy.request', 'account', 5, 86400, null],
   ['public.forms', 'ip', 10, 3600, null],
   ['admin.login', 'account_ip', 10, 900, 1800],
   ['admin.search', 'account', 60, 60, null],
