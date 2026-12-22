@@ -106,7 +106,7 @@ function ReportPage() {
         </p>
       )}
       {holds('conversations.read_reported') ? (
-        <EvidenceLauncher key={report.id} report={report} />
+        <EvidenceLauncher key={report.id} source={{ kind: 'report', report }} />
       ) : (
         <p className="mt-3 text-body-sm text-fg-2" data-testid="evidence.no_permission">
           {t('admin.evidence.no_permission')}

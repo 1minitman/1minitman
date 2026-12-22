@@ -89,8 +89,10 @@ describe('the generated registry', () => {
     // public (GAP-MOD05-11); 0066 adds the public
     // discovery.distance_bands_km (TRX-233); 0084 adds chat.voice_max_seconds and
     // chat.images_per_message_max (P-0450); 0111 (P-0503) adds appeals.evidence_max, public. 0113 adds the three public store links (GAP-MOD10-08, TRX-293). 0158 adds groups.reaction_set (GAP-MOD12-36); 0175 adds groups.pinned_max (GAP-MOD12-45).
-    // 0224 adds the public discovery.distance_steps_km (TRX-552, P-0777).
-    expect(PUBLIC_REMOTE_CONFIG_KEYS).toHaveLength(61);
+    // 0224 adds the public discovery.distance_steps_km (TRX-552, P-0777). 0234 adds the public
+    // chat.reaction_set (GAP-MOD08-09, P-0805).
+    expect(PUBLIC_REMOTE_CONFIG_KEYS).toHaveLength(62);
+    expect(PUBLIC_REMOTE_CONFIG_KEYS).toContain('chat.reaction_set');
     expect(PUBLIC_REMOTE_CONFIG_KEYS).toContain('discovery.distance_steps_km');
     expect(PUBLIC_REMOTE_CONFIG_KEYS).toContain('groups.pinned_max');
     expect(PUBLIC_REMOTE_CONFIG_KEYS).toContain('groups.reaction_set');

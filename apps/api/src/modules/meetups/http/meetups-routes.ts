@@ -5,6 +5,7 @@ import {
   meetupCancelRoute,
   meetupCreateRoute,
   meetupDetailRoute,
+  meetupFeedbackRoute,
   meetupProposalRoute,
   meetupRsvpRoute,
 } from '@1minitman/contracts/routes';
@@ -15,8 +16,7 @@ import { idempotent, type IdempotencyStore } from '../../../platform/idempotency
 import type { Meetups } from '../application/meetups';
 
 // EV3, EV4 and GC5's meet-up routes (MOD-13-API-03, P-0555), EV5's check-in and "I need help"
-// (MOD-13-API-04, P-0563). Feedback, trusted contacts and the share read stay docs-only until
-// MOD-13-API-05 to -08 mount them. The check-in, snooze and help routes are exempt from read-only
+// (MOD-13-API-04, P-0563), and EV6's feedback (MOD-13-API-08, P-0768). The check-in, snooze and help routes are exempt from read-only
 // mode (READ_ONLY_EXEMPT_ROUTES) and have no rate limit: a safety answer is never refused for load.
 
 export interface MeetupsRoutesDeps {
@@ -38,7 +38,14 @@ export const mountMeetupsRoutes = (router: Router, deps: MeetupsRoutesDeps): Rou
   router.on('GET', ID, member);
   router.on(
     'POST',
-    [`${ID}/rsvp`, `${ID}/proposals`, `${ID}/cancel`, `${ID}/checkin`, `${ID}/checkin/snooze`],
+    [
+      `${ID}/rsvp`,
+      `${ID}/proposals`,
+      `${ID}/cancel`,
+      `${ID}/checkin`,
+      `${ID}/checkin/snooze`,
+      `${ID}/feedback`,
+    ],
     member,
   );
   router.on('POST', '/safety/help', member);
@@ -95,6 +102,10 @@ export const mountMeetupsRoutes = (router: Router, deps: MeetupsRoutesDeps): Rou
       200,
     ),
   );
+  router.openapi(meetupFeedbackRoute, async (c) => {
+    await need().feedback(currentMember(c).memberId, c.req.valid('param').id, c.req.valid('json'));
+    return c.body(null, 204);
+  });
   router.openapi(safetyHelpRoute, async (c) =>
     c.json((await need().help(currentMember(c).memberId, c.req.valid('json'))) as never, 201),
   );

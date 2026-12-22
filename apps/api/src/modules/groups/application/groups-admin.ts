@@ -2,7 +2,8 @@ import type { z } from 'zod';
 import type { AdminGroupsQuerySchema } from '@1minitman/contracts';
 import type { Logger } from '../../../platform/logger';
 import type { AuditContext, Scope } from '../../admin-access';
-import type { GroupPublish } from './groups-messages';
+import type { GroupsFlags } from './groups-ports';
+import { flagGatedPublish, type GroupPublish } from './groups-messages';
 import { membershipView } from './groups-membership';
 import type { AudienceMember } from './groups-manage';
 
@@ -10,7 +11,9 @@ import type { AudienceMember } from './groups-manage';
 // -20, -22; TRX-369). One permission, `groups.moderate`, scoped by the group's country (its city's,
 // else its owner's) and city; a group outside the admin's scopes is 404 (rule 21). Every write
 // carries a reason and writes its audit event in the same transaction; no route returns a message
-// body (rule 22). After a change, group.updated goes to every active member with their own row.
+// body (rule 22). After a change, group.updated goes to every active member with their own row,
+// unless `groups.enabled` is off for that member: rule 1 is member-facing (DECIDED, api-coordinator,
+// 22 Dec 2026), so these routes keep working with the flag off and only the frames wait.
 
 /** The admin acting, as every A18 call carries it. */
 export interface GroupsAdminActor {
@@ -46,9 +49,12 @@ export interface GroupsAdminDeps {
   store: GroupsAdminStore;
   publish: GroupPublish;
   logger: Logger;
+  /** Rule 1 (member-facing): no frame to a member while `groups.enabled` is off for them. */
+  flags: GroupsFlags;
 }
 
 export const createGroupsAdmin = (deps: GroupsAdminDeps) => {
+  const publish = flagGatedPublish(deps.flags, deps.publish);
   /** group.updated to each active member, with their own membership; best effort. */
   const announce = async (groupId: string) => {
     try {
@@ -56,7 +62,7 @@ export const createGroupsAdmin = (deps: GroupsAdminDeps) => {
       if (!audience) return;
       for (const member of audience.members) {
         try {
-          await deps.publish(member.userId, {
+          await publish(member.userId, {
             type: 'group.updated',
             data: {
               group_id: groupId,

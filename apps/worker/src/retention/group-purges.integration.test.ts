@@ -119,7 +119,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge MOD-12 pa
     const expired = await checkin(m, false);
     const recent = await group(GROUP_DAYS_AFTER_DELETE - 1);
     const live = await group(null);
-    expect(await purge([old.id, recent.id, live.id])).toEqual({ groups: 1, held: 0 });
+    expect(await purge([old.id, recent.id, live.id])).toEqual({ groups: 1, requests: 0, held: 0 });
     expect(await exists('groups', 'id', old.id)).toBe(false);
     expect(await exists('group_rules', 'group_id', old.id)).toBe(false);
     expect(await exists('group_messages', 'group_id', old.id)).toBe(false);
@@ -128,7 +128,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge MOD-12 pa
     expect(await exists('groups', 'id', recent.id)).toBe(true);
     expect(await exists('groups', 'id', live.id)).toBe(true);
     // A second run finds nothing more.
-    expect(await purge([old.id, recent.id, live.id])).toEqual({ groups: 0, held: 0 });
+    expect(await purge([old.id, recent.id, live.id])).toEqual({ groups: 0, requests: 0, held: 0 });
   });
 
   test('held: a check-in location not yet purged, an open escalation, a hold on a member who checked in', async () => {
@@ -148,14 +148,14 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge MOD-12 pa
     await checkin(await meetup(memberHeld.id), false, heldMember);
     await hold('user', heldMember);
     const ids = [located.id, escalated.id, memberHeld.id];
-    expect(await purge(ids)).toEqual({ groups: 0, held: 3 });
+    expect(await purge(ids)).toEqual({ groups: 0, requests: 0, held: 3 });
     for (const id of ids) expect(await exists('groups', 'id', id)).toBe(true);
     // Once the escalation is resolved, that group goes.
     await owner`
       UPDATE safety_escalations
          SET status = 'resolved', resolved_at = now(), outcome = 'member_safe'
        WHERE id = ${esc!.id}::uuid`;
-    expect(await purge(ids)).toEqual({ groups: 1, held: 2 });
+    expect(await purge(ids)).toEqual({ groups: 1, requests: 0, held: 2 });
     expect(await exists('groups', 'id', escalated.id)).toBe(false);
   });
 
@@ -180,10 +180,10 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge MOD-12 pa
     );
     cases.push(c!.id);
     const ids = [owned.id, reported.id, messageReported.id, meetupReported.id, underReview.id];
-    expect(await purge(ids)).toEqual({ groups: 0, held: 5 });
+    expect(await purge(ids)).toEqual({ groups: 0, requests: 0, held: 5 });
     // Once the case is no longer open (here: gone), it keeps nothing.
     await owner`DELETE FROM moderation_cases WHERE id = ${c!.id}::uuid`;
-    expect(await purge(ids)).toEqual({ groups: 1, held: 4 });
+    expect(await purge(ids)).toEqual({ groups: 1, requests: 0, held: 4 });
   });
 
   // Coordinator, 21 Dec 2026 (review of #758): a member's membership rows and messages are their
@@ -226,10 +226,58 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge MOD-12 pa
     const rejected = await group(100);
     await hold('user', await member(rejected.id, 'active'), 'rejected');
     const ids = [authored.id, authoredPending.id, leftGroup.id, pendingHold.id, rejected.id];
-    expect(await purge(ids)).toEqual({ groups: 1, held: 4 });
+    expect(await purge(ids)).toEqual({ groups: 1, requests: 0, held: 4 });
     expect(await exists('groups', 'id', rejected.id)).toBe(false);
     for (const id of [authored.id, authoredPending.id, leftGroup.id, pendingHold.id]) {
       expect(await exists('groups', 'id', id)).toBe(true);
+    }
+  });
+
+  test('GAP-MOD12-13 (P-0835): a group with group-member DM requests is purged without error; the requests go, the chats they opened stay; a held sender keeps the group', async () => {
+    const conversations: string[] = [];
+    /** A group-member DM request in `group` and the chat it opened (`status` decides responded_at). */
+    const request = async (
+      groupId: string,
+      status: 'pending' | 'accepted',
+      sender = crypto.randomUUID(),
+    ) => {
+      const recipient = crypto.randomUUID();
+      const [a, b] = sender < recipient ? [sender, recipient] : [recipient, sender];
+      const conversation = crypto.randomUUID();
+      const id = crypto.randomUUID();
+      await raw(async (tx) => {
+        await tx`
+          INSERT INTO conversations (id, kind, user_a, user_b, state)
+          VALUES (${conversation}::uuid, 'group_dm', ${a}::uuid, ${b}::uuid,
+                  ${status === 'accepted' ? 'open' : 'request'}::conversation_state_t)`;
+        await tx`
+          INSERT INTO dm_requests (id, conversation_id, sender_id, recipient_id, kind, note, group_id,
+                                   status, responded_at, created_at)
+          VALUES (${id}::uuid, ${conversation}::uuid, ${sender}::uuid, ${recipient}::uuid,
+                  'group_member', 'Hi from the group', ${groupId}::uuid, ${status}::dm_status_t,
+                  ${status === 'accepted' ? ago(40) : null}::timestamptz, ${ago(45)}::timestamptz)`;
+      });
+      conversations.push(conversation);
+      return { id, conversation };
+    };
+    try {
+      const gone = await group(GROUP_DAYS_AFTER_DELETE + 5);
+      const pending = await request(gone.id, 'pending');
+      const accepted = await request(gone.id, 'accepted');
+      const kept = await group(GROUP_DAYS_AFTER_DELETE + 5);
+      const heldSender = crypto.randomUUID();
+      const heldRequest = await request(kept.id, 'accepted', heldSender);
+      await hold('user', heldSender);
+      expect(await purge([gone.id, kept.id])).toEqual({ groups: 1, requests: 2, held: 1 });
+      expect(await exists('groups', 'id', gone.id)).toBe(false);
+      for (const r of [pending, accepted]) {
+        expect(await exists('dm_requests', 'id', r.id)).toBe(false);
+        expect(await exists('conversations', 'id', r.conversation)).toBe(true);
+      }
+      expect(await exists('groups', 'id', kept.id)).toBe(true);
+      expect(await exists('dm_requests', 'id', heldRequest.id)).toBe(true);
+    } finally {
+      await owner`DELETE FROM conversations WHERE id = ANY (${`{${conversations.join(',')}}`}::uuid[])`;
     }
   });
 

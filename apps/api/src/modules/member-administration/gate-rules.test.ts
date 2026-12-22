@@ -125,7 +125,7 @@ const GATE_RULES: Record<number, Row> = {
       'apps/api/src/modules/messaging/send.integration.test.ts › rules 8 and 13: the last slot is taken once under a race; a restriction stops new threads, not replies',
       'packages/db/src/direct-specs.test.ts › a restriction from Direct Specs refuses; a prompt answer must be the target’s, approved',
       'apps/api/src/modules/messaging/direct-specs.test.ts › each refusal of the function has its answer; a block is a 404, never told',
-      'apps/api/src/modules/groups/groups-messages.integration.test.ts › a post refused: outside the group, invite-only, paused, admins only, restricted, too long, blank, a reply elsewhere, a blocked owner',
+      'apps/api/src/modules/groups/groups-messages.integration.test.ts › rules 10–12: a post refused: outside the group, invite-only, paused, admins only (rule 10), restricted (rule 11), too long or blank (rule 12), a reply elsewhere, a blocked owner',
       'apps/api/src/modules/discovery/deck.test.ts › restricted from discovery is 403 restricted before anything else',
       'apps/api/src/modules/discovery/reactions.integration.test.ts › a live restriction on discovery or new_conversations is 403 restricted; others allowed',
       'packages/db/src/spotlight.test.ts › eligible: verified Premium or Gold, active, visible, not opted out, not restricted',

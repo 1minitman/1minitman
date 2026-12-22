@@ -164,12 +164,12 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   // MOD-10 A21 changes (MOD-10-API-10c, P-0528, TRX-311): approval-gated (plans.manage).
   'POST /admin/v1/prices': gated(
     'billing.price.create',
-    `${BILLING}A21 price change: approved by a second admin, one new version with the current store id; a retry writes nothing`,
+    `${BILLING}rule 17: A21 price change: approved by a second admin, one new version with the current store id; a retry writes nothing`,
     'MOD-10',
   ),
   'POST /admin/v1/prices/{id}/close': gated(
     'billing.price.close',
-    `${BILLING}A21 price change: approved by a second admin, one new version with the current store id; a retry writes nothing`,
+    `${BILLING}rule 17: A21 price change: approved by a second admin, one new version with the current store id; a retry writes nothing`,
     'MOD-10',
   ),
   'PUT /admin/v1/entitlements/matrix': gated(
@@ -997,6 +997,24 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   'POST /admin/v1/cms/redirects': mod15('cms.redirect.create'),
   'PATCH /admin/v1/cms/redirects/{id}': mod15('cms.redirect.update'),
   'DELETE /admin/v1/cms/redirects/{id}': mod15('cms.redirect.delete'),
+  // MOD-15-API-05 (P-0769, TRX-544): the media library. An upload and an edit are one audited
+  // transaction; complete writes its outcome once (ready, or rejected on a mismatch), and a
+  // repeat, or an upload not yet arrived, writes none.
+  'POST /admin/v1/cms/media/upload-url': {
+    module: 'MOD-15',
+    writes: [['cms.media.upload'], []],
+    proof: "MOD-15's own tests (cms/media.integration.test.ts)",
+  },
+  'POST /admin/v1/cms/media/{id}/complete': {
+    module: 'MOD-15',
+    writes: [['cms.media.complete'], []],
+    proof: "MOD-15's own tests (cms/media.integration.test.ts)",
+  },
+  'PATCH /admin/v1/cms/media/{id}': {
+    module: 'MOD-15',
+    writes: [['cms.media.update'], []],
+    proof: "MOD-15's own tests (cms/media.integration.test.ts)",
+  },
   // MOD-16-API-01b (P-0583, TRX-368; GAP-MOD16-18): the native review of a pcm or fr draft.
   'POST /admin/v1/legal/{id}/native-review': {
     module: 'MOD-16',
@@ -1454,7 +1472,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus MOD-17-API-04's IP rule create and change requests (P-0773).
     // Plus the detection proposal and dismissal (P-0781).
     // Plus MOD-10-API-10d's A19 billing and A23 revenue export requests (P-0529).
-    expect(writes.length).toBe(262);
+    // Plus MOD-15-API-05's three media library writes: upload, complete and edit (P-0769).
+    expect(writes.length).toBe(265);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

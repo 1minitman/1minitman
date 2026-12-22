@@ -211,6 +211,16 @@ describe('web checkout', () => {
     expect(await reasonOf(checkout.subscribe(caller, 'gold'))).toBe('dependency_unavailable');
   });
 
+  test('rule 6 (P-0818): Gold, like Premium, needs a verified (Black Badge) member', async () => {
+    const unverified = harness({ facts: { verified: false } }).checkout;
+    for (const plan of ['premium', 'gold'] as const) {
+      expect({ plan, reason: await reasonOf(unverified.subscribe(caller, plan)) }).toEqual({
+        plan,
+        reason: 'verification_required',
+      });
+    }
+  });
+
   test('not configured, no web address, or no e-mail: refused before Flutterwave is asked', async () => {
     expect(await reasonOf(harness({ client: false }).checkout.checkout(caller))).toBe(
       'dependency_unavailable',
@@ -486,6 +496,36 @@ describe('routes', () => {
     expect(plan.status).toBe(200);
     // billing.checkout allows 3 in this test's policy, the replay included: the fourth is 429.
     expect((await post(app, 'subscription', { plan: 'premium' })).status).toBe(429);
+  });
+
+  test('rule 20 (P-0818): every web payment route needs an Idempotency-Key (400 idempotency_key_required)', async () => {
+    for (const [path, body] of [
+      ['checkout', { product: 'black_badge' }],
+      ['subscription', { plan: 'premium' }],
+      ['subscription/change', { plan: 'gold' }],
+      ['subscription/cancel', { reasons: ['met'] }],
+      ['subscription/payment-method', {}],
+    ] as const) {
+      const app = (await appWith(
+        harness({ live: { status: 'grace' } }).checkout,
+      )) as unknown as Router;
+      const res = await post(app, path, body, null);
+      expect({ path, status: res.status, reason: await reason(res) }).toEqual({
+        path,
+        status: 400,
+        reason: 'idempotency_key_required',
+      });
+    }
+  });
+
+  test('rule 1 (P-0818): the Black Badge is never a plan: no route starts or changes a subscription to it', async () => {
+    const app = (await appWith(
+      harness({ live: { status: 'active' } }).checkout,
+    )) as unknown as Router;
+    for (const path of ['subscription', 'subscription/change']) {
+      const res = await post(app, path, { plan: 'black_badge' });
+      expect({ path, status: res.status }).toEqual({ path, status: 422 });
+    }
   });
 
   test('refusals: web only, validation, unauthenticated, not configured', async () => {

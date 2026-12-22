@@ -162,7 +162,7 @@ describe('the membership routes', () => {
     ]);
   });
 
-  test('the flag off is 404 feature_disabled; no service is 503; a malformed id is 422', async () => {
+  test('rule 1: the flag off is 404 feature_disabled; no service is 503; a malformed id is 422', async () => {
     expect([
       await call(appWith({}, false), 'POST', `/v1/groups/${G}/join`),
       await call(appWith(null), 'POST', `/v1/groups/${G}/join`),

@@ -97,7 +97,7 @@ const action = (
 export const adminGroupApproveRoute = action(
   'approve',
   'Approve a group',
-  '`pending_review` → `active`; closes the `group_review` case with `approve_group`, writes N32 to the owner and releases stored invites. Audit `group.approve`.',
+  '`pending_review` → `active`; closes the `group_review` case with `approve_group`, writes N32 to the owner. No invite is stored for a group in review, so none is released (GAP-MOD12-34). Audit `group.approve`.',
   ['not_pending'],
 );
 export const adminGroupPauseRoute = action(

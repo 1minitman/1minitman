@@ -5,6 +5,7 @@ import type { ActionsStore, SettingsPatch } from './actions-ports';
 import { participantView, READ_RECEIPTS_ENTITLEMENT } from './chat';
 import type { ChatReader } from './chat-ports';
 import type { PublishToUser } from './send-ports';
+import { reactionAllowed } from '../domain/reactions';
 
 // `POST /v1/conversations/{id}/read`, `PATCH /v1/conversations/{id}`, `PUT` and `DELETE
 // /v1/messages/{id}/reaction` and `DELETE /v1/messages/{id}` (MOD-08-API-07, P-0451; rules 12 and
@@ -17,6 +18,8 @@ export interface ConversationActionsDeps {
   entitlements: EntitlementResolver;
   publish: PublishToUser;
   logger: Logger;
+  /** `chat.reaction_set` as it stands now (P-0805): the owner's list, or null while not set. */
+  reactionSet: () => Promise<unknown>;
 }
 
 export const createConversationActions = (deps: ConversationActionsDeps) => {
@@ -93,10 +96,19 @@ export const createConversationActions = (deps: ConversationActionsDeps) => {
 
     /**
      * One emoji per member per message; a second PUT with another emoji replaces it. The same emoji
-     * again is a replay (rule 22, P-0798): the original reaction, and nothing announced.
+     * again is a replay (rule 22, P-0798): the original reaction, and nothing announced. The emoji
+     * must be in `chat.reaction_set`, or while that is not set be a single emoji (P-0805): else 422.
      */
     async setReaction(memberId: string, messageId: string, emoji: string) {
       const found = await target(memberId, messageId, true);
+      // P-0805 (GAP-MOD08-09): the owner's set once it is set; until then one emoji grapheme.
+      if (!reactionAllowed(emoji, await deps.reactionSet())) {
+        throw new ProblemError('validation', {
+          errors: [
+            { path: 'emoji', code: 'not_allowed', message: 'This reaction is not available.' },
+          ],
+        });
+      }
       const row = await deps.store.setReaction(memberId, found, emoji);
       if (!row.replayed) {
         await announce([found.otherUserId, memberId], 'message.reaction', {

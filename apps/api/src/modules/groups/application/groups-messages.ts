@@ -231,6 +231,18 @@ export const announceGroupFrame = async (
   }
 };
 
+/**
+ * Rule 1, member-facing (DECIDED, api-coordinator, 22 Dec 2026): a frame reaches a member only
+ * while `groups.enabled` is on for them. Staff writes and MOD-13's cards still happen with the flag
+ * off, so moderation goes on; only the frames are held back.
+ */
+export const flagGatedPublish =
+  (flags: GroupsFlags, publish: GroupPublish): GroupPublish =>
+  async (userId, frame) => {
+    if (!(await flags.isOn(GROUPS_ENABLED_FLAG, { userId }))) return;
+    await publish(userId, frame);
+  };
+
 export const createGroupsMessages = (deps: GroupsMessagesDeps) => {
   const enabled = async (memberId: string) => {
     if (!(await deps.flags.isOn(GROUPS_ENABLED_FLAG, { userId: memberId }))) {
@@ -268,7 +280,8 @@ export const createGroupsMessages = (deps: GroupsMessagesDeps) => {
             });
           }
         }
-        // Rule 11: 30 posts a minute (group_messages.user, 0134).
+        // The post rate limit, 30 a minute (group_messages.user, 0134; GAP-MOD12-04). Rule 11 is the
+        // group_posts restriction, which the definer refuses as `restricted`.
         const check = await deps.limit('group_messages.user', memberId);
         if (check.outcome === 'limited' || check.outcome === 'locked') {
           throw new ProblemError('rate_limited', { retry_after_seconds: check.retryAfterSeconds });

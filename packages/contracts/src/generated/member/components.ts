@@ -1919,6 +1919,31 @@ export interface components {
              */
             expires_at: string;
         };
+        MemberPrivacyRequest: {
+            public_ref: string;
+            kind: components["schemas"]["PrivacyRequestKind"];
+            field: string | null;
+            status: components["schemas"]["PrivacyRequestStatus"];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            due_at: string;
+            /** Format: date-time */
+            completed_at: string | null;
+        };
+        /** @enum {string} */
+        PrivacyRequestKind: "access" | "export" | "rectify" | "erase_account" | "erase_sensitive" | "object" | "restrict_processing";
+        /** @enum {string} */
+        PrivacyRequestStatus: "open" | "in_progress" | "completed" | "rejected" | "withdrawn";
+        MemberPrivacyRequestCreate: {
+            /** @enum {string} */
+            kind: "access" | "rectify" | "object" | "restrict_processing" | "erase_account";
+            /** @enum {string} */
+            field?: "birth_date" | "other";
+        };
+        MemberPrivacyRequests: {
+            items: components["schemas"]["MemberPrivacyRequest"][];
+        };
         TrustedContacts: {
             items: components["schemas"]["TrustedContact"][];
         };
@@ -2755,6 +2780,8 @@ export interface components {
             duration_ms: number | null;
         } | null;
         SpecProfilePrompt: {
+            /** Format: uuid */
+            id: string;
             position: number;
             prompt_id: number;
             text_key: string;

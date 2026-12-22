@@ -67,6 +67,7 @@ const specs = (role: string, row: SpecProfileRow | null = SPEC_ROW) => {
     prompts: () =>
       Promise.resolve([
         {
+          id: '0193b3a0-0000-7000-8000-0000000000a1',
           position: 1,
           promptId: 4,
           textKey: 'prompt.weekend',

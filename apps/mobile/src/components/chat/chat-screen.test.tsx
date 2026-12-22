@@ -1,0 +1,513 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import * as Clipboard from 'expo-clipboard';
+import { Alert } from 'react-native';
+import ChatScreen from '@/app/chat/[id]';
+import { CONVERSATIONS_KEY, chatsCalls, type ConversationRow } from '@/lib/chats';
+import { useConfigStore } from '@/lib/config';
+import { AppError } from '@/lib/errors';
+import { useNetworkStore } from '@/lib/network';
+import { useFlagsStore } from '@/stores/flags';
+import { profileCalls } from '@/lib/profile';
+import { createEventBus } from '@/lib/realtime/event-bus';
+import { settingsCalls } from '@/lib/settings';
+import { threadCalls } from '@/lib/thread';
+import { CID, ME, NOW, OTHER, msg, pageOf } from '@/lib/thread.test-support';
+
+// MOD-08-MOB-03 (P-0813): D9 against a stand-in API, socket, router and clipboard.
+const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn() };
+jest.mock('expo-router', () => ({
+  useRouter: () => mockRouter,
+  useLocalSearchParams: () => ({ id: '0190f0f0-0000-7000-8000-00000000c001' }),
+  useFocusEffect: jest.fn(),
+  Stack: { Screen: () => null },
+}));
+jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn(), getStringAsync: jest.fn() }));
+jest.mock('@/lib/sentry', () => ({ reportError: jest.fn() }));
+let mockIds = 0;
+jest.mock('@/lib/id', () => ({
+  uuidv7: () => `0190f0f0-0000-7000-8000-00000000k${(mockIds += 1)}`,
+}));
+jest.mock('@/lib/thread', () => ({
+  ...jest.requireActual('@/lib/thread'),
+  threadCalls: {
+    page: jest.fn(),
+    send: jest.fn(),
+    remove: jest.fn(),
+    react: jest.fn(),
+    unreact: jest.fn(),
+    read: jest.fn(),
+    search: jest.fn(),
+  },
+}));
+jest.mock('@/lib/chats', () => ({
+  ...jest.requireActual('@/lib/chats'),
+  chatsCalls: { conversations: jest.fn(), freshMatches: jest.fn() },
+}));
+jest.mock('@/lib/settings', () => ({
+  ...jest.requireActual('@/lib/settings'),
+  settingsCalls: { me: jest.fn() },
+}));
+jest.mock('@/lib/profile', () => ({
+  ...jest.requireActual('@/lib/profile'),
+  profileCalls: { entitlements: jest.fn() },
+}));
+const mockBus = createEventBus();
+const mockSend = jest.fn();
+jest.mock('@/lib/realtime/realtime', () => ({
+  realtime: () => ({ bus: mockBus, send: mockSend }),
+  useRealtimePoll: () => false,
+}));
+
+const calls = jest.mocked(threadCalls);
+const ROW: ConversationRow = {
+  conversation_id: CID,
+  kind: 'match',
+  state: 'open',
+  other_user_id: OTHER,
+  other_nickname: 'Amaka',
+  other_photo_url: null,
+  last_message_at: null,
+  last_message_preview: null,
+  unread_count: 1,
+  holds_slot: true,
+  muted: false,
+  read_only_reason: null,
+};
+const problem = (reason: string, status: number) =>
+  new AppError({
+    reason,
+    status,
+    requestId: 'req-1',
+    retry: 'never',
+    fields: [],
+    upsell: null,
+    until: null,
+    retryAfterSeconds: null,
+  });
+const plan = (full: boolean) =>
+  ({
+    role: 'member',
+    plan: 'gold',
+    is_verified: true,
+    is_restricted: false,
+    entitlements: { 'chat.full': full },
+  }) as never;
+const flush = async () => {
+  for (let i = 0; i < 3; i += 1) await act(() => new Promise((r) => setTimeout(r, 0)));
+};
+let client: QueryClient;
+const open = async () => {
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  await render(
+    <QueryClientProvider client={client}>
+      <ChatScreen />
+    </QueryClientProvider>,
+  );
+  await flush();
+};
+const emit = async (event: string, data: unknown) => {
+  await act(() => mockBus.emit(event, data));
+  await flush();
+};
+const type = async (text: string) => fireEvent.changeText(screen.getByTestId('d9-msg'), text);
+const sendNow = async () => {
+  await fireEvent.press(screen.getByTestId('chat.send'));
+  await flush();
+};
+const actionsOn = async (id: string) => {
+  await fireEvent(screen.getByTestId(`chat.msg.${id}`), 'longPress');
+};
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockBus.clear();
+  mockIds = 0;
+  jest.spyOn(Date, 'now').mockReturnValue(NOW);
+  useNetworkStore.setState({ online: true });
+  useFlagsStore.getState().reset();
+  useConfigStore.setState({ config: null });
+  mockSend.mockResolvedValue({});
+  calls.page.mockResolvedValue(pageOf([msg(2, OTHER), msg(1, ME)]));
+  calls.read.mockResolvedValue();
+  jest.mocked(chatsCalls.conversations).mockResolvedValue({
+    items: [ROW],
+    next_cursor: null,
+    has_more: false,
+  });
+  jest.mocked(settingsCalls.me).mockResolvedValue({ id: ME } as never);
+  jest.mocked(profileCalls.entitlements).mockResolvedValue(plan(true));
+});
+
+describe('D9 thread', () => {
+  it('shows the messages with sender and time, the name in the header, and reads up to the newest', async () => {
+    await open();
+    expect(screen.getByTestId('screen.D9')).toBeOnTheScreen();
+    expect(screen.getByRole('header')).toHaveTextContent('Amaka');
+    expect(screen.getByTestId(`chat.msg.${msg(2, OTHER).id}`).props.accessibilityLabel).toMatch(
+      /^Amaka, \d{2}:\d{2}, Message 2$/,
+    );
+    expect(screen.getByTestId(`chat.msg.${msg(1, ME).id}`).props.accessibilityLabel).toMatch(
+      /^You, \d{2}:\d{2}, Message 1$/,
+    );
+    expect(calls.read).toHaveBeenCalledTimes(1);
+    expect(calls.read).toHaveBeenCalledWith(CID, msg(2, OTHER).id);
+  });
+
+  it('does not mark read again what is already read', async () => {
+    calls.page.mockResolvedValue(
+      pageOf([msg(2, OTHER)], {
+        participant: { ...pageOf([]).participant, last_read_message_id: msg(2, OTHER).id },
+      }),
+    );
+    await open();
+    expect(calls.read).not.toHaveBeenCalled();
+  });
+
+  it('an empty thread says hello; a missing one says it is gone, with no retry', async () => {
+    calls.page.mockResolvedValue(pageOf([]));
+    await open();
+    expect(screen.getByTestId('chat.empty')).toHaveTextContent(
+      'No messages yet. Say hello to Amaka.',
+    );
+    await screen.unmount();
+    calls.page.mockRejectedValue(problem('not_found', 404));
+    await open();
+    expect(screen.getByTestId('chat.error')).toHaveTextContent(
+      "This chat isn't available any more.",
+    );
+    expect(screen.queryByTestId('chat.retry')).toBeNull();
+  });
+
+  it('earlier messages load with `before`', async () => {
+    calls.page.mockImplementation(async (_id, before) =>
+      before ? pageOf([msg(0, OTHER)]) : pageOf([msg(2, OTHER)], { next_before: 'b1' }),
+    );
+    await open();
+    await fireEvent.press(screen.getByTestId('chat.earlier'));
+    await flush();
+    expect(calls.page).toHaveBeenLastCalledWith(CID, 'b1');
+    expect(screen.getByTestId(`chat.msg.${msg(0, OTHER).id}`)).toBeOnTheScreen();
+    expect(screen.queryByTestId('chat.earlier')).toBeNull();
+  });
+
+  it('Gold: "Seen" under my newest message once the other has read it', async () => {
+    calls.page.mockResolvedValue(
+      pageOf([msg(2, ME), msg(1, OTHER)], {
+        read_watermark: { user_id: OTHER, last_read_message_id: null, last_read_at: null },
+      }),
+    );
+    await open();
+    expect(
+      screen.getByTestId(`chat.time.${msg(2, ME).id}`, { includeHiddenElements: true }),
+    ).not.toHaveTextContent(/Seen/);
+    await emit('read.updated', {
+      conversation_id: CID,
+      user_id: OTHER,
+      last_read_message_id: msg(2, ME).id,
+      last_read_at: new Date(NOW).toISOString(),
+    });
+    expect(
+      screen.getByTestId(`chat.time.${msg(2, ME).id}`, { includeHiddenElements: true }),
+    ).toHaveTextContent(/Seen$/);
+    expect(screen.getByTestId(`chat.msg.${msg(2, ME).id}`).props.accessibilityLabel).toMatch(
+      /, Seen$/,
+    );
+  });
+
+  it('a warned message from the other member carries the warning; my own does not', async () => {
+    calls.page.mockResolvedValue(
+      pageOf([
+        msg(2, OTHER, { safety_verdict: 'warned' }),
+        msg(1, ME, { safety_verdict: 'warned' }),
+      ]),
+    );
+    await open();
+    expect(screen.getByTestId(`chat.warned.${msg(2, OTHER).id}`)).toHaveTextContent(
+      /may not be safe/,
+    );
+    expect(screen.queryByTestId(`chat.warned.${msg(1, ME).id}`)).toBeNull();
+  });
+
+  it('server lines, kinds not shown yet and deleted messages read as text', async () => {
+    calls.page.mockResolvedValue(
+      pageOf([
+        msg(4, null, { kind: 'system', body: 'You matched' }),
+        msg(3, OTHER, { kind: 'voice', body: null }),
+        msg(2, OTHER, { body: null, deleted_at: new Date(NOW).toISOString() }),
+      ]),
+    );
+    await open();
+    expect(screen.getByTestId(`chat.msg.${msg(4, null).id}`)).toHaveTextContent('You matched');
+    expect(screen.getByText('Voice note')).toBeOnTheScreen();
+    expect(screen.getByText('Message deleted')).toBeOnTheScreen();
+  });
+});
+
+describe('D9 sending', () => {
+  it('sends with a client id and the reply; the sent message takes the pending one’s place', async () => {
+    let finish: (value: never) => void = () => {};
+    calls.send.mockReturnValue(new Promise((r) => (finish = r)));
+    await flush();
+    await open();
+    await actionsOn(msg(2, OTHER).id);
+    await fireEvent.press(screen.getByTestId('chat.reply'));
+    expect(screen.getByTestId('chat.replying')).toHaveTextContent(/^Replying to: Message 2/);
+    const invalidate = jest.spyOn(client, 'invalidateQueries');
+    await type('  Hello there ');
+    await sendNow();
+    const sent = {
+      clientMsgId: '0190f0f0-0000-7000-8000-00000000k1',
+      body: 'Hello there',
+      replyTo: msg(2, OTHER).id,
+    };
+    expect(calls.send).toHaveBeenCalledWith(CID, expect.objectContaining(sent));
+    expect(screen.getByTestId(`chat.pending.status.${sent.clientMsgId}`)).toHaveTextContent(
+      'Sending…',
+    );
+    expect(screen.getByTestId('d9-msg').props.value).toBe('');
+    expect(screen.queryByTestId('chat.replying')).toBeNull();
+    await act(async () =>
+      finish({
+        message: msg(3, ME, { body: 'Hello there', reply_to_id: msg(2, OTHER).id }),
+        replayed: false,
+      } as never),
+    );
+    await flush();
+    expect(screen.queryByTestId(`chat.pending.${sent.clientMsgId}`)).toBeNull();
+    expect(screen.getByTestId(`chat.quote.${msg(3, ME).id}`)).toHaveTextContent('Message 2');
+    // The list's own row moves too.
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: CONVERSATIONS_KEY });
+  });
+
+  it('a send that fails offers Retry, which sends the same client id again', async () => {
+    calls.send.mockRejectedValueOnce(problem('internal', 500));
+    calls.send.mockResolvedValueOnce({ message: msg(3, ME, { body: 'Hi' }), replayed: true });
+    await open();
+    await type('Hi');
+    await sendNow();
+    const key = '0190f0f0-0000-7000-8000-00000000k1';
+    expect(screen.getByTestId(`chat.pending.status.${key}`)).not.toHaveTextContent('Sending…');
+    await fireEvent.press(screen.getByTestId(`chat.retry.${key}`));
+    await flush();
+    expect(calls.send).toHaveBeenCalledTimes(2);
+    expect(calls.send.mock.calls[1]![1]).toMatchObject({ clientMsgId: key, body: 'Hi' });
+    expect(screen.queryByTestId(`chat.pending.${key}`)).toBeNull();
+    expect(screen.getByTestId(`chat.msg.${msg(3, ME).id}`)).toBeOnTheScreen();
+  });
+
+  it('a safety refusal gives the text back with the reason and is never sent again by itself', async () => {
+    calls.send.mockRejectedValue(problem('safety_filter', 422));
+    await open();
+    await type('something');
+    await sendNow();
+    expect(screen.getByTestId('d9-msg').props.value).toBe('something');
+    expect(screen.getByTestId('d9-msg.error')).toBeOnTheScreen();
+    expect(screen.queryByTestId('chat.retry.0190f0f0-0000-7000-8000-00000000k1')).toBeNull();
+    await flush();
+    expect(calls.send).toHaveBeenCalledTimes(1);
+  });
+
+  it('a conversation no longer live closes the composer; so does the close event', async () => {
+    calls.send.mockRejectedValue(problem('conversation_not_live', 409));
+    await open();
+    await type('Hi');
+    await sendNow();
+    expect(screen.getByTestId('chat.closed')).toHaveTextContent('This chat has ended.');
+    expect(screen.queryByTestId('d9-msg')).toBeNull();
+    await screen.unmount();
+    await open();
+    expect(screen.getByTestId('d9-msg')).toBeOnTheScreen();
+    await emit('conversation.closed', { conversation_id: CID, reason: 'blocked' });
+    expect(screen.getByTestId('chat.closed')).toHaveTextContent('This chat has ended.');
+  });
+
+  it('read-only shows the reason; without chat.full the Black Badge line replaces the composer', async () => {
+    calls.page.mockResolvedValue(
+      pageOf([msg(1, OTHER)], {
+        participant: {
+          ...pageOf([]).participant,
+          state: 'read_only',
+          read_only_reason: 'plan_lapsed',
+        },
+      }),
+    );
+    await open();
+    expect(screen.getByTestId('chat.readOnly')).toHaveTextContent('Read only: your plan has ended');
+    await screen.unmount();
+    calls.page.mockResolvedValue(pageOf([msg(1, OTHER)]));
+    jest.mocked(profileCalls.entitlements).mockResolvedValue(plan(false));
+    await open();
+    expect(screen.getByTestId('chat.upsell')).toHaveTextContent(/Premium/);
+    expect(screen.queryByTestId('d9-msg')).toBeNull();
+  });
+
+  it('offline: nothing is queued, Send is off and it says why', async () => {
+    await open();
+    await act(async () => useNetworkStore.setState({ online: false }));
+    await type('Hi');
+    expect(screen.getByTestId('chat.offline')).toBeOnTheScreen();
+    expect(screen.getByTestId('chat.send')).toBeDisabled();
+  });
+
+  it('over chat.message_max_chars the field says so and Send is off', async () => {
+    await open();
+    await type('x'.repeat(2001));
+    expect(screen.getByTestId('d9-msg.error')).toHaveTextContent(/at most 2000 characters/);
+    expect(screen.getByTestId('chat.send')).toBeDisabled();
+  });
+
+  it('typing: start once while typing, stop on send', async () => {
+    calls.send.mockResolvedValue({ message: msg(3, ME), replayed: false });
+    await open();
+    await type('H');
+    await type('He');
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    expect(mockSend).toHaveBeenCalledWith('typing.start', { conversation_id: CID });
+    await sendNow();
+    expect(mockSend).toHaveBeenLastCalledWith('typing.stop', { conversation_id: CID });
+  });
+});
+
+describe('D9 live', () => {
+  it('this conversation’s new message, delete and reaction show; another conversation’s do not', async () => {
+    await open();
+    await emit('message.new', { message: msg(3, OTHER) });
+    expect(screen.getByTestId(`chat.msg.${msg(3, OTHER).id}`)).toBeOnTheScreen();
+    await emit('message.new', { message: msg(4, OTHER, { conversation_id: OTHER }) });
+    expect(screen.queryByTestId(`chat.msg.${msg(4, OTHER).id}`)).toBeNull();
+    await emit('message.reaction', {
+      conversation_id: CID,
+      message_id: msg(3, OTHER).id,
+      user_id: OTHER,
+      emoji: '😂',
+    });
+    expect(screen.getByTestId(`chat.reactions.${msg(3, OTHER).id}`)).toHaveTextContent('😂');
+    await emit('message.deleted', {
+      conversation_id: CID,
+      message_id: msg(3, OTHER).id,
+      deleted_at: new Date(NOW).toISOString(),
+    });
+    expect(screen.getByTestId(`chat.msg.${msg(3, OTHER).id}`)).toHaveTextContent('Message deleted');
+  });
+
+  it('the other member’s typing shows as a line until their message arrives', async () => {
+    await open();
+    await emit('typing', { conversation_id: CID, user_id: ME, typing: true });
+    expect(screen.queryByTestId('chat.typing')).toBeNull();
+    await emit('typing', { conversation_id: CID, user_id: OTHER, typing: true });
+    expect(screen.getByTestId('chat.typing')).toHaveTextContent('Amaka is typing…');
+    await emit('message.new', { message: msg(3, OTHER) });
+    expect(screen.queryByTestId('chat.typing')).toBeNull();
+  });
+});
+
+describe('D9 message actions', () => {
+  it('react, then the same emoji again takes it back', async () => {
+    calls.react.mockResolvedValue({
+      message_id: msg(2, OTHER).id,
+      user_id: ME,
+      emoji: '👍',
+      created_at: new Date(NOW).toISOString(),
+    });
+    calls.unreact.mockResolvedValue();
+    await open();
+    await actionsOn(msg(2, OTHER).id);
+    await fireEvent.press(screen.getByTestId('chat.react.👍'));
+    await flush();
+    expect(calls.react).toHaveBeenCalledWith(msg(2, OTHER).id, '👍');
+    expect(screen.getByTestId(`chat.reactions.${msg(2, OTHER).id}`)).toHaveTextContent('👍');
+    await actionsOn(msg(2, OTHER).id);
+    await fireEvent.press(screen.getByTestId('chat.react.👍'));
+    await flush();
+    expect(calls.unreact).toHaveBeenCalledWith(msg(2, OTHER).id);
+    expect(screen.queryByTestId(`chat.reactions.${msg(2, OTHER).id}`)).toBeNull();
+  });
+
+  it('the picker is chat.reaction_set when it is set, else the six', async () => {
+    await open();
+    await actionsOn(msg(2, OTHER).id);
+    expect(screen.getAllByTestId(/^chat\.react\./)).toHaveLength(6);
+    await screen.unmount();
+    useConfigStore.setState({ config: { config: { 'chat.reaction_set': ['🔥', '🎉'] } } as never });
+    await open();
+    await actionsOn(msg(2, OTHER).id);
+    expect(screen.getAllByTestId(/^chat\.react\./).map((el) => el.props.testID)).toEqual([
+      'chat.react.🔥',
+      'chat.react.🎉',
+    ]);
+  });
+
+  it('Copy writes the text to the clipboard and never reads it', async () => {
+    await open();
+    await actionsOn(msg(2, OTHER).id);
+    await fireEvent.press(screen.getByTestId('chat.copy'));
+    expect(Clipboard.setStringAsync).toHaveBeenCalledWith('Message 2');
+    expect(Clipboard.getStringAsync).not.toHaveBeenCalled();
+  });
+
+  it('Delete is for my own messages, after a confirm', async () => {
+    calls.remove.mockResolvedValue();
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await open();
+    await actionsOn(msg(2, OTHER).id);
+    expect(screen.queryByTestId('chat.delete')).toBeNull();
+    await fireEvent.press(screen.getByTestId('chat.actionsClose'));
+    await actionsOn(msg(1, ME).id);
+    await fireEvent.press(screen.getByTestId('chat.delete'));
+    expect(calls.remove).not.toHaveBeenCalled();
+    const buttons = alert.mock.calls[0]![2]!;
+    await act(async () => buttons.find((b) => b.style === 'destructive')!.onPress!());
+    await flush();
+    expect(calls.remove).toHaveBeenCalledWith(msg(1, ME).id);
+    expect(screen.getByTestId(`chat.msg.${msg(1, ME).id}`)).toHaveTextContent('Message deleted');
+  });
+
+  it('a refused action says why', async () => {
+    calls.react.mockRejectedValue(problem('rate_limited', 429));
+    await open();
+    await actionsOn(msg(2, OTHER).id);
+    await fireEvent.press(screen.getByTestId('chat.react.❤️'));
+    await flush();
+    expect(screen.getByTestId('chat.actionFailed')).toBeOnTheScreen();
+  });
+});
+
+describe('D9 options', () => {
+  it('Report and Block open H3 and H4 for the other member, from the chats list’s row', async () => {
+    await open();
+    await fireEvent.press(screen.getByTestId('chat.options'));
+    expect(screen.getByTestId('chat.options').props.accessibilityLabel).toBe('Options for Amaka');
+    await fireEvent.press(screen.getByTestId('chat.report'));
+    expect(mockRouter.push).toHaveBeenLastCalledWith({
+      pathname: '/report/[userId]',
+      params: { userId: OTHER, context: 'chat_actions', name: 'Amaka' },
+    });
+    await fireEvent.press(screen.getByTestId('chat.options'));
+    await fireEvent.press(screen.getByTestId('chat.block'));
+    expect(mockRouter.push).toHaveBeenLastCalledWith({
+      pathname: '/block/[userId]',
+      params: { userId: OTHER, surface: 'chat_actions', name: 'Amaka' },
+    });
+  });
+
+  it('the call button only while calls are on; then it opens MF4, named for the member', async () => {
+    await open();
+    expect(screen.queryByTestId('chat.call')).toBeNull();
+    await screen.unmount();
+    useFlagsStore.getState().setFlags({ 'calls.enabled': true });
+    await open();
+    expect(screen.getByTestId('chat.call').props.accessibilityLabel).toBe('Call Amaka');
+    await fireEvent.press(screen.getByTestId('chat.call'));
+    expect(mockRouter.push).toHaveBeenCalledWith(`/call/${CID}`);
+  });
+
+  it('without the row (GAP-MOD08-63) the name is a placeholder and there are no options', async () => {
+    jest
+      .mocked(chatsCalls.conversations)
+      .mockResolvedValue({ items: [], next_cursor: null, has_more: false });
+    await open();
+    expect(screen.getByRole('header')).toHaveTextContent('Member unavailable');
+    expect(screen.queryByTestId('chat.options')).toBeNull();
+  });
+});
