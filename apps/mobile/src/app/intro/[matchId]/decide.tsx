@@ -28,7 +28,7 @@ const OUTCOME_KEYS = {
 /**
  * MF3 Keep talking or Move on (MOD-08-MOB-02, P-0812). Two real buttons and the time left to
  * choose (`decide_by`). The choice is blind and final (rule 5): "Waiting" until the other member
- * chooses, then "Both kept talking" (the chat opens, on Chats until D9 lands in P-0813), or a
+ * chooses, then "Both kept talking" (with a button to the chat, D9), or a
  * neutral "didn't click". A Black Badge member's Keep that needs `chat.full` (403 `entitlement`)
  * says the intro is saved and Premium continues it; D15 is not built (GAP-MOD07-37). The outcome
  * is announced politely. Copy: GAP-MOD08-61.
@@ -41,6 +41,7 @@ export default function DecideScreen() {
   const { match, session, sessionId } = useIntroSession(matchId);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [notice, setNotice] = useState(false);
+  const [conversationId, setConversationId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -53,8 +54,14 @@ export default function DecideScreen() {
   useEffect(() => {
     if (!sessionId) return;
     return realtime().bus.on('intro.decided', (data) => {
-      const event = data as { intro_session_id?: string; outcome?: Outcome } | null;
-      if (event?.intro_session_id === sessionId && event.outcome) setOutcome(event.outcome);
+      const event = data as {
+        intro_session_id?: string;
+        outcome?: Outcome;
+        conversation_id?: string;
+      } | null;
+      if (event?.intro_session_id !== sessionId || !event.outcome) return;
+      if (event.conversation_id) setConversationId(event.conversation_id);
+      setOutcome(event.outcome);
     });
   }, [sessionId]);
   // Any outcome changes Chats: the fresh row loses the match, a kept chat gains a row.
@@ -64,13 +71,21 @@ export default function DecideScreen() {
     void queryClient.invalidateQueries({ queryKey: CONVERSATIONS_KEY });
   }, [outcome, queryClient]);
 
-  const toChats = (
-    <Button
-      label={t('intro.toChats')}
-      testID="decide.toChats"
-      onPress={() => router.replace('/(tabs)/chats')}
-    />
-  );
+  // Both kept talking opens the chat; otherwise (or without its id) the Chats tab.
+  const toChats =
+    conversationId !== null ? (
+      <Button
+        label={t('intro.toChat')}
+        testID="decide.toChat"
+        onPress={() => router.replace(`/chat/${conversationId}`)}
+      />
+    ) : (
+      <Button
+        label={t('intro.toChats')}
+        testID="decide.toChats"
+        onPress={() => router.replace('/(tabs)/chats')}
+      />
+    );
   const frame = (body: ReactNode) => (
     <SafeAreaView className="flex-1 bg-bg" testID="screen.MF3">
       <ScrollView contentContainerClassName="items-center gap-5 px-6 py-8">
@@ -144,6 +159,7 @@ export default function DecideScreen() {
     try {
       const result = await introCalls.decide(data.id, decision);
       setNotice(result.notice !== undefined);
+      if (result.conversation_id) setConversationId(result.conversation_id);
       setOutcome(result.outcome);
     } catch (thrown) {
       const error = toAppError(thrown);
