@@ -137,7 +137,11 @@ const ipv4IsPublic = (octets: readonly number[]): boolean =>
   !IPV4_NOT_PUBLIC.some((range) => inIpv4Range(octets, range));
 
 /** The first `bits` bits of an IPv6 address match `prefix` (given as groups). */
-const ipv6Starts = (groups: readonly number[], prefix: readonly number[], bits: number): boolean => {
+const ipv6Starts = (
+  groups: readonly number[],
+  prefix: readonly number[],
+  bits: number,
+): boolean => {
   for (let i = 0; i < prefix.length; i += 1) {
     const take = Math.min(16, bits - i * 16);
     if (take <= 0) return true;

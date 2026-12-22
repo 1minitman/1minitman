@@ -491,7 +491,12 @@ export const rule16 = (facts: PublishFacts): ValidatorIssue[] => {
   const status = Number(facts.row.link_status ?? 0);
   if (!(status >= 200 && status < 400 && String(facts.row.url ?? '').startsWith('https://'))) {
     return [
-      issue(16, 'link_status', 'coverage_link', 'The coverage link must answer (2xx or 3xx) over https'),
+      issue(
+        16,
+        'link_status',
+        'coverage_link',
+        'The coverage link must answer (2xx or 3xx) over https',
+      ),
     ];
   }
   const checked = facts.row.link_checked_at;

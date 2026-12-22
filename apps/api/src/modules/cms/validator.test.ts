@@ -230,7 +230,12 @@ describe('the publish validator', () => {
         base({
           table: 'press_items',
           sections: undefined,
-          row: { kind: 'coverage', url: 'https://example.com/a', link_status: 200, link_checked_at },
+          row: {
+            kind: 'coverage',
+            url: 'https://example.com/a',
+            link_status: 200,
+            link_checked_at,
+          },
           ...(linkCheckMaxAgeDays === undefined ? {} : { linkCheckMaxAgeDays }),
         }),
       );
@@ -442,7 +447,13 @@ describe('the publish validator: FAQs, press and the journal (P-0854)', () => {
           table: 'faqs',
           sections: undefined,
           offersEnabled,
-          row: { locale: 'en', question: 'What is it?', answer_md: 'An answer.', topics: [], ...row },
+          row: {
+            locale: 'en',
+            question: 'What is it?',
+            answer_md: 'An answer.',
+            topics: [],
+            ...row,
+          },
         }),
       );
     expect(faq({})).toEqual([]);

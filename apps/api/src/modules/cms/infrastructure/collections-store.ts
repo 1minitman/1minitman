@@ -121,7 +121,10 @@ export const postgresCmsCollectionsStore = (database: Database): CmsCollectionsS
           SELECT id, slug, name_key, sort, requires_ts_review, is_active FROM journal_categories
            WHERE id = ${id} FOR UPDATE`)) as unknown as Row[];
         const row =
-          rows[0] ?? (() => { throw new Refused({ ok: false, code: 'not_found' }); })();
+          rows[0] ??
+          (() => {
+            throw new Refused({ ok: false, code: 'not_found' });
+          })();
         if (categoryToken(row as { sort: number; is_active: boolean }) !== token) stale();
         const changes: Row = {};
         if (fields.sort !== undefined) changes.sort = fields.sort;
@@ -201,7 +204,10 @@ export const postgresCmsCollectionsStore = (database: Database): CmsCollectionsS
         const rows = (await tx.execute(sql`
           SELECT ${AUTHOR_COLUMNS} FROM journal_authors WHERE id = ${id}::uuid FOR UPDATE`)) as unknown as Row[];
         const row =
-          rows[0] ?? (() => { throw new Refused({ ok: false, code: 'not_found' }); })();
+          rows[0] ??
+          (() => {
+            throw new Refused({ ok: false, code: 'not_found' });
+          })();
         if (String(row.etag) !== token) stale();
         const refused = photoIssue({ ...row, ...fields });
         if (refused) throw refused;
@@ -211,10 +217,14 @@ export const postgresCmsCollectionsStore = (database: Database): CmsCollectionsS
           );
         } else {
           // Nothing to change still moves the tag, as any other save does.
-          await tx.execute(sql`UPDATE journal_authors SET is_active = is_active WHERE id = ${id}::uuid`);
+          await tx.execute(
+            sql`UPDATE journal_authors SET is_active = is_active WHERE id = ${id}::uuid`,
+          );
         }
-        const after = ((await tx.execute(sql`
-          SELECT ${AUTHOR_COLUMNS} FROM journal_authors WHERE id = ${id}::uuid`)) as unknown as Row[])[0]!;
+        const after = (
+          (await tx.execute(sql`
+          SELECT ${AUTHOR_COLUMNS} FROM journal_authors WHERE id = ${id}::uuid`)) as unknown as Row[]
+        )[0]!;
         const changed = Object.keys(fields).filter(
           (key) => JSON.stringify(row[key] ?? null) !== JSON.stringify(fields[key] ?? null),
         );

@@ -168,9 +168,7 @@ export const AdminCmsPressListQuerySchema = CursorQuerySchema.extend({
   kind: z.enum(CMS_PRESS_KINDS).optional(),
 });
 
-export const AdminCmsPressPageSchema = cursorPage(AdminCmsPressSchema).openapi(
-  'AdminCmsPressList',
-);
+export const AdminCmsPressPageSchema = cursorPage(AdminCmsPressSchema).openapi('AdminCmsPressList');
 
 /** What a link check found (rule 16). */
 export const CMS_LINK_CHECK_OUTCOMES = [
@@ -374,6 +372,5 @@ export const AdminCmsAuthorListQuerySchema = CursorQuerySchema.extend({
   is_active: z.enum(['true', 'false']).optional(),
 });
 
-export const AdminCmsAuthorPageSchema = cursorPage(AdminCmsAuthorSchema).openapi(
-  'AdminCmsAuthorList',
-);
+export const AdminCmsAuthorPageSchema =
+  cursorPage(AdminCmsAuthorSchema).openapi('AdminCmsAuthorList');

@@ -700,7 +700,9 @@ export const postgresCmsStore = (database: Database): CmsStore => {
       updated_by: adminOf(context) ?? null,
       // A review of the old text does not cover the new one (rule 3); a table with no locale has
       // no review to clear (P-0854).
-      ...(LOCALISED_TABLES.has(table) ? { native_reviewed_by: null, native_reviewed_at: null } : {}),
+      ...(LOCALISED_TABLES.has(table)
+        ? { native_reviewed_by: null, native_reviewed_at: null }
+        : {}),
     };
     await tx.execute(
       sql`UPDATE ${tableSql(table)} SET ${updateSet(set)}, status = ${status}::content_status_t WHERE id = ${String(row.id)}::uuid`,
