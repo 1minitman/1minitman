@@ -690,6 +690,16 @@ describe.skipIf(!url || !ownerUrl)('A17 risk on PostgreSQL', () => {
     };
     const live = await sessionOn(false);
     const signedOut = await sessionOn(true);
+    // The phone's push token (synthetic): the ban forgets it, or the banned phone keeps getting pushes.
+    await database.db.execute(sql`
+      INSERT INTO push_tokens (user_id, device_id, token, platform)
+      VALUES (${owner}::uuid, ${phone!.id}::uuid, ${`ExponentPushToken[ban${hash.slice(0, 16)}]`}, 'android')`);
+    const pushTokens = async () =>
+      (
+        await database.db.execute<{ n: number }>(sql`
+          SELECT count(*)::int AS n FROM push_tokens WHERE device_id = ${phone!.id}::uuid`)
+      )[0]!.n;
+    expect(await pushTokens()).toBe(1);
     const reasonOf = async (id: string) =>
       (
         await database.db.execute<{ reason: string | null }>(sql`
@@ -716,6 +726,7 @@ describe.skipIf(!url || !ownerUrl)('A17 risk on PostgreSQL', () => {
     expect((await access.approvals.approve(actor(decider), approvalId, null)).ok).toBe(true);
     // P-0864 (GAP-MOD09-68): the ban signs the device out at once; an ended session keeps its reason.
     expect([await reasonOf(live), await reasonOf(signedOut)]).toEqual(['admin', 'sign_out']);
+    expect(await pushTokens()).toBe(0);
     expect(await listed()).toMatchObject({
       banned_at: expect.any(String),
       ban_reason: ban.ban_reason,
