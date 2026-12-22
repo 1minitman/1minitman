@@ -6870,6 +6870,28 @@ export interface components {
             /** Format: uuid */
             approver_id?: string;
         };
+        AdminNetworkStreamEvent: {
+            /** @enum {string} */
+            type: "network.sample";
+            data: components["schemas"]["NetworkLiveSample"];
+            /** Format: date-time */
+            at: string;
+        };
+        NetworkLiveSample: {
+            /** @enum {boolean} */
+            sampled: true;
+            /** Format: date-time */
+            at: string;
+            method: string;
+            route_key: string;
+            status: number;
+            latency_ms: number;
+            platform: string | null;
+            app_version: string | null;
+            ip_prefix: string | null;
+            error_code: string | null;
+            country: string | null;
+        };
         AdminDetectionPage: {
             items: components["schemas"]["AdminDetection"][];
             next_cursor: string | null;
