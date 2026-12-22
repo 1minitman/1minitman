@@ -1,3 +1,4 @@
+import { detectThresholdsProblem } from '@1minitman/contracts';
 import { ProblemError } from '../../../platform/errors';
 import type { Tx } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
@@ -220,6 +221,8 @@ export const remoteUpdateExecutor = (permissionKey: string): ApprovalExecutor<Re
     }
     const problem =
       remoteValueProblem(row as never, change.value) ??
+      // MOD-17 (P-0846): a detection threshold has its exact shape, checked again when approved.
+      detectThresholdsProblem(key ?? '', change.value) ??
       // MOD-01 rule 46, checked when asked and again when approved: the other idle key or the
       // roles may have changed in between.
       ((ADMIN_RULE46_KEYS as readonly string[]).includes(key ?? '')

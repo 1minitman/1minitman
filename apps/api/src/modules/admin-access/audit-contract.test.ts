@@ -101,10 +101,16 @@ const mod05 = (proof: string, ...writes: string[][]): Row => ({ module: 'MOD-05'
 // MOD-05-API-05's proofs: its sanction tests, which read each write's audit rows.
 const SANCTIONS = '../member-administration/sanctions.integration.test.ts';
 const DESK = '../meetups/escalations.integration.test.ts';
+const A18 = '../meetups/admin-events.integration.test.ts';
 const mod13 = (title: string, ...writes: string[][]): Row => ({
   module: 'MOD-13',
   writes,
   proof: `${DESK} › ${title}`,
+});
+const mod13a18 = (title: string, ...writes: string[][]): Row => ({
+  module: 'MOD-13',
+  writes,
+  proof: `${A18} › ${title}`,
 });
 const catalogue = (resource: string, ...more: string[][]) => ({
   create: mod02([`catalogue.${resource}.create`]),
@@ -742,6 +748,20 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     'rule 23: a timeline step: a note writes escalation.note.add; a status step escalation.status.update',
     ['escalation.note.add'],
     ['escalation.status.update'],
+  ),
+  // MOD-13 A18 (MOD-13-API-10a, P-0849): an event cancel, a venue add, edit or deactivation.
+  'POST /admin/v1/events/{id}/cancel': mod13a18(
+    'rule 26: an admin cancel stores the admin, the reason code and the note, winds the event down (a pending proposal declined, a live share revoked, a scheduled check-in cancelled) and is audited with the members going; outside the scopes 404, once cancelled 409',
+    ['event.cancel'],
+  ),
+  'POST /admin/v1/venues': mod13a18(
+    'venues: list and read within the admin’s scopes; add, edit and deactivate audited; a city outside the scopes is refused',
+    ['venue.create'],
+  ),
+  'PATCH /admin/v1/venues/{id}': mod13a18(
+    'venues: list and read within the admin’s scopes; add, edit and deactivate audited; a city outside the scopes is refused',
+    ['venue.update'],
+    ['venue.deactivate'],
   ),
   'POST /admin/v1/escalations/{id}/reveal': mod13(
     'reveal (rule 24): the member’s number, a contact’s number or the coarse area, one audit row per kind naming the field, never its value',
@@ -1473,7 +1493,7 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus the detection proposal and dismissal (P-0781).
     // Plus MOD-10-API-10d's A19 billing and A23 revenue export requests (P-0529).
     // Plus MOD-15-API-05's three media library writes: upload, complete and edit (P-0769).
-    expect(writes.length).toBe(265);
+    expect(writes.length).toBe(268);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
