@@ -293,6 +293,15 @@ test('"Message requests" shows when either list has one, opens H7, and follows r
   expect(mockRouter.push).toHaveBeenCalledWith('/messages/requests');
 });
 
+test('a row still a request opens H8, not the thread (P-0815)', async () => {
+  calls.conversations.mockResolvedValue(pageOf([row(1, { state: 'request' }), row(2)]));
+  await open();
+  await fireEvent.press(screen.getByTestId(`chats.row.${row(1).conversation_id}`));
+  expect(mockRouter.push).toHaveBeenLastCalledWith(`/messages/${row(1).conversation_id}`);
+  await fireEvent.press(screen.getByTestId(`chats.row.${row(2).conversation_id}`));
+  expect(mockRouter.push).toHaveBeenLastCalledWith(`/chat/${row(2).conversation_id}`);
+});
+
 test('a row opens its thread (D9)', async () => {
   await open();
   await fireEvent.press(screen.getByTestId(`chats.row.${row(2).conversation_id}`));

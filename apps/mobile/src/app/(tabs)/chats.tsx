@@ -355,7 +355,7 @@ const SearchRow = ({ hit, now, locale }: { hit: SearchHit; now: number; locale: 
 /**
  * A conversation: name (a placeholder when hidden or blocked), photo, last message, time, unread
  * count, muted, read-only. A button read as one element with name, unread count and time
- * (PLAN §6); it opens the thread (D9).
+ * (PLAN §6); it opens the thread (D9), or H8 while it is still a request (P-0815).
  */
 const ChatRow = ({ row, now, locale }: { row: ConversationRow; now: number; locale: string }) => {
   const t = useTranslate();
@@ -370,7 +370,13 @@ const ChatRow = ({ row, now, locale }: { row: ConversationRow; now: number; loca
       className="min-h-16 flex-row items-center gap-3 border-b border-border py-3"
       accessibilityRole="button"
       accessibilityLabel={label}
-      onPress={() => router.push(`/chat/${row.conversation_id}`)}
+      onPress={() =>
+        router.push(
+          row.state === 'request'
+            ? `/messages/${row.conversation_id}`
+            : `/chat/${row.conversation_id}`,
+        )
+      }
       testID={`chats.row.${row.conversation_id}`}
     >
       <View className="h-12 w-12 overflow-hidden rounded-full bg-border">
