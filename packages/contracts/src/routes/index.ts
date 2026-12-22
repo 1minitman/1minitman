@@ -68,6 +68,7 @@ export * from './admin-safety';
 export * from './admin-network';
 export * from './admin-network-rules';
 export * from './admin-network-detections';
+export * from './admin-network-stream';
 export * from './legal-admin';
 export * from './privacy-consents';
 export * from './privacy-deletions';
