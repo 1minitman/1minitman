@@ -4,6 +4,7 @@ import { AccessibilityInfo } from 'react-native';
 import SpecProfileScreen from '@/app/spec/[id]';
 import { discoveryCalls, react, type SpecProfile } from '@/lib/discovery';
 import { AppError } from '@/lib/errors';
+import { profileCalls } from '@/lib/profile';
 import { useDeckStore } from '@/stores/deck';
 
 // MOD-07-MOB-05 (P-0678): D4 against a stand-in API and router.
@@ -18,19 +19,6 @@ jest.mock('@/lib/sentry', () => ({ reportError: jest.fn() }));
 const mockPlayer = { play: jest.fn(), pause: jest.fn(), seekTo: jest.fn(async () => {}) };
 const mockStatus = { playing: false };
 const mockSources: unknown[] = [];
-const mockVideo = { play: jest.fn(), pause: jest.fn(), muted: false, loop: true };
-const mockVideoSources: unknown[] = [];
-jest.mock('expo-video', () => {
-  const { View } = jest.requireActual('react-native');
-  return {
-    useVideoPlayer: (source: unknown, setup?: (player: typeof mockVideo) => void) => {
-      mockVideoSources.push(source);
-      setup?.(mockVideo);
-      return mockVideo;
-    },
-    VideoView: (props: Record<string, unknown>) => <View {...props} />,
-  };
-});
 jest.mock('expo-audio', () => ({
   useAudioPlayer: (source: unknown) => {
     mockSources.push(source);
@@ -51,6 +39,19 @@ jest.mock('@/lib/discovery', () => ({
   react: jest.fn(),
 }));
 
+jest.mock('@/lib/profile', () => ({
+  ...jest.requireActual('@/lib/profile'),
+  profileCalls: { entitlements: jest.fn() },
+}));
+const entitlements = jest.mocked(profileCalls.entitlements);
+const plan = (perWeek: number) =>
+  ({
+    role: 'member',
+    plan: perWeek > 0 ? 'gold' : 'premium',
+    is_verified: true,
+    is_restricted: false,
+    entitlements: { 'direct_specs.per_week': perWeek },
+  }) as never;
 const calls = jest.mocked(discoveryCalls);
 const reactTo = jest.mocked(react);
 const PROFILE: SpecProfile = {
@@ -93,10 +94,9 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockStatus.playing = false;
   mockSources.length = 0;
-  mockVideoSources.length = 0;
-  Object.assign(mockVideo, { muted: false, loop: true });
   for (const mock of [calls.spec, calls.hide, reactTo]) mock.mockReset();
   mockParams = { id: ID, tab: 'international' };
+  entitlements.mockResolvedValue(plan(0));
   useDeckStore.setState({ gone: new Set() });
   jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
   calls.spec.mockResolvedValue(PROFILE);
@@ -284,31 +284,21 @@ describe('D4 a spec profile', () => {
     expect(screen.queryByTestId('spec.prompts')).toBeNull();
   });
 
-  it('the clip (P-0861): muted, never playing by itself, labelled with its length; none, nothing', async () => {
-    calls.spec.mockResolvedValue({
-      ...PROFILE,
-      clip: {
-        url: 'https://media.example.test/clip.mp4',
-        url_expires_at: '2026-12-22T13:00:00.000Z',
-        duration_ms: 12_400,
-      },
-    });
-    await open();
-    await screen.findByText('Amaka, 27');
-    expect(mockVideoSources).toContain('https://media.example.test/clip.mp4');
-    expect(mockVideo.muted).toBe(true);
-    expect(mockVideo.loop).toBe(false);
-    expect(mockVideo.play).not.toHaveBeenCalled();
-    expect(screen.getByTestId('spec.clip.video').props.nativeControls).toBe(true);
-    expect(screen.getByTestId('spec.clip.label')).toHaveTextContent("Amaka's clip, 13 s");
-    expect(screen.getByTestId('spec.clip.video').props.accessibilityLabel).toBe(
-      "Amaka's clip, 13 s",
-    );
-    await screen.unmount();
+  it('with Gold the sheet starts with a Direct Spec (D11, P-0815); without it there is none', async () => {
     calls.spec.mockResolvedValue(PROFILE);
     await open();
     await screen.findByText('Amaka, 27');
-    expect(screen.queryByTestId('spec.clip')).toBeNull();
+    await fireEvent.press(screen.getByTestId('spec.more'));
+    expect(screen.queryByTestId('spec.directSpec')).toBeNull();
+    await screen.unmount();
+    entitlements.mockResolvedValue(plan(20));
+    await open();
+    await screen.findByText('Amaka, 27');
+    await waitFor(() => expect(entitlements).toHaveBeenCalledTimes(2));
+    await fireEvent.press(screen.getByTestId('spec.more'));
+    await fireEvent.press(await screen.findByTestId('spec.directSpec'));
+    expect(mockRouter.push).toHaveBeenCalledWith(`/direct-spec/${ID}`);
+    expect(screen.queryByTestId('spec.actions')).toBeNull();
   });
 
   it('Block and Report open H4 and H3 for this person, from this surface (P-0750)', async () => {

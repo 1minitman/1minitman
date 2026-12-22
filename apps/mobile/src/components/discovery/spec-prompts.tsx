@@ -54,7 +54,7 @@ const VoicePlayer = ({ prompt, words }: { prompt: SpecProfilePrompt; words: stri
  * D4's prompt answers (P-0860, GAP-MOD07-12): the approved answers in position order, each with
  * the prompt's words from the catalogue (`text_key`, as the member's own PM8 shows them) and the
  * answer: the text, or "Voice answer, n s" with Play and Stop (expo-audio, never automatic). The
- * clip is `spec-clip.tsx` (P-0861). A reply to an answer with a Direct Spec is P-0840.
+ * clip waits for P-0861 (a video player). A reply to an answer with a Direct Spec is P-0840.
  */
 export const SpecPrompts = ({ prompts }: { prompts: readonly SpecProfilePrompt[] }) => {
   const t = useTranslate();
