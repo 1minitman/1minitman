@@ -228,6 +228,17 @@ describe.skipIf(!ready)('security.detect (MOD-17-WRK-02a)', () => {
                   ${tenAm}::timestamptz)`;
       }
     }
+    // Before the window (#836 review): 5 codes to net(21) a minute before the day starts do not
+    // fire, nor do they count toward today's window.
+    const before = new Date(day - 60_000).toISOString();
+    for (let i = 0; i < 5; i += 1) {
+      await owner`
+        INSERT INTO otp_challenges (purpose, channel, destination_hash, code_hash, expires_at,
+                                    max_attempts, ip, created_at)
+        VALUES ('phone_sign_in', 'sms', decode(md5(${`o21-${i}-${run}`}) || md5('x'), 'hex'),
+                'synthetic', ${before}::timestamptz + interval '5 minutes', 3,
+                ${`${net(21)}.${i + 1}`}::inet, ${before}::timestamptz)`;
+    }
     // admin_attack: 3 failures from net(11) fire at 3; 3 successes from net(12) do not.
     for (const [third, success] of [
       [11, false],
@@ -260,6 +271,12 @@ describe.skipIf(!ready)('security.detect (MOD-17-WRK-02a)', () => {
     await bucket(18, '/webhooks/:vendor', 10, 0, 0); // accepted calls
     await bucket(19, '/v1/me', 4, 0, 4); // error_spike fires at 4
     await bucket(20, '/v1/me', 3, 0, 3);
+    // Before the window (#836 review): 4 server errors to net(22) a minute before the day starts.
+    await owner`
+      INSERT INTO api_request_ip_rollups (bucket_start, ip_prefix, route_key, requests, errors,
+                                          status_4xx, status_5xx)
+      VALUES (${new Date(day - 60_000).toISOString()}::timestamptz, ${prefix(22)}::cidr, '/v1/me',
+              4, 4, 0, 4)`;
     const one = (threshold: number) => ({ window_minutes: 1440, threshold });
     await withRemoteConfigForTest(
       {
