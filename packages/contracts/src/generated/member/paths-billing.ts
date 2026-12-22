@@ -331,7 +331,7 @@ export interface paths {
                         "application/json": components["schemas"]["CheckoutStarted"];
                     };
                 };
-                /** @description `bad_request`: Bad request */
+                /** @description `idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -457,7 +457,7 @@ export interface paths {
                         "application/json": components["schemas"]["CheckoutStarted"];
                     };
                 };
-                /** @description `bad_request`: Bad request */
+                /** @description `idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -705,7 +705,7 @@ export interface paths {
                         "application/json": components["schemas"]["SubscriptionChange"];
                     };
                 };
-                /** @description `bad_request`: Bad request */
+                /** @description `idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -849,7 +849,7 @@ export interface paths {
                         "application/json": components["schemas"]["SubscriptionCancel"];
                     };
                 };
-                /** @description `bad_request`: Bad request */
+                /** @description `idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -969,6 +969,15 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["CheckoutStarted"];
+                    };
+                };
+                /** @description `idempotency_key_required`: Idempotency-Key required */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */

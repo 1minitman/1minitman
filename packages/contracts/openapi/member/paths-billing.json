@@ -388,8 +388,9 @@
             }
           },
           "400": {
-            "description": "`bad_request`: Bad request",
+            "description": "`idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request",
             "x-problem-codes": [
+              "idempotency_key_required",
               "bad_request"
             ],
             "content": {
@@ -561,8 +562,9 @@
             }
           },
           "400": {
-            "description": "`bad_request`: Bad request",
+            "description": "`idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request",
             "x-problem-codes": [
+              "idempotency_key_required",
               "bad_request"
             ],
             "content": {
@@ -894,8 +896,9 @@
             }
           },
           "400": {
-            "description": "`bad_request`: Bad request",
+            "description": "`idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request",
             "x-problem-codes": [
+              "idempotency_key_required",
               "bad_request"
             ],
             "content": {
@@ -1094,8 +1097,9 @@
             }
           },
           "400": {
-            "description": "`bad_request`: Bad request",
+            "description": "`idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request",
             "x-problem-codes": [
+              "idempotency_key_required",
               "bad_request"
             ],
             "content": {
@@ -1252,6 +1256,19 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CheckoutStarted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`idempotency_key_required`: Idempotency-Key required",
+            "x-problem-codes": [
+              "idempotency_key_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
