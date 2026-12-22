@@ -229,6 +229,32 @@ describe.skipIf(!ready)('migration 0232: a lapse hides, a grant shows again (rul
     expect(result.partner).toBe(0);
   });
 
+  test('rule 10: a saved choice that leaves out the main photo still keeps it; the photos not chosen are hidden', async () => {
+    // The member API refuses such a choice ('The main photo is always kept', member-plan-choices),
+    // but apply_plan_lapse() is a definer and holds the rule itself (reviewer, #786).
+    const id = await member();
+    const photos = await slots(id, 'photo', 3);
+    const kept = [photos[2]!];
+    const media = await rolledBack(owner, async (tx) => {
+      const [sub] = await tx<{ id: string }[]>`
+        INSERT INTO subscriptions (user_id, plan_code, price_id, provider, provider_subscription_id,
+                                   status, current_period_start, current_period_end)
+        SELECT ${id}, 'gold', p.id, p.provider, ${`t0232m-${id}`}, 'lapsed', now() - interval '30 days', now()
+          FROM prices p JOIN products pr ON pr.id = p.product_id
+         WHERE pr.plan_code = 'gold' ORDER BY p.provider, p.version LIMIT 1
+        RETURNING id::text`;
+      await tx`
+        INSERT INTO lapse_choices (user_id, subscription_id, from_plan, to_role, kept_media_ids,
+                                   hide_until, saved_at)
+        VALUES (${id}, ${sub!.id}, 'gold', 'ACTIVE', ${kept}::uuid[],
+                now() + interval '30 days', now())`;
+      await tx`SELECT apply_plan_lapse(${id}::uuid, 'gold'::plan_t, 'ACTIVE'::member_role_t)`;
+      return mediaOf(tx, id);
+    });
+    const reasonOf = (mediaId: string) => media.find((m) => m.id === mediaId)!.reason;
+    expect(photos.map(reasonOf)).toEqual([null, 'plan_lapsed', null]);
+  });
+
   test('rule 10: another reason is never touched: a moderation hide stays and does not count; a restricted read-only stays', async () => {
     const id = await member();
     const photosMax = (await limitOf('ACTIVE', 'media.photos_max'))!;
