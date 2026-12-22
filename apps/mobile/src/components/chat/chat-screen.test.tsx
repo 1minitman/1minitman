@@ -62,12 +62,17 @@ jest.mock('@/components/chat/voice-note', () => {
       testID,
       onUploaded,
       onCancel,
+      kind,
+      capMs,
     }: {
       testID: string;
       onUploaded: (mediaId: string, durationMs: number) => void;
       onCancel: () => void;
+      kind: string;
+      capMs: number;
     }) => (
       <>
+        <Text testID={`${testID}.stubProps`}>{`${kind}:${capMs}`}</Text>
         <Pressable testID={`${testID}.stubSend`} onPress={() => onUploaded('v1', 3000)}>
           <Text>send</Text>
         </Pressable>
@@ -754,6 +759,18 @@ describe('D9 voice notes (P-0863)', () => {
     media_id: '0190f0f0-0000-7000-8000-0000000bb0f1',
     position: 0,
     url,
+  });
+
+  it('the recorder is for chat_voice, capped by chat.voice_max_seconds (60 s unless set)', async () => {
+    await open();
+    await fireEvent.press(screen.getByTestId('chat.voice.open'));
+    expect(screen.getByTestId('chat.voice.stubProps')).toHaveTextContent('chat_voice:60000');
+    await screen.unmount();
+    useConfigStore.setState({ config: { config: { 'chat.voice_max_seconds': 90 } } as never });
+    await open();
+    await fireEvent.press(screen.getByTestId('chat.voice.open'));
+    expect(screen.getByTestId('chat.voice.stubProps')).toHaveTextContent('chat_voice:90000');
+    useConfigStore.setState({ config: null });
   });
 
   it('a recorded note is sent as a voice message; cancelling goes back to the composer', async () => {

@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { AccessibilityInfo } from 'react-native';
 import IntroScreen from '@/app/intro/[matchId]/index';
 import { discoveryCalls, type MatchSummary } from '@/lib/discovery';
+import { useConfigStore } from '@/lib/config';
 import { AppError } from '@/lib/errors';
 import { introCalls } from '@/lib/intros';
 import { ME, NOW, OTHER, SID, message, sessionFixture } from '@/lib/intros.test-support';
@@ -52,12 +53,17 @@ jest.mock('@/components/chat/voice-note', () => {
       testID,
       onUploaded,
       onCancel,
+      kind,
+      capMs,
     }: {
       testID: string;
       onUploaded: (mediaId: string, durationMs: number) => void;
       onCancel: () => void;
+      kind: string;
+      capMs: number;
     }) => (
       <>
+        <Text testID={`${testID}.stubProps`}>{`${kind}:${capMs}`}</Text>
         <Pressable testID={`${testID}.stubSend`} onPress={() => onUploaded('v1', 3000)}>
           <Text>send</Text>
         </Pressable>
@@ -265,6 +271,18 @@ describe('MF2 voice notes (P-0863)', () => {
     );
   });
 
+  it('the recorder is for voice_intro, capped by intro.voice_max_seconds (20 s unless set)', async () => {
+    await open();
+    await fireEvent.press(screen.getByTestId('intro.voice.open'));
+    expect(screen.getByTestId('intro.voice.stubProps')).toHaveTextContent('voice_intro:20000');
+    await screen.unmount();
+    useConfigStore.setState({ config: { config: { 'intro.voice_max_seconds': 15 } } as never });
+    await open();
+    await fireEvent.press(screen.getByTestId('intro.voice.open'));
+    expect(screen.getByTestId('intro.voice.stubProps')).toHaveTextContent('voice_intro:15000');
+    useConfigStore.setState({ config: null });
+  });
+
   it('a recorded note is sent instead of text, and then shows as mine', async () => {
     calls.sendVoice.mockResolvedValue(voice(ME, 'https://m.example.test/m.m4a', 6_000));
     await open();
@@ -312,6 +330,9 @@ describe('MF2 voice notes (P-0863)', () => {
         retryAfterSeconds: null,
       }),
     );
+    // Waits long enough that the screen is surely left mid-ladder (the module's array is read live).
+    const waits = jest.requireMock<{ MEDIA_WAITS_MS: number[] }>('@/lib/thread').MEDIA_WAITS_MS;
+    waits.splice(0, waits.length, 60, 60);
     await open();
     await fireEvent.press(screen.getByTestId('intro.voice.open'));
     await fireEvent.press(screen.getByTestId('intro.voice.stubSend'));
@@ -320,7 +341,9 @@ describe('MF2 voice notes (P-0863)', () => {
     for (let i = 0; i < 5; i += 1) await act(() => new Promise((r) => setTimeout(r, 5)));
     // The ladder would make 3 tries in all; after leaving, none is added.
     expect(sent).toBeLessThan(3);
+    await act(() => new Promise((r) => setTimeout(r, 200)));
     expect(calls.sendVoice).toHaveBeenCalledTimes(sent);
+    waits.splice(0, waits.length, 1, 1);
   });
 
   it('a refusal for what the note says is shown, not retried', async () => {
