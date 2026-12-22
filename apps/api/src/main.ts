@@ -256,7 +256,8 @@ import {
   registerMessagingSocketEvents,
   requestsCodec,
   typingStore,
-  nullChatSigner,
+  chatMediaSigning,
+  postgresChatSigner,
   postgresActionsStore,
   postgresChatReader,
   redisIntroPresence,
@@ -826,6 +827,9 @@ const variantSigner = exportsStorage
       ttlSeconds: () => platformConfig.remoteConfig.getOr('media.variant_url_ttl_seconds', 300),
     })
   : undefined;
+// P-0809 (TRX-584): chat attachments and intro voice notes, signed only for a member who may see
+// them (chat_media_variants(), migration 0230); null without storage. Photos wait for P-0825.
+const chatSigner = postgresChatSigner(database, variantSigner);
 // MOD-12-API-02/03: the Groups reads, shared by the create path's answer.
 const groupsReads = createGroupsReads({
   reader: postgresGroupsReader(database),
@@ -1125,6 +1129,7 @@ const memberIntros = createIntroService({
   presence: redisIntroPresence(redis),
   publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
   logger,
+  signMedia: chatMediaSigning(variantSigner),
 });
 
 // MOD-08-API-07 (TRX-262): read marking, settings, reactions and delete (migration 0087).
@@ -1143,7 +1148,7 @@ const memberConversationActions = createConversationActions({
 const memberSend = createMessageSender({
   store: postgresSendStore(database),
   reader: postgresChatReader(database),
-  signer: nullChatSigner,
+  signer: chatSigner,
   entitlements: createEntitlementResolver({
     source: postgresEntitlementSource(database),
     cache: redisEntitlementCache(redis),
@@ -1435,7 +1440,8 @@ const app = createApp({
     verificationWithdrawn: (memberId) => entitlementSignal.changed(memberId),
     // MOD-08-API-03 (TRX-247): intro open and message (one service, shared with the chat socket).
     memberIntros,
-    // MOD-08-API-05 (TRX-255): the chat list and search, mounted; photos wait for #400's signer.
+    // MOD-08-API-05 (TRX-255): the chat list and search, mounted; attachments signed (P-0809),
+    // photos wait for P-0825 (GAP-MOD08-62).
     memberGroups: groupsReads,
     memberGroupsMembership: createGroupsMembership({
       writer: postgresGroupsMembershipWriter(database),
@@ -1476,7 +1482,7 @@ const app = createApp({
     }),
     memberChat: createChatReads({
       reader: postgresChatReader(database),
-      signer: nullChatSigner,
+      signer: chatSigner,
       entitlements: createEntitlementResolver({
         source: postgresEntitlementSource(database),
         cache: redisEntitlementCache(redis),
@@ -1512,7 +1518,7 @@ const app = createApp({
         cache: redisEntitlementCache(redis),
       }),
       abuse: postgresAbuseRuleEvaluator({ database, logger, limiter: rateLimits.limiter }),
-      signer: nullChatSigner,
+      signer: chatSigner,
       codec: requestsCodec(),
       publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
       logger,

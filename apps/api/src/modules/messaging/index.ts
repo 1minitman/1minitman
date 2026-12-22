@@ -23,7 +23,12 @@ export {
   type ChatReads,
   type ChatReadsDeps,
 } from './application/chat';
-export { nullChatSigner, type ChatReader, type ChatSigner } from './application/chat-ports';
+export {
+  nullChatSigner,
+  type ChatReader,
+  type ChatSigner,
+  type SignedMedia,
+} from './application/chat-ports';
 export { ChatStoreError, driverCode, scrubbed } from './application/scrub';
 export {
   CHAT_PAGE_SIZE,
@@ -57,7 +62,7 @@ export {
 } from './domain/send';
 export { mountSendRoutes, type SendRoutesDeps } from './http/send-routes';
 export { postgresSendStore } from './infrastructure/send-store';
-export { messageView, type MessageView } from './application/chat';
+export { messageView, messageViews, type MessageView } from './application/chat';
 
 // MOD-08-API-07 (P-0451, TRX-262): read marking, settings, reactions and delete.
 export {
@@ -121,3 +126,8 @@ export {
 export type { CloseStore, UnmatchOutcome } from './application/close-ports';
 export { mountUnmatchRoutes, type UnmatchRoutesDeps } from './http/unmatch-routes';
 export { postgresCloseStore } from './infrastructure/close-store';
+export {
+  chatMediaSigning,
+  postgresChatSigner,
+  type SignChatMedia,
+} from './infrastructure/chat-media';
