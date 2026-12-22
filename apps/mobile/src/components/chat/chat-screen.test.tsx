@@ -64,6 +64,7 @@ const ROW: ConversationRow = {
   conversation_id: CID,
   kind: 'match',
   state: 'open',
+  match_id: null,
   other_user_id: OTHER,
   other_nickname: 'Amaka',
   other_photo_url: null,
@@ -500,6 +501,15 @@ describe('D9 options', () => {
     expect(screen.getByTestId('chat.call').props.accessibilityLabel).toBe('Call Amaka');
     await fireEvent.press(screen.getByTestId('chat.call'));
     expect(mockRouter.push).toHaveBeenCalledWith(`/call/${CID}`);
+  });
+
+  it('Details opens D10, labelled with the name', async () => {
+    await open();
+    expect(screen.getByTestId('chat.details').props.accessibilityLabel).toBe(
+      'Chat details for Amaka',
+    );
+    await fireEvent.press(screen.getByTestId('chat.details'));
+    expect(mockRouter.push).toHaveBeenCalledWith(`/chat/${CID}/details`);
   });
 
   it('without the row (GAP-MOD08-63) the name is a placeholder and there are no options', async () => {

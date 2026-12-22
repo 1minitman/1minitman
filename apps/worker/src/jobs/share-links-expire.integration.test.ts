@@ -68,7 +68,7 @@ describe.skipIf(!ready)('share_links.expire', () => {
     return row!.revoked_at;
   };
 
-  test('revokes a live share past its expiry and a live share of a cancelled meet-up; a share in its window and one already revoked are untouched; a rerun changes nothing', async () => {
+  test('rule 17: revokes a live share past its expiry and a live share of a cancelled meet-up; a share in its window and one already revoked are untouched; a rerun changes nothing', async () => {
     const expired = await share('accepted', -1);
     const live = await share('accepted', 5);
     const cancelled = await share('cancelled', 30);

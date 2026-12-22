@@ -110,6 +110,13 @@ export const NAVIGATION: NavGroup[] = [
         permission: 'cases.read',
       },
       {
+        label: 'admin.nav.safety_sanctions',
+        to: '/safety/sanctions',
+        module: 'A16',
+        milestone: 'M4',
+        permission: 'sanctions.manage',
+      },
+      {
         label: 'admin.nav.safety_macros',
         to: '/safety/macros',
         module: 'A14',

@@ -30,6 +30,8 @@ export const nullChatSigner: ChatSigner = {
 export interface ChatRow {
   conversationId: string;
   kind: string;
+  /** The match a match chat came from (D10's Unmatch); null for a Direct Spec chat. */
+  matchId: string | null;
   state: string;
   otherUserId: string;
   /** Null when the other member's profile is not readable (hidden or blocked): a placeholder. */
@@ -63,6 +65,16 @@ export interface SearchHitRow {
 export interface Position {
   key: string;
   id: string;
+}
+
+export interface OtherMemberRow {
+  /** The conversation's match (D10's Unmatch, P-0837); null for a Direct Spec chat. */
+  matchId: string | null;
+  userId: string;
+  nickname: string | null;
+  /** The main photo, only when active and approved and the profile readable. */
+  mainPhotoMediaId: string | null;
+  isVerified: boolean;
 }
 
 export interface ParticipantRow {
@@ -120,6 +132,13 @@ export interface ChatReader {
     memberId: string,
     input: { pattern: string; conversationId?: string; after?: Position; limit: number },
   ): Promise<SearchHitRow[] | null>;
+  /**
+   * The other member of the caller's conversation as D9's header and Report/Block target show
+   * them (P-0837): their id always; nickname, main photo and verification only while their
+   * profile is readable to the caller (0071's `profiles_read`: not hidden, no block either way,
+   * not erased), as the chat list applies it. Null when the caller is not in the conversation.
+   */
+  other(memberId: string, conversationId: string): Promise<OtherMemberRow | null>;
   /** The caller's participant row, or null when they are not in the conversation. */
   participant(memberId: string, conversationId: string): Promise<ParticipantRow | null>;
   thread(
