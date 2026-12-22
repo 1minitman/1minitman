@@ -16,6 +16,29 @@ jest.mock('expo-router', () => ({
   useLocalSearchParams: () => mockParams,
 }));
 jest.mock('@/lib/sentry', () => ({ reportError: jest.fn() }));
+const mockPlayer = { play: jest.fn(), pause: jest.fn(), seekTo: jest.fn(async () => {}) };
+const mockStatus = { playing: false };
+const mockSources: unknown[] = [];
+const mockVideo = { play: jest.fn(), pause: jest.fn(), muted: false, loop: true };
+const mockVideoSources: unknown[] = [];
+jest.mock('expo-video', () => {
+  const { View } = jest.requireActual('react-native');
+  return {
+    useVideoPlayer: (source: unknown, setup?: (player: typeof mockVideo) => void) => {
+      mockVideoSources.push(source);
+      setup?.(mockVideo);
+      return mockVideo;
+    },
+    VideoView: (props: Record<string, unknown>) => <View {...props} />,
+  };
+});
+jest.mock('expo-audio', () => ({
+  useAudioPlayer: (source: unknown) => {
+    mockSources.push(source);
+    return mockPlayer;
+  },
+  useAudioPlayerStatus: () => mockStatus,
+}));
 jest.mock('@/lib/discovery', () => ({
   ...jest.requireActual('@/lib/discovery'),
   discoveryCalls: {
@@ -82,6 +105,10 @@ const open = async () => {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockStatus.playing = false;
+  mockSources.length = 0;
+  mockVideoSources.length = 0;
+  Object.assign(mockVideo, { muted: false, loop: true });
   for (const mock of [calls.spec, calls.hide, reactTo]) mock.mockReset();
   mockParams = { id: ID, tab: 'international' };
   entitlements.mockResolvedValue(plan(0));
@@ -201,6 +228,106 @@ describe('D4 a spec profile', () => {
     expect(mockRouter.back).toHaveBeenCalled();
   });
 
+  it('the prompt answers in position order: the prompt, then the text or a voice answer to play (P-0860)', async () => {
+    const answer = (position: number, over: Record<string, unknown>) => ({
+      id: `0190f0f0-0000-7000-8000-00000000a00${position}`,
+      position,
+      prompt_id: position,
+      text_key: 'pm8.prompt',
+      kind: 'text' as const,
+      text: null,
+      voice_url: null,
+      voice_url_expires_at: null,
+      voice_duration_ms: null,
+      ...over,
+    });
+    calls.spec.mockResolvedValue({
+      ...PROFILE,
+      prompts: [
+        answer(2, {
+          kind: 'voice',
+          voice_url: 'https://media.example.test/v.m4a',
+          voice_url_expires_at: '2026-12-22T13:00:00.000Z',
+          voice_duration_ms: 7200,
+        }),
+        answer(1, { text: 'Jollof, always.' }),
+      ],
+    });
+    await open();
+    await screen.findByText('Amaka, 27');
+    const shown = screen.getAllByTestId(/^spec\.prompt\.\d$/).map((el) => el.props.testID);
+    expect(shown).toEqual(['spec.prompt.1', 'spec.prompt.2']);
+    expect(screen.getByTestId('spec.prompt.text.1')).toHaveTextContent('Jollof, always.');
+    expect(screen.getByTestId('spec.prompt.voice.2')).toHaveTextContent('Voice answer, 8 s');
+    expect(mockSources).toContain('https://media.example.test/v.m4a');
+    expect(mockPlayer.play).not.toHaveBeenCalled();
+    const play = screen.getByTestId('spec.prompt.play.2');
+    expect(play.props.accessibilityLabel).toMatch(/^Play the voice answer to “/);
+    await fireEvent.press(play);
+    expect(mockPlayer.seekTo).toHaveBeenCalledWith(0);
+    expect(mockPlayer.play).toHaveBeenCalledTimes(1);
+  });
+
+  it('with Gold each answer can be replied to with a Direct Spec (P-0840); without it, no reply', async () => {
+    const prompt = {
+      id: '0190f0f0-0000-7000-8000-00000000a001',
+      position: 1,
+      prompt_id: 1,
+      text_key: 'pm8.prompt',
+      kind: 'text' as const,
+      text: 'Jollof, always.',
+      voice_url: null,
+      voice_url_expires_at: null,
+      voice_duration_ms: null,
+    };
+    calls.spec.mockResolvedValue({ ...PROFILE, prompts: [prompt] });
+    await open();
+    await screen.findByText('Amaka, 27');
+    expect(screen.queryByTestId('spec.prompt.reply.1')).toBeNull();
+    await screen.unmount();
+    entitlements.mockResolvedValue(plan(20));
+    await open();
+    await screen.findByText('Amaka, 27');
+    const reply = await screen.findByTestId('spec.prompt.reply.1');
+    expect(reply.props.accessibilityLabel).toMatch(/^Reply to “.+” with a Direct Spec$/);
+    await fireEvent.press(reply);
+    expect(mockRouter.push).toHaveBeenCalledWith({
+      pathname: '/direct-spec/[userId]',
+      params: { userId: ID, promptAnswerId: prompt.id },
+    });
+  });
+
+  it('a playing voice answer offers Stop; no prompts, no section', async () => {
+    mockStatus.playing = true;
+    calls.spec.mockResolvedValue({
+      ...PROFILE,
+      prompts: [
+        {
+          id: '0190f0f0-0000-7000-8000-00000000a001',
+          position: 1,
+          prompt_id: 1,
+          text_key: 'pm8.prompt',
+          kind: 'voice',
+          text: null,
+          voice_url: 'https://media.example.test/v.m4a',
+          voice_url_expires_at: '2026-12-22T13:00:00.000Z',
+          voice_duration_ms: null,
+        },
+      ],
+    });
+    await open();
+    await screen.findByText('Amaka, 27');
+    expect(screen.getByTestId('spec.prompt.voice.1')).toHaveTextContent('Voice answer');
+    await fireEvent.press(screen.getByTestId('spec.prompt.play.1'));
+    expect(mockPlayer.pause).toHaveBeenCalled();
+    expect(mockPlayer.play).not.toHaveBeenCalled();
+    await screen.unmount();
+    calls.spec.mockResolvedValue(PROFILE);
+    await open();
+    await screen.findByText('Amaka, 27');
+    expect(screen.queryByTestId('spec.prompts')).toBeNull();
+  });
+
   it('with Gold the sheet starts with a Direct Spec (D11, P-0815); without it there is none', async () => {
     calls.spec.mockResolvedValue(PROFILE);
     await open();
@@ -216,6 +343,33 @@ describe('D4 a spec profile', () => {
     await fireEvent.press(await screen.findByTestId('spec.directSpec'));
     expect(mockRouter.push).toHaveBeenCalledWith(`/direct-spec/${ID}`);
     expect(screen.queryByTestId('spec.actions')).toBeNull();
+  });
+
+  it('the clip (P-0861): muted, never playing by itself, labelled with its length; none, nothing', async () => {
+    calls.spec.mockResolvedValue({
+      ...PROFILE,
+      clip: {
+        url: 'https://media.example.test/clip.mp4',
+        url_expires_at: '2026-12-22T13:00:00.000Z',
+        duration_ms: 12_400,
+      },
+    });
+    await open();
+    await screen.findByText('Amaka, 27');
+    expect(mockVideoSources).toContain('https://media.example.test/clip.mp4');
+    expect(mockVideo.muted).toBe(true);
+    expect(mockVideo.loop).toBe(false);
+    expect(mockVideo.play).not.toHaveBeenCalled();
+    expect(screen.getByTestId('spec.clip.video').props.nativeControls).toBe(true);
+    expect(screen.getByTestId('spec.clip.label')).toHaveTextContent("Amaka's clip, 13 s");
+    expect(screen.getByTestId('spec.clip.video').props.accessibilityLabel).toBe(
+      "Amaka's clip, 13 s",
+    );
+    await screen.unmount();
+    calls.spec.mockResolvedValue(PROFILE);
+    await open();
+    await screen.findByText('Amaka, 27');
+    expect(screen.queryByTestId('spec.clip')).toBeNull();
   });
 
   it('Block and Report open H4 and H3 for this person, from this surface (P-0750)', async () => {

@@ -30,6 +30,17 @@ describe('requests calls', () => {
       params: { header: { 'idempotency-key': 'k1' } },
       body: { target_id: target, note: 'Hello' },
     });
+    // A reply to a prompt answer carries its id (P-0840).
+    await calls.send({
+      targetId: target,
+      note: 'Hi',
+      idempotencyKey: 'k2',
+      promptAnswerId: inbox(1).id,
+    });
+    expect(client.POST).toHaveBeenLastCalledWith('/v1/direct-specs', {
+      params: { header: { 'idempotency-key': 'k2' } },
+      body: { target_id: target, note: 'Hi', prompt_answer_id: inbox(1).id },
+    });
   });
 
   it('lists a list with its cursor; accepts and declines by request id', async () => {
