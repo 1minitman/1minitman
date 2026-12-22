@@ -256,7 +256,8 @@ import {
   registerMessagingSocketEvents,
   requestsCodec,
   typingStore,
-  nullChatSigner,
+  chatMediaSigning,
+  postgresChatSigner,
   postgresActionsStore,
   postgresChatReader,
   redisIntroPresence,
@@ -987,6 +988,10 @@ const pendingReplay = pendingReactionReplay(database, discovery.reactions, (erro
 // database, TRX-252), shared by the spec profile, the likes list and
 // the match views. Presence counts `online` only (TRX-238).
 const cardPhotoSigner = variantCardPhotoSigner(database, variantSigner);
+// P-0809 (TRX-584): chat attachments and intro voice notes, signed only for a member who may see
+// them (chat_media_variants(), migration 0230); P-0825 (TRX-599): the other member's shown main
+// photo through the cards' signer. Null without storage.
+const chatSigner = postgresChatSigner(database, variantSigner, cardPhotoSigner);
 const specConsent = databaseAppliedSpecConsent();
 const unreadBadge = redisUnreadBadge(redis);
 // The badge is a cached count: a failure to update it never fails the read (rule 23: no member data).
@@ -1125,6 +1130,7 @@ const memberIntros = createIntroService({
   presence: redisIntroPresence(redis),
   publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
   logger,
+  signMedia: chatMediaSigning(variantSigner),
 });
 
 // MOD-08-API-07 (TRX-262): read marking, settings, reactions and delete (migration 0087).
@@ -1143,7 +1149,7 @@ const memberConversationActions = createConversationActions({
 const memberSend = createMessageSender({
   store: postgresSendStore(database),
   reader: postgresChatReader(database),
-  signer: nullChatSigner,
+  signer: chatSigner,
   entitlements: createEntitlementResolver({
     source: postgresEntitlementSource(database),
     cache: redisEntitlementCache(redis),
@@ -1431,7 +1437,8 @@ const app = createApp({
     verificationWithdrawn: (memberId) => entitlementSignal.changed(memberId),
     // MOD-08-API-03 (TRX-247): intro open and message (one service, shared with the chat socket).
     memberIntros,
-    // MOD-08-API-05 (TRX-255): the chat list and search, mounted; photos wait for #400's signer.
+    // MOD-08-API-05 (TRX-255): the chat list and search, mounted; attachments signed (P-0809),
+    // shown photos signed (P-0825).
     memberGroups: groupsReads,
     memberGroupsMembership: createGroupsMembership({
       writer: postgresGroupsMembershipWriter(database),
@@ -1472,7 +1479,7 @@ const app = createApp({
     }),
     memberChat: createChatReads({
       reader: postgresChatReader(database),
-      signer: nullChatSigner,
+      signer: chatSigner,
       entitlements: createEntitlementResolver({
         source: postgresEntitlementSource(database),
         cache: redisEntitlementCache(redis),
@@ -1508,7 +1515,7 @@ const app = createApp({
         cache: redisEntitlementCache(redis),
       }),
       abuse: postgresAbuseRuleEvaluator({ database, logger, limiter: rateLimits.limiter }),
-      signer: nullChatSigner,
+      signer: chatSigner,
       codec: requestsCodec(),
       publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
       logger,

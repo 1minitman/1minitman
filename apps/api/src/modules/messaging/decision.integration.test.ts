@@ -6,7 +6,7 @@ import { sql } from 'drizzle-orm';
 import { ProblemError } from '../../platform/errors';
 import { createLogger } from '../../platform/logger';
 import type { AbuseRuleEvaluator } from '../member-identity';
-import { createIntroService, type IntroPresence } from './index';
+import { chatMediaSigning, createIntroService, type IntroPresence } from './index';
 
 // The intro decision on PostgreSQL as the member (MOD-08-API-04, P-0448, TRX-258; rules 5–7, 9):
 // when it may be made, the blind wait, both keep, move on, the Free member's saved intro, refusals
@@ -68,6 +68,7 @@ describe.skipIf(!memberUrl || !adminUrl)('the intro decision on PostgreSQL', () 
         return Promise.resolve();
       },
       logger: createLogger('error'),
+      signMedia: chatMediaSigning(undefined),
     });
 
   beforeAll(() => {

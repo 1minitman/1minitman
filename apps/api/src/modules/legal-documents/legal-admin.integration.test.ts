@@ -461,6 +461,19 @@ describe.skipIf(!ready)('A30 legal documents on PostgreSQL (MOD-16-API-01)', () 
     });
   });
 
+  test('rule 4: Terms is not published without counsel_review_ref either; no approval is asked', async () => {
+    const en = await versionSet(31, { counsel_review_ref: null });
+    const asked = await ask(en.id);
+    expect(asked.status).toBe(422);
+    expect(await json(asked)).toMatchObject({
+      errors: [{ path: 'counsel_review_ref', code: 'required' }],
+    });
+    const [pending] = (await database.db.execute(sql`
+      SELECT count(*)::int AS n FROM admin_approvals
+       WHERE target_id = ${en.id} AND status = 'pending'`)) as unknown as { n: number }[];
+    expect(pending!.n).toBe(0);
+  });
+
   test('rule 6: every locale exists or is marked fallback_to_en; pcm and fr need a native review', async () => {
     const alone = await draft({ version: version(40) });
     const asked = await ask(alone.id);

@@ -42,7 +42,16 @@ const resolver = (receipts: boolean): EntitlementResolver => ({
 });
 
 const signer: ChatSigner = {
-  sign: ({ mediaId }) => Promise.resolve(`https://media.test/${mediaId}`),
+  photo: ({ mediaId }) => Promise.resolve(`https://media.test/${mediaId}`),
+  attachments: (_viewer, ids) =>
+    Promise.resolve(
+      new Map(
+        ids.map((id) => [
+          id,
+          { url: `https://media.test/${id}`, expiresAt: '2030-01-01T00:00:00.000Z' },
+        ]),
+      ),
+    ),
 };
 
 const chatRow = (i: number) => ({
@@ -280,6 +289,67 @@ describe('the chat service', () => {
       url: 'https://media.test/0190a8a4-0000-7000-8000-000000000457',
       kind: 'image',
     });
+  });
+
+  test('P-0809: a page’s attachments are signed in one call for the viewer, never one per message; an id the signer leaves out is null', async () => {
+    const asked: [string, readonly string[]][] = [];
+    const recording: ChatSigner = {
+      photo: () => Promise.resolve(null),
+      attachments: (viewer, ids) => {
+        asked.push([viewer, ids]);
+        return Promise.resolve(
+          new Map(
+            ids
+              .filter((id) => !id.endsWith('a'))
+              .map((id) => [id, { url: `https://media.test/${id}`, expiresAt: T }]),
+          ),
+        );
+      },
+    };
+    const base = fakeReader().reader;
+    const [first] = await base.thread(ME, CONV, undefined, 2);
+    const [row] = await base.media(ME, CONV, undefined, 2);
+    // Two messages on a page, each with its own attachment, and two media rows.
+    const reader = fakeReader({
+      thread: () =>
+        Promise.resolve([
+          first!,
+          {
+            ...first!,
+            id: '0190a8a4-0000-7000-8000-00000000045b',
+            attachments: [
+              {
+                ...first!.attachments[0]!,
+                id: '0190a8a4-0000-7000-8000-00000000045c',
+                mediaId: '0190a8a4-0000-7000-8000-00000000045a',
+              },
+            ],
+          },
+        ]),
+      media: () =>
+        Promise.resolve([
+          row!,
+          {
+            ...row!,
+            id: '0190a8a4-0000-7000-8000-00000000045d',
+            mediaId: '0190a8a4-0000-7000-8000-00000000045a',
+          },
+        ]),
+    }).reader;
+    const thread = await service(reader, false, recording).thread(ME, CONV, undefined);
+    expect(thread.items.map((m) => m.attachments[0]!.url)).toEqual([
+      'https://media.test/0190a8a4-0000-7000-8000-000000000456',
+      null,
+    ]);
+    const media = await service(reader, false, recording).media(ME, CONV, undefined);
+    expect(media.items.map((m) => m.url)).toEqual([
+      'https://media.test/0190a8a4-0000-7000-8000-000000000457',
+      null,
+    ]);
+    expect(asked).toEqual([
+      [ME, ['0190a8a4-0000-7000-8000-000000000456', '0190a8a4-0000-7000-8000-00000000045a']],
+      [ME, ['0190a8a4-0000-7000-8000-000000000457', '0190a8a4-0000-7000-8000-00000000045a']],
+    ]);
   });
 });
 

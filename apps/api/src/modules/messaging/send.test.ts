@@ -11,6 +11,7 @@ import { createRouter } from '../../platform/http/router';
 import type { Logger } from '../../platform/logger';
 import type { AbuseRuleEvaluator } from '../member-identity';
 import {
+  nullChatSigner,
   abuseSurfaceFor,
   bodyHash,
   ChatStoreError,
@@ -47,6 +48,8 @@ const harness = (
     context?: SendStore['context'];
     publish?: () => Promise<unknown>;
     unreadable?: boolean;
+    /** The stored transcript of a chat voice note (P-0804); null: none yet. */
+    transcript?: string | null;
   } = {},
 ) => {
   const calls: Calls = [];
@@ -77,6 +80,10 @@ const harness = (
     recordFailure: (_memberId, input: RecordMessageFailureInput) => {
       calls.push({ kind: 'failure', value: input });
       return Promise.resolve();
+    },
+    voiceTranscript: (_memberId, mediaId) => {
+      calls.push({ kind: 'transcript', value: mediaId });
+      return Promise.resolve(over.transcript === undefined ? 'hello there' : over.transcript);
     },
   };
   const reader = {
@@ -115,7 +122,7 @@ const harness = (
   const sender = createMessageSender({
     store,
     reader,
-    signer: { sign: () => Promise.resolve(null) },
+    signer: nullChatSigner,
     entitlements,
     abuse: {
       evaluate: (check) => {
@@ -335,6 +342,61 @@ describe('the send service', () => {
     expect(failures(calls)).toEqual([
       expect.objectContaining({ reason: 'safety_filter', ruleIds: ['r-block'] }),
     ]);
+  });
+
+  test('P-0804 (rule 14): a chat voice note is checked by its stored transcript, on the surface its text would get, at every send; with no transcript it is refused', async () => {
+    const VOICE = '0190a8a4-0000-7000-8000-000000000506';
+    const voice = (client: string) =>
+      request({
+        client_msg_id: client,
+        kind: 'voice',
+        body: undefined,
+        attachments: [{ media_id: VOICE, position: 0 }],
+      });
+    const blockMoney = (check: { text: string }) =>
+      Promise.resolve(
+        check.text.includes('money')
+          ? {
+              blocked: true,
+              matches: [
+                { ruleId: 'r-block', key: 'money.early_chat', action: 'block_inline' as const },
+              ],
+            }
+          : { blocked: false, matches: [] },
+      );
+    // An early chat: the transcript is read as message_early and blocked, never sent; a second
+    // send of the same note is checked again (nothing is cached on the asset) and refused again.
+    const early = harness({ transcript: 'send me money first', abuse: blockMoney });
+    for (const client of [crypto.randomUUID(), crypto.randomUUID()]) {
+      expect((await problemOf(() => early.sender.send(ME, CONV, voice(client), 'en')))?.code).toBe(
+        'safety_filter',
+      );
+    }
+    const checks = early.calls.filter((c) => c.kind === 'abuse').map((c) => c.value);
+    expect(checks).toHaveLength(2);
+    for (const check of checks) {
+      expect(check).toMatchObject({ surface: 'message_early', text: 'send me money first' });
+    }
+    expect(early.calls.filter((c) => c.kind === 'transcript')).toHaveLength(2);
+    expect(early.calls.some((c) => c.kind === 'send')).toBe(false);
+    // Past the early count the surface is message, as for text.
+    const late = harness({
+      transcript: 'see you soon',
+      context: () =>
+        Promise.resolve({ otherUserId: ADA, messageCount: 25, maxChars: 2000, earlyCount: 20 }),
+    });
+    await late.sender.send(ME, CONV, voice(crypto.randomUUID()), 'en');
+    expect(late.calls.find((c) => c.kind === 'abuse')!.value).toMatchObject({
+      surface: 'message',
+      text: 'see you soon',
+    });
+    expect(late.calls.some((c) => c.kind === 'send')).toBe(true);
+    // No transcript yet: 422, nothing checked or sent.
+    const none = harness({ transcript: null });
+    expect(
+      (await problemOf(() => none.sender.send(ME, CONV, voice(crypto.randomUUID()), 'en')))?.code,
+    ).toBe('validation');
+    expect(none.calls.some((c) => c.kind === 'abuse' || c.kind === 'send')).toBe(false);
   });
 
   test('rule 14: warn_receiver sends the message warned, flagged with the matched rules', async () => {

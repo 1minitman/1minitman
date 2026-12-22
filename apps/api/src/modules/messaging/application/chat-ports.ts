@@ -1,15 +1,31 @@
 // Ports of the chat reads (MOD-08-API-05, P-0449).
 
-/**
- * A signed URL for one of a member's media (#400's variant signer once wired; TRX-219). Until
- * then `nullChatSigner` answers null, which the contract allows: list and search show no photo.
- * Chat attachments (`chat_image`, `chat_voice`) have no rendition yet (GAP-MOD08-25).
- */
-export interface ChatSigner {
-  sign(input: { userId: string; mediaId: string }): Promise<string | null>;
+/** A short-lived read URL and when it lapses. */
+export interface SignedMedia {
+  url: string;
+  expiresAt: string;
 }
 
-export const nullChatSigner: ChatSigner = { sign: () => Promise.resolve(null) };
+/**
+ * The chat reads' signer (#400's variant signer; TRX-219).
+ * - `attachments`: chat attachments and intro voice notes, only those `viewerId` may see
+ *   (`chat_media_variants()`, migration 0230, P-0809). The answer maps media id to URL; an id left
+ *   out signs to null.
+ * - `photo`: the other member's main photo (the chat list, search, the request card), only when
+ *   shown (P-0825); null otherwise, which the contract allows.
+ */
+export interface ChatSigner {
+  photo(input: { userId: string; mediaId: string }): Promise<string | null>;
+  attachments(
+    viewerId: string,
+    mediaIds: readonly string[],
+  ): Promise<ReadonlyMap<string, SignedMedia>>;
+}
+
+export const nullChatSigner: ChatSigner = {
+  photo: () => Promise.resolve(null),
+  attachments: () => Promise.resolve(new Map()),
+};
 
 export interface ChatRow {
   conversationId: string;

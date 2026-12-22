@@ -919,8 +919,8 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.member,
       ...(deps.memberChat ? { chat: deps.memberChat } : {}),
     });
-    // MOD-08-API-05, mounted by P-0798: the thread and media. Attachment URLs are null until chat
-    // media is signed (GAP-MOD08-25, GAP-MOD08-55; P-0804); text chat is whole.
+    // MOD-08-API-05, mounted by P-0798: the thread and media. Attachment URLs are signed for the
+    // viewer through chat_media_variants() (P-0809, migration 0230); null without storage.
     mountChatThreadRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberChat ? { chat: deps.memberChat } : {}),

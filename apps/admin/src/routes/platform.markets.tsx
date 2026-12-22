@@ -62,6 +62,7 @@ import {
 } from '../platform/network-queries';
 import { PageHeader } from '../shell/page-header';
 import { useMediaQuery } from '../shell/use-media-query';
+import { useValidSearch } from '../lib/route-search';
 
 // Admin spec A31 `/platform/markets` (MOD-02-ADM-02a), board A31g: countries, cities and
 // languages. The one change made here is a city's market status (GAP-MOD02-69), a request a second
@@ -87,7 +88,7 @@ export const Route = createFileRoute('/platform/markets')({
 });
 
 function Markets() {
-  const { tab = 'countries' } = Route.useSearch();
+  const { tab = 'countries' } = useValidSearch(Route);
   const navigate = useNavigate();
   const wide = useMediaQuery('(min-width: 1024px)');
   const countries = useQuery(countriesQuery);

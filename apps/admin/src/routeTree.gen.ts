@@ -36,6 +36,7 @@ import { Route as PlatformRateLimitsRouteImport } from './routes/platform.rate-l
 import { Route as PlatformRemoteConfigRouteImport } from './routes/platform.remote-config'
 import { Route as PlatformVendorsRouteImport } from './routes/platform.vendors'
 import { Route as PlatformWebhooksRouteImport } from './routes/platform.webhooks'
+import { Route as SafetyMacrosRouteImport } from './routes/safety.macros'
 import { Route as SignInIndexRouteImport } from './routes/sign-in.index'
 import { Route as SignInMfaRouteImport } from './routes/sign-in.mfa'
 import { Route as SupportFeedbackRouteImport } from './routes/support.feedback'
@@ -58,6 +59,11 @@ import { Route as PlatformFlagsKeyRouteImport } from './routes/platform.flags.$k
 import { Route as PlatformFlagsNewRouteImport } from './routes/platform.flags.new'
 import { Route as SafetyCasesIndexRouteImport } from './routes/safety.cases.index'
 import { Route as SafetyCasesCaseIdRouteImport } from './routes/safety.cases.$caseId'
+import { Route as SafetyReportsIndexRouteImport } from './routes/safety.reports.index'
+import { Route as SafetyReportsReportIdRouteImport } from './routes/safety.reports.$reportId'
+import { Route as SafetyRulesIndexRouteImport } from './routes/safety.rules.index'
+import { Route as SafetyRulesRuleIdRouteImport } from './routes/safety.rules.$ruleId'
+import { Route as SafetyRulesNewRouteImport } from './routes/safety.rules.new'
 import { Route as SupportHelpIndexRouteImport } from './routes/support.help.index'
 import { Route as SupportHelpCategoriesRouteImport } from './routes/support.help.categories'
 import { Route as SupportInboxIndexRouteImport } from './routes/support.inbox.index'
@@ -205,6 +211,11 @@ const PlatformWebhooksRoute = PlatformWebhooksRouteImport.update({
   path: '/platform/webhooks',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SafetyMacrosRoute = SafetyMacrosRouteImport.update({
+  id: '/safety/macros',
+  path: '/safety/macros',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SignInIndexRoute = SignInIndexRouteImport.update({
   id: '/sign-in/',
   path: '/sign-in/',
@@ -317,6 +328,31 @@ const SafetyCasesCaseIdRoute = SafetyCasesCaseIdRouteImport.update({
   path: '/safety/cases/$caseId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SafetyReportsIndexRoute = SafetyReportsIndexRouteImport.update({
+  id: '/safety/reports/',
+  path: '/safety/reports/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SafetyReportsReportIdRoute = SafetyReportsReportIdRouteImport.update({
+  id: '/safety/reports/$reportId',
+  path: '/safety/reports/$reportId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SafetyRulesIndexRoute = SafetyRulesIndexRouteImport.update({
+  id: '/safety/rules/',
+  path: '/safety/rules/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SafetyRulesRuleIdRoute = SafetyRulesRuleIdRouteImport.update({
+  id: '/safety/rules/$ruleId',
+  path: '/safety/rules/$ruleId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SafetyRulesNewRoute = SafetyRulesNewRouteImport.update({
+  id: '/safety/rules/new',
+  path: '/safety/rules/new',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SupportHelpIndexRoute = SupportHelpIndexRouteImport.update({
   id: '/support/help/',
   path: '/support/help/',
@@ -404,6 +440,7 @@ export interface FileRoutesByFullPath {
   '/platform/remote-config': typeof PlatformRemoteConfigRoute
   '/platform/vendors': typeof PlatformVendorsRoute
   '/platform/webhooks': typeof PlatformWebhooksRoute
+  '/safety/macros': typeof SafetyMacrosRoute
   '/sign-in/mfa': typeof SignInMfaRoute
   '/support/feedback': typeof SupportFeedbackRoute
   '/support/macros': typeof SupportMacrosRoute
@@ -419,6 +456,9 @@ export interface FileRoutesByFullPath {
   '/platform/flags/$key': typeof PlatformFlagsKeyRoute
   '/platform/flags/new': typeof PlatformFlagsNewRoute
   '/safety/cases/$caseId': typeof SafetyCasesCaseIdRoute
+  '/safety/reports/$reportId': typeof SafetyReportsReportIdRoute
+  '/safety/rules/$ruleId': typeof SafetyRulesRuleIdRoute
+  '/safety/rules/new': typeof SafetyRulesNewRoute
   '/support/help/categories': typeof SupportHelpCategoriesRoute
   '/support/inbox/$ticketId': typeof SupportInboxTicketIdRoute
   '/access/admins/': typeof AccessAdminsIndexRoute
@@ -429,6 +469,8 @@ export interface FileRoutesByFullPath {
   '/engagement/catalogues/': typeof EngagementCataloguesIndexRoute
   '/platform/flags/': typeof PlatformFlagsIndexRoute
   '/safety/cases/': typeof SafetyCasesIndexRoute
+  '/safety/reports/': typeof SafetyReportsIndexRoute
+  '/safety/rules/': typeof SafetyRulesIndexRoute
   '/support/help/': typeof SupportHelpIndexRoute
   '/support/inbox/': typeof SupportInboxIndexRoute
   '/access/audit/$createdAt/$id': typeof AccessAuditCreatedAtIdRoute
@@ -466,6 +508,7 @@ export interface FileRoutesByTo {
   '/platform/remote-config': typeof PlatformRemoteConfigRoute
   '/platform/vendors': typeof PlatformVendorsRoute
   '/platform/webhooks': typeof PlatformWebhooksRoute
+  '/safety/macros': typeof SafetyMacrosRoute
   '/sign-in/mfa': typeof SignInMfaRoute
   '/support/feedback': typeof SupportFeedbackRoute
   '/support/macros': typeof SupportMacrosRoute
@@ -481,6 +524,9 @@ export interface FileRoutesByTo {
   '/platform/flags/$key': typeof PlatformFlagsKeyRoute
   '/platform/flags/new': typeof PlatformFlagsNewRoute
   '/safety/cases/$caseId': typeof SafetyCasesCaseIdRoute
+  '/safety/reports/$reportId': typeof SafetyReportsReportIdRoute
+  '/safety/rules/$ruleId': typeof SafetyRulesRuleIdRoute
+  '/safety/rules/new': typeof SafetyRulesNewRoute
   '/support/help/categories': typeof SupportHelpCategoriesRoute
   '/support/inbox/$ticketId': typeof SupportInboxTicketIdRoute
   '/access/admins': typeof AccessAdminsIndexRoute
@@ -491,6 +537,8 @@ export interface FileRoutesByTo {
   '/engagement/catalogues': typeof EngagementCataloguesIndexRoute
   '/platform/flags': typeof PlatformFlagsIndexRoute
   '/safety/cases': typeof SafetyCasesIndexRoute
+  '/safety/reports': typeof SafetyReportsIndexRoute
+  '/safety/rules': typeof SafetyRulesIndexRoute
   '/support/help': typeof SupportHelpIndexRoute
   '/support/inbox': typeof SupportInboxIndexRoute
   '/access/audit/$createdAt/$id': typeof AccessAuditCreatedAtIdRoute
@@ -529,6 +577,7 @@ export interface FileRoutesById {
   '/platform/remote-config': typeof PlatformRemoteConfigRoute
   '/platform/vendors': typeof PlatformVendorsRoute
   '/platform/webhooks': typeof PlatformWebhooksRoute
+  '/safety/macros': typeof SafetyMacrosRoute
   '/sign-in/mfa': typeof SignInMfaRoute
   '/support/feedback': typeof SupportFeedbackRoute
   '/support/macros': typeof SupportMacrosRoute
@@ -544,6 +593,9 @@ export interface FileRoutesById {
   '/platform/flags/$key': typeof PlatformFlagsKeyRoute
   '/platform/flags/new': typeof PlatformFlagsNewRoute
   '/safety/cases/$caseId': typeof SafetyCasesCaseIdRoute
+  '/safety/reports/$reportId': typeof SafetyReportsReportIdRoute
+  '/safety/rules/$ruleId': typeof SafetyRulesRuleIdRoute
+  '/safety/rules/new': typeof SafetyRulesNewRoute
   '/support/help/categories': typeof SupportHelpCategoriesRoute
   '/support/inbox/$ticketId': typeof SupportInboxTicketIdRoute
   '/access/admins/': typeof AccessAdminsIndexRoute
@@ -554,6 +606,8 @@ export interface FileRoutesById {
   '/engagement/catalogues/': typeof EngagementCataloguesIndexRoute
   '/platform/flags/': typeof PlatformFlagsIndexRoute
   '/safety/cases/': typeof SafetyCasesIndexRoute
+  '/safety/reports/': typeof SafetyReportsIndexRoute
+  '/safety/rules/': typeof SafetyRulesIndexRoute
   '/support/help/': typeof SupportHelpIndexRoute
   '/support/inbox/': typeof SupportInboxIndexRoute
   '/access/audit/$createdAt/$id': typeof AccessAuditCreatedAtIdRoute
@@ -593,6 +647,7 @@ export interface FileRouteTypes {
     | '/platform/remote-config'
     | '/platform/vendors'
     | '/platform/webhooks'
+    | '/safety/macros'
     | '/sign-in/mfa'
     | '/support/feedback'
     | '/support/macros'
@@ -608,6 +663,9 @@ export interface FileRouteTypes {
     | '/platform/flags/$key'
     | '/platform/flags/new'
     | '/safety/cases/$caseId'
+    | '/safety/reports/$reportId'
+    | '/safety/rules/$ruleId'
+    | '/safety/rules/new'
     | '/support/help/categories'
     | '/support/inbox/$ticketId'
     | '/access/admins/'
@@ -618,6 +676,8 @@ export interface FileRouteTypes {
     | '/engagement/catalogues/'
     | '/platform/flags/'
     | '/safety/cases/'
+    | '/safety/reports/'
+    | '/safety/rules/'
     | '/support/help/'
     | '/support/inbox/'
     | '/access/audit/$createdAt/$id'
@@ -655,6 +715,7 @@ export interface FileRouteTypes {
     | '/platform/remote-config'
     | '/platform/vendors'
     | '/platform/webhooks'
+    | '/safety/macros'
     | '/sign-in/mfa'
     | '/support/feedback'
     | '/support/macros'
@@ -670,6 +731,9 @@ export interface FileRouteTypes {
     | '/platform/flags/$key'
     | '/platform/flags/new'
     | '/safety/cases/$caseId'
+    | '/safety/reports/$reportId'
+    | '/safety/rules/$ruleId'
+    | '/safety/rules/new'
     | '/support/help/categories'
     | '/support/inbox/$ticketId'
     | '/access/admins'
@@ -680,6 +744,8 @@ export interface FileRouteTypes {
     | '/engagement/catalogues'
     | '/platform/flags'
     | '/safety/cases'
+    | '/safety/reports'
+    | '/safety/rules'
     | '/support/help'
     | '/support/inbox'
     | '/access/audit/$createdAt/$id'
@@ -717,6 +783,7 @@ export interface FileRouteTypes {
     | '/platform/remote-config'
     | '/platform/vendors'
     | '/platform/webhooks'
+    | '/safety/macros'
     | '/sign-in/mfa'
     | '/support/feedback'
     | '/support/macros'
@@ -732,6 +799,9 @@ export interface FileRouteTypes {
     | '/platform/flags/$key'
     | '/platform/flags/new'
     | '/safety/cases/$caseId'
+    | '/safety/reports/$reportId'
+    | '/safety/rules/$ruleId'
+    | '/safety/rules/new'
     | '/support/help/categories'
     | '/support/inbox/$ticketId'
     | '/access/admins/'
@@ -742,6 +812,8 @@ export interface FileRouteTypes {
     | '/engagement/catalogues/'
     | '/platform/flags/'
     | '/safety/cases/'
+    | '/safety/reports/'
+    | '/safety/rules/'
     | '/support/help/'
     | '/support/inbox/'
     | '/access/audit/$createdAt/$id'
@@ -780,6 +852,7 @@ export interface RootRouteChildren {
   PlatformRemoteConfigRoute: typeof PlatformRemoteConfigRoute
   PlatformVendorsRoute: typeof PlatformVendorsRoute
   PlatformWebhooksRoute: typeof PlatformWebhooksRoute
+  SafetyMacrosRoute: typeof SafetyMacrosRoute
   SignInMfaRoute: typeof SignInMfaRoute
   SupportFeedbackRoute: typeof SupportFeedbackRoute
   SupportMacrosRoute: typeof SupportMacrosRoute
@@ -795,6 +868,9 @@ export interface RootRouteChildren {
   PlatformFlagsKeyRoute: typeof PlatformFlagsKeyRoute
   PlatformFlagsNewRoute: typeof PlatformFlagsNewRoute
   SafetyCasesCaseIdRoute: typeof SafetyCasesCaseIdRoute
+  SafetyReportsReportIdRoute: typeof SafetyReportsReportIdRoute
+  SafetyRulesRuleIdRoute: typeof SafetyRulesRuleIdRoute
+  SafetyRulesNewRoute: typeof SafetyRulesNewRoute
   SupportHelpCategoriesRoute: typeof SupportHelpCategoriesRoute
   SupportInboxTicketIdRoute: typeof SupportInboxTicketIdRoute
   AccessAdminsIndexRoute: typeof AccessAdminsIndexRoute
@@ -805,6 +881,8 @@ export interface RootRouteChildren {
   EngagementCataloguesIndexRoute: typeof EngagementCataloguesIndexRoute
   PlatformFlagsIndexRoute: typeof PlatformFlagsIndexRoute
   SafetyCasesIndexRoute: typeof SafetyCasesIndexRoute
+  SafetyReportsIndexRoute: typeof SafetyReportsIndexRoute
+  SafetyRulesIndexRoute: typeof SafetyRulesIndexRoute
   SupportHelpIndexRoute: typeof SupportHelpIndexRoute
   SupportInboxIndexRoute: typeof SupportInboxIndexRoute
   AccessAuditCreatedAtIdRoute: typeof AccessAuditCreatedAtIdRoute
@@ -1007,6 +1085,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PlatformWebhooksRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/safety/macros': {
+      id: '/safety/macros'
+      path: '/safety/macros'
+      fullPath: '/safety/macros'
+      preLoaderRoute: typeof SafetyMacrosRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/sign-in/': {
       id: '/sign-in/'
       path: '/sign-in'
@@ -1161,6 +1246,41 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SafetyCasesCaseIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/safety/reports/': {
+      id: '/safety/reports/'
+      path: '/safety/reports'
+      fullPath: '/safety/reports/'
+      preLoaderRoute: typeof SafetyReportsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/safety/reports/$reportId': {
+      id: '/safety/reports/$reportId'
+      path: '/safety/reports/$reportId'
+      fullPath: '/safety/reports/$reportId'
+      preLoaderRoute: typeof SafetyReportsReportIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/safety/rules/': {
+      id: '/safety/rules/'
+      path: '/safety/rules'
+      fullPath: '/safety/rules/'
+      preLoaderRoute: typeof SafetyRulesIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/safety/rules/$ruleId': {
+      id: '/safety/rules/$ruleId'
+      path: '/safety/rules/$ruleId'
+      fullPath: '/safety/rules/$ruleId'
+      preLoaderRoute: typeof SafetyRulesRuleIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/safety/rules/new': {
+      id: '/safety/rules/new'
+      path: '/safety/rules/new'
+      fullPath: '/safety/rules/new'
+      preLoaderRoute: typeof SafetyRulesNewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/support/help/': {
       id: '/support/help/'
       path: '/support/help'
@@ -1268,6 +1388,7 @@ const rootRouteChildren: RootRouteChildren = {
   PlatformRemoteConfigRoute: PlatformRemoteConfigRoute,
   PlatformVendorsRoute: PlatformVendorsRoute,
   PlatformWebhooksRoute: PlatformWebhooksRoute,
+  SafetyMacrosRoute: SafetyMacrosRoute,
   SignInMfaRoute: SignInMfaRoute,
   SupportFeedbackRoute: SupportFeedbackRoute,
   SupportMacrosRoute: SupportMacrosRoute,
@@ -1283,6 +1404,9 @@ const rootRouteChildren: RootRouteChildren = {
   PlatformFlagsKeyRoute: PlatformFlagsKeyRoute,
   PlatformFlagsNewRoute: PlatformFlagsNewRoute,
   SafetyCasesCaseIdRoute: SafetyCasesCaseIdRoute,
+  SafetyReportsReportIdRoute: SafetyReportsReportIdRoute,
+  SafetyRulesRuleIdRoute: SafetyRulesRuleIdRoute,
+  SafetyRulesNewRoute: SafetyRulesNewRoute,
   SupportHelpCategoriesRoute: SupportHelpCategoriesRoute,
   SupportInboxTicketIdRoute: SupportInboxTicketIdRoute,
   AccessAdminsIndexRoute: AccessAdminsIndexRoute,
@@ -1293,6 +1417,8 @@ const rootRouteChildren: RootRouteChildren = {
   EngagementCataloguesIndexRoute: EngagementCataloguesIndexRoute,
   PlatformFlagsIndexRoute: PlatformFlagsIndexRoute,
   SafetyCasesIndexRoute: SafetyCasesIndexRoute,
+  SafetyReportsIndexRoute: SafetyReportsIndexRoute,
+  SafetyRulesIndexRoute: SafetyRulesIndexRoute,
   SupportHelpIndexRoute: SupportHelpIndexRoute,
   SupportInboxIndexRoute: SupportInboxIndexRoute,
   AccessAuditCreatedAtIdRoute: AccessAuditCreatedAtIdRoute,

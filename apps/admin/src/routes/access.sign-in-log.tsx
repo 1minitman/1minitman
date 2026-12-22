@@ -45,6 +45,7 @@ import {
 } from '../lib/sign-in-log';
 import { remoteKeyQuery } from '../platform/config-queries';
 import { PageHeader } from '../shell/page-header';
+import { useValidSearch } from '../lib/route-search';
 
 // Admin spec A03 board A03e `/access/sign-in-log` (MOD-01-ADM-followup-sign-in-log, P-0373):
 // every sign-in step to the console, newest first, from `GET /admin-login-attempts` under
@@ -94,7 +95,7 @@ const usePrefix = () => {
 function SignInLog() {
   // Read through the parser again: the router keeps parameters the root passes on unparsed, so
   // an unknown value (`period=1y`) would otherwise reach the page beside the parsed ones.
-  const search = signInLogSearch(Route.useSearch());
+  const search = useValidSearch(Route);
   const navigate = Route.useNavigate();
   const { names, allowed: canListAdmins } = useAdminNames();
   const prefix = usePrefix();

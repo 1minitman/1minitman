@@ -6,6 +6,7 @@ import { permissionsQuery, roleQuery, useHolds } from '../access/rbac-queries';
 import { LoadFailed, Loading } from '../access/rbac-ui';
 import { t } from '../lib/i18n';
 import { useMediaQuery } from '../shell/use-media-query';
+import { useValidSearch } from '../lib/route-search';
 
 // Admin spec A05 `/access/roles/new` (MOD-01-ADM-03b), board A05c: a new custom role, or with
 // `?from=<role id>` a copy of one (any role, system ones included).
@@ -20,7 +21,7 @@ export const Route = createFileRoute('/access/roles/new')({
 });
 
 function NewRole() {
-  const { from } = Route.useSearch();
+  const { from } = useValidSearch(Route);
   const phone = useMediaQuery('(max-width: 599px)');
   const { me, holds } = useHolds();
   const catalogue = useQuery(permissionsQuery);

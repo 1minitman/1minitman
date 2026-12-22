@@ -41,7 +41,21 @@ interface AssetRow {
   storage_key: string;
 }
 
-const PROCESSED_KINDS = new Set<string>(['photo', 'clip', 'voice_prompt', 'evidence']);
+/** The kinds this job handles; the poller sends no other (P-0804). */
+export const PROCESSED_KIND_LIST = [
+  'photo',
+  'clip',
+  'voice_prompt',
+  'evidence',
+  // P-0804: the messaging kinds (uploaded since P-0803, 0228).
+  'voice_intro',
+  'chat_voice',
+  'chat_image',
+] as const;
+const PROCESSED_KINDS = new Set<string>(PROCESSED_KIND_LIST);
+
+/** The kinds matched against the member's face template: profile photos and clips only. */
+const FACE_MATCHED = new Set<string>(['photo', 'clip']);
 
 const loadAsset = async (database: Database, mediaId: string): Promise<AssetRow | null> => {
   const [row] = await withWorkerTx(database, (tx) =>
@@ -78,7 +92,8 @@ const configSeconds = async (tx: Tx, key: string, fallback: number): Promise<num
 export const storableDuration = (kind: ProcessedKind, durationMs: number | null): number | null => {
   if (durationMs === null) return null;
   if (kind === 'clip' && durationMs > SCHEMA_CLIP_MAX_MS) return null;
-  if (kind === 'voice_prompt' && durationMs > SCHEMA_VOICE_MAX_MS) return null;
+  if ((kind === 'voice_prompt' || kind === 'voice_intro') && durationMs > SCHEMA_VOICE_MAX_MS)
+    return null;
   return durationMs;
 };
 
@@ -211,7 +226,7 @@ export const createMediaProcess = (deps: MediaProcessDeps) =>
       // No template yet (the face check comes after the photo step): nothing to match against, so
       // no match is required; liveness.template matches the media once one exists (TRX-226).
       const face =
-        asset.kind === 'voice_prompt' || !(await hasLiveTemplate(database, asset.user_id))
+        !FACE_MATCHED.has(asset.kind) || !(await hasLiveTemplate(database, asset.user_id))
           ? { result: 'not_required' as const, score: null, faceCount: null }
           : await providers.faceMatcher.compare({
               userId: asset.user_id,
@@ -233,6 +248,7 @@ export const createMediaProcess = (deps: MediaProcessDeps) =>
           durationMs: transcoded.durationMs,
           clipMaxSeconds: await configSeconds(tx, 'media.clip_max_seconds', 30),
           voiceMaxSeconds: await configSeconds(tx, 'intro.voice_max_seconds', 20),
+          chatVoiceMaxSeconds: await configSeconds(tx, 'chat.voice_max_seconds', 60),
           face: face.result,
           moderation: moderation.result,
           colourFilterDetected: transcoded.colourFilterDetected,
@@ -258,6 +274,13 @@ export const createMediaProcess = (deps: MediaProcessDeps) =>
           await tx.execute(sql`
             UPDATE profile_media SET hidden_reason = 'moderation'
              WHERE media_id = ${asset.id}::uuid AND NOT is_main`);
+        }
+        if (outcome.abuseHit) {
+          // 0229: one flag hit per rejected chat image (never auto_restrict); the rule may be off.
+          await tx.execute(sql`
+            INSERT INTO abuse_rule_hits (rule_id, user_id, surface, subject_ref, action_taken)
+            SELECT r.id, ${asset.user_id}::uuid, 'message', ${asset.id}::uuid, r.action
+              FROM abuse_rules r WHERE r.key = 'chat_image_rejected' AND r.is_active`);
         }
         for (const kind of outcome.cases) {
           await tx.execute(sql`

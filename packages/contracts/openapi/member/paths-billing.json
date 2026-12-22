@@ -1384,6 +1384,116 @@
           }
         }
       }
+    },
+    "/v1/billing/restore": {
+      "post": {
+        "tags": [
+          "Member billing"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": "billing.restore",
+        "summary": "Restore store purchases",
+        "description": "BL1 \"Restore purchases\": the member's RevenueCat record is re-read by the worker within a minute and applied as its webhooks would be; the app re-reads BL1 on `entitlements.changed`. A store subscription is refreshed only if it is already known (GAP-MOD10-54). At most one restore runs per member per clock hour: a repeat within the hour is answered `already_requested` and not run again. 202 with BL1 as it stands now.",
+        "responses": {
+          "202": {
+            "description": "The restore is requested.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingRestore"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `restricted`: Account restricted; `ip_blocked`: IP blocked",
+            "x-problem-codes": [
+              "suspended",
+              "restricted",
+              "ip_blocked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state",
+            "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
+            "x-problem-codes": [
+              "dependency_unavailable",
+              "maintenance"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1639,6 +1749,25 @@
           "break",
           "unsafe",
           "other"
+        ]
+      },
+      "BillingRestore": {
+        "type": "object",
+        "properties": {
+          "restore": {
+            "type": "string",
+            "enum": [
+              "requested",
+              "already_requested"
+            ]
+          },
+          "billing": {
+            "$ref": "#/components/schemas/MemberBilling"
+          }
+        },
+        "required": [
+          "restore",
+          "billing"
         ]
       }
     }

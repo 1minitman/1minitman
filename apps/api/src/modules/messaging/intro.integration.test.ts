@@ -1,12 +1,18 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { createDatabase, type Database } from '@1minitman/db';
+import { createDatabase, withMemberTx, type Database } from '@1minitman/db';
 import { withSharedTablesLock } from '@1minitman/db/test-support';
 import type { EntitlementResolver } from '@1minitman/entitlements';
 import { sql } from 'drizzle-orm';
 import { ProblemError } from '../../platform/errors';
 import { createLogger } from '../../platform/logger';
 import type { AbuseRuleEvaluator } from '../member-identity';
-import { createIntroService, type IntroPresence } from './index';
+import type { VariantSigner } from '../member-profile/infrastructure/variant-signer';
+import {
+  chatMediaSigning,
+  createIntroService,
+  postgresChatSigner,
+  type IntroPresence,
+} from './index';
 
 // Intro open and message on PostgreSQL as the member (MOD-08-API-03, P-0446, TRX-247; rules 1–3, 13,
 // 14), under the participant policies of TRX-243. Presence, frames, entitlements and the abuse
@@ -67,9 +73,12 @@ describe.skipIf(!memberUrl || !adminUrl)('intro open and message on PostgreSQL',
         entitlements: { 'intro.one_minute': entitled } as never,
       }),
   };
+  /** What the abuse rules were asked to read, in order (P-0804). */
+  const checked: { surface: string; text: string }[] = [];
   const abuse: AbuseRuleEvaluator = {
-    evaluate: () =>
-      Promise.resolve(
+    evaluate: (check) => {
+      checked.push({ surface: check.surface, text: check.text });
+      return Promise.resolve(
         verdict === 'clean'
           ? { matches: [], blocked: false }
           : {
@@ -82,9 +91,19 @@ describe.skipIf(!memberUrl || !adminUrl)('intro open and message on PostgreSQL',
               ],
               blocked: verdict === 'block',
             },
-      ),
+      );
+    },
   };
   const logger = createLogger('error');
+  // P-0809: a variant signer double; chat_media_variants() (0230) decides what reaches it.
+  const variants: VariantSigner = {
+    sign: ({ mediaId }) =>
+      Promise.resolve({
+        url: `https://media.test/${mediaId}`,
+        mime_type: 'audio/ogg',
+        expires_at: '2030-01-01T00:00:00.000Z',
+      }),
+  };
   let double = presenceDouble();
   const service = () =>
     createIntroService({
@@ -97,6 +116,7 @@ describe.skipIf(!memberUrl || !adminUrl)('intro open and message on PostgreSQL',
         return Promise.resolve();
       },
       logger,
+      signMedia: chatMediaSigning(variants),
     });
 
   beforeAll(() => {
@@ -139,12 +159,19 @@ describe.skipIf(!memberUrl || !adminUrl)('intro open and message on PostgreSQL',
     await service().open(i.b, i.id);
     return i;
   };
-  const voice = async (userId: string, status = 'active', durationMs = 8000) => {
+  /** A voice intro as media.process and media.transcribe leave it (P-0804: with a transcript). */
+  const voice = async (
+    userId: string,
+    status = 'active',
+    durationMs = 8000,
+    transcript: string | null = 'Hello, nice to meet you',
+  ) => {
     const [row] = await admin.db.execute<{ id: string }>(sql`
       INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status, duration_ms,
-                                face_match, moderation_status)
+                                face_match, moderation_status, transcript)
       VALUES (${userId}::uuid, 'voice_intro', ${`v/${run}/${crypto.randomUUID()}`}, 'audio/ogg', 100,
-              ${status}, ${durationMs}, 'not_required', ${status === 'active' ? 'approved' : 'pending'})
+              ${status}, ${durationMs}, 'not_required', ${status === 'active' ? 'approved' : 'pending'},
+              ${transcript})
       RETURNING id::text AS id`);
     return row!.id;
   };
@@ -390,9 +417,75 @@ describe.skipIf(!memberUrl || !adminUrl)('intro open and message on PostgreSQL',
         await refusal(service().message(i.a, i.id, { kind: 'voice', media_id: row!.id }, 'en')),
       ).toBe('validation');
     }
+    // Already approved, with a duration and a transcript: only the status clause refuses it.
+    const [approved] = await admin.db.execute<{ id: string }>(sql`
+      INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status,
+                                moderation_status, duration_ms, transcript)
+      VALUES (${i.a}::uuid, 'voice_intro', ${`v/${run}/${crypto.randomUUID()}`}, 'audio/mp4',
+              100, 'processing', 'approved', 8000, 'Hello, nice to meet you')
+      RETURNING id::text AS id`);
+    expect(
+      await refusal(service().message(i.a, i.id, { kind: 'voice', media_id: approved!.id }, 'en')),
+    ).toBe('validation');
     const [none] = await admin.db.execute<{ n: number }>(sql`
       SELECT count(*)::int AS n FROM intro_messages WHERE intro_session_id = ${i.id}::uuid`);
     expect(none!.n).toBe(0);
+  });
+
+  test('P-0804 (rule 14): an intro voice note is checked by its transcript as message_early at every send; blocked, warned, or with no transcript', async () => {
+    double = presenceDouble();
+    // Blocked: refused with nothing stored, and refused again when the member sends the same
+    // note a second time (the check runs at every send; nothing is cached on the asset).
+    verdict = 'block';
+    try {
+      const i = await live();
+      const id = await voice(i.a, 'active', 8000, 'send me money first');
+      checked.length = 0;
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        expect(
+          await refusal(service().message(i.a, i.id, { kind: 'voice', media_id: id }, 'en')),
+        ).toBe('safety_filter');
+      }
+      expect(checked).toEqual([
+        { surface: 'message_early', text: 'send me money first' },
+        { surface: 'message_early', text: 'send me money first' },
+      ]);
+      const [none] = await admin.db.execute<{ n: number }>(sql`
+        SELECT count(*)::int AS n FROM intro_messages WHERE intro_session_id = ${i.id}::uuid`);
+      expect(none!.n).toBe(0);
+    } finally {
+      verdict = 'clean';
+    }
+    // No transcript yet: 422, nothing checked.
+    const waiting = await live();
+    checked.length = 0;
+    expect(
+      await refusal(
+        service().message(
+          waiting.a,
+          waiting.id,
+          { kind: 'voice', media_id: await voice(waiting.a, 'active', 8000, null) },
+          'en',
+        ),
+      ),
+    ).toBe('validation');
+    expect(checked).toEqual([]);
+    // Warned: stored warned, as intro text is.
+    verdict = 'warn';
+    try {
+      const warned = await live();
+      const sent = await service().message(
+        warned.a,
+        warned.id,
+        { kind: 'voice', media_id: await voice(warned.a) },
+        'en',
+      );
+      const [row] = await admin.db.execute<{ verdict: string }>(sql`
+        SELECT safety_verdict::text AS verdict FROM intro_messages WHERE id = ${sent.id}::uuid`);
+      expect(row!.verdict).toBe('warned');
+    } finally {
+      verdict = 'clean';
+    }
   });
 
   test('a voice note: the member’s own, processed, and within intro.voice_max_seconds', async () => {
@@ -433,6 +526,48 @@ describe.skipIf(!memberUrl || !adminUrl)('intro open and message on PostgreSQL',
       body: null,
       media_id: media,
       duration_ms: 8000,
+      // P-0809: signed for the sender through chat_media_variants() (0230).
+      url: `https://media.test/${media}`,
+      url_expires_at: '2030-01-01T00:00:00.000Z',
     });
+  });
+
+  test('P-0809: both members read the voice note with its URL; text has none; a member of no session signs nothing', async () => {
+    double = presenceDouble();
+    const i = await live();
+    const media = await voice(i.a);
+    await service().message(i.a, i.id, { kind: 'voice', media_id: media }, 'en');
+    await service().message(i.b, i.id, { kind: 'text', body: 'Hi there' }, 'en');
+    for (const reader of [i.a, i.b]) {
+      const messages = (await service().open(reader, i.id)).messages;
+      expect(messages.map((m) => [m.kind, m.url, m.url_expires_at])).toEqual([
+        ['voice', `https://media.test/${media}`, '2030-01-01T00:00:00.000Z'],
+        ['text', null, null],
+      ]);
+    }
+    // The definer, not the session read, decides: an outsider asking for the note gets nothing.
+    const outsider = await user();
+    const signed = await withMemberTx(database, outsider, (tx) =>
+      chatMediaSigning(variants)(tx, outsider, [media]),
+    );
+    expect(signed.size).toBe(0);
+  });
+
+  test('P-0809: the chat signer signs through the definer in the viewer’s own transaction; without storage nothing; no photo signer, no photo', async () => {
+    double = presenceDouble();
+    const i = await live();
+    const media = await voice(i.a);
+    await service().message(i.a, i.id, { kind: 'voice', media_id: media }, 'en');
+    const signer = postgresChatSigner(database, variants);
+    expect([...(await signer.attachments(i.b, [media, media]))]).toEqual([
+      [media, { url: `https://media.test/${media}`, expiresAt: '2030-01-01T00:00:00.000Z' }],
+    ]);
+    expect((await signer.attachments(await user(), [media])).size).toBe(0);
+    expect((await signer.attachments(i.b, [])).size).toBe(0);
+    expect((await postgresChatSigner(database, undefined).attachments(i.b, [media])).size).toBe(0);
+    // A rendition the variant signer cannot sign (still processing) is left out, never made up.
+    const unsigned = postgresChatSigner(database, { sign: () => Promise.resolve(null) });
+    expect((await unsigned.attachments(i.b, [media])).size).toBe(0);
+    expect(await signer.photo({ userId: i.a, mediaId: media })).toBeNull();
   });
 });

@@ -27,6 +27,8 @@ export const CASES_CLAIM = 'cases.claim';
 export const CASES_ASSIGN = 'cases.assign';
 /** P-0819: the safety macro editor picks a reason code and decision from the same list. */
 export const MACROS_MANAGE = 'macros.manage';
+/** P-0827: a report's resolution code is an active sanction reason from the same list. */
+export const REPORTS_ACTION = 'reports.action';
 /** `GET /cases/reasons` (P-0807), a fixed path under `/cases/:id`. */
 const CASE_REASONS_SEGMENT = 'reasons';
 
@@ -43,14 +45,15 @@ export const mountCaseRoutes = (router: Router, deps: CaseRoutesDeps): Router =>
   const guard = (permission: string) => deps.guards.requireAdmin(permission, { scoped: true });
   const write = (permission: string) => [guard(permission), idempotent(deps.idempotency)] as const;
   // P-0807: deciding needs the reasons, so they are open to cases.claim alone; P-0819: so is the
-  // safety macro editor, so macros.manage too (either one; cases.claim last, the route's
-  // documented permission: requireAnyAdmin answers the last refusal). The path also matches
-  // `/cases/:id`, whose read guard skips it: each route runs its own guard.
+  // safety macro editor, so macros.manage too; P-0827: and a report's resolution code, so
+  // reports.action (any one; cases.claim last, the route's documented permission:
+  // requireAnyAdmin answers the last refusal). The path also matches `/cases/:id`, whose read
+  // guard skips it: each route runs its own guard.
   const readGuard = guard(CASES_READ);
   router.on(
     'GET',
     '/cases/reasons',
-    requireAnyAdmin(deps.guards, [MACROS_MANAGE, CASES_CLAIM], { scoped: true }),
+    requireAnyAdmin(deps.guards, [MACROS_MANAGE, REPORTS_ACTION, CASES_CLAIM], { scoped: true }),
   );
   router.on('GET', '/cases', readGuard);
   router.on('GET', '/cases/:id', async (c, next) =>

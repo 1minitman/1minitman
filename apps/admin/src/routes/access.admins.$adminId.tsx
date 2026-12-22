@@ -49,6 +49,7 @@ import { dataTableLabels } from '../lib/labels';
 import { ApiError, problemOf } from '../lib/problem';
 import { shortId } from '../lib/rbac';
 import { PageHeader } from '../shell/page-header';
+import { useValidSearch } from '../lib/route-search';
 
 // Admin spec A08 `/access/admins/:id` (MOD-01-ADM-06a), read only. Five tabs: the profile, the
 // live roles, the sessions (A03's list for this admin, `admins.manage`), the last 30 days of the
@@ -124,7 +125,7 @@ function AdminRecord({
   readAt: number;
 }) {
   const navigate = Route.useNavigate();
-  const tab = Route.useSearch().tab ?? 'profile';
+  const tab = useValidSearch(Route).tab ?? 'profile';
   const badge = statusBadge(admin.status);
   const { sent, add } = useSent();
   return (
