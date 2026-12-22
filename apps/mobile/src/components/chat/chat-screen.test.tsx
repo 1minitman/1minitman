@@ -610,6 +610,8 @@ describe('D9 photos (P-0817)', () => {
     media_id: `0190f0f0-0000-7000-8000-0000000bb00${n}`,
     position: n,
     url,
+    url_expires_at: null,
+    duration_ms: null,
   });
 
   it('photos are added one at a time, removable, and sent as one image message without a caption', async () => {
@@ -753,6 +755,8 @@ describe('D9 voice notes (P-0863)', () => {
     media_id: '0190f0f0-0000-7000-8000-0000000bb0f1',
     position: 0,
     url,
+    url_expires_at: null,
+    duration_ms: null,
   });
 
   it('the recorder is for chat_voice, capped by chat.voice_max_seconds (60 s unless set)', async () => {
