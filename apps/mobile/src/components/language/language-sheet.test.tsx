@@ -24,7 +24,16 @@ beforeEach(() => {
         { code: 'en', native_name: 'English' },
         { code: 'fr', native_name: 'Français' },
       ],
-      countries: [{ iso2: 'CI', name_key: 'country.ci', dial_code: '+225', default_locale: 'fr' }],
+      countries: [
+        {
+          iso2: 'CI',
+          name_key: 'country.ci',
+          dial_code: '+225',
+          default_locale: 'fr',
+          emergency_number: null,
+          emergency_number_verified: false,
+        },
+      ],
     }),
   });
 });

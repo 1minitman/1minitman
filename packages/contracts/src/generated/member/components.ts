@@ -714,6 +714,8 @@ export interface components {
                 dial_code: string;
                 /** @enum {string} */
                 default_locale: "en" | "pcm" | "fr";
+                emergency_number: string | null;
+                emergency_number_verified: boolean;
             }[];
             i18n: {
                 en: number;
