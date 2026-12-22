@@ -9,7 +9,7 @@ import {
   SECURITY_ALERT_EVENT,
   type AdminEvents,
 } from '../realtime/admin-events';
-import { DETECT_RULE_DEFS, windowAt, type DetectRuleDef } from '../security/detect-rules';
+import { LOGIN_RULES, windowAt, type DetectRuleDef } from '../security/detect-rules';
 
 // `security.detect` (MOD-17-WRK-02a, P-0846; TRX-620; plan §4.2 "every minute: evaluates each
 // configured rule into `security_detections`; raises `security.alert`"; rules 7 and 8; [ADM A32]).
@@ -82,7 +82,7 @@ export const runSecurityDetect = async (
   database: Database,
   { events, logger, now }: { events: AdminEvents | null; logger: Logger; now: Date },
 ): Promise<SecurityDetectOutcome> => {
-  const keys = DETECT_RULE_DEFS.map((def) => detectKey(def.rule));
+  const keys = LOGIN_RULES.map((def) => detectKey(def.rule));
   const values = new Map(
     (
       (await database.db.execute(
@@ -91,7 +91,7 @@ export const runSecurityDetect = async (
     ).map((row) => [row.key, row.value]),
   );
   const outcome: SecurityDetectOutcome = { rules: {} };
-  for (const def of DETECT_RULE_DEFS) {
+  for (const def of LOGIN_RULES) {
     const key = detectKey(def.rule);
     const value = values.get(key) ?? null;
     const thresholds = readDetectThresholds(def.rule, value);

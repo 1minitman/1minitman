@@ -49,7 +49,7 @@ describe('security.detect thresholds', () => {
   });
 
   test('each of the eight rules has its key under security.detect.', () => {
-    expect(DETECT_RULES.map(detectKey)).toEqual(
+    expect(DETECT_RULES.map((rule): string => detectKey(rule))).toEqual(
       DETECT_RULES.map((rule) => `security.detect.${rule}`),
     );
     expect(detectKey('password_spraying')).toBe('security.detect.password_spraying');

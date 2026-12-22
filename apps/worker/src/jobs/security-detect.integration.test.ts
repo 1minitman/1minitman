@@ -88,9 +88,6 @@ describe.skipIf(!ready)('security.detect (MOD-17-WRK-02a)', () => {
   afterAll(async () => {
     await owner`DELETE FROM security_detections WHERE subject_value LIKE ${`100.${64 + run}.%`}`;
     await owner`DELETE FROM login_attempts WHERE ip << ${`100.${64 + run}.0.0/16`}::inet`;
-    await owner`DELETE FROM otp_challenges WHERE ip << ${`100.${64 + run}.0.0/16`}::inet`;
-    await owner`DELETE FROM admin_login_attempts WHERE ip << ${`100.${64 + run}.0.0/16`}::inet`;
-    await owner`DELETE FROM api_request_ip_rollups WHERE ip_prefix << ${`100.${64 + run}.0.0/16`}::inet`;
     await owner`DELETE FROM admin_notifications WHERE admin_id IN (${responder}::uuid, ${reader}::uuid)`;
     await owner`DELETE FROM admin_user_roles WHERE admin_id IN (${responder}::uuid, ${reader}::uuid)`;
     await owner`DELETE FROM admin_role_permissions WHERE role_id = ANY(${roleIds}::uuid[])`;
@@ -108,12 +105,6 @@ describe.skipIf(!ready)('security.detect (MOD-17-WRK-02a)', () => {
         expect((await detect(null, logger)).rules).toEqual({
           credential_stuffing: { off: true },
           password_spraying: { off: true }, // no `accounts`: not its shape
-          otp_abuse: { off: true },
-          signup_farming: { off: true },
-          scraping: { off: true },
-          webhook_forgery: { off: true },
-          error_spike: { off: true },
-          admin_attack: { off: true },
         });
         expect(logger.lines).toContainEqual(
           expect.objectContaining({
@@ -201,116 +192,11 @@ describe.skipIf(!ready)('security.detect (MOD-17-WRK-02a)', () => {
       expect(logger.lines).toContainEqual(
         expect.objectContaining({
           message: 'security rules evaluated',
-          fields: expect.objectContaining({
-            credential_stuffing: { off: true },
-            password_spraying: { off: true },
-            error_spike: { off: true },
-          }),
+          fields: { credential_stuffing: { off: true }, password_spraying: { off: true } },
         }),
       );
     });
     expect(closed).toBe(1);
-  });
-
-  test('P-0847: the six other rules each fire for one network and not for another', async () => {
-    const tenAm = new Date(day + 10 * 3_600_000).toISOString();
-    // otp_abuse: 5 codes to net(9) fires at 5; 4 to net(10) does not.
-    for (const [third, n] of [
-      [9, 5],
-      [10, 4],
-    ] as const) {
-      for (let i = 0; i < n; i += 1) {
-        await owner`
-          INSERT INTO otp_challenges (purpose, channel, destination_hash, code_hash, expires_at,
-                                      max_attempts, ip, created_at)
-          VALUES ('phone_sign_in', 'sms', decode(md5(${`o${third}-${i}-${run}`}) || md5('x'), 'hex'),
-                  'synthetic', ${tenAm}::timestamptz + interval '5 minutes', 3, ${`${net(third)}.${i + 1}`}::inet,
-                  ${tenAm}::timestamptz)`;
-      }
-    }
-    // Before the window (#836 review): 5 codes to net(21) a minute before the day starts do not
-    // fire, nor do they count toward today's window.
-    const before = new Date(day - 60_000).toISOString();
-    for (let i = 0; i < 5; i += 1) {
-      await owner`
-        INSERT INTO otp_challenges (purpose, channel, destination_hash, code_hash, expires_at,
-                                    max_attempts, ip, created_at)
-        VALUES ('phone_sign_in', 'sms', decode(md5(${`o21-${i}-${run}`}) || md5('x'), 'hex'),
-                'synthetic', ${before}::timestamptz + interval '5 minutes', 3,
-                ${`${net(21)}.${i + 1}`}::inet, ${before}::timestamptz)`;
-    }
-    // admin_attack: 3 failures from net(11) fire at 3; 3 successes from net(12) do not.
-    for (const [third, success] of [
-      [11, false],
-      [12, true],
-    ] as const) {
-      for (let i = 0; i < 3; i += 1) {
-        await owner`
-          INSERT INTO admin_login_attempts (email_hash, step, success, ip, created_at)
-          VALUES (decode(md5(${`a${third}-${i}-${run}`}) || md5('x'), 'hex'), 'password', ${success},
-                  ${`${net(third)}.9`}::inet, ${tenAm}::timestamptz)`;
-      }
-    }
-    // The rollups rules: one bucket per network and route.
-    const bucket = (
-      third: number,
-      route: string,
-      requests: number,
-      s4: number,
-      s5: number,
-    ) => owner`
-      INSERT INTO api_request_ip_rollups (bucket_start, ip_prefix, route_key, requests, errors,
-                                          status_4xx, status_5xx)
-      VALUES (${tenAm}::timestamptz, ${prefix(third)}::cidr, ${route}, ${requests}, ${s5}, ${s4}, ${s5})`;
-    await bucket(13, '/v1/auth/email/start', 6, 0, 0); // signup_farming fires at 6
-    await bucket(14, '/v1/auth/email/start', 6, 6, 0); // all refused: no sign-ups
-    await bucket(15, '/v1/discovery/deck', 4, 0, 0); // scraping: 4 + 3 reads fire at 7
-    await bucket(15, '/v1/specs/:userId', 3, 0, 0);
-    await bucket(16, '/v1/me', 50, 0, 0); // not a discovery read
-    await bucket(17, '/webhooks/:vendor', 5, 5, 0); // webhook_forgery fires at 5 refused
-    await bucket(18, '/webhooks/:vendor', 10, 0, 0); // accepted calls
-    await bucket(19, '/v1/me', 4, 0, 4); // error_spike fires at 4
-    await bucket(20, '/v1/me', 3, 0, 3);
-    // Before the window (#836 review): 4 server errors to net(22) a minute before the day starts.
-    await owner`
-      INSERT INTO api_request_ip_rollups (bucket_start, ip_prefix, route_key, requests, errors,
-                                          status_4xx, status_5xx)
-      VALUES (${new Date(day - 60_000).toISOString()}::timestamptz, ${prefix(22)}::cidr, '/v1/me',
-              4, 4, 0, 4)`;
-    const one = (threshold: number) => ({ window_minutes: 1440, threshold });
-    await withRemoteConfigForTest(
-      {
-        [STUFFING]: null,
-        [SPRAYING]: null,
-        'security.detect.otp_abuse': one(5),
-        'security.detect.admin_attack': one(3),
-        'security.detect.signup_farming': one(6),
-        'security.detect.scraping': one(7),
-        'security.detect.webhook_forgery': one(5),
-        'security.detect.error_spike': one(4),
-      },
-      async () => {
-        await detect();
-      },
-    );
-    const found = (await detections()).filter((d) =>
-      [
-        'otp_abuse',
-        'admin_attack',
-        'signup_farming',
-        'scraping',
-        'webhook_forgery',
-        'error_spike',
-      ].includes(d.rule_key),
-    );
-    expect(found.map((d) => [d.rule_key, d.subject_value, d.evidence])).toEqual([
-      ['admin_attack', prefix(11), { attempts: 3, accounts: 3 }],
-      ['error_spike', prefix(19), { errors: 4, requests: 4 }],
-      ['otp_abuse', prefix(9), { sends: 5, destinations: 5 }],
-      ['scraping', prefix(15), { reads: 7 }],
-      ['signup_farming', prefix(13), { signups: 6 }],
-      ['webhook_forgery', prefix(17), { refused: 5 }],
-    ]);
   });
 
   test('a stream that cannot publish is logged by its kind; the detection and its bell rows stand', async () => {
