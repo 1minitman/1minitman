@@ -4943,5 +4943,13 @@
   "chat.deleteBody": "It will be deleted for both of you. This can't be undone.",
   "chat.kind.voice": "Voice note",
   "chat.kind.image": "Photo",
-  "chat.kind.dateInvite": "Date invite"
+  "chat.kind.dateInvite": "Date invite",
+  "chat.call": "Call",
+  "chat.callName": "Call {name}",
+  "mf4.title": "Calls",
+  "mf4.soon": "Calls are coming soon",
+  "mf4.soonBody": "Audio and video calls aren't available yet.",
+  "mf4.soonBodyName": "You'll be able to call {name} here soon.",
+  "mf4.notGold": "Calls come with Gold.",
+  "mf4.backToChat": "Back to the chat"
 }
