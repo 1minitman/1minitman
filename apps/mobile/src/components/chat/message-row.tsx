@@ -1,5 +1,6 @@
 import { Button, Text } from '@1minitman/ui-native';
 import { Pressable, View } from 'react-native';
+import { ImageGrid } from '@/components/chat/chat-images';
 import { fillMessage } from '@/lib/format';
 import { useTranslate } from '@/lib/i18n';
 import { reactionCounts, type Message } from '@/lib/thread';
@@ -9,7 +10,10 @@ export interface PendingMessage {
   clientMsgId: string;
   body: string;
   replyTo: string | null;
-  status: 'sending' | 'failed';
+  /** Uploaded photos (P-0817), sent as an image message. */
+  images?: readonly string[];
+  /** `processing`: the API may still be getting a photo ready, so the send is tried again. */
+  status: 'sending' | 'processing' | 'failed';
   error: string | null;
 }
 
@@ -49,6 +53,8 @@ export const MessageRow = ({
   seen,
   me,
   onActions,
+  dataSaver = false,
+  onBroken = () => undefined,
 }: {
   message: Message;
   mine: boolean;
@@ -58,9 +64,14 @@ export const MessageRow = ({
   seen: boolean;
   me: string | null;
   onActions: (message: Message) => void;
+  /** Data saver (P-0817): photos load on tap. */
+  dataSaver?: boolean;
+  /** A photo failed to load (its signed address expired): read the thread again. */
+  onBroken?: () => void;
 }) => {
   const t = useTranslate();
   const text = messageText(t, message);
+  const photos = message.kind === 'image' && !message.deleted_at;
   if (message.kind === 'system' || message.kind === 'intro_recap') {
     return (
       <View className="items-center px-6 py-2" testID={`chat.msg.${message.id}`}>
@@ -103,12 +114,15 @@ export const MessageRow = ({
             {quoted}
           </Text>
         ) : null}
-        <Text
-          muted={Boolean(message.deleted_at)}
-          className={mine && !message.deleted_at ? 'text-inverse-fg' : undefined}
-        >
-          {text}
-        </Text>
+        {photos ? <ImageGrid message={message} dataSaver={dataSaver} onBroken={onBroken} /> : null}
+        {photos && !message.body ? null : (
+          <Text
+            muted={Boolean(message.deleted_at)}
+            className={mine && !message.deleted_at ? 'text-inverse-fg' : undefined}
+          >
+            {photos ? message.body : text}
+          </Text>
+        )}
       </Pressable>
       {reactions.length > 0 ? (
         <View className="mt-1 flex-row gap-1" testID={`chat.reactions.${message.id}`}>
@@ -154,7 +168,12 @@ export const PendingRow = ({
   return (
     <View className="items-end px-4 py-1" testID={`chat.pending.${pending.clientMsgId}`}>
       <View className="max-w-[85%] rounded-lg bg-inverse-bg px-3 py-2 opacity-70">
-        <Text className="text-inverse-fg">{pending.body}</Text>
+        {pending.images?.length ? (
+          <Text className="text-inverse-fg" testID={`chat.pending.photos.${pending.clientMsgId}`}>
+            {fillMessage(t('chat.image.count'), { count: pending.images.length })}
+          </Text>
+        ) : null}
+        {pending.body ? <Text className="text-inverse-fg">{pending.body}</Text> : null}
       </View>
       <Text
         variant="caption"
@@ -162,7 +181,11 @@ export const PendingRow = ({
         accessibilityLiveRegion="polite"
         testID={`chat.pending.status.${pending.clientMsgId}`}
       >
-        {failed ? (pending.error ?? t('chat.notSent')) : t('chat.sending')}
+        {failed
+          ? (pending.error ?? t('chat.notSent'))
+          : pending.status === 'processing'
+            ? t('chat.image.processing')
+            : t('chat.sending')}
       </Text>
       {failed ? (
         <Button

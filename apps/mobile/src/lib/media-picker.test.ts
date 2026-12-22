@@ -257,6 +257,30 @@ describe('photo metadata never leaves the phone (P-0668)', () => {
 });
 
 describe('prepare (P-0668)', () => {
+  test('a chat image is re-encoded like a photo; a chat voice note goes as recorded (P-0817)', async () => {
+    const reEncode = jest.fn<ReturnType<ReEncode>, Parameters<ReEncode>>(async () => ({
+      uri: 'file:///out.jpg',
+    }));
+    const prepare = createPrepare(reEncode);
+    expect(
+      await prepare({ uri: 'file:///c.heic', kind: 'chat_image', mimeType: 'image/heic' }, null),
+    ).toEqual({ uri: 'file:///out.jpg', kind: 'chat_image', mimeType: 'image/jpeg', bytes: 0 });
+    expect(reEncode).toHaveBeenCalledTimes(1);
+    expect(
+      await prepare(
+        { uri: 'file:///n.m4a', kind: 'chat_voice', mimeType: 'audio/mp4', durationMs: 4000 },
+        null,
+      ),
+    ).toEqual({
+      uri: 'file:///n.m4a',
+      kind: 'chat_voice',
+      mimeType: 'audio/mp4',
+      bytes: 0,
+      durationMs: 4000,
+    });
+    expect(reEncode).toHaveBeenCalledTimes(1);
+  });
+
   test('every photo is re-encoded as JPEG, resized only past 2048 px', async () => {
     const reEncode = jest.fn<ReturnType<ReEncode>, Parameters<ReEncode>>(async () => ({
       uri: 'file:///out.jpg',

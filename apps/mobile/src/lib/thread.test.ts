@@ -1,5 +1,6 @@
 import {
   createThreadCalls,
+  mayBeProcessing,
   newestFromOthers,
   reactionCounts,
   seenMessageId,
@@ -47,6 +48,32 @@ describe('thread calls', () => {
     expect(client.POST).toHaveBeenLastCalledWith('/v1/conversations/{id}/messages', {
       params: at(CID),
       body: { client_msg_id: 'k2', kind: 'text', body: 'Yes', reply_to: msg(1, OTHER).id },
+    });
+  });
+
+  it('sends photos as an image message, in order, with the caption only when there is one', async () => {
+    client.POST.mockResolvedValue({ data: { message: msg(2, ME), replayed: false } });
+    await calls.send(CID, { clientMsgId: 'k3', body: '', replyTo: null, images: ['m1', 'm2'] });
+    expect(client.POST).toHaveBeenLastCalledWith('/v1/conversations/{id}/messages', {
+      params: at(CID),
+      body: {
+        client_msg_id: 'k3',
+        kind: 'image',
+        attachments: [
+          { media_id: 'm1', position: 0 },
+          { media_id: 'm2', position: 1 },
+        ],
+      },
+    });
+    await calls.send(CID, { clientMsgId: 'k4', body: 'Us', replyTo: null, images: ['m1'] });
+    expect(client.POST).toHaveBeenLastCalledWith('/v1/conversations/{id}/messages', {
+      params: at(CID),
+      body: {
+        client_msg_id: 'k4',
+        kind: 'image',
+        body: 'Us',
+        attachments: [{ media_id: 'm1', position: 0 }],
+      },
     });
   });
 
@@ -244,5 +271,29 @@ describe('what the thread shows', () => {
   it('the read mark moves to the newest message not mine, a server line included', () => {
     expect(newestFromOthers([msg(3, ME), msg(2, null), msg(1, OTHER)], ME)).toEqual(msg(2, null));
     expect(newestFromOthers([msg(3, ME)], ME)).toBeNull();
+  });
+});
+
+describe('a photo that may still be processing (GAP-MOD08-67)', () => {
+  const field = (path: string, code: string) => ({ path, code, message: '' });
+  it('is a 422 on the attachments, either code; anything else is not', () => {
+    expect(
+      mayBeProcessing({ reason: 'validation', fields: [field('attachments.0', 'invalid_format')] }),
+    ).toBe(true);
+    expect(
+      mayBeProcessing({ reason: 'validation', fields: [field('attachments', 'not_allowed')] }),
+    ).toBe(true);
+    expect(
+      mayBeProcessing({ reason: 'validation', fields: [field('attachments', 'out_of_range')] }),
+    ).toBe(false);
+    expect(
+      mayBeProcessing({ reason: 'validation', fields: [field('body', 'invalid_format')] }),
+    ).toBe(false);
+    expect(
+      mayBeProcessing({
+        reason: 'safety_filter',
+        fields: [field('attachments', 'invalid_format')],
+      }),
+    ).toBe(false);
   });
 });

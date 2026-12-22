@@ -30,6 +30,7 @@ jest.mock('@/lib/id', () => ({
 }));
 jest.mock('@/lib/thread', () => ({
   ...jest.requireActual('@/lib/thread'),
+  MEDIA_WAITS_MS: [1, 1],
   threadCalls: {
     page: jest.fn(),
     send: jest.fn(),
@@ -46,7 +47,17 @@ jest.mock('@/lib/chats', () => ({
 }));
 jest.mock('@/lib/settings', () => ({
   ...jest.requireActual('@/lib/settings'),
-  settingsCalls: { me: jest.fn() },
+  settingsCalls: { me: jest.fn(), settings: jest.fn() },
+}));
+const mockUpload: { onDone: ((asset: { media_id: string }) => void) | null; start: jest.Mock } = {
+  onDone: null,
+  start: jest.fn(),
+};
+jest.mock('@/lib/use-media-upload', () => ({
+  useMediaUpload: (onDone: (asset: { media_id: string }) => void) => {
+    mockUpload.onDone = onDone;
+    return { state: null, busy: false, start: mockUpload.start, dismiss: jest.fn() };
+  },
 }));
 jest.mock('@/lib/profile', () => ({
   ...jest.requireActual('@/lib/profile'),
@@ -137,6 +148,7 @@ beforeEach(() => {
     has_more: false,
   });
   jest.mocked(settingsCalls.me).mockResolvedValue({ id: ME } as never);
+  jest.mocked(settingsCalls.settings).mockResolvedValue({ data_saver: false } as never);
   jest.mocked(profileCalls.entitlements).mockResolvedValue(plan(true));
 });
 
@@ -551,5 +563,153 @@ describe('D9 options', () => {
     await open();
     expect(screen.getByRole('header')).toHaveTextContent('Member unavailable');
     expect(screen.queryByTestId('chat.options')).toBeNull();
+  });
+});
+
+describe('D9 photos (P-0817)', () => {
+  const addPhoto = async (mediaId: string) => {
+    await fireEvent.press(screen.getByTestId('chat.image.add'));
+    expect(mockUpload.start).toHaveBeenLastCalledWith('chat_image');
+    await act(async () => mockUpload.onDone?.({ media_id: mediaId }));
+  };
+  const photo = (n: number, url: string | null) => ({
+    id: `0190f0f0-0000-7000-8000-0000000aa00${n}`,
+    media_id: `0190f0f0-0000-7000-8000-0000000bb00${n}`,
+    position: n,
+    url,
+  });
+
+  it('photos are added one at a time, removable, and sent as one image message without a caption', async () => {
+    calls.send.mockResolvedValue({
+      message: msg(3, ME, { kind: 'image', body: null }),
+      replayed: false,
+    });
+    await open();
+    expect(screen.getByTestId('chat.send')).toBeDisabled();
+    await addPhoto('m1');
+    await addPhoto('m2');
+    await addPhoto('m3');
+    await fireEvent.press(screen.getByTestId('chat.image.1'));
+    expect(screen.queryByTestId('chat.image.2')).toBeNull();
+    expect(screen.getByTestId('chat.send')).toBeEnabled();
+    await sendNow();
+    expect(calls.send).toHaveBeenCalledWith(
+      CID,
+      expect.objectContaining({ body: '', images: ['m1', 'm3'] }),
+    );
+    expect(screen.queryByTestId('chat.images')).toBeNull();
+  });
+
+  it('the photo limit stops more being added', async () => {
+    useConfigStore.setState({ config: { config: { 'chat.images_per_message_max': 2 } } as never });
+    await open();
+    await addPhoto('m1');
+    await addPhoto('m2');
+    expect(screen.getByTestId('chat.image.add')).toBeDisabled();
+    expect(screen.getByTestId('chat.image.full')).toHaveTextContent(/up to 2 photos/);
+  });
+
+  it('a photo still processing: the same send is tried again, then left to the member', async () => {
+    const processing = new AppError({
+      reason: 'validation',
+      status: 422,
+      requestId: 'req-1',
+      retry: 'never',
+      fields: [{ path: 'attachments.0', code: 'invalid_format', message: 'x' }],
+      upsell: null,
+      until: null,
+      retryAfterSeconds: null,
+    });
+    calls.send.mockRejectedValue(processing);
+    await open();
+    await addPhoto('m1');
+    await sendNow();
+    for (let i = 0; i < 5; i += 1) await act(() => new Promise((r) => setTimeout(r, 5)));
+    expect(calls.send).toHaveBeenCalledTimes(3);
+    const ids = calls.send.mock.calls.map(([, item]) => item.clientMsgId);
+    expect(new Set(ids).size).toBe(1);
+    const key = ids[0]!;
+    expect(screen.getByTestId(`chat.pending.status.${key}`)).toHaveTextContent(
+      /still being checked/,
+    );
+    calls.send.mockResolvedValue({
+      message: msg(3, ME, { kind: 'image', body: null }),
+      replayed: false,
+    });
+    await fireEvent.press(screen.getByTestId(`chat.retry.${key}`));
+    await flush();
+    expect(calls.send.mock.calls.at(-1)![1]).toMatchObject({ clientMsgId: key, images: ['m1'] });
+    expect(screen.queryByTestId(`chat.pending.${key}`)).toBeNull();
+  });
+
+  it('a text send never waits for photos, even on an attachments refusal', async () => {
+    calls.send.mockRejectedValue(
+      new AppError({
+        reason: 'validation',
+        status: 422,
+        requestId: 'req-1',
+        retry: 'never',
+        fields: [{ path: 'attachments', code: 'invalid_format', message: 'x' }],
+        upsell: null,
+        until: null,
+        retryAfterSeconds: null,
+      }),
+    );
+    await open();
+    await type('Hi');
+    await sendNow();
+    for (let i = 0; i < 3; i += 1) await act(() => new Promise((r) => setTimeout(r, 5)));
+    expect(calls.send).toHaveBeenCalledTimes(1);
+  });
+
+  it('an image message shows its photos in order with the caption; a missing one says so', async () => {
+    calls.page.mockResolvedValue(
+      pageOf([
+        msg(2, OTHER, {
+          kind: 'image',
+          body: 'At the beach',
+          attachments: [photo(1, null), photo(0, 'https://media.example.test/a.jpg')],
+        }),
+      ]),
+    );
+    await open();
+    const order = screen
+      .getAllByTestId(/^chat\.photo\.(none\.)?0190/)
+      .map((el) => el.props.testID as string);
+    expect(order).toEqual([
+      `chat.photo.${photo(0, null).id}`,
+      `chat.photo.none.${photo(1, null).id}`,
+    ]);
+    expect(screen.getByTestId(`chat.photo.${photo(0, null).id}`).props.source).toEqual({
+      uri: 'https://media.example.test/a.jpg',
+    });
+    expect(screen.getByTestId(`chat.photo.${photo(0, null).id}`).props.accessibilityLabel).toBe(
+      'Photo 1 of 2',
+    );
+    expect(screen.getByTestId(`chat.photo.none.${photo(1, null).id}`)).toHaveTextContent(
+      'Photo not available',
+    );
+    expect(screen.getByTestId(`chat.msg.${msg(2, OTHER).id}`)).toHaveTextContent(/At the beach/);
+  });
+
+  it('with data saver photos load on tap; a photo that fails to load reads the thread again', async () => {
+    jest.mocked(settingsCalls.settings).mockResolvedValue({ data_saver: true } as never);
+    calls.page.mockResolvedValue(
+      pageOf([
+        msg(2, OTHER, {
+          kind: 'image',
+          body: null,
+          attachments: [photo(0, 'https://media.example.test/a.jpg')],
+        }),
+      ]),
+    );
+    await open();
+    expect(screen.queryByTestId(`chat.photo.${photo(0, null).id}`)).toBeNull();
+    await fireEvent.press(screen.getByTestId(`chat.photo.load.${photo(0, null).id}`));
+    const image = screen.getByTestId(`chat.photo.${photo(0, null).id}`);
+    const reads = calls.page.mock.calls.length;
+    await act(async () => image.props.onError());
+    await flush();
+    expect(calls.page.mock.calls.length).toBeGreaterThan(reads);
   });
 });
