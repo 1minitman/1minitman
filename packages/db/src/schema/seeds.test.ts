@@ -60,7 +60,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
   const keysOf = async (rows: Promise<{ key: string }[]>) =>
     (await rows).map((row) => row.key).sort();
 
-  test('remote_config: 183 keys, 61 public, 15 not set', async () => {
+  test('remote_config: 186 keys, 62 public, 16 not set', async () => {
     // 86 in the baseline, 11 added by 0007 (TRX change set), 13 by 0009 (admin access), 4 by
     // 0014 (admin sign-in alerts, none public); 0018 (MOD-03) removes 3 (one public,
     // login.lockout_minutes) and adds 2, neither public; 0025 (MOD-02-WRK-01) adds 3, none public;
@@ -115,8 +115,10 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // adds safety.auto_restrict_case_sla_minutes, not public, set to 1440 (proposed, GAP-MOD09-84).
     // 0222 (TRX-536, P-0759) adds privacy.evidence_retention_days, not public, set to 90. 0224
     // (TRX-552, P-0777) adds discovery.distance_steps_km, public, set (proposed, GAP-MOD07-06).
-    // 0226 (TRX-557, P-0782) adds dm_request.filter_min_score, not public, set to 0.7.
-    expect(row).toEqual({ all: 183, public: 61, notSet: 15 });
+    // 0226 (TRX-557, P-0782) adds dm_request.filter_min_score, not public, set to 0.7. 0234
+    // (TRX-580, P-0805) adds chat.reaction_set, public, not set (GAP-MOD08-09). 0237
+    // (TRX-544, P-0769) adds cms.media.mime_types and cms.media.max_bytes, neither public, both set.
+    expect(row).toEqual({ all: 186, public: 62, notSet: 16 });
     const [snooze] = await admin.db
       .select()
       .from(remoteConfig)

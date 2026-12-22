@@ -29,6 +29,8 @@ export interface MediaFacts {
   isRealMemberOrModel: boolean;
   expiresAt: Date | null;
   archivedAt: Date | null;
+  /** `status = 'ready'` (0237, P-0769): the upload passed its complete check. */
+  ready: boolean;
 }
 
 /** A section of the page being published, with the block it shows. */
@@ -206,8 +208,8 @@ const mediaRefsOf = (
   return out;
 };
 
-// Rule 6: every media row the content names exists, is current, has alt text or is decorative,
-// and a photo of a member, tile or team person has a consent reference.
+// Rule 6: every media row the content names exists, is ready (P-0769), is current, has alt text or
+// is decorative, and a photo of a member, tile or team person has a consent reference.
 export const rule6 = (facts: PublishFacts): ValidatorIssue[] => {
   const refs = contentsOf(facts).flatMap((c) => mediaRefsOf(c.content, c.path, null));
   if (typeof facts.row.og_image_id === 'string')
@@ -216,6 +218,10 @@ export const rule6 = (facts: PublishFacts): ValidatorIssue[] => {
     const media = facts.media.get(ref.id);
     if (!media) return [issue(6, ref.path, 'media_missing', 'No such media')];
     const out: ValidatorIssue[] = [];
+    // P-0769 (Q1): only an upload that passed its complete check publishes.
+    if (!media.ready) {
+      out.push(issue(6, ref.path, 'media_not_ready', 'The media upload is not finished'));
+    }
     if (media.archivedAt || (media.expiresAt && media.expiresAt <= facts.now)) {
       out.push(
         issue(

@@ -138,6 +138,27 @@ test('both keep, with the fair-use notice', async () => {
   await flush();
   expect(screen.getByTestId('decide.outcome.both_keep')).toBeOnTheScreen();
   expect(screen.getByTestId('decide.fairUse')).toHaveTextContent(/opened a lot of new chats/);
+  // The chat opens (D9, P-0813).
+  expect(screen.queryByTestId('decide.toChats')).toBeNull();
+  await fireEvent.press(screen.getByTestId('decide.toChat'));
+  expect(mockRouter.replace).toHaveBeenCalledWith('/chat/0190f0f0-0000-7000-8000-00000000c001');
+});
+
+test('both keep from the other member’s event opens the chat it names', async () => {
+  calls.decide.mockResolvedValue({ outcome: 'waiting' });
+  await open();
+  await fireEvent.press(screen.getByTestId('decide.keep'));
+  await flush();
+  await act(() =>
+    mockBus.emit('intro.decided', {
+      intro_session_id: SID,
+      outcome: 'both_keep',
+      conversation_id: '0190f0f0-0000-7000-8000-00000000c002',
+    }),
+  );
+  await flush();
+  await fireEvent.press(screen.getByTestId('decide.toChat'));
+  expect(mockRouter.replace).toHaveBeenCalledWith('/chat/0190f0f0-0000-7000-8000-00000000c002');
 });
 
 test('Move on: a neutral line, no notice', async () => {

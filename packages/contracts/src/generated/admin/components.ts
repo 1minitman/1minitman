@@ -2608,6 +2608,134 @@ export interface components {
             /** Format: date-time */
             visible_until?: string | null;
         };
+        AdminCmsMediaUpload: {
+            /** Format: uuid */
+            media_id: string;
+            /** Format: uri */
+            url: string;
+            headers: {
+                [key: string]: string;
+            };
+            /** Format: date-time */
+            expires_at: string;
+        };
+        AdminCmsMediaUploadRequest: {
+            /** @enum {string} */
+            kind: "image" | "illustration" | "svg" | "video" | "document" | "font" | "zip";
+            mime_type: string;
+            bytes: number;
+            sha256: string;
+            /** @description Letters, digits, dot, dash and underscore; the key’s last part. */
+            file_name: string;
+            alt_text_key?: string | null;
+            decorative?: boolean;
+            caption_key?: string | null;
+            credit?: string | null;
+            source_url?: string | null;
+            /** @enum {string} */
+            licence: "CC0" | "CC-BY" | "commercial" | "owned" | "model_release";
+            licence_url?: string | null;
+            licence_ref?: string | null;
+            consent_ref?: string | null;
+            model_release_ref?: string | null;
+            is_real_member_or_model?: boolean;
+            /** Format: date-time */
+            expires_at?: string | null;
+            reason: string;
+        };
+        AdminCmsMedia: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "image" | "illustration" | "svg" | "video" | "document" | "font" | "zip";
+            mime_type: string;
+            bytes: number;
+            width: number | null;
+            height: number | null;
+            alt_text_key: string | null;
+            decorative: boolean;
+            caption_key: string | null;
+            credit: string | null;
+            source_url: string | null;
+            /** @enum {string} */
+            licence: "CC0" | "CC-BY" | "commercial" | "owned" | "model_release";
+            licence_url: string | null;
+            licence_ref: string | null;
+            consent_ref: string | null;
+            model_release_ref: string | null;
+            is_real_member_or_model: boolean;
+            focal_point: {
+                x: number;
+                y: number;
+            } | null;
+            /** Format: uuid */
+            dark_variant_id: string | null;
+            renditions: unknown[];
+            internal_only: boolean;
+            /** Format: date-time */
+            expires_at: string | null;
+            /** Format: date-time */
+            archived_at: string | null;
+            /** @enum {string} */
+            status: "uploading" | "ready" | "rejected";
+            version: number;
+            etag: string;
+            /** Format: uuid */
+            uploaded_by: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** @description How many content fields name the item. */
+            usage_count: number;
+        };
+        AdminCmsMediaComplete: {
+            reason: string;
+        };
+        AdminCmsMediaList: {
+            items: components["schemas"]["AdminCmsMedia"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminCmsMediaDetail: components["schemas"]["AdminCmsMedia"] & {
+            usage: components["schemas"]["CmsMediaUsage"][];
+        };
+        CmsMediaUsage: {
+            /** @description The content table, such as `site_blocks`. */
+            table: string;
+            /** Format: uuid */
+            id: string;
+            /** @description The column, or `content` for a media key inside a block. */
+            field: string;
+        };
+        AdminCmsMediaPatch: {
+            alt_text_key?: string | null;
+            decorative?: boolean;
+            caption_key?: string | null;
+            credit?: string | null;
+            source_url?: string | null;
+            /** @enum {string} */
+            licence?: "CC0" | "CC-BY" | "commercial" | "owned" | "model_release";
+            licence_url?: string | null;
+            licence_ref?: string | null;
+            consent_ref?: string | null;
+            model_release_ref?: string | null;
+            is_real_member_or_model?: boolean;
+            /** Format: date-time */
+            expires_at?: string | null;
+            focal_point?: {
+                x: number;
+                y: number;
+            } | null;
+            /** Format: uuid */
+            dark_variant_id?: string | null;
+            internal_only?: boolean;
+            /** @description Archive (true) or restore (false). */
+            archived?: boolean;
+            reason: string;
+        };
         AdminCmsSettingList: {
             items: components["schemas"]["AdminCmsSetting"][];
         };

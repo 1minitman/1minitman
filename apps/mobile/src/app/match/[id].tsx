@@ -33,7 +33,7 @@ import { SETTINGS_KEY, settingsCalls } from '@/lib/settings';
  * The match chime plays once with it when the member has sounds on (`sounds_enabled`, off by
  * default; plan §3.3 and §7 D5), and the silent switch silences it (P-0668, GAP-MOD07-38).
  * "Start your intro" opens D6, and "Skip intro, open chat" (P-0812) shows with `chat.skip_intro`
- * (Premium and Gold): it opens the chat (on Chats until D9, P-0813) or says why not
+ * (Premium and Gold): it opens the chat (D9) or says why not
  * (`conversation_limit`; D15 is not built, GAP-MOD07-37). Not here yet: the maybe match's two
  * sides (MF1, MOD-07-MOB-08); a maybe reads as one here.
  */
@@ -52,7 +52,7 @@ export default function MatchScreen() {
   const queryClient = useQueryClient();
   const [skipping, setSkipping] = useState(false);
   const [skipFailed, setSkipFailed] = useState<string | null>(null);
-  const [fairUse, setFairUse] = useState(false);
+  const [fairUse, setFairUse] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const enter = useSharedValue(still ? 1 : 0);
 
@@ -131,8 +131,8 @@ export default function MatchScreen() {
       void queryClient.invalidateQueries({ queryKey: FRESH_MATCHES_KEY });
       void queryClient.invalidateQueries({ queryKey: CONVERSATIONS_KEY });
       // The Gold fair-use notice is shown before leaving; otherwise straight to the chat.
-      if (result.notice) setFairUse(true);
-      else router.replace('/(tabs)/chats');
+      if (result.notice) setFairUse(result.conversation_id);
+      else router.replace(`/chat/${result.conversation_id}`);
     } catch (thrown) {
       setSkipFailed(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
     } finally {
@@ -163,15 +163,15 @@ export default function MatchScreen() {
       <Text muted testID="match.countdown">
         {fillMessage(t('match.countdown'), left)}
       </Text>
-      {fairUse ? (
+      {fairUse !== null ? (
         <>
           <Text muted testID="match.fairUse">
             {t('chat.fair_use')}
           </Text>
           <Button
-            label={t('intro.toChats')}
-            testID="match.toChats"
-            onPress={() => router.replace('/(tabs)/chats')}
+            label={t('intro.toChat')}
+            testID="match.toChat"
+            onPress={() => router.replace(`/chat/${fairUse}`)}
           />
         </>
       ) : (

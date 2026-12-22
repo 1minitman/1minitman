@@ -49,7 +49,6 @@ const route = (policy: string | null) => ({
   security: MEMBER_TOKEN_SECURITY,
   [RATE_LIMIT_POLICY_EXTENSION]: policy,
 });
-const SESSION = ['unauthenticated', 'session_expired'] as const satisfies readonly ProblemCode[];
 const IDEMPOTENCY = [
   'idempotency_key_required',
   'idempotency_key_reused',
@@ -215,7 +214,13 @@ export const meetupFeedbackRoute = createRoute({
     'A participant, after the end, once (409 `illegal_state` before the end or when given). Private: `noshow` and `bad` become trust signals against the other participant (rule 22).',
   request: { params: MeetupIdParamsSchema, body: json(MeetupFeedbackRequestSchema) },
   responses: {
-    ...problemResponses(...SESSION, 'validation', 'not_found', 'rate_limited', 'illegal_state'),
+    ...problemResponses(
+      ...memberGuardProblems(),
+      'validation',
+      'not_found',
+      'rate_limited',
+      'illegal_state',
+    ),
     204: { description: 'Recorded.' },
   },
 });

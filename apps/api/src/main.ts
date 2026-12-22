@@ -116,7 +116,12 @@ import {
   createMemberOptionsSource,
   registerCatalogueExecutors,
 } from './modules/catalogues';
-import { postgresCmsSettingsStore, postgresCmsStore, registerCmsExecutors } from './modules/cms';
+import {
+  createCmsMediaService,
+  postgresCmsSettingsStore,
+  postgresCmsStore,
+  registerCmsExecutors,
+} from './modules/cms';
 import {
   createWebCheckoutModule,
   postgresDisputeStore,
@@ -1143,6 +1148,8 @@ const memberConversationActions = createConversationActions({
   }),
   publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
   logger,
+  // P-0805 (GAP-MOD08-09): the owner's reaction set, read at each reaction; null while not set.
+  reactionSet: () => platformConfig.remoteConfig.get('chat.reaction_set'),
 });
 
 // MOD-08-API-06 (TRX-257): the chat send through send_message() (migration 0084).
@@ -1334,6 +1341,8 @@ const app = createApp({
         store: postgresGroupsAdminStore(adminDatabase),
         publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
         logger,
+        // Rule 1 is member-facing (P-0833): the frames wait while groups.enabled is off.
+        flags: platformConfig.flags,
       }),
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
     },
@@ -1781,6 +1790,13 @@ const app = createApp({
     cms: {
       store: postgresCmsStore(adminDatabase),
       settings: postgresCmsSettingsStore(adminDatabase),
+      // MOD-15-API-05 (P-0769): the media library, uploads to quarantine; 503 without storage.
+      media: createCmsMediaService({
+        database: adminDatabase,
+        config: platformConfig.remoteConfig,
+        ...(exportsStorage ? { storage: exportsStorage } : {}),
+        logger,
+      }),
     },
   },
 });

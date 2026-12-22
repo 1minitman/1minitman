@@ -87,6 +87,10 @@ export const problemFor = (refusal: MeetupRefusal): ProblemError => {
       return new ProblemError('illegal_state', { detail: 'The meet-up is not open.' });
     case 'not_due':
       return new ProblemError('illegal_state', { detail: 'The check-in is not due yet.' });
+    case 'not_ended':
+      return new ProblemError('illegal_state', { detail: 'The meet-up has not ended yet.' });
+    case 'already_given':
+      return new ProblemError('illegal_state', { detail: 'Feedback was already given.' });
     case 'contact_limit':
       return new ProblemError('illegal_state', {
         detail: 'You already have the most trusted contacts allowed.',
@@ -285,6 +289,21 @@ export const createMeetups = (deps: MeetupsDeps) => {
     return ownCheckin(memberId, meetupId);
   };
 
+  /**
+   * POST /v1/meetups/{id}/feedback (EV6, rule 22): private, once, after the end. `noshow` and
+   * `bad` become a trust signal against the other member of a date meet-up (0236); a group
+   * meet-up's names no one (GAP-MOD13-28). One report never restricts anyone: signals only feed
+   * the weighted trust score, and a no-show needs no check-in to back it for now (GAP-MOD13-29).
+   */
+  const feedback = async (
+    memberId: string,
+    meetupId: string,
+    body: { feeling: 'great' | 'ok' | 'noshow' | 'bad' },
+  ) => {
+    const written = await deps.store.recordFeedback(memberId, meetupId, body.feeling);
+    if (!written.ok) throw problemFor(written.refusal);
+  };
+
   /** POST /v1/meetups/{id}/checkin/snooze (rule 10). */
   const snoozeCheckin = async (memberId: string, meetupId: string) => {
     const written = await deps.store.snoozeCheckin(memberId, meetupId);
@@ -341,6 +360,7 @@ export const createMeetups = (deps: MeetupsDeps) => {
     cancelMeetupsForPair,
     answerCheckin,
     snoozeCheckin,
+    feedback,
     help,
     raiseEscalation,
   };

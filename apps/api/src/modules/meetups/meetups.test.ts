@@ -107,6 +107,7 @@ const fake = (over: Partial<MeetupsStore> = {}) => {
       }),
     answerCheckin: () => Promise.resolve(ok('c1')),
     snoozeCheckin: () => Promise.resolve(ok('c1')),
+    recordFeedback: () => Promise.resolve(ok(undefined)),
     checkin: () =>
       Promise.resolve({
         status: 'ok',
@@ -265,6 +266,8 @@ describe('the meet-up routes', () => {
       ['duplicate_contact', 409, 'illegal_state'],
       ['own_number', 422, 'validation'],
       ['not_due', 409, 'illegal_state'],
+      ['not_ended', 409, 'illegal_state'],
+      ['already_given', 409, 'illegal_state'],
     ];
     expect(cases.map(([r]) => [r, problemFor(r).status, String(problemFor(r).code)])).toEqual(
       cases.map(([r, status, code]) => [r, status, code] as (string | number)[]),
@@ -413,6 +416,46 @@ describe('the meet-up routes', () => {
       (await post(app, `/v1/meetups/${ID}/cancel`, {})).status,
     ];
     expect(statuses).toEqual([503, 503, 503, 503, 503]);
+  });
+});
+
+describe('EV6: feedback (MOD-13-API-08, P-0768)', () => {
+  test('204 with no body; the member is always the caller; each refusal of 0236 is its problem', async () => {
+    const asked: [string, string, string][] = [];
+    const app = appWith(
+      service(
+        fake({
+          recordFeedback: (member, meetup, feeling) => {
+            asked.push([member, meetup, feeling]);
+            return Promise.resolve(ok(undefined));
+          },
+        }).store,
+      ),
+    );
+    const res = await post(app, `/v1/meetups/${ID}/feedback`, { feeling: 'noshow' });
+    expect(res.status).toBe(204);
+    expect(await res.text()).toBe('');
+    expect(asked).toEqual([[ME, ID, 'noshow']]);
+    for (const [refusal, status] of [
+      ['not_ended', 409],
+      ['already_given', 409],
+      ['not_open', 409],
+      ['not_found', 404],
+    ] as const) {
+      const refused = appWith(
+        service(fake({ recordFeedback: () => Promise.resolve(no(refusal)) }).store),
+      );
+      const answer = await post(refused, `/v1/meetups/${ID}/feedback`, { feeling: 'great' });
+      expect({ refusal, status: answer.status }).toEqual({ refusal, status });
+    }
+    // Only the four feelings, and nothing else in the body.
+    for (const body of [{ feeling: 'meh' }, { feeling: 'ok', about: OTHER }, {}]) {
+      expect((await post(app, `/v1/meetups/${ID}/feedback`, body)).status).toBe(422);
+    }
+    expect(asked).toHaveLength(1);
+    expect(
+      (await post(appWith(undefined), `/v1/meetups/${ID}/feedback`, { feeling: 'ok' })).status,
+    ).toBe(503);
   });
 });
 

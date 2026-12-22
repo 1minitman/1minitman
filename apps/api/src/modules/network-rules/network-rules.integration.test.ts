@@ -17,6 +17,7 @@ import { testAppDeps } from '../../platform/observability/test-support';
 import { createAdminAccess, type AdminAccess } from '../admin-access';
 import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
 import { createIpRuleReads, registerIpRuleExecutors } from './index';
+import { HELD_THIRDS, freeOctet } from './network-bands.test-support';
 
 // MOD-17-API-04 on PostgreSQL (P-0773, TRX-548): IP rules through the app on the admin login, with
 // MOD-01's approval engine. MOD-17 plan rules 1–5 and 9 and the coordinator's rulings of 21 Dec
@@ -34,7 +35,8 @@ describe.skipIf(!ready)('IP rules on PostgreSQL (MOD-17-API-04)', () => {
   let app: ReturnType<typeof createApp>;
   const run = String(100_000 + Math.floor(Math.random() * 899_999));
   const letters = run.replace(/[0-9]/g, (digit) => 'abcdefghij'[Number(digit)] ?? 'a');
-  const octet = 2 + Math.floor(Math.random() * 240);
+  // Set in beforeAll: this file's band of 198.19, none of it held already (P-0838).
+  let octet = 0;
   const net = (third: number, length = 24) => `198.19.${(octet + third) % 256}.0/${length}`;
   const admins: string[] = [];
   const roleIds: string[] = [];
@@ -160,6 +162,14 @@ describe.skipIf(!ready)('IP rules on PostgreSQL (MOD-17-API-04)', () => {
     database = createDatabase({ url: adminUrl ?? '', surface: 'admin', appEnv: 'local', max: 4 });
     access = createAdminAccess({ appEnv: 'local', database });
     registerIpRuleExecutors(access.approvalRegistry);
+    octet = freeOctet(
+      (await withAdminTx(database, (tx) => tx.execute(HELD_THIRDS))) as unknown as {
+        third: number;
+      }[],
+      2,
+      110,
+      14,
+    );
     requester = await makeAdmin(
       'requester',
       await role('lists', ['security.ip_lists', 'network.read']),
