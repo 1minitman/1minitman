@@ -25,7 +25,8 @@ import { sql } from 'drizzle-orm';
 
 type Run = <T>(fn: (tx: Tx) => Promise<T>) => Promise<T>;
 
-export type ResendEventOutcome = 'suppressed' | 'soft_bounce' | 'not_handled' | 'unreadable';
+export type ResendEventOutcome =
+  'suppressed' | 'soft_bounce' | 'not_handled' | 'unreadable' | 'failed';
 
 /** The bounce types that suppress, as Resend names them; an absent type counts as permanent. */
 const PERMANENT = 'Permanent';
@@ -59,7 +60,7 @@ export const decideResendEvent = (
   payload: unknown,
 ):
   | { kind: 'suppress'; reason: 'hard_bounce' | 'complaint'; addresses: string[] }
-  | { kind: Exclude<ResendEventOutcome, 'suppressed'> } => {
+  | { kind: Exclude<ResendEventOutcome, 'suppressed' | 'failed'> } => {
   if (eventType !== 'email.bounced' && eventType !== 'email.complained') {
     return { kind: 'not_handled' };
   }
@@ -71,7 +72,30 @@ export const decideResendEvent = (
   return { kind: 'suppress', reason: 'hard_bounce', addresses };
 };
 
-/** One stored Resend event claimed and applied in its own transaction, or null when none waits. */
+/** An error's kind for the event row: its SQLSTATE along the `cause` chain, else its name. */
+const kindOf = (error: unknown): string => {
+  for (let e: unknown = error; e; e = (e as { cause?: unknown }).cause) {
+    const code = (e as { code?: unknown }).code;
+    if (typeof code === 'string') return code;
+  }
+  return error instanceof Error ? error.name : 'unknown';
+};
+
+/** Marks the claimed event done: its status, the attempt, and an `attempt_log` entry. */
+const finish = (tx: Tx, id: string, outcome: ResendEventOutcome, error: string | null) =>
+  tx.execute(sql`
+    UPDATE webhook_events
+       SET status = ${error ? 'failed' : outcome === 'not_handled' ? 'ignored' : 'processed'},
+           processed_at = now(), attempts = attempts + 1, last_error = ${error},
+           attempt_log = attempt_log || ${JSON.stringify([{ at: new Date().toISOString(), outcome }])}::jsonb
+     WHERE id = ${id}::uuid`);
+
+/**
+ * One stored Resend event claimed and applied in its own transaction, or null when none waits. The
+ * suppressions are written in a savepoint: if they throw, only they are undone and the event is
+ * marked failed with the error's kind, so one bad event never holds back the ones behind it
+ * (reviewer, #801).
+ */
 export const takeResendEvent = (run: Run): Promise<ResendEventOutcome | null> =>
   run(async (tx) => {
     const [row] = (await tx.execute(sql`
@@ -82,25 +106,26 @@ export const takeResendEvent = (run: Run): Promise<ResendEventOutcome | null> =>
        FOR UPDATE SKIP LOCKED`)) as unknown as Stored[];
     if (!row) return null;
     const decision = decideResendEvent(row.event_type, row.payload);
-    if (decision.kind === 'suppress') {
-      for (const address of decision.addresses) {
-        await tx.execute(sql`
-          INSERT INTO email_suppressions (email, reason)
-          VALUES (${address}, ${decision.reason})
-          ON CONFLICT (email) DO UPDATE SET reason = EXCLUDED.reason
-           WHERE email_suppressions.reason = 'unsubscribe_marketing'`);
-      }
+    if (decision.kind !== 'suppress') {
+      await finish(tx, row.id, decision.kind, decision.kind === 'unreadable' ? 'unreadable' : null);
+      return decision.kind;
     }
-    const outcome: ResendEventOutcome = decision.kind === 'suppress' ? 'suppressed' : decision.kind;
-    const failed = outcome === 'unreadable';
-    await tx.execute(sql`
-      UPDATE webhook_events
-         SET status = ${failed ? 'failed' : outcome === 'not_handled' ? 'ignored' : 'processed'},
-             processed_at = now(), attempts = attempts + 1,
-             last_error = ${failed ? 'unreadable' : null},
-             attempt_log = attempt_log || ${JSON.stringify([{ at: new Date().toISOString(), outcome }])}::jsonb
-       WHERE id = ${row.id}::uuid`);
-    return outcome;
+    try {
+      await tx.transaction(async (inner) => {
+        for (const address of decision.addresses) {
+          await inner.execute(sql`
+            INSERT INTO email_suppressions (email, reason)
+            VALUES (${address}, ${decision.reason})
+            ON CONFLICT (email) DO UPDATE SET reason = EXCLUDED.reason
+             WHERE email_suppressions.reason = 'unsubscribe_marketing'`);
+        }
+      });
+    } catch (error) {
+      await finish(tx, row.id, 'failed', kindOf(error));
+      return 'failed';
+    }
+    await finish(tx, row.id, 'suppressed', null);
+    return 'suppressed';
   });
 
 /** Every waiting Resend event, until none is left or `stop()`; the count per outcome. */

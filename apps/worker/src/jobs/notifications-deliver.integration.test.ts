@@ -535,6 +535,39 @@ describe.skipIf(!ready)('notifications.deliver', () => {
     for (const id of Object.values(events)) expect((await eventRow(id))?.attempts).toBe(1);
   });
 
+  test('P-0828: an event whose suppression always throws is marked failed by its kind and holds back none behind it (#801 review)', async () => {
+    const poison = `poison.p0828.${run}@example.test`;
+    const good = `good.p0828.${run}@example.test`;
+    const fn = `t_p0828_refuse_${run.replace(/[^a-z0-9]/gi, '').toLowerCase()}`;
+    await owner.unsafe(`
+      CREATE FUNCTION ${fn}() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF NEW.email = '${poison}' THEN RAISE EXCEPTION 'refused for the test'; END IF;
+        RETURN NEW;
+      END $$`);
+    await owner.unsafe(
+      `CREATE TRIGGER ${fn} BEFORE INSERT ON email_suppressions FOR EACH ROW EXECUTE FUNCTION ${fn}()`,
+    );
+    try {
+      const bad = await resendEvent('email.bounced', { to: [poison] });
+      const ok = await resendEvent('email.bounced', { to: [good] });
+      const counts = await applyResend();
+      expect(counts.failed).toBeGreaterThanOrEqual(1);
+      expect(await eventRow(bad)).toMatchObject({
+        status: 'failed',
+        error: 'P0001',
+        attempts: 1,
+      });
+      expect(await eventRow(ok)).toMatchObject({ status: 'processed', attempts: 1 });
+      expect([await suppression(poison), await suppression(good)]).toEqual([null, 'hard_bounce']);
+      // Not claimed again.
+      expect((await applyResend()).failed ?? 0).toBe(0);
+    } finally {
+      await owner.unsafe(`DROP TRIGGER IF EXISTS ${fn} ON email_suppressions`);
+      await owner.unsafe(`DROP FUNCTION IF EXISTS ${fn}()`);
+    }
+  });
+
   test("rules 4 and 5: a member's e-mail follows the category default or their switch", async () => {
     const off = await forMember('N93');
     const { emails, deps: d } = deps();
