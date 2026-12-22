@@ -21,6 +21,8 @@ import { useRefetchOnFocus } from '@/lib/intros';
 import { messageOr, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
+import { REQUESTS_KEY } from '@/lib/requests';
+import { useRequestsList } from '@/lib/use-requests';
 import { realtime, useRealtimePoll } from '@/lib/realtime/realtime';
 import { usePreferencesStore } from '@/stores/preferences';
 
@@ -32,13 +34,15 @@ import { usePreferencesStore } from '@/stores/preferences';
  * matches yet, or matches but no chats (under the fresh row). Offline keeps the last list read,
  * with its age; the ES5 banner says the rest. The socket refetches on its events and while it is
  * down the lists poll (P-0810). The Black Badge line shows without `chat.full`; its button waits
- * for D15. Not yet: opening a conversation (D9, P-0813), search (with D9), the requests entry
- * (H7, P-0815), presence (no event in the contract) and the groups row (MOD-12).
+ * for D15. "Message requests" (P-0815) opens H7 when either list has a request (there is no
+ * count route, GAP-MOD00-06). Not yet: opening a conversation (D9, P-0813), search (with D9),
+ * presence (no event in the contract) and the groups row (MOD-12).
  */
 export default function ChatsScreen() {
   const t = useTranslate();
   const locale = usePreferencesStore((state) => state.locale);
   const online = useIsOnline();
+  const router = useRouter();
   const queryClient = useQueryClient();
   const poll = useRealtimePoll();
   const [more, setMore] = useState<{ items: ConversationRow[]; cursor: string | null } | null>(
@@ -58,6 +62,11 @@ export default function ChatsScreen() {
     refetchInterval: poll,
   });
   const entitlements = useQuery({ queryKey: ENTITLEMENTS_KEY, queryFn: profileCalls.entitlements });
+  const pendingRequests = useRequestsList('pending');
+  const filteredRequests = useRequestsList('filtered');
+  const hasRequests = [pendingRequests, filteredRequests].some(
+    (list) => (list.data?.pages[0]?.items.length ?? 0) > 0,
+  );
   // Back on the tab, the fresh row is read again; resume is the query client's (GAP-MOD08-59).
   useRefetchOnFocus(fresh.refetch);
 
@@ -73,6 +82,9 @@ export default function ChatsScreen() {
       ),
       ...CHAT_LIST_EVENTS.matches.map((type) =>
         bus.on(type, () => void queryClient.invalidateQueries({ queryKey: FRESH_MATCHES_KEY })),
+      ),
+      ...['request.new', 'request.updated'].map((type) =>
+        bus.on(type, () => void queryClient.invalidateQueries({ queryKey: REQUESTS_KEY })),
       ),
     ];
     return () => offs.forEach((off) => off());
@@ -191,6 +203,17 @@ export default function ChatsScreen() {
               </View>
             </ScrollView>
           </View>
+        ) : null}
+        {hasRequests ? (
+          <Pressable
+            className="mt-4 min-h-12 flex-row items-center justify-between rounded border border-border px-3"
+            accessibilityRole="button"
+            onPress={() => router.push('/messages/requests')}
+            testID="chats.requests"
+          >
+            <Text className="font-title">{t('requests.title')}</Text>
+            <Text muted>›</Text>
+          </Pressable>
         ) : null}
         <View className="mt-4 flex-1">{conversations()}</View>
       </ScrollView>

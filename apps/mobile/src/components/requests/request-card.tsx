@@ -1,0 +1,165 @@
+import { Button, Text } from '@1minitman/ui-native';
+import { useQueryClient } from '@tanstack/react-query';
+import { useRouter } from 'expo-router';
+import { useState } from 'react';
+import { Alert, Image, Pressable, View } from 'react-native';
+import { ErrorText } from '@/components/feedback';
+import { CONVERSATIONS_KEY } from '@/lib/chats';
+import { messageKeyFor, toAppError } from '@/lib/errors';
+import { fillMessage } from '@/lib/format';
+import { messageOr, useTranslate } from '@/lib/i18n';
+import { useIsOnline } from '@/lib/network';
+import { REQUESTS_KEY, daysLeft, requestsCalls, type InboxRequest } from '@/lib/requests';
+
+/**
+ * Accept and Decline for one request (H7 and H8). Accept opens the conversation (D9), or first shows
+ * the fair-use notice; at the open-conversations limit, or without `chat.full`, it says why (D15 is
+ * not built, GAP-MOD07-37). Decline asks first and closes it for both. A request already answered
+ * (409 `not_pending`) reads the lists again. Never queued: offline both are off.
+ */
+export const useAnswerRequest = () => {
+  const t = useTranslate();
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [failed, setFailed] = useState<{ id: string; text: string } | null>(null);
+  const [notice, setNotice] = useState<{ id: string; conversationId: string } | null>(null);
+
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: REQUESTS_KEY });
+    void queryClient.invalidateQueries({ queryKey: CONVERSATIONS_KEY });
+  };
+  const run = async (request: InboxRequest, work: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(request.id);
+    setFailed(null);
+    try {
+      await work();
+    } catch (thrown) {
+      const error = toAppError(thrown);
+      if (error.reason === 'not_pending') refresh();
+      setFailed({
+        id: request.id,
+        text:
+          error.reason === 'not_pending'
+            ? t('requests.answered')
+            : messageOr(t, messageKeyFor(error), 'error.internal'),
+      });
+    } finally {
+      setBusy(null);
+    }
+  };
+  const accept = (request: InboxRequest) =>
+    run(request, async () => {
+      const result = await requestsCalls.accept(request.id);
+      refresh();
+      if (result.notice) setNotice({ id: request.id, conversationId: result.conversation_id });
+      else router.push(`/chat/${result.conversation_id}`);
+    });
+  const decline = (request: InboxRequest, after?: () => void) =>
+    Alert.alert(
+      fillMessage(t('requests.declineTitle'), { name: request.sender.nickname }),
+      t('requests.declineBody'),
+      [
+        { text: t('requests.cancel'), style: 'cancel' },
+        {
+          text: t('requests.decline'),
+          style: 'destructive',
+          onPress: () =>
+            void run(request, async () => {
+              await requestsCalls.decline(request.id);
+              refresh();
+              after?.();
+            }),
+        },
+      ],
+    );
+  return { accept, decline, busy, failed, notice };
+};
+
+/** One request: the sender's photo, name and age, the note, the days left, Accept and Decline. */
+export const RequestCard = ({
+  request,
+  now,
+  answer,
+  onOpen,
+}: {
+  request: InboxRequest;
+  now: number;
+  answer: ReturnType<typeof useAnswerRequest>;
+  onOpen?: () => void;
+}) => {
+  const t = useTranslate();
+  const router = useRouter();
+  const online = useIsOnline();
+  const name = request.sender.nickname;
+  const days = daysLeft(request.expires_at, now);
+  const off = answer.busy !== null || online === false;
+  const noticeHere = answer.notice?.id === request.id ? answer.notice : null;
+  return (
+    <View className="gap-2 border-b border-border py-3" testID={`requests.row.${request.id}`}>
+      <Pressable
+        className="flex-row items-center gap-3"
+        accessibilityRole={onOpen ? 'button' : undefined}
+        accessibilityLabel={[
+          fillMessage(t('requests.nameAge'), { name, age: request.sender.age }),
+          request.note,
+          fillMessage(t('requests.daysLeft'), { days }),
+        ].join(', ')}
+        disabled={!onOpen}
+        onPress={onOpen}
+        testID={`requests.open.${request.id}`}
+      >
+        <View className="h-12 w-12 overflow-hidden rounded-full bg-border">
+          {request.sender.photo_url ? (
+            <Image source={{ uri: request.sender.photo_url }} className="h-full w-full" />
+          ) : null}
+        </View>
+        <View className="flex-1 gap-0.5">
+          <Text className="font-title">
+            {fillMessage(t('requests.nameAge'), { name, age: request.sender.age })}
+          </Text>
+          <Text variant="body-sm" numberOfLines={onOpen ? 3 : undefined}>
+            {request.note}
+          </Text>
+          <Text variant="caption" muted>
+            {fillMessage(t('requests.daysLeft'), { days })}
+          </Text>
+        </View>
+      </Pressable>
+      {noticeHere ? (
+        <View className="gap-2">
+          <Text muted testID={`requests.fairUse.${request.id}`}>
+            {t('chat.fair_use')}
+          </Text>
+          <Button
+            label={t('intro.toChat')}
+            testID={`requests.toChat.${request.id}`}
+            onPress={() => router.push(`/chat/${noticeHere.conversationId}`)}
+          />
+        </View>
+      ) : (
+        <View className="flex-row gap-2">
+          <Button
+            label={fillMessage(t('requests.acceptName'), { name })}
+            className="flex-1"
+            testID={`requests.accept.${request.id}`}
+            disabled={off}
+            onPress={() => void answer.accept(request)}
+          />
+          <Button
+            label={fillMessage(t('requests.declineName'), { name })}
+            variant="secondary"
+            className="flex-1"
+            testID={`requests.decline.${request.id}`}
+            disabled={off}
+            onPress={() => answer.decline(request)}
+          />
+        </View>
+      )}
+      {answer.failed?.id === request.id ? (
+        <ErrorText testID={`requests.failed.${request.id}`}>{answer.failed.text}</ErrorText>
+      ) : null}
+    </View>
+  );
+};
