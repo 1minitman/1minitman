@@ -5104,5 +5104,11 @@
   "requests.declineBody": "They won't be told why, and the request closes.",
   "requests.answered": "This request has already been answered.",
   "requests.waiting": "Your Direct Spec to {name} is waiting for a reply.",
-  "requests.unavailable": "This request isn't available any more."
+  "requests.unavailable": "This request isn't available any more.",
+  "spec.prompt.voice": "Voice answer",
+  "spec.prompt.voiceSeconds": "Voice answer, {seconds} s",
+  "spec.prompt.play": "Play",
+  "spec.prompt.stop": "Stop",
+  "spec.prompt.playAnswer": "Play the voice answer to “{prompt}”",
+  "spec.prompt.stopAnswer": "Stop the voice answer to “{prompt}”"
 }
