@@ -62,6 +62,45 @@ describe('A15 without a database', () => {
     ).toEqual([null, 'contacted_member', 'contacted_authorities', 'resolved', 'false_alarm']);
   });
 
+  test('rule 28: a revealed coarse area never reaches a log line at any level, even when the events fail', async () => {
+    const lines: string[] = [];
+    const record =
+      () =>
+      (message: string, fields?: Record<string, unknown>): void => {
+        lines.push(JSON.stringify({ message, fields }));
+      };
+    const make = (): Logger => ({
+      debug: record(),
+      info: record(),
+      warn: record(),
+      error: record(),
+      child: () => make(),
+    });
+    const area = { latitude: 6.43, longitude: 3.42 };
+    const desk = createEscalations({
+      store: store({
+        reveal: (_a, _i, input) =>
+          Promise.resolve({ kind: input.kind, phone: null, coarse_area: area }),
+      }),
+      events: {
+        created: () => Promise.reject(new TypeError('hub')),
+        updated: () => Promise.reject(new TypeError('hub')),
+      },
+      logger: make(),
+    });
+    const actor = { context: {} as never, adminId: 'a', scopes: [] };
+    const revealed = await desk.reveal(actor, ROW.id, {
+      kind: 'coarse_area',
+      reason: 'checking',
+    } as never);
+    expect(revealed).toMatchObject({ coarse_area: area });
+    await desk.acknowledge(actor, ROW.id, { reason: 'calling now' });
+    const logged = lines.join('\n');
+    for (const value of ['6.43', '3.42', 'latitude', 'longitude']) {
+      expect({ value, logged: logged.includes(value) }).toEqual({ value, logged: false });
+    }
+  });
+
   test('each write announces escalation.updated after it; a failed event is logged by id and the write stands', async () => {
     const sent: string[] = [];
     const { logger, lines } = recording();

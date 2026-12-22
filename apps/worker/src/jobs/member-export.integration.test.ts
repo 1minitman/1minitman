@@ -58,11 +58,15 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('member data exports', () 
     worker = createDatabase({ url: workerUrl ?? '', surface: 'worker', appEnv: 'local', max: 2 });
   });
 
+  const announcements: string[] = [];
   afterAll(async () => {
     if (users.length > 0) {
       await locked(async () => {
         await owner`DELETE FROM users WHERE id = ANY (${lit(users)}::uuid[])`;
       });
+    }
+    if (announcements.length > 0) {
+      await owner`DELETE FROM in_app_announcements WHERE id = ANY (${lit(announcements)}::uuid[])`;
     }
     for (const dir of dirs) await rm(dir, { recursive: true, force: true });
     await owner.end();
@@ -166,6 +170,14 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('member data exports', () 
       INSERT INTO reactions (actor_id, target_id, kind, surface, client_reaction_id)
       VALUES (${other}::uuid, ${me}::uuid, 'like', 'for_you', ${crypto.randomUUID()}::uuid),
              (${me}::uuid, ${other}::uuid, 'like', 'for_you', ${crypto.randomUUID()}::uuid)`;
+    // P-0832 (GAP-MOD11-62): an announcement the member dismissed is in their archive.
+    const [notice] = await owner<{ id: string }[]>`
+      INSERT INTO in_app_announcements (title_key, body_key, placement, starts_at)
+      VALUES ('test.p0832.title', 'test.p0832.body', '{home_banner}', now() - interval '1 day')
+      RETURNING id::text AS id`;
+    announcements.push(notice!.id);
+    await owner`INSERT INTO announcement_dismissals (user_id, announcement_id)
+                VALUES (${me}::uuid, ${notice!.id}::uuid)`;
     const id = await exportRow(me);
 
     const logger = await build();
@@ -195,7 +207,9 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('member data exports', () 
       account: { id: string };
       profile: { nickname: string };
       devices: unknown[];
+      announcement_dismissals: { announcement_id: string }[];
     };
+    expect(profile.announcement_dismissals.map((d) => d.announcement_id)).toEqual([notice!.id]);
     expect(profile.account.id).toBe(me);
     expect(profile.profile.nickname).toBe('Ada');
     expect(profile.devices).toEqual([

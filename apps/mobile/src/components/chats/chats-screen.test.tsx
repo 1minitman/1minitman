@@ -56,6 +56,7 @@ const row = (n: number, over: Partial<ConversationRow> = {}): ConversationRow =>
   conversation_id: `0190f0f0-0000-7000-8000-00000000c00${n}`,
   kind: 'match',
   state: 'open',
+  match_id: null,
   other_user_id: `0190f0f0-0000-7000-8000-00000000u00${n}`,
   other_nickname: ['Amaka', 'Bisi', 'Chidi'][n - 1]!,
   other_photo_url: null,

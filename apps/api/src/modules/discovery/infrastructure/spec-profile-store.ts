@@ -128,6 +128,7 @@ export const postgresSpecProfileReader = (database: Database): SpecProfileReader
       as(viewerId, async (tx) =>
         (
           await rows<{
+            id: string;
             position: number;
             prompt_id: number;
             text_key: string;
@@ -138,7 +139,7 @@ export const postgresSpecProfileReader = (database: Database): SpecProfileReader
           }>(
             tx,
             sql`
-            SELECT pa.position::int AS position, pa.prompt_id::int AS prompt_id, p.text_key,
+            SELECT pa.id::text AS id, pa.position::int AS position, pa.prompt_id::int AS prompt_id, p.text_key,
                    pa.kind::text AS kind, pa.text_answer, pa.media_id::text AS media_id,
                    pa.voice_duration_ms
               FROM prompt_answers pa JOIN prompts p ON p.id = pa.prompt_id
@@ -147,6 +148,7 @@ export const postgresSpecProfileReader = (database: Database): SpecProfileReader
              ORDER BY pa.position`,
           )
         ).map((row) => ({
+          id: row.id,
           position: row.position,
           promptId: row.prompt_id,
           textKey: row.text_key,

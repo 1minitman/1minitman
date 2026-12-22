@@ -189,6 +189,8 @@ export const SpecProfileClipSchema = z
  */
 export const SpecProfilePromptSchema = z
   .object({
+    /** The prompt answer's id (`prompt_answers.id`): a Direct Spec's `prompt_answer_id` (P-0839). */
+    id: z.uuid(),
     position: z.number().int().min(1).max(3),
     prompt_id: z.number().int().positive(),
     /** The prompt's words in the catalogue (`prompts.text_key`). */

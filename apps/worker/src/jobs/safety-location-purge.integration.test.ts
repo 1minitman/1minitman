@@ -124,7 +124,7 @@ describe.skipIf(!databaseTestsReady)('safety.location.purge on PostgreSQL', () =
     return row!;
   };
 
-  test('DB-06 §5 row 9: past 30 days after the meet-up the location is deleted; before, kept; a second run changes nothing', async () => {
+  test('rule 20 (DB-06 §5 row 9): past 30 days after the meet-up the location is deleted; before, kept; a second run changes nothing', async () => {
     const old = await pastDate(31);
     const recent = await pastDate(29);
     const ids = [...old, ...recent].map((c) => c.id);

@@ -13,7 +13,13 @@ import { CID, ME, NOW, OTHER, dataOf, msg, pageOf } from './thread.test-support'
 
 // MOD-08-MOB-03 (P-0813): the thread calls against a stand-in client, and the cache updates.
 describe('thread calls', () => {
-  const client = { GET: jest.fn(), POST: jest.fn(), PUT: jest.fn(), DELETE: jest.fn() };
+  const client = {
+    GET: jest.fn(),
+    POST: jest.fn(),
+    PUT: jest.fn(),
+    PATCH: jest.fn(),
+    DELETE: jest.fn(),
+  };
   const calls = createThreadCalls(client);
   const at = (id: string) => ({ path: { id } });
   beforeEach(() => Object.values(client).forEach((call) => call.mockReset()));
@@ -78,6 +84,43 @@ describe('thread calls', () => {
     await calls.search('ama', 'c2');
     expect(client.GET).toHaveBeenLastCalledWith('/v1/conversations/search', {
       params: { query: { q: 'ama', cursor: 'c2' } },
+    });
+  });
+
+  it('reads match_id (GAP-MOD08-64, P-0837): the match, or null for a chat without one', async () => {
+    const match = '0190f0f0-0000-7000-8000-0000000000a9';
+    client.GET.mockResolvedValueOnce({ data: { ...pageOf([]), match_id: match } });
+    await expect(calls.page(CID)).resolves.toMatchObject({ match_id: match });
+    client.GET.mockResolvedValueOnce({ data: pageOf([]) });
+    expect((await calls.page(CID)).match_id).toBeNull();
+    client.GET.mockResolvedValueOnce({ data: { ...pageOf([]), match_id: 'nope' } });
+    await expect(calls.page(CID)).rejects.toMatchObject({ reason: 'bad_response' });
+  });
+
+  it('D10: changes the conversation, reads its media, searches in it and unmatches', async () => {
+    client.PATCH.mockResolvedValue({ data: { ...pageOf([]).participant, muted: true } });
+    await expect(calls.change(CID, { muted: true })).resolves.toMatchObject({ muted: true });
+    expect(client.PATCH).toHaveBeenLastCalledWith('/v1/conversations/{id}', {
+      params: at(CID),
+      body: { muted: true },
+    });
+    client.GET.mockResolvedValue({ data: { items: [], next_cursor: null, has_more: false } });
+    await calls.media(CID);
+    expect(client.GET).toHaveBeenLastCalledWith('/v1/conversations/{id}/media', {
+      params: at(CID),
+    });
+    await calls.media(CID, 'm2');
+    expect(client.GET).toHaveBeenLastCalledWith('/v1/conversations/{id}/media', {
+      params: { ...at(CID), query: { cursor: 'm2' } },
+    });
+    await calls.search('park', null, CID);
+    expect(client.GET).toHaveBeenLastCalledWith('/v1/conversations/search', {
+      params: { query: { q: 'park', conversation_id: CID } },
+    });
+    client.POST.mockResolvedValue({});
+    await calls.unmatch('0190f0f0-0000-7000-8000-0000000000a9');
+    expect(client.POST).toHaveBeenLastCalledWith('/v1/matches/{id}/unmatch', {
+      params: at('0190f0f0-0000-7000-8000-0000000000a9'),
     });
   });
 
