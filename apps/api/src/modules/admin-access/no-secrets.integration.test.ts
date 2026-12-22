@@ -92,7 +92,12 @@ import { postgresIncidents } from '../network-incidents';
 import { createDetectionStore, createIpRuleReads } from '../network-rules';
 import { createTrafficStore } from '../network-traffic';
 import { postgresSafetyReports } from '../safety-reports';
-import { createCmsMediaService, postgresCmsSettingsStore, postgresCmsStore } from '../cms';
+import {
+  createCmsMediaService,
+  postgresCmsCollectionsStore,
+  postgresCmsSettingsStore,
+  postgresCmsStore,
+} from '../cms';
 import { createWaitlistAdminStore } from '../waitlist';
 import { createEscalations, postgresAdminEventsStore, postgresEscalationsStore } from '../meetups';
 import { createBadgeReviewModule } from '../verification';
@@ -224,6 +229,29 @@ const A28_WRITE =
   'a MOD-15 A28 page, section or block write: a create needs a full body and every other write an existing page or block with its ETag, which the scan does not build; its answer carries content and workflow fields only, never session, factor or credential data (MOD-15-API-02’s own tests drive each to success); it answers here with 422 or 428';
 const A28_SETTINGS_WRITE =
   'a MOD-15 A28 settings or redirect write: it needs a value or redirect body and, to change a row, its ETag, which the scan does not build; its answer carries setting, redirect and approval fields only, never session, factor or credential data (MOD-15-API-04’s own tests drive each to success); it answers here with 422 or 428';
+const A29_COLLECTION_WRITE =
+  'a MOD-15 A29 collection write (P-0854): an FAQ, press item or journal article needs a full body to be created and an existing row with its ETag for every other write, a link check a coverage item with its URL, a category or author edit an existing row with its ETag, none of which the scan sends or creates; their answers carry content, workflow, link-check, category and author fields only, never session, factor or credential data (cms/collections.integration.test.ts drives each to success); it answers here with 422 or 428';
+const A29_COLLECTION_WRITES = Object.fromEntries([
+  ...(['faqs', 'press', 'journal/articles'] as const).flatMap((kind) => [
+    [`POST /cms/${kind}`, A29_COLLECTION_WRITE],
+    [`PATCH /cms/${kind}/{id}`, A29_COLLECTION_WRITE],
+    ...[
+      'submit',
+      'approve',
+      'return',
+      'publish',
+      'schedule',
+      'unpublish',
+      'archive',
+      ...(kind === 'press' ? [] : ['native-review']),
+    ].map((step) => [`POST /cms/${kind}/{id}/${step}`, A29_COLLECTION_WRITE]),
+    [`POST /cms/${kind}/{id}/revisions/{rev}/restore`, A29_COLLECTION_WRITE],
+  ]),
+  ['POST /cms/press/{id}/link-check', A29_COLLECTION_WRITE],
+  ['PATCH /cms/journal/categories/{id}', A29_COLLECTION_WRITE],
+  ['POST /cms/authors', A29_COLLECTION_WRITE],
+  ['PATCH /cms/authors/{id}', A29_COLLECTION_WRITE],
+]);
 const A28_WRITES = Object.fromEntries(
   (['pages', 'blocks'] as const).flatMap((kind) => [
     [`POST /cms/${kind}`, A28_WRITE],
@@ -415,6 +443,7 @@ export const NO_SUCCESS: Record<string, string> = {
   'PATCH /legal/{id}': LEGAL_WRITE,
   'POST /legal/{id}/publish': LEGAL_WRITE,
   ...A28_WRITES,
+  ...A29_COLLECTION_WRITES,
   'PUT /cms/pages/{id}/sections': A28_WRITE,
   'DELETE /cms/blocks/{id}': A28_WRITE,
   'PUT /cms/settings/{key}': A28_SETTINGS_WRITE,
@@ -1112,6 +1141,9 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
           config: { get: () => Promise.resolve(null) } as never,
           logger: base.logger,
         }),
+        // P-0854: the A29 categories and authors on the real store; the link check never runs
+        // (the scan sends no If-Match), so no checker.
+        collections: postgresCmsCollectionsStore(database),
       },
       // MOD-15-API-08b (P-0645): the A29 waitlist on the real store.
       waitlistAdmin: createWaitlistAdminStore(database),

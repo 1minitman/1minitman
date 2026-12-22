@@ -254,6 +254,8 @@ describe('the chat service', () => {
         media_id: '0190a8a4-0000-7000-8000-000000000456',
         position: 0,
         url: 'https://media.test/0190a8a4-0000-7000-8000-000000000456',
+        url_expires_at: '2030-01-01T00:00:00.000Z',
+        duration_ms: null,
       },
     ]);
     expect(plain.read_watermark).toBeNull();

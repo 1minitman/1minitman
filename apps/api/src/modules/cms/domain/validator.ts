@@ -60,6 +60,10 @@ export interface PublishFacts {
   /** `discovery.daily_cap.basic`, `.verified_free` and `intro.window_hours` (rule 11). */
   caps: { basic: number; verifiedFree: number; introHours: number };
   now: Date;
+  /** `cms.press.link_check_max_age_days` (rule 16; P-0854); 7 when absent. */
+  linkCheckMaxAgeDays?: number;
+  /** A journal article's author's photo, a consented person (rule 6; P-0854). */
+  authorPhotoId?: string | null;
 }
 
 const issue = (rule: number, path: string, reason: string, message: string): ValidatorIssue => ({
@@ -86,6 +90,16 @@ const contentsOf = (
       { kind: String(facts.row.kind), content: facts.row.content, path: 'content', inline: true },
     ];
   }
+  // A journal article's body: block kinds of `CMS_JOURNAL_BODY_KINDS`, checked as inline (P-0854).
+  if (facts.table === 'journal_articles') {
+    const body = Array.isArray(facts.row.body) ? (facts.row.body as unknown[]) : [];
+    return body.flatMap((part, i) => {
+      const { kind, content } = (part ?? {}) as { kind?: unknown; content?: unknown };
+      return typeof kind === 'string'
+        ? [{ kind, content, path: `body.${i}.content`, inline: true }]
+        : [];
+    });
+  }
   return (facts.sections ?? []).flatMap((s, i) =>
     s.kind
       ? [{ kind: s.kind, content: s.content, path: `sections.${i}`, inline: s.blockLive === null }]
@@ -103,9 +117,21 @@ const textsOf = (facts: PublishFacts) => {
     'breadcrumb_label',
     'summary',
     'body_md',
+    // A29 collections (P-0854): an FAQ, a press item, a journal article.
+    'question',
+    'answer_md',
+    'outlet',
+    'excerpt',
   ]) {
     const value = facts.row[field];
     if (typeof value === 'string') texts.push({ path: field, text: value });
+  }
+  const seo = facts.row.seo;
+  if (seo && typeof seo === 'object') {
+    for (const field of ['title', 'description', 'breadcrumb_label']) {
+      const value = (seo as Record<string, unknown>)[field];
+      if (typeof value === 'string') texts.push({ path: `seo.${field}`, text: value });
+    }
   }
   return texts;
 };
@@ -208,12 +234,42 @@ const mediaRefsOf = (
   return out;
 };
 
+/**
+ * The media a collection row names in its own columns (P-0854): a journal article's hero image,
+ * its author's photo (a person, so consented) and its SEO image; a press item's file, logo and
+ * attachments and its SEO image.
+ */
+const collectionMediaRefs = (facts: PublishFacts) => {
+  const row = facts.row;
+  const refs: { id: string; path: string; consented: boolean }[] = [];
+  const add = (value: unknown, path: string, consented = false) => {
+    if (typeof value === 'string') refs.push({ id: value, path, consented });
+  };
+  if (facts.table === 'journal_articles') {
+    add(row.hero_image_id, 'hero_image_id');
+    add(facts.authorPhotoId, 'author_id', true);
+  }
+  if (facts.table === 'press_items') {
+    add(row.file_id, 'file_id');
+    add(row.logo_id, 'logo_id');
+    (Array.isArray(row.attachment_ids) ? row.attachment_ids : []).forEach((id, i) =>
+      add(id, `attachment_ids.${i}`),
+    );
+  }
+  if (facts.table === 'journal_articles' || facts.table === 'press_items') {
+    const seo = (row.seo ?? {}) as Record<string, unknown>;
+    add(seo.og_image, 'seo.og_image');
+  }
+  return refs;
+};
+
 // Rule 6: every media row the content names exists, is ready (P-0769), is current, has alt text or
 // is decorative, and a photo of a member, tile or team person has a consent reference.
 export const rule6 = (facts: PublishFacts): ValidatorIssue[] => {
   const refs = contentsOf(facts).flatMap((c) => mediaRefsOf(c.content, c.path, null));
   if (typeof facts.row.og_image_id === 'string')
     refs.push({ id: facts.row.og_image_id, path: 'og_image_id', consented: false });
+  refs.push(...collectionMediaRefs(facts));
   return refs.flatMap((ref) => {
     const media = facts.media.get(ref.id);
     if (!media) return [issue(6, ref.path, 'media_missing', 'No such media')];
@@ -305,6 +361,8 @@ export const rule9 = (facts: PublishFacts): ValidatorIssue[] => {
     row.page_type === 'legal_wrapper' ||
     (row.legal_kind ?? null) !== null ||
     facts.table === 'investor_documents' ||
+    // An article marked for a medical or legal review (P-0854, Q3): its approver is its reviewer.
+    (facts.table === 'journal_articles' && row.medical_or_legal_review === true) ||
     kinds.some((k) => PRICE_KINDS.includes(k));
   const safety =
     row.template === 'safety' ||
@@ -329,6 +387,10 @@ export const rule10 = (facts: PublishFacts): ValidatorIssue[] => {
     const offer =
       facts.row.template === 'offer' ||
       facts.row.legal_kind === 'offer_terms' ||
+      // An FAQ about the offer (P-0854).
+      (facts.table === 'faqs' &&
+        Array.isArray(facts.row.topics) &&
+        (facts.row.topics as unknown[]).includes('offer')) ||
       contentsOf(facts).some((c) => {
         const content = (c.content ?? {}) as Record<string, unknown>;
         return (
@@ -420,18 +482,34 @@ export const rule12 = (facts: PublishFacts): ValidatorIssue[] =>
     ? [issue(12, 'closes_at', 'job_closes_at', 'A job needs closes_at')]
     : [];
 
-// Rule 16: a coverage item publishes only with a working https link.
+const DAY_MS = 86_400_000;
+
+// Rule 16: a coverage item publishes only with a working https link, checked recently enough
+// (`cms.press.link_check_max_age_days`; P-0854, Q1).
 export const rule16 = (facts: PublishFacts): ValidatorIssue[] => {
   if (facts.table !== 'press_items' || facts.row.kind !== 'coverage') return [];
   const status = Number(facts.row.link_status ?? 0);
-  return status >= 200 && status < 400 && String(facts.row.url ?? '').startsWith('https://')
+  if (!(status >= 200 && status < 400 && String(facts.row.url ?? '').startsWith('https://'))) {
+    return [
+      issue(
+        16,
+        'link_status',
+        'coverage_link',
+        'The coverage link must answer (2xx or 3xx) over https',
+      ),
+    ];
+  }
+  const checked = facts.row.link_checked_at;
+  const checkedAt = checked ? new Date(checked as string | Date).getTime() : Number.NaN;
+  const maxAgeMs = (facts.linkCheckMaxAgeDays ?? 7) * DAY_MS;
+  return Number.isFinite(checkedAt) && facts.now.getTime() - checkedAt <= maxAgeMs
     ? []
     : [
         issue(
           16,
-          'link_status',
-          'coverage_link',
-          'The coverage link must answer (2xx or 3xx) over https',
+          'link_checked_at',
+          'coverage_link_stale',
+          `The link was last checked more than ${facts.linkCheckMaxAgeDays ?? 7} days ago`,
         ),
       ];
 };

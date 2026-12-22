@@ -3,9 +3,11 @@ import type { CmsWorkflowStep } from '@1minitman/contracts';
 import type { Database, Tx } from '@1minitman/db';
 import { sql, type SQL } from 'drizzle-orm';
 import { withAuditedAdminTx, type AuditContext, type AuditFn } from '../../admin-access';
+import { collectionIssues, linkCheckCleared } from '../domain/collections';
 import {
   blockIssues,
   contentToken,
+  LOCALISED_TABLES,
   mapDatabaseRefusal,
   sectionIssues,
   statusAfterEdit,
@@ -79,19 +81,91 @@ export const BLOCK_FIELDS = [
   'fallback_to_en',
 ] as const;
 
+/** The A29 collections' editable fields (MOD-15-API-06a, P-0854); `kind` of a press item is set once. */
+export const FAQ_FIELDS = [
+  'question',
+  'answer_md',
+  'topics',
+  'sort',
+  'source_rule',
+  'translation_group_id',
+  'fallback_to_en',
+] as const;
+export const PRESS_FIELDS = [
+  'title',
+  'outlet',
+  'url',
+  'summary',
+  'body_md',
+  'file_id',
+  'logo_id',
+  'logo_permission',
+  'attachment_ids',
+  'published_on',
+  'slug',
+  'seo',
+] as const;
+export const ARTICLE_FIELDS = [
+  'slug',
+  'title',
+  'excerpt',
+  'category_id',
+  'tags',
+  'author_id',
+  'hero_image_id',
+  'body',
+  'reading_time_min',
+  'related_ids',
+  'seo',
+  'medical_or_legal_review',
+  'is_featured',
+  'translation_group_id',
+  'fallback_to_en',
+] as const;
+
 const FIELDS: Record<ContentTable, readonly string[]> = {
   site_pages: PAGE_FIELDS,
   site_blocks: BLOCK_FIELDS,
+  faqs: FAQ_FIELDS,
+  press_items: PRESS_FIELDS,
+  journal_articles: ARTICLE_FIELDS,
 };
-/** The audit verb of each table (`cms.page.*`, `cms.block.*`). */
-export const NOUN: Record<ContentTable, 'page' | 'block'> = {
+/** The audit verb of each table (`cms.page.*`, `cms.block.*`, `cms.faq.*` …). */
+export const NOUN: Record<ContentTable, 'page' | 'block' | 'faq' | 'press' | 'article'> = {
   site_pages: 'page',
   site_blocks: 'block',
+  faqs: 'faq',
+  press_items: 'press',
+  journal_articles: 'article',
 };
+
+/** A Postgres array literal of plain values, each quoted (`{"a","b"}`). */
+const pgArray = (value: unknown): string =>
+  `{${(Array.isArray(value) ? value : [])
+    .map((item) => `"${String(item).replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`)
+    .join(',')}}`;
+
 /** Columns cast on write. */
 const CASTS: Record<string, (value: unknown) => SQL> = {
   content: (value) => sql`${JSON.stringify(value)}::jsonb`,
   legal_kind: (value) => sql`${value}::legal_doc_kind_t`,
+  // A29 collections (P-0854).
+  body: (value) => sql`${JSON.stringify(value)}::jsonb`,
+  seo: (value) => sql`${JSON.stringify(value)}::jsonb`,
+  topics: (value) => sql`${pgArray(value)}::text[]`,
+  tags: (value) => sql`${pgArray(value)}::text[]`,
+  attachment_ids: (value) => sql`${pgArray(value)}::uuid[]`,
+  related_ids: (value) => sql`${pgArray(value)}::uuid[]`,
+  published_on: (value) => sql`${value}::date`,
+  link_checked_at: (value) => sql`${value}::timestamptz`,
+};
+
+/** A list's type filter, by table: the page template, the kind, an FAQ topic, a category. */
+const typeFilter = (table: ContentTable, value: string): SQL => {
+  if (table === 'site_pages') return sql`template = ${value}`;
+  if (table === 'faqs') return sql`${value} = ANY(topics)`;
+  if (table === 'journal_articles') return sql`category_id = ${Number(value)}`;
+  return sql`kind = ${value}`;
 };
 
 /**
@@ -112,6 +186,8 @@ export const CMS_TIME_COLUMNS: ReadonlySet<string> = new Set([
   'expires_at',
   'visible_from',
   'visible_until',
+  // A press item's last link check (P-0854).
+  'link_checked_at',
 ]);
 
 /** Postgres `timestamptz` text (`2026-12-16 12:00:00.1+00`): date, time, fraction, offset. */
@@ -238,6 +314,32 @@ const diff = (before: Row, after: Row) => {
 /** Fields of the content tables that hold no personal data, audited as they are. */
 const PLAIN = [
   ...PAGE_FIELDS,
+  // A29 collections (P-0854): the short fields; text bodies (`answer_md`, `body_md`, `body`) stay out.
+  'question',
+  'topics',
+  'sort',
+  'source_rule',
+  'outlet',
+  'url',
+  'file_id',
+  'logo_id',
+  'logo_permission',
+  'attachment_ids',
+  'published_on',
+  'seo',
+  'link_status',
+  'link_checked_at',
+  'outcome',
+  'excerpt',
+  'category_id',
+  'tags',
+  'author_id',
+  'hero_image_id',
+  'reading_time_min',
+  'related_ids',
+  'medical_or_legal_review',
+  'reviewer_id',
+  'is_featured',
   'status',
   'version',
   'kind',
@@ -301,6 +403,16 @@ export interface CmsStore {
     revisionId: string,
   ): Promise<StoreResult<Row>>;
   deleteBlock(context: AuditContext, id: string, token: string): Promise<StoreResult<null>>;
+  /**
+   * Stores a press coverage item's link check (rule 16; P-0854): the status and the time, for the
+   * URL that was checked. The version and status do not change.
+   */
+  recordLinkCheck(
+    context: AuditContext,
+    id: string,
+    token: string,
+    check: { url: string; status: number; outcome: string },
+  ): Promise<StoreResult<Row>>;
 }
 
 export interface ListQuery {
@@ -308,7 +420,7 @@ export interface ListQuery {
   after?: { updatedAt: string; id: string };
   status?: string;
   locale?: string;
-  /** `template` for pages, `kind` for blocks. */
+  /** `template` for pages, `kind` for blocks and press, a topic for FAQs, a category id. */
   type?: string;
 }
 
@@ -441,9 +553,31 @@ export const publishFacts = async (
     );
   }
   const ids = uuidsIn(
-    table === 'site_blocks' ? row.content : (sections ?? []).map((s) => s.content),
+    table === 'site_blocks'
+      ? row.content
+      : table === 'journal_articles'
+        ? row.body
+        : (sections ?? []).map((s) => s.content),
   );
   if (typeof row.og_image_id === 'string') ids.add(row.og_image_id);
+  // The A29 collections' own media columns (P-0854).
+  for (const column of ['hero_image_id', 'file_id', 'logo_id']) {
+    if (typeof row[column] === 'string') ids.add(row[column]);
+  }
+  for (const id of Array.isArray(row.attachment_ids) ? row.attachment_ids : []) {
+    if (typeof id === 'string') ids.add(id);
+  }
+  const seoImage = ((row.seo ?? {}) as Record<string, unknown>).og_image;
+  if (typeof seoImage === 'string') ids.add(seoImage);
+  // A journal article's author's photo (P-0854): a person, so rule 6 wants its consent.
+  let authorPhotoId: string | null = null;
+  if (table === 'journal_articles' && typeof row.author_id === 'string') {
+    const author = (await tx.execute(sql`
+      SELECT photo_id::text AS photo_id FROM journal_authors
+       WHERE id = ${row.author_id}::uuid`)) as unknown as { photo_id: string | null }[];
+    authorPhotoId = author[0]?.photo_id ?? null;
+    if (authorPhotoId) ids.add(authorPhotoId);
+  }
   const media = new Map<string, MediaFacts>();
   if (ids.size > 0) {
     const rows = (await tx.execute(sql`
@@ -472,6 +606,14 @@ export const publishFacts = async (
     legal: boolean;
     safety: boolean;
   }[];
+  // A journal article (P-0854): its category's safety review (rule 9).
+  let factsRow = row;
+  if (table === 'journal_articles') {
+    const category = (await tx.execute(sql`
+      SELECT requires_ts_review FROM journal_categories
+       WHERE id = ${Number(row.category_id)}`)) as unknown as { requires_ts_review: boolean }[];
+    factsRow = { ...row, requires_ts_review: category[0]?.requires_ts_review === true };
+  }
   // The offers kill switch is a feature flag (OD-01), not a config key.
   const offers = (await tx.execute(
     sql`SELECT enabled FROM feature_flags WHERE key = 'offers.enabled'`,
@@ -490,7 +632,7 @@ export const publishFacts = async (
   }[];
   return {
     table,
-    row,
+    row: factsRow,
     ...(sections ? { sections } : {}),
     media,
     approver: { legal: approver[0]?.legal === true, safety: approver[0]?.safety === true },
@@ -503,6 +645,8 @@ export const publishFacts = async (
       introHours: await configNumber(tx, 'intro.window_hours', 24),
     },
     now: new Date(),
+    linkCheckMaxAgeDays: await configNumber(tx, 'cms.press.link_check_max_age_days', 7),
+    authorPhotoId,
   };
 };
 
@@ -513,6 +657,27 @@ const updateSet = (fields: Row): SQL =>
     ),
     sql`, `,
   );
+
+/**
+ * One published featured article per locale (`uq_journal_featured`; P-0854, Q6): featuring an
+ * article while another published one of its locale is featured is 409 `duplicate`. Publishing a
+ * second meets the index itself, mapped the same way.
+ */
+const refuseSecondFeatured = async (
+  tx: Tx,
+  table: ContentTable,
+  id: string | null,
+  merged: Row,
+): Promise<void> => {
+  if (table !== 'journal_articles' || merged.is_featured !== true) return;
+  const others = (await tx.execute(sql`
+    SELECT 1 FROM journal_articles
+     WHERE is_featured AND status = 'published' AND locale = ${String(merged.locale ?? 'en')}
+       AND id IS DISTINCT FROM ${id}::uuid LIMIT 1`)) as unknown as unknown[];
+  if (others.length > 0) {
+    refuse({ ok: false, code: 'duplicate', detail: 'Another journal article is featured.' });
+  }
+};
 
 export const postgresCmsStore = (database: Database): CmsStore => {
   const db = database.db;
@@ -534,9 +699,11 @@ export const postgresCmsStore = (database: Database): CmsStore => {
       ...fields,
       version: Number(row.version) + 1,
       updated_by: adminOf(context) ?? null,
-      // A review of the old text does not cover the new one (rule 3).
-      native_reviewed_by: null,
-      native_reviewed_at: null,
+      // A review of the old text does not cover the new one (rule 3); a table with no locale has
+      // no review to clear (P-0854).
+      ...(LOCALISED_TABLES.has(table)
+        ? { native_reviewed_by: null, native_reviewed_at: null }
+        : {}),
     };
     await tx.execute(
       sql`UPDATE ${tableSql(table)} SET ${updateSet(set)}, status = ${status}::content_status_t WHERE id = ${String(row.id)}::uuid`,
@@ -567,11 +734,8 @@ export const postgresCmsStore = (database: Database): CmsStore => {
     async list(table, query) {
       const filters: SQL[] = [sql`true`];
       if (query.status) filters.push(sql`status = ${query.status}::content_status_t`);
-      if (query.locale) filters.push(sql`locale = ${query.locale}`);
-      if (query.type)
-        filters.push(
-          table === 'site_pages' ? sql`template = ${query.type}` : sql`kind = ${query.type}`,
-        );
+      if (query.locale && LOCALISED_TABLES.has(table)) filters.push(sql`locale = ${query.locale}`);
+      if (query.type) filters.push(typeFilter(table, query.type));
       if (query.after) {
         filters.push(
           sql`(updated_at, id) < (${query.after.updatedAt}::timestamptz, ${query.after.id}::uuid)`,
@@ -606,6 +770,10 @@ export const postgresCmsStore = (database: Database): CmsStore => {
           if (issues.length > 0)
             refuse({ ok: false, code: 'validation', errors: fieldErrorsOf(issues) });
         }
+        const issues = collectionIssues(table, input, input);
+        if (issues.length > 0)
+          refuse({ ok: false, code: 'validation', errors: fieldErrorsOf(issues) });
+        await refuseSecondFeatured(tx, table, null, input);
         const columns = Object.keys(input);
         const rows = (await tx.execute(sql`
           INSERT INTO ${tableSql(table)} (${sql.join(
@@ -645,7 +813,18 @@ export const postgresCmsStore = (database: Database): CmsStore => {
           if (issues.length > 0)
             refuse({ ok: false, code: 'validation', errors: fieldErrorsOf(issues) });
         }
-        return serialise(await applyEdit(tx, audit, context, table, row, fields));
+        const issues = collectionIssues(table, { ...row, ...fields }, fields);
+        if (issues.length > 0)
+          refuse({ ok: false, code: 'validation', errors: fieldErrorsOf(issues) });
+        if (fields.is_featured === true) {
+          await refuseSecondFeatured(tx, table, id, { ...row, ...fields });
+        }
+        return serialise(
+          await applyEdit(tx, audit, context, table, row, {
+            ...fields,
+            ...linkCheckCleared(table, row, fields),
+          }),
+        );
       }),
 
     async sections(pageId) {
@@ -706,6 +885,26 @@ export const postgresCmsStore = (database: Database): CmsStore => {
         }
         const set: SQL[] = [sql`status = ${rule.to}::content_status_t`];
         if (step === 'approve') set.push(sql`approved_by = ${adminOf(context) ?? null}::uuid`);
+        // An article marked for a medical or legal review (P-0854, Q3): its approver must hold
+        // content.review_legal, and becomes its reviewer.
+        if (
+          step === 'approve' &&
+          table === 'journal_articles' &&
+          row.medical_or_legal_review === true
+        ) {
+          const legal = (await tx.execute(sql`
+            SELECT 1 FROM v_admin_effective_permissions
+             WHERE admin_id = ${adminOf(context) ?? null}::uuid AND scope_kind = 'global'
+               AND permission_key = 'content.review_legal' LIMIT 1`)) as unknown as unknown[];
+          if (legal.length === 0) {
+            refuse({
+              ok: false,
+              code: 'permission',
+              detail: 'A medical or legal review needs a content.review_legal approver.',
+            });
+          }
+          set.push(sql`reviewer_id = ${adminOf(context) ?? null}::uuid`);
+        }
         if (step === 'publish') set.push(sql`published_by = ${adminOf(context) ?? null}::uuid`);
         if (step === 'schedule') set.push(sql`publish_at = ${options.publishAt!}::timestamptz`);
         if (step === 'return') set.push(sql`review_comment = ${options.comment ?? null}`);
@@ -752,6 +951,9 @@ export const postgresCmsStore = (database: Database): CmsStore => {
     nativeReview: (context, table, id, token) =>
       run(database, context, async (tx, audit) => {
         const row = await lockCurrent(tx, table, id, token);
+        if (!LOCALISED_TABLES.has(table)) {
+          refuse({ ok: false, code: 'validation', detail: 'This item has no locale to review.' });
+        }
         if (row.locale === 'en') {
           refuse({
             ok: false,
@@ -820,6 +1022,32 @@ export const postgresCmsStore = (database: Database): CmsStore => {
           plain: PLAIN,
         });
         return null;
+      }),
+
+    recordLinkCheck: (context, id, token, check) =>
+      run(database, context, async (tx, audit) => {
+        const row = await lockCurrent(tx, 'press_items', id, token);
+        // The URL changed while it was being checked: the answer is not this link's.
+        if ((row.url ?? null) !== check.url) {
+          refuse({
+            ok: false,
+            code: 'precondition_failed',
+            detail: 'The link changed while it was checked.',
+          });
+        }
+        await tx.execute(sql`
+          UPDATE press_items SET link_status = ${check.status}, link_checked_at = now()
+           WHERE id = ${id}::uuid`);
+        const after = (await readRow(tx, 'press_items', id))!;
+        await audit({
+          action: 'cms.press.link_check',
+          targetType: 'press_items',
+          targetId: id,
+          before: { link_status: row.link_status ?? null },
+          after: { link_status: check.status, outcome: check.outcome },
+          plain: PLAIN,
+        });
+        return serialise(after);
       }),
   };
 };

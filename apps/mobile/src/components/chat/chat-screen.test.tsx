@@ -9,6 +9,7 @@ import { AppError } from '@/lib/errors';
 import { useNetworkStore } from '@/lib/network';
 import { useFlagsStore } from '@/stores/flags';
 import { profileCalls } from '@/lib/profile';
+import { effectsCalls } from '@/lib/effects';
 import { createEventBus } from '@/lib/realtime/event-bus';
 import { settingsCalls } from '@/lib/settings';
 import { threadCalls } from '@/lib/thread';
@@ -30,6 +31,7 @@ jest.mock('@/lib/id', () => ({
 }));
 jest.mock('@/lib/thread', () => ({
   ...jest.requireActual('@/lib/thread'),
+  MEDIA_WAITS_MS: [1, 1],
   threadCalls: {
     page: jest.fn(),
     send: jest.fn(),
@@ -46,7 +48,54 @@ jest.mock('@/lib/chats', () => ({
 }));
 jest.mock('@/lib/settings', () => ({
   ...jest.requireActual('@/lib/settings'),
-  settingsCalls: { me: jest.fn() },
+  settingsCalls: { me: jest.fn(), settings: jest.fn() },
+}));
+jest.mock('expo-audio', () => ({
+  useAudioPlayer: () => ({ play: jest.fn(), pause: jest.fn(), seekTo: jest.fn(async () => {}) }),
+  useAudioPlayerStatus: () => ({ playing: false }),
+}));
+jest.mock('@/components/chat/voice-note', () => {
+  const { Pressable, Text } = jest.requireActual('react-native');
+  return {
+    ...jest.requireActual('@/components/chat/voice-note'),
+    VoiceRecorder: ({
+      testID,
+      onUploaded,
+      onCancel,
+      kind,
+      capMs,
+    }: {
+      testID: string;
+      onUploaded: (mediaId: string, durationMs: number) => void;
+      onCancel: () => void;
+      kind: string;
+      capMs: number;
+    }) => (
+      <>
+        <Text testID={`${testID}.stubProps`}>{`${kind}:${capMs}`}</Text>
+        <Pressable testID={`${testID}.stubSend`} onPress={() => onUploaded('v1', 3000)}>
+          <Text>send</Text>
+        </Pressable>
+        <Pressable testID={`${testID}.stubCancel`} onPress={onCancel}>
+          <Text>cancel</Text>
+        </Pressable>
+      </>
+    ),
+  };
+});
+const mockUpload: { onDone: ((asset: { media_id: string }) => void) | null; start: jest.Mock } = {
+  onDone: null,
+  start: jest.fn(),
+};
+jest.mock('@/lib/use-media-upload', () => ({
+  useMediaUpload: (onDone: (asset: { media_id: string }) => void) => {
+    mockUpload.onDone = onDone;
+    return { state: null, busy: false, start: mockUpload.start, dismiss: jest.fn() };
+  },
+}));
+jest.mock('@/lib/effects', () => ({
+  ...jest.requireActual('@/lib/effects'),
+  effectsCalls: { list: jest.fn() },
 }));
 jest.mock('@/lib/profile', () => ({
   ...jest.requireActual('@/lib/profile'),
@@ -121,6 +170,7 @@ const actionsOn = async (id: string) => {
 };
 
 beforeEach(() => {
+  jest.mocked(effectsCalls.list).mockResolvedValue([]);
   jest.clearAllMocks();
   mockBus.clear();
   mockIds = 0;
@@ -137,6 +187,7 @@ beforeEach(() => {
     has_more: false,
   });
   jest.mocked(settingsCalls.me).mockResolvedValue({ id: ME } as never);
+  jest.mocked(settingsCalls.settings).mockResolvedValue({ data_saver: false } as never);
   jest.mocked(profileCalls.entitlements).mockResolvedValue(plan(true));
 });
 
@@ -551,5 +602,371 @@ describe('D9 options', () => {
     await open();
     expect(screen.getByRole('header')).toHaveTextContent('Member unavailable');
     expect(screen.queryByTestId('chat.options')).toBeNull();
+  });
+});
+
+describe('D9 photos (P-0817)', () => {
+  const addPhoto = async (mediaId: string) => {
+    await fireEvent.press(screen.getByTestId('chat.image.add'));
+    expect(mockUpload.start).toHaveBeenLastCalledWith('chat_image');
+    await act(async () => mockUpload.onDone?.({ media_id: mediaId }));
+  };
+  const photo = (n: number, url: string | null) => ({
+    id: `0190f0f0-0000-7000-8000-0000000aa00${n}`,
+    media_id: `0190f0f0-0000-7000-8000-0000000bb00${n}`,
+    position: n,
+    url,
+    url_expires_at: null,
+    duration_ms: null,
+  });
+
+  it('photos are added one at a time, removable, and sent as one image message without a caption', async () => {
+    calls.send.mockResolvedValue({
+      message: msg(3, ME, { kind: 'image', body: null }),
+      replayed: false,
+    });
+    await open();
+    expect(screen.getByTestId('chat.send')).toBeDisabled();
+    await addPhoto('m1');
+    await addPhoto('m2');
+    await addPhoto('m3');
+    await fireEvent.press(screen.getByTestId('chat.image.1'));
+    expect(screen.queryByTestId('chat.image.2')).toBeNull();
+    expect(screen.getByTestId('chat.send')).toBeEnabled();
+    await sendNow();
+    expect(calls.send).toHaveBeenCalledWith(
+      CID,
+      expect.objectContaining({ body: '', images: ['m1', 'm3'] }),
+    );
+    expect(screen.queryByTestId('chat.images')).toBeNull();
+  });
+
+  it('the photo limit stops more being added', async () => {
+    useConfigStore.setState({ config: { config: { 'chat.images_per_message_max': 2 } } as never });
+    await open();
+    await addPhoto('m1');
+    await addPhoto('m2');
+    expect(screen.getByTestId('chat.image.add')).toBeDisabled();
+    expect(screen.getByTestId('chat.image.full')).toHaveTextContent(/up to 2 photos/);
+  });
+
+  it('a photo still processing: the same send is tried again, then left to the member', async () => {
+    const processing = new AppError({
+      reason: 'validation',
+      status: 422,
+      requestId: 'req-1',
+      retry: 'never',
+      fields: [{ path: 'attachments.0', code: 'invalid_format', message: 'x' }],
+      upsell: null,
+      until: null,
+      retryAfterSeconds: null,
+    });
+    calls.send.mockRejectedValue(processing);
+    await open();
+    await addPhoto('m1');
+    await sendNow();
+    for (let i = 0; i < 5; i += 1) await act(() => new Promise((r) => setTimeout(r, 5)));
+    expect(calls.send).toHaveBeenCalledTimes(3);
+    const ids = calls.send.mock.calls.map(([, item]) => item.clientMsgId);
+    expect(new Set(ids).size).toBe(1);
+    const key = ids[0]!;
+    expect(screen.getByTestId(`chat.pending.status.${key}`)).toHaveTextContent(
+      /still being checked/,
+    );
+    calls.send.mockResolvedValue({
+      message: msg(3, ME, { kind: 'image', body: null }),
+      replayed: false,
+    });
+    await fireEvent.press(screen.getByTestId(`chat.retry.${key}`));
+    await flush();
+    expect(calls.send.mock.calls.at(-1)![1]).toMatchObject({ clientMsgId: key, images: ['m1'] });
+    expect(screen.queryByTestId(`chat.pending.${key}`)).toBeNull();
+  });
+
+  it('a text send never waits for photos, even on an attachments refusal', async () => {
+    calls.send.mockRejectedValue(
+      new AppError({
+        reason: 'validation',
+        status: 422,
+        requestId: 'req-1',
+        retry: 'never',
+        fields: [{ path: 'attachments', code: 'invalid_format', message: 'x' }],
+        upsell: null,
+        until: null,
+        retryAfterSeconds: null,
+      }),
+    );
+    await open();
+    await type('Hi');
+    await sendNow();
+    for (let i = 0; i < 3; i += 1) await act(() => new Promise((r) => setTimeout(r, 5)));
+    expect(calls.send).toHaveBeenCalledTimes(1);
+  });
+
+  it('an image message shows its photos in order with the caption; a missing one says so', async () => {
+    calls.page.mockResolvedValue(
+      pageOf([
+        msg(2, OTHER, {
+          kind: 'image',
+          body: 'At the beach',
+          attachments: [photo(1, null), photo(0, 'https://media.example.test/a.jpg')],
+        }),
+      ]),
+    );
+    await open();
+    const order = screen
+      .getAllByTestId(/^chat\.photo\.(none\.)?0190/)
+      .map((el) => el.props.testID as string);
+    expect(order).toEqual([
+      `chat.photo.${photo(0, null).id}`,
+      `chat.photo.none.${photo(1, null).id}`,
+    ]);
+    expect(screen.getByTestId(`chat.photo.${photo(0, null).id}`).props.source).toEqual({
+      uri: 'https://media.example.test/a.jpg',
+    });
+    expect(screen.getByTestId(`chat.photo.${photo(0, null).id}`).props.accessibilityLabel).toBe(
+      'Photo 1 of 2',
+    );
+    expect(screen.getByTestId(`chat.photo.none.${photo(1, null).id}`)).toHaveTextContent(
+      'Photo not available',
+    );
+    expect(screen.getByTestId(`chat.msg.${msg(2, OTHER).id}`)).toHaveTextContent(/At the beach/);
+  });
+
+  it('with data saver photos load on tap; a photo that fails to load reads the thread again', async () => {
+    jest.mocked(settingsCalls.settings).mockResolvedValue({ data_saver: true } as never);
+    calls.page.mockResolvedValue(
+      pageOf([
+        msg(2, OTHER, {
+          kind: 'image',
+          body: null,
+          attachments: [photo(0, 'https://media.example.test/a.jpg')],
+        }),
+      ]),
+    );
+    await open();
+    expect(screen.queryByTestId(`chat.photo.${photo(0, null).id}`)).toBeNull();
+    await fireEvent.press(screen.getByTestId(`chat.photo.load.${photo(0, null).id}`));
+    const image = screen.getByTestId(`chat.photo.${photo(0, null).id}`);
+    const reads = calls.page.mock.calls.length;
+    await act(async () => image.props.onError());
+    await flush();
+    expect(calls.page.mock.calls.length).toBeGreaterThan(reads);
+  });
+});
+
+describe('D9 voice notes (P-0863)', () => {
+  const VOICE = (url: string | null) => ({
+    id: '0190f0f0-0000-7000-8000-0000000aa0f1',
+    media_id: '0190f0f0-0000-7000-8000-0000000bb0f1',
+    position: 0,
+    url,
+    url_expires_at: null,
+    duration_ms: null,
+  });
+
+  it('the recorder is for chat_voice, capped by chat.voice_max_seconds (60 s unless set)', async () => {
+    await open();
+    await fireEvent.press(screen.getByTestId('chat.voice.open'));
+    expect(screen.getByTestId('chat.voice.stubProps')).toHaveTextContent('chat_voice:60000');
+    await screen.unmount();
+    useConfigStore.setState({ config: { config: { 'chat.voice_max_seconds': 90 } } as never });
+    await open();
+    await fireEvent.press(screen.getByTestId('chat.voice.open'));
+    expect(screen.getByTestId('chat.voice.stubProps')).toHaveTextContent('chat_voice:90000');
+    useConfigStore.setState({ config: null });
+  });
+
+  it('a recorded note is sent as a voice message; cancelling goes back to the composer', async () => {
+    calls.send.mockResolvedValue({
+      message: msg(3, ME, { kind: 'voice', body: null }),
+      replayed: false,
+    });
+    await open();
+    await fireEvent.press(screen.getByTestId('chat.voice.open'));
+    await fireEvent.press(screen.getByTestId('chat.voice.stubCancel'));
+    expect(screen.getByTestId('chat.voice.open')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('chat.voice.open'));
+    await fireEvent.press(screen.getByTestId('chat.voice.stubSend'));
+    await flush();
+    expect(calls.send).toHaveBeenCalledWith(
+      CID,
+      expect.objectContaining({ voice: 'v1', body: '' }),
+    );
+    expect(screen.getByTestId('chat.voice.open')).toBeOnTheScreen();
+  });
+
+  it('a note still processing is sent again with the same ids, then left to the member', async () => {
+    calls.send.mockRejectedValue(
+      new AppError({
+        reason: 'validation',
+        status: 422,
+        requestId: 'req-1',
+        retry: 'never',
+        fields: [{ path: 'attachments', code: 'not_allowed', message: 'x' }],
+        upsell: null,
+        until: null,
+        retryAfterSeconds: null,
+      }),
+    );
+    await open();
+    await fireEvent.press(screen.getByTestId('chat.voice.open'));
+    await fireEvent.press(screen.getByTestId('chat.voice.stubSend'));
+    for (let i = 0; i < 5; i += 1) await act(() => new Promise((r) => setTimeout(r, 5)));
+    expect(calls.send).toHaveBeenCalledTimes(3);
+    const key = calls.send.mock.calls[0]![1].clientMsgId;
+    expect(screen.getByTestId(`chat.pending.voice.${key}`)).toBeOnTheScreen();
+    expect(screen.getByTestId(`chat.pending.status.${key}`)).toHaveTextContent(
+      /voice note is still being checked/,
+    );
+  });
+
+  it('a voice message plays from its address, named for the sender; none says so', async () => {
+    calls.page.mockResolvedValue(
+      pageOf([
+        msg(3, OTHER, {
+          kind: 'voice',
+          body: null,
+          attachments: [VOICE('https://m.example.test/n.m4a')],
+        }),
+        msg(2, OTHER, { kind: 'voice', body: null, attachments: [VOICE(null)] }),
+      ]),
+    );
+    await open();
+    expect(screen.getByTestId(`chat.voice.${msg(3, OTHER).id}.play`).props.accessibilityLabel).toBe(
+      "Play Amaka's voice note",
+    );
+    expect(screen.getByTestId(`chat.voice.${msg(2, OTHER).id}.none`)).toHaveTextContent(
+      /not available/,
+    );
+  });
+});
+
+describe('D9 message effects (P-0836)', () => {
+  const fx = (key: string, min: 'CLASSIC' | 'SUPER') => ({
+    key,
+    label_key: `fx.${key}`,
+    animation_ref: `lottie/${key}`,
+    plays_once: true,
+    min_role: min,
+  });
+  const premium = (effects: boolean) =>
+    ({
+      role: 'CLASSIC',
+      plan: 'premium',
+      is_verified: true,
+      is_restricted: false,
+      entitlements: { 'chat.full': true, 'chat.message_effects': effects },
+    }) as never;
+  beforeEach(() => {
+    jest
+      .mocked(effectsCalls.list)
+      .mockResolvedValue([fx('confetti', 'CLASSIC'), fx('spotlight', 'SUPER')]);
+  });
+
+  it('no effects without chat.message_effects', async () => {
+    jest.mocked(profileCalls.entitlements).mockResolvedValue(premium(false));
+    await open();
+    expect(screen.queryByTestId('chat.effects')).toBeNull();
+  });
+
+  it('the tray offers only what the role meets; the picked effect goes with the message and plays once', async () => {
+    jest.mocked(profileCalls.entitlements).mockResolvedValue(premium(true));
+    calls.send.mockResolvedValue({
+      message: msg(3, ME, { body: 'Yay', effect_key: 'confetti' }),
+      replayed: false,
+    });
+    await open();
+    await fireEvent.press(screen.getByTestId('chat.effects'));
+    expect(screen.getByTestId('chat.effect.pick.confetti')).toBeOnTheScreen();
+    expect(screen.queryByTestId('chat.effect.pick.spotlight')).toBeNull();
+    await fireEvent.press(screen.getByTestId('chat.effect.pick.confetti'));
+    expect(screen.getByTestId('chat.effects')).toHaveTextContent('Effect: Confetti');
+    await type('Yay');
+    await sendNow();
+    expect(calls.send).toHaveBeenCalledWith(
+      CID,
+      expect.objectContaining({ effectKey: 'confetti' }),
+    );
+    expect(
+      screen.getByTestId('chat.effect.playing.confetti', { includeHiddenElements: true }),
+    ).toBeOnTheScreen();
+    expect(screen.getByTestId(`chat.effect.${msg(3, ME).id}`)).toHaveTextContent('✨ Confetti');
+    expect(screen.getByTestId('chat.effects')).toHaveTextContent('Add an effect');
+  });
+
+  it('a live message with an effect plays; history only shows the tag', async () => {
+    calls.page.mockResolvedValue(pageOf([msg(2, OTHER, { effect_key: 'confetti' })]));
+    await open();
+    expect(screen.getByTestId(`chat.effect.${msg(2, OTHER).id}`)).toHaveTextContent('✨ Confetti');
+    expect(
+      screen.queryByTestId('chat.effect.playing.confetti', { includeHiddenElements: true }),
+    ).toBeNull();
+    await act(async () =>
+      mockBus.emit('message.new', { message: msg(3, OTHER, { effect_key: 'confetti' }) }),
+    );
+    await flush();
+    expect(
+      screen.getByTestId('chat.effect.playing.confetti', { includeHiddenElements: true }),
+    ).toBeOnTheScreen();
+  });
+
+  it('plays once per message: the socket echoing my sent message does not play it again', async () => {
+    jest.mocked(profileCalls.entitlements).mockResolvedValue(premium(true));
+    const sent = msg(3, ME, { body: 'Yay', effect_key: 'confetti' });
+    calls.send.mockResolvedValue({ message: sent, replayed: false });
+    await open();
+    await fireEvent.press(screen.getByTestId('chat.effects'));
+    await fireEvent.press(screen.getByTestId('chat.effect.pick.confetti'));
+    await type('Yay');
+    await sendNow();
+    await act(() => new Promise((r) => setTimeout(r, 1600)));
+    expect(
+      screen.queryByTestId('chat.effect.playing.confetti', { includeHiddenElements: true }),
+    ).toBeNull();
+    await act(async () => mockBus.emit('message.new', { message: sent }));
+    await flush();
+    expect(
+      screen.queryByTestId('chat.effect.playing.confetti', { includeHiddenElements: true }),
+    ).toBeNull();
+  });
+
+  it('another conversation’s effect does not play here', async () => {
+    await open();
+    await act(async () =>
+      mockBus.emit('message.new', {
+        message: msg(4, OTHER, { effect_key: 'confetti', conversation_id: OTHER }),
+      }),
+    );
+    await flush();
+    expect(
+      screen.queryByTestId('chat.effect.playing.confetti', { includeHiddenElements: true }),
+    ).toBeNull();
+  });
+
+  it('an effect no longer available gives the message back without it and reads the catalogue again', async () => {
+    jest.mocked(profileCalls.entitlements).mockResolvedValue(premium(true));
+    calls.send.mockRejectedValue(
+      new AppError({
+        reason: 'validation',
+        status: 422,
+        requestId: 'req-1',
+        retry: 'never',
+        fields: [{ path: 'effect_key', code: 'invalid_format', message: 'x' }],
+        upsell: null,
+        until: null,
+        retryAfterSeconds: null,
+      }),
+    );
+    await open();
+    const reads = jest.mocked(effectsCalls.list).mock.calls.length;
+    await fireEvent.press(screen.getByTestId('chat.effects'));
+    await fireEvent.press(screen.getByTestId('chat.effect.pick.confetti'));
+    await type('Yay');
+    await sendNow();
+    expect(screen.getByTestId('d9-msg').props.value).toBe('Yay');
+    expect(screen.getByTestId('d9-msg.error')).toHaveTextContent(/isn't available/);
+    expect(screen.getByTestId('chat.effects')).toHaveTextContent('Add an effect');
+    expect(jest.mocked(effectsCalls.list).mock.calls.length).toBeGreaterThan(reads);
   });
 });

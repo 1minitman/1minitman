@@ -27,6 +27,7 @@ import { postgresAgeGate } from './infrastructure/signup-store';
 import type { SessionTokens } from './infrastructure/token-sessions';
 import type { CredentialCore, SignInModule } from './index';
 import { REGISTRATION_OPEN_FLAG, type SignupFlags } from './signup-module';
+import { postgresDeviceBans } from './infrastructure/device-bans';
 
 /** The audience settings (GAP-MOD03-28), as `loadEnv` gives them. */
 export interface OAuthAudienceEnv {
@@ -86,6 +87,7 @@ export const createOAuthModule = (deps: OAuthModuleDeps): OAuthSignIn =>
     integrity: deps.core.integrity,
     gate: { isOpen: (platform) => deps.flags.isOn(REGISTRATION_OPEN_FLAG, { platform }) },
     ageGate: postgresAgeGate(deps.database),
+    deviceBans: postgresDeviceBans(deps.database),
     counter: createPolicyCounter(deps.rateLimits, deps.logger),
     ...(deps.sender ? { sender: deps.sender } : {}),
     logger: deps.logger,

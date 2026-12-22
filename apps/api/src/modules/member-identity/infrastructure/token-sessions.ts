@@ -230,16 +230,38 @@ export const createSessionTokens = (deps: {
           ended: boolean;
           absolute: string;
           client_kind: ClientKind;
+          device_known: boolean;
+          banned: boolean;
         }>(sql`
           SELECT t.id::text AS id, t.session_id::text AS session_id, s.client_kind,
                  t.used_at IS NOT NULL AS used, t.expires_at <= now() AS expired,
                  s.revoked_at IS NOT NULL AS revoked, s.absolute_expires_at <= now() AS ended,
-                 s.absolute_expires_at::text AS absolute
+                 s.absolute_expires_at::text AS absolute,
+                 d.fingerprint_hash IS NOT NULL AS device_known,
+                 EXISTS (SELECT 1 FROM risk_devices r
+                          WHERE r.fingerprint_hash = d.fingerprint_hash
+                            AND r.banned_at IS NOT NULL) AS banned
             FROM refresh_tokens t JOIN sessions s ON s.id = t.session_id
+            LEFT JOIN devices d ON d.id = s.device_id
            WHERE t.token_hash = ${hash}
              FOR UPDATE OF t, s`);
         if (!row) return { refused: 'unauthenticated' };
         if (row.revoked || row.ended || row.expired) return { refused: 'session_expired' };
+        // P-0864 (GAP-MOD09-68): a device banned in A17 ends its session here and is signed out;
+        // signing in again meets `device_unavailable`. A session with no device to judge (the
+        // billing web app's, or one whose device row is gone) goes on (coordinator, 22 Dec 2026).
+        if (row.banned) {
+          await tx.execute(sql`
+            UPDATE sessions SET revoked_at = now(), revoke_reason = 'admin'
+             WHERE id = ${row.session_id}::uuid`);
+          await forgetEndedSessionsPushTokens(tx, memberId, [row.session_id]);
+          return { refused: 'unauthenticated' };
+        }
+        if (!row.device_known && row.client_kind === 'app') {
+          deps.logger?.warn('refresh: app session without a device row, ban not checked', {
+            kind: 'device_missing',
+          });
+        }
         // The token is claimed only while unused: with the row lock above this is the second
         // guard, so two uses of one token can never both rotate.
         const claimed = row.used

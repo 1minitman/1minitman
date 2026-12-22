@@ -20,6 +20,7 @@ import {
   type SignInOutcome,
   type SignInStore,
 } from './sign-in';
+import { refuseBannedDevice, type DeviceBans } from './device-bans';
 
 /*
  * Member sign-in, MOD-03-API-04: L1 password login, L2 / L3 new-device code, PM6 "Was this
@@ -85,6 +86,8 @@ export interface CodePhoneSender {
 }
 
 export interface MemberSignInDeps {
+  /** A17 device bans (P-0864): a banned device is refused first, as `device_unavailable`. */
+  deviceBans: DeviceBans;
   database: Database;
   repository: SignInRepository;
   pending: PendingSignIns;
@@ -191,6 +194,7 @@ export const createMemberSignIn = (deps: MemberSignInDeps) => {
   const login = async (input: LoginInput): Promise<SignInOutcome> => {
     const email = normaliseEmail(input.email);
     const fingerprint = deviceHash(input.deviceId);
+    await refuseBannedDevice(deps.deviceBans, fingerprint);
     const identifierHash = accountSubject(email);
     const account = await repository.accountByEmail(email);
     const who = { memberId: account?.id ?? null, identifierHash, fingerprint };

@@ -24,7 +24,7 @@ import { mockSystem } from './support/shell';
 // 2026): cross-border and block counts and a member's related accounts for `cases.read`; device
 // and IP reputation for `network.read` held globally. The page opens for either and shows the
 // tabs the admin holds. Related-account reviews are made in place (`cases.claim`); a device ban
-// is an approval request (`users.ban`) and says it is recorded, not enforced (GAP-MOD09-69). No IP
+// is an approval request (`users.ban`), enforced at sign-in since P-0864 (GAP-MOD09-68). No IP
 // address and no device or IP filter is put in the URL (Q5).
 
 const EVERYTHING = ['cases.read', 'cases.claim', 'network.read', 'users.ban'];
@@ -65,7 +65,7 @@ test.describe('the risk counts (A17, P-0795)', () => {
     const { console } = await open(page);
     await expect(tab(page, 'Cross-border')).toHaveAttribute('aria-pressed', 'true');
     await expect(page).toHaveURL(/\/safety\/risk$/);
-    expect(queriesOf(console, '/admin/v1/risk/cross-border')).toEqual(['days=30']);
+    await expect.poll(() => queriesOf(console, '/admin/v1/risk/cross-border')).toEqual(['days=30']);
 
     const gold = page.getByTestId('risk.new_gold_abroad');
     await expect(gold).toContainText('may start 5 conversations abroad');
@@ -182,6 +182,18 @@ test.describe('the tabs each permission opens (A17, P-0795)', () => {
     await expect(page.getByTestId('shell.access.denied')).toBeVisible();
     await expect(page.getByRole('link', { name: 'Risk', exact: true })).toHaveCount(0);
   });
+
+  test('an admin with only network.read follows the nav item and the page opens', async ({
+    page,
+  }) => {
+    await open(page, '/access/sessions', { permissions: ['network.read'] });
+    const nav = page.getByRole('navigation', { name: 'Main' });
+    await nav.getByRole('button', { name: 'Trust & Safety' }).click();
+    await nav.getByRole('link', { name: 'Risk', exact: true }).click();
+    await expect(page).toHaveURL(/\/safety\/risk$/);
+    await expect(page.getByTestId('devices.table')).toBeVisible();
+    await expect(page.getByTestId('shell.access.denied')).toHaveCount(0);
+  });
 });
 
 test.describe('related accounts (A17, P-0795)', () => {
@@ -288,7 +300,7 @@ test.describe('related accounts (A17, P-0795)', () => {
 });
 
 test.describe('devices and IP addresses (A17, P-0795)', () => {
-  test('devices: by risk; reasons as codes; banned recorded, not enforced; a waiting request', async ({
+  test('devices: by risk; reasons as codes; banned, with no not-enforced note (P-0864); a waiting request', async ({
     page,
   }) => {
     await open(page, '/safety/risk?tab=devices');
@@ -304,7 +316,7 @@ test.describe('devices and IP addresses (A17, P-0795)', () => {
     await expect(deviceRow(page, HASH_RISKY)).toContainText('87%');
     const banned = deviceRow(page, HASH_BANNED);
     await expect(banned.getByTestId('devices.ban')).toContainText('Banned');
-    await expect(banned.getByTestId('devices.not_enforced')).toHaveText('Recorded, not enforced');
+    await expect(banned.getByTestId('devices.not_enforced')).toHaveCount(0);
     await expect(banned).toContainText('Account farm');
     await expect(banned.getByTestId('devices.do_unban')).toBeVisible();
     const waiting = deviceRow(page, HASH_WAITING);
@@ -317,22 +329,20 @@ test.describe('devices and IP addresses (A17, P-0795)', () => {
     await expect(waiting.getByRole('button', { name: /Ban device|Lift ban/ })).toHaveCount(0);
   });
 
-  test('a ban: its reason checked, not enforced said, sent for approval; the filters stay out of the URL', async ({
+  test('a ban: its reason checked, no not-enforced note (P-0864), sent for approval; the filters stay out of the URL', async ({
     page,
   }) => {
     const { console } = await open(page, '/safety/risk?tab=devices');
     await page.getByTestId('devices.banned_filter').selectOption('false');
     await page.getByTestId('devices.sort').selectOption('last_seen_at:desc');
     await expect(page).toHaveURL(/\/safety\/risk\?tab=devices$/);
-    expect(queriesOf(console, '/admin/v1/risk/devices').at(-1)).toBe(
-      'limit=50&sort=last_seen_at%3Adesc&banned=false',
-    );
+    await expect
+      .poll(() => queriesOf(console, '/admin/v1/risk/devices').at(-1))
+      .toBe('limit=50&sort=last_seen_at%3Adesc&banned=false');
 
     await deviceRow(page, HASH_RISKY).getByTestId('devices.do_ban').click();
     const panel = page.getByTestId('devices.panel');
-    await expect(panel.getByTestId('devices.panel_not_enforced')).toContainText(
-      'a banned device can still be used',
-    );
+    await expect(panel.getByTestId('devices.panel_not_enforced')).toHaveCount(0);
     await panel.getByTestId('devices.ban_reason').fill('farm');
     await panel.getByTestId('rbac.reason').fill('Six accounts from one emulator.');
     await panel.getByTestId('devices.send').click();
@@ -383,9 +393,9 @@ test.describe('devices and IP addresses (A17, P-0795)', () => {
     await page.getByTestId('ips.vpn_filter').selectOption('true');
     await expect(page.getByTestId('ips.ip')).toHaveText(['203.0.113.7']);
     await page.getByTestId('ips.sort').selectOption('updated_at:desc');
-    expect(queriesOf(console, '/admin/v1/risk/ips').at(-1)).toBe(
-      'limit=50&sort=updated_at%3Adesc&is_vpn=true',
-    );
+    await expect
+      .poll(() => queriesOf(console, '/admin/v1/risk/ips').at(-1))
+      .toBe('limit=50&sort=updated_at%3Adesc&is_vpn=true');
     await expect(page).toHaveURL(/\/safety\/risk\?tab=ips$/);
   });
 });

@@ -5,6 +5,9 @@ import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Alert, FlatList, KeyboardAvoidingView, Platform, Pressable, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { ImageAttach } from '@/components/chat/chat-images';
+import { EffectPlayer, EffectTray, effectName } from '@/components/chat/effects';
+import { VoiceRecorder } from '@/components/chat/voice-note';
 import {
   MessageRow,
   PendingRow,
@@ -14,6 +17,7 @@ import {
 import { ErrorText } from '@/components/feedback';
 import { CONVERSATIONS_KEY, chatsCalls, rowTime } from '@/lib/chats';
 import { useConfig } from '@/lib/config';
+import { EFFECTS_ENTITLEMENT, EFFECTS_KEY, effectsCalls, sendableEffects } from '@/lib/effects';
 import { messageKeyFor, toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { messageOr, useTranslate } from '@/lib/i18n';
@@ -21,14 +25,20 @@ import { uuidv7 } from '@/lib/id';
 import { useIsOnline } from '@/lib/network';
 import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
 import { realtime } from '@/lib/realtime/realtime';
-import { ME_KEY, settingsCalls } from '@/lib/settings';
+import { ME_KEY, SETTINGS_KEY, settingsCalls } from '@/lib/settings';
 import {
+  CHAT_VOICE_MAX_DEFAULT,
+  ChatVoiceMaxSchema,
+  IMAGES_MAX_DEFAULT,
+  ImagesMaxSchema,
+  MEDIA_WAITS_MS,
   MESSAGE_MAX_DEFAULT,
   MessageMaxSchema,
   REACTIONS_DEFAULT,
   ReactionSetSchema,
   TYPING_IDLE_MS,
   TYPING_RESEND_MS,
+  mayBeProcessing,
   newestFromOthers,
   seenMessageId,
   threadCalls,
@@ -80,6 +90,58 @@ export default function ChatScreen() {
   const reactionSet = useConfig('chat.reaction_set', ReactionSetSchema, [...REACTIONS_DEFAULT]);
 
   const [text, setText] = useState('');
+  const [images, setImages] = useState<string[]>([]);
+  const [voiceOpen, setVoiceOpen] = useState(false);
+  // Message effects (P-0836): the catalogue, the one picked for the next message, and the one playing.
+  const effectsOn = entitlements.data?.entitlements[EFFECTS_ENTITLEMENT] === true;
+  const catalogue = useQuery({
+    queryKey: EFFECTS_KEY,
+    queryFn: effectsCalls.list,
+    staleTime: Infinity,
+  });
+  const effects = sendableEffects(catalogue.data ?? [], entitlements.data?.role ?? null, effectsOn);
+  const [trayOpen, setTrayOpen] = useState(false);
+  const [effectKey, setEffectKey] = useState<string | null>(null);
+  const [playing, setPlaying] = useState<{ id: string; ref: string } | null>(null);
+  const played = useRef(new Set<string>());
+  const refOf = useCallback(
+    (key: string) =>
+      catalogue.data?.find((effect) => effect.key === key)?.animation_ref ?? `lottie/${key}`,
+    [catalogue.data],
+  );
+  // Plays once per message, only as it arrives or is sent here: never from history (coordinator).
+  const play = useCallback(
+    (messageId: string, key: string | null) => {
+      if (!key || played.current.has(messageId)) return;
+      played.current.add(messageId);
+      setPlaying({ id: messageId, ref: refOf(key) });
+    },
+    [refOf],
+  );
+  useEffect(
+    () =>
+      realtime().bus.on('message.new', (raw) => {
+        const message = (
+          raw as {
+            message?: { id?: string; conversation_id?: string; effect_key?: string | null };
+          } | null
+        )?.message;
+        if (message?.conversation_id === id && message.id)
+          play(message.id, message.effect_key ?? null);
+      }),
+    [id, play],
+  );
+  const voiceMaxS = useConfig('chat.voice_max_seconds', ChatVoiceMaxSchema, CHAT_VOICE_MAX_DEFAULT);
+  const imagesMax = useConfig('chat.images_per_message_max', ImagesMaxSchema, IMAGES_MAX_DEFAULT);
+  const dataSaver =
+    useQuery({ queryKey: SETTINGS_KEY, queryFn: settingsCalls.settings }).data?.data_saver ?? false;
+  const mounted = useRef(true);
+  useEffect(
+    () => () => {
+      mounted.current = false;
+    },
+    [],
+  );
   const [replyTo, setReplyTo] = useState<Message | null>(null);
   const [pending, setPending] = useState<PendingMessage[]>([]);
   const [composerError, setComposerError] = useState<string | null>(null);
@@ -147,18 +209,57 @@ export default function ChatScreen() {
     ]);
     const drop = () =>
       setPending((all) => all.filter((other) => other.clientMsgId !== item.clientMsgId));
-    try {
-      const result = await threadCalls.send(id, item);
-      update((data) => withMessage(data, result.message));
-      drop();
-      void queryClient.invalidateQueries({ queryKey: CONVERSATIONS_KEY });
-    } catch (thrown) {
-      const error = toAppError(thrown);
+    const mark = (status: PendingMessage['status'], error: string | null) =>
+      setPending((all) =>
+        all.map((other) =>
+          other.clientMsgId === item.clientMsgId ? { ...other, status, error } : other,
+        ),
+      );
+    // A photo may still be processing: the same send (same client id and photos) is tried again
+    // after a wait, a few times (GAP-MOD08-67), then it is the member's to try again.
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        const result = await threadCalls.send(id, item);
+        update((data) => withMessage(data, result.message));
+        play(result.message.id, result.message.effect_key);
+        drop();
+        void queryClient.invalidateQueries({ queryKey: CONVERSATIONS_KEY });
+        return;
+      } catch (thrown) {
+        const error = toAppError(thrown);
+        const wait = MEDIA_WAITS_MS[attempt];
+        if ((!item.images?.length && !item.voice) || !mayBeProcessing(error)) {
+          refused(error);
+          return;
+        }
+        if (wait === undefined) {
+          mark(
+            'failed',
+            t(item.voice ? 'chat.voice.stillProcessing' : 'chat.image.stillProcessing'),
+          );
+          return;
+        }
+        mark('processing', null);
+        await new Promise((resolve) => setTimeout(resolve, wait));
+        if (!mounted.current) return;
+      }
+    }
+
+    function refused(error: ReturnType<typeof toAppError>) {
       const why = messageOr(t, messageKeyFor(error), 'error.internal');
-      if (error.reason === 'safety_filter' || error.reason === 'entitlement') {
+      if (item.effectKey && effectRefused(error)) {
+        // The effect is not (or no longer) the member's: the message goes back without it.
+        drop();
+        setText(item.body);
+        setImages([...(item.images ?? [])]);
+        setComposerError(t('chat.effect.refused'));
+        void queryClient.invalidateQueries({ queryKey: EFFECTS_KEY });
+        void queryClient.invalidateQueries({ queryKey: ENTITLEMENTS_KEY });
+      } else if (error.reason === 'safety_filter' || error.reason === 'entitlement') {
         // Refused for what it says or for the plan: the text goes back, never sent by itself.
         drop();
         setText(item.body);
+        setImages([...(item.images ?? [])]);
         setComposerError(error.reason === 'entitlement' ? t('chat.upsell') : why);
         if (error.reason === 'entitlement') setNoChat(true);
       } else if (error.reason === 'conversation_not_live') {
@@ -166,27 +267,33 @@ export default function ChatScreen() {
         setText(item.body);
         setNotLive(true);
       } else {
-        setPending((all) =>
-          all.map((other) =>
-            other.clientMsgId === item.clientMsgId
-              ? { ...other, status: 'failed', error: why }
-              : other,
-          ),
-        );
+        mark('failed', why);
       }
     }
   };
 
+  /** A send refused for its effect: 422 on `effect_key`, or 403 without `chat.message_effects`. */
+  const effectRefused = (error: ReturnType<typeof toAppError>) =>
+    error.reason === 'entitlement' ||
+    (error.reason === 'validation' && error.fields.some((field) => field.path === 'effect_key'));
+
   const send = () => {
     const body = text.trim();
-    if (!body || length(text) > textMax) return;
+    if ((!body && images.length === 0) || length(text) > textMax) return;
     stopTyping();
     setText('');
     setReplyTo(null);
+    const photos = images;
+    setImages([]);
+    const effect = effectKey;
+    setEffectKey(null);
+    setTrayOpen(false);
     void deliver({
       clientMsgId: uuidv7(),
       body,
       replyTo: replyTo?.id ?? null,
+      ...(photos.length ? { images: photos } : {}),
+      ...(effect ? { effectKey: effect } : {}),
       status: 'sending',
       error: null,
     });
@@ -405,6 +512,73 @@ export default function ChatScreen() {
             {t('chat.offline')}
           </Text>
         ) : null}
+        {effects.length > 0 ? (
+          <View className="gap-2">
+            <Button
+              label={
+                effectKey
+                  ? fillMessage(t('chat.effect.chosen'), {
+                      name: effectName(
+                        t,
+                        effects.find((e) => e.key === effectKey) ?? { key: effectKey },
+                      ),
+                    })
+                  : t('chat.effect.open')
+              }
+              variant="ghost"
+              testID="chat.effects"
+              onPress={() => setTrayOpen((open) => !open)}
+            />
+            {trayOpen ? (
+              <EffectTray
+                effects={effects}
+                selected={effectKey}
+                onSelect={(key) => {
+                  setEffectKey(key);
+                  setTrayOpen(false);
+                }}
+              />
+            ) : null}
+          </View>
+        ) : null}
+        {voiceOpen ? (
+          <VoiceRecorder
+            kind="chat_voice"
+            capMs={voiceMaxS * 1000}
+            online={online !== false}
+            testID="chat.voice"
+            onCancel={() => setVoiceOpen(false)}
+            onUploaded={(mediaId) => {
+              setVoiceOpen(false);
+              stopTyping();
+              const reply = replyTo?.id ?? null;
+              setReplyTo(null);
+              void deliver({
+                clientMsgId: uuidv7(),
+                body: '',
+                replyTo: reply,
+                voice: mediaId,
+                status: 'sending',
+                error: null,
+              });
+            }}
+          />
+        ) : (
+          <Button
+            label={t('chat.voice.open')}
+            variant="ghost"
+            testID="chat.voice.open"
+            disabled={online === false}
+            onPress={() => setVoiceOpen(true)}
+          />
+        )}
+        <ImageAttach
+          images={images}
+          max={imagesMax}
+          disabled={online === false}
+          onAdd={(mediaId) => setImages((now) => [...now, mediaId])}
+          onRemove={(at) => setImages((now) => now.filter((_, index) => index !== at))}
+        />
         <TextField
           label={t('chat.message')}
           value={text}
@@ -425,7 +599,7 @@ export default function ChatScreen() {
         <Button
           label={t('chat.send')}
           testID="chat.send"
-          disabled={!text.trim() || tooLong || online === false}
+          disabled={(!text.trim() && images.length === 0) || tooLong || online === false}
           onPress={send}
         />
       </View>
@@ -437,6 +611,9 @@ export default function ChatScreen() {
       className="flex-1"
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
+      {playing ? (
+        <EffectPlayer key={playing.id} animationRef={playing.ref} onDone={() => setPlaying(null)} />
+      ) : null}
       <FlatList
         inverted
         className="flex-1"
@@ -486,6 +663,8 @@ export default function ChatScreen() {
               quoted={quoteOf(item.message.reply_to_id)}
               seen={seen === item.message.id}
               me={me}
+              dataSaver={dataSaver}
+              onBroken={() => void thread.refetch()}
               onActions={(message) => {
                 setActionFailed(null);
                 setActionsFor(message);

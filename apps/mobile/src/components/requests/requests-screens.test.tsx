@@ -136,8 +136,47 @@ describe('D11 Direct Spec', () => {
       targetId: TARGET,
       note: 'Hi Tunde',
       idempotencyKey: 'key-1',
+      promptAnswerId: null,
     });
     expect(screen.getByTestId('d11.sent')).toHaveTextContent(/Tunde will see your Direct Spec/);
+  });
+
+  it('a reply to a prompt answer quotes it and sends its id; one no longer shown is a plain note', async () => {
+    const PA = '0190f0f0-0000-7000-8000-00000000a001';
+    jest.mocked(discoveryCalls.spec).mockResolvedValue({
+      user_id: TARGET,
+      nickname: 'Tunde',
+      age: 30,
+      is_verified: true,
+      prompts: [
+        {
+          id: PA,
+          position: 1,
+          prompt_id: 1,
+          text_key: 'pm8.prompt',
+          kind: 'text',
+          text: 'Suya at midnight',
+          voice_url: null,
+          voice_url_expires_at: null,
+          voice_duration_ms: null,
+        },
+      ],
+    } as never);
+    calls.send.mockResolvedValue({} as never);
+    mockParams.value = { userId: TARGET, promptAnswerId: PA };
+    await open(<DirectSpecScreen />);
+    expect(screen.getByTestId('d11.replyTo')).toHaveTextContent(/Suya at midnight/);
+    await write('Same!');
+    await send();
+    expect(calls.send).toHaveBeenCalledWith(expect.objectContaining({ promptAnswerId: PA }));
+    await screen.unmount();
+    calls.send.mockClear();
+    mockParams.value = { userId: TARGET, promptAnswerId: '0190f0f0-0000-7000-8000-00000000a0ff' };
+    await open(<DirectSpecScreen />);
+    expect(screen.queryByTestId('d11.replyTo')).toBeNull();
+    await write('Hi');
+    await send();
+    expect(calls.send).toHaveBeenCalledWith(expect.objectContaining({ promptAnswerId: null }));
   });
 
   it('a failed connection keeps the note and its key, so trying again is the same Direct Spec', async () => {

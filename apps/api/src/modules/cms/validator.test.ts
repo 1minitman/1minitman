@@ -211,9 +211,41 @@ describe('the publish validator', () => {
       codes(press({ kind: 'coverage', url: 'https://example.com/a', link_status: 404 })),
     ).toEqual(['16:coverage_link']);
     expect(
-      codes(press({ kind: 'coverage', url: 'https://example.com/a', link_status: 200 })),
+      codes(
+        press({
+          kind: 'coverage',
+          url: 'https://example.com/a',
+          link_status: 200,
+          link_checked_at: '2026-12-15T00:00:00Z',
+        }),
+      ),
     ).toEqual([]);
     expect(codes(press({ kind: 'release', link_status: null }))).toEqual([]);
+  });
+
+  test('rule 16: the link check is no older than cms.press.link_check_max_age_days (P-0854)', () => {
+    // `now` is 2026-12-15T12:00:00Z.
+    const press = (link_checked_at: string | null, linkCheckMaxAgeDays?: number) =>
+      codes(
+        base({
+          table: 'press_items',
+          sections: undefined,
+          row: {
+            kind: 'coverage',
+            url: 'https://example.com/a',
+            link_status: 200,
+            link_checked_at,
+          },
+          ...(linkCheckMaxAgeDays === undefined ? {} : { linkCheckMaxAgeDays }),
+        }),
+      );
+    // 7 days by default: exactly 7 days old still publishes, a moment older does not.
+    expect(press('2026-12-08T12:00:00Z')).toEqual([]);
+    expect(press('2026-12-08T11:59:59Z')).toEqual(['16:coverage_link_stale']);
+    expect(press(null)).toEqual(['16:coverage_link_stale']);
+    // The configured age is used.
+    expect(press('2026-12-13T12:00:00Z', 1)).toEqual(['16:coverage_link_stale']);
+    expect(press('2026-12-14T12:00:00Z', 1)).toEqual([]);
   });
 
   test('a block is checked as itself', () => {
@@ -314,12 +346,120 @@ describe('the publish validator: each branch of each rule (reviewer mutants, P-0
     expect(press({ kind: 'coverage', url: 'http://example.com/a', link_status: 200 })).toEqual([
       '16:coverage_link',
     ]);
-    expect(press({ kind: 'coverage', url: 'https://example.com/a', link_status: 399 })).toEqual([]);
+    expect(
+      press({
+        kind: 'coverage',
+        url: 'https://example.com/a',
+        link_status: 399,
+        link_checked_at: '2026-12-15T00:00:00Z',
+      }),
+    ).toEqual([]);
     expect(press({ kind: 'coverage', url: 'https://example.com/a', link_status: 400 })).toEqual([
       '16:coverage_link',
     ]);
     expect(press({ kind: 'coverage', url: 'https://example.com/a', link_status: 199 })).toEqual([
       '16:coverage_link',
     ]);
+  });
+});
+
+// MOD-15-API-06a (P-0854, TRX-628): the A29 collections through the same validator.
+describe('the publish validator: FAQs, press and the journal (P-0854)', () => {
+  const M2 = '0190a000-0000-7000-8000-000000000002';
+  const M3 = '0190a000-0000-7000-8000-000000000003';
+  const article = (row: Record<string, unknown> = {}, overrides: Partial<PublishFacts> = {}) =>
+    codes(
+      base({
+        table: 'journal_articles',
+        sections: undefined,
+        row: {
+          locale: 'en',
+          title: 'Synthetic article',
+          excerpt: 'A short excerpt',
+          body: [{ kind: 'rich_text', content: { body: 'Fine words', width: 'narrow' } }],
+          seo: {},
+          requires_ts_review: false,
+          medical_or_legal_review: false,
+          ...row,
+        },
+        ...overrides,
+      }),
+    );
+
+  test('a clean article passes; its body parts are checked as blocks (rule 4)', () => {
+    expect(article()).toEqual([]);
+    expect(
+      article({ body: [{ kind: 'rich_text', content: { body: '<i>no</i>', width: 'narrow' } }] }),
+    ).toEqual(['4:raw_html']);
+    expect(article({ body: [{ kind: 'rich_text', content: { body: 'x' } }] })).toEqual([
+      '4:invalid',
+    ]);
+    expect(article({ excerpt: 'An <b>excerpt</b>' })).toEqual(['4:raw_html']);
+    expect(article({ seo: { title: '<script>' } })).toEqual(['4:raw_html']);
+  });
+
+  test("rule 6: the hero image, the author's photo (a person) and the SEO image", () => {
+    expect(article({ hero_image_id: M2 })).toEqual(['6:media_missing']);
+    expect(article({ hero_image_id: M1 })).toEqual([]);
+    expect(article({}, { authorPhotoId: M2, media: new Map([media(M2)]) })).toEqual([
+      '6:media_consent',
+    ]);
+    expect(
+      article({}, { authorPhotoId: M2, media: new Map([media(M2, { consentRef: 'C-1' })]) }),
+    ).toEqual([]);
+    expect(article({ seo: { og_image: M3 } })).toEqual(['6:media_missing']);
+    expect(
+      article({
+        body: [
+          {
+            kind: 'media_feature',
+            content: { media: M3, title: 'A photo', body: 'Words', layout: 'left' },
+          },
+        ],
+      }),
+    ).toEqual(['6:media_missing']);
+  });
+
+  test('rule 9: a medical or legal review needs a legal approver; a safety article a safety one', () => {
+    expect(article({ medical_or_legal_review: true })).toEqual(['9:legal_review']);
+    expect(
+      article({ medical_or_legal_review: true }, { approver: { legal: true, safety: false } }),
+    ).toEqual([]);
+    expect(article({ requires_ts_review: true })).toEqual(['9:safety_review']);
+    expect(
+      article({ requires_ts_review: true }, { approver: { legal: false, safety: true } }),
+    ).toEqual([]);
+  });
+
+  test("a press item's file, logo, attachments and SEO image are checked (rule 6)", () => {
+    const press = (row: Record<string, unknown>) =>
+      codes(base({ table: 'press_items', sections: undefined, row: { kind: 'release', ...row } }));
+    expect(press({ file_id: M1, logo_id: M1, attachment_ids: [M1] })).toEqual([]);
+    expect(press({ logo_id: M2 })).toEqual(['6:media_missing']);
+    expect(press({ attachment_ids: [M1, M3] })).toEqual(['6:media_missing']);
+    expect(press({ seo: { og_image: M2 } })).toEqual(['6:media_missing']);
+  });
+
+  test('an FAQ: rule 10 refuses one about the offer while offers are off; rule 11 reads it', () => {
+    const faq = (row: Record<string, unknown>, offersEnabled = false) =>
+      codes(
+        base({
+          table: 'faqs',
+          sections: undefined,
+          offersEnabled,
+          row: {
+            locale: 'en',
+            question: 'What is it?',
+            answer_md: 'An answer.',
+            topics: [],
+            ...row,
+          },
+        }),
+      );
+    expect(faq({})).toEqual([]);
+    expect(faq({ topics: ['home', 'offer'] })).toEqual(['10:offers_disabled']);
+    expect(faq({ topics: ['offer'] }, true)).toEqual([]);
+    expect(faq({ answer_md: 'Try ' + ['All', 'Access'].join(' ') })).toEqual(['11:banned_term']);
+    expect(faq({ question: 'Is it a ' + 'lottery?' })).toEqual(['10:prize_content']);
   });
 });

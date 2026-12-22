@@ -72,6 +72,17 @@ const EnvSchema = z
         message: 'ADMIN_EDGE_SECRET needs at least 32 characters when set',
       }),
     /**
+     * The edge secret the website's Pages Function signs its `/get` and QR counts with (TRX-639,
+     * MOD-15-API-10): HMAC-SHA256 over `timestamp + "." + raw body`. Empty: the route answers 503
+     * and counts nothing. `openssl rand -hex 32`; the same value goes in the website's env.
+     */
+    REDIRECT_EVENTS_SECRET: z
+      .string()
+      .default('')
+      .refine((v) => v === '' || v.length >= ORIGIN_SECRET_MIN_LENGTH, {
+        message: 'REDIRECT_EVENTS_SECRET needs at least 32 characters when set',
+      }),
+    /**
      * Cloudflare R2, the storage port (MOD-00 plan section 4.1 behaviour 14). Optional until the
      * first caller wires the port in (MOD-04); `r2ConfigFromEnv()` names what is missing then.
      */

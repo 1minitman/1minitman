@@ -18,6 +18,32 @@ import {
   AdminCmsStepSchema,
   type CmsWorkflowStep,
 } from '../schemas/admin-cms';
+import {
+  AdminCmsAuthorCreateSchema,
+  AdminCmsAuthorListQuerySchema,
+  AdminCmsAuthorPageSchema,
+  AdminCmsAuthorPatchSchema,
+  AdminCmsAuthorSchema,
+  AdminCmsFaqCreateSchema,
+  AdminCmsFaqListQuerySchema,
+  AdminCmsFaqPageSchema,
+  AdminCmsFaqPatchSchema,
+  AdminCmsFaqSchema,
+  AdminCmsJournalArticleCreateSchema,
+  AdminCmsJournalArticleListQuerySchema,
+  AdminCmsJournalArticlePageSchema,
+  AdminCmsJournalArticlePatchSchema,
+  AdminCmsJournalArticleSchema,
+  AdminCmsJournalCategoryListSchema,
+  AdminCmsJournalCategoryPatchSchema,
+  AdminCmsJournalCategorySchema,
+  AdminCmsPressCreateSchema,
+  AdminCmsPressLinkCheckSchema,
+  AdminCmsPressListQuerySchema,
+  AdminCmsPressPageSchema,
+  AdminCmsPressPatchSchema,
+  AdminCmsPressSchema,
+} from '../schemas/admin-cms-collections';
 import { IdempotencyHeadersSchema, IfMatchHeadersSchema } from '../schemas/headers';
 import {
   ADMIN_PERMISSION_EXTENSION,
@@ -90,6 +116,10 @@ interface ResourceDef {
   listQuery: z.ZodObject;
   create: z.ZodType;
   patch: z.ZodType;
+  /** False for a table with no locale (`press_items`): it takes no native review. */
+  localised?: boolean;
+  /** Publishing may meet a unique rule of published rows (one featured article): 409. */
+  publishMayDuplicate?: boolean;
 }
 
 const resourceRoutes = (def: ResourceDef) => {
@@ -109,7 +139,10 @@ const resourceRoutes = (def: ResourceDef) => {
         body: json(name === 'schedule' ? AdminCmsScheduleSchema : AdminCmsStepSchema),
       },
       responses: {
-        ...problemResponses(...EDIT_PROBLEMS),
+        ...problemResponses(
+          ...EDIT_PROBLEMS,
+          ...(name === 'publish' && def.publishMayDuplicate ? (['duplicate'] as const) : []),
+        ),
         200: { description: `The ${def.noun}, with its new \`ETag\`.`, content: rowContent },
       },
     });
@@ -178,8 +211,9 @@ const resourceRoutes = (def: ResourceDef) => {
       schedule: step('schedule'),
       unpublish: step('unpublish'),
       archive: step('archive'),
-      'native-review': step('native-review'),
-    },
+      ...(def.localised === false ? {} : { 'native-review': step('native-review') }),
+    } as Record<CmsWorkflowStep, ReturnType<typeof step>> &
+      Partial<Record<'native-review', ReturnType<typeof step>>>,
     revisions: createRoute({
       ...common,
       method: 'get',
@@ -300,4 +334,183 @@ export const ADMIN_CMS_ROUTES = [
   ...Object.values(adminCmsBlockRoutes.steps),
   adminCmsBlockRoutes.revisions,
   adminCmsBlockRoutes.restore,
+];
+
+// A29 collections: FAQs, press and the journal (MOD-15-API-06a, P-0854; TRX-628; plan §4.1, rules
+// 9, 13, 16). FAQs, press items and journal articles take the content workflow above; a press item
+// has no locale, so no native review (GAP-MOD15-06). A coverage item publishes only after a link
+// check that found its https link working, no older than `cms.press.link_check_max_age_days`
+// (rule 16). Journal categories and authors are plain rows.
+
+export const adminCmsFaqRoutes = resourceRoutes({
+  noun: 'FAQ',
+  path: '/cms/faqs',
+  row: AdminCmsFaqSchema,
+  page: AdminCmsFaqPageSchema,
+  listQuery: AdminCmsFaqListQuerySchema,
+  create: AdminCmsFaqCreateSchema,
+  patch: AdminCmsFaqPatchSchema,
+});
+
+export const adminCmsPressRoutes = resourceRoutes({
+  noun: 'press item',
+  path: '/cms/press',
+  row: AdminCmsPressSchema,
+  page: AdminCmsPressPageSchema,
+  listQuery: AdminCmsPressListQuerySchema,
+  create: AdminCmsPressCreateSchema,
+  patch: AdminCmsPressPatchSchema,
+  localised: false,
+});
+
+export const adminCmsJournalArticleRoutes = resourceRoutes({
+  noun: 'journal article',
+  path: '/cms/journal/articles',
+  row: AdminCmsJournalArticleSchema,
+  page: AdminCmsJournalArticlePageSchema,
+  listQuery: AdminCmsJournalArticleListQuerySchema,
+  create: AdminCmsJournalArticleCreateSchema,
+  patch: AdminCmsJournalArticlePatchSchema,
+  publishMayDuplicate: true,
+});
+
+export const adminCmsPressLinkCheckRoute = createRoute({
+  ...common,
+  method: 'post',
+  path: '/cms/press/{id}/link-check',
+  summary: "Check a coverage item's link",
+  description:
+    "Requests the item's https URL from the API (HEAD, then GET without reading the body), only to public addresses, connecting to the address checked, at most 3 redirects each checked again, within 5 s. Stores the status (0: no answer) and the time; the item's version and status do not change. Only a coverage item with a URL (else 409 `illegal_state`). Rule 16.",
+  [ADMIN_PERMISSION_EXTENSION]: 'content.manage',
+  request: { params: id, headers: editHeaders, body: json(AdminCmsStepSchema) },
+  responses: {
+    ...problemResponses(...EDIT_PROBLEMS),
+    200: {
+      description: 'The item, with its `ETag`, and what the check found.',
+      content: { 'application/json': { schema: AdminCmsPressLinkCheckSchema } },
+    },
+  },
+});
+
+export const adminCmsJournalCategoryListRoute = createRoute({
+  ...common,
+  method: 'get',
+  path: '/cms/journal/categories',
+  summary: 'List journal categories',
+  description: 'All of them, in sort order. Categories are seeded; none is created here.',
+  [ADMIN_PERMISSION_EXTENSION]: 'content.manage',
+  responses: {
+    ...problemResponses(...READ_PROBLEMS),
+    200: {
+      description: 'The categories.',
+      content: { 'application/json': { schema: AdminCmsJournalCategoryListSchema } },
+    },
+  },
+});
+
+export const adminCmsJournalCategoryPatchRoute = createRoute({
+  ...common,
+  method: 'patch',
+  path: '/cms/journal/categories/{id}',
+  summary: 'Edit a journal category',
+  description:
+    'Its sort and whether it is active. Its name is a copy key and its safety review a migration.',
+  [ADMIN_PERMISSION_EXTENSION]: 'content.manage',
+  request: {
+    params: z.object({ id: z.coerce.number().int().min(1).max(32767) }),
+    headers: editHeaders,
+    body: json(AdminCmsJournalCategoryPatchSchema),
+  },
+  responses: {
+    ...problemResponses(...EDIT_PROBLEMS),
+    200: {
+      description: 'The category, with its new `ETag`.',
+      content: { 'application/json': { schema: AdminCmsJournalCategorySchema } },
+    },
+  },
+});
+
+const authorContent = { 'application/json': { schema: AdminCmsAuthorSchema } };
+
+export const adminCmsAuthorListRoute = createRoute({
+  ...common,
+  method: 'get',
+  path: '/cms/authors',
+  summary: 'List journal authors',
+  description: 'By name, filtered by whether they are active.',
+  [ADMIN_PERMISSION_EXTENSION]: 'content.manage',
+  request: { query: AdminCmsAuthorListQuerySchema },
+  responses: {
+    ...problemResponses(...READ_PROBLEMS),
+    200: {
+      description: 'The authors.',
+      content: { 'application/json': { schema: AdminCmsAuthorPageSchema } },
+    },
+  },
+});
+
+export const adminCmsAuthorGetRoute = createRoute({
+  ...common,
+  method: 'get',
+  path: '/cms/authors/{id}',
+  summary: 'One journal author',
+  description: 'The row, with its `ETag`.',
+  [ADMIN_PERMISSION_EXTENSION]: 'content.manage',
+  request: { params: id },
+  responses: {
+    ...problemResponses(...READ_PROBLEMS, 'not_found'),
+    200: { description: 'The author.', content: authorContent },
+  },
+});
+
+export const adminCmsAuthorCreateRoute = createRoute({
+  ...common,
+  method: 'post',
+  path: '/cms/authors',
+  summary: 'Create a journal author',
+  description: 'A photo needs its consent reference (rule 6); a missing photo is 422.',
+  [ADMIN_PERMISSION_EXTENSION]: 'content.manage',
+  request: { headers: IdempotencyHeadersSchema, body: json(AdminCmsAuthorCreateSchema) },
+  responses: {
+    ...problemResponses(...WRITE_PROBLEMS),
+    201: { description: 'The new author, with its `ETag`.', content: authorContent },
+  },
+});
+
+export const adminCmsAuthorPatchRoute = createRoute({
+  ...common,
+  method: 'patch',
+  path: '/cms/authors/{id}',
+  summary: 'Edit a journal author',
+  description: 'A photo needs its consent reference (rule 6).',
+  [ADMIN_PERMISSION_EXTENSION]: 'content.manage',
+  request: { params: id, headers: editHeaders, body: json(AdminCmsAuthorPatchSchema) },
+  responses: {
+    ...problemResponses(...EDIT_PROBLEMS),
+    200: { description: 'The author, with its new `ETag`.', content: authorContent },
+  },
+});
+
+const resourceList = (routes: ReturnType<typeof resourceRoutes>) => [
+  routes.list,
+  routes.create,
+  routes.get,
+  routes.patch,
+  ...Object.values(routes.steps),
+  routes.revisions,
+  routes.restore,
+];
+
+/** Every A29 collections route of MOD-15-API-06a, for the document and the surface list. */
+export const ADMIN_CMS_COLLECTION_ROUTES = [
+  ...resourceList(adminCmsFaqRoutes),
+  ...resourceList(adminCmsPressRoutes),
+  adminCmsPressLinkCheckRoute,
+  ...resourceList(adminCmsJournalArticleRoutes),
+  adminCmsJournalCategoryListRoute,
+  adminCmsJournalCategoryPatchRoute,
+  adminCmsAuthorListRoute,
+  adminCmsAuthorGetRoute,
+  adminCmsAuthorCreateRoute,
+  adminCmsAuthorPatchRoute,
 ];

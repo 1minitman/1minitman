@@ -121,6 +121,8 @@ import {
 } from './modules/catalogues';
 import {
   createCmsMediaService,
+  createLinkChecker,
+  postgresCmsCollectionsStore,
   postgresCmsSettingsStore,
   postgresCmsStore,
   registerCmsExecutors,
@@ -297,6 +299,7 @@ import {
   denyAllMemberAuthPorts,
 } from './platform/auth';
 import { createRedisIdempotencyStore } from './platform/idempotency';
+import { postgresRedirectCountStore } from './modules/redirect-events';
 import { createLogger } from './platform/logger';
 import { createCursorCodec } from './platform/pagination';
 import { createR2Storage, DEFAULT_DOWNLOAD_URL_SECONDS, r2ConfigFromEnv } from './platform/storage';
@@ -1266,6 +1269,12 @@ const app = createApp({
     }),
     // MOD-16-API-06 (P-0706, TRX-484): W03's consent receipts (never an IP or a user agent).
     consentReceipts: createConsentReceiptStore(database),
+    // MOD-15-API-10 (P-0852, TRX-639): the edge's signed redirect counts; no secret, 503.
+    redirectEvents: {
+      secret: env.REDIRECT_EVENTS_SECRET,
+      store: postgresRedirectCountStore(database),
+      logger: logger.child({ module: 'redirect-events' }),
+    },
     // MOD-11-API-07 (P-0559, TRX-344): the website newsletter (double opt-in, W03 by the outbox).
     newsletter: postgresNewsletterStore({
       database,
@@ -1815,6 +1824,9 @@ const app = createApp({
         ...(exportsStorage ? { storage: exportsStorage } : {}),
         logger,
       }),
+      // MOD-15-API-06a (P-0854): journal categories and authors; rule 16's guarded link check.
+      collections: postgresCmsCollectionsStore(adminDatabase),
+      linkChecker: createLinkChecker(),
     },
   },
 });

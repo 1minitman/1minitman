@@ -62,11 +62,14 @@ import {
 } from '../modules/catalogues';
 import {
   mountCmsAdminRoutes,
+  mountCmsCollectionAdminRoutes,
   mountCmsMediaAdminRoutes,
   mountCmsSettingsAdminRoutes,
+  type CmsCollectionsStore,
   type CmsMediaService,
   type CmsSettingsStore,
   type CmsStore,
+  type LinkChecker,
 } from '../modules/cms';
 import { mountEventRoutes, type EventIngest } from '../modules/analytics';
 import { mountCallRoutes, type CallRoutesDeps } from '../modules/calls';
@@ -143,6 +146,8 @@ import {
   type TemplateRepository,
 } from '../modules/notifications';
 import { mountLegalAdminRoutes, type LegalRepository } from '../modules/legal-documents';
+import { mountRedirectEventsRoutes, type RedirectCountStore } from '../modules/redirect-events';
+import type { Logger } from '../platform/logger';
 import {
   mountAdminConsentReceiptRoutes,
   mountAdminConsentRoutes,
@@ -413,6 +418,8 @@ export interface SurfaceDeps {
   waitlist?: WaitlistStore;
   /** MOD-16-API-06 (P-0706, TRX-484): W03's consent receipts. Absent: the route answers 503. */
   consentReceipts?: ConsentReceiptStore;
+  /** MOD-15-API-10 (P-0852, TRX-639): the edge's redirect counts. Absent or no secret: 503. */
+  redirectEvents?: { secret: string; store: RedirectCountStore; logger?: Logger };
   // Absent in tests of other surfaces and in the document emitter: the route answers 503.
   /** MOD-01: what the admin-access routes read (`GET /admin/v1/me`). */
   adminAccess: {
@@ -596,7 +603,14 @@ export interface SurfaceDeps {
     scopesOf?: (adminId: string) => Promise<Scope[]>;
   };
   /** MOD-15-API-02: the A28 pages, sections and blocks store. */
-  cms?: { store?: CmsStore; settings?: CmsSettingsStore; media?: CmsMediaService };
+  cms?: {
+    store?: CmsStore;
+    settings?: CmsSettingsStore;
+    media?: CmsMediaService;
+    /** MOD-15-API-06a (P-0854): journal categories and authors, and rule 16's link check. */
+    collections?: CmsCollectionsStore;
+    linkChecker?: LinkChecker;
+  };
   /** MOD-15-API-08b (P-0645): the waitlist in A29. Absent: its routes answer 503. */
   waitlistAdmin?: WaitlistAdminStore;
   /**
@@ -1127,6 +1141,8 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       forms,
       ...(deps.consentReceipts ? { store: deps.consentReceipts } : {}),
     });
+    // MOD-15-API-10 (P-0852, TRX-639): the edge's signed /get and QR counts (no form pipeline).
+    mountRedirectEventsRoutes(router, { ...(deps.redirectEvents ?? {}) });
     // MOD-16-API-01 (P-0575; GAP-MOD16-19, TRX-021): W35's version list.
     mountPublicLegalRoutes(router, { ...(deps.memberSetup ? { setup: deps.memberSetup } : {}) });
     mountUploadRoute(router, { forms, ...(deps.webUploads ?? { appEnv: 'local' }) });
@@ -1204,6 +1220,14 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
       ...(deps.cms?.store ? { store: deps.cms.store } : {}),
+    });
+    // MOD-15-API-06a (P-0854): A29's press link check, journal categories and authors.
+    mountCmsCollectionAdminRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.cms?.store ? { store: deps.cms.store } : {}),
+      ...(deps.cms?.collections ? { collections: deps.cms.collections } : {}),
+      ...(deps.cms?.linkChecker ? { linkChecker: deps.cms.linkChecker } : {}),
     });
     // MOD-15-API-05 (P-0769): A28's media library (upload, complete, list with usage, edit).
     mountCmsMediaAdminRoutes(router, {

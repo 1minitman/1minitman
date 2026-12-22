@@ -20,6 +20,14 @@ describe('intro calls', () => {
       params: { path: { id: SID } },
       body: { kind: 'text', body: 'Hi there' },
     });
+    POST.mockResolvedValueOnce({
+      data: { ...message(ME, ''), kind: 'voice', body: null, media_id: SID, duration_ms: 4000 },
+    });
+    await calls.sendVoice(SID, SID);
+    expect(POST).toHaveBeenLastCalledWith('/v1/intros/{id}/message', {
+      params: { path: { id: SID } },
+      body: { kind: 'voice', media_id: SID },
+    });
     POST.mockResolvedValueOnce({ data: { outcome: 'waiting' } });
     await expect(calls.decide(SID, 'keep')).resolves.toEqual({ outcome: 'waiting' });
     expect(POST).toHaveBeenLastCalledWith('/v1/intros/{id}/decision', {

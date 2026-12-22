@@ -1,3 +1,4 @@
+import { detectThresholdsProblem } from '@1minitman/contracts';
 import {
   adminAppVersionCreateRoute,
   adminAppVersionListRoute,
@@ -245,7 +246,7 @@ export const mountConfigAdminRoutes = (router: Router, deps: ConfigAdminDeps): R
     const row = await repository.getRemote(key);
     if (!row) return refuse({ code: 'not_found' });
     if (String(row.version) !== expectedVersion(c)) return stale();
-    const problem = remoteValueProblem(row as never, value);
+    const problem = remoteValueProblem(row as never, value) ?? detectThresholdsProblem(key, value);
     if (problem) return fieldRefusal('value', problem);
     const permission = row.permission_key as string;
     if (!(REMOTE_CONFIG_PERMISSIONS as readonly string[]).includes(permission)) {

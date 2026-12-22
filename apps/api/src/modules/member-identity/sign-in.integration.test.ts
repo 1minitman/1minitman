@@ -1556,6 +1556,78 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     expect(row?.kind).toBe('app');
   });
 
+  test('P-0864 (GAP-MOD09-68): a device banned in A17 is refused at sign-in as device_unavailable, and its live session ends at the next refresh', async () => {
+    const { email } = await newMember();
+    const deviceId = `device-${run}-banned`;
+    // Its own test address: one more sign-in from the run's address would pass `login.ip`'s
+    // budget for the tests after it.
+    const ip = `198.19.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
+    redisKeys.add(`rl:login.ip:${ip}`).add(`lock:login.ip:${ip}`);
+    const from = { 'cf-connecting-ip': ip };
+    const body = (await signInNewDevice(email, deviceId, from)) as unknown as {
+      refresh_token: string;
+    };
+    const hash = sha(deviceId);
+    await admin.db.execute(sql`
+      INSERT INTO risk_devices (fingerprint_hash, banned_at, ban_reason)
+      VALUES (decode(${hash}, 'hex'), now(), 'Synthetic test ban')
+      ON CONFLICT (fingerprint_hash) DO UPDATE SET banned_at = now()`);
+    try {
+      const refused = await post(
+        '/auth/password/login',
+        { email, password: PASSWORD, device_id: deviceId },
+        from,
+      );
+      expect(refused.status).toBe(403);
+      const problem = JSON.stringify(await refused.json());
+      expect(problem).toContain('device_unavailable');
+      expect(problem.toLowerCase()).not.toContain('ban');
+      // Another device of the same member still signs in.
+      const other = await post(
+        '/auth/password/login',
+        { email, password: PASSWORD, device_id: `device-${run}-unbanned` },
+        from,
+      );
+      expect(other.status).not.toBe(403);
+
+      // The banned phone's push token goes with its session at the refresh.
+      const [banned] = await database.db.execute<{ id: string }>(sql`
+        SELECT session_id::text AS id FROM refresh_tokens
+         WHERE token_hash = decode(${sha(body.refresh_token)}, 'hex')`);
+      await pushTokenOn(banned!.id);
+      expect(await pushTokensOn(banned!.id)).toBe(1);
+      const sessions = createSessionTokens({ database, redis, access, logger });
+      expect((await sessions.refresh(body.refresh_token)) as unknown).toEqual({
+        refused: 'unauthenticated',
+      });
+      const [ended] = await database.db.execute<{ reason: string | null }>(sql`
+        SELECT s.revoke_reason AS reason FROM refresh_tokens t JOIN sessions s ON s.id = t.session_id
+         WHERE t.token_hash = decode(${sha(body.refresh_token)}, 'hex')`);
+      expect(ended?.reason).toBe('admin');
+      expect(await pushTokensOn(banned!.id)).toBe(0);
+
+      // Lifted: the device keeps its risk_devices row with no ban, and signs in and refreshes again.
+      await admin.db.execute(sql`
+        UPDATE risk_devices SET banned_at = NULL WHERE fingerprint_hash = decode(${hash}, 'hex')`);
+      const again = await post(
+        '/auth/password/login',
+        { email, password: PASSWORD, device_id: deviceId },
+        from,
+      );
+      expect(again.status).toBe(200);
+      const back = (await again.json()) as { refresh_token: string; access_token: string };
+      const { sessionId } = (await access.verify(back.access_token))!;
+      redisKeys.add(reauthKey(sessionId)).add(sessionDenyKey(sessionId));
+      const rotated = await sessions.refresh(back.refresh_token);
+      expect(rotated).toMatchObject({ refreshToken: expect.any(String) });
+      expect(rotated).not.toHaveProperty('refused');
+    } finally {
+      await admin.db.execute(
+        sql`DELETE FROM risk_devices WHERE fingerprint_hash = decode(${hash}, 'hex')`,
+      );
+    }
+  });
+
   test('signInMember with deviceProven confirms an unseen device in the same step', async () => {
     const { id } = await newMember();
     const [otp] = await admin.db.execute<{ id: string }>(sql`

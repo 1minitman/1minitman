@@ -809,6 +809,33 @@ describe.skipIf(!url || !ownerUrl)('the admin config API on PostgreSQL', () => {
       await accepted('admin.session_idle_warning_minutes', 4);
     });
 
+    test('MOD-17 rule 8 (P-0846): a detection threshold must have its exact shape; null stays allowed', async () => {
+      const ask = async (key: string, value: unknown) => {
+        const path = `/config/remote/${key}`;
+        return call(editor, 'PUT', path, { value, reason }, { 'if-match': await etagOf(path) });
+      };
+      const stuffing = 'security.detect.credential_stuffing';
+      const spraying = 'security.detect.password_spraying';
+      for (const [key, value] of [
+        [stuffing, { window_minutes: 0, threshold: 5 }],
+        [stuffing, { window_minutes: 15 }],
+        [spraying, { window_minutes: 60, threshold: 2 }],
+      ] as const) {
+        const res = await ask(key, value);
+        expect(res.status).toBe(422);
+        expect(JSON.stringify(await json(res))).toContain('window_minutes');
+      }
+      for (const [key, value] of [
+        [stuffing, { window_minutes: 15, threshold: 50 }],
+        [spraying, { window_minutes: 60, threshold: 2, accounts: 20 }],
+      ] as const) {
+        const res = await ask(key, value);
+        expect(res.status).toBe(202);
+        const id = (await json(res)).approval_id as string;
+        expect(await access.approvals.cancel(actor(editor), id)).toMatchObject({ ok: true });
+      }
+    });
+
     test('MOD-01 rule 46: two idle writes in flight run one after the other', async () => {
       // From warning 2 and timeout 30, "warning to 5" and "timeout to 5" each pass alone; together
       // they would leave the warning equal to the timeout. The second waits for the first's lock

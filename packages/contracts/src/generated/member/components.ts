@@ -901,6 +901,9 @@ export interface components {
             position: number;
             /** Format: uri */
             url: string | null;
+            /** Format: date-time */
+            url_expires_at: string | null;
+            duration_ms: number | null;
         };
         ReadWatermark: {
             /** Format: uuid */
@@ -923,6 +926,9 @@ export interface components {
             position: number;
             /** Format: uri */
             url: string | null;
+            /** Format: date-time */
+            url_expires_at: string | null;
+            duration_ms: number | null;
             /** Format: uuid */
             message_id: string;
             kind: components["schemas"]["MessageKind"];

@@ -83,6 +83,7 @@ import { createNotificationsDeliver } from './notifications-deliver';
 import { partitionsEnsure } from './partitions-ensure';
 import { ipRollupsPurge } from './ip-rollups-purge';
 import { partitionsRetain } from './partitions-retain';
+import { securityDetect } from './security-detect';
 import { restrictionsExpire } from './restrictions-expire';
 import { createVendorHealth } from './vendor-health';
 import { cooldownsPurge } from './cooldowns-purge';
@@ -173,6 +174,8 @@ export const jobs: JobDefinition[] = [
   quotaReset,
   partitionsEnsure,
   partitionsRetain,
+  // MOD-17-WRK-02a (P-0846): detections from the configured rules (off until set).
+  securityDetect,
   ipRollupsPurge,
   // Settings are read when the job runs, so a worker without them still starts.
   createBackupsDump({

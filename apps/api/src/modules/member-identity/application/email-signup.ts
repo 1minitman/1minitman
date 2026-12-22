@@ -8,6 +8,7 @@ import type { AbuseRuleEvaluator } from './abuse-rules';
 import type { CodeEmailSender, IntegrityVerifier, PolicyCounter } from './credential-ports';
 import { checkIntegrity } from './integrity';
 import type { OtpService } from './otp-service';
+import { refuseBannedDevice, type DeviceBans } from './device-bans';
 
 /**
  * Email sign-up, first part (MOD-03-API-03a: E1 and E2; MOD-03 plan §4.1, rules 2, 3, 6, 9, 10
@@ -65,6 +66,8 @@ export type SignupOutcome =
   | { outcome: 'account_exists' };
 
 export interface EmailSignupDeps {
+  /** A17 device bans (P-0864): a banned device is refused first, as `device_unavailable`. */
+  deviceBans: DeviceBans;
   gate: RegistrationGate;
   ageGate: AgeGate;
   counter: PolicyCounter;
@@ -147,6 +150,7 @@ export const createEmailSignup = (deps: EmailSignupDeps) => {
     if (!sender) throw new ProblemError('dependency_unavailable');
 
     const deviceHash = deviceHashOf(input.deviceId);
+    await refuseBannedDevice(deps.deviceBans, deviceHash);
     const counted = await deps.counter.hit(SIGNUP_DEVICE_POLICY, deviceHash);
     if (counted.outcome === 'limited' || counted.outcome === 'locked') {
       throw new ProblemError('rate_limited', { retry_after_seconds: counted.retryAfterSeconds });
@@ -189,6 +193,7 @@ export const createEmailSignup = (deps: EmailSignupDeps) => {
     const accounts = deps.accounts;
     if (!accounts) throw new ProblemError('dependency_unavailable');
     const deviceHash = deviceHashOf(input.deviceId);
+    await refuseBannedDevice(deps.deviceBans, deviceHash);
     const verdict = await integrityOf({ ...input, email });
     // Rule 20 at verify too: a device blocked after an under-18 answer opens no account.
     if (await deps.ageGate.isBlocked(deviceHash)) throw new ProblemError('age_gate_blocked');
