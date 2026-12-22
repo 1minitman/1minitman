@@ -96,6 +96,25 @@ describe.skipIf(!ready)('0237 · the media library for the admin API (P-0769)', 
     expect(await insert({ storage_key: `privacy/${randomUUID()}` })).toEqual({
       error: '23514 ck_media_library_cms_key',
     });
+    // Exactly cms/{uuid}/{file name}: no climbing out of cms/ by a `..` segment, no deeper path,
+    // no name that is not the contract's (#807 review).
+    for (const key of [
+      `cms/../u/${randomUUID()}/x.jpg`,
+      `cms/${randomUUID()}/../../u/x.jpg`,
+      `cms/${randomUUID()}/a/b.png`,
+      `cms/not-a-uuid/x.png`,
+      `cms/${randomUUID()}/.hidden`,
+      `cms/${randomUUID()}/`,
+    ]) {
+      expect({ key, result: await insert({ storage_key: key }) }).toEqual({
+        key,
+        result: { error: '23514 ck_media_library_cms_key' },
+      });
+    }
+    // And it was validated: no existing row escaped it (a test database has none outside cms/).
+    const [row] = await owner<{ validated: boolean }[]>`
+      SELECT convalidated AS validated FROM pg_constraint WHERE conname = 'ck_media_library_cms_key'`;
+    expect(row!.validated).toBe(true);
   });
 
   test('rule 6: alt text or decorative, a licence reference, consent, a release for a model licence', async () => {

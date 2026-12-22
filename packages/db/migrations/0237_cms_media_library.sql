@@ -49,9 +49,33 @@ BEGIN
     ALTER TABLE media_library
       ADD CONSTRAINT ck_media_library_sha256 CHECK (sha256 IS NULL OR sha256 ~ '^[0-9a-f]{64}$');
   END IF;
+END $$;
+
+-- Rule 15 in the database: exactly the key the API builds, cms/{uuid}/{file name} (the file name
+-- as the contract allows it: no slash, so no `..` segment), never a member's u/... key. Added NOT
+-- VALID and validated only when every existing row fits: nothing wrote media_library before this
+-- migration, so a hosted database should hold none, but a hand-made row must not fail the deploy;
+-- one that does not fit is named in a notice and the constraint still holds for every new write.
+DO $$
+DECLARE
+  v_bad bigint;
+BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ck_media_library_cms_key') THEN
     ALTER TABLE media_library
-      ADD CONSTRAINT ck_media_library_cms_key CHECK (storage_key LIKE 'cms/%');
+      ADD CONSTRAINT ck_media_library_cms_key CHECK (storage_key ~
+        '^cms/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[A-Za-z0-9][A-Za-z0-9._-]{0,79}$')
+      NOT VALID;
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_constraint
+              WHERE conname = 'ck_media_library_cms_key' AND NOT convalidated) THEN
+    SELECT count(*) INTO v_bad FROM media_library
+     WHERE storage_key !~
+       '^cms/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[A-Za-z0-9][A-Za-z0-9._-]{0,79}$';
+    IF v_bad = 0 THEN
+      ALTER TABLE media_library VALIDATE CONSTRAINT ck_media_library_cms_key;
+    ELSE
+      RAISE NOTICE 'ck_media_library_cms_key left NOT VALID: % existing row(s) outside cms/{uuid}/{name}', v_bad;
+    END IF;
   END IF;
 END $$;
 
@@ -60,7 +84,7 @@ COMMENT ON COLUMN media_library.status IS
 COMMENT ON COLUMN media_library.version IS
   'P-0769 (0237): bumped on each edit; the admin API''s If-Match tag.';
 COMMENT ON CONSTRAINT ck_media_library_cms_key ON media_library IS
-  'MOD-15 rule 15 (P-0769): only the CMS''s own uploads (cms/...), never a member''s media (u/...).';
+  'MOD-15 rule 15 (P-0769): only the CMS''s own uploads, keyed cms/{uuid}/{file name} as the API builds them, never a member''s media (u/...).';
 
 INSERT INTO remote_config (key, value, value_type, description, is_public, source_ref, group_key) VALUES
  ('cms.media.mime_types',

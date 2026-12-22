@@ -235,7 +235,7 @@ describe.skipIf(!ready)('MOD-15 CMS models on PostgreSQL', () => {
       const [media] = await tx
         .insert(mediaLibrary)
         .values({
-          storageKey: `cms/${tag}.svg`,
+          storageKey: `cms/${randomUUID()}/${tag}.svg`,
           kind: 'svg',
           mimeType: 'image/svg+xml',
           bytes: 120,
