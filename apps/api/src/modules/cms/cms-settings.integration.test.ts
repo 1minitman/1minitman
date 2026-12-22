@@ -120,6 +120,9 @@ describe.skipIf(!url)('MOD-15-API-04: A28 site settings and redirects', () => {
       () =>
         withAdminTx(database, async (tx) => {
           await tx.execute(sql`DELETE FROM redirects WHERE from_path LIKE ${`/cmss-${run}-%`}`);
+          await tx.execute(
+            sql`DELETE FROM cms_publish_runs WHERE started_by = ANY(${`{${admins.join(',')}}`}::uuid[])`,
+          );
           await tx.delete(adminUserRoles).where(inArray(adminUserRoles.adminId, admins));
           await tx
             .delete(adminRolePermissions)
@@ -251,6 +254,102 @@ describe.skipIf(!url)('MOD-15-API-04: A28 site settings and redirects', () => {
     );
     expect(res.status).toBe(422);
     expect((await settingOf('emergency_numbers')).pending_approval_id).toBeNull();
+  });
+
+  test('P-0853 (TRX-627): an applied setting, an approved one and each redirect change queue a site.publish run; a refused or pending change queues none', async () => {
+    const runsBy = async (who: Who, entityType: string, entityId?: string) =>
+      (
+        await database.db.execute<{ entity_id: string; trigger: string; status: string }>(sql`
+          SELECT entity_id, trigger, status FROM cms_publish_runs
+           WHERE started_by = ${who.adminId}::uuid AND entity_type = ${entityType}
+             AND (${entityId ?? null}::text IS NULL OR entity_id = ${entityId ?? null})
+           ORDER BY queued_at, id`)
+      ).map((row) => ({ ...row }));
+    // A direct key: one run when it is written, none for a stale tag.
+    const analytics = await settingOf('analytics');
+    const before = (await runsBy(editor, 'site_settings', 'analytics')).length;
+    const put = await call(
+      editor,
+      'PUT',
+      '/cms/settings/analytics',
+      { value: analytics.value, reason },
+      String(analytics.etag),
+    );
+    expect(put.status).toBe(200);
+    const stale = await call(
+      editor,
+      'PUT',
+      '/cms/settings/analytics',
+      { value: analytics.value, reason },
+      String(analytics.etag),
+    );
+    expect(stale.status).toBe(412);
+    expect((await runsBy(editor, 'site_settings', 'analytics')).slice(before)).toEqual([
+      { entity_id: 'analytics', trigger: 'settings', status: 'queued' },
+    ]);
+    // An approval key: nothing while it waits, one run when the approval applies it.
+    const maintenance = await settingOf('maintenance');
+    const waiting = (await runsBy(editor, 'site_settings', 'maintenance')).length;
+    const asked = await call(
+      editor,
+      'PUT',
+      '/cms/settings/maintenance',
+      { value: maintenance.value, reason },
+      String(maintenance.etag),
+    );
+    expect(asked.status).toBe(202);
+    expect((await runsBy(editor, 'site_settings', 'maintenance')).length).toBe(waiting);
+    const { approval_id } = await json(asked);
+    expect(
+      (await call(approver, 'POST', `/approvals/${String(approval_id)}/approve`, {})).status,
+    ).toBe(200);
+    expect((await runsBy(editor, 'site_settings', 'maintenance')).slice(waiting)).toEqual([
+      { entity_id: 'maintenance', trigger: 'settings', status: 'queued' },
+    ]);
+    // Redirects: a create, a change and a delete each queue one; a refused create none.
+    const path = (x: string) => `/cmss-${run}-q${x}`;
+    const made = await json(
+      await call(editor, 'POST', '/cms/redirects', {
+        reason,
+        from_path: path('a'),
+        to_target: path('b'),
+        code: 301,
+      }),
+    );
+    const refused = await call(editor, 'POST', '/cms/redirects', {
+      reason,
+      from_path: path('x'),
+      to_target: 'https://evil1minitman.com',
+      code: 302,
+    });
+    expect(refused.status).toBe(422);
+    const changed = await json(
+      await call(
+        editor,
+        'PATCH',
+        `/cms/redirects/${String(made.id)}`,
+        { code: 302, reason },
+        String(made.etag),
+      ),
+    );
+    expect(
+      (
+        await call(
+          editor,
+          'DELETE',
+          `/cms/redirects/${String(made.id)}`,
+          { reason },
+          String(changed.etag),
+        )
+      ).status,
+    ).toBe(204);
+    expect(await runsBy(editor, 'redirects', String(made.id))).toEqual(
+      Array.from({ length: 3 }, () => ({
+        entity_id: String(made.id),
+        trigger: 'settings',
+        status: 'queued',
+      })),
+    );
   });
 
   test('redirects: create, change, delete; allowed hosts only; no chain; a 410 has no target', async () => {

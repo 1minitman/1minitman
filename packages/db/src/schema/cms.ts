@@ -352,9 +352,25 @@ export const contentRevisions = pgTable('content_revisions', {
   createdAt: timestamp('created_at', TIMESTAMPTZ).notNull().defaultNow(),
 });
 
-/** `cms_publish_runs.status` CHECK [SQL]. */
-export const CMS_PUBLISH_RUNS_STATUS = ['running', 'succeeded', 'failed', 'rolled_back'] as const;
+/** `cms_publish_runs.status` CHECK [SQL]; `queued` from migration 0250 (P-0853, TRX-627). */
+export const CMS_PUBLISH_RUNS_STATUS = [
+  'queued',
+  'running',
+  'succeeded',
+  'failed',
+  'rolled_back',
+] as const;
 export type CmsPublishRunsStatus = (typeof CMS_PUBLISH_RUNS_STATUS)[number];
+
+/** `cms_publish_runs.trigger` CHECK (migration 0250, P-0853, TRX-627): what queued a run. */
+export const CMS_PUBLISH_RUNS_TRIGGER = [
+  'publish',
+  'unpublish',
+  'schedule',
+  'rebuild',
+  'settings',
+] as const;
+export type CmsPublishRunsTrigger = (typeof CMS_PUBLISH_RUNS_TRIGGER)[number];
 
 export const cmsPublishRuns = pgTable('cms_publish_runs', {
   id: uuid().primaryKey().default(uuidV7),
@@ -367,6 +383,8 @@ export const cmsPublishRuns = pgTable('cms_publish_runs', {
   startedBy: uuid('started_by'),
   startedAt: timestamp('started_at', TIMESTAMPTZ).notNull().defaultNow(),
   finishedAt: timestamp('finished_at', TIMESTAMPTZ),
+  queuedAt: timestamp('queued_at', TIMESTAMPTZ).notNull().defaultNow(),
+  trigger: text().$type<CmsPublishRunsTrigger>().notNull().default('publish'),
 });
 
 /** `faqs.topics` CHECK [SQL]. */

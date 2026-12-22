@@ -90,6 +90,9 @@ import { groupInvitesExpire } from './group-invites-expire';
 import { waitlistPurge } from './waitlist-purge';
 import { betaInvitesExpire } from './beta-invites-expire';
 import { shareLinksExpire } from './share-links-expire';
+import { contentSchedule } from './content-schedule';
+import { sitePublish } from './site-publish';
+import { siteRebuild } from './site-rebuild';
 import { newsletterPurge } from './newsletter-purge';
 import { quotaReset } from './quota-reset';
 import { createContactRetention } from './contact-retention';
@@ -160,6 +163,11 @@ export const jobs: JobDefinition[] = [
   waitlistPurge,
   betaInvitesExpire,
   shareLinksExpire,
+  // MOD-15-WRK-01a (P-0853, TRX-627): the website publish pipeline. No deployer is configured
+  // until MOD-15-OPS-01, so queued runs wait (coordinator, 22 Dec 2026).
+  contentSchedule,
+  siteRebuild,
+  sitePublish,
   // MOD-11-API-07 (P-0559): the website newsletter's 7- and 30-day deletions.
   newsletterPurge,
   quotaReset,

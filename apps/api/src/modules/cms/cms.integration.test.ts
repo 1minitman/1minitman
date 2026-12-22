@@ -130,6 +130,9 @@ describe.skipIf(!url)('MOD-15-API-02: A28 pages, sections and blocks', () => {
         withAdminTx(database, async (tx) => {
           const pageIds = sql`${`{${pages.join(',')}}`}::uuid[]`;
           const blockIds = sql`${`{${blocks.join(',')}}`}::uuid[]`;
+          await tx.execute(
+            sql`DELETE FROM cms_publish_runs WHERE entity_id = ANY(${pageIds}::text[])`,
+          );
           await tx.execute(sql`DELETE FROM site_page_sections WHERE page_id = ANY(${pageIds})`);
           await tx.execute(sql`DELETE FROM site_pages WHERE id = ANY(${pageIds})`);
           await tx.execute(sql`DELETE FROM site_blocks WHERE id = ANY(${blockIds})`);
@@ -276,6 +279,39 @@ describe.skipIf(!url)('MOD-15-API-02: A28 pages, sections and blocks', () => {
       'cms.page.approve',
       'cms.page.schedule',
     ]);
+  });
+
+  test('P-0853 (TRX-627): a publish and an unpublish each queue a site.publish run in their own transaction; a refused step, an approval and a schedule queue none', async () => {
+    const runsOf = async (id: string) =>
+      (
+        await database.db.execute<{ status: string; trigger: string; version: number; by: string }>(
+          sql`SELECT status, trigger, version, started_by::text AS by FROM cms_publish_runs
+               WHERE entity_type = 'site_pages' AND entity_id = ${id} ORDER BY queued_at, id`,
+        )
+      ).map((row) => ({ ...row }));
+    const published = await publishedPage();
+    const id = String(published.id);
+    expect(await runsOf(id)).toEqual([
+      { status: 'queued', trigger: 'publish', version: 2, by: reviewer.adminId },
+    ]);
+    const off = await step(reviewer, published, 'unpublish');
+    expect(off.status).toBe(200);
+    expect((await runsOf(id)).map((r) => [r.trigger, r.version])).toEqual([
+      ['publish', 2],
+      ['unpublish', 2],
+    ]);
+    // Approved, scheduled, then published too early (409): nothing is queued.
+    let page = await newPage();
+    page = (await json(await putSections(editor, page, [{ inline_content: header }]))).page as Json;
+    page = await json(await step(editor, page, 'submit'));
+    page = await json(await step(reviewer, page, 'approve'));
+    const scheduled = await json(
+      await step(reviewer, page, 'schedule', 'pages', {
+        publish_at: new Date(Date.now() + 86_400_000).toISOString(),
+      }),
+    );
+    expect((await step(reviewer, scheduled, 'publish')).status).toBe(409);
+    expect(await runsOf(String(page.id))).toEqual([]);
   });
 
   test('rule 3: a pcm page publishes only after a native review; an en row needs none', async () => {

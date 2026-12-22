@@ -21,6 +21,7 @@ import {
   type PublishFacts,
   type SectionFacts,
 } from '../domain/validator';
+import { queuePublishRun } from './publish-queue';
 
 /*
  * The A28 pages, sections and blocks store (MOD-15-API-02, P-0571; TRX-356). Every write runs as
@@ -712,6 +713,16 @@ export const postgresCmsStore = (database: Database): CmsStore => {
           sql`UPDATE ${tableSql(table)} SET ${sql.join(set, sql`, `)} WHERE id = ${id}::uuid`,
         );
         const after = (await readRow(tx, table, id))!;
+        // P-0853 (TRX-627): a publish or an unpublish changes the live site; queue its build.
+        if (step === 'publish' || step === 'unpublish') {
+          await queuePublishRun(tx, {
+            entityType: table,
+            entityId: id,
+            version: Number(after.version),
+            trigger: step,
+            startedBy: adminOf(context),
+          });
+        }
         if (rule.revision) {
           await writeRevision(
             tx,

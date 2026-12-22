@@ -5,6 +5,7 @@ import { withAuditedAdminTx, type AuditContext, type AuditFn } from '../../admin
 import { contentIssue, fieldErrorsOf, type ContentIssue } from '../domain/content';
 import { checkSetting, needsApproval, redirectIssues } from '../domain/settings';
 import { cursorInstant, isoInstant, type Row, type StoreResult } from './cms-store';
+import { queuePublishRun } from './publish-queue';
 
 /*
  * A28 site settings and redirects (MOD-15-API-04, P-0579; TRX-364), as the admin API, each write
@@ -147,6 +148,16 @@ const validation = (issues: ContentIssue[]): Refusal => ({
   errors: fieldErrorsOf(issues),
 });
 
+/** P-0853 (TRX-627): the site's `_redirects` is generated at build, so a change queues one. */
+const queueRedirect = (tx: Tx, id: string, context: AuditContext) =>
+  queuePublishRun(tx, {
+    entityType: 'redirects',
+    entityId: id,
+    version: 1,
+    trigger: 'settings',
+    startedBy: adminOf(context),
+  });
+
 export const postgresCmsSettingsStore = (database: Database): CmsSettingsStore => {
   const db = database.db;
   return {
@@ -203,6 +214,14 @@ export const postgresCmsSettingsStore = (database: Database): CmsSettingsStore =
                  updated_by = ${adminOf(context)}::uuid
            WHERE key = ${key}
            RETURNING key, value, version, updated_at, updated_by`)) as unknown as Row[];
+        // P-0853 (TRX-627): an applied setting is rebuilt into the site.
+        await queuePublishRun(tx, {
+          entityType: 'site_settings',
+          entityId: key,
+          version: Number(after!.version),
+          trigger: 'settings',
+          startedBy: adminOf(context),
+        });
         await audit({
           action: 'cms.settings.update',
           targetType: 'site_settings',
@@ -256,6 +275,7 @@ export const postgresCmsSettingsStore = (database: Database): CmsSettingsStore =
           VALUES (${value.from_path}, ${value.to_target}, ${value.code}, ${(input.locale as string | null) ?? null}::app_locale,
                   'manual', ${(input.expires_at as string | null) ?? null}::timestamptz, ${adminOf(context)}::uuid)
           RETURNING *`)) as unknown as Row[];
+        await queueRedirect(tx, String(row!.id), context);
         await audit({
           action: 'cms.redirect.create',
           targetType: 'redirects',
@@ -297,6 +317,7 @@ export const postgresCmsSettingsStore = (database: Database): CmsSettingsStore =
           refuse(validation([contentIssue('body', 'empty', 'Nothing to change')]));
         const [after] = (await tx.execute(sql`
           UPDATE redirects SET ${sql.join(set, sql`, `)} WHERE id = ${id}::uuid RETURNING *`)) as unknown as Row[];
+        await queueRedirect(tx, id, context);
         await audit({
           action: 'cms.redirect.update',
           targetType: 'redirects',
@@ -322,6 +343,7 @@ export const postgresCmsSettingsStore = (database: Database): CmsSettingsStore =
           });
         }
         await tx.execute(sql`DELETE FROM redirects WHERE id = ${id}::uuid`);
+        await queueRedirect(tx, id, context);
         await audit({
           action: 'cms.redirect.delete',
           targetType: 'redirects',

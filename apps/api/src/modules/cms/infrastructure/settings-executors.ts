@@ -3,6 +3,7 @@ import { sql } from 'drizzle-orm';
 import type { ApprovalExecutor, ApprovalRegistry } from '../../admin-access';
 import { contentIssue, fieldErrorsOf } from '../domain/content';
 import { checkSetting, needsApproval } from '../domain/settings';
+import { queuePublishRun } from './publish-queue';
 
 /*
  * The site settings that change through a second admin (MOD-15-API-04, P-0579; TRX-364; plan §4.3
@@ -58,6 +59,14 @@ export const settingsUpdateExecutor: ApprovalExecutor<SettingChange> = {
       UPDATE site_settings SET value = ${JSON.stringify(checked.value)}::jsonb, version = version + 1,
              approval_id = ${approvalId}::uuid, updated_by = ${requestedBy}::uuid
        WHERE key = ${targetId}`);
+    // P-0853 (TRX-627): an approved setting is applied here, so its rebuild is queued here.
+    await queuePublishRun(tx, {
+      entityType: 'site_settings',
+      entityId: String(targetId),
+      version: Number(before?.version ?? 0) + 1,
+      trigger: 'settings',
+      startedBy: requestedBy,
+    });
     return { before: { value: before?.value ?? null }, after: { value: checked.value }, plain: [] };
   },
 };
