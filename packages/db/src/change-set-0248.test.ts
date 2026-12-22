@@ -77,7 +77,7 @@ describe.skipIf(!ready)('0248 · record_redirect_counts (P-0852)', () => {
     });
     expect(seen.first).toBe(2);
     expect(seen.again).toBe(2);
-    expect(seen.rows).toEqual([
+    expect([...seen.rows]).toEqual([
       { day: daysAgo(2), store: 'app_store', hits: 4 },
       { day: today(), store: 'app_store', hits: 5 },
       { day: today(), store: 'google_play', hits: 1 },
@@ -114,7 +114,7 @@ describe.skipIf(!ready)('0248 · record_redirect_counts (P-0852)', () => {
     for (const [name, result] of Object.entries(refused.out)) {
       expect({ name, result }).toEqual({ name, result: '22023 invalid' });
     }
-    expect(refused.rows).toEqual([]);
+    expect([...refused.rows]).toEqual([]);
   });
 
   test('only the member API may execute it', async () => {
