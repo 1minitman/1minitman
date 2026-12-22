@@ -174,7 +174,7 @@ const GATE_RULES: Record<number, Row> = {
   },
   17: {
     proof: [
-      `${PDI} › rule 17: Keep restores the status and the profile; a profile hidden for another reason stays hidden`,
+      `${PDI} › rule 17: Keep restores the status and the profile, and the account signal names it; a profile hidden for another reason stays hidden`,
       `${PDI} › rule 17: Keep with nothing scheduled, or after execution, is 409 deletion_state`,
       `${SIN} › rule 26: banned and deletion_pending members sign in and are told the status`,
       `${ACC} › GET /v1/me: identity fields; deletion date only while deletion is pending`,
