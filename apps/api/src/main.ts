@@ -1092,7 +1092,12 @@ const memberPhone = memberSignIn
   : null;
 // MOD-03-API-06b: D17's sign-in methods, beside the providers they link.
 // MOD-04-API-03: PM8 prompts. Profile strength (API-01) is recomputed on each change once it lands.
-const memberPrompts = createPromptsModule({ database, config: platformConfig, logger });
+const memberPrompts = createPromptsModule({
+  database,
+  config: platformConfig,
+  logger,
+  ...(variantSigner ? { signer: variantSigner } : {}),
+});
 const memberSignInMethods = memberOAuth
   ? createSignInMethodsModule({
       database,

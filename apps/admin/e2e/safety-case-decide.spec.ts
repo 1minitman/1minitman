@@ -1,0 +1,268 @@
+import { expect, test, type Page } from '@playwright/test';
+import { answerApprovals } from './support/approvals';
+import { fakeConsoleApi, type FakeState } from './support/console-api';
+import { fontsReady } from './support/fonts';
+import { answerRbac } from './support/rbac';
+import {
+  DECIDED_CASE,
+  MINE_CASE,
+  OTHERS_CASE,
+  REPORT_CASE,
+  answerSafetyCases,
+} from './support/safety-cases';
+import { mockSystem } from './support/shell';
+
+// Admin spec A14 `/safety/cases/:id` decisions (MOD-09-ADM-01b, P-0789; rules 15, 18, 20, 26):
+// the decide panel on my own claim, the reasons each decision allows (P-0807), the reviewer's own
+// reason (never prefilled), a decision off the ladder, a ban for approval, the refusals; the
+// case record: sanction history, watchers, flags.
+
+const REVIEWER = ['cases.read', 'cases.claim', 'users.read'];
+const DECIDE = `POST /admin/v1/cases/${MINE_CASE}/decide`;
+
+const open = async (
+  page: Page,
+  id = MINE_CASE,
+  initial: Partial<Omit<FakeState, 'calls'>> = {},
+) => {
+  await mockSystem(page);
+  const console = await fakeConsoleApi(page, { permissions: REVIEWER, ...initial });
+  answerRbac(console);
+  answerApprovals(console);
+  const fake = answerSafetyCases(console);
+  await page.goto(`/safety/cases/${id}`);
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await fontsReady(page);
+  return { console, ...fake };
+};
+
+const options = (page: Page, testId: string) =>
+  page
+    .getByTestId(testId)
+    .locator('option')
+    .evaluateAll((items) => items.map((item) => (item as HTMLOptionElement).value).filter(Boolean));
+
+const adminReason = (page: Page) => page.getByRole('textbox', { name: /Your reason/ });
+const dialog = (page: Page) => page.getByRole('alertdialog');
+
+test.describe('deciding a case (A14, P-0789)', () => {
+  test('my claim: the panel offers only what a reason allows; the record shows history, watchers and the QA flag', async ({
+    page,
+  }) => {
+    await open(page);
+    await expect(page.getByTestId('case_decide.panel')).toBeVisible();
+    expect(await options(page, 'case_decide.decision')).toEqual([
+      'dismiss',
+      'warn',
+      'restrict',
+      'suspend',
+      'ban',
+      'escalate',
+    ]);
+    await expect(page.getByTestId('case_decide.reason_code')).toBeDisabled();
+    await page.getByTestId('case_decide.decision').selectOption('restrict');
+    expect(await options(page, 'case_decide.reason_code')).toEqual(['harassment']);
+    await page.getByTestId('case_decide.decision').selectOption('ban');
+    expect(await options(page, 'case_decide.reason_code')).toEqual([
+      'harassment',
+      'minor',
+      'quiet_note',
+    ]);
+    await expect(page.getByTestId('case_record.history_item')).toHaveCount(1);
+    await expect(page.getByTestId('case_record.history_item')).toContainText('Warning');
+    await expect(page.getByTestId('case_record.history_item')).toContainText('Tobi');
+    await expect(page.getByTestId('case_record.watcher_names')).toHaveText('Tobi');
+    await expect(page.getByTestId('case_record.sampled')).toHaveText('Sampled for QA');
+  });
+
+  test('a warning: the reason’s message goes with it, and the reviewer types their own reason', async ({
+    page,
+  }) => {
+    const { console } = await open(page);
+    await page.getByTestId('case_decide.decision').selectOption('warn');
+    await page.getByTestId('case_decide.reason_code').selectOption('quiet_note');
+    // A reason with no member message cannot act on the member.
+    await page.getByTestId('case_decide.open').click();
+    await expect(page.getByTestId('case_decide.panel')).toContainText(
+      'This reason has no message for the member',
+    );
+    await expect(dialog(page)).toHaveCount(0);
+    await page.getByTestId('case_decide.reason_code').selectOption('harassment');
+    await expect(page.getByTestId('case_decide.member_message')).toContainText(
+      'sanction.message.harassment',
+    );
+    await page.getByTestId('case_decide.note').fill('Second report this month');
+    await page.getByTestId('case_decide.open').click();
+    // Never prefilled.
+    await expect(adminReason(page)).toHaveValue('');
+    await adminReason(page).fill('Abusive messages, confirmed in the transcript');
+    await dialog(page).getByRole('button', { name: 'Warn' }).click();
+    await expect(page.getByText('Case decided.')).toBeVisible();
+    await expect(page).toHaveURL(/\/safety\/cases$/);
+    expect(console.sent(DECIDE)).toEqual([
+      {
+        decision: 'warn',
+        reason_code: 'harassment',
+        member_message_key: 'sanction.message.harassment',
+        note: 'Second report this month',
+        reason: 'Abusive messages, confirmed in the transcript',
+      },
+    ]);
+    expect(console.keys(DECIDE)[0]).toBeTruthy();
+  });
+
+  test('off the ladder: the dialog stays, asks why, keeps the typed reason, and sends again', async ({
+    page,
+  }) => {
+    const { console } = await open(page);
+    await page.getByTestId('case_decide.decision').selectOption('suspend');
+    await page.getByTestId('case_decide.reason_code').selectOption('harassment');
+    await page.getByTestId('case_decide.duration').fill('24');
+    await page.getByTestId('case_decide.open').click();
+    await adminReason(page).fill('Threats in two chats');
+    await dialog(page).getByRole('button', { name: 'Suspend' }).click();
+    await expect(page.getByTestId('case_decide.off_ladder_block')).toBeVisible();
+    await expect(adminReason(page)).toHaveValue('Threats in two chats');
+    // Without the why, nothing more is sent.
+    await dialog(page).getByRole('button', { name: 'Suspend' }).click();
+    await expect(dialog(page)).toContainText('Write why you are leaving the ladder');
+    expect(console.sent(DECIDE)).toHaveLength(1);
+    await page
+      .getByTestId('case_decide.off_ladder')
+      .fill('A shorter suspension fits a first threat');
+    await dialog(page).getByRole('button', { name: 'Suspend' }).click();
+    await expect(page.getByText('Case decided.')).toBeVisible();
+    const sent = console.sent(DECIDE);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toEqual({
+      decision: 'suspend',
+      reason_code: 'harassment',
+      member_message_key: 'sanction.message.harassment',
+      duration_hours: 24,
+      off_ladder_reason: 'A shorter suspension fits a first threat',
+      reason: 'Threats in two chats',
+    });
+    const keys = console.keys(DECIDE);
+    expect(keys[0]).not.toEqual(keys[1]);
+  });
+
+  test('a restriction: the length and the ticked scopes, in the contract’s order', async ({
+    page,
+  }) => {
+    const { console } = await open(page);
+    await page.getByTestId('case_decide.decision').selectOption('restrict');
+    await page.getByTestId('case_decide.reason_code').selectOption('harassment');
+    await page.getByTestId('case_decide.duration').fill('0');
+    await page.getByTestId('case_decide.open').click();
+    await expect(page.getByTestId('case_decide.panel')).toContainText('Enter whole hours');
+    await page.getByTestId('case_decide.duration').fill('');
+    await page.getByTestId('case_decide.scope-group_posts').check();
+    await page.getByTestId('case_decide.scope-new_conversations').check();
+    await page.getByTestId('case_decide.open').click();
+    await adminReason(page).fill('Spam in groups and new chats');
+    await dialog(page).getByRole('button', { name: 'Restrict' }).click();
+    await expect(page.getByText('Case decided.')).toBeVisible();
+    expect(console.sent(DECIDE)).toEqual([
+      {
+        decision: 'restrict',
+        reason_code: 'harassment',
+        member_message_key: 'sanction.message.harassment',
+        scope: ['new_conversations', 'group_posts'],
+        reason: 'Spam in groups and new chats',
+      },
+    ]);
+  });
+
+  test('a ban goes to a second admin: 202, the case stays claimed and says it is waiting', async ({
+    page,
+  }) => {
+    const { console } = await open(page);
+    await page.getByTestId('case_decide.decision').selectOption('ban');
+    await page.getByTestId('case_decide.reason_code').selectOption('minor');
+    await page.getByTestId('case_decide.open').click();
+    await expect(dialog(page)).toContainText('A second admin approves it');
+    await adminReason(page).fill('Under-18 confirmed by the age check');
+    await dialog(page).getByRole('button', { name: 'Send for approval' }).click();
+    await expect(page.getByText('Ban sent for approval.', { exact: false })).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(MINE_CASE));
+    await expect(page.getByTestId('cases.awaiting_approval')).toBeVisible();
+    await expect(page.getByTestId('case_decide.why_not')).toHaveText(
+      'A decision on this case is waiting for a second admin.',
+    );
+    expect(console.sent(DECIDE)).toEqual([
+      {
+        decision: 'ban',
+        reason_code: 'minor',
+        member_message_key: 'sanction.message.minor',
+        reason: 'Under-18 confirmed by the age check',
+      },
+    ]);
+  });
+
+  test('refusals: an unavailable action keeps the form; another admin’s claim closes it and refreshes', async ({
+    page,
+  }) => {
+    const { console, state, claimElsewhere } = await open(page);
+    state.decideMode = 'unavailable';
+    await page.getByTestId('case_decide.decision').selectOption('dismiss');
+    await page.getByTestId('case_decide.reason_code').selectOption('harassment');
+    await page.getByTestId('case_decide.open').click();
+    await adminReason(page).fill('Not against the rules');
+    await dialog(page).getByRole('button', { name: 'Dismiss' }).click();
+    await expect(
+      page.getByText('This action is not available right now.', { exact: false }),
+    ).toBeVisible();
+    await expect(dialog(page)).toBeVisible();
+    await expect(adminReason(page)).toHaveValue('Not against the rules');
+    state.decideMode = 'ok';
+    await console.settled();
+    claimElsewhere(MINE_CASE);
+    await dialog(page).getByRole('button', { name: 'Dismiss' }).click();
+    await expect(page.getByText('The list has been refreshed.', { exact: false })).toBeVisible();
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(page.getByTestId('case_decide.why_not')).toHaveText(
+      'Another reviewer has claimed this case.',
+    );
+    expect(console.sent(DECIDE)).toHaveLength(2);
+  });
+
+  test('no panel unless it is my claim: unclaimed, another’s, decided, or without cases.claim', async ({
+    page,
+  }) => {
+    await open(page, REPORT_CASE);
+    await expect(page.getByTestId('case_decide.panel')).toHaveCount(0);
+    await expect(page.getByTestId('case_decide.why_not')).toHaveText(
+      'Claim this case to decide it.',
+    );
+    await page.goto(`/safety/cases/${OTHERS_CASE}`);
+    await expect(page.getByTestId('case_decide.why_not')).toHaveText(
+      'Another reviewer has claimed this case.',
+    );
+    await page.goto(`/safety/cases/${DECIDED_CASE}`);
+    await expect(page.getByTestId('case_decide.why_not')).toHaveText('This case is decided.');
+  });
+
+  test('a reader without cases.claim reads the record but cannot decide', async ({ page }) => {
+    const { console } = await open(page, MINE_CASE, { permissions: ['cases.read'] });
+    await expect(page.getByTestId('case_decide.why_not')).toHaveText(
+      'You can read this case but not decide it.',
+    );
+    await expect(page.getByTestId('case_record.history_item')).toHaveCount(1);
+    expect(console.sent('GET /admin/v1/cases/reasons')).toEqual([]);
+  });
+
+  test('watch and stop watching, each with its own key', async ({ page }) => {
+    const { console } = await open(page);
+    await page.getByTestId('case_record.watch').click();
+    await expect(page.getByTestId('case_record.watch')).toHaveText('Stop watching');
+    await expect(page.getByTestId('case_record.watcher_names')).toHaveText('Tobi, Ada Admin');
+    await page.getByTestId('case_record.watch').click();
+    await expect(page.getByTestId('case_record.watch')).toHaveText('Watch');
+    const put = console.keys(`PUT /admin/v1/cases/${MINE_CASE}/watch`);
+    const del = console.keys(`DELETE /admin/v1/cases/${MINE_CASE}/watch`);
+    expect(put).toHaveLength(1);
+    expect(del).toHaveLength(1);
+    expect(put[0]).toBeTruthy();
+    expect(put[0]).not.toEqual(del[0]);
+  });
+});

@@ -25,3 +25,12 @@ export const caseQuery1 = (id: string) =>
     queryFn: () => call(api.GET('/admin/v1/cases/{id}', { params: { path: { id } } })),
     retry: false,
   });
+
+/** The reasons a decision may give, each with the decisions it allows (P-0807, `cases.claim`). */
+export const caseReasonsQuery = () =>
+  queryOptions({
+    queryKey: ['safety', 'case-reasons'],
+    queryFn: () => call(api.GET('/admin/v1/cases/reasons', {})),
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
