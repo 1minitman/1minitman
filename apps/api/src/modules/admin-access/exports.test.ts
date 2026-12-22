@@ -375,6 +375,35 @@ describe.skipIf(!url)('console exports on PostgreSQL (GAP-MOD01-05 (d))', () => 
     ]);
   });
 
+  test('the link to a billing (A19) or revenue (A23) export: audited by its page, under its own permission', async () => {
+    const finance = await makeAdmin('exp_finance', ['billing.export', 'analytics.export']);
+    const cookie = await sessionOf(finance);
+    for (const [module, kind, permissionKey, folder, action] of [
+      ['A19', 'billing_transactions', 'billing.export', 'billing', 'billing.export.download'],
+      ['A23', 'revenue_daily', 'analytics.export', 'revenue', 'revenue.export.download'],
+    ] as const) {
+      const id = await makeExport(finance.adminId, { module, kind, permissionKey });
+      const storageKey = `${folder}/${id}.csv`;
+      await withAdminTx(database, (tx) =>
+        tx
+          .update(adminExports)
+          .set({ ...ready(id), storageKey })
+          .where(eq(adminExports.id, id)),
+      );
+      s3.seed('exports', storageKey, new TextEncoder().encode('id\r\n'), 'text/csv');
+      const res = await send(`/exports/${id}/download-link`, cookie, crypto.randomUUID());
+      expect(res.status).toBe(200);
+      const file = await fetch((await json<{ url: string }>(res)).url);
+      expect(await file.text()).toBe('id\r\n');
+      expect((await counted(id)).count).toBe(1);
+      const audits = await database.db
+        .select({ action: adminAuditLog.action, permissionKey: adminAuditLog.permissionKey })
+        .from(adminAuditLog)
+        .where(and(eq(adminAuditLog.targetType, 'admin_export'), eq(adminAuditLog.targetId, id)));
+      expect(audits).toEqual([{ action, permissionKey }]);
+    }
+  });
+
   test('refusals: step-up, a lost permission, another admin, not ready, expired; none counted', async () => {
     const stale = await sessionOf(owner, false);
     const id = await makeExport(owner.adminId);

@@ -1591,6 +1591,19 @@ export interface components {
             /** Format: date-time */
             explained_at: string;
         };
+        AdminBillingExport: {
+            /** @enum {string} */
+            kind: "transactions" | "subscriptions" | "invoices";
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+            /** @enum {string} */
+            format: "csv";
+            reason: string;
+            /** Format: uuid */
+            approver_id?: string;
+        };
         AdminRefundCreate: {
             /** Format: uuid */
             transaction_id: string;
@@ -1950,6 +1963,18 @@ export interface components {
             pending_approval_id: string | null;
             /** Format: date-time */
             created_at: string;
+        };
+        AdminCaseReasonList: {
+            items: components["schemas"]["AdminCaseReason"][];
+        };
+        AdminCaseReason: {
+            code: string;
+            /** @enum {string} */
+            category: "minor" | "fake" | "harass" | "photos" | "money" | "offline" | "contact_details" | "other" | "abuse_rule" | "chargeback" | "ban_evasion";
+            label_key: string;
+            member_message_key: string | null;
+            is_permanent: boolean;
+            allowed_actions: ("dismiss" | "warn" | "hide_content" | "remove_content" | "restrict" | "suspend" | "ban" | "escalate" | "approve_group" | "remove_group" | "refund")[];
         };
         AdminCaseDetail: {
             /** Format: uuid */
@@ -7415,6 +7440,17 @@ export interface components {
                 refunds_usd_cents: number;
             }[];
             include_sandbox: boolean;
+        };
+        AdminRevenueExport: {
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+            /** @default false */
+            include_sandbox: boolean;
+            /** @enum {string} */
+            format: "csv";
+            reason: string;
         };
         AdminReportPage: {
             items: components["schemas"]["AdminReport"][];

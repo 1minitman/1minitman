@@ -48,6 +48,9 @@ const DOWNLOAD_PREFIX: Record<string, string> = {
   A09: 'member',
   // MOD-15-API-08b (P-0645): the A29 waitlist export, after its approval.
   A29: 'waitlist',
+  // P-0529 (TRX-311): A19 billing and A23 revenue.
+  A19: 'billing',
+  A23: 'revenue',
 };
 
 /** The export went between the permission read and the lock. */

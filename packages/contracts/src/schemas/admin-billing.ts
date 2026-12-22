@@ -680,3 +680,37 @@ export const AdminMatrixUpdateSchema = z
     ...approvalFields,
   })
   .openapi('AdminMatrixUpdate');
+
+// Billing and revenue exports (P-0529, MOD-10-API-10d, TRX-311). CSV only (GAP-MOD10-93); member
+// rows carry user ids, never email, phone, name or nickname: Member 360 identifies a member.
+
+/** What a billing export holds: A19's transactions, subscriptions or invoices. */
+export const BILLING_EXPORT_KINDS = ['transactions', 'subscriptions', 'invoices'] as const;
+export const BILLING_EXPORT_FORMATS = ['csv'] as const;
+
+const inRange = (q: { from: string; to: string }) =>
+  q.from <= q.to && Date.parse(q.to) - Date.parse(q.from) <= 366 * 86_400_000;
+const RANGE_RULE = { message: 'from must not be after to, at most 366 days', path: ['to'] };
+
+export const AdminBillingExportSchema = z
+  .object({
+    kind: z.enum(BILLING_EXPORT_KINDS),
+    from: z.iso.date(),
+    to: z.iso.date(),
+    format: z.enum(BILLING_EXPORT_FORMATS),
+    ...approvalFields,
+  })
+  .refine(inRange, RANGE_RULE)
+  .openapi('AdminBillingExport');
+
+export const AdminRevenueExportSchema = z
+  .object({
+    from: z.iso.date(),
+    to: z.iso.date(),
+    /** As on A23: straight from the ledger with sandbox rows instead of the daily view. */
+    include_sandbox: z.boolean().default(false),
+    format: z.enum(BILLING_EXPORT_FORMATS),
+    reason: AdminReasonSchema,
+  })
+  .refine(inRange, RANGE_RULE)
+  .openapi('AdminRevenueExport');

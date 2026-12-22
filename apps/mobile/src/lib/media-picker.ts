@@ -96,10 +96,11 @@ export const nativeReEncode: ReEncode = async (uri, resize, compress) => {
 export const createPrepare =
   (reEncode: ReEncode = nativeReEncode) =>
   async (file: PickedFile, resize: PhotoResize | null): Promise<PreparedFile> => {
-    if (file.kind === 'clip') {
+    // A clip goes as picked, a voice answer as recorded (P-0800): neither is an image.
+    if (file.kind === 'clip' || file.kind === 'voice_prompt') {
       return {
         uri: file.uri,
-        kind: 'clip',
+        kind: file.kind,
         mimeType: file.mimeType,
         bytes: 0,
         durationMs: file.durationMs,

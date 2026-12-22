@@ -115,6 +115,8 @@ export {
   caseVisible,
   isSafetyCaseKind,
   QUEUE_PERMISSION,
+  caseReasonDecisions,
+  MINOR_REASON_CATEGORY,
   routeDecision,
   SAFETY_CASE_KINDS,
   type SafetyCaseKind,

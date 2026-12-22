@@ -2107,6 +2107,10 @@ export interface components {
             /** Format: uuid */
             media_id: string | null;
             voice_duration_ms: number | null;
+            /** Format: uri */
+            voice_url: string | null;
+            /** Format: date-time */
+            voice_url_expires_at: string | null;
             moderation_status: string;
             /** Format: date-time */
             updated_at: string;

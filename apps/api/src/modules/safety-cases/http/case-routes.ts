@@ -5,6 +5,7 @@ import {
   adminCaseDecideRoute,
   adminCaseGetRoute,
   adminCaseListRoute,
+  adminCaseReasonsRoute,
   adminCaseReleaseRoute,
 } from '@1minitman/contracts/routes';
 import type { Context } from 'hono';
@@ -24,6 +25,8 @@ import type { CaseActor, SafetyCases } from '../application/ports';
 export const CASES_READ = 'cases.read';
 export const CASES_CLAIM = 'cases.claim';
 export const CASES_ASSIGN = 'cases.assign';
+/** `GET /cases/reasons` (P-0807), a fixed path under `/cases/:id`. */
+const CASE_REASONS_SEGMENT = 'reasons';
 
 export interface CaseRoutesDeps {
   guards: AdminGuards;
@@ -37,7 +40,14 @@ export interface CaseRoutesDeps {
 export const mountCaseRoutes = (router: Router, deps: CaseRoutesDeps): Router => {
   const guard = (permission: string) => deps.guards.requireAdmin(permission, { scoped: true });
   const write = (permission: string) => [guard(permission), idempotent(deps.idempotency)] as const;
-  router.on('GET', ['/cases', '/cases/:id'], guard(CASES_READ));
+  // P-0807: deciding needs the reasons, so they are open to cases.claim alone. The path also
+  // matches `/cases/:id`, whose read guard skips it: each route runs its one permission's guard.
+  const readGuard = guard(CASES_READ);
+  router.on('GET', '/cases/reasons', guard(CASES_CLAIM));
+  router.on('GET', '/cases', readGuard);
+  router.on('GET', '/cases/:id', async (c, next) =>
+    c.req.param('id') === CASE_REASONS_SEGMENT ? next() : readGuard(c, next),
+  );
   router.on(
     'POST',
     ['/cases/claim-next', '/cases/:id/claim', '/cases/:id/release', '/cases/:id/decide'],
@@ -69,6 +79,11 @@ export const mountCaseRoutes = (router: Router, deps: CaseRoutesDeps): Router =>
       200,
     );
   });
+
+  // Before `/cases/{id}`, whose id would refuse "reasons".
+  router.openapi(adminCaseReasonsRoute, async (c) =>
+    c.json((await service().reasons()) as never, 200),
+  );
 
   router.openapi(adminCaseGetRoute, async (c) => {
     const cases = service();
