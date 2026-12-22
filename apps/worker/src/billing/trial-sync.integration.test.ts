@@ -242,6 +242,30 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync: the web tri
     });
   });
 
+  test('P-0511 restore: a held Premium subscription in trial is restored under the keyed identity, as its webhook records it', async () => {
+    const settings = { secret: 'test-trial-key-worker', appEnv: 'production' };
+    const seed = `face-${crypto.randomUUID()}`;
+    const who = await storeMember(seed);
+    // The trial's webhook arrived while the key was not configured: held, flagged, no trials row.
+    expect(await storeRun([await storeTrial(who)], null)).toMatchObject({ processed: 1 });
+    expect((await owner`SELECT 1 FROM trials WHERE user_id = ${who}`).length).toBe(0);
+    // The member taps Restore once the key is set: the same writes as the webhook, keyed.
+    const eventId = `restore:${who}:${Date.now()}`;
+    const [row] = await worker.sql<{ id: string }[]>`
+      INSERT INTO webhook_events (provider, event_id, event_type, signature_valid, payload)
+      VALUES ('revenuecat', ${eventId}, 'RESTORE', true,
+              ${JSON.stringify({ event: { id: eventId, type: 'RESTORE', app_user_id: who } })}::jsonb)
+      RETURNING id::text AS id`;
+    expect(await storeRun([row!.id], settings)).toMatchObject({ processed: 1, failed: 0 });
+    const [stored] = await owner<{ key: Buffer }[]>`
+      SELECT identity_key_hash AS key FROM trials WHERE user_id = ${who}`;
+    const fingerprint = createHash('sha256').update(seed, 'utf8').digest();
+    expect(Buffer.from(stored!.key).toString('hex')).toBe(
+      trialIdentityKey(fingerprint, settings)!.toString('hex'),
+    );
+    expect((await flagOf(who)).at(-1)).toBeNull();
+  });
+
   test('without the key settings (or in production without the secret) a store trial is flagged identity_unavailable, never unkeyed', async () => {
     const none = await storeMember(`face-${crypto.randomUUID()}`);
     const production = await storeMember(`face-${crypto.randomUUID()}`);

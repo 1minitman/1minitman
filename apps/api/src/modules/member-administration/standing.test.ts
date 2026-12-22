@@ -170,8 +170,12 @@ describe('domain', () => {
   test('actions follow the account state; appeal leads when allowed', () => {
     expect(actionsFor('banned', true)).toEqual(['appeal', 'export', 'help', 'sign_out']);
     expect(actionsFor('suspended', false)).toEqual(['export', 'help', 'sign_out']);
-    expect(actionsFor('restricted', true)).toEqual(['appeal', 'help']);
-    expect(actionsFor('active', false)).toEqual([]);
+    expect(actionsFor('restricted', true)).toEqual(['appeal', 'help', 'delete']);
+    expect(actionsFor('active', false)).toEqual(['delete']);
+    // GAP-MOD16-33 (P-0801): delete only where POST /v1/me/deletion answers.
+    for (const status of ['suspended', 'banned', 'onboarding', 'deletion_pending'] as const) {
+      expect(actionsFor(status, false)).not.toContain('delete');
+    }
   });
 });
 
@@ -234,7 +238,7 @@ describe('GET /v1/me/account-status (service)', () => {
       can_appeal: false,
       appeal_until: null,
       credited_days: 5,
-      actions: [],
+      actions: ['delete'],
     });
     const old = harness({
       status: 'active',

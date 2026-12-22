@@ -1,7 +1,13 @@
 // The three providers behind `media.process` (MOD-04-WRK-01; MOD-04 plan §4.2). No provider is
 // chosen yet (GAP-MOD04-04; the placeholders are GAP-MOD04-15): the placeholders in `placeholders.ts` stand in, off in production.
 
-export type ProcessedKind = 'photo' | 'clip' | 'voice_prompt';
+/**
+ * The kinds `media.process` renders and moderates. The messaging kinds (P-0804; uploaded since
+ * P-0803): `chat_image` as a photo without a face match or a blurred rendition, `voice_intro` and
+ * `chat_voice` as a voice prompt (an Opus re-encode and the duration).
+ */
+export type ProcessedKind =
+  'photo' | 'clip' | 'voice_prompt' | 'voice_intro' | 'chat_voice' | 'chat_image';
 
 /** What the transcoder cleans: the processed kinds and `evidence` (metadata stripped only; P-0503). */
 export type CleanedKind = ProcessedKind | 'evidence';

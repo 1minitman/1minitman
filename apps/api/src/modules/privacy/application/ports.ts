@@ -1,4 +1,5 @@
 import type {
+  ACCOUNT_STATUSES,
   AdminConsentAggregateSchema,
   AdminDataExportSchema,
   AdminDeletionItemSchema,
@@ -28,6 +29,8 @@ import type { ConsentAction } from '../domain/consents';
 // carries a genotype or faith answer: the stores never read `profile_answers`.
 
 export type CurrentConsent = z.infer<typeof CurrentConsentSchema>;
+/** The account status a Keep puts back (P-0801). */
+export type KeptStatus = (typeof ACCOUNT_STATUSES)[number];
 export type ConsentHistoryItem = z.infer<typeof ConsentHistoryItemSchema>;
 export type AdminConsentHistoryItem = z.infer<typeof AdminConsentHistoryItemSchema>;
 export type AdminConsentAggregate = z.infer<typeof AdminConsentAggregateSchema>;
@@ -127,8 +130,11 @@ export interface MemberDeletionTx {
 
 export interface MemberDeletionStore {
   inTransaction<T>(memberId: string, run: (tx: MemberDeletionTx) => Promise<T>): Promise<T>;
-  /** cancel_account_deletion() (migration 0196). Throws 409 `deletion_state` when refused. */
-  keep(memberId: string): Promise<void>;
+  /**
+   * cancel_account_deletion() (migration 0196). Throws 409 `deletion_state` when refused. Answers
+   * the status the account went back to.
+   */
+  keep(memberId: string): Promise<KeptStatus>;
 }
 
 /** The re-auth window and the deny list, as the member token service keeps them (MOD-03). */

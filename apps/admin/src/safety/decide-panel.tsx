@@ -16,8 +16,11 @@ import { LoadFailed, Loading } from '../access/rbac-ui';
 import {
   APPROVAL_DECISIONS,
   decideBody,
+  draftFromMacro,
   draftProblems,
   emptyDraft,
+  fillNote,
+  macroUsable,
   MEMBER_DECISIONS,
   NOTE_MAX,
   OFF_LADDER_MAX,
@@ -27,11 +30,12 @@ import {
   type AdminCaseDetail,
   type CaseDecision,
   type DecideDraft,
+  type SafetyMacro,
 } from '../lib/case-decide';
 import { t, type MessageKey } from '../lib/i18n';
 import { LIMITS } from '../lib/rbac';
 import { useCaseDecide } from './case-decide';
-import { caseReasonsQuery } from './case-queries';
+import { caseMacrosQuery, caseReasonsQuery } from './case-queries';
 
 // A14's decide panel (MOD-09-ADM-01b, P-0789): on the reviewer's own claimed case only. The
 // form is on the page; "Decide" opens the confirmation, where the reviewer types their own reason
@@ -43,6 +47,7 @@ const decisionLabel = (decision: CaseDecision) =>
 
 export function DecidePanel({ item }: { item: AdminCaseDetail }) {
   const reasonsQuery = useQuery(caseReasonsQuery());
+  const macrosQuery = useQuery(caseMacrosQuery(item.kind));
   const navigate = useNavigate();
   const [draft, setDraft] = useState<DecideDraft>(emptyDraft);
   const [confirming, setConfirming] = useState(false);
@@ -99,6 +104,29 @@ export function DecidePanel({ item }: { item: AdminCaseDetail }) {
       <h2 id="case-decide-heading" className="mb-3 text-heading-sm">
         {t('admin.case_decide.heading')}
       </h2>
+      <MacroPicker
+        macros={macrosQuery.data?.items ?? []}
+        failed={macrosQuery.isError}
+        chosen={draft.macroId}
+        usable={(macro) => macroUsable(macro, reasons)}
+        onPick={(macro) => {
+          setShowErrors(false);
+          setDraft(
+            draftFromMacro(
+              macro,
+              fillNote(
+                macro.note_template ?? '',
+                {
+                  nickname: item.subject.nickname,
+                  erased: item.subject.erased,
+                  publicRef: item.report?.public_ref ?? null,
+                },
+                t('admin.cases.erased'),
+              ),
+            ),
+          );
+        }}
+      />
       <div className="grid gap-3 md:grid-cols-2">
         <Field
           label={t('admin.case_decide.decision')}
@@ -113,7 +141,13 @@ export function DecidePanel({ item }: { item: AdminCaseDetail }) {
               onChange={(event) => {
                 const next = event.target.value as CaseDecision | '';
                 const keep = reasonsFor(reasons, next).some((r) => r.code === draft.reasonCode);
-                set({ decision: next, ...(keep ? {} : { reasonCode: '' }) });
+                // A macro is for its own decision (GAP-MOD09-76): another decision drops it.
+                set({
+                  decision: next,
+                  macroId: null,
+                  macroMessageKey: null,
+                  ...(keep ? {} : { reasonCode: '' }),
+                });
               }}
               data-testid="case_decide.decision"
             >
@@ -159,8 +193,10 @@ export function DecidePanel({ item }: { item: AdminCaseDetail }) {
       </div>
       {decision !== '' && MEMBER_DECISIONS.has(decision) && chosen ? (
         <p className="mt-2 text-body-sm text-fg-2" data-testid="case_decide.member_message">
-          {chosen.member_message_key
-            ? t('admin.case_decide.member_message', { key: chosen.member_message_key })
+          {(draft.macroMessageKey ?? chosen.member_message_key)
+            ? t('admin.case_decide.member_message', {
+                key: draft.macroMessageKey ?? chosen.member_message_key ?? '',
+              })
             : t('admin.case_decide.no_member_message')}
         </p>
       ) : null}
@@ -316,5 +352,66 @@ export function DecidePanel({ item }: { item: AdminCaseDetail }) {
         ) : null}
       </ConfirmDialog>
     </section>
+  );
+}
+
+/**
+ * P-0790: the case kind's active safety macros. A macro fills the form; the reviewer checks it and
+ * still types their own reason. One whose reason no longer allows its decision is shown, off.
+ */
+function MacroPicker({
+  macros,
+  failed,
+  chosen,
+  usable,
+  onPick,
+}: {
+  macros: readonly SafetyMacro[];
+  failed: boolean;
+  chosen: string | null;
+  usable: (macro: SafetyMacro) => boolean;
+  onPick: (macro: SafetyMacro) => void;
+}) {
+  if (failed) {
+    return (
+      <p className="mb-3 text-body-sm text-fg-2" data-testid="case_decide.macros_failed">
+        {t('admin.case_decide.macros_failed')}
+      </p>
+    );
+  }
+  if (macros.length === 0) return null;
+  const off = macros.filter((macro) => !usable(macro));
+  return (
+    <div className="mb-3 max-w-md">
+      <Field
+        label={t('admin.case_decide.macro')}
+        requirement={t('admin.common.optional')}
+        hint={t('admin.case_decide.macro_hint')}
+      >
+        {(control) => (
+          <Select
+            {...control}
+            value={chosen ?? ''}
+            onChange={(event) => {
+              const macro = macros.find((m) => m.id === event.target.value);
+              if (macro && usable(macro)) onPick(macro);
+            }}
+            data-testid="case_decide.macro"
+          >
+            <option value="">{t('admin.case_decide.no_macro')}</option>
+            {macros.map((macro) => (
+              <option key={macro.id} value={macro.id} disabled={!usable(macro)}>
+                {macro.name}
+              </option>
+            ))}
+          </Select>
+        )}
+      </Field>
+      {off.length > 0 ? (
+        <p className="mt-1 text-body-sm text-fg-2" data-testid="case_decide.macros_off">
+          {t('admin.case_decide.macros_off', { names: off.map((macro) => macro.name).join(', ') })}
+        </p>
+      ) : null}
+    </div>
   );
 }

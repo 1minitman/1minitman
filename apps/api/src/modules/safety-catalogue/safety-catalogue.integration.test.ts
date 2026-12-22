@@ -518,6 +518,16 @@ describe.skipIf(!url)('A17 reason codes and A14 safety macros on PostgreSQL', ()
     expect(JSON.stringify(audit?.after)).not.toContain('Warned');
   });
 
+  test('P-0819: the macro list answers cases.read (the picker) or macros.manage (the page), either alone', async () => {
+    const manager = await makeAdmin('macromanager', ['macros.manage']);
+    const neither = await makeAdmin('macroneither', ['audit.read']);
+    expect((await call(reader, 'GET', '/macros')).status).toBe(200);
+    expect((await call(manager, 'GET', '/macros')).status).toBe(200);
+    const refused = await call(neither, 'GET', '/macros');
+    expect(refused.status).toBe(403);
+    expect(JSON.stringify(await json(refused))).toContain('permission');
+  });
+
   test('delete: an unused macro goes; one a decision used is kept and switched off', async () => {
     const unused = await json(await call(lead, 'POST', '/macros', macro('Unused')));
     const used = await json(await call(lead, 'POST', '/macros', macro('Used')));

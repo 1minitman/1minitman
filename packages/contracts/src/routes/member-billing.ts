@@ -12,6 +12,7 @@ import {
 } from '../schemas/billing';
 import {
   BillingHistoryPageSchema,
+  BillingRestoreSchema,
   BillingHistoryQuerySchema,
   InvoiceParamSchema,
   InvoicePdfLinkSchema,
@@ -282,3 +283,21 @@ export const MEMBER_BILLING_ROUTES = [
   flutterwaveSubscriptionCancelRoute,
   flutterwavePaymentMethodRoute,
 ] as const;
+export const memberBillingRestoreRoute = createRoute({
+  ...common,
+  /** 5 an hour per member (owner-approved, MOD-10-DB-01; GAP-MOD10-37). */
+  [RATE_LIMIT_POLICY_EXTENSION]: 'billing.restore',
+  method: 'post',
+  path: '/billing/restore',
+  summary: 'Restore store purchases',
+  description:
+    'BL1 "Restore purchases": the member\'s RevenueCat record is re-read by the worker within a ' +
+    'minute and applied as its webhooks would be; the app re-reads BL1 on `entitlements.changed`. ' +
+    'A store subscription is refreshed only if it is already known (GAP-MOD10-54). At most one ' +
+    'restore runs per member per clock hour: a repeat within the hour is answered ' +
+    '`already_requested` and not run again. 202 with BL1 as it stands now.',
+  responses: {
+    ...problemResponses(...memberGuardProblems(), 'restricted'),
+    202: { description: 'The restore is requested.', content: json(BillingRestoreSchema) },
+  },
+});

@@ -1,7 +1,9 @@
 import { createRoute, z } from '@hono/zod-openapi';
-import { AdminApprovalAcceptedSchema } from '../schemas/admin';
+import { AdminApprovalAcceptedSchema, AdminExportSchema } from '../schemas/admin';
 import {
+  AdminBillingExportSchema,
   AdminBillingIdParamSchema,
+  AdminRevenueExportSchema,
   AdminMatrixUpdateSchema,
   AdminPriceCloseSchema,
   AdminPriceCreateSchema,
@@ -594,6 +596,40 @@ export const adminMatrixUpdateRoute = createRoute({
 });
 
 /** Every route of this file, for the surface's mount and the documents. */
+// Exports (P-0529, MOD-10-API-10d, TRX-311): queued for `exports.admin.build`, fetched through
+// `/exports/{id}/download-link`. Global scope only: billing.* and analytics.* have no country
+// scope, so a country-scoped admin is refused before anything is filed (GAP-MOD10-94).
+
+export const adminBillingExportRoute = createRoute({
+  ...write('billing.export'),
+  path: '/billing/exports',
+  summary: 'Ask for a billing export',
+  description:
+    'A19 "Export" (AD-06): transactions, subscriptions or invoices in a date range of at most 366 days, as CSV. Member-level data, so a second `billing.export` holder approves it after re-authentication; on approval the export is queued (module `A19`, kind `billing_<kind>`). Members appear by user id only. Audited `billing.export.request`, then `billing.export`.',
+  request: {
+    headers: IdempotencyHeadersSchema,
+    body: { content: json(AdminBillingExportSchema), required: true },
+  },
+  responses: { ...problemResponses(...CHANGE_PROBLEMS), ...accepted },
+});
+
+export const adminRevenueExportRoute = createRoute({
+  ...write('analytics.export'),
+  tags: ['Admin revenue reports (A23)'],
+  path: '/reports/revenue/exports',
+  summary: 'Ask for a revenue export',
+  description:
+    'A23 "Export": the daily revenue rows of `/reports/revenue` for the same range, as CSV. Aggregates only, no member rows. Needs a reason; queued at once (module `A23`, kind `revenue_daily`). Audited `billing.revenue.export`.',
+  request: {
+    headers: IdempotencyHeadersSchema,
+    body: { content: json(AdminRevenueExportSchema), required: true },
+  },
+  responses: {
+    ...problemResponses(...WRITE_PROBLEMS),
+    202: { description: 'The queued export.', content: json(AdminExportSchema) },
+  },
+});
+
 export const ADMIN_BILLING_ROUTES = [
   adminRefundCreateRoute,
   adminRefundListRoute,
@@ -628,4 +664,6 @@ export const ADMIN_BILLING_ROUTES = [
   adminPriceCreateRoute,
   adminPriceCloseRoute,
   adminMatrixUpdateRoute,
+  adminBillingExportRoute,
+  adminRevenueExportRoute,
 ] as const;

@@ -12,6 +12,7 @@ import type { Logger } from '../../platform/logger';
 import type { AbuseRuleEvaluator, AbuseVerdict } from '../member-identity';
 import type { SpamSignals } from './domain/spam-score';
 import {
+  nullChatSigner,
   createDirectSpecs,
   intOr,
   limitOf,
@@ -145,7 +146,10 @@ const harness = (
     store,
     entitlements,
     abuse,
-    signer: { sign: ({ mediaId }) => Promise.resolve(`https://media.test/${mediaId}`) },
+    signer: {
+      ...nullChatSigner,
+      photo: ({ mediaId }) => Promise.resolve(`https://media.test/${mediaId}`),
+    },
     codec: requestsCodec(),
     publish: (userId, frame) => {
       calls.push({ kind: 'publish', value: { userId, type: frame.type, data: frame.data } });

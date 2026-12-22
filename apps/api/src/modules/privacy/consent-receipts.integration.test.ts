@@ -79,7 +79,7 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)('consent receipts on Postg
         FROM consent_receipts WHERE receipt_id = ${id}::uuid`),
   ];
 
-  test('a receipt: the choices, version, GPC and locale as sent, and nothing about the visitor', async () => {
+  test('rule 24: a receipt: the choices, version, GPC and locale as sent, and nothing about the visitor', async () => {
     const input = receipt({ locale: 'pcm', choices: { analytics: false, marketing: true } });
     expect(await store().record(input)).toBe('recorded');
     expect(await stored(input.receiptId)).toEqual([
@@ -104,7 +104,7 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)('consent receipts on Postg
     ]);
   });
 
-  test('GPC: marketing stored off whatever was sent; analytics kept', async () => {
+  test('rule 24, GPC: marketing stored off whatever was sent; analytics kept', async () => {
     const input = receipt({ gpc: true });
     expect(await store().record(input)).toBe('recorded');
     const [row] = await stored(input.receiptId);
