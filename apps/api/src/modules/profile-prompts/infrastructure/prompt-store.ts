@@ -1,5 +1,6 @@
 import { withMemberTx, type Database } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
+import type { VariantSigner } from '../../member-profile/infrastructure/variant-signer';
 import type {
   AnswerRow,
   PromptRow,
@@ -34,15 +35,61 @@ const uniqueViolation = (error: unknown): string | null => {
   return inner.constraint_name ?? inner.constraint ?? e.constraint_name ?? e.constraint ?? '';
 };
 
-export const createPromptStore = (database: Database): PromptStore => {
+type StoredAnswer = Omit<AnswerRow, 'voice_url' | 'voice_url_expires_at'>;
+
+/**
+ * The member's own recording, signed for them to play back (P-0806, GAP-MOD04-52): an active,
+ * processed `voice_prompt` asset of theirs, whatever its moderation (their own answer is heard
+ * while it is still being checked). Unlike the cards' signer (`variantCardPhotoSigner`, approved
+ * only, for other members), this one is only ever called for `memberId`'s own answers, inside their
+ * own member transaction, and checks the owner again: another member's asset signs to null.
+ */
+export const signOwnVoice = async (
+  t: Tx,
+  signer: VariantSigner | undefined,
+  memberId: string,
+  mediaId: string,
+): Promise<{ url: string; expires_at: string } | null> => {
+  if (!signer) return null;
+  const [asset] = await t.execute<{ variants: unknown }>(sql`
+    SELECT variants FROM media_assets
+     WHERE id = ${mediaId}::uuid AND user_id = ${memberId}::uuid AND kind = 'voice_prompt'
+       AND status = 'active' AND deleted_at IS NULL`);
+  if (!asset) return null;
+  const signed = await signer.sign({
+    variants: asset.variants,
+    userId: memberId,
+    mediaId,
+    audience: 'member',
+  });
+  return signed ? { url: signed.url, expires_at: signed.expires_at } : null;
+};
+
+export const createPromptStore = (
+  database: Database,
+  deps: { signer?: VariantSigner } = {},
+): PromptStore => {
   const tx = <T>(memberId: string, run: (t: Tx) => Promise<T>) =>
     withMemberTx(database, memberId, run);
   const answerIn = async (t: Tx, memberId: string, position: number) => {
-    const [row] = await t.execute<AnswerRow>(sql`
+    const [row] = await t.execute<StoredAnswer>(sql`
       SELECT ${ANSWER_COLUMNS} FROM prompt_answers
        WHERE user_id = ${memberId}::uuid AND position = ${position} AND removed_at IS NULL`);
     return row ?? null;
   };
+  const withVoiceUrl = async (t: Tx, memberId: string, row: StoredAnswer): Promise<AnswerRow> => {
+    const signed =
+      row.kind === 'voice' && row.media_id
+        ? await signOwnVoice(t, deps.signer, memberId, row.media_id)
+        : null;
+    return {
+      ...row,
+      voice_url: signed?.url ?? null,
+      voice_url_expires_at: signed?.expires_at ?? null,
+    };
+  };
+  const answerOut = async (t: Tx, memberId: string, position: number) =>
+    withVoiceUrl(t, memberId, (await answerIn(t, memberId, position))!);
 
   return {
     async catalogue() {
@@ -74,11 +121,14 @@ export const createPromptStore = (database: Database): PromptStore => {
       }),
 
     answers: (memberId) =>
-      tx(memberId, async (t) => [
-        ...(await t.execute<AnswerRow>(sql`
+      tx(memberId, async (t) => {
+        const rows = await t.execute<StoredAnswer>(sql`
           SELECT ${ANSWER_COLUMNS} FROM prompt_answers
-           WHERE user_id = ${memberId}::uuid AND removed_at IS NULL ORDER BY position`)),
-      ]),
+           WHERE user_id = ${memberId}::uuid AND removed_at IS NULL ORDER BY position`);
+        const out: AnswerRow[] = [];
+        for (const row of rows) out.push(await withVoiceUrl(t, memberId, row));
+        return out;
+      }),
 
     async put(memberId, position, write) {
       const text = write.kind === 'text' ? write.text : null;
@@ -102,7 +152,7 @@ export const createPromptStore = (database: Database): PromptStore => {
               VALUES (${memberId}::uuid, ${write.promptId}, ${position},
                       ${write.kind}::prompt_answer_kind_t, ${text}, ${mediaId}::uuid, ${duration})`);
           }
-          return (await answerIn(t, memberId, position))!;
+          return answerOut(t, memberId, position);
         });
       for (let tries = 1; ; tries += 1) {
         try {
@@ -148,7 +198,7 @@ export const createPromptStore = (database: Database): PromptStore => {
           await t.execute(sql`
             UPDATE prompt_answers SET removed_at = NULL, undo_until = NULL, removed_by_kind = NULL
              WHERE id = ${removed.id}::uuid`);
-          return (await answerIn(t, memberId, position))!;
+          return answerOut(t, memberId, position);
         });
       } catch (error) {
         // Meanwhile the answer's prompt went live in another slot, or the slot itself was answered.

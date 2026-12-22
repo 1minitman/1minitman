@@ -509,7 +509,10 @@
               "photo",
               "clip",
               "voice_prompt",
-              "evidence"
+              "evidence",
+              "voice_intro",
+              "chat_voice",
+              "chat_image"
             ]
           },
           "mime_type": {
@@ -548,7 +551,10 @@
               "photo",
               "clip",
               "voice_prompt",
-              "evidence"
+              "evidence",
+              "voice_intro",
+              "chat_voice",
+              "chat_image"
             ]
           },
           "status": {

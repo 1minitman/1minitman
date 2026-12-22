@@ -204,7 +204,7 @@ export const createDirectSpecs = (deps: DirectSpecsDeps) => {
             age: row.sender.age,
             is_verified: row.sender.isVerified,
             photo_url: row.sender.mainPhotoMediaId
-              ? await deps.signer.sign({
+              ? await deps.signer.photo({
                   userId: row.sender.userId,
                   mediaId: row.sender.mainPhotoMediaId,
                 })

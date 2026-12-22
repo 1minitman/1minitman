@@ -10632,187 +10632,6 @@
           "resolved_at"
         ]
       },
-      "MemberBilling": {
-        "type": "object",
-        "properties": {
-          "plan": {
-            "type": "string",
-            "enum": [
-              "free",
-              "premium",
-              "gold"
-            ]
-          },
-          "banner": {
-            "$ref": "#/components/schemas/BillingBanner"
-          },
-          "subscription": {
-            "$ref": "#/components/schemas/MemberSubscription"
-          },
-          "payment_method": {
-            "$ref": "#/components/schemas/MemberPaymentMethod"
-          },
-          "trial": {
-            "$ref": "#/components/schemas/MemberTrial"
-          },
-          "store_manage_url": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uri"
-          }
-        },
-        "required": [
-          "plan",
-          "banner",
-          "subscription",
-          "payment_method",
-          "trial",
-          "store_manage_url"
-        ]
-      },
-      "BillingBanner": {
-        "type": "string",
-        "enum": [
-          "on_hold",
-          "grace",
-          "trial",
-          "cancelled_ends_soon",
-          "switching_down",
-          "active",
-          "none"
-        ]
-      },
-      "MemberSubscription": {
-        "type": [
-          "object",
-          "null"
-        ],
-        "properties": {
-          "plan": {
-            "type": "string",
-            "enum": [
-              "premium",
-              "gold"
-            ]
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "trialing",
-              "active",
-              "grace",
-              "on_hold",
-              "cancelled",
-              "paused"
-            ]
-          },
-          "billed_via": {
-            "$ref": "#/components/schemas/BilledVia"
-          },
-          "current_period_end": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "cancel_at_period_end": {
-            "type": "boolean"
-          },
-          "grace_ends_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "trial_end": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "scheduled_plan": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "enum": [
-              "free",
-              "premium",
-              "gold",
-              null
-            ]
-          },
-          "scheduled_change_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "plan",
-          "status",
-          "billed_via",
-          "current_period_end",
-          "cancel_at_period_end",
-          "grace_ends_at",
-          "trial_end",
-          "scheduled_plan",
-          "scheduled_change_at"
-        ]
-      },
-      "BilledVia": {
-        "type": "string",
-        "enum": [
-          "app_store",
-          "google_play",
-          "flutterwave"
-        ]
-      },
-      "MemberPaymentMethod": {
-        "type": [
-          "object",
-          "null"
-        ],
-        "properties": {
-          "brand": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "last4": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "pattern": "^[0-9]{4}$"
-          },
-          "exp_month": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "minimum": 1,
-            "maximum": 12
-          },
-          "exp_year": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "brand",
-          "last4",
-          "exp_month",
-          "exp_year"
-        ]
-      },
       "BillingHistoryPage": {
         "type": "object",
         "properties": {
@@ -11182,6 +11001,20 @@
               "null"
             ]
           },
+          "voice_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uri"
+          },
+          "voice_url_expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
           "moderation_status": {
             "type": "string"
           },
@@ -11197,6 +11030,8 @@
           "text",
           "media_id",
           "voice_duration_ms",
+          "voice_url",
+          "voice_url_expires_at",
           "moderation_status",
           "updated_at"
         ]
@@ -11394,7 +11229,8 @@
                 "appeal",
                 "export",
                 "help",
-                "sign_out"
+                "sign_out",
+                "delete"
               ]
             }
           },

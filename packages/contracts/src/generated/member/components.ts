@@ -197,6 +197,44 @@ export interface components {
         DmKind: "direct_spec" | "group_member";
         /** @enum {string} */
         DmStatus: "pending" | "accepted" | "declined" | "blocked" | "expired" | "filtered";
+        MemberBilling: {
+            /** @enum {string} */
+            plan: "free" | "premium" | "gold";
+            banner: components["schemas"]["BillingBanner"];
+            subscription: components["schemas"]["MemberSubscription"];
+            payment_method: components["schemas"]["MemberPaymentMethod"];
+            trial: components["schemas"]["MemberTrial"];
+            /** Format: uri */
+            store_manage_url: string | null;
+        };
+        /** @enum {string} */
+        BillingBanner: "on_hold" | "grace" | "trial" | "cancelled_ends_soon" | "switching_down" | "active" | "none";
+        MemberSubscription: {
+            /** @enum {string} */
+            plan: "premium" | "gold";
+            /** @enum {string} */
+            status: "trialing" | "active" | "grace" | "on_hold" | "cancelled" | "paused";
+            billed_via: components["schemas"]["BilledVia"];
+            /** Format: date-time */
+            current_period_end: string;
+            cancel_at_period_end: boolean;
+            /** Format: date-time */
+            grace_ends_at: string | null;
+            /** Format: date-time */
+            trial_end: string | null;
+            /** @enum {string|null} */
+            scheduled_plan: "free" | "premium" | "gold" | null;
+            /** Format: date-time */
+            scheduled_change_at: string | null;
+        } | null;
+        /** @enum {string} */
+        BilledVia: "app_store" | "google_play" | "flutterwave";
+        MemberPaymentMethod: {
+            brand: string | null;
+            last4: string | null;
+            exp_month: number | null;
+            exp_year: number | null;
+        } | null;
         CallJoin: {
             call: components["schemas"]["Call"];
             room_token: string;
@@ -634,6 +672,11 @@ export interface components {
         };
         /** @enum {string} */
         CancelReason: "cost" | "met" | "few" | "break" | "unsafe" | "other";
+        BillingRestore: {
+            /** @enum {string} */
+            restore: "requested" | "already_requested";
+            billing: components["schemas"]["MemberBilling"];
+        };
         Block: {
             /** Format: uuid */
             id: string;
@@ -1306,6 +1349,10 @@ export interface components {
             /** Format: uuid */
             media_id: string | null;
             duration_ms: number | null;
+            /** Format: uri */
+            url: string | null;
+            /** Format: date-time */
+            url_expires_at: string | null;
             /** Format: date-time */
             created_at: string;
         };
@@ -1987,44 +2034,6 @@ export interface components {
             /** Format: date-time */
             resolved_at: string | null;
         };
-        MemberBilling: {
-            /** @enum {string} */
-            plan: "free" | "premium" | "gold";
-            banner: components["schemas"]["BillingBanner"];
-            subscription: components["schemas"]["MemberSubscription"];
-            payment_method: components["schemas"]["MemberPaymentMethod"];
-            trial: components["schemas"]["MemberTrial"];
-            /** Format: uri */
-            store_manage_url: string | null;
-        };
-        /** @enum {string} */
-        BillingBanner: "on_hold" | "grace" | "trial" | "cancelled_ends_soon" | "switching_down" | "active" | "none";
-        MemberSubscription: {
-            /** @enum {string} */
-            plan: "premium" | "gold";
-            /** @enum {string} */
-            status: "trialing" | "active" | "grace" | "on_hold" | "cancelled" | "paused";
-            billed_via: components["schemas"]["BilledVia"];
-            /** Format: date-time */
-            current_period_end: string;
-            cancel_at_period_end: boolean;
-            /** Format: date-time */
-            grace_ends_at: string | null;
-            /** Format: date-time */
-            trial_end: string | null;
-            /** @enum {string|null} */
-            scheduled_plan: "free" | "premium" | "gold" | null;
-            /** Format: date-time */
-            scheduled_change_at: string | null;
-        } | null;
-        /** @enum {string} */
-        BilledVia: "app_store" | "google_play" | "flutterwave";
-        MemberPaymentMethod: {
-            brand: string | null;
-            last4: string | null;
-            exp_month: number | null;
-            exp_year: number | null;
-        } | null;
         BillingHistoryPage: {
             items: components["schemas"]["BillingHistoryItem"][];
             next_cursor: string | null;
@@ -2107,6 +2116,10 @@ export interface components {
             /** Format: uuid */
             media_id: string | null;
             voice_duration_ms: number | null;
+            /** Format: uri */
+            voice_url: string | null;
+            /** Format: date-time */
+            voice_url_expires_at: string | null;
             moderation_status: string;
             /** Format: date-time */
             updated_at: string;
@@ -2151,7 +2164,7 @@ export interface components {
             appeal_until: string | null;
             appeal_reply_hours: number;
             credited_days: number;
-            actions: ("appeal" | "export" | "help" | "sign_out")[];
+            actions: ("appeal" | "export" | "help" | "sign_out" | "delete")[];
             age_check: components["schemas"]["AgeCheck"];
             warnings: {
                 /** Format: uuid */
@@ -2344,7 +2357,7 @@ export interface components {
         };
         MediaUploadRequest: {
             /** @enum {string} */
-            kind: "photo" | "clip" | "voice_prompt" | "evidence";
+            kind: "photo" | "clip" | "voice_prompt" | "evidence" | "voice_intro" | "chat_voice" | "chat_image";
             mime_type: string;
             bytes: number;
             sha256: string;
@@ -2353,7 +2366,7 @@ export interface components {
             /** Format: uuid */
             media_id: string;
             /** @enum {string} */
-            kind: "photo" | "clip" | "voice_prompt" | "evidence";
+            kind: "photo" | "clip" | "voice_prompt" | "evidence" | "voice_intro" | "chat_voice" | "chat_image";
             /** @enum {string} */
             status: "quarantine" | "processing" | "active" | "hidden" | "rejected" | "deleted";
             /** @enum {string} */

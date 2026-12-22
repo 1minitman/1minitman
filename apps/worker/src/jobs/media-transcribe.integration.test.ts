@@ -205,13 +205,15 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('media.transcribe', () => 
     }
   });
 
-  test('the poller sends active voice prompts without a transcript only', async () => {
+  test('the poller sends active voice prompts, intro and chat voice notes (P-0804) without a transcript only', async () => {
     const waiting = await voice();
+    const intro = await voice({ kind: 'voice_intro' });
+    const chatVoice = await voice({ kind: 'chat_voice' });
     const done = await voice();
     await owner`UPDATE media_assets SET transcript = 'done' WHERE id = ${done.media}::uuid`;
     const processing = await voice({ status: 'processing' });
     const deleted = await voice({ deleted: true });
-    const intro = await voice({ kind: 'voice_intro' });
+    const image = await voice({ kind: 'chat_image' });
     const ids: string[] = [];
     const queue = {
       send: (_name: string, data: { media_id: string }) => {
@@ -220,17 +222,33 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('media.transcribe', () => 
       },
     } as never;
     await pollTranscriptions({ database: worker, queue, batchSize: 1000 });
-    expect(ids).toContain(waiting.media);
-    for (const skipped of [done, processing, deleted, intro])
+    for (const sent of [waiting, intro, chatVoice]) expect(ids).toContain(sent.media);
+    for (const skipped of [done, processing, deleted, image])
       expect(ids).not.toContain(skipped.media);
   });
 
-  test('an asset gone, deleted, not a voice prompt or not active is skipped without a call', async () => {
+  test('P-0804: an intro or chat voice note gets its transcript stored and nothing else: no rule runs here (it is checked at each send), no hit, no answer', async () => {
+    const { transcriber, calls } = fixed('send me money on cashapp');
+    for (const kind of ['voice_intro', 'chat_voice']) {
+      const note = await voice({ kind });
+      await job(transcriber).handle({ media_id: note.media }, context());
+      expect(await mediaOf(note.media)).toMatchObject({ transcript: 'send me money on cashapp' });
+      const [count] = await owner<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM abuse_rule_hits WHERE subject_ref = ${note.media}::uuid`;
+      expect(count!.n).toBe(0);
+      const [status] = await owner<{ s: string }[]>`
+        SELECT moderation_status::text AS s FROM media_assets WHERE id = ${note.media}::uuid`;
+      expect(status!.s).toBe('approved');
+    }
+    expect(calls).toHaveLength(2);
+  });
+
+  test('an asset gone, deleted, not a voice recording or not active is skipped without a call', async () => {
     const { transcriber, calls } = fixed('anything');
     const deleted = await voice({ deleted: true });
     const processing = await voice({ status: 'processing' });
-    const intro = await voice({ kind: 'voice_intro' });
-    for (const id of [crypto.randomUUID(), deleted.media, processing.media, intro.media]) {
+    const image = await voice({ kind: 'chat_image' });
+    for (const id of [crypto.randomUUID(), deleted.media, processing.media, image.media]) {
       await job(transcriber).handle({ media_id: id }, context());
     }
     expect(calls).toHaveLength(0);

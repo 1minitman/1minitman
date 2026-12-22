@@ -4,7 +4,16 @@ import type { JobDefinition } from '../platform/job';
 import { adminBreakGlassExpire } from './admin-break-glass-expire';
 import { adminGrantsExpireAudit } from './admin-grants-expire-audit';
 import { approvalsExpire } from './approvals-expire';
-import { billingGrace, billingTrialReminder, webhooksRetry } from './billing-jobs';
+import {
+  billingGrace,
+  billingReconcile,
+  billingTrialReminder,
+  briefingRefresh,
+  entitlementsReconcile,
+  invoicesRender,
+  lapsePurge,
+  webhooksRetry,
+} from './billing-jobs';
 import { waitlistNotifyLaunch } from './waitlist-notify-launch';
 import { billingDisputesSync } from './billing-disputes-sync';
 import { billingSync } from './billing-sync';
@@ -169,6 +178,13 @@ export const jobs: JobDefinition[] = [
   webhooksRetry,
   // MOD-10-API-08b (P-0520): Flutterwave chargebacks, hourly, with the due alerts.
   billingDisputesSync,
+  // MOD-10-WRK-02 (P-0526, TRX-313): reconciliation, role drift, the lapse purge, the GD3
+  // refresh and invoices; settings and clients are read when each run starts.
+  billingReconcile,
+  entitlementsReconcile,
+  lapsePurge,
+  briefingRefresh,
+  invoicesRender,
   // MOD-06-WRK-01 (P-0418, TRX-230): the Black Badge auto-decision sweep.
   badgeAutodecide,
   // MOD-09 rule 2 (P-0651, TRX-432): urgent reports ring the safety desk's bell.

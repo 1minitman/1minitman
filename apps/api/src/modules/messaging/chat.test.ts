@@ -42,7 +42,16 @@ const resolver = (receipts: boolean): EntitlementResolver => ({
 });
 
 const signer: ChatSigner = {
-  sign: ({ mediaId }) => Promise.resolve(`https://media.test/${mediaId}`),
+  photo: ({ mediaId }) => Promise.resolve(`https://media.test/${mediaId}`),
+  attachments: (_viewer, ids) =>
+    Promise.resolve(
+      new Map(
+        ids.map((id) => [
+          id,
+          { url: `https://media.test/${id}`, expiresAt: '2030-01-01T00:00:00.000Z' },
+        ]),
+      ),
+    ),
 };
 
 const chatRow = (i: number) => ({
@@ -280,6 +289,25 @@ describe('the chat service', () => {
       url: 'https://media.test/0190a8a4-0000-7000-8000-000000000457',
       kind: 'image',
     });
+  });
+
+  test('P-0809: a page’s attachments are signed in one call for the viewer; an id the signer leaves out is null', async () => {
+    const asked: [string, readonly string[]][] = [];
+    const recording: ChatSigner = {
+      photo: () => Promise.resolve(null),
+      attachments: (viewer, ids) => {
+        asked.push([viewer, ids]);
+        return Promise.resolve(new Map());
+      },
+    };
+    const thread = await service(fakeReader().reader, false, recording).thread(ME, CONV, undefined);
+    expect(thread.items[0]!.attachments[0]!.url).toBeNull();
+    const media = await service(fakeReader().reader, false, recording).media(ME, CONV, undefined);
+    expect(media.items[0]!.url).toBeNull();
+    expect(asked).toEqual([
+      [ME, ['0190a8a4-0000-7000-8000-000000000456']],
+      [ME, ['0190a8a4-0000-7000-8000-000000000457']],
+    ]);
   });
 });
 

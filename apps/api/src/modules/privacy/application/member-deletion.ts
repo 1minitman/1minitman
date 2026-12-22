@@ -2,7 +2,7 @@ import type { MemberPrincipal } from '../../../platform/auth';
 import { ProblemError } from '../../../platform/errors';
 import type { Logger } from '../../../platform/logger';
 import { normalisedNote, normalisedReasons } from '../domain/deletions';
-import type { DeletionInput, DeletionSessions, MemberDeletionStore } from './ports';
+import type { DeletionInput, DeletionSessions, KeptStatus, MemberDeletionStore } from './ports';
 
 /*
  * `POST /v1/me/deletion` and `DELETE /v1/me/deletion` (MOD-16-API-04; MOD-16 plan rules 13–17;
@@ -25,10 +25,11 @@ export interface MemberDeletionDeps {
   sessions: DeletionSessions;
   logger: Logger;
   /**
-   * After a request or a Keep commits: news for other processes (the entitlement cache). Its
-   * failure is logged and swallowed: the change stands.
+   * After a request or a Keep commits, with the account's new status: the entitlement cache is
+   * cleared and `account.restricted` and `entitlements.changed` reach the member's sockets (the
+   * account signal; P-0801, GAP-MOD16-33). Its failure is logged and swallowed: the change stands.
    */
-  statusChanged?: (memberId: string) => Promise<void>;
+  statusChanged?: (memberId: string, status: KeptStatus) => Promise<void>;
 }
 
 export interface DeletionRequest {
@@ -38,10 +39,10 @@ export interface DeletionRequest {
 }
 
 export const createMemberDeletion = (deps: MemberDeletionDeps) => {
-  const announce = async (memberId: string) => {
+  const announce = async (memberId: string, status: KeptStatus) => {
     if (!deps.statusChanged) return;
     try {
-      await deps.statusChanged(memberId);
+      await deps.statusChanged(memberId, status);
     } catch (error) {
       deps.logger.warn('account status news not sent after a deletion change', {
         error: error instanceof Error ? error.message : String(error),
@@ -89,14 +90,13 @@ export const createMemberDeletion = (deps: MemberDeletionDeps) => {
       await tx.queueNotice(due);
       return due;
     });
-    await announce(memberId);
+    await announce(memberId, 'deletion_pending');
     return scheduledFor;
   };
 
   /** Rule 17: AS5 Keep. */
   const keep = async (memberId: string): Promise<void> => {
-    await deps.store.keep(memberId);
-    await announce(memberId);
+    await announce(memberId, await deps.store.keep(memberId));
   };
 
   return { request, keep };
