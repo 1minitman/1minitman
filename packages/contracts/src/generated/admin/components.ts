@@ -70,6 +70,32 @@ export interface components {
             /** Format: date-time */
             downloaded_at: string | null;
         };
+        AdminCmsStep: {
+            reason: string;
+            comment?: string;
+        };
+        AdminCmsSchedule: {
+            reason: string;
+            /** Format: date-time */
+            publish_at: string;
+        };
+        AdminCmsRevisionList: {
+            items: components["schemas"]["AdminCmsRevision"][];
+        };
+        AdminCmsRevision: {
+            /** Format: uuid */
+            id: string;
+            version: number;
+            /** @enum {string} */
+            kind: "save" | "submit" | "approve" | "publish" | "unpublish" | "restore";
+            /** @enum {string|null} */
+            status: "draft" | "in_review" | "approved" | "scheduled" | "published" | "archived" | null;
+            comment: string | null;
+            /** Format: uuid */
+            created_by: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
         AdminCatalogueLanguage: {
             code: string;
             name_key: string;
@@ -2451,32 +2477,6 @@ export interface components {
             fallback_to_en?: boolean;
             reason: string;
         };
-        AdminCmsStep: {
-            reason: string;
-            comment?: string;
-        };
-        AdminCmsSchedule: {
-            reason: string;
-            /** Format: date-time */
-            publish_at: string;
-        };
-        AdminCmsRevisionList: {
-            items: components["schemas"]["AdminCmsRevision"][];
-        };
-        AdminCmsRevision: {
-            /** Format: uuid */
-            id: string;
-            version: number;
-            /** @enum {string} */
-            kind: "save" | "submit" | "approve" | "publish" | "unpublish" | "restore";
-            /** @enum {string|null} */
-            status: "draft" | "in_review" | "approved" | "scheduled" | "published" | "archived" | null;
-            comment: string | null;
-            /** Format: uuid */
-            created_by: string | null;
-            /** Format: date-time */
-            created_at: string;
-        };
         AdminCmsBlockList: {
             items: components["schemas"]["AdminCmsBlock"][];
             next_cursor: string | null;
@@ -2906,6 +2906,409 @@ export interface components {
             reason: string;
         };
         AdminBetaInviteRevoke: {
+            reason: string;
+        };
+        AdminCmsFaqList: {
+            items: components["schemas"]["AdminCmsFaq"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminCmsFaq: {
+            /** Format: uuid */
+            id: string;
+            question: string;
+            answer_md: string;
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+            topics: ("home" | "plans" | "safety" | "download" | "offer" | "how_it_works")[];
+            sort: number;
+            source_rule: string | null;
+            /** Format: uuid */
+            created_by: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** @enum {string} */
+            status: "draft" | "in_review" | "approved" | "scheduled" | "published" | "archived";
+            version: number;
+            /** @description Send in `If-Match` to change this row. */
+            etag: string;
+            /**
+             * Format: uuid
+             * @description The publish snapshot the website serves; a newer draft never replaces it.
+             */
+            live_revision_id: string | null;
+            live_version: string | null;
+            /** Format: date-time */
+            submitted_at: string | null;
+            /** Format: uuid */
+            approved_by: string | null;
+            /** Format: date-time */
+            approved_at: string | null;
+            /** Format: uuid */
+            published_by: string | null;
+            /** Format: date-time */
+            published_at: string | null;
+            /** Format: date-time */
+            publish_at: string | null;
+            /** Format: date-time */
+            unpublish_at: string | null;
+            /** Format: date-time */
+            archived_at: string | null;
+            review_comment: string | null;
+            /** Format: uuid */
+            translation_group_id: string | null;
+            /** Format: uuid */
+            native_reviewed_by: string | null;
+            /** Format: date-time */
+            native_reviewed_at: string | null;
+            fallback_to_en: boolean;
+            /** Format: uuid */
+            updated_by: string | null;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        AdminCmsFaqCreate: {
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+            question: string;
+            answer_md: string;
+            topics?: ("home" | "plans" | "safety" | "download" | "offer" | "how_it_works")[];
+            sort?: number;
+            source_rule?: string | null;
+            /** Format: uuid */
+            translation_group_id?: string | null;
+            fallback_to_en?: boolean;
+            reason: string;
+        };
+        AdminCmsFaqPatch: {
+            question?: string;
+            answer_md?: string;
+            topics?: ("home" | "plans" | "safety" | "download" | "offer" | "how_it_works")[];
+            sort?: number;
+            source_rule?: string | null;
+            /** Format: uuid */
+            translation_group_id?: string | null;
+            fallback_to_en?: boolean;
+            reason: string;
+        };
+        AdminCmsPressList: {
+            items: components["schemas"]["AdminCmsPress"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminCmsPress: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "release" | "coverage" | "kit";
+            title: string;
+            outlet: string | null;
+            url: string | null;
+            summary: string | null;
+            body_md: string | null;
+            /** Format: uuid */
+            file_id: string | null;
+            /** Format: uuid */
+            logo_id: string | null;
+            logo_permission: boolean;
+            attachment_ids: string[];
+            /** Format: date */
+            published_on: string | null;
+            slug: string | null;
+            seo: {
+                [key: string]: unknown;
+            };
+            /** @description The HTTP status of the last link check of a coverage item (0: no answer); rule 16 publishes it only with 2xx or 3xx. */
+            link_status: number | null;
+            /** Format: date-time */
+            link_checked_at: string | null;
+            /** Format: uuid */
+            created_by: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** @enum {string} */
+            status: "draft" | "in_review" | "approved" | "scheduled" | "published" | "archived";
+            version: number;
+            /** @description Send in `If-Match` to change this row. */
+            etag: string;
+            /**
+             * Format: uuid
+             * @description The publish snapshot the website serves; a newer draft never replaces it.
+             */
+            live_revision_id: string | null;
+            live_version: string | null;
+            /** Format: date-time */
+            submitted_at: string | null;
+            /** Format: uuid */
+            approved_by: string | null;
+            /** Format: date-time */
+            approved_at: string | null;
+            /** Format: uuid */
+            published_by: string | null;
+            /** Format: date-time */
+            published_at: string | null;
+            /** Format: date-time */
+            publish_at: string | null;
+            /** Format: date-time */
+            unpublish_at: string | null;
+            /** Format: date-time */
+            archived_at: string | null;
+            review_comment: string | null;
+            /** Format: uuid */
+            updated_by: string | null;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        AdminCmsPressCreate: {
+            /** @enum {string} */
+            kind: "release" | "coverage" | "kit";
+            title: string;
+            outlet?: string | null;
+            url?: string | null;
+            summary?: string | null;
+            body_md?: string | null;
+            /** Format: uuid */
+            file_id?: string | null;
+            /** Format: uuid */
+            logo_id?: string | null;
+            logo_permission?: boolean;
+            attachment_ids?: string[];
+            /** Format: date */
+            published_on?: string | null;
+            slug?: string | null;
+            seo?: components["schemas"]["AdminCmsSeo"];
+            reason: string;
+        };
+        AdminCmsSeo: {
+            title?: string;
+            description?: string;
+            /** Format: uuid */
+            og_image?: string;
+            canonical_override?: string;
+            noindex?: boolean;
+            breadcrumb_label?: string;
+        };
+        AdminCmsPressPatch: {
+            title?: string;
+            outlet?: string | null;
+            url?: string | null;
+            summary?: string | null;
+            body_md?: string | null;
+            /** Format: uuid */
+            file_id?: string | null;
+            /** Format: uuid */
+            logo_id?: string | null;
+            logo_permission?: boolean;
+            attachment_ids?: string[];
+            /** Format: date */
+            published_on?: string | null;
+            slug?: string | null;
+            seo?: components["schemas"]["AdminCmsSeo"];
+            reason: string;
+        };
+        AdminCmsJournalArticleList: {
+            items: components["schemas"]["AdminCmsJournalArticle"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminCmsJournalArticle: {
+            /** Format: uuid */
+            id: string;
+            slug: string;
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+            title: string;
+            excerpt: string;
+            category_id: number;
+            tags: string[];
+            /** Format: uuid */
+            author_id: string | null;
+            /** Format: uuid */
+            hero_image_id: string | null;
+            body: {
+                [key: string]: unknown;
+            }[];
+            reading_time_min: number | null;
+            related_ids: string[];
+            seo: {
+                [key: string]: unknown;
+            };
+            medical_or_legal_review: boolean;
+            /**
+             * Format: uuid
+             * @description The content.review_legal approver of an article that needs a medical or legal review; set when it is approved.
+             */
+            reviewer_id: string | null;
+            is_featured: boolean;
+            /** Format: uuid */
+            created_by: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** @enum {string} */
+            status: "draft" | "in_review" | "approved" | "scheduled" | "published" | "archived";
+            version: number;
+            /** @description Send in `If-Match` to change this row. */
+            etag: string;
+            /**
+             * Format: uuid
+             * @description The publish snapshot the website serves; a newer draft never replaces it.
+             */
+            live_revision_id: string | null;
+            live_version: string | null;
+            /** Format: date-time */
+            submitted_at: string | null;
+            /** Format: uuid */
+            approved_by: string | null;
+            /** Format: date-time */
+            approved_at: string | null;
+            /** Format: uuid */
+            published_by: string | null;
+            /** Format: date-time */
+            published_at: string | null;
+            /** Format: date-time */
+            publish_at: string | null;
+            /** Format: date-time */
+            unpublish_at: string | null;
+            /** Format: date-time */
+            archived_at: string | null;
+            review_comment: string | null;
+            /** Format: uuid */
+            translation_group_id: string | null;
+            /** Format: uuid */
+            native_reviewed_by: string | null;
+            /** Format: date-time */
+            native_reviewed_at: string | null;
+            fallback_to_en: boolean;
+            /** Format: uuid */
+            updated_by: string | null;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        AdminCmsJournalArticleCreate: {
+            slug: string;
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+            title: string;
+            excerpt: string;
+            category_id: number;
+            tags?: string[];
+            /** Format: uuid */
+            author_id?: string | null;
+            /** Format: uuid */
+            hero_image_id?: string | null;
+            body?: components["schemas"]["AdminCmsJournalBodyPart"][];
+            reading_time_min?: number | null;
+            related_ids?: string[];
+            seo?: components["schemas"]["AdminCmsSeo"];
+            medical_or_legal_review?: boolean;
+            /** @description One published featured article per locale: featuring one while another published article of its locale is featured, or publishing a second, is 409 `duplicate`. */
+            is_featured?: boolean;
+            /** Format: uuid */
+            translation_group_id?: string | null;
+            fallback_to_en?: boolean;
+            reason: string;
+        };
+        AdminCmsJournalBodyPart: {
+            /** @enum {string} */
+            kind: "rich_text" | "media_feature";
+            content: {
+                [key: string]: unknown;
+            };
+        };
+        AdminCmsJournalArticlePatch: {
+            slug?: string;
+            title?: string;
+            excerpt?: string;
+            category_id?: number;
+            tags?: string[];
+            /** Format: uuid */
+            author_id?: string | null;
+            /** Format: uuid */
+            hero_image_id?: string | null;
+            body?: components["schemas"]["AdminCmsJournalBodyPart"][];
+            reading_time_min?: number | null;
+            related_ids?: string[];
+            seo?: components["schemas"]["AdminCmsSeo"];
+            medical_or_legal_review?: boolean;
+            /** @description One published featured article per locale: featuring one while another published article of its locale is featured, or publishing a second, is 409 `duplicate`. */
+            is_featured?: boolean;
+            /** Format: uuid */
+            translation_group_id?: string | null;
+            fallback_to_en?: boolean;
+            reason: string;
+        };
+        AdminCmsPressLinkCheck: {
+            item: components["schemas"]["AdminCmsPress"];
+            /**
+             * @description `ok`: 2xx or 3xx over https. `http_error`: another status. `unreachable`: no answer. `timeout`: no answer within 5 s. `blocked_address`: the host, or that of a redirect, resolves to an address that is not public. `not_https`: a redirect leaves https. `too_many_redirects`: more than 3. `ok` and `http_error` store the last status; the others store 0.
+             * @enum {string}
+             */
+            outcome: "ok" | "http_error" | "unreachable" | "timeout" | "blocked_address" | "not_https" | "too_many_redirects";
+        };
+        AdminCmsJournalCategoryList: {
+            items: components["schemas"]["AdminCmsJournalCategory"][];
+        };
+        AdminCmsJournalCategory: {
+            id: number;
+            slug: string;
+            name_key: string;
+            sort: number;
+            /** @description A safety article needs a content.review_safety approver (rule 9). Changed by migration only. */
+            requires_ts_review: boolean;
+            is_active: boolean;
+            /** @description Send in `If-Match` to change this row. */
+            etag: string;
+        };
+        AdminCmsJournalCategoryPatch: {
+            sort?: number;
+            is_active?: boolean;
+            reason: string;
+        };
+        AdminCmsAuthorList: {
+            items: components["schemas"]["AdminCmsAuthor"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminCmsAuthor: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            role_key: string | null;
+            /** Format: uuid */
+            photo_id: string | null;
+            consent_ref: string | null;
+            is_active: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** @description Send in `If-Match` to change this row. */
+            etag: string;
+        };
+        AdminCmsAuthorCreate: {
+            name: string;
+            role_key?: string | null;
+            /** Format: uuid */
+            photo_id?: string | null;
+            consent_ref?: string | null;
+            is_active?: boolean;
+            reason: string;
+        };
+        AdminCmsAuthorPatch: {
+            name?: string;
+            role_key?: string | null;
+            /** Format: uuid */
+            photo_id?: string | null;
+            consent_ref?: string | null;
+            is_active?: boolean;
             reason: string;
         };
         AdminMarketLanguageList: {
