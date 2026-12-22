@@ -14,7 +14,7 @@ import { createApp } from '../../app';
 import { createAdminGuards } from '../../platform/auth';
 import { createRequestMetrics } from '../../platform/observability/request-metrics';
 import { testAppDeps } from '../../platform/observability/test-support';
-import { NETWORK_SAMPLES_CHANNEL } from '../../platform/realtime/channels';
+import { adminChannel, NETWORK_SAMPLES_CHANNEL } from '../../platform/realtime/channels';
 import { createMemoryRelay, type Relay } from '../../platform/realtime/relay';
 import { createAdminAccess, type AdminAccess } from '../admin-access';
 import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
@@ -39,6 +39,9 @@ describe.skipIf(!ready)('the Live stream on PostgreSQL sessions (MOD-17-API-03b)
 
   interface Who {
     cookie: string;
+    adminId: string;
+    sessionId: string;
+    roleId: string;
   }
   let reader: Who;
   let outsider: Who;
@@ -102,11 +105,11 @@ describe.skipIf(!ready)('the Live stream on PostgreSQL sessions (MOD-17-API-03b)
     );
     const cookie =
       sessionCookie('local', issued.token, new Date(Date.now() + 3_600_000)).split(';')[0] ?? '';
-    return { cookie };
+    return { cookie, adminId, sessionId: issued.sessionId, roleId };
   };
 
   /** The app with this relay, and a metrics recorder whose samples go through the publisher. */
-  const appWith = (relay: Relay) => {
+  const appWith = (relay: Relay, heartbeatMs = 50) => {
     const publisher = createLiveSamplePublisher({
       relay,
       watchers: () => Promise.resolve(relay.channels().includes(NETWORK_SAMPLES_CHANNEL) ? 1 : 0),
@@ -114,7 +117,12 @@ describe.skipIf(!ready)('the Live stream on PostgreSQL sessions (MOD-17-API-03b)
       checkMs: 0,
     });
     const metrics = createRequestMetrics({ random: () => 0, onSample: publisher.offer });
-    const live = createNetworkStream({ relay, logger: quiet });
+    const live = createNetworkStream({
+      relay,
+      access: access.streamFilter,
+      logger: quiet,
+      heartbeatMs,
+    });
     const base = testAppDeps();
     const app = createApp({
       ...base,
@@ -260,6 +268,67 @@ describe.skipIf(!ready)('the Live stream on PostgreSQL sessions (MOD-17-API-03b)
     setup.live.close();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(setup.live.streamCount()).toBe(0);
+  });
+
+  /** Whether the stream's body ends within `ms`. */
+  const endsWithin = async (res: Response, ms: number) => {
+    const body = res.body!.getReader();
+    const deadline = Date.now() + ms;
+    for (;;) {
+      const left = deadline - Date.now();
+      if (left <= 0) {
+        await body.cancel();
+        return false;
+      }
+      const chunk = await Promise.race([
+        body.read(),
+        new Promise<'late'>((resolve) => setTimeout(() => resolve('late'), left)),
+      ]);
+      if (chunk === 'late') {
+        await body.cancel();
+        return false;
+      }
+      if (chunk.done) return true;
+    }
+  };
+
+  test('rule 1 (#831 review): a session.revoked for this tab’s own session ends the stream, as in the admin hub', async () => {
+    const who = await makeAdmin('revoked', await role('revoked', ['network.read']));
+    // A heartbeat far off, so only the revoke can end the stream within the wait.
+    const setup = appWith(createMemoryRelay(quiet), 60_000);
+    const res = await open(setup.app, '', who);
+    expect(res.status).toBe(200);
+    const ending = endsWithin(res, 2_000);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await withAdminTx(database, (tx) =>
+      tx.execute(sql`UPDATE admin_sessions SET revoked_at = now(), revoke_reason = 'test_cleanup'
+                      WHERE id = ${who.sessionId}::uuid`),
+    );
+    await setup.relay.publish(
+      adminChannel(who.adminId),
+      JSON.stringify({
+        type: 'session.revoked',
+        data: {},
+        permission: null,
+        at: new Date().toISOString(),
+      }),
+    );
+    expect(await ending).toBe(true);
+    expect(setup.live.streamCount()).toBe(0);
+  });
+
+  test('rule 1 (#831 review): network.read is asked again on every heartbeat; once it is removed the stream ends', async () => {
+    const who = await makeAdmin('losing', await role('losing', ['network.read']));
+    const setup = appWith(createMemoryRelay(quiet));
+    const res = await open(setup.app, '', who);
+    expect(res.status).toBe(200);
+    // Held while it may: a few heartbeats pass with the stream open.
+    expect(await endsWithin(await open(setup.app, '', who), 200)).toBe(false);
+    const ending = endsWithin(res, 2_000);
+    await withAdminTx(database, (tx) =>
+      tx.execute(sql`DELETE FROM admin_role_permissions WHERE role_id = ${who.roleId}::uuid`),
+    );
+    expect(await ending).toBe(true);
   });
 
   test('rule 1: the stream needs network.read; a relay that cannot subscribe is a 503, not an empty stream', async () => {

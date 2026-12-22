@@ -736,7 +736,7 @@ const networkSamplesWatchers = async () => {
   return Number(answer[1] ?? 0);
 };
 const liveSamples = createLiveSamplePublisher({ relay, watchers: networkSamplesWatchers, logger });
-const networkLive = createNetworkStream({ relay, logger });
+const networkLive = createNetworkStream({ relay, access: adminAccess.streamFilter, logger });
 const metrics = createRequestMetrics({ onSample: liveSamples.offer });
 const metricsFlusher = startMetricsFlusher({
   metrics,

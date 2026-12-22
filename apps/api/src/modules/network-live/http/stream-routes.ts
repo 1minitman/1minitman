@@ -6,14 +6,19 @@ import {
 import { adminNetworkStreamRoute } from '@1minitman/contracts/routes';
 import type { Context } from 'hono';
 import { streamSSE } from 'hono/streaming';
-import type { AdminGuards } from '../../../platform/auth/admin';
+import { currentAdmin, type AdminGuards } from '../../../platform/auth/admin';
+import type { AdminPrincipal } from '../../../platform/auth/principals';
 import type { AppEnv } from '../../../platform/http/context';
 import { problemResponse } from '../../../platform/http/problem';
 import type { Router } from '../../../platform/http/router';
 import type { Logger } from '../../../platform/logger';
-import { NETWORK_SAMPLES_CHANNEL } from '../../../platform/realtime/channels';
+import { adminChannel, NETWORK_SAMPLES_CHANNEL } from '../../../platform/realtime/channels';
 import type { Relay, RelayListener } from '../../../platform/realtime/relay';
-import { ADMIN_STREAM_HEARTBEAT_MS } from '../../../platform/realtime/sse-hub';
+import {
+  ADMIN_STREAM_HEARTBEAT_MS,
+  type AdminChannelMessage,
+  type AdminStreamFilter,
+} from '../../../platform/realtime/sse-hub';
 import { matchesLiveFilters } from '../domain/live';
 
 // `GET /admin/v1/network/stream` (MOD-17-API-03b, P-0845; TRX-619; plan §4.1, §4.2, rules 10 and
@@ -28,13 +33,23 @@ export const NETWORK_STREAM_MAX_QUEUED = 100;
 
 export interface NetworkStreamDeps {
   relay: Pick<Relay, 'join' | 'leave'>;
+  /**
+   * MOD-01's admin stream filter (the hub's): whether this tab may still receive a `network.read`
+   * event (a live session, an active account, the permission), asked on every heartbeat, and
+   * whether a `session.revoked` on the admin's channel is this tab's (#831 review).
+   */
+  access: AdminStreamFilter;
   logger: Logger;
   heartbeatMs?: number;
   maxQueued?: number;
 }
 
 export interface NetworkStream {
-  stream(c: Context<AppEnv>, filters: AdminNetworkStreamQuery): Promise<Response>;
+  stream(
+    c: Context<AppEnv>,
+    principal: AdminPrincipal,
+    filters: AdminNetworkStreamQuery,
+  ): Promise<Response>;
   /** Streams on this instance (for tests and metrics). */
   streamCount(): number;
   /** Ends every stream on this instance (shutdown). */
@@ -45,6 +60,7 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 
 export const createNetworkStream = ({
   relay,
+  access,
   logger,
   heartbeatMs = ADMIN_STREAM_HEARTBEAT_MS,
   maxQueued = NETWORK_STREAM_MAX_QUEUED,
@@ -57,7 +73,7 @@ export const createNetworkStream = ({
     close() {
       for (const finish of [...enders]) finish();
     },
-    async stream(c, filters) {
+    async stream(c, principal, filters) {
       let queued = 0;
       let chain = Promise.resolve();
       let write: ((sample: NetworkLiveSample) => Promise<void>) | undefined;
@@ -86,13 +102,48 @@ export const createNetworkStream = ({
           });
       };
 
+      // The admin's own channel: a `session.revoked` for this tab's session ends the stream, as in
+      // the admin hub (the filter decides whether it is this session's).
+      const own = adminChannel(principal.adminId);
+      const revoked: RelayListener = (text) => {
+        let event: AdminChannelMessage;
+        try {
+          event = JSON.parse(text) as AdminChannelMessage;
+        } catch {
+          return;
+        }
+        if (!access.isLast?.(event)) return;
+        access
+          .canReceive(principal, event)
+          .then((mine) => {
+            if (mine) end?.();
+          })
+          .catch(() => end?.());
+      };
+      const subscriptions: [string, RelayListener][] = [
+        [NETWORK_SAMPLES_CHANNEL, listener],
+        [own, revoked],
+      ];
+      const leaveAll = () =>
+        Promise.all(subscriptions.map(([channel, fn]) => relay.leave(channel, fn)));
       try {
-        await relay.join(NETWORK_SAMPLES_CHANNEL, listener);
+        for (const [channel, fn] of subscriptions) await relay.join(channel, fn);
       } catch (error) {
-        await relay.leave(NETWORK_SAMPLES_CHANNEL, listener);
+        await leaveAll();
         logger.error('network stream could not subscribe', { error: message(error) });
         return problemResponse(c, 'dependency_unavailable');
       }
+
+      /** Whether this tab may still receive the stream: asked on every heartbeat; fails closed. */
+      const allowed = () =>
+        access
+          .canReceive(principal, {
+            type: 'network.sample',
+            data: null,
+            permission: READ,
+            at: new Date().toISOString(),
+          })
+          .catch(() => false);
 
       open += 1;
       enders.add(finish);
@@ -110,7 +161,10 @@ export const createNetworkStream = ({
         stream.onAbort(() => end?.());
         await stream.write(': open\n\n');
         const heartbeat = setInterval(() => {
-          stream.write(': ping\n\n').catch(() => end?.());
+          void allowed().then((ok) => {
+            if (!ok) return end?.();
+            stream.write(': ping\n\n').catch(() => end?.());
+          });
         }, heartbeatMs);
         try {
           await ended;
@@ -119,7 +173,7 @@ export const createNetworkStream = ({
           write = undefined;
           open -= 1;
           enders.delete(finish);
-          await relay.leave(NETWORK_SAMPLES_CHANNEL, listener);
+          await leaveAll();
         }
       });
     },
@@ -136,7 +190,7 @@ export const mountNetworkStreamRoutes = (router: Router, deps: NetworkStreamRout
   router.on('GET', '/network/stream', deps.guards.requireAdmin(READ));
   router.openapi(adminNetworkStreamRoute, async (c) => {
     if (!deps.live) return problemResponse(c, 'dependency_unavailable') as never;
-    return deps.live.stream(c, c.req.valid('query')) as never;
+    return deps.live.stream(c, currentAdmin(c), c.req.valid('query')) as never;
   });
   return router;
 };
