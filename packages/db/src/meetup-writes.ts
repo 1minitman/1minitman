@@ -52,6 +52,8 @@ export type MeetupRefusal =
   | 'duplicate_contact'
   | 'own_number'
   | 'not_due'
+  | 'not_ended'
+  | 'already_given'
   | 'conversation_limit';
 
 const REFUSALS: Record<string, Record<string, MeetupRefusal>> = {
@@ -80,6 +82,8 @@ const REFUSALS: Record<string, Record<string, MeetupRefusal>> = {
     'contact limit': 'contact_limit',
     'duplicate contact': 'duplicate_contact',
     'not due': 'not_due',
+    'not ended': 'not_ended',
+    'already given': 'already_given',
   },
   '53400': { 'conversation limit': 'conversation_limit' },
 };
@@ -197,6 +201,16 @@ export const cancelMeetupsForPair = (
     const [row] = await savepoint.execute<{ n: number }>(sql`
       SELECT cancel_meetups_for_pair(${input.actorId}::uuid, ${input.otherId}::uuid) AS n`);
     return Number(row!.n);
+  });
+
+/** `record_meetup_feedback(...)` (0236, MOD-13 rule 22, P-0768): EV6 feedback and its signal. */
+export const recordMeetupFeedback = (
+  tx: Tx,
+  input: { actorId: string; meetupId: string; feeling: 'great' | 'ok' | 'noshow' | 'bad' },
+): Promise<MeetupWrite<void>> =>
+  attempt(tx, async (savepoint) => {
+    await savepoint.execute(sql`
+      SELECT record_meetup_feedback(${input.actorId}::uuid, ${input.meetupId}::uuid, ${input.feeling}::text)`);
   });
 
 /** `answer_checkin(...)` (0161, rules 10 and 12): the check-in's id. */

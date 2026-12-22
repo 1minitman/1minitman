@@ -648,6 +648,8 @@ GRANT EXECUTE ON FUNCTION opt_out_trusted_number(e164) TO app_worker;
 -- admin and worker logins. checkin_response_window() and meetup_checkins_sync() have no grant.
 GRANT EXECUTE ON FUNCTION answer_checkin(uuid, uuid, text) TO app_api;
 GRANT EXECUTE ON FUNCTION snooze_checkin(uuid, uuid) TO app_api;
+-- P-0768 (TRX-543, migration 0236): EV6 feedback and its trust signal (rule 22), member API only.
+GRANT EXECUTE ON FUNCTION record_meetup_feedback(uuid, uuid, text) TO app_api;
 GRANT EXECUTE ON FUNCTION raise_escalation(uuid, escalation_kind_t, uuid, uuid, uuid, uuid)
   TO app_api, app_admin_api, app_worker;
 -- Migration 0194 (TRX-404): discovery_candidates() is the deck's one way to rule 12's candidates
