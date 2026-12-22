@@ -208,15 +208,18 @@ describe.skipIf(!ready)('the spec profile on PostgreSQL (MOD-07-API-05)', () => 
     userId: string,
     position: number,
     over: { status?: string; text?: string; voice?: string; removed?: boolean } = {},
-  ) =>
-    admin.db.execute(sql`
+  ) => {
+    const [row] = await admin.db.execute<{ id: string }>(sql`
       INSERT INTO prompt_answers (user_id, prompt_id, position, kind, text_answer, media_id,
                                   voice_duration_ms, moderation_status, removed_at)
       VALUES (${userId}::uuid, (SELECT id FROM prompts ORDER BY sort, id OFFSET ${position - 1} LIMIT 1),
               ${position}, ${over.voice ? 'voice' : 'text'}::prompt_answer_kind_t,
               ${over.voice ? null : (over.text ?? `Answer ${position}`)}, ${over.voice ?? null}::uuid,
               ${over.voice ? 6500 : null}, ${over.status ?? 'approved'}::moderation_status_t,
-              ${over.removed ? sql`now()` : null})`);
+              ${over.removed ? sql`now()` : null})
+      RETURNING id::text AS id`);
+    return row!.id;
+  };
 
   test('P-0786: the clip is the first shown one by position; pending, plan-hidden and later clips are not it', async () => {
     const viewer = await member();
@@ -230,19 +233,26 @@ describe.skipIf(!ready)('the spec profile on PostgreSQL (MOD-07-API-05)', () => 
     expect(await reader().clip(viewer, target)).toEqual({ mediaId: shown, durationMs: 12000 });
   });
 
-  test('P-0786: prompts are the approved, live answers in position order, text and voice; pending and removed are not', async () => {
+  test('P-0786: prompts are the approved, live answers in position order, text and voice; pending and removed are not; each carries its answer id (P-0839)', async () => {
     const viewer = await member();
     const target = await member();
     const voice = await media(target, 'voice_prompt', 'v1');
-    await answer(target, 2, { voice });
-    await answer(target, 1, { text: 'Market runs' });
+    const second = await answer(target, 2, { voice });
+    const first = await answer(target, 1, { text: 'Market runs' });
     await answer(target, 3, { status: 'pending' });
     const got = await reader().prompts(viewer, target);
     expect(
-      got.map((row) => [row.position, row.kind, row.text, row.mediaId, row.voiceDurationMs]),
+      got.map((row) => [
+        row.id,
+        row.position,
+        row.kind,
+        row.text,
+        row.mediaId,
+        row.voiceDurationMs,
+      ]),
     ).toEqual([
-      [1, 'text', 'Market runs', null, null],
-      [2, 'voice', null, voice, 6500],
+      [first, 1, 'text', 'Market runs', null, null],
+      [second, 2, 'voice', null, voice, 6500],
     ]);
     expect(got.every((row) => row.textKey.length > 0)).toBe(true);
 

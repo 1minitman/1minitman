@@ -95,12 +95,14 @@ describe.skipIf(!databaseTestsReady)('the check-in jobs', () => {
         SELECT status::text AS status, alert_sent_at IS NOT NULL AS alerted FROM safety_checkins
          WHERE id = ANY(${`{${ids.join(',')}}`}::uuid[]) ORDER BY user_id`)
     ).map((r) => ({ ...r }));
-  const n25 = async (users: string[]) =>
+  // N25 goes to push and the inbox (P-0831, MOD-11 rule 3): counted per channel.
+  const n25 = async (users: string[], channel: 'push' | 'in_app' = 'push') =>
     Number(
       (
         await db.db.execute<{ n: number }>(sql`
           SELECT count(*)::int AS n FROM notifications
-           WHERE template_code = 'N25' AND user_id = ANY(${`{${users.join(',')}}`}::uuid[])`)
+           WHERE template_code = 'N25' AND channel = ${channel}::notif_channel_t
+             AND user_id = ANY(${`{${users.join(',')}}`}::uuid[])`)
       )[0]!.n,
     );
 
@@ -119,8 +121,9 @@ describe.skipIf(!databaseTestsReady)('the check-in jobs', () => {
       { status: 'due', alerted: false },
     ]);
     expect((await state(later.checkins)).map((s) => s.status)).toEqual(['scheduled', 'scheduled']);
-    // N25 is push only: one row per member, once.
+    // N25: one push and one inbox row per member, once.
     expect(await n25([now.a, now.b])).toBe(2);
+    expect(await n25([now.a, now.b], 'in_app')).toBe(2);
     expect(await n25([later.a, later.b])).toBe(0);
   });
 
@@ -320,7 +323,7 @@ describe.skipIf(!databaseTestsReady)('the check-in jobs', () => {
       SELECT user_id::text AS user_id FROM safety_checkins WHERE id = ${snoozed}::uuid`);
     const [count] = await db.db.execute<{ n: number }>(sql`
       SELECT count(*)::int AS n FROM notifications
-       WHERE template_code = 'N25' AND user_id = ${row!.user_id}::uuid`);
+       WHERE template_code = 'N25' AND channel = 'push' AND user_id = ${row!.user_id}::uuid`);
     expect(count!.n).toBe(2);
   });
 

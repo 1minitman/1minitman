@@ -2,15 +2,18 @@ import { create } from 'zustand';
 
 /**
  * The public feature flags the shell reads, by their `feature_flags` key. The values here are
- * what the app shows before it has been told anything: the Groups tab is visible. The
+ * what the app shows before it has been told anything: the Groups tab is visible, and calls are
+ * off (`calls.enabled`, a kill switch that stays off until the owner turns it on, OD-20). The
  * configuration (`lib/config.ts`, P-0714) writes the values `GET /v1/config` returns, from its
  * cache at launch and from each answer; nothing in this file calls the API.
  */
 export interface ShellFlags {
   'groups.enabled': boolean;
+  /** MF4 and D9's call button (P-0816): hidden while off; calls themselves come after launch. */
+  'calls.enabled': boolean;
 }
 
-export const FLAG_DEFAULTS: ShellFlags = { 'groups.enabled': true };
+export const FLAG_DEFAULTS: ShellFlags = { 'groups.enabled': true, 'calls.enabled': false };
 
 interface FlagsState {
   flags: ShellFlags;

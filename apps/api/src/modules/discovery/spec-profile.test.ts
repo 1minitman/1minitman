@@ -122,6 +122,7 @@ describe('the spec profile service', () => {
       prompts: () =>
         Promise.resolve([
           {
+            id: '0193b3a0-0000-7000-8000-0000000000a1',
             position: 1,
             promptId: 4,
             textKey: 'prompt.weekend',
@@ -131,6 +132,7 @@ describe('the spec profile service', () => {
             voiceDurationMs: null,
           },
           {
+            id: '0193b3a0-0000-7000-8000-0000000000a2',
             position: 2,
             promptId: 7,
             textKey: 'prompt.laugh',
@@ -140,6 +142,7 @@ describe('the spec profile service', () => {
             voiceDurationMs: 6_500,
           },
           {
+            id: '0193b3a0-0000-7000-8000-0000000000a3',
             position: 3,
             promptId: 9,
             textKey: 'prompt.song',
@@ -158,6 +161,7 @@ describe('the spec profile service', () => {
     });
     expect(profile.prompts).toEqual([
       {
+        id: '0193b3a0-0000-7000-8000-0000000000a1',
         position: 1,
         prompt_id: 4,
         text_key: 'prompt.weekend',
@@ -168,6 +172,7 @@ describe('the spec profile service', () => {
         voice_duration_ms: null,
       },
       {
+        id: '0193b3a0-0000-7000-8000-0000000000a2',
         position: 2,
         prompt_id: 7,
         text_key: 'prompt.laugh',

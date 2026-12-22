@@ -8,6 +8,15 @@ describe('shell flags', () => {
     expect(useFlagsStore.getState().flags['groups.enabled']).toBe(true);
   });
 
+  it('keeps calls off until told otherwise (P-0816)', () => {
+    expect(FLAG_DEFAULTS['calls.enabled']).toBe(false);
+    useFlagsStore.getState().setFlags({ 'calls.enabled': true });
+    expect(useFlagsStore.getState().flags).toEqual({
+      'groups.enabled': true,
+      'calls.enabled': true,
+    });
+  });
+
   it('takes the values it is given and keeps the ones it is not', () => {
     useFlagsStore.getState().setFlags({ 'groups.enabled': false });
     expect(useFlagsStore.getState().flags['groups.enabled']).toBe(false);
