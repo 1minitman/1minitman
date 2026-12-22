@@ -18,6 +18,7 @@ import { createAdminAccess, type AdminAccess } from '../admin-access';
 import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
 import { registerPlatformExecutors } from '../platform-config';
 import { createDetectionStore, createIpRuleReads, registerIpRuleExecutors } from './index';
+import { freeOctet } from './network-bands.test-support';
 
 // MOD-17-API-04, second part, on PostgreSQL (P-0781, TRX-556): detections, proposals, dismissal and
 // responses through the app on the admin login, with MOD-01's engine and the two response
@@ -37,7 +38,8 @@ describe.skipIf(!ready)('detections and responses on PostgreSQL (MOD-17-API-04)'
   let app: ReturnType<typeof createApp>;
   const run = String(100_000 + Math.floor(Math.random() * 899_999));
   const letters = run.replace(/[0-9]/g, (digit) => 'abcdefghij'[Number(digit)] ?? 'a');
-  const octet = 2 + Math.floor(Math.random() * 240);
+  // Set in beforeAll: this file's band of 198.19, none of it held already (P-0838).
+  let octet = 0;
   const admins: string[] = [];
   const roleIds: string[] = [];
   const detections: string[] = [];
@@ -182,6 +184,7 @@ describe.skipIf(!ready)('detections and responses on PostgreSQL (MOD-17-API-04)'
     access = createAdminAccess({ appEnv: 'local', database });
     registerIpRuleExecutors(access.approvalRegistry);
     registerPlatformExecutors(access.approvalRegistry);
+    octet = await freeOctet(database, 130, 240, 8);
     responder = await makeAdmin(
       'responder',
       await role('respond', ['network.respond', 'network.read']),
