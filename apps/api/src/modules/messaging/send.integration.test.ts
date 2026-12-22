@@ -421,7 +421,7 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
         SELECT body FROM messages WHERE id = ${id}::uuid`;
       expect(stored!.body).toBe(body);
       const row = await postgresChatReader(database).message(me, conv, id);
-      const view = await messageView(row!, { sign: async () => 'https://media.example.test/x' });
+      const view = messageView(row!, new Map());
       expect(view.body).toBe(body);
       // The contract's message has these fields and no other: no link, preview or markup field.
       expect(Object.keys(view).sort()).toEqual(

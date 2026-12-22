@@ -109,6 +109,13 @@ export const NAVIGATION: NavGroup[] = [
         milestone: 'M4',
         permission: 'cases.read',
       },
+      {
+        label: 'admin.nav.safety_macros',
+        to: '/safety/macros',
+        module: 'A14',
+        milestone: 'M4',
+        permission: 'macros.manage',
+      },
     ],
   },
   {

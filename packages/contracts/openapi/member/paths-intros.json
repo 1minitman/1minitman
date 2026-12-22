@@ -759,6 +759,20 @@
             "minimum": 300,
             "maximum": 20000
           },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uri"
+          },
+          "url_expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -772,6 +786,8 @@
           "body",
           "media_id",
           "duration_ms",
+          "url",
+          "url_expires_at",
           "created_at"
         ]
       },

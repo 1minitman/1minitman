@@ -34,3 +34,30 @@ export const caseReasonsQuery = () =>
     staleTime: 5 * 60_000,
     retry: false,
   });
+
+/** The active safety macros for one case kind, for the decide panel's picker (P-0790). */
+export const caseMacrosQuery = (kind: string) =>
+  queryOptions({
+    queryKey: ['safety', 'macros', 'picker', kind],
+    queryFn: () =>
+      call(
+        api.GET('/admin/v1/macros', {
+          params: { query: { case_kind: kind, active: 'true' } as never },
+        }),
+      ),
+    staleTime: 60_000,
+    retry: false,
+  });
+
+/** Every safety macro, or those active or not, for the macros page (P-0790). */
+export const safetyMacrosQuery = (active: boolean | undefined) =>
+  queryOptions({
+    queryKey: ['safety', 'macros', 'page', active ?? null],
+    queryFn: () =>
+      call(
+        api.GET('/admin/v1/macros', {
+          params: { query: (active === undefined ? {} : { active: String(active) }) as never },
+        }),
+      ),
+    retry: false,
+  });

@@ -1349,6 +1349,10 @@ export interface components {
             /** Format: uuid */
             media_id: string | null;
             duration_ms: number | null;
+            /** Format: uri */
+            url: string | null;
+            /** Format: date-time */
+            url_expires_at: string | null;
             /** Format: date-time */
             created_at: string;
         };

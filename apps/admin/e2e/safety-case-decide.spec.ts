@@ -5,6 +5,9 @@ import { fontsReady } from './support/fonts';
 import { answerRbac } from './support/rbac';
 import {
   DECIDED_CASE,
+  MACRO_BROKEN,
+  MACRO_FIRST,
+  MACRO_MINOR,
   MINE_CASE,
   OTHERS_CASE,
   REPORT_CASE,
@@ -224,6 +227,57 @@ test.describe('deciding a case (A14, P-0789)', () => {
       'Another reviewer has claimed this case.',
     );
     expect(console.sent(DECIDE)).toHaveLength(2);
+  });
+
+  test('a macro fills the form with its note filled in; the reviewer still writes their own reason (P-0790)', async ({
+    page,
+  }) => {
+    const { console } = await open(page);
+    // The one whose reason no longer allows its decision is listed, off.
+    await expect(
+      page.locator(`[data-testid="case_decide.macro"] option[value="${MACRO_BROKEN}"]`),
+    ).toBeDisabled();
+    await expect(page.getByTestId('case_decide.macros_off')).toContainText('Old minor restriction');
+    await page.getByTestId('case_decide.macro').selectOption(MACRO_FIRST);
+    await expect(page.getByTestId('case_decide.decision')).toHaveValue('suspend');
+    await expect(page.getByTestId('case_decide.reason_code')).toHaveValue('harassment');
+    await expect(page.getByTestId('case_decide.duration')).toHaveValue('72');
+    await expect(page.getByTestId('case_decide.note')).toHaveValue('Reported as R-1045 about Ada');
+    await page.getByTestId('case_decide.open').click();
+    await expect(adminReason(page)).toHaveValue('');
+    await adminReason(page).fill('Checked the transcript myself');
+    await dialog(page).getByRole('button', { name: 'Suspend' }).click();
+    await expect(page.getByText('Case decided.')).toBeVisible();
+    expect(console.sent(DECIDE)).toEqual([
+      {
+        decision: 'suspend',
+        reason_code: 'harassment',
+        member_message_key: 'sanction.message.harassment',
+        note: 'Reported as R-1045 about Ada',
+        macro_id: MACRO_FIRST,
+        duration_hours: 72,
+        reason: 'Checked the transcript myself',
+      },
+    ]);
+  });
+
+  test('a macro’s own message is sent; another decision drops the macro (P-0790)', async ({
+    page,
+  }) => {
+    const { console } = await open(page);
+    await page.getByTestId('case_decide.macro').selectOption(MACRO_MINOR);
+    await expect(page.getByTestId('case_decide.member_message')).toContainText(
+      'sanction.message.minor_custom',
+    );
+    await page.getByTestId('case_decide.decision').selectOption('dismiss');
+    await expect(page.getByTestId('case_decide.macro')).toHaveValue('');
+    await page.getByTestId('case_decide.open').click();
+    await adminReason(page).fill('Not against the rules');
+    await dialog(page).getByRole('button', { name: 'Dismiss' }).click();
+    await expect(page.getByText('Case decided.')).toBeVisible();
+    expect(console.sent(DECIDE)).toEqual([
+      { decision: 'dismiss', reason_code: 'minor', reason: 'Not against the rules' },
+    ]);
   });
 
   test('no panel unless it is my claim: unclaimed, another’s, decided, or without cases.claim', async ({

@@ -79,6 +79,45 @@ export const CASE_REASONS = [
   },
 ];
 
+/** P-0790: safety macros as `GET /macros` lists them; one whose reason no longer fits. */
+export const MACRO_FIRST = '0191a2b3-c4d5-7e6f-8a9b-9b0000000001';
+export const MACRO_MINOR = '0191a2b3-c4d5-7e6f-8a9b-9b0000000002';
+export const MACRO_BROKEN = '0191a2b3-c4d5-7e6f-8a9b-9b0000000003';
+const macro = (over: Record<string, unknown>) => ({
+  domain: 'safety',
+  case_kinds: ['report'],
+  member_message_key: null,
+  duration_hours: null,
+  restriction_scope: null,
+  note_template: null,
+  is_active: true,
+  updated_at: '2026-12-20T10:00:00.000000Z',
+  ...over,
+});
+export const SAFETY_MACROS = [
+  macro({
+    id: MACRO_FIRST,
+    name: 'Harassment, first suspension',
+    decision: 'suspend',
+    reason_code: 'harassment',
+    duration_hours: 72,
+    note_template: 'Reported as {public_ref} about {nickname}',
+  }),
+  macro({
+    id: MACRO_MINOR,
+    name: 'Under-18 ban',
+    decision: 'ban',
+    reason_code: 'minor',
+    member_message_key: 'sanction.message.minor_custom',
+  }),
+  macro({
+    id: MACRO_BROKEN,
+    name: 'Old minor restriction',
+    decision: 'restrict',
+    reason_code: 'minor',
+  }),
+];
+
 /** What the next decide answers, for the refusals; `ok` decides (a ban goes for approval). */
 export type DecideMode = 'ok' | 'unavailable' | 'claimed_elsewhere';
 
@@ -238,6 +277,20 @@ export const answerSafetyCases = (console: FakeConsole) => {
       return { status: 200, json: item };
     });
   }
+  console.answer('GET /admin/v1/macros', (_body, _state, _path, query) => {
+    const kind = query.get('case_kind');
+    const active = query.get('active');
+    return {
+      status: 200,
+      json: {
+        items: SAFETY_MACROS.filter(
+          (m) =>
+            (!kind || m.case_kinds.includes(kind)) &&
+            (active === null || String(m.is_active) === active),
+        ),
+      },
+    };
+  });
   console.answer('GET /admin/v1/cases/reasons', () => ({
     status: 200,
     json: { items: CASE_REASONS },

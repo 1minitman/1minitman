@@ -9,6 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MenuDrawer } from '@/components/menu/menu-drawer';
 import { MenuRow, MenuSection } from '@/components/menu/menu-parts';
 import { useHaptic } from '@/lib/haptics';
+import { RealtimeProvider } from '@/lib/realtime/realtime';
 import { useTranslate } from '@/lib/i18n';
 import { FONT } from '@/providers/fonts';
 import { useFlag, type ShellFlags } from '@/stores/flags';
@@ -79,8 +80,9 @@ export default function TabsLayout() {
     return <Redirect href="/suspended" />;
   }
 
+  // The member socket (P-0810) lives with the signed-in tabs: the screens pushed over them keep it.
   return (
-    <>
+    <RealtimeProvider>
       <Tabs
         screenOptions={{
           headerShown: false,
@@ -152,6 +154,6 @@ export default function TabsLayout() {
           />
         </MenuSection>
       </MenuDrawer>
-    </>
+    </RealtimeProvider>
   );
 }
