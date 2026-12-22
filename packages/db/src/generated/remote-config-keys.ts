@@ -598,6 +598,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: 'cms',
   },
+  'cms.press.link_check_max_age_days': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'days',
+    min: 1,
+    max: 30,
+    group: 'cms',
+  },
   'cms.preview_link_days': {
     valueType: 'int',
     isPublic: false,

@@ -13,7 +13,21 @@ import {
 export type ContentStatus =
   'draft' | 'in_review' | 'approved' | 'scheduled' | 'published' | 'archived';
 
-export type ContentTable = 'site_pages' | 'site_blocks';
+export type ContentTable =
+  | 'site_pages'
+  | 'site_blocks'
+  // A29 collections (MOD-15-API-06a, P-0854).
+  | 'faqs'
+  | 'press_items'
+  | 'journal_articles';
+
+/** The tables kept one row per locale; `press_items` has no locale (GAP-MOD15-06). */
+export const LOCALISED_TABLES: ReadonlySet<ContentTable> = new Set([
+  'site_pages',
+  'site_blocks',
+  'faqs',
+  'journal_articles',
+]);
 
 /** A step's target status and the statuses it starts from (`content_workflow_guard()` [SQL]). */
 export const STEPS: Record<
@@ -156,8 +170,9 @@ export type DatabaseRefusal =
 
 /**
  * The content workflow's refusals [SQL]: a two-person rule breach is 403; a native review missing
- * is 422; a transition or schedule the guard refuses is 409; a slug or key in use is 409
- * `duplicate`. Anything else is not mapped (it propagates as a 500).
+ * is 422; a transition or schedule the guard refuses is 409; a slug or key in use, or a second
+ * featured article, is 409 `duplicate`; a reference to a missing row is 422. Anything else is not
+ * mapped (it propagates as a 500).
  */
 export const mapDatabaseRefusal = (error: unknown): DatabaseRefusal | null => {
   // The driver's error is the `cause` of the query builder's; take the first that has a SQLSTATE.
@@ -175,6 +190,14 @@ export const mapDatabaseRefusal = (error: unknown): DatabaseRefusal | null => {
   if (code === '23514' && message.startsWith('content workflow:')) {
     return { code: 'illegal_state', detail: message.slice('content workflow: '.length) };
   }
+  // One featured journal article at a time (`uq_journal_featured`; P-0854, Q6).
+  if (code === '23505' && message.includes('uq_journal_featured')) {
+    return { code: 'duplicate', detail: 'Another journal article is featured.' };
+  }
   if (code === '23505') return { code: 'duplicate', detail: 'Already in use for this locale.' };
+  // A reference to a row that does not exist (a category, an author, a media item; P-0854).
+  if (code === '23503') {
+    return { code: 'validation', detail: 'A referenced item does not exist.' };
+  }
   return null;
 };

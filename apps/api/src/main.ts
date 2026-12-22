@@ -121,6 +121,8 @@ import {
 } from './modules/catalogues';
 import {
   createCmsMediaService,
+  createLinkChecker,
+  postgresCmsCollectionsStore,
   postgresCmsSettingsStore,
   postgresCmsStore,
   registerCmsExecutors,
@@ -1822,6 +1824,9 @@ const app = createApp({
         ...(exportsStorage ? { storage: exportsStorage } : {}),
         logger,
       }),
+      // MOD-15-API-06a (P-0854): journal categories and authors; rule 16's guarded link check.
+      collections: postgresCmsCollectionsStore(adminDatabase),
+      linkChecker: createLinkChecker(),
     },
   },
 });

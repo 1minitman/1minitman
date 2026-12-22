@@ -62,11 +62,14 @@ import {
 } from '../modules/catalogues';
 import {
   mountCmsAdminRoutes,
+  mountCmsCollectionAdminRoutes,
   mountCmsMediaAdminRoutes,
   mountCmsSettingsAdminRoutes,
+  type CmsCollectionsStore,
   type CmsMediaService,
   type CmsSettingsStore,
   type CmsStore,
+  type LinkChecker,
 } from '../modules/cms';
 import { mountEventRoutes, type EventIngest } from '../modules/analytics';
 import { mountCallRoutes, type CallRoutesDeps } from '../modules/calls';
@@ -600,7 +603,14 @@ export interface SurfaceDeps {
     scopesOf?: (adminId: string) => Promise<Scope[]>;
   };
   /** MOD-15-API-02: the A28 pages, sections and blocks store. */
-  cms?: { store?: CmsStore; settings?: CmsSettingsStore; media?: CmsMediaService };
+  cms?: {
+    store?: CmsStore;
+    settings?: CmsSettingsStore;
+    media?: CmsMediaService;
+    /** MOD-15-API-06a (P-0854): journal categories and authors, and rule 16's link check. */
+    collections?: CmsCollectionsStore;
+    linkChecker?: LinkChecker;
+  };
   /** MOD-15-API-08b (P-0645): the waitlist in A29. Absent: its routes answer 503. */
   waitlistAdmin?: WaitlistAdminStore;
   /**
@@ -1210,6 +1220,14 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
       ...(deps.cms?.store ? { store: deps.cms.store } : {}),
+    });
+    // MOD-15-API-06a (P-0854): A29's press link check, journal categories and authors.
+    mountCmsCollectionAdminRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.cms?.store ? { store: deps.cms.store } : {}),
+      ...(deps.cms?.collections ? { collections: deps.cms.collections } : {}),
+      ...(deps.cms?.linkChecker ? { linkChecker: deps.cms.linkChecker } : {}),
     });
     // MOD-15-API-05 (P-0769): A28's media library (upload, complete, list with usage, edit).
     mountCmsMediaAdminRoutes(router, {

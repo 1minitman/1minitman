@@ -130,6 +130,27 @@ const WorkflowColumns = {
   updated_at: Instant,
 };
 
+/** The locale columns a row-per-locale table adds to the workflow ones [SQL]. */
+const LOCALE_COLUMNS = [
+  'translation_group_id',
+  'native_reviewed_by',
+  'native_reviewed_at',
+  'fallback_to_en',
+] as const;
+
+/**
+ * The workflow columns of a content row, for the A29 collections (MOD-15-API-06a, P-0854): with
+ * the locale ones, or without them for a table that has no locale (`press_items`, GAP-MOD15-06).
+ */
+export const cmsWorkflowColumns = (localised: boolean) =>
+  localised
+    ? WorkflowColumns
+    : (Object.fromEntries(
+        Object.entries(WorkflowColumns).filter(
+          ([key]) => !(LOCALE_COLUMNS as readonly string[]).includes(key),
+        ),
+      ) as Omit<typeof WorkflowColumns, (typeof LOCALE_COLUMNS)[number]>);
+
 export const AdminCmsPageSchema = z
   .object({
     id: Uuid,

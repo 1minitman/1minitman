@@ -75,24 +75,43 @@ const P0490_PROOF = [
   "MOD-09's own tests (safety-cases/age-check.integration.test.ts)",
 ];
 /** MOD-15 A28 (MOD-15-API-02): one audit action per write; a refusal writes none. */
-const mod15 = (action: string): Row => ({
+const mod15 = (action: string, proof = 'cms/cms.integration.test.ts'): Row => ({
   module: 'MOD-15',
   writes: [[action], []],
-  proof: "MOD-15's own tests (cms/cms.integration.test.ts)",
+  proof: `MOD-15's own tests (${proof})`,
 });
-/** The writes of a content resource: create, edit, the workflow steps, restore. */
-const cmsResource = (path: string, noun: 'page' | 'block') => ({
-  [`POST /admin/v1${path}`]: mod15(`cms.${noun}.create`),
-  [`PATCH /admin/v1${path}/{id}`]: mod15(`cms.${noun}.update`),
+/**
+ * The writes of a content resource: create, edit, the workflow steps, a native review (a table
+ * with a locale), restore. The A29 collections (P-0854) prove theirs in their own test.
+ */
+const cmsResource = (
+  path: string,
+  noun: 'page' | 'block' | 'faq' | 'press' | 'article',
+  options: { localised?: boolean; proof?: string } = {},
+) => ({
+  [`POST /admin/v1${path}`]: mod15(`cms.${noun}.create`, options.proof),
+  [`PATCH /admin/v1${path}/{id}`]: mod15(`cms.${noun}.update`, options.proof),
   ...Object.fromEntries(
     ['submit', 'approve', 'return', 'publish', 'schedule', 'unpublish', 'archive'].map((step) => [
       `POST /admin/v1${path}/{id}/${step}`,
-      mod15(`cms.${noun}.${step}`),
+      mod15(`cms.${noun}.${step}`, options.proof),
     ]),
   ),
-  [`POST /admin/v1${path}/{id}/native-review`]: mod15(`cms.${noun}.native_review`),
-  [`POST /admin/v1${path}/{id}/revisions/{rev}/restore`]: mod15(`cms.${noun}.restore`),
+  ...(options.localised === false
+    ? {}
+    : {
+        [`POST /admin/v1${path}/{id}/native-review`]: mod15(
+          `cms.${noun}.native_review`,
+          options.proof,
+        ),
+      }),
+  [`POST /admin/v1${path}/{id}/revisions/{rev}/restore`]: mod15(
+    `cms.${noun}.restore`,
+    options.proof,
+  ),
 });
+/** MOD-15-API-06a (P-0854): the A29 collections' proofs. */
+const A29_COLLECTIONS = 'cms/collections.integration.test.ts';
 // MOD-05-API-04's proofs: its member-action tests, which read each action's audit rows.
 const MEMBER_ACTIONS = '../member-administration/member-actions.integration.test.ts';
 // MOD-05-API-06's proofs: the ban tests, which read the request and the executed action's rows.
@@ -1006,6 +1025,16 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   'PUT /admin/v1/cms/pages/{id}/sections': mod15('cms.page.update'),
   ...cmsResource('/cms/blocks', 'block'),
   'DELETE /admin/v1/cms/blocks/{id}': mod15('cms.block.delete'),
+  // MOD-15-API-06a (P-0854, TRX-628): the A29 collections. FAQs, press items and journal articles
+  // take the content workflow (a press item has no locale, so no native review); a link check,
+  // a category edit and an author's create or edit are one audited transaction each.
+  ...cmsResource('/cms/faqs', 'faq', { proof: A29_COLLECTIONS }),
+  ...cmsResource('/cms/press', 'press', { localised: false, proof: A29_COLLECTIONS }),
+  'POST /admin/v1/cms/press/{id}/link-check': mod15('cms.press.link_check', A29_COLLECTIONS),
+  ...cmsResource('/cms/journal/articles', 'article', { proof: A29_COLLECTIONS }),
+  'PATCH /admin/v1/cms/journal/categories/{id}': mod15('cms.category.update', A29_COLLECTIONS),
+  'POST /admin/v1/cms/authors': mod15('cms.author.create', A29_COLLECTIONS),
+  'PATCH /admin/v1/cms/authors/{id}': mod15('cms.author.update', A29_COLLECTIONS),
   // MOD-15 A28 site settings and redirects (MOD-15-API-04, P-0579, TRX-364): a settings change is
   // direct, or for maintenance and emergency_numbers a request the engine executes.
   'PUT /admin/v1/cms/settings/{key}': {
@@ -1493,7 +1522,10 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus the detection proposal and dismissal (P-0781).
     // Plus MOD-10-API-10d's A19 billing and A23 revenue export requests (P-0529).
     // Plus MOD-15-API-05's three media library writes: upload, complete and edit (P-0769).
-    expect(writes.length).toBe(268);
+    // Plus MOD-15-API-06a's 36 A29 collection writes (P-0854): 11 each for FAQs and journal
+    // articles, 10 for press items and their link check, a category edit, an author's create and
+    // edit.
+    expect(writes.length).toBe(304);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
