@@ -157,9 +157,10 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
   // admin.abuse_rule_test from 0107 (GAP-MOD09-62) and the four billing policies from 0113
   // (GAP-MOD10-09, owner 14 Dec 2026), and group_messages.user from 0134 (GAP-MOD12-04, TRX-315).
   // share.read, trusted_contacts.add and safety.help from 0141 (GAP-MOD13-07).
-  test('rate_limit_policies: the 31 policies', async () => {
+  test('rate_limit_policies: the 33 policies', async () => {
     // Seeded policies only: the API's rate-limit tests add `test.` policies while this suite runs.
-    // 0193 (P-0610, TRX-395) adds the two `public.unsubscribe.*` policies.
+    // 0193 (P-0610, TRX-395) adds the two `public.unsubscribe.*` policies; 0233 (P-0802, TRX-577)
+    // adds `privacy.request`.
     const seeded = admin.db
       .select({ key: rateLimitPolicies.key })
       .from(rateLimitPolicies)
@@ -187,6 +188,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       'otp.send.email',
       'otp.verify.email',
       'otp.verify.sms',
+      'privacy.request',
       'public.forms',
       'public.unsubscribe.ip',
       'public.unsubscribe.token',

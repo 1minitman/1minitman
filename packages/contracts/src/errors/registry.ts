@@ -166,6 +166,8 @@ export const PROBLEM_CODES = {
   deletion_state: def('domain', 409, 'refresh', 'Deletion state'),
   // P-0757 (MOD-16 rule 28): a rectified birth date would make the member under 18 at sign-up.
   minor_at_sign_up: def('domain', 409, 'never', 'Minor at sign-up'),
+  // P-0802 (MOD-16, GAP-MOD16-63): a member's privacy request of that kind is still open.
+  privacy_request_open: def('domain', 409, 'never', 'Privacy request open'),
 
   // ---- 4.6 Admin step-up and approval. The standard gives no retry class for these four
   // codes; `never` follows from the client behaviour it states (GAP-MOD00-15).

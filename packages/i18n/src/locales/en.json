@@ -293,6 +293,7 @@
   "error.onboarding_incomplete": "A few set-up steps are still open. Finish them to carry on.",
   "error.deletion_state": "Your account is set to be deleted. Cancel the deletion to continue.",
   "error.minor_at_sign_up": "This birth date would make the member under 18 when they signed up. Use the age check instead.",
+  "error.privacy_request_open": "You already have a request of this kind open. We'll answer it before you make another.",
   "error.nickname_unavailable": "Someone else is using that nickname. Try another.",
   "error.media_not_ready": "That file isn't ready yet. Try again in a moment.",
   "error.upload_mismatch": "That upload didn't arrive whole. Try uploading it again.",
