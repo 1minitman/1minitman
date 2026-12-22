@@ -13,6 +13,7 @@ import { sql } from 'drizzle-orm';
 import postgres from 'postgres';
 import { messageView } from './application/chat';
 import { bodyHash, postgresChatReader, postgresSendStore } from './index';
+import { mediaNotReady } from './infrastructure/media-readiness';
 
 // The chat send on PostgreSQL (MOD-08-API-06, P-0450; TRX-257): migration 0084's send_message() and
 // record_message_failure() called as the member, through the store the API uses. Idempotency under
@@ -520,7 +521,27 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
         false,
       );
       expect(await notReady(await asset(me, { moderation: 'rejected' }))).toBe(false);
-      expect(await notReady(await asset(ada, { status: 'processing' }))).toBe(false);
+      // A rejected voice note with no transcript is never sendable: 422, not a retry.
+      expect(
+        await notReady(
+          await asset(me, { kind: 'chat_voice', moderation: 'rejected', transcript: null }),
+        ),
+      ).toBe(false);
+      expect(
+        await notReady(
+          await asset(me, { kind: 'chat_voice', status: 'rejected', transcript: null }),
+        ),
+      ).toBe(false);
+      const adas = await asset(ada, { status: 'processing' });
+      expect(await notReady(adas)).toBe(false);
+      // Not by the own-read policy alone: the helper names the sender itself, so another member's
+      // asset still on its way is no 409 (no existence oracle) even where the row can be read.
+      const unscoped = (memberId: string) =>
+        admin.db.transaction((tx) =>
+          mediaNotReady(tx, memberId, [adas], ['chat_image', 'chat_voice']),
+        );
+      expect(await unscoped(ada)).toBe(true);
+      expect(await unscoped(me)).toBe(false);
       expect(await notReady(await asset(me, { kind: 'voice_intro', moderation: 'pending' }))).toBe(
         false,
       );

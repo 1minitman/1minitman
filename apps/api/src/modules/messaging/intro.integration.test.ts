@@ -460,6 +460,14 @@ describe.skipIf(!memberUrl || !adminUrl)('intro open and message on PostgreSQL',
     );
     expect(await send(await asset(i.a, { moderation: 'rejected' }))).toBe('validation');
     expect(await send(await asset(i.b, { moderation: 'pending' }))).toBe('validation');
+    expect(await send(await asset(i.b, { status: 'processing' }))).toBe('validation');
+    // A rejected voice intro with no transcript is never sendable: 422, not a retry.
+    expect(await send(await asset(i.a, { moderation: 'rejected', transcript: null }))).toBe(
+      'validation',
+    );
+    expect(await send(await asset(i.a, { status: 'rejected', transcript: null }))).toBe(
+      'validation',
+    );
     expect(await send(await asset(i.a, { kind: 'chat_voice', moderation: 'pending' }))).toBe(
       'validation',
     );
