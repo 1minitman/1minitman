@@ -160,13 +160,17 @@ BEGIN
          WHERE user_id = p_user AND kind = v_kind::media_kind_t AND hidden_reason IS NULL;
       END IF;
       CONTINUE WHEN v_free = 0;
+      -- Locked and limited once, in a CTE: as a FROM subquery a generic plan may rescan it per
+      -- row, skip the rows this statement already changed, and take more than the limit (#786).
+      WITH back AS MATERIALIZED (
+        SELECT media_id FROM public.profile_media
+         WHERE user_id = p_user AND kind = v_kind::media_kind_t
+           AND hidden_reason = 'plan_lapsed'
+         ORDER BY position, media_id
+         LIMIT v_free
+         FOR UPDATE)
       UPDATE public.profile_media pm SET hidden_reason = NULL, hidden_until = NULL
-        FROM (SELECT media_id FROM public.profile_media
-               WHERE user_id = p_user AND kind = v_kind::media_kind_t
-                 AND hidden_reason = 'plan_lapsed'
-               ORDER BY position, media_id
-               LIMIT v_free
-               FOR UPDATE) back
+        FROM back
        WHERE pm.user_id = p_user AND pm.media_id = back.media_id;
     END LOOP;
   END IF;
@@ -182,14 +186,18 @@ BEGIN
        WHERE user_id = p_user AND holds_slot AND read_only_reason IS NULL AND hidden_at IS NULL;
     END IF;
     IF v_free IS DISTINCT FROM 0 THEN
+      -- Locked and limited once, in a CTE: as a FROM subquery a generic plan may rescan it per
+      -- row, skip the rows this statement already changed, and take more than the limit (#786).
+      WITH back AS MATERIALIZED (
+        SELECT p.conversation_id FROM public.conversation_participants p
+          JOIN public.conversations c ON c.id = p.conversation_id
+         WHERE p.user_id = p_user AND p.holds_slot AND p.hidden_at IS NULL
+           AND p.read_only_reason = 'plan_lapsed'
+         ORDER BY c.last_message_at DESC NULLS LAST, p.conversation_id
+         LIMIT v_free
+         FOR UPDATE OF p)
       UPDATE public.conversation_participants cp SET read_only_reason = NULL
-        FROM (SELECT p.conversation_id FROM public.conversation_participants p
-                JOIN public.conversations c ON c.id = p.conversation_id
-               WHERE p.user_id = p_user AND p.holds_slot AND p.hidden_at IS NULL
-                 AND p.read_only_reason = 'plan_lapsed'
-               ORDER BY c.last_message_at DESC NULLS LAST, p.conversation_id
-               LIMIT v_free
-               FOR UPDATE OF p) back
+        FROM back
        WHERE cp.user_id = p_user AND cp.conversation_id = back.conversation_id;
     END IF;
   END IF;

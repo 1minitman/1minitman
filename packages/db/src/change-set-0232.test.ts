@@ -188,6 +188,35 @@ describe.skipIf(!ready)('migration 0232: a lapse hides, a grant shows again (rul
     expect(convs.map((c) => result.restored[c])).toEqual([null, null, 'plan_lapsed']);
   });
 
+  test('rule 11: a grant shows again only up to the limit: the limited rows are taken once, never rescanned (#786 CI)', async () => {
+    // CI once opened every lapsed conversation where the limit left room for one: as a FROM
+    // subquery, `LIMIT … FOR UPDATE` may be rescanned per row on a generic plan (plpgsql's after
+    // a few calls), skipping the rows the statement already changed. Forced here, every run.
+    const id = await member();
+    const clips = await slots(id, 'clip', 3);
+    const convs = await conversations(id, 3);
+    const result = await rolledBack(owner, async (tx) => {
+      await tx`SET LOCAL plan_cache_mode = force_generic_plan`;
+      const setLimits = (n: number) => tx`
+        UPDATE role_entitlements SET value = to_jsonb(${n}::int)
+         WHERE role = 'ACTIVE' AND entitlement_key IN ('chat.open_conversations', 'media.clips_max')`;
+      await setLimits(1);
+      await tx`SELECT apply_plan_lapse(${id}::uuid, 'gold'::plan_t, 'ACTIVE'::member_role_t)`;
+      await setLimits(2);
+      await tx`SELECT restore_plan_lapsed(${id}::uuid, 'ACTIVE'::member_role_t)`;
+      const media = Object.fromEntries((await mediaOf(tx, id)).map((m) => [m.id, m.reason]));
+      return { media, convs: await readOnlyOf(tx, id) };
+    });
+    expect(clips.map((c) => result.media[c])).toEqual([null, null, 'plan_lapsed']);
+    expect(convs.map((c) => result.convs[c])).toEqual([null, null, 'plan_lapsed']);
+    // The plan that rescans needs other statistics than this database's, so the shape is pinned
+    // too: both limited, locked selections run once, in a materialized CTE, never as FROM (…).
+    const [fn] = await owner<{ body: string }[]>`
+      SELECT pg_get_functiondef('restore_plan_lapsed(uuid, member_role_t)'::regprocedure) AS body`;
+    expect(fn!.body.match(/WITH back AS MATERIALIZED \(/g)?.length).toBe(2);
+    expect(fn!.body).not.toMatch(/FROM \(SELECT[^;]*LIMIT v_free/);
+  });
+
   test('rule 10: a saved BL6 choice is kept as chosen, until its hide_until; the partner is never made read-only', async () => {
     const id = await member();
     const photosMax = (await limitOf('ACTIVE', 'media.photos_max'))!;
