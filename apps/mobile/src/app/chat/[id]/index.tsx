@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Alert, FlatList, KeyboardAvoidingView, Platform, Pressable, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ImageAttach } from '@/components/chat/chat-images';
+import { VoiceRecorder } from '@/components/chat/voice-note';
 import {
   MessageRow,
   PendingRow,
@@ -24,6 +25,8 @@ import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
 import { realtime } from '@/lib/realtime/realtime';
 import { ME_KEY, SETTINGS_KEY, settingsCalls } from '@/lib/settings';
 import {
+  CHAT_VOICE_MAX_DEFAULT,
+  ChatVoiceMaxSchema,
   IMAGES_MAX_DEFAULT,
   ImagesMaxSchema,
   MEDIA_WAITS_MS,
@@ -86,6 +89,8 @@ export default function ChatScreen() {
 
   const [text, setText] = useState('');
   const [images, setImages] = useState<string[]>([]);
+  const [voiceOpen, setVoiceOpen] = useState(false);
+  const voiceMaxS = useConfig('chat.voice_max_seconds', ChatVoiceMaxSchema, CHAT_VOICE_MAX_DEFAULT);
   const imagesMax = useConfig('chat.images_per_message_max', ImagesMaxSchema, IMAGES_MAX_DEFAULT);
   const dataSaver =
     useQuery({ queryKey: SETTINGS_KEY, queryFn: settingsCalls.settings }).data?.data_saver ?? false;
@@ -181,12 +186,15 @@ export default function ChatScreen() {
       } catch (thrown) {
         const error = toAppError(thrown);
         const wait = MEDIA_WAITS_MS[attempt];
-        if (!item.images?.length || !mayBeProcessing(error)) {
+        if ((!item.images?.length && !item.voice) || !mayBeProcessing(error)) {
           refused(error);
           return;
         }
         if (wait === undefined) {
-          mark('failed', t('chat.image.stillProcessing'));
+          mark(
+            'failed',
+            t(item.voice ? 'chat.voice.stillProcessing' : 'chat.image.stillProcessing'),
+          );
           return;
         }
         mark('processing', null);
@@ -445,6 +453,37 @@ export default function ChatScreen() {
             {t('chat.offline')}
           </Text>
         ) : null}
+        {voiceOpen ? (
+          <VoiceRecorder
+            kind="chat_voice"
+            capMs={voiceMaxS * 1000}
+            online={online !== false}
+            testID="chat.voice"
+            onCancel={() => setVoiceOpen(false)}
+            onUploaded={(mediaId) => {
+              setVoiceOpen(false);
+              stopTyping();
+              const reply = replyTo?.id ?? null;
+              setReplyTo(null);
+              void deliver({
+                clientMsgId: uuidv7(),
+                body: '',
+                replyTo: reply,
+                voice: mediaId,
+                status: 'sending',
+                error: null,
+              });
+            }}
+          />
+        ) : (
+          <Button
+            label={t('chat.voice.open')}
+            variant="ghost"
+            testID="chat.voice.open"
+            disabled={online === false}
+            onPress={() => setVoiceOpen(true)}
+          />
+        )}
         <ImageAttach
           images={images}
           max={imagesMax}
