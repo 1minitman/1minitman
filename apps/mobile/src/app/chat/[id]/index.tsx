@@ -58,7 +58,8 @@ type Row = { pending: PendingMessage } | { message: Message };
  * of the composer; without `chat.full` the Black Badge line does (D15 is not built, GAP-MOD07-37).
  * The header's name and photo come from the chats list, and Report and Block need its row
  * (GAP-MOD08-63: the thread does not carry the other member; no verified mark until P-0837).
- * Not here: effects (P-0836), calls, presence, the safe-date bar, attachments (P-0817), D10.
+ * "Details" opens D10 (P-0814). Not here: effects (P-0836), calls, presence, the safe-date bar,
+ * attachments (P-0817).
  */
 export default function ChatScreen() {
   const t = useTranslate();
@@ -238,6 +239,13 @@ export default function ChatScreen() {
       <Text variant="title" className="flex-1" numberOfLines={1} accessibilityRole="header">
         {name}
       </Text>
+      <Button
+        label={t('chat.details')}
+        accessibilityLabel={fillMessage(t('chat.detailsFor'), { name })}
+        variant="ghost"
+        testID="chat.details"
+        onPress={() => router.push(`/chat/${id}/details`)}
+      />
       {row ? (
         <Button
           label={t('chat.options')}
