@@ -175,16 +175,54 @@ test('error: says why and retries', async () => {
   expect(screen.getByText('Amaka')).toBeOnTheScreen();
 });
 
-test('load more appends the next page; offline it is off', async () => {
+const twoPages = () =>
   calls.conversations.mockImplementation(async (cursor) =>
     cursor ? pageOf([row(3)]) : pageOf([row(1)], { next_cursor: 'k1', has_more: true }),
   );
+
+test('load more appends the next page', async () => {
+  twoPages();
   await open();
   await act(async () => fireEvent.press(screen.getByTestId('chats.more')));
   for (let i = 0; i < 3; i += 1) await act(() => new Promise((r) => setTimeout(r, 0)));
   expect(calls.conversations).toHaveBeenLastCalledWith('k1');
   expect(screen.getByText('Chidi')).toBeOnTheScreen();
   expect(screen.queryByTestId('chats.more')).toBeNull();
+});
+
+test('load more is off while offline', async () => {
+  twoPages();
+  await open();
+  expect(screen.getByTestId('chats.more')).toBeEnabled();
+  await act(async () => useNetworkStore.setState({ online: false }));
+  expect(screen.getByTestId('chats.more')).toBeDisabled();
+});
+
+test('a conversation event after load more starts again from a fresh first page', async () => {
+  twoPages();
+  await open();
+  await act(async () => fireEvent.press(screen.getByTestId('chats.more')));
+  for (let i = 0; i < 3; i += 1) await act(() => new Promise((r) => setTimeout(r, 0)));
+  expect(screen.getByText('Chidi')).toBeOnTheScreen();
+  await act(async () => mockBus.emit('message.new', { message: {} }));
+  for (let i = 0; i < 3; i += 1) await act(() => new Promise((r) => setTimeout(r, 0)));
+  expect(calls.conversations).toHaveBeenLastCalledWith();
+  expect(screen.getByText('Amaka')).toBeOnTheScreen();
+  expect(screen.queryByText('Chidi')).toBeNull();
+  expect(screen.getByTestId('chats.more')).toBeOnTheScreen();
+});
+
+test('unread counts above 99 show as 99+', async () => {
+  calls.conversations.mockResolvedValue(
+    pageOf([row(1, { unread_count: 99 }), row(2, { unread_count: 100 })]),
+  );
+  await open();
+  expect(screen.getByTestId(`chats.unread.${row(1).conversation_id}`)).toHaveTextContent('99', {
+    exact: true,
+  });
+  expect(screen.getByTestId(`chats.unread.${row(2).conversation_id}`)).toHaveTextContent('99+', {
+    exact: true,
+  });
 });
 
 test('offline keeps the last list read, with its age', async () => {
