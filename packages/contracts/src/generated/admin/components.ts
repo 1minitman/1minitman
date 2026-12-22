@@ -1591,6 +1591,19 @@ export interface components {
             /** Format: date-time */
             explained_at: string;
         };
+        AdminBillingExport: {
+            /** @enum {string} */
+            kind: "transactions" | "subscriptions" | "invoices";
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+            /** @enum {string} */
+            format: "csv";
+            reason: string;
+            /** Format: uuid */
+            approver_id?: string;
+        };
         AdminRefundCreate: {
             /** Format: uuid */
             transaction_id: string;
@@ -7427,6 +7440,17 @@ export interface components {
                 refunds_usd_cents: number;
             }[];
             include_sandbox: boolean;
+        };
+        AdminRevenueExport: {
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+            /** @default false */
+            include_sandbox: boolean;
+            /** @enum {string} */
+            format: "csv";
+            reason: string;
         };
         AdminReportPage: {
             items: components["schemas"]["AdminReport"][];

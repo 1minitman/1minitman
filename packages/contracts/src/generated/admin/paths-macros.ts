@@ -15,7 +15,7 @@ export interface paths {
         };
         /**
          * Safety macros
-         * @description For the decision panel’s picker; using one still needs the reviewer to confirm.
+         * @description For the decision panel’s picker (`cases.read`) and the safety macros page (`macros.manage`, P-0819); either one. Using a macro still needs the reviewer to confirm.
          */
         get: {
             parameters: {

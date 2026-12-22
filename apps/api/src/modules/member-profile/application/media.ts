@@ -141,9 +141,9 @@ export const createMediaService = (deps: MediaServiceDeps) => {
       const limits = await limitsOf(tx);
       const own = limitsOfKind(limits, request.kind);
       if (!own) {
-        // P-0503 (PLACEHOLDER): no evidence limit is invented; an owner sets them.
+        // P-0503, P-0803: no limit is invented for an optional kind; until it is set, 503.
         throw new ProblemError('dependency_unavailable', {
-          detail: 'evidence upload limits are not set',
+          detail: `${request.kind} upload limits are not set`,
         });
       }
       if (!own.mimeTypes.includes(mimeType)) {

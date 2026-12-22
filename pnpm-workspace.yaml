@@ -38,11 +38,18 @@ catalog:
   '@hookform/resolvers': ^7.0.0
 
 # Security overrides (Dependabot alerts 1 and 2; cross-spawn GHSA-ghv9-86vm-4v8m via eslint).
-# All are development tools only.
+# All are development tools only. plist (GHSA-rwwr-mcmf-whxp, uncontrolled recursion; P-0821) is
+# build-time only: Expo's config plugins reach it through xcode > simple-plist when they write the
+# native projects. plist 5 is ESM-only; simple-plist's `require` loads it on Node >= 22.12.
+# parse5 (GHSA-wp8c-jm64-5g84; P-0821) is test tooling only: jest-expo's jsdom environment
+# (jsdom 26 and @types/jsdom). parse5 8 is ESM-only; jsdom 26's `require` loads it on Node >= 22.12.
 overrides:
   '@esbuild-kit/core-utils>esbuild': ^0.25.0
   '@expo/fingerprint>minimatch': ^11.0.1
   cross-spawn: ^7.1.2
+  'simple-plist>plist': ^5.0.1
+  '@types/jsdom>parse5': ^8.1.1
+  'jsdom@26>parse5': ^8.1.1
 
 # pnpm 10 runs install scripts only for packages listed here.
 onlyBuiltDependencies:

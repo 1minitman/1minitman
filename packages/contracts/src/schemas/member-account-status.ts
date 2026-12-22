@@ -9,8 +9,11 @@ import { boundedText } from './text';
 // session). The value lists (restriction kinds and scopes, appeal statuses) are `safety.ts`'s, which
 // mirror the database ([SQL] restriction_kind_t, appeal_status_t, ck_restr_scope).
 
-/** What H6 and AS1 offer, from the account's state. */
-export const ACCOUNT_STATUS_ACTIONS = ['appeal', 'export', 'help', 'sign_out'] as const;
+/**
+ * What H6, AS1 and AS2 offer, from the account's state. `delete` (AS2, P-0801; GAP-MOD16-33):
+ * `POST /v1/me/deletion`, open to active and restricted members only.
+ */
+export const ACCOUNT_STATUS_ACTIONS = ['appeal', 'export', 'help', 'sign_out', 'delete'] as const;
 
 /** `appeals.text` (CHECK `char_length` 1–1500: code points, as `boundedText` counts). */
 export const AppealTextSchema = boundedText({ min: 1, max: 1500, multiline: true });

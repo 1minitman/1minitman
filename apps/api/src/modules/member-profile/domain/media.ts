@@ -1,7 +1,9 @@
 import {
   MEDIA_MAX_BYTES_CEILING,
+  MESSAGING_UPLOAD_KINDS,
   PROFILE_UPLOAD_KINDS,
   type MediaUploadKind,
+  type MessagingUploadKind,
   type ProfileUploadKind,
 } from '@1minitman/contracts';
 
@@ -30,6 +32,8 @@ export interface UploadLimits {
   maxBytes: Record<ProfileUploadKind, number>;
   /** The `evidence` entries (P-0503, GAP-MOD04-27, PLACEHOLDER): null while an owner has not set them. */
   evidence: KindLimits | null;
+  /** The messaging kinds' entries (P-0803): each null while it is not set (503 for that kind). */
+  messaging: Record<MessagingUploadKind, KindLimits | null>;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -67,14 +71,23 @@ export const parseUploadLimits = (mimeTypes: unknown, maxBytes: unknown): Upload
     limits.maxBytes[kind] = own.maxBytes;
   }
   limits.evidence = kindLimits(mimeTypes, maxBytes, 'evidence');
+  limits.messaging = {} as UploadLimits['messaging'];
+  for (const kind of MESSAGING_UPLOAD_KINDS) {
+    limits.messaging[kind] = kindLimits(mimeTypes, maxBytes, kind);
+  }
   return limits;
 };
 
-/** The limits of `kind`, or null for evidence while its entries are not set. */
+const isMessagingKind = (kind: string): kind is MessagingUploadKind =>
+  (MESSAGING_UPLOAD_KINDS as readonly string[]).includes(kind);
+
+/** The limits of `kind`, or null for evidence or a messaging kind while its entries are not set. */
 export const limitsOfKind = (limits: UploadLimits, kind: MediaUploadKind): KindLimits | null =>
   kind === 'evidence'
     ? limits.evidence
-    : { mimeTypes: limits.mimeTypes[kind], maxBytes: limits.maxBytes[kind] };
+    : isMessagingKind(kind)
+      ? limits.messaging[kind]
+      : { mimeTypes: limits.mimeTypes[kind], maxBytes: limits.maxBytes[kind] };
 
 /** A whole number from config, or `fallback` when the key is not set or not one. */
 export const wholeNumber = (value: unknown, fallback: number, min = 0): number =>

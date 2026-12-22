@@ -738,8 +738,11 @@ describe.skipIf(!ready)('migration 0154: the paths the review of #549 pinned', (
   test('accepting a new time: refused once it has passed; keeps the meet-up’s own length; supersedes every other pending proposal', async () => {
     const seen = await rolledBack(async (tx) => {
       const w = await world(tx);
-      // Three hours long, not the default.
-      const id = String(await date(tx, w, w.A, { starts: inHours(24), ends: inHours(27) }));
+      // Three hours long, not the default. Both ends from one clock reading (P-0745): two calls of
+      // inHours() could straddle a millisecond and make the length 3 h + 1 ms.
+      const t0 = Date.now();
+      const at = (h: number) => new Date(t0 + h * HOUR).toISOString();
+      const id = String(await date(tx, w, w.A, { starts: at(24), ends: at(27) }));
       const mine = String(await propose(tx, w.A, id, inHours(28)));
       const theirs = String(await propose(tx, w.B, id, inHours(40)));
       // An older pending proposal of A's, as a second device might leave it.

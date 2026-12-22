@@ -9,7 +9,7 @@ import {
   adminUserRoles,
   adminUsers,
 } from '@1minitman/db/schema';
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import postgres from 'postgres';
 import { createApp } from '../../app';
 import { createAdminGuards } from '../../platform/auth';
@@ -17,6 +17,7 @@ import { testAppDeps } from '../../platform/observability/test-support';
 import type { ObjectRef, ObjectStorage } from '../../platform/storage';
 import { createAdminAccess, type AdminAccess } from '../admin-access';
 import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
+import { billingExportExecutor } from './infrastructure/billing-exports';
 import {
   createAdminBillingStore,
   createAdminBillingWrites,
@@ -55,9 +56,17 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
   let reconciler: Who;
   let pricer: Who;
   let approver: Who;
+  let exporter: Who;
+  let exportApprover: Who;
+  let countryExporter: Who;
+  let revenueAnalyst: Who;
   let n = 0;
 
-  const makeAdmin = async (label: string, permissions: string[]): Promise<Who> => {
+  const makeAdmin = async (
+    label: string,
+    permissions: string[],
+    scope: { kind: 'global' } | { kind: 'country'; value: string } = { kind: 'global' },
+  ): Promise<Who> => {
     const adminId = await withAdminTx(database, async (tx) => {
       const [role] = await tx
         .insert(adminRoles)
@@ -82,9 +91,12 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
           passwordSetAt: new Date(),
         })
         .returning({ id: adminUsers.id });
-      await tx
-        .insert(adminUserRoles)
-        .values({ adminId: user!.id, roleId: role!.id, scopeKind: 'global' });
+      await tx.insert(adminUserRoles).values({
+        adminId: user!.id,
+        roleId: role!.id,
+        scopeKind: scope.kind,
+        ...(scope.kind === 'country' ? { scopeValue: scope.value } : {}),
+      });
       await tx.insert(adminMfaFactors).values({
         adminId: user!.id,
         kind: 'totp',
@@ -158,6 +170,19 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
     reconciler = await makeAdmin('reconciler', ['billing.reconcile']);
     pricer = await makeAdmin('pricer', ['billing.read', 'plans.manage']);
     approver = await makeAdmin('approver', ['billing.read', 'plans.manage', 'approvals.decide']);
+    exporter = await makeAdmin('exporter', ['billing.read', 'billing.export']);
+    exportApprover = await makeAdmin('exapprover', [
+      'billing.read',
+      'billing.export',
+      'approvals.decide',
+    ]);
+    // P-0529: billing.export held only through a country-scope grant (with users.read, which
+    // that scope allows): billing has no country scope, so it never counts.
+    countryExporter = await makeAdmin('ngexporter', ['users.read', 'billing.export'], {
+      kind: 'country',
+      value: 'NG',
+    });
+    revenueAnalyst = await makeAdmin('revanalyst', ['analytics.read', 'analytics.export']);
     app = makeApp(true);
     bare = makeApp(false);
   });
@@ -189,6 +214,9 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
           sql`DELETE FROM webhook_events WHERE id = ANY(${`{${webhooks.join(',')}}`}::uuid[])`,
         );
       }
+      // P-0529: queued exports go, so no later worker suite claims them.
+      await tx.execute(sql`DELETE FROM admin_exports
+                            WHERE requested_by = ANY(${`{${admins.join(',')}}`}::uuid[])`);
       await tx.delete(adminUserRoles).where(inArray(adminUserRoles.adminId, admins));
       await tx.delete(adminRolePermissions).where(inArray(adminRolePermissions.roleId, roleIds));
       await tx.delete(adminRoles).where(inArray(adminRoles.id, roleIds));
@@ -986,5 +1014,134 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
                         WHERE role = 'ACTIVE' AND entitlement_key = 'chat.read_receipts'`),
       );
     }
+  });
+
+  // ---------------------------------------------------------------- P-0529: exports
+
+  const exportsOf = async (where: SQL) =>
+    (
+      await database.db.execute<{
+        id: string;
+        requested_by: string;
+        permission_key: string;
+        approval_id: string | null;
+        module: string;
+        kind: string;
+        filters: Json;
+        format: string;
+        status: string;
+      }>(sql`
+        SELECT id::text AS id, requested_by::text AS requested_by, permission_key,
+               approval_id::text AS approval_id, module, kind, filters, format, status::text AS status
+          FROM admin_exports WHERE ${where} ORDER BY created_at`)
+    ).map((r) => ({ ...r }));
+  const decideAs = (who: Who, approvalId: string) =>
+    access.approvals.approve(
+      {
+        caller: { ip: '203.0.113.9', userAgent: 'billing-test' },
+        adminId: who.adminId,
+        sessionId: who.sessionId,
+      },
+      approvalId,
+      null,
+    );
+  const exportRequest = {
+    kind: 'transactions',
+    from: '2026-01-01',
+    to: '2026-03-31',
+    format: 'csv',
+    reason,
+  };
+
+  test('A19 export: asked for approval, queued for the requester once a second holder approves; a retry files nothing more', async () => {
+    for (const bad of [
+      { ...exportRequest, kind: 'webhooks' },
+      { ...exportRequest, format: 'xlsx' },
+      { ...exportRequest, from: '2025-01-01', to: '2026-03-31' },
+      { ...exportRequest, from: '2026-04-01' },
+    ]) {
+      const refused = await send(exporter, 'POST', '/billing/exports', bad);
+      expect([refused.status, reasonOf(refused.body)]).toEqual([422, 'validation']);
+    }
+    const asked = await send(exporter, 'POST', '/billing/exports', exportRequest);
+    expect(asked.status).toBe(202);
+    const approvalId = asked.body.approval_id as string;
+    const filed = sql`approval_id = ${approvalId}::uuid`;
+    // Nothing is queued before the approval.
+    expect(await exportsOf(filed)).toEqual([]);
+    expect(await decideAs(exportApprover, approvalId)).toMatchObject({ ok: true });
+    const [row, ...more] = await exportsOf(filed);
+    expect(more).toEqual([]);
+    expect(row).toMatchObject({
+      // The requester's file, not the approver's.
+      requested_by: exporter.adminId,
+      permission_key: 'billing.export',
+      module: 'A19',
+      kind: 'billing_transactions',
+      filters: { from: '2026-01-01', to: '2026-03-31' },
+      format: 'csv',
+      status: 'queued',
+    });
+    expect(await actionsOf(approvalId)).toEqual([
+      'approval.approve',
+      'approval.execute',
+      'billing.export',
+      'billing.export.request',
+    ]);
+    // A retried execution of the same approval files no second export.
+    await withAdminTx(database, (tx) =>
+      billingExportExecutor.execute(tx, {
+        approvalId,
+        targetId: null,
+        change: { kind: 'transactions', from: '2026-01-01', to: '2026-03-31', format: 'csv' },
+      } as never),
+    );
+    expect(await exportsOf(filed)).toHaveLength(1);
+    // Decided once: a second approval is refused and files nothing.
+    expect(await decideAs(exportApprover, approvalId)).toMatchObject({ ok: false });
+    expect(await exportsOf(filed)).toHaveLength(1);
+  });
+
+  test('A19 export: billing.export held through a country scope never counts: refused, nothing asked or queued', async () => {
+    const refused = await send(countryExporter, 'POST', '/billing/exports', exportRequest);
+    // The scope check answers not_found, never permission, so scope cannot be probed (platform/auth/admin.ts).
+    expect([refused.status, reasonOf(refused.body)]).toEqual([404, 'not_found']);
+    const [asked] = await database.db.execute<{ n: number }>(sql`
+      SELECT count(*)::int AS n FROM admin_approvals
+       WHERE requested_by = ${countryExporter.adminId}::uuid`);
+    expect(asked!.n).toBe(0);
+    expect(await exportsOf(sql`requested_by = ${countryExporter.adminId}::uuid`)).toEqual([]);
+  });
+
+  test('A23 export: daily totals queued at once under a reason, audited; analytics.export only', async () => {
+    const body = {
+      from: '2026-01-01',
+      to: '2026-01-31',
+      include_sandbox: true,
+      format: 'csv',
+      reason,
+    };
+    const { reason: _reason, ...noReason } = body;
+    const missing = await send(revenueAnalyst, 'POST', '/reports/revenue/exports', noReason);
+    expect([missing.status, reasonOf(missing.body)]).toEqual([422, 'validation']);
+    const outsiderTry = await send(exporter, 'POST', '/reports/revenue/exports', body);
+    expect([outsiderTry.status, reasonOf(outsiderTry.body)]).toEqual([403, 'permission']);
+    const queued = await send(revenueAnalyst, 'POST', '/reports/revenue/exports', body);
+    expect(queued.status).toBe(202);
+    expect(queued.body).toMatchObject({
+      module: 'A23',
+      kind: 'revenue_daily',
+      format: 'csv',
+      status: 'queued',
+      filters: { from: '2026-01-01', to: '2026-01-31', include_sandbox: true },
+    });
+    const [row] = await exportsOf(sql`id = ${queued.body.id as string}::uuid`);
+    expect(row).toMatchObject({
+      requested_by: revenueAnalyst.adminId,
+      permission_key: 'analytics.export',
+      approval_id: null,
+    });
+    const audited = await auditOf(queued.body.id as string);
+    expect(audited).toEqual(['billing.revenue.export']);
   });
 });
