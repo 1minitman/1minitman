@@ -122,6 +122,12 @@ export const readProfile = async (database: Database, memberId: string) => ({
     sql`SELECT country, position, added_at FROM international_countries
          WHERE user_id = ${memberId}::uuid ORDER BY position`,
   ),
+  // P-0832 (GAP-MOD11-62): the announcements the member dismissed, by id and time (migration 0031).
+  announcement_dismissals: await rows(
+    database,
+    sql`SELECT announcement_id::text AS announcement_id, dismissed_at FROM announcement_dismissals
+         WHERE user_id = ${memberId}::uuid ORDER BY dismissed_at, announcement_id`,
+  ),
 });
 
 /** The member's profile photos: metadata for `photos.json`, and each file's object key. */
