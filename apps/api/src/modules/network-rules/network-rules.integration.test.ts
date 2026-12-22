@@ -17,7 +17,7 @@ import { testAppDeps } from '../../platform/observability/test-support';
 import { createAdminAccess, type AdminAccess } from '../admin-access';
 import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
 import { createIpRuleReads, registerIpRuleExecutors } from './index';
-import { freeOctet } from './network-bands.test-support';
+import { HELD_THIRDS, freeOctet } from './network-bands.test-support';
 
 // MOD-17-API-04 on PostgreSQL (P-0773, TRX-548): IP rules through the app on the admin login, with
 // MOD-01's approval engine. MOD-17 plan rules 1–5 and 9 and the coordinator's rulings of 21 Dec
@@ -162,7 +162,14 @@ describe.skipIf(!ready)('IP rules on PostgreSQL (MOD-17-API-04)', () => {
     database = createDatabase({ url: adminUrl ?? '', surface: 'admin', appEnv: 'local', max: 4 });
     access = createAdminAccess({ appEnv: 'local', database });
     registerIpRuleExecutors(access.approvalRegistry);
-    octet = await freeOctet(database, 2, 110, 14);
+    octet = freeOctet(
+      (await withAdminTx(database, (tx) => tx.execute(HELD_THIRDS))) as unknown as {
+        third: number;
+      }[],
+      2,
+      110,
+      14,
+    );
     requester = await makeAdmin(
       'requester',
       await role('lists', ['security.ip_lists', 'network.read']),

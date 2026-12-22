@@ -18,7 +18,7 @@ import { createAdminAccess, type AdminAccess } from '../admin-access';
 import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
 import { registerPlatformExecutors } from '../platform-config';
 import { createDetectionStore, createIpRuleReads, registerIpRuleExecutors } from './index';
-import { freeOctet } from './network-bands.test-support';
+import { HELD_THIRDS, freeOctet } from './network-bands.test-support';
 
 // MOD-17-API-04, second part, on PostgreSQL (P-0781, TRX-556): detections, proposals, dismissal and
 // responses through the app on the admin login, with MOD-01's engine and the two response
@@ -184,7 +184,14 @@ describe.skipIf(!ready)('detections and responses on PostgreSQL (MOD-17-API-04)'
     access = createAdminAccess({ appEnv: 'local', database });
     registerIpRuleExecutors(access.approvalRegistry);
     registerPlatformExecutors(access.approvalRegistry);
-    octet = await freeOctet(database, 130, 240, 8);
+    octet = freeOctet(
+      (await withAdminTx(database, (tx) => tx.execute(HELD_THIRDS))) as unknown as {
+        third: number;
+      }[],
+      130,
+      240,
+      8,
+    );
     responder = await makeAdmin(
       'responder',
       await role('respond', ['network.respond', 'network.read']),
