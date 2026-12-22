@@ -6870,6 +6870,87 @@ export interface components {
             /** Format: uuid */
             approver_id?: string;
         };
+        AdminNetworkRollups: {
+            /** Format: date-time */
+            from: string;
+            /** Format: date-time */
+            to: string;
+            /** @enum {string} */
+            bucket: "minute" | "hour" | "day";
+            /** @enum {string} */
+            group_by: "none" | "route" | "country" | "platform" | "status_class";
+            series: components["schemas"]["AdminNetworkRollupPoint"][];
+            totals: components["schemas"]["AdminNetworkRollupTotal"][];
+        };
+        /** @description Merged over minutes and groups: `p50_ms` is the requests-weighted mean of the minute medians (an approximation), `p95_ms` and `p99_ms` the highest minute value; none is an exact percentile of the range. */
+        AdminNetworkRollupPoint: {
+            requests: number;
+            errors: number;
+            rate_limited: number;
+            p50_ms: number | null;
+            p95_ms: number | null;
+            p99_ms: number | null;
+            /** Format: date-time */
+            bucket_start: string;
+            group: string | null;
+        };
+        /** @description Merged over minutes and groups: `p50_ms` is the requests-weighted mean of the minute medians (an approximation), `p95_ms` and `p99_ms` the highest minute value; none is an exact percentile of the range. */
+        AdminNetworkRollupTotal: {
+            requests: number;
+            errors: number;
+            rate_limited: number;
+            p50_ms: number | null;
+            p95_ms: number | null;
+            p99_ms: number | null;
+            group: string | null;
+        };
+        AdminNetworkSamplePage: {
+            items: components["schemas"]["AdminNetworkSample"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminNetworkSample: {
+            /** Format: date-time */
+            at: string;
+            method: string;
+            route_key: string;
+            status: number;
+            latency_ms: number;
+            platform: string | null;
+            app_version: string | null;
+            ip_prefix: string | null;
+            error_code: string | null;
+            country: string | null;
+            asn: number | null;
+            user_agent_family: string | null;
+        };
+        AdminNetworkTop: {
+            /** Format: date-time */
+            from: string;
+            /** Format: date-time */
+            to: string;
+            /** @enum {string} */
+            dimension: "ip_prefix" | "asn" | "country" | "route" | "user_agent";
+            items: components["schemas"]["AdminNetworkTopItem"][];
+        };
+        AdminNetworkTopItem: {
+            key: string;
+            requests: number;
+            errors: number;
+            rate_limited: number;
+            status_4xx: number;
+            status_5xx: number;
+            bytes_out: number;
+            risk: components["schemas"]["AdminNetworkRisk"];
+        };
+        AdminNetworkRisk: {
+            risky_ips: number;
+            max_risk_score: number | null;
+            any_vpn: boolean;
+            any_hosting: boolean;
+        } | null;
         AdminNetworkStreamEvent: {
             /** @enum {string} */
             type: "network.sample";
