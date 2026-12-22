@@ -164,12 +164,12 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   // MOD-10 A21 changes (MOD-10-API-10c, P-0528, TRX-311): approval-gated (plans.manage).
   'POST /admin/v1/prices': gated(
     'billing.price.create',
-    `${BILLING}A21 price change: approved by a second admin, one new version with the current store id; a retry writes nothing`,
+    `${BILLING}rule 17: A21 price change: approved by a second admin, one new version with the current store id; a retry writes nothing`,
     'MOD-10',
   ),
   'POST /admin/v1/prices/{id}/close': gated(
     'billing.price.close',
-    `${BILLING}A21 price change: approved by a second admin, one new version with the current store id; a retry writes nothing`,
+    `${BILLING}rule 17: A21 price change: approved by a second admin, one new version with the current store id; a retry writes nothing`,
     'MOD-10',
   ),
   'PUT /admin/v1/entitlements/matrix': gated(

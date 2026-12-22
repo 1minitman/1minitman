@@ -80,7 +80,13 @@ export const memberInvoicePdfRoute = createRoute({
 // routes answer only a web-app session (403 `web_only` unless the session's client is `web`;
 // P-0593 closed GAP-MOD10-50). Nothing here takes card data: the member pays on Flutterwave's hosted checkout.
 
-const IDEMPOTENT = ['idempotency_key_reused', 'idempotency_in_progress'] as const;
+// P-0818 (MOD-10 rule 20): a missing key is 400 `idempotency_key_required` on every route here; it
+// was answered but never declared, so the response check flagged it.
+const IDEMPOTENT = [
+  'idempotency_key_required',
+  'idempotency_key_reused',
+  'idempotency_in_progress',
+] as const;
 const member = {
   tags: ['Member billing'],
   security: MEMBER_TOKEN_SECURITY,

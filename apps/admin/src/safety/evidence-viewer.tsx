@@ -6,6 +6,7 @@ import { api } from '../lib/api';
 import { t, type MessageKey } from '../lib/i18n';
 import { call, problemMessage, problemOf } from '../lib/problem';
 import { LIMITS } from '../lib/rbac';
+import type { AppealDetail, AppealEvidence } from '../lib/appeals';
 import { callSummary, mediaExpired, type AdminReport, type ReportEvidence } from '../lib/reports';
 
 // A14's evidence viewer (MOD-09-ADM-02, P-0791; rules 16–17; admin spec A14; coordinator,
@@ -18,31 +19,77 @@ import { callSummary, mediaExpired, type AdminReport, type ReportEvidence } from
 // API gives them) is tiled over every pane; there is no download (no links to the media, no drag,
 // no context menu). Hidden or unfocused, it blurs, and only a click shows it again, so a window
 // focused by a screenshot tool reveals nothing.
+//
+// P-0793 (coordinator, 22 Dec 2026): the same viewer opens an appeal's screenshots
+// (`POST /appeals/{id}/evidence`, audited `appeal.evidence.view`), with the same guarantees.
+
+/** Whose frozen evidence the launcher opens. */
+export type EvidenceSource =
+  { kind: 'report'; report: AdminReport } | { kind: 'appeal'; appeal: AppealDetail };
+
+/** An appeal's screenshot, as the viewer shows it beside a report's items. */
+type AppealItem = AppealEvidence['items'][number] & { kind: 'appeal_screenshot' };
+type ViewerItem = ReportEvidence['items'][number] | AppealItem;
+
+/** What the viewer shows, from either source. */
+export interface ViewerEvidence {
+  ref: string;
+  watermark: { display_name: string; opened_at: string };
+  idle_close_minutes: number;
+  items: ViewerItem[];
+}
+
+const fromReport = (evidence: ReportEvidence): ViewerEvidence => ({
+  ref: evidence.public_ref,
+  watermark: evidence.watermark,
+  idle_close_minutes: evidence.idle_close_minutes,
+  items: evidence.items,
+});
+
+const fromAppeal = (evidence: AppealEvidence, ref: string): ViewerEvidence => ({
+  ref,
+  watermark: evidence.watermark,
+  idle_close_minutes: evidence.idle_close_minutes,
+  items: evidence.items.map((item) => ({ ...item, kind: 'appeal_screenshot' as const })),
+});
+
+const sourceOf = (source: EvidenceSource) =>
+  source.kind === 'report'
+    ? { id: source.report.id, ref: source.report.public_ref, count: source.report.evidence_count }
+    : { id: source.appeal.id, ref: source.appeal.public_ref, count: source.appeal.evidence_count };
 
 const ACTIVITY = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart'] as const;
 
-export function EvidenceLauncher({ report }: { report: AdminReport }) {
+export function EvidenceLauncher({ source }: { source: EvidenceSource }) {
+  const { id, ref, count } = sourceOf(source);
   const stepUp = useStepUp();
   const [asking, setAsking] = useState(false);
   const [round, setRound] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
-  const [evidence, setEvidence] = useState<ReportEvidence | undefined>();
+  const [evidence, setEvidence] = useState<ViewerEvidence | undefined>();
 
   const open = async (reason: string) => {
     setBusy(true);
     setError(undefined);
     try {
-      const answer = (await stepUp.run(
+      const answer = await stepUp.run(
         () =>
-          call(
-            api.POST('/admin/v1/reports/{id}/evidence', {
-              params: { path: { id: report.id } },
-              body: { reason },
-            } as never),
-          ),
+          source.kind === 'report'
+            ? call(
+                api.POST('/admin/v1/reports/{id}/evidence', {
+                  params: { path: { id } },
+                  body: { reason },
+                } as never),
+              ).then((body) => fromReport(body as ReportEvidence))
+            : call(
+                api.POST('/admin/v1/appeals/{id}/evidence', {
+                  params: { path: { id } },
+                  body: { reason },
+                } as never),
+              ).then((body) => fromAppeal(body as AppealEvidence, ref)),
         t('admin.evidence.open'),
-      )) as ReportEvidence;
+      );
       setAsking(false);
       setEvidence(answer);
     } catch (failure) {
@@ -82,9 +129,7 @@ export function EvidenceLauncher({ report }: { report: AdminReport }) {
           </Button>
         )}
       </div>
-      <p className="mt-1 text-body-sm text-fg-2">
-        {t('admin.evidence.count', { count: report.evidence_count })}
-      </p>
+      <p className="mt-1 text-body-sm text-fg-2">{t('admin.evidence.count', { count })}</p>
       {error ? (
         <div className="mt-2" data-testid="evidence.error">
           <Notice tone="error" title={error} />
@@ -100,7 +145,7 @@ export function EvidenceLauncher({ report }: { report: AdminReport }) {
           if (!next && !busy) setAsking(false);
         }}
         title={t('admin.evidence.open')}
-        description={t('admin.evidence.open_body', { ref: report.public_ref })}
+        description={t('admin.evidence.open_body', { ref })}
         reason={{
           label: t('admin.evidence.reason'),
           requirement: t('admin.evidence.reason_requirement'),
@@ -121,7 +166,7 @@ export function EvidenceViewer({
   evidence,
   onClose,
 }: {
-  evidence: ReportEvidence;
+  evidence: ViewerEvidence;
   onClose: () => void;
 }) {
   const [blurred, setBlurred] = useState(false);
@@ -175,7 +220,7 @@ export function EvidenceViewer({
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <p className="text-body-sm text-fg-2">
           {t('admin.evidence.viewing', {
-            ref: evidence.public_ref,
+            ref: evidence.ref,
             minutes: evidence.idle_close_minutes,
           })}
         </p>
@@ -250,8 +295,34 @@ function Labelled({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function EvidenceItem({ item, now }: { item: ReportEvidence['items'][number]; now: number }) {
+function EvidenceItem({ item, now }: { item: ViewerItem; now: number }) {
   const label = t(`admin.evidence.kind_${item.kind}` as MessageKey);
+  if (item.kind === 'appeal_screenshot') {
+    const expired = mediaExpired(item.media, now);
+    return (
+      <Labelled label={label}>
+        {item.caption ? (
+          <p className="mb-1 text-body-sm whitespace-pre-wrap" data-testid="evidence.caption">
+            {item.caption}
+          </p>
+        ) : null}
+        {expired || !item.media.url ? (
+          <p className="text-body-sm" data-testid="evidence.media_expired">
+            {t('admin.evidence.media_expired')}
+          </p>
+        ) : (
+          <img
+            src={item.media.url}
+            alt={label}
+            draggable={false}
+            referrerPolicy="no-referrer"
+            className="max-h-96 max-w-full rounded-sm"
+            data-testid="evidence.media"
+          />
+        )}
+      </Labelled>
+    );
+  }
   if (item.messages) {
     return (
       <Labelled label={label}>

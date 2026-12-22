@@ -6,19 +6,22 @@ import {
   useReduceMotion,
   useThemeColor,
 } from '@1minitman/ui-native';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Image, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
+import { CONVERSATIONS_KEY, FRESH_MATCHES_KEY } from '@/lib/chats';
 import { playChime } from '@/lib/chime';
 import { discoveryCalls, timeLeft } from '@/lib/discovery';
 import { messageKeyFor, toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
 import { messageOr, useTranslate } from '@/lib/i18n';
+import { introCalls } from '@/lib/intros';
+import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
 import { SETTINGS_KEY, settingsCalls } from '@/lib/settings';
 
 /**
@@ -29,8 +32,10 @@ import { SETTINGS_KEY, settingsCalls } from '@/lib/settings';
  * it is not announced every minute. "Keep browsing" goes back to the deck.
  * The match chime plays once with it when the member has sounds on (`sounds_enabled`, off by
  * default; plan §3.3 and §7 D5), and the silent switch silences it (P-0668, GAP-MOD07-38).
- * Not here yet: "Skip intro, open chat" (MOD-08's chat) and the maybe match's two sides (MF1,
- * MOD-07-MOB-08); a maybe reads as one here.
+ * "Start your intro" opens D6, and "Skip intro, open chat" (P-0812) shows with `chat.skip_intro`
+ * (Premium and Gold): it opens the chat (D9) or says why not
+ * (`conversation_limit`; D15 is not built, GAP-MOD07-37). Not here yet: the maybe match's two
+ * sides (MF1, MOD-07-MOB-08); a maybe reads as one here.
  */
 export default function MatchScreen() {
   const t = useTranslate();
@@ -43,6 +48,11 @@ export default function MatchScreen() {
     queryKey: ['discovery', 'match', id],
     queryFn: () => discoveryCalls.match(id),
   });
+  const entitlements = useQuery({ queryKey: ENTITLEMENTS_KEY, queryFn: profileCalls.entitlements });
+  const queryClient = useQueryClient();
+  const [skipping, setSkipping] = useState(false);
+  const [skipFailed, setSkipFailed] = useState<string | null>(null);
+  const [fairUse, setFairUse] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const enter = useSharedValue(still ? 1 : 0);
 
@@ -108,8 +118,27 @@ export default function MatchScreen() {
     );
   }
 
-  const { other, kind, intro_expires_at } = match.data;
+  const { other, kind, intro_expires_at, intro_session_id: sessionId } = match.data;
   const left = timeLeft(intro_expires_at, now);
+  const canSkip = sessionId !== null && entitlements.data?.entitlements['chat.skip_intro'] === true;
+
+  const skip = async () => {
+    if (!sessionId || skipping) return;
+    setSkipping(true);
+    setSkipFailed(null);
+    try {
+      const result = await introCalls.skip(sessionId);
+      void queryClient.invalidateQueries({ queryKey: FRESH_MATCHES_KEY });
+      void queryClient.invalidateQueries({ queryKey: CONVERSATIONS_KEY });
+      // The Gold fair-use notice is shown before leaving; otherwise straight to the chat.
+      if (result.notice) setFairUse(result.conversation_id);
+      else router.replace(`/chat/${result.conversation_id}`);
+    } catch (thrown) {
+      setSkipFailed(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+    } finally {
+      setSkipping(false);
+    }
+  };
   return (
     <SafeAreaView
       className="flex-1 items-center justify-center gap-5 bg-bg px-6"
@@ -134,11 +163,44 @@ export default function MatchScreen() {
       <Text muted testID="match.countdown">
         {fillMessage(t('match.countdown'), left)}
       </Text>
-      <Button
-        label={t('match.keepBrowsing')}
-        testID="match.keepBrowsing"
-        onPress={() => router.back()}
-      />
+      {fairUse !== null ? (
+        <>
+          <Text muted testID="match.fairUse">
+            {t('chat.fair_use')}
+          </Text>
+          <Button
+            label={t('intro.toChat')}
+            testID="match.toChat"
+            onPress={() => router.replace(`/chat/${fairUse}`)}
+          />
+        </>
+      ) : (
+        <View className="w-full gap-3">
+          {sessionId ? (
+            <Button
+              label={t('match.startIntro')}
+              testID="match.startIntro"
+              onPress={() => router.push(`/intro/${match.data.id}`)}
+            />
+          ) : null}
+          {canSkip ? (
+            <Button
+              label={t('match.skipIntro')}
+              variant="secondary"
+              testID="match.skipIntro"
+              disabled={skipping}
+              onPress={() => void skip()}
+            />
+          ) : null}
+          {skipFailed ? <ErrorText testID="match.skipFailed">{skipFailed}</ErrorText> : null}
+          <Button
+            label={t('match.keepBrowsing')}
+            variant={sessionId ? 'secondary' : 'primary'}
+            testID="match.keepBrowsing"
+            onPress={() => router.back()}
+          />
+        </View>
+      )}
     </SafeAreaView>
   );
 }

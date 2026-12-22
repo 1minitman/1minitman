@@ -106,7 +106,7 @@ function ReportPage() {
         </p>
       )}
       {holds('conversations.read_reported') ? (
-        <EvidenceLauncher key={report.id} report={report} />
+        <EvidenceLauncher key={report.id} source={{ kind: 'report', report }} />
       ) : (
         <p className="mt-3 text-body-sm text-fg-2" data-testid="evidence.no_permission">
           {t('admin.evidence.no_permission')}
@@ -452,13 +452,13 @@ function DuplicateForm({ report }: { report: AdminReport }) {
   const [primary, setPrimary] = useState('');
   const [reason, setReason] = useState('');
   const [shown, setShown] = useState(false);
-  const [noPrimary, setNoPrimary] = useState(false);
+  const [refused, setRefused] = useState<'no_primary' | 'self' | undefined>();
   const send = async () => {
     setShown(true);
-    setNoPrimary(false);
+    setRefused(undefined);
     if (primary.trim() === '' || !reasonOk(reason)) return;
     const outcome = await actions.duplicate(primary, reason);
-    if (outcome === 'no_primary') setNoPrimary(true);
+    if (outcome === 'no_primary' || outcome === 'self') setRefused(outcome);
   };
   return (
     <Panel title={t('admin.reports.duplicate')} testId="report.duplicate">
@@ -467,11 +467,13 @@ function DuplicateForm({ report }: { report: AdminReport }) {
         required
         hint={t('admin.reports.primary_hint')}
         error={
-          noPrimary
-            ? t('admin.reports.no_primary')
-            : shown && primary.trim() === ''
-              ? t('admin.reports.primary_missing')
-              : undefined
+          refused === 'self'
+            ? t('admin.reports.primary_self')
+            : refused === 'no_primary'
+              ? t('admin.reports.no_primary')
+              : shown && primary.trim() === ''
+                ? t('admin.reports.primary_missing')
+                : undefined
         }
       >
         {(control) => (
@@ -481,7 +483,7 @@ function DuplicateForm({ report }: { report: AdminReport }) {
             placeholder="R-1042"
             onChange={(event) => {
               setPrimary(event.target.value);
-              setNoPrimary(false);
+              setRefused(undefined);
             }}
             data-testid="report.primary_ref"
           />

@@ -351,6 +351,7 @@ export {
   addTrustedContact,
   removeTrustedContact,
   answerCheckin,
+  recordMeetupFeedback,
   raiseEscalation,
   snoozeCheckin,
   cancelMeetup,

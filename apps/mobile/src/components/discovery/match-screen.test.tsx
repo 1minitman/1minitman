@@ -2,10 +2,13 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { AccessibilityInfo } from 'react-native';
 import MatchScreen from '@/app/match/[id]';
+import { CONVERSATIONS_KEY, FRESH_MATCHES_KEY } from '@/lib/chats';
 import { discoveryCalls, type MatchSummary } from '@/lib/discovery';
 import { AppError } from '@/lib/errors';
 import { SETTINGS_KEY } from '@/lib/settings';
 import { useHaptic } from '@/lib/haptics';
+import { introCalls } from '@/lib/intros';
+import { profileCalls } from '@/lib/profile';
 
 // MOD-07-MOB-07 (P-0677): D5 against a stand-in API and router.
 const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn() };
@@ -27,8 +30,39 @@ jest.mock('@/lib/discovery', () => ({
   ...jest.requireActual('@/lib/discovery'),
   discoveryCalls: { deck: jest.fn(), react: jest.fn(), undo: jest.fn(), match: jest.fn() },
 }));
+jest.mock('@/lib/profile', () => ({
+  ...jest.requireActual('@/lib/profile'),
+  profileCalls: { entitlements: jest.fn() },
+}));
+jest.mock('@/lib/intros', () => ({
+  ...jest.requireActual('@/lib/intros'),
+  introCalls: { open: jest.fn(), sendText: jest.fn(), decide: jest.fn(), skip: jest.fn() },
+}));
 
 const match = jest.mocked(discoveryCalls.match);
+const entitlements = jest.mocked(profileCalls.entitlements);
+const skip = jest.mocked(introCalls.skip);
+const SID = '0190f0f0-0000-7000-8000-0000000000b1';
+const CONV = '0190f0f0-0000-7000-8000-00000000c001';
+const plan = (skipIntro: boolean) =>
+  ({
+    role: 'member',
+    plan: skipIntro ? 'gold' : 'basic',
+    is_verified: true,
+    is_restricted: false,
+    entitlements: { 'chat.skip_intro': skipIntro },
+  }) as never;
+const problem = (reason: string, status: number) =>
+  new AppError({
+    reason,
+    status,
+    requestId: 'req-1',
+    retry: 'never',
+    fields: [],
+    upsell: null,
+    until: null,
+    retryAfterSeconds: null,
+  });
 const inHours = (hours: number, minutes: number) =>
   new Date(Date.now() + hours * 3_600_000 + minutes * 60_000 + 30_000).toISOString();
 const VIEW = (extra: Partial<MatchSummary> = {}): MatchSummary => ({
@@ -67,6 +101,8 @@ const open = async () => {
 beforeEach(() => {
   jest.clearAllMocks();
   match.mockReset();
+  skip.mockReset();
+  entitlements.mockResolvedValue(plan(false));
   mockSettings.mockResolvedValue({ sounds_enabled: true });
   jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
 });
@@ -192,5 +228,82 @@ describe('D5 It’s a match', () => {
     match.mockReturnValue(new Promise<MatchSummary>(() => {}));
     await open();
     expect(screen.getByTestId('match.loading')).toBeOnTheScreen();
+  });
+
+  it('with an intro: Start opens D6; Keep browsing is the second choice', async () => {
+    match.mockResolvedValue(VIEW({ intro_session_id: SID }));
+    await open();
+    await fireEvent.press(await screen.findByTestId('match.startIntro'));
+    expect(mockRouter.push).toHaveBeenCalledWith('/intro/0190f0f0-0000-7000-8000-0000000000a9');
+    expect(screen.getByTestId('match.keepBrowsing')).toBeOnTheScreen();
+    expect(screen.queryByTestId('match.skipIntro')).toBeNull();
+  });
+
+  it('without an intro session there is nothing to start or skip', async () => {
+    match.mockResolvedValue(VIEW());
+    entitlements.mockResolvedValue(plan(true));
+    await open();
+    expect(await screen.findByTestId('match.keepBrowsing')).toBeOnTheScreen();
+    await waitFor(() => expect(entitlements).toHaveBeenCalled());
+    expect(screen.queryByTestId('match.startIntro')).toBeNull();
+    expect(screen.queryByTestId('match.skipIntro')).toBeNull();
+  });
+
+  it('Skip (chat.skip_intro) opens the chat (D9) and reads both lists again', async () => {
+    match.mockResolvedValue(VIEW({ intro_session_id: SID }));
+    entitlements.mockResolvedValue(plan(true));
+    skip.mockResolvedValue({ outcome: 'skipped_to_chat', conversation_id: CONV });
+    const client = await open();
+    const invalidate = jest.spyOn(client, 'invalidateQueries');
+    await fireEvent.press(await screen.findByTestId('match.skipIntro'));
+    await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith(`/chat/${CONV}`));
+    expect(skip).toHaveBeenCalledWith(SID);
+    expect(invalidate.mock.calls.map(([filters]) => filters?.queryKey)).toEqual([
+      FRESH_MATCHES_KEY,
+      CONVERSATIONS_KEY,
+    ]);
+  });
+
+  it('Skip past the Gold soft cap shows the fair-use notice before leaving', async () => {
+    match.mockResolvedValue(VIEW({ intro_session_id: SID }));
+    entitlements.mockResolvedValue(plan(true));
+    skip.mockResolvedValue({
+      outcome: 'skipped_to_chat',
+      conversation_id: CONV,
+      notice: { key: 'chat.fair_use' },
+    });
+    await open();
+    await fireEvent.press(await screen.findByTestId('match.skipIntro'));
+    expect(await screen.findByTestId('match.fairUse')).toHaveTextContent(
+      /opened a lot of new chats/,
+    );
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId('match.toChat'));
+    expect(mockRouter.replace).toHaveBeenCalledWith(`/chat/${CONV}`);
+  });
+
+  it('Skip waits for the entitlements: none while they load or when they fail', async () => {
+    match.mockResolvedValue(VIEW({ intro_session_id: SID }));
+    entitlements.mockReturnValue(new Promise(() => {}));
+    await open();
+    expect(await screen.findByTestId('match.startIntro')).toBeOnTheScreen();
+    expect(screen.queryByTestId('match.skipIntro')).toBeNull();
+    await screen.unmount();
+    entitlements.mockRejectedValue(problem('internal', 500));
+    await open();
+    expect(await screen.findByTestId('match.startIntro')).toBeOnTheScreen();
+    await waitFor(() => expect(entitlements).toHaveBeenCalledTimes(2));
+    expect(screen.queryByTestId('match.skipIntro')).toBeNull();
+  });
+
+  it('a refused Skip says why and stays', async () => {
+    match.mockResolvedValue(VIEW({ intro_session_id: SID }));
+    entitlements.mockResolvedValue(plan(true));
+    skip.mockRejectedValue(problem('conversation_limit', 403));
+    await open();
+    await fireEvent.press(await screen.findByTestId('match.skipIntro'));
+    expect(await screen.findByTestId('match.skipFailed')).toBeOnTheScreen();
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+    expect(screen.getByTestId('match.skipIntro')).toBeEnabled();
   });
 });

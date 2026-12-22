@@ -19,6 +19,7 @@ import { ruleActionLabel, ruleKindLabel } from '../safety/rule-labels';
 import { ruleListQuery } from '../safety/rule-queries';
 import { PageHeader } from '../shell/page-header';
 import { breadcrumbsFor } from '../shell/page-title';
+import { useValidSearch } from '../lib/route-search';
 
 // Admin spec A17 `/safety/rules` (MOD-09-ADM-04, P-0792; MOD-09 plan §4.3, rules 28–31): the
 // abuse rules, by key (or by hits, or the latest change), with the filters in the URL. Each row
@@ -34,9 +35,7 @@ const PAGE_SIZE = 50;
 
 function Rules() {
   const navigate = Route.useNavigate();
-  // Read again through ruleSearch: the router keeps parameters the root route saw, so a stray or
-  // bad one in the URL would otherwise reach the API.
-  const search = ruleSearch(Route.useSearch());
+  const search = useValidSearch(Route);
   const { holds } = useHolds();
   const [cursors, setCursors] = useState<string[]>([]);
   const cursor = cursors.at(-1);

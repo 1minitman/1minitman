@@ -851,7 +851,7 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
          ORDER BY p.version`)
     ).map((r) => ({ ...r }));
 
-  test('A21 price change: approved by a second admin, one new version with the current store id; a retry writes nothing', async () => {
+  test('rule 17: A21 price change: approved by a second admin, one new version with the current store id; a retry writes nothing', async () => {
     const before = await versions('premium_monthly', 'flutterwave');
     const open = before.find((v) => v.open)!;
     try {

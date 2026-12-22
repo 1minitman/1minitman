@@ -3,6 +3,7 @@ import { Link, createFileRoute } from '@tanstack/react-router';
 import { AuthFrame } from '../auth/auth-frame';
 import { t, type MessageKey } from '../lib/i18n';
 import { SIGNED_OUT_REASONS, type SignedOutReason } from '../lib/session-redirect';
+import { useValidSearch } from '../lib/route-search';
 
 const isReason = (value: unknown): value is SignedOutReason =>
   (SIGNED_OUT_REASONS as readonly unknown[]).includes(value);
@@ -33,7 +34,7 @@ const TEXT: Record<SignedOutReason, { title: MessageKey; body: MessageKey }> = {
 function SignedOut() {
   // Checked again here: the address bar can hold anything, and an unknown reason is plain
   // "signed out".
-  const search = Route.useSearch();
+  const search = useValidSearch(Route);
   const reason = isReason(search.reason) ? search.reason : 'signed-out';
   const text = TEXT[reason];
   return (
