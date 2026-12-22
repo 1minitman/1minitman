@@ -47,6 +47,8 @@ export interface DirectSpecSend {
   note: string;
   /** The same key for every try of one Direct Spec, so a retry is never a second request. */
   idempotencyKey: string;
+  /** A reply to one of the member's prompt answers (P-0840). */
+  promptAnswerId?: string | null;
 }
 
 export interface RequestsCalls {
@@ -65,7 +67,11 @@ export const createRequestsCalls = (client: RequestsClient): RequestsCalls => ({
       (
         await client.POST('/v1/direct-specs', {
           params: { header: { 'idempotency-key': spec.idempotencyKey } },
-          body: { target_id: spec.targetId, note: spec.note },
+          body: {
+            target_id: spec.targetId,
+            note: spec.note,
+            ...(spec.promptAnswerId ? { prompt_answer_id: spec.promptAnswerId } : {}),
+          },
         })
       ).data,
     ),

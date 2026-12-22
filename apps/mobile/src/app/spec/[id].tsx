@@ -180,7 +180,18 @@ export default function SpecProfileScreen() {
           ) : null}
           {profile.bio ? <Text testID="spec.bio">{profile.bio}</Text> : null}
           {profile.clip ? <SpecClip clip={profile.clip} name={profile.nickname} /> : null}
-          <SpecPrompts prompts={profile.prompts} />
+          <SpecPrompts
+            prompts={profile.prompts}
+            onReply={
+              canDirectSpec
+                ? (prompt) =>
+                    router.push({
+                      pathname: '/direct-spec/[userId]',
+                      params: { userId: profile.user_id, promptAnswerId: prompt.id },
+                    })
+                : undefined
+            }
+          />
           <Chips label={t('spec.shared')} items={profile.shared_specs} testID="spec.shared" />
           <Chips label={t('spec.interests')} items={profile.interests} testID="spec.interests" />
           {failure ? <ErrorText testID="spec.failure">{failure}</ErrorText> : null}

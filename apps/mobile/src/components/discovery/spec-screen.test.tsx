@@ -268,6 +268,35 @@ describe('D4 a spec profile', () => {
     expect(mockPlayer.play).toHaveBeenCalledTimes(1);
   });
 
+  it('with Gold each answer can be replied to with a Direct Spec (P-0840); without it, no reply', async () => {
+    const prompt = {
+      id: '0190f0f0-0000-7000-8000-00000000a001',
+      position: 1,
+      prompt_id: 1,
+      text_key: 'pm8.prompt',
+      kind: 'text' as const,
+      text: 'Jollof, always.',
+      voice_url: null,
+      voice_url_expires_at: null,
+      voice_duration_ms: null,
+    };
+    calls.spec.mockResolvedValue({ ...PROFILE, prompts: [prompt] });
+    await open();
+    await screen.findByText('Amaka, 27');
+    expect(screen.queryByTestId('spec.prompt.reply.1')).toBeNull();
+    await screen.unmount();
+    entitlements.mockResolvedValue(plan(20));
+    await open();
+    await screen.findByText('Amaka, 27');
+    const reply = await screen.findByTestId('spec.prompt.reply.1');
+    expect(reply.props.accessibilityLabel).toMatch(/^Reply to “.+” with a Direct Spec$/);
+    await fireEvent.press(reply);
+    expect(mockRouter.push).toHaveBeenCalledWith({
+      pathname: '/direct-spec/[userId]',
+      params: { userId: ID, promptAnswerId: prompt.id },
+    });
+  });
+
   it('a playing voice answer offers Stop; no prompts, no section', async () => {
     mockStatus.playing = true;
     calls.spec.mockResolvedValue({
