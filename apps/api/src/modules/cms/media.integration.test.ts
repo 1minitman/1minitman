@@ -363,6 +363,29 @@ describe.skipIf(!ready)('the media library on PostgreSQL (P-0769)', () => {
     }
   });
 
+  test('complete: each check has its own cause: a changed byte after a good header is hash_mismatch, a matching hash of bytes that are not the declared type is type_mismatch (#807 review)', async () => {
+    // (a) The PNG header intact, one later byte changed: the signature passes, the digest does not.
+    const altered = PNG.slice();
+    altered[15] = altered[15]! ^ 0xff;
+    // (b) Not a PNG at all, declared as one with its own true hash: the digest passes, the
+    // signature does not.
+    const notPng = new Uint8Array(PNG.length).fill(7);
+    for (const [bytes, declared, cause] of [
+      [altered, sha(PNG), 'hash_mismatch'],
+      [notPng, sha(notPng), 'type_mismatch'],
+    ] as const) {
+      const { body } = await upload({ sha256: declared });
+      const id = String(body.media_id);
+      const key = `cms/${id}/hero.png`;
+      objects.put(key, bytes, 'image/png');
+      const res = await complete(id);
+      expect(res.status).toBe(409);
+      expect(await json(res)).toMatchObject({ reason: 'upload_mismatch', cause });
+      expect(objects.has(key)).toBe(false);
+      expect((await stored(id)).status).toBe('rejected');
+    }
+  });
+
   test('usage: a block’s content and a page’s og image name the item; the list counts them, the read lists them', async () => {
     const id = await readyItem();
     const [block] = (await database.db.execute(sql`
