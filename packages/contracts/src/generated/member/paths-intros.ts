@@ -130,7 +130,7 @@ export interface paths {
         put?: never;
         /**
          * Send the one intro message: text or voice note (D6, MF2)
-         * @description One per member per session (`UNIQUE (intro_session_id, sender_id)`; 409 `already_sent`). Text at most `intro.text_max_chars` (ceiling 1,000), or a completed `voice_intro` upload at most `intro.voice_max_seconds` (ceiling 20 s): 422 `validation` with field code `too_long`. 422 `safety_filter` when the filter refuses it; 409 `conversation_not_live` when the intro is not live (rule 3).
+         * @description One per member per session (`UNIQUE (intro_session_id, sender_id)`; 409 `already_sent`). Text at most `intro.text_max_chars` (ceiling 1,000), or a completed `voice_intro` upload at most `intro.voice_max_seconds` (ceiling 20 s): 422 `validation` with field code `too_long`. 422 `safety_filter` when the filter refuses it; 409 `conversation_not_live` when the intro is not live (rule 3). 409 `media_not_ready` while the voice note is still being processed, moderated or transcribed (P-0862); 422 for one rejected, of another kind or not the member’s.
          */
         post: {
             parameters: {
@@ -192,7 +192,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `already_sent`: Already sent; `conversation_not_live`: Conversation not live */
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `already_sent`: Already sent; `conversation_not_live`: Conversation not live; `media_not_ready`: Media not ready */
                 409: {
                     headers: {
                         [name: string]: unknown;

@@ -13,6 +13,7 @@ import { ProblemError } from '../../../platform/errors';
 import type { SignedMedia } from '../application/chat-ports';
 import { messageSurface } from '../domain/send';
 import type { SignChatMedia } from './chat-media';
+import { mediaNotReady } from './media-readiness';
 import type { Logger } from '../../../platform/logger';
 import type { AbuseRuleEvaluator } from '../../member-identity';
 import {
@@ -380,6 +381,12 @@ export const createIntroService = (deps: IntroServiceDeps): IntroService => {
           // A `warn_receiver` rule stores it marked, so the receiver can be warned (rule 14).
           if (check.matches.some((m) => m.action === 'warn_receiver')) verdict = 'warned';
         } else {
+          // P-0862 (GAP-MOD08-67): a voice note still on its way (processing, moderation pending
+          // or flagged, no transcript yet) is 409 media_not_ready; the 422s below stay for one
+          // that is not the member's, not a voice intro, or rejected.
+          if (await mediaNotReady(tx, memberId, [input.media_id], ['voice_intro'])) {
+            throw new ProblemError('media_not_ready');
+          }
           // Only a processed, moderated recording of the member's own reaches the other member.
           const [media] = await tx.execute<{
             duration_ms: number | null;
@@ -387,7 +394,11 @@ export const createIntroService = (deps: IntroServiceDeps): IntroService => {
           }>(sql`
             SELECT duration_ms, transcript FROM media_assets
              WHERE id = ${input.media_id}::uuid AND user_id = ${memberId}::uuid
-               AND kind = 'voice_intro' AND status = 'active' AND deleted_at IS NULL`);
+               AND kind = 'voice_intro' AND status = 'active' AND deleted_at IS NULL
+               -- P-0862: approved only, as send_message() asks of a chat attachment; an active
+               -- recording whose moderation rejected it was accepted before (send_intro_message
+               -- checks ownership and kind only).
+               AND moderation_status = 'approved'`);
           if (!media || media.duration_ms === null) {
             throw new ProblemError('validation', {
               errors: [
@@ -407,7 +418,7 @@ export const createIntroService = (deps: IntroServiceDeps): IntroService => {
             });
           }
           // P-0804: checked by its transcript as intro text is (rule 14, message_early), at every
-          // send; with no transcript yet it cannot be sent.
+          // send. Past the readiness check a missing transcript cannot happen; kept as a guard.
           if (media.transcript === null) {
             throw new ProblemError('validation', {
               errors: [

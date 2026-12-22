@@ -331,6 +331,10 @@ export const MessageAttachmentSchema = z
       .min(0)
       .max(MESSAGE_ATTACHMENTS_MAX - 1),
     url: z.url().nullable(),
+    /** When `url` lapses (P-0862, GAP-MOD08-67); null when there is no URL. */
+    url_expires_at: z.iso.datetime().nullable(),
+    /** A voice note's length in milliseconds (P-0862); null for an image or when not signed. */
+    duration_ms: z.number().int().nonnegative().nullable(),
   })
   .openapi('MessageAttachment');
 

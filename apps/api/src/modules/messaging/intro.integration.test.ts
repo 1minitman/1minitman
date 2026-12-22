@@ -403,7 +403,7 @@ describe.skipIf(!memberUrl || !adminUrl)('intro open and message on PostgreSQL',
     await expect(voice(two.a, 'active', 20001)).rejects.toThrow();
   });
 
-  test('GAP-MOD08-58 (MOD-08 rule 4): an uploaded voice_intro that media.process has not handled (quarantine or processing, no duration, not moderated) is refused as an intro message', async () => {
+  test('GAP-MOD08-58 (MOD-08 rule 4) and GAP-MOD08-67: an uploaded voice_intro that media.process has not handled (quarantine or processing, no duration, not moderated) is refused as an intro message, 409 media_not_ready', async () => {
     double = presenceDouble();
     const i = await live();
     for (const status of ['quarantine', 'processing']) {
@@ -415,9 +415,9 @@ describe.skipIf(!memberUrl || !adminUrl)('intro open and message on PostgreSQL',
         RETURNING id::text AS id`);
       expect(
         await refusal(service().message(i.a, i.id, { kind: 'voice', media_id: row!.id }, 'en')),
-      ).toBe('validation');
+      ).toBe('media_not_ready');
     }
-    // Already approved, with a duration and a transcript: only the status clause refuses it.
+    // Already approved, with a duration and a transcript: still processing, so not ready yet.
     const [approved] = await admin.db.execute<{ id: string }>(sql`
       INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status,
                                 moderation_status, duration_ms, transcript)
@@ -426,7 +426,51 @@ describe.skipIf(!memberUrl || !adminUrl)('intro open and message on PostgreSQL',
       RETURNING id::text AS id`);
     expect(
       await refusal(service().message(i.a, i.id, { kind: 'voice', media_id: approved!.id }, 'en')),
-    ).toBe('validation');
+    ).toBe('media_not_ready');
+    const [none] = await admin.db.execute<{ n: number }>(sql`
+      SELECT count(*)::int AS n FROM intro_messages WHERE intro_session_id = ${i.id}::uuid`);
+    expect(none!.n).toBe(0);
+  });
+
+  test('GAP-MOD08-67 (P-0862): a voice intro still on its way is 409 media_not_ready (moderation pending or flagged, no transcript); a rejected one, another member’s or another kind stays 422', async () => {
+    double = presenceDouble();
+    const i = await live();
+    const asset = async (
+      owner: string,
+      over: { kind?: string; status?: string; moderation?: string; transcript?: string | null },
+    ) => {
+      const [row] = await admin.db.execute<{ id: string }>(sql`
+        INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status, duration_ms,
+                                  face_match, moderation_status, transcript)
+        VALUES (${owner}::uuid, ${over.kind ?? 'voice_intro'}::media_kind_t,
+                ${`v/${run}/${crypto.randomUUID()}`}, 'audio/ogg', 100,
+                ${over.status ?? 'active'}::media_status_t, 8000, 'not_required',
+                ${over.moderation ?? 'approved'}::moderation_status_t,
+                ${over.transcript === undefined ? 'Hello, nice to meet you' : over.transcript})
+        RETURNING id::text AS id`);
+      return row!.id;
+    };
+    const send = async (id: string) =>
+      refusal(service().message(i.a, i.id, { kind: 'voice', media_id: id }, 'en'));
+    expect(await send(await asset(i.a, { moderation: 'pending' }))).toBe('media_not_ready');
+    expect(await send(await asset(i.a, { moderation: 'flagged' }))).toBe('media_not_ready');
+    expect(await send(await asset(i.a, { transcript: null }))).toBe('media_not_ready');
+    expect(await send(await asset(i.a, { status: 'rejected', moderation: 'rejected' }))).toBe(
+      'validation',
+    );
+    expect(await send(await asset(i.a, { moderation: 'rejected' }))).toBe('validation');
+    expect(await send(await asset(i.b, { moderation: 'pending' }))).toBe('validation');
+    expect(await send(await asset(i.b, { status: 'processing' }))).toBe('validation');
+    // A rejected voice intro with no transcript is never sendable: 422, not a retry.
+    expect(await send(await asset(i.a, { moderation: 'rejected', transcript: null }))).toBe(
+      'validation',
+    );
+    expect(await send(await asset(i.a, { status: 'rejected', transcript: null }))).toBe(
+      'validation',
+    );
+    expect(await send(await asset(i.a, { kind: 'chat_voice', moderation: 'pending' }))).toBe(
+      'validation',
+    );
     const [none] = await admin.db.execute<{ n: number }>(sql`
       SELECT count(*)::int AS n FROM intro_messages WHERE intro_session_id = ${i.id}::uuid`);
     expect(none!.n).toBe(0);
@@ -456,7 +500,7 @@ describe.skipIf(!memberUrl || !adminUrl)('intro open and message on PostgreSQL',
     } finally {
       verdict = 'clean';
     }
-    // No transcript yet: 422, nothing checked.
+    // No transcript yet: 409 media_not_ready (P-0862, GAP-MOD08-67), nothing checked.
     const waiting = await live();
     checked.length = 0;
     expect(
@@ -468,7 +512,7 @@ describe.skipIf(!memberUrl || !adminUrl)('intro open and message on PostgreSQL',
           'en',
         ),
       ),
-    ).toBe('validation');
+    ).toBe('media_not_ready');
     expect(checked).toEqual([]);
     // Warned: stored warned, as intro text is.
     verdict = 'warn';
@@ -505,7 +549,7 @@ describe.skipIf(!memberUrl || !adminUrl)('intro open and message on PostgreSQL',
           'en',
         ),
       ),
-    ).toBe('validation');
+    ).toBe('media_not_ready');
     await withSharedTablesLock(async () => {
       await setConfig('intro.voice_max_seconds', 5);
       try {
@@ -560,7 +604,15 @@ describe.skipIf(!memberUrl || !adminUrl)('intro open and message on PostgreSQL',
     await service().message(i.a, i.id, { kind: 'voice', media_id: media }, 'en');
     const signer = postgresChatSigner(database, variants);
     expect([...(await signer.attachments(i.b, [media, media]))]).toEqual([
-      [media, { url: `https://media.test/${media}`, expiresAt: '2030-01-01T00:00:00.000Z' }],
+      // P-0862: the voice note's length comes with its link (chat_media_variants, 0247).
+      [
+        media,
+        {
+          url: `https://media.test/${media}`,
+          expiresAt: '2030-01-01T00:00:00.000Z',
+          durationMs: 8000,
+        },
+      ],
     ]);
     expect((await signer.attachments(await user(), [media])).size).toBe(0);
     expect((await signer.attachments(i.b, [])).size).toBe(0);

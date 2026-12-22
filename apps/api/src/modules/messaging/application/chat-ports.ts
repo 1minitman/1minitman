@@ -4,6 +4,8 @@
 export interface SignedMedia {
   url: string;
   expiresAt: string;
+  /** A voice note's length (P-0862, from `chat_media_variants()`); null for an image. */
+  durationMs?: number | null;
 }
 
 /**

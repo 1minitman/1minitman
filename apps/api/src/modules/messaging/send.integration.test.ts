@@ -13,6 +13,7 @@ import { sql } from 'drizzle-orm';
 import postgres from 'postgres';
 import { messageView } from './application/chat';
 import { bodyHash, postgresChatReader, postgresSendStore } from './index';
+import { mediaNotReady } from './infrastructure/media-readiness';
 
 // The chat send on PostgreSQL (MOD-08-API-06, P-0450; TRX-257): migration 0084's send_message() and
 // record_message_failure() called as the member, through the store the API uses. Idempotency under
@@ -481,6 +482,74 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       const [count] = await owner<{ n: number }[]>`
         SELECT count(*)::int AS n FROM messages WHERE conversation_id = ${conv}::uuid`;
       expect(count!.n).toBe(0);
+    });
+
+    test('GAP-MOD08-67 (P-0862): mediaNotReady is true for the sender’s own chat media still on its way (processing, moderation pending or flagged, a voice note without its transcript), false for a ready one, a rejected one, another member’s or another kind', async () => {
+      const me = await member();
+      const ada = await member();
+      const asset = async (
+        owner: string,
+        over: { kind?: string; status?: string; moderation?: string; transcript?: string | null },
+      ) => {
+        const kind = over.kind ?? 'chat_image';
+        const voice = kind === 'chat_voice';
+        const [row] = await admin.db.execute<{ id: string }>(sql`
+          INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status,
+                                    moderation_status, duration_ms, transcript, face_match)
+          VALUES (${owner}::uuid, ${kind}::media_kind_t, ${`s/${run}/${crypto.randomUUID()}`},
+                  ${voice ? 'audio/mp4' : 'image/jpeg'}, 100,
+                  ${over.status ?? 'active'}::media_status_t,
+                  ${over.moderation ?? 'approved'}::moderation_status_t, ${voice ? 4000 : null},
+                  ${voice ? (over.transcript === undefined ? 'hello' : over.transcript) : null},
+                  ${kind === 'photo' ? 'match' : 'pending'}::face_match_t)
+          RETURNING id::text AS id`);
+        return row!.id;
+      };
+      const notReady = async (id: string) => store().mediaNotReady(me, [id]);
+      // Still on its way: 409.
+      expect(await notReady(await asset(me, { status: 'processing' }))).toBe(true);
+      expect(await notReady(await asset(me, { status: 'quarantine', moderation: 'pending' }))).toBe(
+        true,
+      );
+      expect(await notReady(await asset(me, { moderation: 'pending' }))).toBe(true);
+      expect(await notReady(await asset(me, { moderation: 'flagged' }))).toBe(true);
+      expect(await notReady(await asset(me, { kind: 'chat_voice', transcript: null }))).toBe(true);
+      // Ready, or never sendable (the definer's 422): false.
+      expect(await notReady(await asset(me, {}))).toBe(false);
+      expect(await notReady(await asset(me, { kind: 'chat_voice' }))).toBe(false);
+      expect(await notReady(await asset(me, { status: 'rejected', moderation: 'rejected' }))).toBe(
+        false,
+      );
+      expect(await notReady(await asset(me, { moderation: 'rejected' }))).toBe(false);
+      // A rejected voice note with no transcript is never sendable: 422, not a retry.
+      expect(
+        await notReady(
+          await asset(me, { kind: 'chat_voice', moderation: 'rejected', transcript: null }),
+        ),
+      ).toBe(false);
+      expect(
+        await notReady(
+          await asset(me, { kind: 'chat_voice', status: 'rejected', transcript: null }),
+        ),
+      ).toBe(false);
+      const adas = await asset(ada, { status: 'processing' });
+      expect(await notReady(adas)).toBe(false);
+      // Not by the own-read policy alone: the helper names the sender itself, so another member's
+      // asset still on its way is no 409 (no existence oracle) even where the row can be read.
+      const unscoped = (memberId: string) =>
+        admin.db.transaction((tx) =>
+          mediaNotReady(tx, memberId, [adas], ['chat_image', 'chat_voice']),
+        );
+      expect(await unscoped(ada)).toBe(true);
+      expect(await unscoped(me)).toBe(false);
+      expect(await notReady(await asset(me, { kind: 'voice_intro', moderation: 'pending' }))).toBe(
+        false,
+      );
+      // One not ready among ready ones is enough.
+      const ready = await asset(me, {});
+      const waiting = await asset(me, { moderation: 'pending' });
+      expect(await store().mediaNotReady(me, [ready, waiting])).toBe(true);
+      expect(await store().mediaNotReady(me, [])).toBe(false);
     });
 
     test('P-0804: voiceTranscript reads the sender’s own chat voice note’s stored transcript, nothing of another member’s or of another kind', async () => {
