@@ -503,6 +503,15 @@ describe('D9 options', () => {
     expect(mockRouter.push).toHaveBeenCalledWith(`/call/${CID}`);
   });
 
+  it('Details opens D10, labelled with the name', async () => {
+    await open();
+    expect(screen.getByTestId('chat.details').props.accessibilityLabel).toBe(
+      'Chat details for Amaka',
+    );
+    await fireEvent.press(screen.getByTestId('chat.details'));
+    expect(mockRouter.push).toHaveBeenCalledWith(`/chat/${CID}/details`);
+  });
+
   it('without the row (GAP-MOD08-63) the name is a placeholder and there are no options', async () => {
     jest
       .mocked(chatsCalls.conversations)
