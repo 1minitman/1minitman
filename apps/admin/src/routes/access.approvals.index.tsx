@@ -42,6 +42,7 @@ import { t } from '../lib/i18n';
 import { dataTableLabels, dateRangeLabels } from '../lib/labels';
 import { adminName, hoursLeft, shortId, type Approval } from '../lib/rbac';
 import { PageHeader } from '../shell/page-header';
+import { useValidSearch } from '../lib/route-search';
 
 // Admin spec A06 `/access/approvals` (MOD-01-ADM-04a; sorts and filters in
 // MOD-01-ADM-followup-approvals-boards), board A06a. Three tabs: waiting for me, my requests, and
@@ -72,7 +73,7 @@ const TAB_LABEL = {
 function Approvals() {
   const { me, holds } = useHolds();
   const navigate = Route.useNavigate();
-  const search = Route.useSearch();
+  const search = useValidSearch(Route);
   const tabs = approvalTabs(holds('approvals.read'));
   const asked = search.tab ?? 'waiting';
   const tab = tabs.includes(asked) ? asked : 'waiting';

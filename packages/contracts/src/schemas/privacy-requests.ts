@@ -199,3 +199,49 @@ export const AdminPrivacyRequestRevealSchema = z
   .strict()
   .openapi('AdminPrivacyRequestReveal');
 export type AdminPrivacyRequestReveal = z.infer<typeof AdminPrivacyRequestRevealSchema>;
+
+// ---- The member's own requests (P-0802, TRX-577; GAP-MOD16-63; coordinator, 21 Dec 2026) ------
+
+/** What a member may ask the DPO for in the app; the export and LG6 keep their own routes. */
+export const MEMBER_PRIVACY_REQUEST_KINDS = [
+  'access',
+  'rectify',
+  'object',
+  'restrict_processing',
+  'erase_account',
+] as const satisfies readonly PrivacyRequestKind[];
+
+/**
+ * What a rectify request names: a closed list, so nothing personal is typed into a field A36
+ * lists. With `other` the DPO follows up through the contact path.
+ */
+export const MEMBER_RECTIFY_FIELDS = ['birth_date', 'other'] as const;
+
+export const MemberPrivacyRequestCreateSchema = z
+  .strictObject({
+    kind: z.enum(MEMBER_PRIVACY_REQUEST_KINDS),
+    /** Required for `rectify`, absent for every other kind. */
+    field: z.enum(MEMBER_RECTIFY_FIELDS).optional(),
+  })
+  .refine((body) => (body.kind === 'rectify') === (body.field !== undefined), {
+    path: ['field'],
+    message: 'A rectify request names its field; other kinds name none.',
+  })
+  .openapi('MemberPrivacyRequestCreate');
+
+/** One of the member's own requests: never the DPO's notes, handler, evidence or reason text. */
+export const MemberPrivacyRequestSchema = z
+  .object({
+    public_ref: z.string(),
+    kind: PrivacyRequestKindSchema,
+    field: z.string().nullable(),
+    status: PrivacyRequestStatusSchema,
+    created_at: At,
+    due_at: At,
+    completed_at: At.nullable(),
+  })
+  .openapi('MemberPrivacyRequest');
+
+export const MemberPrivacyRequestsSchema = z
+  .object({ items: z.array(MemberPrivacyRequestSchema) })
+  .openapi('MemberPrivacyRequests');

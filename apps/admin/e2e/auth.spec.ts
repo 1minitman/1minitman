@@ -208,6 +208,19 @@ test.describe('sign-in', () => {
     await expect(page.getByTestId('sign-in.submit')).toBeEnabled();
   });
 
+  test('P-0830: a stray URL parameter beside next changes nothing; it still comes back there', async ({
+    page,
+  }) => {
+    await open(page, '/sign-in?next=%2Fsafety%2Fcases&junk=zz9&expired=zz9', {
+      session: 'none',
+      factors: [totpFactor()],
+    });
+    await fillSignIn(page);
+    await page.getByTestId('mfa.code').fill(GOOD_CODE);
+    await page.getByTestId('mfa.confirm').click();
+    await expect(page).toHaveURL(/localhost:\d+\/safety\/cases$/);
+  });
+
   test('a return address on another site is ignored', async ({ page }) => {
     await open(page, '/sign-in?next=//evil.example/x', {
       session: 'none',

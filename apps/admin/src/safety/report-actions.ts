@@ -81,13 +81,17 @@ export const useReportActions = (report: AdminReport) => {
       t('admin.reports.resolved'),
     );
 
-  /** The primary is found by its reference; an unknown one is said before anything is sent. */
+  /**
+   * The primary is found by its reference; an unknown one, or this report itself (P-0830), is said
+   * before anything is sent.
+   */
   const duplicate = async (
     primaryRef: string,
     reason: string,
-  ): Promise<ReportOutcome | 'no_primary'> => {
+  ): Promise<ReportOutcome | 'no_primary' | 'self'> => {
     const ref = normaliseRef(primaryRef);
     if (!ref) return 'no_primary';
+    if (ref === report.public_ref) return 'self';
     let primaryId: string | undefined;
     try {
       const page = (await call(

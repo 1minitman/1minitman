@@ -169,6 +169,7 @@ import {
 } from './modules/privacy';
 import {
   createAdminExportStore,
+  postgresMemberPrivacyRequests,
   createMemberExports,
   postgresMemberExportStore,
 } from './modules/privacy';
@@ -1401,6 +1402,8 @@ const app = createApp({
       : {}),
     // MOD-16-API-03 (P-0627): the data export; its links are signed in the `exports` bucket for
     // at most DEFAULT_DOWNLOAD_URL_SECONDS (ruling Q1); without storage the link answers 503.
+    // P-0802 (GAP-MOD16-63): the member's own privacy requests (migration 0233's definer).
+    memberPrivacyRequests: postgresMemberPrivacyRequests(database),
     memberExports: createMemberExports({
       store: postgresMemberExportStore(database),
       sign: exportsStorage
