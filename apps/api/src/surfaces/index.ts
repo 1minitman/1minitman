@@ -164,6 +164,8 @@ import {
 import {
   mountAdminExportRoutes,
   mountMemberExportRoutes,
+  mountMemberPrivacyRequestRoutes,
+  type MemberPrivacyRequests,
   type AdminExportStore,
   type MemberExports,
 } from '../modules/privacy';
@@ -619,6 +621,8 @@ export interface SurfaceDeps {
   memberDeletion?: MemberDeletion;
   /** MOD-16-API-03: `/v1/me/export` and its download link. Absent, they answer 503. */
   memberExports?: MemberExports;
+  /** P-0802: `POST` and `GET /v1/me/privacy-requests`. Absent, both answer 503 after their guard. */
+  memberPrivacyRequests?: MemberPrivacyRequests;
   /** MOD-08-API-05: the chat reads (list and search mounted). */
   memberChat?: ChatReads;
   /** MOD-12-API-02: the Groups list and read. */
@@ -849,6 +853,13 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       rateLimits: deps.rateLimits,
       idempotency: deps.idempotency,
       ...(deps.memberExports ? { exports: deps.memberExports } : {}),
+    });
+    // P-0802 (GAP-MOD16-63): the member's own privacy requests.
+    mountMemberPrivacyRequestRoutes(router, {
+      guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
+      idempotency: deps.idempotency,
+      ...(deps.memberPrivacyRequests ? { requests: deps.memberPrivacyRequests } : {}),
     });
     mountReactionRoutes(router, {
       guards: deps.auth.member,
