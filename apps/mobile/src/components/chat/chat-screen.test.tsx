@@ -9,7 +9,6 @@ import { AppError } from '@/lib/errors';
 import { useNetworkStore } from '@/lib/network';
 import { useFlagsStore } from '@/stores/flags';
 import { profileCalls } from '@/lib/profile';
-import { effectsCalls } from '@/lib/effects';
 import { createEventBus } from '@/lib/realtime/event-bus';
 import { settingsCalls } from '@/lib/settings';
 import { threadCalls } from '@/lib/thread';
@@ -93,10 +92,6 @@ jest.mock('@/lib/use-media-upload', () => ({
     return { state: null, busy: false, start: mockUpload.start, dismiss: jest.fn() };
   },
 }));
-jest.mock('@/lib/effects', () => ({
-  ...jest.requireActual('@/lib/effects'),
-  effectsCalls: { list: jest.fn() },
-}));
 jest.mock('@/lib/profile', () => ({
   ...jest.requireActual('@/lib/profile'),
   profileCalls: { entitlements: jest.fn() },
@@ -170,7 +165,6 @@ const actionsOn = async (id: string) => {
 };
 
 beforeEach(() => {
-  jest.mocked(effectsCalls.list).mockResolvedValue([]);
   jest.clearAllMocks();
   mockBus.clear();
   mockIds = 0;
@@ -835,134 +829,5 @@ describe('D9 voice notes (P-0863)', () => {
     expect(screen.getByTestId(`chat.voice.${msg(2, OTHER).id}.none`)).toHaveTextContent(
       /not available/,
     );
-  });
-});
-
-describe('D9 message effects (P-0836)', () => {
-  const fx = (key: string, min: 'CLASSIC' | 'SUPER') => ({
-    key,
-    label_key: `fx.${key}`,
-    animation_ref: `lottie/${key}`,
-    plays_once: true,
-    min_role: min,
-  });
-  const premium = (effects: boolean) =>
-    ({
-      role: 'CLASSIC',
-      plan: 'premium',
-      is_verified: true,
-      is_restricted: false,
-      entitlements: { 'chat.full': true, 'chat.message_effects': effects },
-    }) as never;
-  beforeEach(() => {
-    jest
-      .mocked(effectsCalls.list)
-      .mockResolvedValue([fx('confetti', 'CLASSIC'), fx('spotlight', 'SUPER')]);
-  });
-
-  it('no effects without chat.message_effects', async () => {
-    jest.mocked(profileCalls.entitlements).mockResolvedValue(premium(false));
-    await open();
-    expect(screen.queryByTestId('chat.effects')).toBeNull();
-  });
-
-  it('the tray offers only what the role meets; the picked effect goes with the message and plays once', async () => {
-    jest.mocked(profileCalls.entitlements).mockResolvedValue(premium(true));
-    calls.send.mockResolvedValue({
-      message: msg(3, ME, { body: 'Yay', effect_key: 'confetti' }),
-      replayed: false,
-    });
-    await open();
-    await fireEvent.press(screen.getByTestId('chat.effects'));
-    expect(screen.getByTestId('chat.effect.pick.confetti')).toBeOnTheScreen();
-    expect(screen.queryByTestId('chat.effect.pick.spotlight')).toBeNull();
-    await fireEvent.press(screen.getByTestId('chat.effect.pick.confetti'));
-    expect(screen.getByTestId('chat.effects')).toHaveTextContent('Effect: Confetti');
-    await type('Yay');
-    await sendNow();
-    expect(calls.send).toHaveBeenCalledWith(
-      CID,
-      expect.objectContaining({ effectKey: 'confetti' }),
-    );
-    expect(
-      screen.getByTestId('chat.effect.playing.confetti', { includeHiddenElements: true }),
-    ).toBeOnTheScreen();
-    expect(screen.getByTestId(`chat.effect.${msg(3, ME).id}`)).toHaveTextContent('✨ Confetti');
-    expect(screen.getByTestId('chat.effects')).toHaveTextContent('Add an effect');
-  });
-
-  it('a live message with an effect plays; history only shows the tag', async () => {
-    calls.page.mockResolvedValue(pageOf([msg(2, OTHER, { effect_key: 'confetti' })]));
-    await open();
-    expect(screen.getByTestId(`chat.effect.${msg(2, OTHER).id}`)).toHaveTextContent('✨ Confetti');
-    expect(
-      screen.queryByTestId('chat.effect.playing.confetti', { includeHiddenElements: true }),
-    ).toBeNull();
-    await act(async () =>
-      mockBus.emit('message.new', { message: msg(3, OTHER, { effect_key: 'confetti' }) }),
-    );
-    await flush();
-    expect(
-      screen.getByTestId('chat.effect.playing.confetti', { includeHiddenElements: true }),
-    ).toBeOnTheScreen();
-  });
-
-  it('plays once per message: the socket echoing my sent message does not play it again', async () => {
-    jest.mocked(profileCalls.entitlements).mockResolvedValue(premium(true));
-    const sent = msg(3, ME, { body: 'Yay', effect_key: 'confetti' });
-    calls.send.mockResolvedValue({ message: sent, replayed: false });
-    await open();
-    await fireEvent.press(screen.getByTestId('chat.effects'));
-    await fireEvent.press(screen.getByTestId('chat.effect.pick.confetti'));
-    await type('Yay');
-    await sendNow();
-    await act(() => new Promise((r) => setTimeout(r, 1600)));
-    expect(
-      screen.queryByTestId('chat.effect.playing.confetti', { includeHiddenElements: true }),
-    ).toBeNull();
-    await act(async () => mockBus.emit('message.new', { message: sent }));
-    await flush();
-    expect(
-      screen.queryByTestId('chat.effect.playing.confetti', { includeHiddenElements: true }),
-    ).toBeNull();
-  });
-
-  it('another conversation’s effect does not play here', async () => {
-    await open();
-    await act(async () =>
-      mockBus.emit('message.new', {
-        message: msg(4, OTHER, { effect_key: 'confetti', conversation_id: OTHER }),
-      }),
-    );
-    await flush();
-    expect(
-      screen.queryByTestId('chat.effect.playing.confetti', { includeHiddenElements: true }),
-    ).toBeNull();
-  });
-
-  it('an effect no longer available gives the message back without it and reads the catalogue again', async () => {
-    jest.mocked(profileCalls.entitlements).mockResolvedValue(premium(true));
-    calls.send.mockRejectedValue(
-      new AppError({
-        reason: 'validation',
-        status: 422,
-        requestId: 'req-1',
-        retry: 'never',
-        fields: [{ path: 'effect_key', code: 'invalid_format', message: 'x' }],
-        upsell: null,
-        until: null,
-        retryAfterSeconds: null,
-      }),
-    );
-    await open();
-    const reads = jest.mocked(effectsCalls.list).mock.calls.length;
-    await fireEvent.press(screen.getByTestId('chat.effects'));
-    await fireEvent.press(screen.getByTestId('chat.effect.pick.confetti'));
-    await type('Yay');
-    await sendNow();
-    expect(screen.getByTestId('d9-msg').props.value).toBe('Yay');
-    expect(screen.getByTestId('d9-msg.error')).toHaveTextContent(/isn't available/);
-    expect(screen.getByTestId('chat.effects')).toHaveTextContent('Add an effect');
-    expect(jest.mocked(effectsCalls.list).mock.calls.length).toBeGreaterThan(reads);
   });
 });

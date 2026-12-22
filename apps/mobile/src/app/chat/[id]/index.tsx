@@ -6,7 +6,6 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Alert, FlatList, KeyboardAvoidingView, Platform, Pressable, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ImageAttach } from '@/components/chat/chat-images';
-import { EffectPlayer, EffectTray, effectName } from '@/components/chat/effects';
 import { VoiceRecorder } from '@/components/chat/voice-note';
 import {
   MessageRow,
@@ -17,7 +16,6 @@ import {
 import { ErrorText } from '@/components/feedback';
 import { CONVERSATIONS_KEY, chatsCalls, rowTime } from '@/lib/chats';
 import { useConfig } from '@/lib/config';
-import { EFFECTS_ENTITLEMENT, EFFECTS_KEY, effectsCalls, sendableEffects } from '@/lib/effects';
 import { messageKeyFor, toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { messageOr, useTranslate } from '@/lib/i18n';
@@ -92,45 +90,6 @@ export default function ChatScreen() {
   const [text, setText] = useState('');
   const [images, setImages] = useState<string[]>([]);
   const [voiceOpen, setVoiceOpen] = useState(false);
-  // Message effects (P-0836): the catalogue, the one picked for the next message, and the one playing.
-  const effectsOn = entitlements.data?.entitlements[EFFECTS_ENTITLEMENT] === true;
-  const catalogue = useQuery({
-    queryKey: EFFECTS_KEY,
-    queryFn: effectsCalls.list,
-    staleTime: Infinity,
-  });
-  const effects = sendableEffects(catalogue.data ?? [], entitlements.data?.role ?? null, effectsOn);
-  const [trayOpen, setTrayOpen] = useState(false);
-  const [effectKey, setEffectKey] = useState<string | null>(null);
-  const [playing, setPlaying] = useState<{ id: string; ref: string } | null>(null);
-  const played = useRef(new Set<string>());
-  const refOf = useCallback(
-    (key: string) =>
-      catalogue.data?.find((effect) => effect.key === key)?.animation_ref ?? `lottie/${key}`,
-    [catalogue.data],
-  );
-  // Plays once per message, only as it arrives or is sent here: never from history (coordinator).
-  const play = useCallback(
-    (messageId: string, key: string | null) => {
-      if (!key || played.current.has(messageId)) return;
-      played.current.add(messageId);
-      setPlaying({ id: messageId, ref: refOf(key) });
-    },
-    [refOf],
-  );
-  useEffect(
-    () =>
-      realtime().bus.on('message.new', (raw) => {
-        const message = (
-          raw as {
-            message?: { id?: string; conversation_id?: string; effect_key?: string | null };
-          } | null
-        )?.message;
-        if (message?.conversation_id === id && message.id)
-          play(message.id, message.effect_key ?? null);
-      }),
-    [id, play],
-  );
   const voiceMaxS = useConfig('chat.voice_max_seconds', ChatVoiceMaxSchema, CHAT_VOICE_MAX_DEFAULT);
   const imagesMax = useConfig('chat.images_per_message_max', ImagesMaxSchema, IMAGES_MAX_DEFAULT);
   const dataSaver =
@@ -221,7 +180,6 @@ export default function ChatScreen() {
       try {
         const result = await threadCalls.send(id, item);
         update((data) => withMessage(data, result.message));
-        play(result.message.id, result.message.effect_key);
         drop();
         void queryClient.invalidateQueries({ queryKey: CONVERSATIONS_KEY });
         return;
@@ -247,15 +205,7 @@ export default function ChatScreen() {
 
     function refused(error: ReturnType<typeof toAppError>) {
       const why = messageOr(t, messageKeyFor(error), 'error.internal');
-      if (item.effectKey && effectRefused(error)) {
-        // The effect is not (or no longer) the member's: the message goes back without it.
-        drop();
-        setText(item.body);
-        setImages([...(item.images ?? [])]);
-        setComposerError(t('chat.effect.refused'));
-        void queryClient.invalidateQueries({ queryKey: EFFECTS_KEY });
-        void queryClient.invalidateQueries({ queryKey: ENTITLEMENTS_KEY });
-      } else if (error.reason === 'safety_filter' || error.reason === 'entitlement') {
+      if (error.reason === 'safety_filter' || error.reason === 'entitlement') {
         // Refused for what it says or for the plan: the text goes back, never sent by itself.
         drop();
         setText(item.body);
@@ -272,11 +222,6 @@ export default function ChatScreen() {
     }
   };
 
-  /** A send refused for its effect: 422 on `effect_key`, or 403 without `chat.message_effects`. */
-  const effectRefused = (error: ReturnType<typeof toAppError>) =>
-    error.reason === 'entitlement' ||
-    (error.reason === 'validation' && error.fields.some((field) => field.path === 'effect_key'));
-
   const send = () => {
     const body = text.trim();
     if ((!body && images.length === 0) || length(text) > textMax) return;
@@ -285,15 +230,11 @@ export default function ChatScreen() {
     setReplyTo(null);
     const photos = images;
     setImages([]);
-    const effect = effectKey;
-    setEffectKey(null);
-    setTrayOpen(false);
     void deliver({
       clientMsgId: uuidv7(),
       body,
       replyTo: replyTo?.id ?? null,
       ...(photos.length ? { images: photos } : {}),
-      ...(effect ? { effectKey: effect } : {}),
       status: 'sending',
       error: null,
     });
@@ -512,35 +453,6 @@ export default function ChatScreen() {
             {t('chat.offline')}
           </Text>
         ) : null}
-        {effects.length > 0 ? (
-          <View className="gap-2">
-            <Button
-              label={
-                effectKey
-                  ? fillMessage(t('chat.effect.chosen'), {
-                      name: effectName(
-                        t,
-                        effects.find((e) => e.key === effectKey) ?? { key: effectKey },
-                      ),
-                    })
-                  : t('chat.effect.open')
-              }
-              variant="ghost"
-              testID="chat.effects"
-              onPress={() => setTrayOpen((open) => !open)}
-            />
-            {trayOpen ? (
-              <EffectTray
-                effects={effects}
-                selected={effectKey}
-                onSelect={(key) => {
-                  setEffectKey(key);
-                  setTrayOpen(false);
-                }}
-              />
-            ) : null}
-          </View>
-        ) : null}
         {voiceOpen ? (
           <VoiceRecorder
             kind="chat_voice"
@@ -611,9 +523,6 @@ export default function ChatScreen() {
       className="flex-1"
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      {playing ? (
-        <EffectPlayer key={playing.id} animationRef={playing.ref} onDone={() => setPlaying(null)} />
-      ) : null}
       <FlatList
         inverted
         className="flex-1"

@@ -95,8 +95,6 @@ export interface SendText {
   images?: readonly string[];
   /** A voice note (P-0863): one uploaded `chat_voice` medium. */
   voice?: string;
-  /** A message effect (P-0836), sent with the message as `effect_key`. */
-  effectKey?: string | null;
 }
 
 /** `chat.voice_max_seconds`: the seeded default (range 5–300). */
@@ -170,7 +168,6 @@ export const createThreadCalls = (client: ThreadClient): ThreadCalls => ({
           body: {
             client_msg_id: text.clientMsgId,
             kind: text.voice ? 'voice' : text.images?.length ? 'image' : 'text',
-            ...(text.effectKey ? { effect_key: text.effectKey } : {}),
             ...(text.body ? { body: text.body } : {}),
             ...(text.replyTo ? { reply_to: text.replyTo } : {}),
             ...(text.voice ? { attachments: [{ media_id: text.voice, position: 0 }] } : {}),
