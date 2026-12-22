@@ -146,6 +146,20 @@ describe('D10 details', () => {
     expect(screen.getByTestId('details.changeFailed')).toBeOnTheScreen();
   });
 
+  it('a saved change reads the Chats list again (muted shows there)', async () => {
+    calls.change.mockResolvedValueOnce({ ...participant, muted: true });
+    await open();
+    const invalidate = jest.spyOn(client, 'invalidateQueries');
+    await fireEvent(screen.getByTestId('details.mute'), 'valueChange', true);
+    await flush();
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['chats', 'conversations'] });
+    invalidate.mockClear();
+    calls.change.mockRejectedValueOnce(problem('internal', 500));
+    await fireEvent(screen.getByTestId('details.mute'), 'valueChange', false);
+    await flush();
+    expect(invalidate).not.toHaveBeenCalled();
+  });
+
   it('read receipts: "Use my default" follows the member’s setting (null); on and off are explicit', async () => {
     calls.change.mockImplementation(async (_id, change) => ({ ...participant, ...change }));
     await open();
