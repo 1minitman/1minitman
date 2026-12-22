@@ -40,13 +40,13 @@ const RECEIPTS = [
 
 /**
  * D10 Chat details (MOD-08-MOB-05, P-0814). The other member (name, age, verified, from their
- * Spec; who they are comes from the Chats list until the thread carries them, GAP-MOD08-63),
+ * Spec; who they are comes from the thread's `other`, P-0837, P-0841),
  * mute and archive (`PATCH /v1/conversations/{id}`), whether this chat sends read receipts ("Use
  * my default" follows the member's setting), search in this chat, the shared media
  * (`GET /v1/conversations/{id}/media`; viewing full size is P-0817), Report and Block (H3, H4) and
  * Unmatch. Unmatch is final for both members: an explicit confirm with the `warning` haptic,
- * online only, never queued (`POST /v1/matches/{id}/unmatch`). It needs the conversation's match,
- * which the API does not send yet (GAP-MOD08-64, P-0837), so it shows only when `match_id` is there.
+ * online only, never queued (`POST /v1/matches/{id}/unmatch`), by the thread's `match_id` (P-0837);
+ * a Direct Spec chat has no match, so it has no Unmatch.
  * Nothing paid is offered here (GAP-MOD07-37); the date plan row waits for MOD-13.
  */
 export default function ChatDetailsScreen() {
@@ -60,14 +60,13 @@ export default function ChatDetailsScreen() {
   const me = useQuery({ queryKey: ME_KEY, queryFn: settingsCalls.me }).data?.id ?? null;
   const list = useQuery({ queryKey: CONVERSATIONS_KEY, queryFn: () => chatsCalls.conversations() });
   const row = list.data?.items.find((item) => item.conversation_id === id) ?? null;
-  const otherId = row?.other_user_id ?? null;
+  const { thread, participant, closed, other, matchId } = useThread(id, me);
+  const otherId = other?.user_id ?? row?.other_user_id ?? null;
   const spec = useQuery({
     queryKey: ['discovery', 'spec', otherId],
     queryFn: () => discoveryCalls.spec(otherId!),
     enabled: otherId !== null,
   });
-  const { thread, participant, closed } = useThread(id, me);
-  const matchId = thread.data?.pages[0]?.match_id ?? null;
 
   const [saving, setSaving] = useState(false);
   const [changeFailed, setChangeFailed] = useState<string | null>(null);
@@ -93,7 +92,8 @@ export default function ChatDetailsScreen() {
     getNextPageParam: (last) => (last.has_more ? last.next_cursor : null),
   });
 
-  const name = spec.data?.nickname ?? row?.other_nickname ?? t('chats.hiddenMember');
+  const name =
+    spec.data?.nickname ?? other?.nickname ?? row?.other_nickname ?? t('chats.hiddenMember');
   const setParticipant = (next: Participant) =>
     queryClient.setQueryData<ThreadData>(threadKey(id), (data) => {
       const [first, ...rest] = data?.pages ?? [];
@@ -191,7 +191,7 @@ export default function ChatDetailsScreen() {
         <Text variant="h2">
           {spec.data ? fillMessage(t('chat.details.nameAge'), { name, age: spec.data.age }) : name}
         </Text>
-        {spec.data?.is_verified ? (
+        {(spec.data?.is_verified ?? other?.is_verified) ? (
           <Text variant="caption" muted testID="details.verified">
             {t('chat.details.verified')}
           </Text>
@@ -332,7 +332,7 @@ export default function ChatDetailsScreen() {
         ) : null}
       </View>
 
-      {row ? (
+      {otherId ? (
         <View className="gap-2">
           <Button
             label={fillMessage(t('chat.report'), { name })}
@@ -341,7 +341,7 @@ export default function ChatDetailsScreen() {
             onPress={() =>
               router.push({
                 pathname: '/report/[userId]',
-                params: { userId: row.other_user_id, context: 'chat_actions', name },
+                params: { userId: otherId, context: 'chat_actions', name },
               })
             }
           />
@@ -352,7 +352,7 @@ export default function ChatDetailsScreen() {
             onPress={() =>
               router.push({
                 pathname: '/block/[userId]',
-                params: { userId: row.other_user_id, surface: 'chat_actions', name },
+                params: { userId: otherId, surface: 'chat_actions', name },
               })
             }
           />
