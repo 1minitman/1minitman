@@ -10,7 +10,9 @@ import type { Logger } from '../platform/logger';
 //   recover it, and its webhook or a restore moves it on), a Flutterwave one to `lapsed`; the live
 //   subscription and trial grants are revoked through `revoke_entitlement` (0115), which
 //   recomputes the role; N17 is sent once; after the commit the cache is cleared and
-//   `entitlements.changed` published, and the lapse port runs (GAP-MOD10-66).
+//   `entitlements.changed` published, and the lapse port runs. The BL6 hide itself (rules 10, 11)
+//   happens inside the revoke: migration 0232 (P-0820) runs it in refresh_member_role() on any plan
+//   drop, which also covers store expiries, refunds and reconciles (GAP-MOD10-66 closed).
 // The grace grant already ends at `grace_ends_at` (P-0508's `endOfAccess`), so access has ended in
 // the resolver whatever this job does: it makes the stored state and the role match, and needs no
 // provider re-query (rule 3). An erased member's access is ended, but nothing is sent to them.
@@ -34,8 +36,8 @@ export interface GraceDeps {
   /** After the lapse's commit: clears `ent:{member}` and publishes `entitlements.changed`. */
   notify(memberId: string): Promise<void>;
   /**
-   * After the lapse's commit: BL6's defaults (rule 11) belong to MOD-10-API-07 (P-0514), which
-   * wires this port; until then it does nothing (GAP-MOD10-66).
+   * After the lapse's commit. Unwired: BL6's choices and defaults (rules 10, 11) are applied in the
+   * database on the plan drop itself (migration 0232, P-0820), for every way a plan ends.
    */
   afterLapse(memberId: string, at: Date): Promise<void>;
   now?: () => Date;

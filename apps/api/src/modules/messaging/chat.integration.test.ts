@@ -3,7 +3,9 @@ import { createDatabase, type Database } from '@1minitman/db';
 import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { sql } from 'drizzle-orm';
 import postgres from 'postgres';
-import { containsPattern, postgresChatReader } from './index';
+import { variantCardPhotoSigner } from '../discovery/infrastructure/card-ports';
+import type { VariantSigner } from '../member-profile/infrastructure/variant-signer';
+import { containsPattern, postgresChatReader, postgresChatSigner } from './index';
 
 // The chat reads on PostgreSQL (MOD-08-API-05, P-0449; rules 12 and 24; TRX-255), as the member, so
 // 0071's participant policies and profiles_read decide every row; and the EXPLAIN checks of the
@@ -336,6 +338,80 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       expect(plans!.thread).toMatch(
         /idx_messages_thread|messages_\w+_conversation_id_created_at_idx/,
       );
+    });
+
+    test('P-0825 (GAP-MOD08-62): the list and search sign the other member’s shown main photo; a hidden profile, a block or a removed photo signs nothing', async () => {
+      const variants: VariantSigner = {
+        sign: ({ mediaId }) =>
+          Promise.resolve({
+            url: `https://media.test/${mediaId}`,
+            mime_type: 'image/jpeg',
+            expires_at: '2030-01-01T00:00:00.000Z',
+          }),
+      };
+      const signer = postgresChatSigner(
+        database,
+        variants,
+        variantCardPhotoSigner(database, variants),
+      );
+      /** A main photo as media.process and moderation leave it. */
+      const mainPhoto = async (userId: string) => {
+        const [row] = await admin.db.execute<{ id: string }>(sql`
+          INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status,
+                                    face_match, moderation_status)
+          VALUES (${userId}::uuid, 'photo', ${`p/${run}/${crypto.randomUUID()}`}, 'image/jpeg',
+                  100, 'active', 'match', 'approved')
+          RETURNING id::text AS id`);
+        await admin.db.execute(sql`
+          INSERT INTO profile_media (user_id, media_id, kind, position, is_main)
+          VALUES (${userId}::uuid, ${row!.id}::uuid, 'photo', 1, true)`);
+        return row!.id;
+      };
+      const signedPhotos = async (me: string) =>
+        Promise.all(
+          (await reader().list(me, undefined, 10)).map(async (r) => [
+            r.otherNickname,
+            r.otherPhotoMediaId
+              ? await signer.photo({ userId: r.otherUserId, mediaId: r.otherPhotoMediaId })
+              : null,
+          ]),
+        );
+      const me = await member('Viewer');
+      const ada = await member('Photoada');
+      const photo = await mainPhoto(ada);
+      await conversation(me, ada, 'open', 1);
+      expect(await signedPhotos(me)).toEqual([['Photoada', `https://media.test/${photo}`]]);
+      const found = await reader().search(me, { pattern: containsPattern('Photoada'), limit: 10 });
+      expect(found?.map((r) => r.otherPhotoMediaId)).toEqual([photo]);
+      // A hidden profile: the placeholder, with no photo.
+      await admin.db.execute(
+        sql`UPDATE profiles SET is_hidden = true WHERE user_id = ${ada}::uuid`,
+      );
+      expect(await signedPhotos(me)).toEqual([[null, null]]);
+      await admin.db.execute(
+        sql`UPDATE profiles SET is_hidden = false WHERE user_id = ${ada}::uuid`,
+      );
+      // A removed photo: no id, so nothing to sign; and the cards' signer refuses it anyway.
+      await admin.db.execute(
+        sql`UPDATE media_assets SET status = 'deleted', deleted_at = now() WHERE id = ${photo}::uuid`,
+      );
+      expect(await signedPhotos(me)).toEqual([['Photoada', null]]);
+      expect(await signer.photo({ userId: ada, mediaId: photo })).toBeNull();
+      // A block, either way: the other member's profile and photo are not readable.
+      const bo = await member('Photobo');
+      await mainPhoto(bo);
+      const blocked = await conversation(me, bo, 'open', 0);
+      await admin.db.execute(sql`
+        INSERT INTO blocks (blocker_id, blocked_id, surface) VALUES (${bo}::uuid, ${me}::uuid, 'chat_actions')`);
+      const rows = await reader().list(me, undefined, 10);
+      expect(rows.find((r) => r.conversationId === blocked)).toMatchObject({
+        otherNickname: null,
+        otherPhotoMediaId: null,
+      });
+      // Without storage, nothing is signed.
+      expect(
+        await postgresChatSigner(database, undefined).photo({ userId: ada, mediaId: photo }),
+      ).toBeNull();
     });
   },
 );

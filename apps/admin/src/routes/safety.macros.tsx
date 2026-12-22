@@ -20,6 +20,7 @@ import { safetyMacrosQuery } from '../safety/case-queries';
 import { SafetyMacroEditor } from '../safety/safety-macro-editor';
 import { PageHeader } from '../shell/page-header';
 import { breadcrumbsFor } from '../shell/page-title';
+import { useValidSearch } from '../lib/route-search';
 
 // `/safety/macros` (MOD-09-ADM, P-0790; MOD-09-API-09c): the safety macros A14's decide panel
 // offers, all or by state in the URL, with an editor beside the list (`?edit=new`, `?edit=<id>`).
@@ -33,7 +34,7 @@ export const Route = createFileRoute('/safety/macros')({
 
 function SafetyMacros() {
   const navigate = Route.useNavigate();
-  const search = Route.useSearch();
+  const search = useValidSearch(Route);
   const { me, holds } = useHolds();
   const allowed = !me || holds('macros.manage');
   const query = useQuery({ ...safetyMacrosQuery(search.active), enabled: allowed });

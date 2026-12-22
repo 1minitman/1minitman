@@ -43,6 +43,7 @@ import { memberDirectoryQuery } from '../members/member-queries';
 import { PageHeader } from '../shell/page-header';
 import { useOnline } from '../shell/use-online';
 import { SavedViews } from '../members/saved-views';
+import { useValidSearch } from '../lib/route-search';
 
 // Admin spec A09 `/members` (MOD-05-ADM-01, P-0688; MOD-05 plan §3.2 A09, §5). Every filter is a
 // URL parameter. Rows carry no contact detail and only the age (rule 3); a scoped admin's list
@@ -89,7 +90,7 @@ const readBlur = () => {
 };
 
 function MemberDirectory() {
-  const search = Route.useSearch();
+  const search = useValidSearch(Route);
   const navigate = Route.useNavigate();
   const { holds } = useHolds();
   const online = useOnline();

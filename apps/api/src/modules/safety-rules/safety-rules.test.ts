@@ -58,6 +58,36 @@ describe('rule 29: patterns', () => {
     });
   });
 
+  // P-0792 (coordinator, 22 Dec 2026): the A17 console runs the shared check before sending and
+  // shows its reason and position; the server must refuse the same patterns for the same reason at
+  // the same place. The console's test (`apps/admin/src/lib/abuse-rules.test.ts`) holds this same
+  // list, so a drift on either side fails one of the two. Built from parts, as above.
+  test('P-0792: each refusal, its reason and position, as the console shows them', () => {
+    const refused: readonly [string, string, number][] = [
+      [['(a)', '\\1'].join(''), 'backreference', 3],
+      [['a(?', '=b)'].join(''), 'lookaround', 1],
+      [['(a', '+)+'].join(''), 'nested_quantifier', 0],
+      [['(a|a', 'a)*'].join(''), 'quantified_alternation', 0],
+      [['a*', 'b*'].join(''), 'unbounded_repeat', 2],
+      [['a*', 'b?'].join(''), 'repeat_beside_unbounded', 2],
+      [['a*', 'bcdefg'].join(''), 'too_long_after_unbounded', 6],
+      [['a{1,', '30}'].join(''), 'repeat_too_large', 0],
+      [['a{1,9}b{1,9}', 'c{1,9}d{1,9}'].join(''), 'too_many_paths', 12],
+      ['(', 'does_not_compile', 0],
+      ['x'.repeat(600), 'too_long', 512],
+    ];
+    for (const [pattern, reason, position] of refused) {
+      expect({ reason, problem: patternProblem({ kind: 'regex', pattern }) }).toEqual({
+        reason,
+        problem: {
+          path: 'pattern',
+          code: 'invalid_format',
+          message: `Refused (${reason}) at position ${position}`,
+        },
+      });
+    }
+  });
+
   test('the strongest outcome wins; nothing matched is no_match', () => {
     expect(outcomeOf([{ action: 'flag' }, { action: 'block_inline' }])).toBe('block_inline');
     expect(outcomeOf([{ action: 'flag' }, { action: 'warn_receiver' }])).toBe('warn_receiver');
