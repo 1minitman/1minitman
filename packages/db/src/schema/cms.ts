@@ -761,6 +761,8 @@ export const journalAuthors = pgTable('journal_authors', {
   consentRef: text('consent_ref'),
   isActive: boolean('is_active').notNull().default(true),
   createdAt: timestamp('created_at', TIMESTAMPTZ).notNull().defaultNow(),
+  // 0249 (P-0854): stamped by set_updated_at() on each change; the admin API's If-Match tag.
+  updatedAt: timestamp('updated_at', TIMESTAMPTZ).notNull().defaultNow(),
 });
 
 /** `waitlist_entries.channel` CHECK [SQL]. */

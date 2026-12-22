@@ -6,8 +6,9 @@
 //   document.json       everything but the paths, with the schemas two or more parts use
 //   paths-<key>.json    the paths whose first segment after the surface prefix is <key>
 //                       (`paths-_root.json`: paths outside the prefix; `paths-<key>-id.json`:
-//                       a `RECORD_PARTS` segment's paths under one record), with the schemas
-//                       only those paths use
+//                       a `RECORD_PARTS` segment's paths under one record; a part named in
+//                       `SUBSEGMENT_PARTS`: a segment's paths by their second segment), with the
+//                       schemas only those paths use
 //
 // A document that is not split stays `openapi/<name>.json`. Read either layout with
 // `readOpenApiDocument` (or `assembleDocument` for another source, such as `git show`): it
@@ -34,8 +35,24 @@ export const RECORD_PARTS = ['members'];
 const PARAMETER = /^\{[^/{}]+\}$/;
 
 /**
+ * First segments whose paths go to another part by their second segment, because the segment's
+ * part alone would reach 500 KB (MOD-15-API-06a, P-0854: the A29 collections, `cms/faqs`,
+ * `cms/press`, `cms/journal` and `cms/authors`, apart from A28's pages, blocks, media and
+ * settings in `cms`).
+ */
+export const SUBSEGMENT_PARTS = {
+  cms: {
+    faqs: 'cms-collections',
+    press: 'cms-collections',
+    journal: 'cms-collections',
+    authors: 'cms-collections',
+  },
+};
+
+/**
  * The part a path belongs to: its first segment after `prefix` (with `-id` when the segment is
- * in `RECORD_PARTS` and the next one is a path parameter), or `_root` outside it.
+ * in `RECORD_PARTS` and the next one is a path parameter; the part `SUBSEGMENT_PARTS` names for
+ * its second segment), or `_root` outside it.
  */
 export const partKey = (path, prefix) => {
   if (!path.startsWith(prefix)) return ROOT_KEY;
@@ -43,6 +60,8 @@ export const partKey = (path, prefix) => {
   if (!SEGMENT.test(segment)) {
     throw new Error(`No part name for ${path}: first segment "${segment}" is not [a-z0-9-]`);
   }
+  const sub = next === undefined ? undefined : SUBSEGMENT_PARTS[segment]?.[next];
+  if (sub) return sub;
   return RECORD_PARTS.includes(segment) && next !== undefined && PARAMETER.test(next)
     ? `${segment}-id`
     : segment;

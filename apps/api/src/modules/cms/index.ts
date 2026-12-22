@@ -29,3 +29,18 @@ export {
   type CmsMediaService,
 } from './infrastructure/media-store';
 export { cmsKindLimits, cmsMediaKey, mediaIssues, REFUSED_MEDIA_KINDS } from './domain/media';
+// MOD-15-API-06a (P-0854): the A29 collections (FAQs, press, the journal) and rule 16's link check.
+export {
+  mountCmsCollectionAdminRoutes,
+  type CmsCollectionAdminDeps,
+} from './http/collection-routes';
+export {
+  postgresCmsCollectionsStore,
+  type CmsCollectionsStore,
+} from './infrastructure/collections-store';
+export {
+  createLinkChecker,
+  nodeLinkCheckPorts,
+  type LinkChecker,
+} from './infrastructure/link-checker';
+export { checkLink, isPublicAddress, type LinkCheckPorts } from './domain/link-check';

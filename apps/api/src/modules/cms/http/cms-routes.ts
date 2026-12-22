@@ -2,7 +2,10 @@ import {
   CMS_STEP_PERMISSIONS,
   adminCmsBlockDeleteRoute,
   adminCmsBlockRoutes,
+  adminCmsFaqRoutes,
+  adminCmsJournalArticleRoutes,
   adminCmsPageRoutes,
+  adminCmsPressRoutes,
   adminCmsSectionsGetRoute,
   adminCmsSectionsPutRoute,
 } from '@1minitman/contracts/routes';
@@ -51,6 +54,7 @@ const unwired: CmsStore = {
   revisions: down,
   restore: down,
   deleteBlock: down,
+  recordLinkCheck: down,
 };
 
 /** A store refusal as the problem it is. */
@@ -111,7 +115,8 @@ export const mountCmsAdminRoutes = (router: Router, deps: CmsAdminDeps): Router 
     table: ContentTable,
     routes: typeof adminCmsPageRoutes,
     base: string,
-    typeFilter: 'template' | 'kind',
+    /** The list query key that filters by type: a template, a kind, a topic, a category. */
+    typeFilter: 'template' | 'kind' | 'topic' | 'category_id',
   ) => {
     const one = `${base}/:id`;
     router.on('GET', base, guards.requireAdmin('content.manage'));
@@ -135,13 +140,15 @@ export const mountCmsAdminRoutes = (router: Router, deps: CmsAdminDeps): Router 
         locale?: string;
         template?: string;
         kind?: string;
+        topic?: string;
+        category_id?: number;
       };
       const page = await store.list(table, {
         limit: query.limit,
         after: decodeAfter(table, query.cursor),
         ...(query.status ? { status: query.status } : {}),
         ...(query.locale ? { locale: query.locale } : {}),
-        ...(query[typeFilter] ? { type: query[typeFilter] } : {}),
+        ...(query[typeFilter] !== undefined ? { type: String(query[typeFilter]) } : {}),
       });
       return c.json(
         {
@@ -177,9 +184,12 @@ export const mountCmsAdminRoutes = (router: Router, deps: CmsAdminDeps): Router 
     });
 
     for (const step of [...CMS_WORKFLOW_STEPS, 'native-review'] as const) {
+      // A table with no locale has no native-review route (P-0854).
+      const route = routes.steps[step];
+      if (!route) continue;
       const permission = CMS_STEP_PERMISSIONS[step];
       router.on('POST', `${one}/${step}`, guards.requireAdmin(permission), requireIfMatch(), write);
-      router.openapi(routes.steps[step], async (c) => {
+      router.openapi(route, async (c) => {
         const body = c.req.valid('json') as {
           reason: string;
           comment?: string;
@@ -217,6 +227,15 @@ export const mountCmsAdminRoutes = (router: Router, deps: CmsAdminDeps): Router 
 
   resource('site_pages', adminCmsPageRoutes, '/cms/pages', 'template');
   resource('site_blocks', adminCmsBlockRoutes as typeof adminCmsPageRoutes, '/cms/blocks', 'kind');
+  // A29 collections (MOD-15-API-06a, P-0854): FAQs, press and journal articles take the workflow.
+  resource('faqs', adminCmsFaqRoutes as typeof adminCmsPageRoutes, '/cms/faqs', 'topic');
+  resource('press_items', adminCmsPressRoutes as typeof adminCmsPageRoutes, '/cms/press', 'kind');
+  resource(
+    'journal_articles',
+    adminCmsJournalArticleRoutes as typeof adminCmsPageRoutes,
+    '/cms/journal/articles',
+    'category_id',
+  );
 
   router.on('GET', '/cms/pages/:id/sections', guards.requireAdmin('content.manage'));
   router.openapi(adminCmsSectionsGetRoute, async (c) => {
