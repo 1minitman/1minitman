@@ -753,7 +753,7 @@ describe.skipIf(!url)('MOD-15-API-02: A28 pages, sections and blocks', () => {
           const [medium] = (await tx.execute(sql`
             INSERT INTO media_library (storage_key, kind, mime_type, bytes, alt_text_key, licence,
                    licence_ref, consent_ref, is_real_member_or_model, expires_at, archived_at)
-            VALUES (${`cms/${run}/facts.png`}, 'image', 'image/png', 1, 'alt.facts', 'owned', 'LOG-1',
+            VALUES (${`cms/${crypto.randomUUID()}/facts.png`}, 'image', 'image/png', 1, 'alt.facts', 'owned', 'LOG-1',
                    'consent-1', true, '2030-01-01T00:00:00Z', '2026-12-01T00:00:00Z')
             RETURNING id::text AS id`)) as unknown as { id: string }[];
           // The reviewer gains content.review_legal (global) inside this transaction only.
@@ -837,6 +837,8 @@ describe.skipIf(!url)('MOD-15-API-02: A28 pages, sections and blocks', () => {
       isRealMemberOrModel: true,
       expiresAt: new Date('2030-01-01T00:00:00Z'),
       archivedAt: new Date('2026-12-01T00:00:00Z'),
+      // 0237 (P-0769): a row inserted without the API's complete check is still uploading.
+      ready: false,
     });
     expect(seen.approver).toEqual([
       { legal: true, safety: false },

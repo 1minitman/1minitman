@@ -91,7 +91,7 @@ import { postgresAdminAnalytics } from '../analytics-admin';
 import { postgresIncidents } from '../network-incidents';
 import { createDetectionStore, createIpRuleReads } from '../network-rules';
 import { postgresSafetyReports } from '../safety-reports';
-import { postgresCmsSettingsStore, postgresCmsStore } from '../cms';
+import { createCmsMediaService, postgresCmsSettingsStore, postgresCmsStore } from '../cms';
 import { createWaitlistAdminStore } from '../waitlist';
 import { createEscalations, postgresEscalationsStore } from '../meetups';
 import { createBadgeReviewModule } from '../verification';
@@ -240,6 +240,8 @@ const A28_WRITES = Object.fromEntries(
     [`POST /cms/${kind}/{id}/revisions/{rev}/restore`, A28_WRITE],
   ]),
 );
+const A28_MEDIA_WRITE =
+  'a MOD-15 A28 media library write (P-0769): an upload URL needs a reason, the item’s rule 6 fields and the cms.media limits, a complete needs an uploading item with its file in storage, and an edit needs an existing item with its ETag, none of which the scan sends or creates; their answers carry media fields, usage and a presigned PUT only, never a stored key, a hash or session, factor or credential data (cms/media.integration.test.ts drives each to success); it answers here with 422, 428 or 503 (no storage)';
 const A15_WRITE =
   'a MOD-13 A15 desk write: it needs a member’s open safety escalation, which the scan does not create; its answer is the queue row (no name, number, place, admin, session or factor data), and MOD-13’s own tests drive each to success (meetups/escalations.integration.test.ts); it answers here with 404';
 
@@ -414,6 +416,9 @@ export const NO_SUCCESS: Record<string, string> = {
   'DELETE /cms/blocks/{id}': A28_WRITE,
   'PUT /cms/settings/{key}': A28_SETTINGS_WRITE,
   'POST /cms/redirects': A28_SETTINGS_WRITE,
+  'POST /cms/media/upload-url': A28_MEDIA_WRITE,
+  'POST /cms/media/{id}/complete': A28_MEDIA_WRITE,
+  'PATCH /cms/media/{id}': A28_MEDIA_WRITE,
   'PATCH /cms/redirects/{id}': A28_SETTINGS_WRITE,
   'DELETE /cms/redirects/{id}': A28_SETTINGS_WRITE,
   // MOD-16-API-01b (P-0583): the native review of a pcm or fr draft.
@@ -1084,7 +1089,16 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
           adminScopes(database, adminId, permission),
       },
       // MOD-15-API-02: A28 pages, sections and blocks on the real store.
-      cms: { store: postgresCmsStore(database), settings: postgresCmsSettingsStore(database) },
+      // P-0769: the A28 media library on the real store; no storage, config unset (reads only).
+      cms: {
+        store: postgresCmsStore(database),
+        settings: postgresCmsSettingsStore(database),
+        media: createCmsMediaService({
+          database,
+          config: { get: () => Promise.resolve(null) } as never,
+          logger: base.logger,
+        }),
+      },
       // MOD-15-API-08b (P-0645): the A29 waitlist on the real store.
       waitlistAdmin: createWaitlistAdminStore(database),
       // MOD-18-API-04b (P-0607): the A34 analytics tabs on the real reads.

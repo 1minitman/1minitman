@@ -60,7 +60,9 @@ import {
 } from '../modules/catalogues';
 import {
   mountCmsAdminRoutes,
+  mountCmsMediaAdminRoutes,
   mountCmsSettingsAdminRoutes,
+  type CmsMediaService,
   type CmsSettingsStore,
   type CmsStore,
 } from '../modules/cms';
@@ -578,7 +580,7 @@ export interface SurfaceDeps {
     scopesOf?: (adminId: string) => Promise<Scope[]>;
   };
   /** MOD-15-API-02: the A28 pages, sections and blocks store. */
-  cms?: { store?: CmsStore; settings?: CmsSettingsStore };
+  cms?: { store?: CmsStore; settings?: CmsSettingsStore; media?: CmsMediaService };
   /** MOD-15-API-08b (P-0645): the waitlist in A29. Absent: its routes answer 503. */
   waitlistAdmin?: WaitlistAdminStore;
   /**
@@ -1186,6 +1188,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
       ...(deps.cms?.store ? { store: deps.cms.store } : {}),
+    });
+    // MOD-15-API-05 (P-0769): A28's media library (upload, complete, list with usage, edit).
+    mountCmsMediaAdminRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.cms?.media ? { media: deps.cms.media } : {}),
     });
     // MOD-15-API-04: A28 site settings (two keys through approval) and redirects.
     mountCmsSettingsAdminRoutes(router, {

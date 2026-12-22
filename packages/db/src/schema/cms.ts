@@ -255,6 +255,10 @@ export const MEDIA_LIBRARY_LICENCE = [
 ] as const;
 export type MediaLibraryLicence = (typeof MEDIA_LIBRARY_LICENCE)[number];
 
+/** `media_library.status` CHECK (0237, P-0769): only `ready` media publishes. */
+export const MEDIA_LIBRARY_STATUS = ['uploading', 'ready', 'rejected'] as const;
+export type MediaLibraryStatus = (typeof MEDIA_LIBRARY_STATUS)[number];
+
 export const mediaLibrary = pgTable('media_library', {
   id: uuid().primaryKey().default(uuidV7),
   storageKey: text('storage_key').notNull(),
@@ -282,6 +286,11 @@ export const mediaLibrary = pgTable('media_library', {
   uploadedBy: uuid('uploaded_by'),
   createdAt: timestamp('created_at', TIMESTAMPTZ).notNull().defaultNow(),
   archivedAt: timestamp('archived_at', TIMESTAMPTZ),
+  // 0237 (P-0769): the upload's state, the declared digest, and the edit tag.
+  status: text().$type<MediaLibraryStatus>().notNull().default('uploading'),
+  version: integer().notNull().default(1),
+  updatedAt: timestamp('updated_at', TIMESTAMPTZ).notNull().defaultNow(),
+  sha256: text(),
 });
 
 /** `redirects.source` CHECK [SQL]. */

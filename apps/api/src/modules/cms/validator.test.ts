@@ -16,6 +16,7 @@ const media = (id: string, values: Partial<MediaFacts> = {}): [string, MediaFact
     isRealMemberOrModel: false,
     expiresAt: null,
     archivedAt: null,
+    ready: true,
     ...values,
   },
 ];
@@ -244,7 +245,7 @@ describe('the publish validator: each branch of each rule (reviewer mutants, P-0
     ).toEqual([expect.objectContaining({ rule: 4, path: 'seo_description', reason: 'raw_html' })]);
   });
 
-  test('rule 6: archived, expiring now, decorative without alt text, and the og image', () => {
+  test('rule 6: archived, expiring now, decorative without alt text, not ready (P-0769), and the og image', () => {
     const at = (values: Partial<MediaFacts>) =>
       codes(base({ sections: [header, feature(M1)], media: new Map([media(M1, values)]) }));
     expect(at({ archivedAt: new Date('2026-12-01') })).toEqual(['6:media_expired']);
@@ -252,6 +253,8 @@ describe('the publish validator: each branch of each rule (reviewer mutants, P-0
     expect(at({ expiresAt: new Date('2026-12-15T12:00:01Z') })).toEqual([]);
     expect(at({ altTextKey: null, decorative: true })).toEqual([]);
     expect(at({ kind: 'video', altTextKey: null })).toEqual([]);
+    // P-0769 (Q1): an upload that has not passed its complete check never publishes.
+    expect(at({ ready: false })).toEqual(['6:media_not_ready']);
     const og = (id: string) => base({ row: { ...base().row, og_image_id: id } });
     expect(validatePublish(og('0190a000-0000-7000-8000-000000000009'))).toEqual([
       expect.objectContaining({ rule: 6, path: 'og_image_id', reason: 'media_missing' }),

@@ -116,7 +116,12 @@ import {
   createMemberOptionsSource,
   registerCatalogueExecutors,
 } from './modules/catalogues';
-import { postgresCmsSettingsStore, postgresCmsStore, registerCmsExecutors } from './modules/cms';
+import {
+  createCmsMediaService,
+  postgresCmsSettingsStore,
+  postgresCmsStore,
+  registerCmsExecutors,
+} from './modules/cms';
 import {
   createWebCheckoutModule,
   postgresDisputeStore,
@@ -1783,6 +1788,13 @@ const app = createApp({
     cms: {
       store: postgresCmsStore(adminDatabase),
       settings: postgresCmsSettingsStore(adminDatabase),
+      // MOD-15-API-05 (P-0769): the media library, uploads to quarantine; 503 without storage.
+      media: createCmsMediaService({
+        database: adminDatabase,
+        config: platformConfig.remoteConfig,
+        ...(exportsStorage ? { storage: exportsStorage } : {}),
+        logger,
+      }),
     },
   },
 });
