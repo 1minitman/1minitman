@@ -298,6 +298,8 @@ describe('a photo that may still be processing (GAP-MOD08-67)', () => {
     expect(
       mayBeProcessing({ reason: 'validation', fields: [field('body', 'invalid_format')] }),
     ).toBe(false);
+    // P-0862 (#838): the 409 that replaces the 422 while processing.
+    expect(mayBeProcessing({ reason: 'media_not_ready', fields: [] })).toBe(true);
     // An intro voice note's refusal names `media_id` (P-0863).
     expect(
       mayBeProcessing({ reason: 'validation', fields: [field('media_id', 'invalid_format')] }),

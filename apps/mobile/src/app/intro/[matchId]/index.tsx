@@ -53,6 +53,13 @@ export default function IntroScreen() {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [voiceMode, setVoiceMode] = useState(false);
+  const mounted = useRef(true);
+  useEffect(
+    () => () => {
+      mounted.current = false;
+    },
+    [],
+  );
   const [voiceLine, setVoiceLine] = useState<string | null>(null);
   const voiceMaxS = useConfig(
     'intro.voice_max_seconds',
@@ -208,6 +215,8 @@ export default function IntroScreen() {
           }
           setVoiceLine(t('intro.voice.processing'));
           await new Promise((resolve) => setTimeout(resolve, wait));
+          // Left the screen while waiting: the note is not sent again.
+          if (!mounted.current) return;
         }
       }
     } finally {

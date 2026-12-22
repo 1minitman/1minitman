@@ -299,6 +299,30 @@ describe('MF2 voice notes (P-0863)', () => {
     expect(screen.getByTestId('d6-msg')).toBeOnTheScreen();
   });
 
+  it('leaving the screen while a note waits stops it being sent again', async () => {
+    calls.sendVoice.mockRejectedValue(
+      new AppError({
+        reason: 'media_not_ready',
+        status: 409,
+        requestId: 'req-1',
+        retry: 'backoff',
+        fields: [],
+        upsell: null,
+        until: null,
+        retryAfterSeconds: null,
+      }),
+    );
+    await open();
+    await fireEvent.press(screen.getByTestId('intro.voice.open'));
+    await fireEvent.press(screen.getByTestId('intro.voice.stubSend'));
+    await screen.unmount();
+    const sent = calls.sendVoice.mock.calls.length;
+    for (let i = 0; i < 5; i += 1) await act(() => new Promise((r) => setTimeout(r, 5)));
+    // The ladder would make 3 tries in all; after leaving, none is added.
+    expect(sent).toBeLessThan(3);
+    expect(calls.sendVoice).toHaveBeenCalledTimes(sent);
+  });
+
   it('a refusal for what the note says is shown, not retried', async () => {
     calls.sendVoice.mockRejectedValue(problem('safety_filter', 422));
     await open();

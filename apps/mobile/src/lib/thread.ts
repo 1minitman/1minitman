@@ -120,12 +120,14 @@ export const mayBeProcessing = (error: {
   reason: string;
   fields: readonly { path: string; code: string }[];
 }) =>
-  error.reason === 'validation' &&
-  error.fields.some(
-    (field) =>
-      (field.path.startsWith('attachments') || field.path === 'media_id') &&
-      (field.code === 'invalid_format' || field.code === 'not_allowed'),
-  );
+  // P-0862 (#838) answers 409 `media_not_ready` while processing; until it lands, the 422 below.
+  error.reason === 'media_not_ready' ||
+  (error.reason === 'validation' &&
+    error.fields.some(
+      (field) =>
+        (field.path.startsWith('attachments') || field.path === 'media_id') &&
+        (field.code === 'invalid_format' || field.code === 'not_allowed'),
+    ));
 
 export interface ThreadCalls {
   page: (conversationId: string, before?: string | null) => Promise<ThreadPage>;
