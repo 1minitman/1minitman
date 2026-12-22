@@ -27,6 +27,7 @@ const BG = 'packages/db/src/billing-guards.test.ts';
 const BJ = 'apps/worker/src/billing/billing-jobs.integration.test.ts';
 const CS115 = 'packages/db/src/change-set-0115.test.ts';
 const CS125 = 'packages/db/src/change-set-0125.test.ts';
+const CS232 = 'packages/db/src/change-set-0232.test.ts';
 const DSP = 'apps/worker/src/billing/disputes.integration.test.ts';
 const EXB = 'apps/worker/src/jobs/exports-billing.integration.test.ts';
 const FWS = 'apps/worker/src/billing/flutterwave-sync.integration.test.ts';
@@ -108,14 +109,20 @@ const GATE_RULES: Record<number, Row> = {
     proof: [
       `${W02} › rule 10: due extras above the limit are deleted; the main photo and the shown slots stay`,
       `${W02} › a member entitled again (re-subscribed) gets the due slots back instead`,
+      // The hide at the lapse itself (P-0820, migration 0232).
+      `${CS232} › rule 10: a saved BL6 choice is kept as chosen, until its hide_until; the partner is never made read-only`,
+      `${CS232} › rule 10: a saved choice that leaves out the main photo still keeps it; the photos not chosen are hidden`,
+      `${CS232} › rule 10: another reason is never touched: a moderation hide stays and does not count; a restricted read-only stays`,
+      `${CS232} › rule 10: applied twice it changes nothing more; a role change without a plan drop hides nothing`,
+      `${CS232} › rule 10: with lapse.hide_extras_days missing the extras are still hidden, with no end (never purged)`,
     ],
-    pending: 'P-0820',
-    note: 'The hide at the lapse itself (photos, clips and conversations above the new limits) is P-0820 (#786, migration 0232); its tests are cited here once it lands.',
   },
   11: {
-    proof: [],
-    pending: 'P-0820',
-    note: 'BL6 defaults with no saved choice are applied by P-0820 (#786, migration 0232).',
+    proof: [
+      `${CS232} › rule 11: without a choice the defaults: the lowest positions and the most recent conversations stay; the main photo always`,
+      `${CS232} › rule 11: conversations: the most recently active stay open; a grant opens the most recent first`,
+      `${CS232} › rule 11: a grant shows again only up to the limit: the limited rows are taken once, never rescanned (#786 CI)`,
+    ],
   },
   12: {
     proof: [
@@ -209,7 +216,7 @@ const GATE_ITEMS: Record<string, string[]> = {
 };
 
 /** What waits, and on which task: the gate is claimed when this is empty. */
-const PENDING: Record<number, string> = { 10: 'P-0820', 11: 'P-0820' };
+const PENDING: Record<number, string> = {};
 
 const ROOT = new URL('../../../../../', import.meta.url);
 
