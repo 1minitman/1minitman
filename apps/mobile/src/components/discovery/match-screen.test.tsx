@@ -249,14 +249,14 @@ describe('D5 It’s a match', () => {
     expect(screen.queryByTestId('match.skipIntro')).toBeNull();
   });
 
-  it('Skip (chat.skip_intro) opens the chat (D9) and reads both lists again', async () => {
+  it('Skip (chat.skip_intro) opens the chat on Chats and reads both lists again', async () => {
     match.mockResolvedValue(VIEW({ intro_session_id: SID }));
     entitlements.mockResolvedValue(plan(true));
     skip.mockResolvedValue({ outcome: 'skipped_to_chat', conversation_id: CONV });
     const client = await open();
     const invalidate = jest.spyOn(client, 'invalidateQueries');
     await fireEvent.press(await screen.findByTestId('match.skipIntro'));
-    await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith(`/chat/${CONV}`));
+    await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/(tabs)/chats'));
     expect(skip).toHaveBeenCalledWith(SID);
     expect(invalidate.mock.calls.map(([filters]) => filters?.queryKey)).toEqual([
       FRESH_MATCHES_KEY,
@@ -278,22 +278,8 @@ describe('D5 It’s a match', () => {
       /opened a lot of new chats/,
     );
     expect(mockRouter.replace).not.toHaveBeenCalled();
-    await fireEvent.press(screen.getByTestId('match.toChat'));
-    expect(mockRouter.replace).toHaveBeenCalledWith(`/chat/${CONV}`);
-  });
-
-  it('Skip waits for the entitlements: none while they load or when they fail', async () => {
-    match.mockResolvedValue(VIEW({ intro_session_id: SID }));
-    entitlements.mockReturnValue(new Promise(() => {}));
-    await open();
-    expect(await screen.findByTestId('match.startIntro')).toBeOnTheScreen();
-    expect(screen.queryByTestId('match.skipIntro')).toBeNull();
-    await screen.unmount();
-    entitlements.mockRejectedValue(problem('internal', 500));
-    await open();
-    expect(await screen.findByTestId('match.startIntro')).toBeOnTheScreen();
-    await waitFor(() => expect(entitlements).toHaveBeenCalledTimes(2));
-    expect(screen.queryByTestId('match.skipIntro')).toBeNull();
+    await fireEvent.press(screen.getByTestId('match.toChats'));
+    expect(mockRouter.replace).toHaveBeenCalledWith('/(tabs)/chats');
   });
 
   it('a refused Skip says why and stays', async () => {

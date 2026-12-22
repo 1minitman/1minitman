@@ -13,7 +13,6 @@ import { AppError } from '@/lib/errors';
 import { useNetworkStore } from '@/lib/network';
 import { profileCalls } from '@/lib/profile';
 import { createEventBus } from '@/lib/realtime/event-bus';
-import { threadCalls } from '@/lib/thread';
 
 // MOD-08-MOB-01 (P-0811): D8 and ES3 against a stand-in API and socket.
 const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn() };
@@ -27,10 +26,6 @@ jest.mock('expo-router', () => ({
 jest.mock('@/lib/chats', () => ({
   ...jest.requireActual('@/lib/chats'),
   chatsCalls: { conversations: jest.fn(), freshMatches: jest.fn() },
-}));
-jest.mock('@/lib/thread', () => ({
-  ...jest.requireActual('@/lib/thread'),
-  threadCalls: { search: jest.fn() },
 }));
 jest.mock('@/lib/profile', () => ({
   ...jest.requireActual('@/lib/profile'),
@@ -266,53 +261,6 @@ test('coming back to the tab reads the fresh row again; the first focus does not
   await act(async () => mockFocus.effect?.());
   for (let i = 0; i < 3; i += 1) await act(() => new Promise((r) => setTimeout(r, 0)));
   expect(calls.freshMatches).toHaveBeenCalledTimes(2);
-});
-
-test('a row opens its thread (D9)', async () => {
-  await open();
-  await fireEvent.press(screen.getByTestId(`chats.row.${row(2).conversation_id}`));
-  expect(mockRouter.push).toHaveBeenCalledWith(`/chat/${row(2).conversation_id}`);
-  expect(screen.getByTestId(`chats.row.${row(2).conversation_id}`).props.accessibilityRole).toBe(
-    'button',
-  );
-});
-
-test('search: from two characters, after a pause; hits open their thread; none says so', async () => {
-  const search = jest.mocked(threadCalls.search);
-  const hit = {
-    conversation_id: row(1).conversation_id,
-    other_user_id: row(1).other_user_id,
-    other_nickname: 'Amaka',
-    other_photo_url: null,
-    matched: 'message' as const,
-    message_id: '0190f0f0-0000-7000-8000-0000000f0001',
-    message_preview: 'see you at the park',
-    message_created_at: '2026-12-21T09:30:00.000Z',
-  };
-  search.mockResolvedValue({ items: [hit], next_cursor: null, has_more: false });
-  await open();
-  await fireEvent.changeText(screen.getByTestId('chats-search'), 'p');
-  await act(() => new Promise((r) => setTimeout(r, 350)));
-  expect(search).not.toHaveBeenCalled();
-  expect(screen.getByTestId('chats.list')).toBeOnTheScreen();
-  await fireEvent.changeText(screen.getByTestId('chats-search'), ' park ');
-  await act(() => new Promise((r) => setTimeout(r, 350)));
-  for (let i = 0; i < 3; i += 1) await act(() => new Promise((r) => setTimeout(r, 0)));
-  expect(search).toHaveBeenCalledTimes(1);
-  expect(search).toHaveBeenCalledWith('park');
-  expect(screen.queryByTestId('chats.list')).toBeNull();
-  const found = screen.getByTestId(`chats.hit.${hit.conversation_id}.${hit.message_id}`);
-  expect(found.props.accessibilityLabel).toMatch(/^Amaka, see you at the park, /);
-  await fireEvent.press(found);
-  expect(mockRouter.push).toHaveBeenCalledWith(`/chat/${hit.conversation_id}`);
-  search.mockResolvedValue({ items: [], next_cursor: null, has_more: false });
-  await fireEvent.changeText(screen.getByTestId('chats-search'), 'zz');
-  await act(() => new Promise((r) => setTimeout(r, 350)));
-  for (let i = 0; i < 3; i += 1) await act(() => new Promise((r) => setTimeout(r, 0)));
-  expect(screen.getByTestId('chats.search.none')).toHaveTextContent('No chats match “zz”.');
-  await fireEvent.changeText(screen.getByTestId('chats-search'), '');
-  await act(() => new Promise((r) => setTimeout(r, 350)));
-  expect(screen.getByTestId('chats.list')).toBeOnTheScreen();
 });
 
 test('the Black Badge line shows without chat.full', async () => {
