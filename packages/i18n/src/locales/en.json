@@ -4430,6 +4430,7 @@
   "admin.reports.primary_hint": "The open report this one repeats, for example R-1042. This report’s case closes into it.",
   "admin.reports.primary_missing": "Enter the primary report’s reference.",
   "admin.reports.no_primary": "No report has that reference in your scope.",
+  "admin.reports.primary_self": "A report can’t be a duplicate of itself. Enter the other report’s reference.",
   "admin.reports.duplicate_save": "Mark as duplicate",
   "admin.reports.duplicated": "Report marked as a duplicate.",
   "admin.reports.refused_state": "This report can no longer be changed. It has been refreshed.",

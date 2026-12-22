@@ -168,6 +168,13 @@ test.describe('reports (A14, P-0791)', () => {
       'No report has that reference',
     );
     expect(console.sent(operation)).toEqual([]);
+    // P-0830: the report itself, however typed, is refused before any lookup or send.
+    await page.getByTestId('report.primary_ref').fill(' 1042 ');
+    await page.getByTestId('report.duplicate_save').click();
+    await expect(page.getByTestId('report.duplicate')).toContainText(
+      'A report can’t be a duplicate of itself.',
+    );
+    expect(console.sent(operation)).toEqual([]);
     await page.getByTestId('report.primary_ref').fill('r-1043');
     await page.getByTestId('report.duplicate_save').click();
     await expect(page.getByText('Report marked as a duplicate.')).toBeVisible();

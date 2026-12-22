@@ -32,6 +32,7 @@ import { dataTableLabels } from '../lib/labels';
 import { call } from '../lib/problem';
 import { PageHeader } from '../shell/page-header';
 import { supportCrumbs } from '../support/support-ui';
+import { useValidSearch } from '../lib/route-search';
 
 // Admin spec A27 `/support/feedback` (MOD-14-ADM, P-0744; MOD-14-API-04, P-0572): what members
 // rated and wrote, newest first, by rating, screen, platform, app version and days (URL
@@ -62,7 +63,7 @@ const pageQuery = (search: FeedbackSearch, cursor?: string) =>
 
 function Feedback() {
   const navigate = Route.useNavigate();
-  const search = Route.useSearch();
+  const search = useValidSearch(Route);
   const { me, holds } = useHolds();
   const backwards = datesBackwards(search);
   const [cursors, setCursors] = useState<string[]>([]);

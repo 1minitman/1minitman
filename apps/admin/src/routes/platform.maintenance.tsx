@@ -65,6 +65,7 @@ import { platformCrumbs } from '../platform/flag-ui';
 import { EndDialog } from '../platform/maintenance-ui';
 import { PageHeader } from '../shell/page-header';
 import { useMediaQuery } from '../shell/use-media-query';
+import { useValidSearch } from '../lib/route-search';
 
 // Admin spec A31 `/platform/maintenance` (MOD-02-ADM-01c), board A31e: planned downtime and
 // update prompts. Scheduling a window is a request a second admin approves; it exists only once
@@ -85,7 +86,7 @@ export const Route = createFileRoute('/platform/maintenance')({
 });
 
 function Maintenance() {
-  const { end } = Route.useSearch();
+  const { end } = useValidSearch(Route);
   const navigate = useNavigate();
   const wide = useMediaQuery('(min-width: 1024px)');
   const tablet = useMediaQuery('(min-width: 600px)');
