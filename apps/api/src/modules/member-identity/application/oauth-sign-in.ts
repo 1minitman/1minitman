@@ -29,6 +29,7 @@ import type {
   SignInStore,
   TokenPair,
 } from './sign-in';
+import { refuseBannedDevice, type DeviceBans } from './device-bans';
 
 /*
  * Google and Apple sign-in (MOD-03-API-06a; plan §4.1 G1, AP1, S1, S2, OB4; rules 16 and 18;
@@ -97,6 +98,8 @@ export interface OAuthStore {
 }
 
 export interface OAuthSignInDeps {
+  /** A17 device bans (P-0864): a banned device is refused first, as `device_unavailable`. */
+  deviceBans: DeviceBans;
   database: Database;
   store: OAuthStore;
   /** API-04's `recordAttempt`, for the refusals this flow writes. */
@@ -319,6 +322,7 @@ export const createOAuthSignIn = (deps: OAuthSignInDeps) => {
       });
     }
     if (!(await deps.gate.isOpen(input.platform))) throw new ProblemError('registration_closed');
+    await refuseBannedDevice(deps.deviceBans, device.fingerprintHash);
     const counted = await deps.counter.hit(SIGNUP_DEVICE_POLICY, device.fingerprintHash);
     if (counted.outcome === 'limited' || counted.outcome === 'locked') {
       throw new ProblemError('rate_limited', { retry_after_seconds: counted.retryAfterSeconds });
@@ -425,6 +429,7 @@ export const createOAuthSignIn = (deps: OAuthSignInDeps) => {
   /** `POST /v1/auth/oauth/google` and `/apple`. */
   const signIn = async (input: OAuthSignInInput): Promise<OAuthOutcome> => {
     const fingerprint = deviceHash(input.deviceId);
+    await refuseBannedDevice(deps.deviceBans, fingerprint);
     const identity = await verified(input, fingerprint);
 
     let integrity: IntegrityVerdict;

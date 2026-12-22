@@ -54,6 +54,16 @@ const IP = `198.18.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random()
 const sha = (value: string) => createHash('sha256').update(value).digest('hex');
 
 /** The codes the fake sender was asked to send, newest last. */
+const banDevice = async (db: Database, hash: string) => {
+  await db.db.execute(sql`
+    INSERT INTO risk_devices (fingerprint_hash, banned_at, ban_reason)
+    VALUES (${Buffer.from(hash, 'hex')}, now(), 'Synthetic test ban')
+    ON CONFLICT (fingerprint_hash) DO UPDATE SET banned_at = now()`);
+  return () =>
+    db.db.execute(
+      sql`DELETE FROM risk_devices WHERE fingerprint_hash = ${Buffer.from(hash, 'hex')}`,
+    );
+};
 const sent: { to: string; code: string; purpose: string; channel: string }[] = [];
 const phoneSender: CodePhoneSender = {
   send: (input) => {
@@ -234,6 +244,22 @@ describe.skipIf(!ready)('phone sign-in through the routes (MOD-03-API-07)', () =
     for (const key of redisKeys) await redis.del(key);
     redis.close();
     await Promise.all([database.close(), admin.close()]);
+  });
+
+  test('P-0864 (GAP-MOD09-68): a device banned in A17 is refused at phone start as device_unavailable; no SMS is sent', async () => {
+    const member = await phoneMember();
+    const deviceId = fresh('device');
+    const hash = createHash('sha256').update(deviceId).digest('hex');
+    const unban = await banDevice(admin, hash);
+    try {
+      const before = sent.length;
+      const refused = await start(member.e164, { device_id: deviceId });
+      expect(refused.status).toBe(403);
+      expect(JSON.stringify(refused.body)).toContain('device_unavailable');
+      expect(sent.slice(before)).toEqual([]);
+    } finally {
+      await unban();
+    }
   });
 
   test('a number that signs in: an SMS code, and the code signs in on this device', async () => {

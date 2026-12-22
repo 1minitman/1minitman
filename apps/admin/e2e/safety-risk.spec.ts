@@ -24,7 +24,7 @@ import { mockSystem } from './support/shell';
 // 2026): cross-border and block counts and a member's related accounts for `cases.read`; device
 // and IP reputation for `network.read` held globally. The page opens for either and shows the
 // tabs the admin holds. Related-account reviews are made in place (`cases.claim`); a device ban
-// is an approval request (`users.ban`) and says it is recorded, not enforced (GAP-MOD09-69). No IP
+// is an approval request (`users.ban`), enforced at sign-in since P-0864 (GAP-MOD09-68). No IP
 // address and no device or IP filter is put in the URL (Q5).
 
 const EVERYTHING = ['cases.read', 'cases.claim', 'network.read', 'users.ban'];
@@ -300,7 +300,7 @@ test.describe('related accounts (A17, P-0795)', () => {
 });
 
 test.describe('devices and IP addresses (A17, P-0795)', () => {
-  test('devices: by risk; reasons as codes; banned recorded, not enforced; a waiting request', async ({
+  test('devices: by risk; reasons as codes; banned, with no not-enforced note (P-0864); a waiting request', async ({
     page,
   }) => {
     await open(page, '/safety/risk?tab=devices');
@@ -316,7 +316,7 @@ test.describe('devices and IP addresses (A17, P-0795)', () => {
     await expect(deviceRow(page, HASH_RISKY)).toContainText('87%');
     const banned = deviceRow(page, HASH_BANNED);
     await expect(banned.getByTestId('devices.ban')).toContainText('Banned');
-    await expect(banned.getByTestId('devices.not_enforced')).toHaveText('Recorded, not enforced');
+    await expect(banned.getByTestId('devices.not_enforced')).toHaveCount(0);
     await expect(banned).toContainText('Account farm');
     await expect(banned.getByTestId('devices.do_unban')).toBeVisible();
     const waiting = deviceRow(page, HASH_WAITING);
@@ -329,7 +329,7 @@ test.describe('devices and IP addresses (A17, P-0795)', () => {
     await expect(waiting.getByRole('button', { name: /Ban device|Lift ban/ })).toHaveCount(0);
   });
 
-  test('a ban: its reason checked, not enforced said, sent for approval; the filters stay out of the URL', async ({
+  test('a ban: its reason checked, no not-enforced note (P-0864), sent for approval; the filters stay out of the URL', async ({
     page,
   }) => {
     const { console } = await open(page, '/safety/risk?tab=devices');
@@ -342,9 +342,7 @@ test.describe('devices and IP addresses (A17, P-0795)', () => {
 
     await deviceRow(page, HASH_RISKY).getByTestId('devices.do_ban').click();
     const panel = page.getByTestId('devices.panel');
-    await expect(panel.getByTestId('devices.panel_not_enforced')).toContainText(
-      'a banned device can still be used',
-    );
+    await expect(panel.getByTestId('devices.panel_not_enforced')).toHaveCount(0);
     await panel.getByTestId('devices.ban_reason').fill('farm');
     await panel.getByTestId('rbac.reason').fill('Six accounts from one emulator.');
     await panel.getByTestId('devices.send').click();

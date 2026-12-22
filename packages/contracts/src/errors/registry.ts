@@ -102,6 +102,8 @@ export const PROBLEM_CODES = {
   channel_unavailable: def('auth', 422, 'fix', 'Channel unavailable'),
   phone_not_linked: def('auth', 422, 'never', 'Phone not linked'),
   integrity_failed: def('auth', 403, 'never', 'Integrity check failed'),
+  // P-0864 (TRX-638, GAP-MOD09-68): a device banned in A17; says nothing of the ban.
+  device_unavailable: def('auth', 403, 'never', 'Device unavailable'),
   registration_closed: def('auth', 403, 'never', 'Registration closed'),
   age_gate_blocked: def('auth', 403, 'never', 'Age gate blocked'),
   invite_required: def('auth', 403, 'fix', 'Invite required'),

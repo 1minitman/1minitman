@@ -24,6 +24,7 @@ import { createSignInStore } from './infrastructure/sign-in-store';
 import { signInMember, type SignInInput, type SignInOutcome } from './application/sign-in';
 import { createRedisPendingSignIns } from './infrastructure/pending-sign-ins';
 import type { SessionTokens as SessionTokensType } from './infrastructure/token-sessions';
+import { postgresDeviceBans } from './infrastructure/device-bans';
 
 // MOD-03 member identity. Each task adds its own block of exports.
 
@@ -168,6 +169,7 @@ export const createSignInModule = (deps: {
     otp: deps.core.otp,
     lockout: deps.core.lockout,
     integrity: deps.core.integrity,
+    deviceBans: postgresDeviceBans(deps.database),
     senders: deps.senders ?? {},
     logger: deps.logger,
   });

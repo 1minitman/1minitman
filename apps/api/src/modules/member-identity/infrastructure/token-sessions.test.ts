@@ -265,7 +265,10 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl || !ownerUrl)(
         set: () => Promise.reject(new Error('redis down')),
         exists: (key: string) => redis.exists(key),
       } as unknown as RedisClient;
-      const logger = { error: (message: string) => logged.push(message) } as unknown as Logger;
+      const logger = {
+        error: (message: string) => logged.push(message),
+        warn: () => {},
+      } as unknown as Logger;
       const degraded = createSessionTokens({ database, redis: failing, access, logger });
       expect(await degraded.refresh(pair.refreshToken)).toEqual({ refused: 'token_reuse' });
       expect((await sessionRow(pair.sessionId)).reason).toBe('token_reuse');

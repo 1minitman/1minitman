@@ -674,6 +674,28 @@ describe.skipIf(!url || !ownerUrl)('A17 risk on PostgreSQL', () => {
       404,
     );
 
+    // P-0864: a member signed in on this device, with one live session and one already ended.
+    const owner = await member('NG');
+    const [phone] = await database.db.execute<{ id: string }>(sql`
+      INSERT INTO devices (user_id, fingerprint_hash, platform)
+      VALUES (${owner}::uuid, decode(${hash}, 'hex'), 'android') RETURNING id::text AS id`);
+    const sessionOn = async (ended: boolean) => {
+      const [row] = await database.db.execute<{ id: string }>(sql`
+        INSERT INTO sessions (user_id, device_id, auth_method, absolute_expires_at, client_kind,
+                              revoked_at, revoke_reason)
+        VALUES (${owner}::uuid, ${phone!.id}::uuid, 'password', now() + interval '30 days', 'app',
+                ${ended ? sql`now() - interval '1 hour'` : sql`NULL`}, ${ended ? 'sign_out' : null})
+        RETURNING id::text AS id`);
+      return row!.id;
+    };
+    const live = await sessionOn(false);
+    const signedOut = await sessionOn(true);
+    const reasonOf = async (id: string) =>
+      (
+        await database.db.execute<{ reason: string | null }>(sql`
+          SELECT revoke_reason AS reason FROM sessions WHERE id = ${id}::uuid`)
+      )[0]!.reason;
+
     const asked = await call(global, 'POST', `/risk/devices/${hash}/ban`, ban);
     expect(asked.status).toBe(202);
     const approvalId = (await json(asked)).approval_id as string;
@@ -692,6 +714,8 @@ describe.skipIf(!url || !ownerUrl)('A17 risk on PostgreSQL', () => {
       ok: false,
     });
     expect((await access.approvals.approve(actor(decider), approvalId, null)).ok).toBe(true);
+    // P-0864 (GAP-MOD09-68): the ban signs the device out at once; an ended session keeps its reason.
+    expect([await reasonOf(live), await reasonOf(signedOut)]).toEqual(['admin', 'sign_out']);
     expect(await listed()).toMatchObject({
       banned_at: expect.any(String),
       ban_reason: ban.ban_reason,
