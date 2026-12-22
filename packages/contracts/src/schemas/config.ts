@@ -94,6 +94,16 @@ export const ConfigBootstrapSchema = z
         name_key: z.string(),
         dial_code: z.string(),
         default_locale: AppLocaleSchema,
+        /**
+         * MOD-13 rule 21 (P-0851): the country's emergency number from `countries`; null when none
+         * is recorded, and then the client shows none.
+         */
+        emergency_number: z.string().nullable(),
+        /**
+         * Whether an admin confirmed the number from an official source (AD-33): when false the
+         * client shows it flagged "Not confirmed" (rule 21). Always false with no number.
+         */
+        emergency_number_verified: z.boolean(),
       }),
     ),
     i18n: z.object(

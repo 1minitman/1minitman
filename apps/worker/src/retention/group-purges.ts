@@ -23,6 +23,15 @@ import { TIME_PURGE_BATCH } from './time-purges';
 //       - a `user` hold covers anyone with a membership row (current or past, any status) or
 //         anyone who wrote one of its messages: their membership and messages are their data
 //         (coordinator, 21 Dec 2026, review of #758).
+//       - a `user` hold covers the sender or the recipient of one of its group-member DM requests
+//         (P-0835, GAP-MOD12-13).
+//     Its group-member DM requests (`dm_requests` of kind `group_member`) are deleted first, in
+//     the same transaction (P-0835; GAP-MOD12-13; DECIDED, coordinator 22 Dec 2026: delete, not
+//     detach): `dm_requests.group_id` is ON DELETE SET NULL, which their CHECK (a group-member
+//     request names its group) would refuse, failing the purge. A chat such a request opened
+//     survives: conversations do not reference dm_requests (it is the other way round), and
+//     `conversations.opened_via` keeps how it began; a pending one is long dead (requests expire
+//     at 14 days, the group went 30 days ago).
 //   * group_invites.old: an invite created more than INVITE_DAYS days ago, in any state (a pending
 //     invite expires at 14 days), unless a `user` hold covers the inviter or the invitee.
 //
@@ -55,6 +64,11 @@ const groupHeld = (g: SQL, owner: SQL) => sql`(
   OR EXISTS (
     SELECT 1 FROM group_members gmb
      WHERE gmb.group_id = ${g} AND has_legal_hold('user', gmb.user_id))
+  -- The sender or recipient of one of its group-member DM requests (P-0835).
+  OR EXISTS (
+    SELECT 1 FROM dm_requests d
+     WHERE d.group_id = ${g} AND d.kind = 'group_member'
+       AND (has_legal_hold('user', d.sender_id) OR has_legal_hold('user', d.recipient_id)))
   -- An author: driven from the protecting user holds (uq_legal_hold_live, few rows), each probing
   -- the group's messages by idx_group_msgs_room, so a long room is not walked message by message.
   OR EXISTS (
@@ -120,25 +134,39 @@ const count = async (database: Database, query: SQL): Promise<number> => {
   return Number(row?.n ?? 0);
 };
 
-/** Hard-deletes due deleted groups; answers the groups deleted and those kept by a hold. */
+/**
+ * Hard-deletes due deleted groups, their group-member DM requests first; answers the groups
+ * deleted, the requests deleted with them and the groups kept by a hold.
+ */
 export const purgeDeletedGroups = async (
   database: Database,
   options: GroupPurgeOptions = {},
-): Promise<{ groups: number; held: number }> => {
+): Promise<{ groups: number; requests: number; held: number }> => {
   const scope = scopeOf(options.onlyGroupIds);
+  let requests = 0;
   const groups = await deleteInBatches(
     database,
-    async (tx, size) =>
-      (
+    async (tx, size) => {
+      const due = (await tx.execute(sql`
+        SELECT g.id::text AS id FROM groups g
+         WHERE ${groupDue(scope)} AND NOT ${groupHeld(sql`g.id`, sql`g.owner_id`)}
+         ORDER BY g.deleted_at, g.id
+         LIMIT ${size}
+         FOR UPDATE OF g SKIP LOCKED`)) as unknown as { id: string }[];
+      if (due.length === 0) return 0;
+      const ids = `{${due.map((row) => row.id).join(',')}}`;
+      // GAP-MOD12-13: before the group, or its SET NULL would break their CHECK.
+      requests += (
         (await tx.execute(sql`
-          DELETE FROM groups WHERE id IN (
-            SELECT g.id FROM groups g
-             WHERE ${groupDue(scope)} AND NOT ${groupHeld(sql`g.id`, sql`g.owner_id`)}
-             ORDER BY g.deleted_at, g.id
-             LIMIT ${size}
-             FOR UPDATE OF g SKIP LOCKED)
+          DELETE FROM dm_requests
+           WHERE kind = 'group_member' AND group_id = ANY (${ids}::uuid[])
           RETURNING 1`)) as unknown as unknown[]
-      ).length,
+      ).length;
+      return (
+        (await tx.execute(sql`
+          DELETE FROM groups WHERE id = ANY (${ids}::uuid[]) RETURNING 1`)) as unknown as unknown[]
+      ).length;
+    },
     options,
   );
   const held = await count(
@@ -146,7 +174,7 @@ export const purgeDeletedGroups = async (
     sql`SELECT count(*)::int AS n FROM groups g
          WHERE ${groupDue(scope)} AND ${groupHeld(sql`g.id`, sql`g.owner_id`)}`,
   );
-  return { groups, held };
+  return { groups, requests, held };
 };
 
 /** Deletes invites past their 90 days whose inviter and invitee no hold covers. */

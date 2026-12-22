@@ -260,7 +260,7 @@ describe.skipIf(!ready)('migration 0142: meet-up row-level security and the LG5 
     });
   });
 
-  test('rule 19: a group member reads the event and who is going, except a member they blocked; a member blocked with the creator sees neither; a stranger nothing', async () => {
+  test('blocked pairs (MOD-12 rule 19, not MOD-13 rule 19): a group member reads the event and who is going, except a member they blocked; a member blocked with the creator sees neither; a stranger nothing', async () => {
     const seen = await rolledBack(async (tx) => {
       const w = await world(tx);
       return {
@@ -370,7 +370,7 @@ describe.skipIf(!ready)('migration 0142: meet-up row-level security and the LG5 
     expect(counts).toEqual([0, 0, 0, 0, 0]);
   });
 
-  test('LG5 before a missed check-in: time, place and the match; no phone, no location', async () => {
+  test('rule 18: LG5 before a missed check-in: time, place and the match; no phone, no location', async () => {
     const rows = await rolledBack(async (tx) => {
       await world(tx);
       return viewOf(tx);
@@ -391,7 +391,7 @@ describe.skipIf(!ready)('migration 0142: meet-up row-level security and the LG5 
     });
   });
 
-  test('LG5 after a missed check-in: the member’s verified number and a rounded coarse location', async () => {
+  test('rule 18: LG5 after a missed check-in: the member’s verified number and a rounded coarse location', async () => {
     const rows = await rolledBack(async (tx) => {
       const w = await world(tx);
       await tx`UPDATE safety_checkins SET status = 'alerted', alert_sent_at = now() WHERE id = ${w.checkin}`;

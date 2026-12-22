@@ -7,6 +7,7 @@ import { CONVERSATIONS_KEY, chatsCalls, type ConversationRow } from '@/lib/chats
 import { useConfigStore } from '@/lib/config';
 import { AppError } from '@/lib/errors';
 import { useNetworkStore } from '@/lib/network';
+import { useFlagsStore } from '@/stores/flags';
 import { profileCalls } from '@/lib/profile';
 import { createEventBus } from '@/lib/realtime/event-bus';
 import { settingsCalls } from '@/lib/settings';
@@ -63,6 +64,7 @@ const ROW: ConversationRow = {
   conversation_id: CID,
   kind: 'match',
   state: 'open',
+  match_id: null,
   other_user_id: OTHER,
   other_nickname: 'Amaka',
   other_photo_url: null,
@@ -124,6 +126,7 @@ beforeEach(() => {
   mockIds = 0;
   jest.spyOn(Date, 'now').mockReturnValue(NOW);
   useNetworkStore.setState({ online: true });
+  useFlagsStore.getState().reset();
   useConfigStore.setState({ config: null });
   mockSend.mockResolvedValue({});
   calls.page.mockResolvedValue(pageOf([msg(2, OTHER), msg(1, ME)]));
@@ -487,6 +490,26 @@ describe('D9 options', () => {
       pathname: '/block/[userId]',
       params: { userId: OTHER, surface: 'chat_actions', name: 'Amaka' },
     });
+  });
+
+  it('the call button only while calls are on; then it opens MF4, named for the member', async () => {
+    await open();
+    expect(screen.queryByTestId('chat.call')).toBeNull();
+    await screen.unmount();
+    useFlagsStore.getState().setFlags({ 'calls.enabled': true });
+    await open();
+    expect(screen.getByTestId('chat.call').props.accessibilityLabel).toBe('Call Amaka');
+    await fireEvent.press(screen.getByTestId('chat.call'));
+    expect(mockRouter.push).toHaveBeenCalledWith(`/call/${CID}`);
+  });
+
+  it('Details opens D10, labelled with the name', async () => {
+    await open();
+    expect(screen.getByTestId('chat.details').props.accessibilityLabel).toBe(
+      'Chat details for Amaka',
+    );
+    await fireEvent.press(screen.getByTestId('chat.details'));
+    expect(mockRouter.push).toHaveBeenCalledWith(`/chat/${CID}/details`);
   });
 
   it('without the row (GAP-MOD08-63) the name is a placeholder and there are no options', async () => {

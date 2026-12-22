@@ -161,7 +161,7 @@ describe.skipIf(!ready)('notifications.deliver: throttles (rule 10)', () => {
   });
 
   describe('batch (N01, N02: at most one an hour)', () => {
-    test('the older like folds in at once; the newest is held to the end of the window across the hour', async () => {
+    test('rule 10: the older like folds in at once; the newest is held to the end of the window across the hour', async () => {
       await throttle('N80', { kind: 'batch', window_seconds: 3600 });
       const m = await member();
       await row(m, '2027-01-10T10:50:00Z', { sent: '2027-01-10T10:50:00Z' });

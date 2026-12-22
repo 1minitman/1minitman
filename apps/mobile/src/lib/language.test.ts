@@ -29,8 +29,22 @@ const LOCALES = [
   { code: 'fr' as const, native_name: 'Français' },
 ];
 const COUNTRIES = [
-  { iso2: 'NG', name_key: 'country.ng', dial_code: '+234', default_locale: 'en' as const },
-  { iso2: 'CI', name_key: 'country.ci', dial_code: '+225', default_locale: 'fr' as const },
+  {
+    iso2: 'NG',
+    name_key: 'country.ng',
+    dial_code: '+234',
+    default_locale: 'en' as const,
+    emergency_number: null,
+    emergency_number_verified: false,
+  },
+  {
+    iso2: 'CI',
+    name_key: 'country.ci',
+    dial_code: '+225',
+    default_locale: 'fr' as const,
+    emergency_number: null,
+    emergency_number_verified: false,
+  },
 ];
 const box = () => {
   const made = createOutbox({ storage: createKv(createMMKV({ id: `lang-${Math.random()}` })) });
