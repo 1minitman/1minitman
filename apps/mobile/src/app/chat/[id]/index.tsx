@@ -5,6 +5,7 @@ import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Alert, FlatList, KeyboardAvoidingView, Platform, Pressable, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { ImageAttach } from '@/components/chat/chat-images';
 import {
   MessageRow,
   PendingRow,
@@ -21,14 +22,18 @@ import { uuidv7 } from '@/lib/id';
 import { useIsOnline } from '@/lib/network';
 import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
 import { realtime } from '@/lib/realtime/realtime';
-import { ME_KEY, settingsCalls } from '@/lib/settings';
+import { ME_KEY, SETTINGS_KEY, settingsCalls } from '@/lib/settings';
 import {
+  IMAGES_MAX_DEFAULT,
+  ImagesMaxSchema,
+  MEDIA_WAITS_MS,
   MESSAGE_MAX_DEFAULT,
   MessageMaxSchema,
   REACTIONS_DEFAULT,
   ReactionSetSchema,
   TYPING_IDLE_MS,
   TYPING_RESEND_MS,
+  mayBeProcessing,
   newestFromOthers,
   seenMessageId,
   threadCalls,
@@ -80,6 +85,17 @@ export default function ChatScreen() {
   const reactionSet = useConfig('chat.reaction_set', ReactionSetSchema, [...REACTIONS_DEFAULT]);
 
   const [text, setText] = useState('');
+  const [images, setImages] = useState<string[]>([]);
+  const imagesMax = useConfig('chat.images_per_message_max', ImagesMaxSchema, IMAGES_MAX_DEFAULT);
+  const dataSaver =
+    useQuery({ queryKey: SETTINGS_KEY, queryFn: settingsCalls.settings }).data?.data_saver ?? false;
+  const mounted = useRef(true);
+  useEffect(
+    () => () => {
+      mounted.current = false;
+    },
+    [],
+  );
   const [replyTo, setReplyTo] = useState<Message | null>(null);
   const [pending, setPending] = useState<PendingMessage[]>([]);
   const [composerError, setComposerError] = useState<string | null>(null);
@@ -147,18 +163,45 @@ export default function ChatScreen() {
     ]);
     const drop = () =>
       setPending((all) => all.filter((other) => other.clientMsgId !== item.clientMsgId));
-    try {
-      const result = await threadCalls.send(id, item);
-      update((data) => withMessage(data, result.message));
-      drop();
-      void queryClient.invalidateQueries({ queryKey: CONVERSATIONS_KEY });
-    } catch (thrown) {
-      const error = toAppError(thrown);
+    const mark = (status: PendingMessage['status'], error: string | null) =>
+      setPending((all) =>
+        all.map((other) =>
+          other.clientMsgId === item.clientMsgId ? { ...other, status, error } : other,
+        ),
+      );
+    // A photo may still be processing: the same send (same client id and photos) is tried again
+    // after a wait, a few times (GAP-MOD08-67), then it is the member's to try again.
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        const result = await threadCalls.send(id, item);
+        update((data) => withMessage(data, result.message));
+        drop();
+        void queryClient.invalidateQueries({ queryKey: CONVERSATIONS_KEY });
+        return;
+      } catch (thrown) {
+        const error = toAppError(thrown);
+        const wait = MEDIA_WAITS_MS[attempt];
+        if (!item.images?.length || !mayBeProcessing(error)) {
+          refused(error);
+          return;
+        }
+        if (wait === undefined) {
+          mark('failed', t('chat.image.stillProcessing'));
+          return;
+        }
+        mark('processing', null);
+        await new Promise((resolve) => setTimeout(resolve, wait));
+        if (!mounted.current) return;
+      }
+    }
+
+    function refused(error: ReturnType<typeof toAppError>) {
       const why = messageOr(t, messageKeyFor(error), 'error.internal');
       if (error.reason === 'safety_filter' || error.reason === 'entitlement') {
         // Refused for what it says or for the plan: the text goes back, never sent by itself.
         drop();
         setText(item.body);
+        setImages([...(item.images ?? [])]);
         setComposerError(error.reason === 'entitlement' ? t('chat.upsell') : why);
         if (error.reason === 'entitlement') setNoChat(true);
       } else if (error.reason === 'conversation_not_live') {
@@ -166,27 +209,24 @@ export default function ChatScreen() {
         setText(item.body);
         setNotLive(true);
       } else {
-        setPending((all) =>
-          all.map((other) =>
-            other.clientMsgId === item.clientMsgId
-              ? { ...other, status: 'failed', error: why }
-              : other,
-          ),
-        );
+        mark('failed', why);
       }
     }
   };
 
   const send = () => {
     const body = text.trim();
-    if (!body || length(text) > textMax) return;
+    if ((!body && images.length === 0) || length(text) > textMax) return;
     stopTyping();
     setText('');
     setReplyTo(null);
+    const photos = images;
+    setImages([]);
     void deliver({
       clientMsgId: uuidv7(),
       body,
       replyTo: replyTo?.id ?? null,
+      ...(photos.length ? { images: photos } : {}),
       status: 'sending',
       error: null,
     });
@@ -405,6 +445,13 @@ export default function ChatScreen() {
             {t('chat.offline')}
           </Text>
         ) : null}
+        <ImageAttach
+          images={images}
+          max={imagesMax}
+          disabled={online === false}
+          onAdd={(mediaId) => setImages((now) => [...now, mediaId])}
+          onRemove={(at) => setImages((now) => now.filter((_, index) => index !== at))}
+        />
         <TextField
           label={t('chat.message')}
           value={text}
@@ -425,7 +472,7 @@ export default function ChatScreen() {
         <Button
           label={t('chat.send')}
           testID="chat.send"
-          disabled={!text.trim() || tooLong || online === false}
+          disabled={(!text.trim() && images.length === 0) || tooLong || online === false}
           onPress={send}
         />
       </View>
@@ -486,6 +533,8 @@ export default function ChatScreen() {
               quoted={quoteOf(item.message.reply_to_id)}
               seen={seen === item.message.id}
               me={me}
+              dataSaver={dataSaver}
+              onBroken={() => void thread.refetch()}
               onActions={(message) => {
                 setActionFailed(null);
                 setActionsFor(message);

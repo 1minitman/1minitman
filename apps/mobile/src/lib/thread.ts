@@ -91,7 +91,32 @@ export interface SendText {
   clientMsgId: string;
   body: string;
   replyTo: string | null;
+  /** Images (P-0817): uploaded `chat_image` media, in order; the body is then their caption. */
+  images?: readonly string[];
 }
+
+/** `chat.images_per_message_max`: the seeded default and the schema's ceiling. */
+export const IMAGES_MAX_DEFAULT = 10;
+export const ImagesMaxSchema = z.number().int().min(1).max(10);
+
+/**
+ * Waits before each new try of a send whose images may still be processing (P-0817). The API
+ * answers 422 `validation` on `attachments` both while an image is processing and when it can never
+ * be sent (GAP-MOD08-67; P-0862 gives processing its own 409), so a few tries, then the member's.
+ */
+export const MEDIA_WAITS_MS = [2_000, 4_000, 8_000, 16_000] as const;
+
+/** A refusal that may only mean "not processed yet": 422 on `attachments` (GAP-MOD08-67). */
+export const mayBeProcessing = (error: {
+  reason: string;
+  fields: readonly { path: string; code: string }[];
+}) =>
+  error.reason === 'validation' &&
+  error.fields.some(
+    (field) =>
+      field.path.startsWith('attachments') &&
+      (field.code === 'invalid_format' || field.code === 'not_allowed'),
+  );
 
 export interface ThreadCalls {
   page: (conversationId: string, before?: string | null) => Promise<ThreadPage>;
@@ -131,9 +156,14 @@ export const createThreadCalls = (client: ThreadClient): ThreadCalls => ({
           params: id(conversationId),
           body: {
             client_msg_id: text.clientMsgId,
-            kind: 'text',
-            body: text.body,
+            kind: text.images?.length ? 'image' : 'text',
+            ...(text.body ? { body: text.body } : {}),
             ...(text.replyTo ? { reply_to: text.replyTo } : {}),
+            ...(text.images?.length
+              ? {
+                  attachments: text.images.map((media_id, position) => ({ media_id, position })),
+                }
+              : {}),
           },
         })
       ).data,
