@@ -626,7 +626,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `csrf_failed`: Cross-site request refused; `integrity_failed`: Integrity check failed; `ip_blocked`: IP blocked */
+                /** @description `csrf_failed`: Cross-site request refused; `integrity_failed`: Integrity check failed; `device_unavailable`: Device unavailable; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1199,7 +1199,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `registration_closed`: Registration closed; `age_gate_blocked`: Age gate blocked; `integrity_failed`: Integrity check failed; `ip_blocked`: IP blocked */
+                /** @description `registration_closed`: Registration closed; `age_gate_blocked`: Age gate blocked; `integrity_failed`: Integrity check failed; `device_unavailable`: Device unavailable; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1317,7 +1317,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `age_gate_blocked`: Age gate blocked; `integrity_failed`: Integrity check failed; `csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked */
+                /** @description `age_gate_blocked`: Age gate blocked; `integrity_failed`: Integrity check failed; `device_unavailable`: Device unavailable; `csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1443,7 +1443,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `integrity_failed`: Integrity check failed; `registration_closed`: Registration closed; `age_gate_blocked`: Age gate blocked; `csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked */
+                /** @description `integrity_failed`: Integrity check failed; `device_unavailable`: Device unavailable; `registration_closed`: Registration closed; `age_gate_blocked`: Age gate blocked; `csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1569,7 +1569,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `integrity_failed`: Integrity check failed; `registration_closed`: Registration closed; `age_gate_blocked`: Age gate blocked; `csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked */
+                /** @description `integrity_failed`: Integrity check failed; `device_unavailable`: Device unavailable; `registration_closed`: Registration closed; `age_gate_blocked`: Age gate blocked; `csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1943,7 +1943,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `integrity_failed`: Integrity check failed; `ip_blocked`: IP blocked */
+                /** @description `integrity_failed`: Integrity check failed; `device_unavailable`: Device unavailable; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -2069,7 +2069,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `integrity_failed`: Integrity check failed; `csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked */
+                /** @description `integrity_failed`: Integrity check failed; `device_unavailable`: Device unavailable; `csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;

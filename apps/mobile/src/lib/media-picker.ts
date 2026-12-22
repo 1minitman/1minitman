@@ -6,6 +6,7 @@ import {
   type ImagePickerResult,
 } from 'expo-image-picker';
 import {
+  isPassThroughKind,
   photoResize,
   type PhotoResize,
   type PickedFile,
@@ -96,8 +97,8 @@ export const nativeReEncode: ReEncode = async (uri, resize, compress) => {
 export const createPrepare =
   (reEncode: ReEncode = nativeReEncode) =>
   async (file: PickedFile, resize: PhotoResize | null): Promise<PreparedFile> => {
-    // A clip goes as picked, a voice answer as recorded (P-0800): neither is an image.
-    if (file.kind === 'clip' || file.kind === 'voice_prompt') {
+    // A clip goes as picked, a voice note as recorded (P-0800, P-0817): none is an image.
+    if (isPassThroughKind(file.kind)) {
       return {
         uri: file.uri,
         kind: file.kind,

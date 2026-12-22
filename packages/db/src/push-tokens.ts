@@ -95,8 +95,8 @@ export const forgetDevicePushTokens = async (
 /**
  * Deletes the member's push tokens of the devices of sessions being ended (MOD-03
  * GAP-MOD03-87; MOD-11 GAP-MOD11-58): sign-out, a password change that ends the other sessions,
- * refresh-token reuse, a "This wasn't me" answer. No path lets staff end a member's session yet;
- * any future one must call this too. Suspension and deletion do not. A device on which the member keeps another live session,
+ * refresh-token reuse, a "This wasn't me" answer. An approved A17 device ban (P-0864) is the one
+ * path by which staff end a member's session; any future one must call this too. Suspension and deletion do not. A device on which the member keeps another live session,
  * one not in `sessionIds`, keeps its tokens; another member's session on the same phone does not
  * count. Call it in the transaction that ends the sessions, before or after the revoke. Answers
  * how many tokens went.

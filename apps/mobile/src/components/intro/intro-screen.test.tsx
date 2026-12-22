@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { AccessibilityInfo } from 'react-native';
 import IntroScreen from '@/app/intro/[matchId]/index';
 import { discoveryCalls, type MatchSummary } from '@/lib/discovery';
+import { useConfigStore } from '@/lib/config';
 import { AppError } from '@/lib/errors';
 import { introCalls } from '@/lib/intros';
 import { ME, NOW, OTHER, SID, message, sessionFixture } from '@/lib/intros.test-support';
@@ -28,8 +29,51 @@ jest.mock('@/lib/discovery', () => ({
 }));
 jest.mock('@/lib/intros', () => ({
   ...jest.requireActual('@/lib/intros'),
-  introCalls: { open: jest.fn(), sendText: jest.fn(), decide: jest.fn(), skip: jest.fn() },
+  introCalls: {
+    open: jest.fn(),
+    sendText: jest.fn(),
+    sendVoice: jest.fn(),
+    decide: jest.fn(),
+    skip: jest.fn(),
+  },
 }));
+jest.mock('@/lib/thread', () => ({
+  ...jest.requireActual('@/lib/thread'),
+  MEDIA_WAITS_MS: [1, 1],
+}));
+jest.mock('expo-audio', () => ({
+  useAudioPlayer: () => ({ play: jest.fn(), pause: jest.fn(), seekTo: jest.fn(async () => {}) }),
+  useAudioPlayerStatus: () => ({ playing: false }),
+}));
+jest.mock('@/components/chat/voice-note', () => {
+  const { Pressable, Text } = jest.requireActual('react-native');
+  return {
+    ...jest.requireActual('@/components/chat/voice-note'),
+    VoiceRecorder: ({
+      testID,
+      onUploaded,
+      onCancel,
+      kind,
+      capMs,
+    }: {
+      testID: string;
+      onUploaded: (mediaId: string, durationMs: number) => void;
+      onCancel: () => void;
+      kind: string;
+      capMs: number;
+    }) => (
+      <>
+        <Text testID={`${testID}.stubProps`}>{`${kind}:${capMs}`}</Text>
+        <Pressable testID={`${testID}.stubSend`} onPress={() => onUploaded('v1', 3000)}>
+          <Text>send</Text>
+        </Pressable>
+        <Pressable testID={`${testID}.stubCancel`} onPress={onCancel}>
+          <Text>cancel</Text>
+        </Pressable>
+      </>
+    ),
+  };
+});
 const mockBus = createEventBus();
 jest.mock('@/lib/realtime/realtime', () => ({ realtime: () => ({ bus: mockBus }) }));
 
@@ -203,4 +247,112 @@ test('a match without a session has no intro to open', async () => {
   await open();
   expect(screen.getByTestId('intro.unavailable')).toBeOnTheScreen();
   expect(calls.open).not.toHaveBeenCalled();
+});
+
+describe('MF2 voice notes (P-0863)', () => {
+  const voice = (sender: string, url: string | null, durationMs: number) => ({
+    ...message(sender, ''),
+    kind: 'voice' as const,
+    body: null,
+    media_id: '0190f0f0-0000-7000-8000-0000000bb0f1',
+    duration_ms: durationMs,
+    url,
+    url_expires_at: url ? '2026-12-22T12:05:00.000Z' : null,
+  });
+
+  it('their voice note plays, with its length', async () => {
+    calls.open.mockResolvedValue(
+      sessionFixture({ messages: [voice(OTHER, 'https://m.example.test/t.m4a', 9_000)] }),
+    );
+    await open();
+    expect(screen.getByTestId('intro.theirVoice')).toHaveTextContent(/Voice note, 0:09/);
+    expect(screen.getByTestId('intro.theirVoice.play').props.accessibilityLabel).toBe(
+      "Play Amaka's voice note",
+    );
+  });
+
+  it('the recorder is for voice_intro, capped by intro.voice_max_seconds (20 s unless set)', async () => {
+    await open();
+    await fireEvent.press(screen.getByTestId('intro.voice.open'));
+    expect(screen.getByTestId('intro.voice.stubProps')).toHaveTextContent('voice_intro:20000');
+    await screen.unmount();
+    useConfigStore.setState({ config: { config: { 'intro.voice_max_seconds': 15 } } as never });
+    await open();
+    await fireEvent.press(screen.getByTestId('intro.voice.open'));
+    expect(screen.getByTestId('intro.voice.stubProps')).toHaveTextContent('voice_intro:15000');
+    useConfigStore.setState({ config: null });
+  });
+
+  it('a recorded note is sent instead of text, and then shows as mine', async () => {
+    calls.sendVoice.mockResolvedValue(voice(ME, 'https://m.example.test/m.m4a', 6_000));
+    await open();
+    await fireEvent.press(screen.getByTestId('intro.voice.open'));
+    expect(screen.queryByTestId('d6-msg')).toBeNull();
+    await fireEvent.press(screen.getByTestId('intro.voice.stubSend'));
+    await flush();
+    expect(calls.sendVoice).toHaveBeenCalledWith(SID, 'v1');
+    expect(screen.getByTestId('intro.myVoice')).toHaveTextContent(/Voice note, 0:06/);
+  });
+
+  it('a note still processing is sent again, then says so; Type instead goes back', async () => {
+    calls.sendVoice.mockRejectedValue(
+      new AppError({
+        reason: 'validation',
+        status: 422,
+        requestId: 'req-1',
+        retry: 'never',
+        fields: [{ path: 'media_id', code: 'invalid_format', message: 'x' }],
+        upsell: null,
+        until: null,
+        retryAfterSeconds: null,
+      }),
+    );
+    await open();
+    await fireEvent.press(screen.getByTestId('intro.voice.open'));
+    await fireEvent.press(screen.getByTestId('intro.voice.stubSend'));
+    for (let i = 0; i < 5; i += 1) await act(() => new Promise((r) => setTimeout(r, 5)));
+    expect(calls.sendVoice).toHaveBeenCalledTimes(3);
+    expect(screen.getByTestId('intro.voice.status')).toHaveTextContent(/still being checked/);
+    await fireEvent.press(screen.getByTestId('intro.voice.stubCancel'));
+    expect(screen.getByTestId('d6-msg')).toBeOnTheScreen();
+  });
+
+  it('leaving the screen while a note waits stops it being sent again', async () => {
+    calls.sendVoice.mockRejectedValue(
+      new AppError({
+        reason: 'media_not_ready',
+        status: 409,
+        requestId: 'req-1',
+        retry: 'backoff',
+        fields: [],
+        upsell: null,
+        until: null,
+        retryAfterSeconds: null,
+      }),
+    );
+    // Waits long enough that the screen is surely left mid-ladder (the module's array is read live).
+    const waits = jest.requireMock<{ MEDIA_WAITS_MS: number[] }>('@/lib/thread').MEDIA_WAITS_MS;
+    waits.splice(0, waits.length, 60, 60);
+    await open();
+    await fireEvent.press(screen.getByTestId('intro.voice.open'));
+    await fireEvent.press(screen.getByTestId('intro.voice.stubSend'));
+    await screen.unmount();
+    const sent = calls.sendVoice.mock.calls.length;
+    for (let i = 0; i < 5; i += 1) await act(() => new Promise((r) => setTimeout(r, 5)));
+    // The ladder would make 3 tries in all; after leaving, none is added.
+    expect(sent).toBeLessThan(3);
+    await act(() => new Promise((r) => setTimeout(r, 200)));
+    expect(calls.sendVoice).toHaveBeenCalledTimes(sent);
+    waits.splice(0, waits.length, 1, 1);
+  });
+
+  it('a refusal for what the note says is shown, not retried', async () => {
+    calls.sendVoice.mockRejectedValue(problem('safety_filter', 422));
+    await open();
+    await fireEvent.press(screen.getByTestId('intro.voice.open'));
+    await fireEvent.press(screen.getByTestId('intro.voice.stubSend'));
+    await flush();
+    expect(calls.sendVoice).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('intro.voice.error')).toBeOnTheScreen();
+  });
 });

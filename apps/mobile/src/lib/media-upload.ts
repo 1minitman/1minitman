@@ -27,8 +27,22 @@ import { AppError, clientError } from './errors';
  * A profile photo or clip (PM1), or `evidence`: a report's screenshot (H3, P-0749, TRX-526). Evidence
  * is an image like a photo, so it is re-encoded and its metadata cut the same way, but it takes no
  * slot and its limits are optional in config (no entry: the API answers 503, so it is not offered).
+ * The messaging kinds (P-0803; mobile P-0817): `chat_image`, an image in a chat message, handled
+ * like a photo; `chat_voice` and `voice_intro`, voice notes in a chat and in the 1-Minute Intro,
+ * sent as recorded. Each has its own optional limits entry.
  */
-export type UploadKind = 'photo' | 'clip' | 'evidence' | 'voice_prompt';
+export type UploadKind =
+  'photo' | 'clip' | 'evidence' | 'voice_prompt' | 'chat_image' | 'chat_voice' | 'voice_intro';
+
+/** The kinds whose limits are optional: kept only when both their config entries are valid. */
+const OPTIONAL_KINDS = [
+  'evidence',
+  'voice_prompt',
+  'chat_image',
+  'chat_voice',
+  'voice_intro',
+] as const;
+type OptionalKind = (typeof OPTIONAL_KINDS)[number];
 
 /**
  * A voice prompt answer (PM8, P-0800) is recorded on the device and sent as recorded (AAC in
@@ -37,8 +51,12 @@ export type UploadKind = 'photo' | 'clip' | 'evidence' | 'voice_prompt';
 export const VOICE_SCHEMA_MAX_MS = 20_000;
 
 /** Kinds that are images: always re-encoded to JPEG and sent with no metadata segment. */
-export const isImageKind = (kind: UploadKind): kind is 'photo' | 'evidence' =>
-  kind === 'photo' || kind === 'evidence';
+export const isImageKind = (kind: UploadKind): kind is 'photo' | 'evidence' | 'chat_image' =>
+  kind === 'photo' || kind === 'evidence' || kind === 'chat_image';
+
+/** Kinds sent as recorded or picked, never re-encoded on the device. */
+export const isPassThroughKind = (kind: UploadKind) =>
+  kind === 'clip' || kind === 'voice_prompt' || kind === 'chat_voice' || kind === 'voice_intro';
 export type MediaUpload = z.infer<typeof MediaUploadSchema>;
 export type MediaAssetState = z.infer<typeof MediaAssetStateSchema>;
 
@@ -88,11 +106,9 @@ export const photoResize = (width?: number, height?: number): PhotoResize => {
 
 /** The public limits PM2 checks before asking (`media.upload.mime_types`, `media.upload.max_bytes`). */
 export interface UploadLimits {
-  mimeTypes: Record<'photo' | 'clip', readonly string[]> & {
-    evidence?: readonly string[];
-    voice_prompt?: readonly string[];
-  };
-  maxBytes: Record<'photo' | 'clip', number> & { evidence?: number; voice_prompt?: number };
+  mimeTypes: Record<'photo' | 'clip', readonly string[]> &
+    Partial<Record<OptionalKind, readonly string[]>>;
+  maxBytes: Record<'photo' | 'clip', number> & Partial<Record<OptionalKind, number>>;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -110,24 +126,19 @@ export const limitsFromConfig = (config: Record<string, unknown>): UploadLimits 
   for (const kind of ['photo', 'clip'] as const) {
     if (!validList(types[kind]) || !validMax(sizes[kind])) return null;
   }
-  // Evidence is optional (0111: cleared to stop evidence uploads), and so is voice (P-0800): each
-  // is kept only when both its entries are valid.
-  const evidence = validList(types.evidence) && validMax(sizes.evidence);
-  const voice = validList(types.voice_prompt) && validMax(sizes.voice_prompt);
-  return {
-    mimeTypes: {
-      photo: types.photo as string[],
-      clip: types.clip as string[],
-      ...(evidence ? { evidence: types.evidence as string[] } : {}),
-      ...(voice ? { voice_prompt: types.voice_prompt as string[] } : {}),
-    },
-    maxBytes: {
-      photo: sizes.photo as number,
-      clip: sizes.clip as number,
-      ...(evidence ? { evidence: sizes.evidence as number } : {}),
-      ...(voice ? { voice_prompt: sizes.voice_prompt as number } : {}),
-    },
+  // Evidence is optional (0111: cleared to stop evidence uploads), and so are voice (P-0800) and
+  // the messaging kinds (0228): each is kept only when both its entries are valid.
+  const limits: UploadLimits = {
+    mimeTypes: { photo: types.photo as string[], clip: types.clip as string[] },
+    maxBytes: { photo: sizes.photo as number, clip: sizes.clip as number },
   };
+  for (const kind of OPTIONAL_KINDS) {
+    if (validList(types[kind]) && validMax(sizes[kind])) {
+      limits.mimeTypes[kind] = types[kind];
+      limits.maxBytes[kind] = sizes[kind];
+    }
+  }
+  return limits;
 };
 
 export type Refusal =

@@ -42,9 +42,8 @@ import { devicesQuery, ipsQuery } from './risk-queries';
 // GAP-MOD09-71) and said as such. Their filters stay in the page, never in the URL, and an IP
 // address is never put in one (coordinator Q5). A device ban or its lifting needs `users.ban`
 // (global) and is an approval request; a device whose request waits shows it, with no action.
-// Risk reasons are shown as their codes: they have no catalogue yet (GAP-MOD09-96). Nothing refuses
-// a banned device at sign-in yet (GAP-MOD09-68), so a ban says "Recorded, not enforced" on the
-// device and in the ban form (GAP-MOD09-69).
+// Risk reasons are shown as their codes: they have no catalogue yet (GAP-MOD09-96). A ban is
+// enforced: the device cannot sign in, sign up or keep a session (P-0864, GAP-MOD09-68).
 
 const TRI: readonly TriFilter[] = ['', 'true', 'false'];
 
@@ -190,9 +189,6 @@ export function DevicesTab({
           ) : device.banned_at ? (
             <>
               <StatusBadge tone="error">{t('admin.risk.banned')}</StatusBadge>
-              <span className="block text-caption font-bold" data-testid="devices.not_enforced">
-                {t('admin.risk.not_enforced')}
-              </span>
               <span className="block text-caption text-fg-2">
                 {t('admin.risk.banned_detail', {
                   at: formatDayTime(device.banned_at),
@@ -342,13 +338,6 @@ function BanPanel({
           count: device.linked_users,
         })}
       </p>
-      {banning ? (
-        <div className="mb-4" data-testid="devices.panel_not_enforced">
-          <Notice tone="warning" title={t('admin.risk.not_enforced')}>
-            {t('admin.risk.not_enforced_body')}
-          </Notice>
-        </div>
-      ) : null}
       {problem ? (
         <div className="mb-4" data-testid="devices.problem">
           <Notice tone="error" title={problem} />
