@@ -16,6 +16,16 @@ jest.mock('expo-router', () => ({
   useLocalSearchParams: () => mockParams,
 }));
 jest.mock('@/lib/sentry', () => ({ reportError: jest.fn() }));
+const mockPlayer = { play: jest.fn(), pause: jest.fn(), seekTo: jest.fn(async () => {}) };
+const mockStatus = { playing: false };
+const mockSources: unknown[] = [];
+jest.mock('expo-audio', () => ({
+  useAudioPlayer: (source: unknown) => {
+    mockSources.push(source);
+    return mockPlayer;
+  },
+  useAudioPlayerStatus: () => mockStatus,
+}));
 jest.mock('@/lib/discovery', () => ({
   ...jest.requireActual('@/lib/discovery'),
   discoveryCalls: {
@@ -82,6 +92,8 @@ const open = async () => {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockStatus.playing = false;
+  mockSources.length = 0;
   for (const mock of [calls.spec, calls.hide, reactTo]) mock.mockReset();
   mockParams = { id: ID, tab: 'international' };
   entitlements.mockResolvedValue(plan(0));
@@ -199,6 +211,77 @@ describe('D4 a spec profile', () => {
     await waitFor(() => expect(calls.hide).toHaveBeenCalledWith(ID));
     expect(useDeckStore.getState().gone.has(ID)).toBe(true);
     expect(mockRouter.back).toHaveBeenCalled();
+  });
+
+  it('the prompt answers in position order: the prompt, then the text or a voice answer to play (P-0860)', async () => {
+    const answer = (position: number, over: Record<string, unknown>) => ({
+      id: `0190f0f0-0000-7000-8000-00000000a00${position}`,
+      position,
+      prompt_id: position,
+      text_key: 'pm8.prompt',
+      kind: 'text' as const,
+      text: null,
+      voice_url: null,
+      voice_url_expires_at: null,
+      voice_duration_ms: null,
+      ...over,
+    });
+    calls.spec.mockResolvedValue({
+      ...PROFILE,
+      prompts: [
+        answer(2, {
+          kind: 'voice',
+          voice_url: 'https://media.example.test/v.m4a',
+          voice_url_expires_at: '2026-12-22T13:00:00.000Z',
+          voice_duration_ms: 7200,
+        }),
+        answer(1, { text: 'Jollof, always.' }),
+      ],
+    });
+    await open();
+    await screen.findByText('Amaka, 27');
+    const shown = screen.getAllByTestId(/^spec\.prompt\.\d$/).map((el) => el.props.testID);
+    expect(shown).toEqual(['spec.prompt.1', 'spec.prompt.2']);
+    expect(screen.getByTestId('spec.prompt.text.1')).toHaveTextContent('Jollof, always.');
+    expect(screen.getByTestId('spec.prompt.voice.2')).toHaveTextContent('Voice answer, 8 s');
+    expect(mockSources).toContain('https://media.example.test/v.m4a');
+    expect(mockPlayer.play).not.toHaveBeenCalled();
+    const play = screen.getByTestId('spec.prompt.play.2');
+    expect(play.props.accessibilityLabel).toMatch(/^Play the voice answer to “/);
+    await fireEvent.press(play);
+    expect(mockPlayer.seekTo).toHaveBeenCalledWith(0);
+    expect(mockPlayer.play).toHaveBeenCalledTimes(1);
+  });
+
+  it('a playing voice answer offers Stop; no prompts, no section', async () => {
+    mockStatus.playing = true;
+    calls.spec.mockResolvedValue({
+      ...PROFILE,
+      prompts: [
+        {
+          id: '0190f0f0-0000-7000-8000-00000000a001',
+          position: 1,
+          prompt_id: 1,
+          text_key: 'pm8.prompt',
+          kind: 'voice',
+          text: null,
+          voice_url: 'https://media.example.test/v.m4a',
+          voice_url_expires_at: '2026-12-22T13:00:00.000Z',
+          voice_duration_ms: null,
+        },
+      ],
+    });
+    await open();
+    await screen.findByText('Amaka, 27');
+    expect(screen.getByTestId('spec.prompt.voice.1')).toHaveTextContent('Voice answer');
+    await fireEvent.press(screen.getByTestId('spec.prompt.play.1'));
+    expect(mockPlayer.pause).toHaveBeenCalled();
+    expect(mockPlayer.play).not.toHaveBeenCalled();
+    await screen.unmount();
+    calls.spec.mockResolvedValue(PROFILE);
+    await open();
+    await screen.findByText('Amaka, 27');
+    expect(screen.queryByTestId('spec.prompts')).toBeNull();
   });
 
   it('with Gold the sheet starts with a Direct Spec (D11, P-0815); without it there is none', async () => {
