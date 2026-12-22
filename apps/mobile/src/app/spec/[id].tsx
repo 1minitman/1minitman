@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { Image, Modal, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
+import { SpecClip } from '@/components/discovery/spec-clip';
 import { SpecPrompts } from '@/components/discovery/spec-prompts';
 import { ErrorText } from '@/components/feedback';
 import {
@@ -26,7 +27,8 @@ import { useDeckStore } from '@/stores/deck';
  * D4 a spec profile (MOD-07-MOB-05, P-0678), opened from a D1 card. What `GET /v1/specs/{id}`
  * returns for the viewer's role, and nothing else (rule 18): a photo pager ("Photo 2 of 4"),
  * nickname and age, the verified mark, intention, the distance band as the API words it, bio,
- * the prompt answers (text, or a voice answer to play; P-0860), interests and shared specs. The reaction bar reacts from here (on the tab the card came from)
+ * the clip (tap to play, never by itself; P-0861), the prompt answers (text, or a voice answer to
+ * play; P-0860), interests and shared specs. The reaction bar reacts from here (on the tab the card came from)
  * and goes back to the deck without the card; a match opens D5. The actions sheet has Hide (the
  * member is not told, rule 22), then Block (H4) and Report (H3), MOD-09's screens (P-0750), each
  * opened with this surface (`spec_profile`) and the nickname. With Gold (`direct_specs.per_week`)
@@ -177,18 +179,8 @@ export default function SpecProfileScreen() {
             <Text testID="spec.intention">{t(`auth.setUp.intention.${profile.intention}`)}</Text>
           ) : null}
           {profile.bio ? <Text testID="spec.bio">{profile.bio}</Text> : null}
-          <SpecPrompts
-            prompts={profile.prompts}
-            onReply={
-              canDirectSpec
-                ? (prompt) =>
-                    router.push({
-                      pathname: '/direct-spec/[userId]',
-                      params: { userId: profile.user_id, promptAnswerId: prompt.id },
-                    })
-                : undefined
-            }
-          />
+          {profile.clip ? <SpecClip clip={profile.clip} name={profile.nickname} /> : null}
+          <SpecPrompts prompts={profile.prompts} />
           <Chips label={t('spec.shared')} items={profile.shared_specs} testID="spec.shared" />
           <Chips label={t('spec.interests')} items={profile.interests} testID="spec.interests" />
           {failure ? <ErrorText testID="spec.failure">{failure}</ErrorText> : null}

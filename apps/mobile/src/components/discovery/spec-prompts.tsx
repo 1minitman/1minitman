@@ -54,16 +54,9 @@ const VoicePlayer = ({ prompt, words }: { prompt: SpecProfilePrompt; words: stri
  * D4's prompt answers (P-0860, GAP-MOD07-12): the approved answers in position order, each with
  * the prompt's words from the catalogue (`text_key`, as the member's own PM8 shows them) and the
  * answer: the text, or "Voice answer, n s" with Play and Stop (expo-audio, never automatic). The
- * clip waits for P-0861 (a video player). With Gold, each answer can be replied to with a Direct
- * Spec (`onReply`, P-0840); without it there is no reply (GAP-MOD07-37).
+ * clip is `spec-clip.tsx` (P-0861). A reply to an answer with a Direct Spec is P-0840.
  */
-export const SpecPrompts = ({
-  prompts,
-  onReply,
-}: {
-  prompts: readonly SpecProfilePrompt[];
-  onReply?: (prompt: SpecProfilePrompt) => void;
-}) => {
+export const SpecPrompts = ({ prompts }: { prompts: readonly SpecProfilePrompt[] }) => {
   const t = useTranslate();
   if (prompts.length === 0) return null;
   const ordered = [...prompts].sort((a, b) => a.position - b.position);
@@ -85,15 +78,6 @@ export const SpecPrompts = ({
             ) : (
               <VoicePlayer prompt={prompt} words={words} />
             )}
-            {onReply ? (
-              <Button
-                label={t('spec.prompt.reply')}
-                accessibilityLabel={fillMessage(t('spec.prompt.replyTo'), { prompt: words })}
-                variant="ghost"
-                testID={`spec.prompt.reply.${prompt.position}`}
-                onPress={() => onReply(prompt)}
-              />
-            ) : null}
           </View>
         );
       })}
