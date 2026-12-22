@@ -254,7 +254,11 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
     /** Upload-url, PUT through the presigned URL, complete: the asset's id. */
     const upload = async (member: string, kind = 'photo', seed = n * 7 + 3) => {
       const mime =
-        kind === 'clip' ? 'video/mp4' : kind === 'voice_prompt' ? 'audio/ogg' : 'image/jpeg';
+        kind === 'clip'
+          ? 'video/mp4'
+          : ['voice_prompt', 'voice_intro', 'chat_voice'].includes(kind)
+            ? 'audio/ogg'
+            : 'image/jpeg';
       // Each body starts like its type: every upload's signature is checked on complete (TRX-304).
       const body = signedBody(mime, 1000, seed);
       const { res } = await askUrl(member, { kind, mime_type: mime }, body);
@@ -354,9 +358,9 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
         expect(count!.n).toBe(1);
       });
 
-      test('another kind than photo, clip or voice prompt is 422', async () => {
+      test('a kind that is not an upload kind is 422', async () => {
         const member = await newMember();
-        const { res } = await askUrl(member, { kind: 'voice_intro' });
+        const { res } = await askUrl(member, { kind: 'call_recording' });
         expect(res.status).toBe(422);
       });
 
@@ -691,6 +695,64 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
           pdfAsJpeg: refused,
           jpegAsPdf: refused,
         });
+      });
+
+      test('P-0803: voice_intro, chat_voice and chat_image upload under the limits 0228 mirrors (voice prompt, photo), with no consent and no slot; cleared, 503', async () => {
+        const member = await newMember({ consent: false });
+        const [limits] = await admin.db.execute<{ types: string; sizes: string }>(sql`
+          SELECT (SELECT value::text FROM remote_config WHERE key = 'media.upload.mime_types') AS types,
+                 (SELECT value::text FROM remote_config WHERE key = 'media.upload.max_bytes') AS sizes`);
+        const types = JSON.parse(limits!.types) as Record<string, unknown>;
+        const sizes = JSON.parse(limits!.sizes) as Record<string, unknown>;
+        expect([types.voice_intro, types.chat_voice, types.chat_image]).toEqual([
+          types.voice_prompt,
+          types.voice_prompt,
+          types.photo,
+        ]);
+        expect([sizes.voice_intro, sizes.chat_voice, sizes.chat_image]).toEqual([
+          sizes.voice_prompt,
+          sizes.voice_prompt,
+          sizes.photo,
+        ]);
+        const ids: string[] = [];
+        for (const kind of ['voice_intro', 'chat_voice', 'chat_image'])
+          ids.push(await upload(member, kind));
+        for (const id of ids) expect((await assetRow(id)).status).toBe('processing');
+        expect(await slotsOf(member)).toEqual([]);
+        // Over the mirrored size: 413. Cleared: 503 for that kind alone.
+        const tooLarge = await askUrl(
+          member,
+          {
+            kind: 'voice_intro',
+            mime_type: 'audio/ogg',
+            bytes: (sizes.voice_prompt as number) + 1,
+          },
+          signedBody('audio/ogg', 1000, 41),
+        );
+        expect(tooLarge.res.status).toBe(413);
+        const cleared = await withRemoteConfigForTest(
+          {
+            'media.upload.mime_types': { ...types, chat_image: null },
+            'media.upload.max_bytes': { ...sizes, chat_image: null },
+          },
+          async () => ({
+            image: (
+              await askUrl(
+                member,
+                { kind: 'chat_image', mime_type: 'image/jpeg' },
+                signedBody('image/jpeg', 1000, 42),
+              )
+            ).res.status,
+            photo: (
+              await askUrl(
+                member,
+                { kind: 'photo', mime_type: 'image/jpeg' },
+                signedBody('image/jpeg', 1000, 43),
+              )
+            ).res.status,
+          }),
+        );
+        expect(cleared).toEqual({ image: 503, photo: 200 });
       });
 
       test('a voice prompt moves to processing with no slot', async () => {

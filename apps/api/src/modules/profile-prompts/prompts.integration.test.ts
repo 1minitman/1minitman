@@ -19,7 +19,10 @@ import {
   type SessionTokens,
   type TokenPair,
 } from '../member-identity/infrastructure/token-sessions';
+import { variantCardPhotoSigner } from '../discovery/infrastructure/card-ports';
+import { createVariantSigner } from '../member-profile/infrastructure/variant-signer';
 import { createPromptsModule } from './index';
+import { signOwnVoice } from './infrastructure/prompt-store';
 import type { PlatformConfig } from '../platform-config/application/platform-config';
 import { mountPromptRoutes } from './http/prompt-routes';
 
@@ -47,6 +50,16 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
     })!;
     const access = createAccessTokens(keys, accessTokenIssuer('local'));
     const changed: string[] = [];
+    // P-0806: the real variant signer over a stand-in for the bucket; no storage is touched.
+    const signer = createVariantSigner({
+      storage: {
+        presignDownload: ({ key }, options) => ({
+          url: `https://variants.example.test/${key}`,
+          expiresAt: new Date(Date.now() + (options?.expiresInSeconds ?? 0) * 1000),
+        }),
+      },
+      ttlSeconds: () => Promise.resolve(600),
+    });
     const configAsked: [string, unknown][] = [];
 
     const call = (pair: TokenPair, method: string, path: string, body?: unknown) =>
@@ -84,7 +97,12 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
     /** An upload of the member's, as the media pipeline would leave it. */
     const upload = async (
       userId: string,
-      over: { kind?: string; status?: string; durationMs?: number | null } = {},
+      over: {
+        kind?: string;
+        status?: string;
+        durationMs?: number | null;
+        processed?: boolean;
+      } = {},
     ) => {
       const [row] = await admin.db.execute<{ id: string }>(sql`
         INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, duration_ms, status)
@@ -93,6 +111,12 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
                 ${over.durationMs === undefined ? 12000 : over.durationMs},
                 ${over.status ?? 'active'}::media_status_t)
         RETURNING id::text AS id`);
+      // Processed (P-0806): its rendition, as `media.process` lays it out.
+      if (over.processed)
+        await admin.db.execute(sql`
+          UPDATE media_assets SET variants = ${JSON.stringify({
+            review: { key: `u/${userId}/${row!.id}/review.m4a`, mime: 'audio/mp4', bytes: 2048 },
+          })}::jsonb WHERE id = ${row!.id}::uuid`);
       return row!.id;
     };
     const promptId = async (key: string) => {
@@ -127,6 +151,7 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
           },
         } as unknown as PlatformConfig,
         logger: createLogger('error'),
+        signer,
         onProfileChanged: (id) => {
           changed.push(id);
           return Promise.resolve();
@@ -367,6 +392,69 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
         text: 'Market runs',
         moderation_status: 'pending',
       });
+    });
+
+    // P-0806 (GAP-MOD04-52): the member hears their own voice answer, even while it is checked.
+    test('their own voice answer carries a signed URL while pending; text and unprocessed do not', async () => {
+      const { id, pair } = await member();
+      const media = await upload(id, { processed: true });
+      const raw = await upload(id);
+      const put = await call(pair, 'PUT', '/me/prompts/1', {
+        prompt_id: await promptId('perfect_sunday'),
+        kind: 'voice',
+        media_id: media,
+      });
+      const url = `https://variants.example.test/u/${id}/${media}/review.m4a`;
+      expect(await json(put)).toMatchObject({ moderation_status: 'pending', voice_url: url });
+      await call(pair, 'PUT', '/me/prompts/2', {
+        prompt_id: await promptId('green_flag'),
+        kind: 'voice',
+        media_id: raw,
+      });
+      await call(pair, 'PUT', '/me/prompts/3', {
+        prompt_id: await promptId('win_me_over'),
+        kind: 'text',
+        text: 'Jollof',
+      });
+      const items = (await json(await call(pair, 'GET', '/me/prompts'))).items as Record<
+        string,
+        unknown
+      >[];
+      expect(items.map((item) => [item.position, item.voice_url])).toEqual([
+        [1, url],
+        [2, null],
+        [3, null],
+      ]);
+      const expires = Date.parse(items[0]!.voice_url_expires_at as string) - Date.now();
+      expect(expires).toBeGreaterThan(500_000);
+      expect(expires).toBeLessThanOrEqual(600_000);
+    });
+
+    test("another member's pending voice answer signs for no one but them", async () => {
+      const owner = await member();
+      const viewer = await member();
+      const media = await upload(owner.id, { processed: true });
+      await call(owner.pair, 'PUT', '/me/prompts/1', {
+        prompt_id: await promptId('perfect_sunday'),
+        kind: 'voice',
+        media_id: media,
+      });
+      // The own-answer signer, run as the viewer: not theirs, so null.
+      expect(
+        await withMemberTx(database, viewer.id, (tx) => signOwnVoice(tx, signer, viewer.id, media)),
+      ).toBeNull();
+      // Asked for the owner inside the viewer's transaction: row security hides it, so null.
+      expect(
+        await withMemberTx(database, viewer.id, (tx) => signOwnVoice(tx, signer, owner.id, media)),
+      ).toBeNull();
+      // The cards' signer (D4, other members): approved only, so null while it is pending.
+      expect(
+        await variantCardPhotoSigner(database, signer).sign({ userId: owner.id, mediaId: media }),
+      ).toBeNull();
+      // The owner's own signer: signed.
+      expect(
+        await withMemberTx(database, owner.id, (tx) => signOwnVoice(tx, signer, owner.id, media)),
+      ).toMatchObject({ url: `https://variants.example.test/u/${owner.id}/${media}/review.m4a` });
     });
 
     test('two first answers into one empty slot at once: both succeed, one answer stays', async () => {

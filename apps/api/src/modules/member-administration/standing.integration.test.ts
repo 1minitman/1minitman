@@ -114,7 +114,7 @@ describe.skipIf(!memberUrl || !adminUrl)(
         restriction: null,
         can_appeal: false,
         credited_days: 4,
-        actions: [],
+        actions: ['delete'],
       });
     });
 

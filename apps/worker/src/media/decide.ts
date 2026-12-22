@@ -30,6 +30,11 @@ export interface Outcome {
   cases: CaseKind[];
   reason:
     'active' | 'too_long' | 'moderation_rejected' | 'colour_filter' | 'face_no_match' | 'review';
+  /**
+   * A chat image moderation rejected (P-0804): unusable, no case, but one `chat_image_rejected`
+   * rule hit (migration 0229, action flag), so repeated rejections feed the pattern rules.
+   */
+  abuseHit?: true;
 }
 
 export interface DecideInput {
@@ -38,17 +43,20 @@ export interface DecideInput {
   /** From remote config, in seconds. */
   clipMaxSeconds: number;
   voiceMaxSeconds: number;
+  /** `chat.voice_max_seconds` (0084): a chat voice note's limit; the schema sets none. */
+  chatVoiceMaxSeconds: number;
   face: FaceMatchResult;
   moderation: ModerationResult;
   colourFilterDetected: boolean;
 }
 
 export const lengthLimitMs = (
-  input: Pick<DecideInput, 'kind' | 'clipMaxSeconds' | 'voiceMaxSeconds'>,
+  input: Pick<DecideInput, 'kind' | 'clipMaxSeconds' | 'voiceMaxSeconds' | 'chatVoiceMaxSeconds'>,
 ) => {
   if (input.kind === 'clip') return Math.min(input.clipMaxSeconds * 1000, SCHEMA_CLIP_MAX_MS);
-  if (input.kind === 'voice_prompt')
+  if (input.kind === 'voice_prompt' || input.kind === 'voice_intro')
     return Math.min(input.voiceMaxSeconds * 1000, SCHEMA_VOICE_MAX_MS);
+  if (input.kind === 'chat_voice') return input.chatVoiceMaxSeconds * 1000;
   return null;
 };
 
@@ -64,6 +72,7 @@ export const decide = (input: DecideInput): Outcome => {
       hideSlot: false,
       cases: [],
       reason: 'moderation_rejected',
+      ...(input.kind === 'chat_image' ? { abuseHit: true as const } : {}),
     };
   }
   if (input.kind === 'photo' && input.colourFilterDetected) {

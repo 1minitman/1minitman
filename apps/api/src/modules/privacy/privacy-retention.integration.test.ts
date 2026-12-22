@@ -277,7 +277,7 @@ describe.skipIf(!ready)('A36 Retention and Biometrics on PostgreSQL (MOD-16-API-
     }
   });
 
-  test('biometrics: counts only; a withdrawal with no template at the vendor is completed', async () => {
+  test('rule 25, biometrics: counts only; a withdrawal with no template at the vendor is completed', async () => {
     const reads = createAdminRetentionReads(database);
     const before = await reads.biometrics();
     const user = crypto.randomUUID();

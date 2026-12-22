@@ -47,21 +47,31 @@ const TYPES = {
 const SIZES = { photo: 100, clip: 200, voice_prompt: 50 };
 
 describe('parseUploadLimits (GAP-MOD04-10)', () => {
-  test('GAP-MOD08-58 (MOD-08 rule 4): voice_intro, chat_voice and chat_image cannot be uploaded, so no unprocessed or unmoderated intro or chat media exists until P-0803 and P-0804', async () => {
-    const request = {
-      mime_type: 'audio/ogg',
-      bytes: 100,
-      sha256: 'a'.repeat(64),
-    };
-    expect(MediaUploadRequestSchema.safeParse({ ...request, kind: 'voice_prompt' }).success).toBe(
-      true,
-    );
-    for (const kind of ['voice_intro', 'chat_voice', 'chat_image']) {
-      expect(MEDIA_UPLOAD_KINDS as readonly string[]).not.toContain(kind);
-      expect(MediaUploadRequestSchema.safeParse({ ...request, kind }).success).toBe(false);
+  test('P-0803: voice_intro, chat_voice and chat_image are upload kinds with their own optional limits; missing or malformed, only that kind has none', () => {
+    const request = { mime_type: 'audio/ogg', bytes: 100, sha256: 'a'.repeat(64) };
+    for (const kind of ['voice_intro', 'chat_voice', 'chat_image'] as const) {
+      expect(MEDIA_UPLOAD_KINDS as readonly string[]).toContain(kind);
+      expect(MediaUploadRequestSchema.safeParse({ ...request, kind }).success).toBe(true);
     }
-    // The upload URL is the API's only writer of media_assets, and it takes the kind from that
-    // request: no other module inserts an asset a member could then send.
+    const limits = parseUploadLimits(
+      { ...TYPES, voice_intro: [' Audio/MP4 ', 'audio/ogg'], chat_image: 'image/jpeg' },
+      { ...SIZES, voice_intro: 2_097_152, chat_voice: 5, chat_image: 10 },
+    )!;
+    expect(limitsOfKind(limits, 'voice_intro')).toEqual({
+      mimeTypes: ['audio/mp4', 'audio/ogg'],
+      maxBytes: 2_097_152,
+    });
+    // chat_voice has no types and chat_image a malformed list: each alone answers 503.
+    expect(limitsOfKind(limits, 'chat_voice')).toBeNull();
+    expect(limitsOfKind(limits, 'chat_image')).toBeNull();
+    expect(limitsOfKind(limits, 'photo')).toEqual({ mimeTypes: TYPES.photo, maxBytes: 100 });
+    // None takes a profile slot, so no cap and no biometric consent applies (as for evidence).
+    expect(isSlotted('voice_intro') || isSlotted('chat_voice') || isSlotted('chat_image')).toBe(
+      false,
+    );
+  });
+
+  test('GAP-MOD08-58 (MOD-08 rule 4): the upload URL is the API’s only writer of media_assets, so an uploaded intro or chat asset exists only as media.process leaves it', async () => {
     const writers: string[] = [];
     const root = new URL('../../', import.meta.url).pathname;
     for await (const path of new Glob('**/*.ts').scan(root)) {
@@ -80,6 +90,7 @@ describe('parseUploadLimits (GAP-MOD04-10)', () => {
       mimeTypes: { ...TYPES, photo: ['image/jpeg'] },
       maxBytes: { ...SIZES, clip: 104_857_600 },
       evidence: null,
+      messaging: { voice_intro: null, chat_voice: null, chat_image: null },
     });
   });
 

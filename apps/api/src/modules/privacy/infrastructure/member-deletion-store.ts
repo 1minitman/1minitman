@@ -6,7 +6,7 @@ import {
   type Tx,
 } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
-import type { MemberDeletionStore, MemberDeletionTx } from '../application/ports';
+import type { KeptStatus, MemberDeletionStore, MemberDeletionTx } from '../application/ports';
 import {
   DELETION_REVOKE_REASON,
   deletionRefusal,
@@ -91,11 +91,16 @@ export const postgresMemberDeletionStore = (
 
   async keep(memberId) {
     try {
-      await withMemberTx(database, memberId, (tx) =>
-        tx.execute(sql`SELECT cancel_account_deletion(${memberId}::uuid)`),
-      );
+      return await withMemberTx(database, memberId, async (tx) => {
+        await tx.execute(sql`SELECT cancel_account_deletion(${memberId}::uuid)`);
+        // The status the Keep put back, for the account signal (P-0801).
+        const [row] = await tx.execute<{ status: KeptStatus }>(
+          sql`SELECT status::text AS status FROM users WHERE id = ${memberId}::uuid`,
+        );
+        return row!.status;
+      });
     } catch (error) {
-      refused(error);
+      return refused(error);
     }
   },
 });
