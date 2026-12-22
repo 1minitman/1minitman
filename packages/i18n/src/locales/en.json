@@ -4943,5 +4943,11 @@
   "chat.deleteBody": "It will be deleted for both of you. This can't be undone.",
   "chat.kind.voice": "Voice note",
   "chat.kind.image": "Photo",
-  "chat.kind.dateInvite": "Date invite"
+  "chat.kind.dateInvite": "Date invite",
+  "spec.prompt.voice": "Voice answer",
+  "spec.prompt.voiceSeconds": "Voice answer, {seconds} s",
+  "spec.prompt.play": "Play",
+  "spec.prompt.stop": "Stop",
+  "spec.prompt.playAnswer": "Play the voice answer to “{prompt}”",
+  "spec.prompt.stopAnswer": "Stop the voice answer to “{prompt}”"
 }
