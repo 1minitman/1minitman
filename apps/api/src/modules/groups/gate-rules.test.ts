@@ -19,6 +19,7 @@ const ADU = 'apps/api/src/modules/groups/groups-admin.test.ts';
 const CRI = 'apps/api/src/modules/groups/groups-create.integration.test.ts';
 const CRU = 'apps/api/src/modules/groups/groups-create.test.ts';
 const CS135 = 'packages/db/src/change-set-0135.test.ts';
+const CS240 = 'packages/db/src/change-set-0240.test.ts';
 const INI = 'apps/api/src/modules/groups/groups-invites.integration.test.ts';
 const INU = 'apps/api/src/modules/groups/groups-invites.test.ts';
 const MAI = 'apps/api/src/modules/groups/groups-manage.integration.test.ts';
@@ -42,8 +43,9 @@ const GATE_RULES: Record<number, Row> = {
       `${MSU} › rule 1: the flag off is 404 feature_disabled; no service is 503; a malformed id is 422`,
       `${ADU} › rule 1 (member-facing): with groups.enabled off every staff write still answers and reaches the store, and no member gets group.updated`,
       `${SYU} › rule 1 (member-facing): with groups.enabled off the card is still written and read back, and no member gets a frame`,
+      `${MSU} › rule 1, member-facing (P-0834): a post and a delete reach only the audience members with groups.enabled on; one with it off gets no group.message.new or .deleted frame`,
     ],
-    note: "DECIDED (api-coordinator, 22 Dec 2026): rule 1 is member-facing. With groups.enabled off every member route is 404 and no frame reaches a member (staff writes and MOD-13's cards still write, so moderation goes on).",
+    note: "DECIDED (api-coordinator, 22 Dec 2026): rule 1 is member-facing. With groups.enabled off every member route is 404 and no frame reaches a member (staff writes and MOD-13's cards still write, so moderation goes on). Every group frame is gated per recipient: system and admin frames (P-0833), post, delete and reaction frames (P-0834).",
   },
   2: {
     proof: [
@@ -151,9 +153,11 @@ const GATE_RULES: Record<number, Row> = {
   20: {
     proof: [
       `${MSI} › rule 20 and GAP-MOD12-36: reactions only from groups.reaction_set, refused while it is not set; one per member; removal always works`,
+      // P-0834 (GAP-MOD12-41): the group.message.reaction frame, each member's own counts.
+      `${MSI} › rule 20 and GAP-MOD12-41 (P-0834): a reaction sends each member of the audience their own counts, never to the actor, a member blocked with the sender or one with groups.enabled off; a failed publish never fails the reaction`,
+      `${MSU} › rule 20 and GAP-MOD12-41 (P-0834): a reaction set or removed sends each recipient its own counts as group.message.reaction; none to a recipient with groups.enabled off; a frame failure never fails the reaction`,
+      `${CS240} › rule 20 and rule 19: each recipient’s own counts: a reactor blocked with them is left out; a member blocked with the sender and the actor get no row`,
     ],
-    pending:
-      'P-0834 (TRX-608, GAP-MOD12-41): the group.message.reaction frame is in the contract but not yet published',
   },
   21: {
     proof: [
@@ -176,7 +180,7 @@ const GATE_RULES: Record<number, Row> = {
 };
 
 /** What waits, and on which task: the gate is claimed when this is empty. */
-const PENDING: Record<number, string> = { 20: 'P-0834' };
+const PENDING: Record<number, string> = {};
 
 const ROOT = new URL('../../../../../', import.meta.url);
 

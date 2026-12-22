@@ -109,6 +109,17 @@ export interface GroupsMessagesStore {
    * (reviewer-agent, 15 Dec 2026); it is only the fan-out's recipient list.
    */
   audience(memberId: string, groupId: string, messageId: string): Promise<string[]>;
+  /**
+   * The `group.message.reaction` frame of each member of the message's audience but the actor,
+   * with that member's own counts (`group_reaction_frames()`, 0240; P-0834, GAP-MOD12-41): no
+   * reactor in a blocked pair with them (rule 19), no reactor ids. Empty for a deleted message.
+   * Server-internal, as `audience`.
+   */
+  reactionFrames(
+    memberId: string,
+    groupId: string,
+    messageId: string,
+  ): Promise<{ recipient: string; reactions: { emoji: string; count: number }[] }[]>;
   /** `post_group_system_message()` (0171): the meet-up card, as the acting member. */
   postSystem(
     actorId: string,
@@ -249,12 +260,47 @@ export const createGroupsMessages = (deps: GroupsMessagesDeps) => {
       throw new ProblemError('feature_disabled');
     }
   };
+  /**
+   * Rule 1, member-facing (P-0834, coordinator 22 Dec 2026): every `group.message.*` frame reaches a
+   * member only while `groups.enabled` is on for them, the posting member's frames included, as the
+   * system, admin and reaction frames are.
+   */
+  const gatedPublish = flagGatedPublish(deps.flags, deps.publish);
   const announce = (
     memberId: string,
     groupId: string,
     messageId: string,
     frame: { type: string; data: Record<string, unknown> },
-  ) => announceGroupFrame(deps, memberId, groupId, messageId, frame);
+  ) => announceGroupFrame({ ...deps, publish: gatedPublish }, memberId, groupId, messageId, frame);
+
+  /**
+   * GAP-MOD12-41 (P-0834): after a reaction is set or removed, each member of the audience gets
+   * their own counts, through the flag-gated publish (rule 1, member-facing). Best effort, as every
+   * frame: a failure is logged by its kind only and never fails the member's request.
+   */
+  const reactionGatedPublish = gatedPublish;
+  const announceReactions = async (memberId: string, groupId: string, messageId: string) => {
+    let frames: Awaited<ReturnType<GroupsMessagesStore['reactionFrames']>> = [];
+    try {
+      frames = await deps.store.reactionFrames(memberId, groupId, messageId);
+    } catch (error) {
+      deps.logger.warn('group reaction frames not read', {
+        error: error instanceof Error ? error.name : 'unknown',
+      });
+    }
+    for (const frame of frames) {
+      try {
+        await reactionGatedPublish(frame.recipient, {
+          type: 'group.message.reaction',
+          data: { group_id: groupId, message_id: messageId, reactions: frame.reactions },
+        });
+      } catch (error) {
+        deps.logger.warn('group frame not published', {
+          error: error instanceof Error ? error.name : 'unknown',
+        });
+      }
+    }
+  };
 
   return {
     send: async (
@@ -368,12 +414,14 @@ export const createGroupsMessages = (deps: GroupsMessagesDeps) => {
     react: async (memberId: string, groupId: string, messageId: string, emoji: string) => {
       await enabled(memberId);
       const reactions = settled(await deps.store.react(memberId, groupId, messageId, emoji));
+      await announceReactions(memberId, groupId, messageId);
       return { message_id: messageId, reactions };
     },
 
     unreact: async (memberId: string, groupId: string, messageId: string) => {
       await enabled(memberId);
       settled(await deps.store.unreact(memberId, groupId, messageId));
+      await announceReactions(memberId, groupId, messageId);
     },
   };
 };

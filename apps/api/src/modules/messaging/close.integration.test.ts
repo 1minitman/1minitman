@@ -228,8 +228,13 @@ describe.skipIf(!memberUrl || !workerUrl)('the close store on PostgreSQL (MOD-08
     expect(frames.filter((f) => f.userId === blocked.b)).toEqual([]);
     const inWindow = await reads.thread(blocked.b, blocked.conversation, undefined);
     const unmatchedThread = await reads.thread(unmatched.b, unmatched.conversation, undefined);
+    // Each pair has its own ids, the match's too (P-0837's `match_id`): masked, the two reads
+    // must be the same byte for byte.
     const ids = (value: unknown, chat: typeof unmatched) =>
-      JSON.stringify(value).replaceAll(chat.conversation, '<c>').replaceAll(chat.a, '<a>');
+      JSON.stringify(value)
+        .replaceAll(chat.conversation, '<c>')
+        .replaceAll(chat.a, '<a>')
+        .replaceAll(chat.match, '<m>');
     expect(ids(inWindow, blocked)).toBe(ids(unmatchedThread, unmatched));
     await worker.db.execute(sql`
       UPDATE blocks SET undo_until = now() - interval '1 second' WHERE blocker_id = ${blocked.a}::uuid`);

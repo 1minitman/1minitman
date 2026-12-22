@@ -3,7 +3,7 @@ import { createDatabase } from '@1minitman/db';
 import { TEST_STORE_URL_PREFIX } from '@1minitman/db/test-support';
 import { appVersions, maintenanceWindows } from '@1minitman/db/schema';
 import { afterAll, describe, expect, test } from 'bun:test';
-import { inArray } from 'drizzle-orm';
+import { inArray, sql } from 'drizzle-orm';
 import {
   createConfigBootstrapModule,
   createPostgresBootstrapSource,
@@ -134,6 +134,35 @@ describe.skipIf(!ready)('the config bootstrap reads on PostgreSQL', () => {
     const contacts = await source.contacts();
     expect(Object.values(contacts).every((value) => typeof value === 'string')).toBe(true);
     expect(Object.keys(contacts)).toContain('help');
+  });
+
+  test('MOD-13 rule 21 (P-0851): each country’s emergency number on the member login: none, recorded but not confirmed, confirmed', async () => {
+    // Codes QM–QP are user-assigned (never a real country), so no seeded row is touched.
+    const run = crypto.randomUUID().slice(0, 8);
+    const [staff] = (await admin!.db.execute(sql`
+      INSERT INTO admin_users (email, full_name, display_name, status, password_hash, password_set_at)
+      VALUES (${`p0851.${run}@1minit.com`}, 'Synthetic Market Admin', 'p0851', 'active',
+              'synthetic-not-a-real-hash', now())
+      RETURNING id::text AS id`)) as unknown as { id: string }[];
+    try {
+      await admin!.db.execute(sql`
+        INSERT INTO countries (iso2, name_key, dial_code, emergency_number,
+                               emergency_number_verified_by, emergency_number_verified_at)
+        VALUES ('QM', 'country.qm', '+990', NULL, NULL, NULL),
+               ('QN', 'country.qn', '+991', '199', NULL, NULL),
+               ('QP', 'country.qp', '+992', '112', ${staff!.id}::uuid, now())`);
+      const rows = (await createPostgresBootstrapSource(database!).countries()).filter((c) =>
+        ['QM', 'QN', 'QP'].includes(c.iso2),
+      );
+      expect(rows.map((c) => [c.iso2, c.emergencyNumber, c.emergencyNumberVerified])).toEqual([
+        ['QM', null, false],
+        ['QN', '199', false],
+        ['QP', '112', true],
+      ]);
+    } finally {
+      await admin!.db.execute(sql`DELETE FROM countries WHERE iso2 IN ('QM', 'QN', 'QP')`);
+      await admin!.db.execute(sql`DELETE FROM admin_users WHERE id = ${staff!.id}::uuid`);
+    }
   });
 
   test('the module on the member login: catalogue versions default to 0', async () => {

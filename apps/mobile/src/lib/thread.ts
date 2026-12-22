@@ -1,5 +1,7 @@
 import {
+  ConversationMediaPageSchema,
   ConversationSearchPageSchema,
+  ParticipantStateSchema,
   MessageReactionSchema,
   SendMessageResultSchema,
   ThreadPageSchema,
@@ -16,7 +18,13 @@ import { api, parseResponse } from './api';
  * send fails visibly (the outbox and ES6 are MOD-08-MOB-04).
  */
 
+/**
+ * The thread page. Since P-0837 it names the other member (`other`: who they are, their photo and
+ * the verified mark) and the conversation's `match_id` (null for a Direct Spec chat), which D9's
+ * header, D10 and Unmatch read.
+ */
 export type ThreadPage = z.infer<typeof ThreadPageSchema>;
+export type ThreadOther = NonNullable<ThreadPage['other']>;
 export type Message = ThreadPage['items'][number];
 export type Participant = ThreadPage['participant'];
 export type ReadWatermark = NonNullable<ThreadPage['read_watermark']>;
@@ -24,10 +32,20 @@ export type MessageReaction = z.infer<typeof MessageReactionSchema>;
 export type SendResult = z.infer<typeof SendMessageResultSchema>;
 export type SearchPage = z.infer<typeof ConversationSearchPageSchema>;
 export type SearchHit = SearchPage['items'][number];
+export type MediaPage = z.infer<typeof ConversationMediaPageSchema>;
+export type MediaItem = MediaPage['items'][number];
+/** `PATCH /v1/conversations/{id}`: `send_read_receipts` null follows the member's own setting. */
+export interface ConversationChange {
+  muted?: boolean;
+  archived?: boolean;
+  send_read_receipts?: boolean | null;
+}
 export type ThreadData = InfiniteData<ThreadPage>;
 
 export const threadKey = (conversationId: string) => ['chat', 'thread', conversationId] as const;
-export const searchKey = (q: string) => ['chat', 'search', q] as const;
+export const searchKey = (q: string, conversationId: string | null = null) =>
+  ['chat', 'search', q, conversationId] as const;
+export const mediaKey = (conversationId: string) => ['chat', 'media', conversationId] as const;
 
 /** The socket events about one conversation's thread; each carries `conversation_id`. */
 export const THREAD_EVENTS = [
@@ -65,6 +83,7 @@ export interface ThreadClient {
   GET: Call;
   POST: Call;
   PUT: Call;
+  PATCH: Call;
   DELETE: Call;
 }
 
@@ -81,7 +100,15 @@ export interface ThreadCalls {
   react: (messageId: string, emoji: string) => Promise<MessageReaction>;
   unreact: (messageId: string) => Promise<void>;
   read: (conversationId: string, lastReadMessageId: string) => Promise<void>;
-  search: (q: string, cursor?: string | null) => Promise<SearchPage>;
+  search: (
+    q: string,
+    cursor?: string | null,
+    conversationId?: string | null,
+  ) => Promise<SearchPage>;
+  change: (conversationId: string, change: ConversationChange) => Promise<Participant>;
+  media: (conversationId: string, cursor?: string | null) => Promise<MediaPage>;
+  /** `POST /v1/matches/{id}/unmatch`: final for both members; safe to repeat (204). */
+  unmatch: (matchId: string) => Promise<void>;
 }
 
 const id = (value: string) => ({ path: { id: value } });
@@ -129,15 +156,39 @@ export const createThreadCalls = (client: ThreadClient): ThreadCalls => ({
       body: { last_read_message_id: lastReadMessageId },
     });
   },
-  search: async (q, cursor) =>
+  search: async (q, cursor, conversationId) =>
     parseResponse(
       ConversationSearchPageSchema,
       (
         await client.GET('/v1/conversations/search', {
-          params: { query: { q, ...(cursor ? { cursor } : {}) } },
+          params: {
+            query: {
+              q,
+              ...(conversationId ? { conversation_id: conversationId } : {}),
+              ...(cursor ? { cursor } : {}),
+            },
+          },
         })
       ).data,
     ),
+  change: async (conversationId, change) =>
+    parseResponse(
+      ParticipantStateSchema,
+      (await client.PATCH('/v1/conversations/{id}', { params: id(conversationId), body: change }))
+        .data,
+    ),
+  media: async (conversationId, cursor) =>
+    parseResponse(
+      ConversationMediaPageSchema,
+      (
+        await client.GET('/v1/conversations/{id}/media', {
+          params: { ...id(conversationId), ...(cursor ? { query: { cursor } } : {}) },
+        })
+      ).data,
+    ),
+  unmatch: async (matchId) => {
+    await client.POST('/v1/matches/{id}/unmatch', { params: id(matchId) });
+  },
 });
 
 export const threadCalls = createThreadCalls(api as unknown as ThreadClient);

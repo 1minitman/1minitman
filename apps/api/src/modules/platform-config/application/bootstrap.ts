@@ -22,7 +22,16 @@ export interface BootstrapSource {
   /** `languages` where `is_app_locale` and `is_active`, by popularity. */
   appLanguages(): Promise<{ code: string; nativeName: string }[]>;
   countries(): Promise<
-    { iso2: string; nameKey: string; dialCode: string; defaultLocale: Locale }[]
+    {
+      iso2: string;
+      nameKey: string;
+      dialCode: string;
+      defaultLocale: Locale;
+      /** MOD-13 rule 21 (P-0851): null when none is recorded. */
+      emergencyNumber: string | null;
+      /** `emergency_number_verified_at` is set (AD-33). */
+      emergencyNumberVerified: boolean;
+    }[]
   >;
   /** `site_settings.contacts`: the public mailboxes. */
   contacts(): Promise<Record<string, string>>;
@@ -139,6 +148,10 @@ export const createConfigBootstrap = (deps: {
         name_key: country.nameKey,
         dial_code: country.dialCode,
         default_locale: country.defaultLocale,
+        // MOD-13 rule 21 (P-0851): none when null, flagged when not confirmed.
+        emergency_number: country.emergencyNumber,
+        emergency_number_verified:
+          country.emergencyNumber !== null && country.emergencyNumberVerified,
       })),
       i18n,
       contacts,
