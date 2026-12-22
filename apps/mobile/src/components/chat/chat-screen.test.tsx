@@ -49,6 +49,39 @@ jest.mock('@/lib/settings', () => ({
   ...jest.requireActual('@/lib/settings'),
   settingsCalls: { me: jest.fn(), settings: jest.fn() },
 }));
+jest.mock('expo-audio', () => ({
+  useAudioPlayer: () => ({ play: jest.fn(), pause: jest.fn(), seekTo: jest.fn(async () => {}) }),
+  useAudioPlayerStatus: () => ({ playing: false }),
+}));
+jest.mock('@/components/chat/voice-note', () => {
+  const { Pressable, Text } = jest.requireActual('react-native');
+  return {
+    ...jest.requireActual('@/components/chat/voice-note'),
+    VoiceRecorder: ({
+      testID,
+      onUploaded,
+      onCancel,
+      kind,
+      capMs,
+    }: {
+      testID: string;
+      onUploaded: (mediaId: string, durationMs: number) => void;
+      onCancel: () => void;
+      kind: string;
+      capMs: number;
+    }) => (
+      <>
+        <Text testID={`${testID}.stubProps`}>{`${kind}:${capMs}`}</Text>
+        <Pressable testID={`${testID}.stubSend`} onPress={() => onUploaded('v1', 3000)}>
+          <Text>send</Text>
+        </Pressable>
+        <Pressable testID={`${testID}.stubCancel`} onPress={onCancel}>
+          <Text>cancel</Text>
+        </Pressable>
+      </>
+    ),
+  };
+});
 const mockUpload: { onDone: ((asset: { media_id: string }) => void) | null; start: jest.Mock } = {
   onDone: null,
   start: jest.fn(),
@@ -711,5 +744,90 @@ describe('D9 photos (P-0817)', () => {
     await act(async () => image.props.onError());
     await flush();
     expect(calls.page.mock.calls.length).toBeGreaterThan(reads);
+  });
+});
+
+describe('D9 voice notes (P-0863)', () => {
+  const VOICE = (url: string | null) => ({
+    id: '0190f0f0-0000-7000-8000-0000000aa0f1',
+    media_id: '0190f0f0-0000-7000-8000-0000000bb0f1',
+    position: 0,
+    url,
+  });
+
+  it('the recorder is for chat_voice, capped by chat.voice_max_seconds (60 s unless set)', async () => {
+    await open();
+    await fireEvent.press(screen.getByTestId('chat.voice.open'));
+    expect(screen.getByTestId('chat.voice.stubProps')).toHaveTextContent('chat_voice:60000');
+    await screen.unmount();
+    useConfigStore.setState({ config: { config: { 'chat.voice_max_seconds': 90 } } as never });
+    await open();
+    await fireEvent.press(screen.getByTestId('chat.voice.open'));
+    expect(screen.getByTestId('chat.voice.stubProps')).toHaveTextContent('chat_voice:90000');
+    useConfigStore.setState({ config: null });
+  });
+
+  it('a recorded note is sent as a voice message; cancelling goes back to the composer', async () => {
+    calls.send.mockResolvedValue({
+      message: msg(3, ME, { kind: 'voice', body: null }),
+      replayed: false,
+    });
+    await open();
+    await fireEvent.press(screen.getByTestId('chat.voice.open'));
+    await fireEvent.press(screen.getByTestId('chat.voice.stubCancel'));
+    expect(screen.getByTestId('chat.voice.open')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('chat.voice.open'));
+    await fireEvent.press(screen.getByTestId('chat.voice.stubSend'));
+    await flush();
+    expect(calls.send).toHaveBeenCalledWith(
+      CID,
+      expect.objectContaining({ voice: 'v1', body: '' }),
+    );
+    expect(screen.getByTestId('chat.voice.open')).toBeOnTheScreen();
+  });
+
+  it('a note still processing is sent again with the same ids, then left to the member', async () => {
+    calls.send.mockRejectedValue(
+      new AppError({
+        reason: 'validation',
+        status: 422,
+        requestId: 'req-1',
+        retry: 'never',
+        fields: [{ path: 'attachments', code: 'not_allowed', message: 'x' }],
+        upsell: null,
+        until: null,
+        retryAfterSeconds: null,
+      }),
+    );
+    await open();
+    await fireEvent.press(screen.getByTestId('chat.voice.open'));
+    await fireEvent.press(screen.getByTestId('chat.voice.stubSend'));
+    for (let i = 0; i < 5; i += 1) await act(() => new Promise((r) => setTimeout(r, 5)));
+    expect(calls.send).toHaveBeenCalledTimes(3);
+    const key = calls.send.mock.calls[0]![1].clientMsgId;
+    expect(screen.getByTestId(`chat.pending.voice.${key}`)).toBeOnTheScreen();
+    expect(screen.getByTestId(`chat.pending.status.${key}`)).toHaveTextContent(
+      /voice note is still being checked/,
+    );
+  });
+
+  it('a voice message plays from its address, named for the sender; none says so', async () => {
+    calls.page.mockResolvedValue(
+      pageOf([
+        msg(3, OTHER, {
+          kind: 'voice',
+          body: null,
+          attachments: [VOICE('https://m.example.test/n.m4a')],
+        }),
+        msg(2, OTHER, { kind: 'voice', body: null, attachments: [VOICE(null)] }),
+      ]),
+    );
+    await open();
+    expect(screen.getByTestId(`chat.voice.${msg(3, OTHER).id}.play`).props.accessibilityLabel).toBe(
+      "Play Amaka's voice note",
+    );
+    expect(screen.getByTestId(`chat.voice.${msg(2, OTHER).id}.none`)).toHaveTextContent(
+      /not available/,
+    );
   });
 });
