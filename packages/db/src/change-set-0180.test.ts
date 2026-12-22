@@ -200,7 +200,7 @@ describe.skipIf(!ready)('migration 0180: trusted-contact replies', () => {
     expect(seen).toEqual({ outcome: 'noted', status: 'opted_out' });
   });
 
-  test('STOP: every live contact with the number opts out, whichever member; shares revoked, queued messages suppressed, no confirmation of ours (Twilio replies); a removed contact is untouched', async () => {
+  test('rule 15: STOP: every live contact with the number opts out, whichever member; shares revoked, queued messages suppressed, no confirmation of ours (Twilio replies); a removed contact is untouched', async () => {
     const seen = await rolledBack(async (tx) => {
       const phone = '+2348030000703';
       const [a, b, c] = [await member(tx), await member(tx), await member(tx)];

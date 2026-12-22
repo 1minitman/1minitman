@@ -124,7 +124,7 @@ describe.skipIf(!databaseTestsReady)('the check-in jobs', () => {
     expect(await n25([later.a, later.b])).toBe(0);
   });
 
-  test('checkin.escalate: past respond_by with no answer, both alerted, one missed_checkin escalation each and a desk notice; an answered one and one still in time are left; a second run adds nothing', async () => {
+  test('rule 11: checkin.escalate: past respond_by with no answer, both alerted, one missed_checkin escalation each and a desk notice; an answered one and one still in time are left; a second run adds nothing', async () => {
     const missed = await acceptedDate(-30);
     const inTime = await acceptedDate(-5);
     await db.db.execute(sql`
