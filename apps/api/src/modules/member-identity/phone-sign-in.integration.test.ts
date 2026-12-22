@@ -262,6 +262,32 @@ describe.skipIf(!ready)('phone sign-in through the routes (MOD-03-API-07)', () =
     }
   });
 
+  test('P-0864 (GAP-MOD09-68): a device banned between phone start and verify is refused at verify as device_unavailable; no session', async () => {
+    const member = await phoneMember();
+    const deviceId = fresh('device');
+    // Its own address: one more start from the run's address would pass its per-IP budget.
+    const ip = `198.19.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
+    redisKeys.add(`rl:otp.phone_start.ip:${ip}`).add(`lock:otp.phone_start.ip:${ip}`);
+    current = appWith(true, ip);
+    let unban: () => Promise<unknown> = () => Promise.resolve();
+    try {
+      const started = await start(member.e164, { device_id: deviceId });
+      expect(started.status).toBe(202);
+      unban = await banDevice(admin, createHash('sha256').update(deviceId).digest('hex'));
+      const refused = await verify(started.body.challenge_id, sent.at(-1)!.code, {
+        device_id: deviceId,
+      });
+      expect(refused.status).toBe(403);
+      expect(JSON.stringify(refused.body)).toContain('device_unavailable');
+      const sessions = await admin.db.execute(sql`
+        SELECT 1 FROM sessions WHERE user_id = ${member.id}::uuid`);
+      expect(sessions.length).toBe(0);
+    } finally {
+      await unban();
+      current = appWith(true);
+    }
+  });
+
   test('a number that signs in: an SMS code, and the code signs in on this device', async () => {
     const member = await phoneMember();
     const before = sent.length;

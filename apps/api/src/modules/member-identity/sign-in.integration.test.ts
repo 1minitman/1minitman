@@ -1590,6 +1590,12 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
       );
       expect(other.status).not.toBe(403);
 
+      // The banned phone's push token goes with its session at the refresh.
+      const [banned] = await database.db.execute<{ id: string }>(sql`
+        SELECT session_id::text AS id FROM refresh_tokens
+         WHERE token_hash = decode(${sha(body.refresh_token)}, 'hex')`);
+      await pushTokenOn(banned!.id);
+      expect(await pushTokensOn(banned!.id)).toBe(1);
       const sessions = createSessionTokens({ database, redis, access, logger });
       expect((await sessions.refresh(body.refresh_token)) as unknown).toEqual({
         refused: 'unauthenticated',
@@ -1598,6 +1604,23 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
         SELECT s.revoke_reason AS reason FROM refresh_tokens t JOIN sessions s ON s.id = t.session_id
          WHERE t.token_hash = decode(${sha(body.refresh_token)}, 'hex')`);
       expect(ended?.reason).toBe('admin');
+      expect(await pushTokensOn(banned!.id)).toBe(0);
+
+      // Lifted: the device keeps its risk_devices row with no ban, and signs in and refreshes again.
+      await admin.db.execute(sql`
+        UPDATE risk_devices SET banned_at = NULL WHERE fingerprint_hash = decode(${hash}, 'hex')`);
+      const again = await post(
+        '/auth/password/login',
+        { email, password: PASSWORD, device_id: deviceId },
+        from,
+      );
+      expect(again.status).toBe(200);
+      const back = (await again.json()) as { refresh_token: string; access_token: string };
+      const { sessionId } = (await access.verify(back.access_token))!;
+      redisKeys.add(reauthKey(sessionId)).add(sessionDenyKey(sessionId));
+      const rotated = await sessions.refresh(back.refresh_token);
+      expect(rotated).toMatchObject({ refreshToken: expect.any(String) });
+      expect(rotated).not.toHaveProperty('refused');
     } finally {
       await admin.db.execute(
         sql`DELETE FROM risk_devices WHERE fingerprint_hash = decode(${hash}, 'hex')`,

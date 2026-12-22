@@ -322,7 +322,6 @@ export const createOAuthSignIn = (deps: OAuthSignInDeps) => {
       });
     }
     if (!(await deps.gate.isOpen(input.platform))) throw new ProblemError('registration_closed');
-    await refuseBannedDevice(deps.deviceBans, device.fingerprintHash);
     const counted = await deps.counter.hit(SIGNUP_DEVICE_POLICY, device.fingerprintHash);
     if (counted.outcome === 'limited' || counted.outcome === 'locked') {
       throw new ProblemError('rate_limited', { retry_after_seconds: counted.retryAfterSeconds });
@@ -429,6 +428,7 @@ export const createOAuthSignIn = (deps: OAuthSignInDeps) => {
   /** `POST /v1/auth/oauth/google` and `/apple`. */
   const signIn = async (input: OAuthSignInInput): Promise<OAuthOutcome> => {
     const fingerprint = deviceHash(input.deviceId);
+    // P-0864: first, for both intents; the sign-up step below is only reached through here.
     await refuseBannedDevice(deps.deviceBans, fingerprint);
     const identity = await verified(input, fingerprint);
 
