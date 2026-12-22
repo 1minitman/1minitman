@@ -1,8 +1,9 @@
+import { GROUP_NAME_MAX } from '@1minitman/contracts';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import GroupsScreen from '@/app/(tabs)/groups';
 import { AppError } from '@/lib/errors';
-import { groupsCalls } from '@/lib/groups';
+import { GROUP_SEARCH_PAUSE_MS, groupsCalls } from '@/lib/groups';
 import { group, pageOf } from '@/lib/groups.test-support';
 import { useNetworkStore } from '@/lib/network';
 import { createEventBus } from '@/lib/realtime/event-bus';
@@ -125,6 +126,38 @@ describe('D12 Groups', () => {
     expect(screen.getByTestId('groups.es4.search')).toHaveTextContent(/^No groups match “zzz”/);
   });
 
+  it('search waits for the pause before it asks, then asks once; the field takes a group name at most', async () => {
+    await open();
+    expect(screen.getByTestId('es4-q').props.maxLength).toBe(GROUP_NAME_MAX);
+    const searches = () => list.mock.calls.filter(([q]) => 'q' in q);
+    await fireEvent.changeText(screen.getByTestId('es4-q'), 'lag');
+    await act(() => new Promise((r) => setTimeout(r, GROUP_SEARCH_PAUSE_MS / 3)));
+    await flush();
+    expect(searches()).toHaveLength(0);
+    await act(() => new Promise((r) => setTimeout(r, GROUP_SEARCH_PAUSE_MS)));
+    await flush();
+    expect(searches()).toEqual([[{ q: 'lag', topic: null }, null]]);
+  });
+
+  it('a group of mine found nearby shows no unread there', async () => {
+    const own = group(4, {
+      my: {
+        status: 'active',
+        role: 'member',
+        muted: false,
+        unread_count: 5,
+        last_read_at: null,
+        joined_at: null,
+        requested_at: null,
+      },
+    });
+    list.mockImplementation(async (query) => (query.mine ? pageOf([]) : pageOf([own])));
+    await open();
+    const row = screen.getByTestId(`groups.row.${own.id}`);
+    expect(screen.queryByTestId(`groups.unread.${own.id}`)).toBeNull();
+    expect(row.props.accessibilityLabel).not.toMatch(/unread/);
+  });
+
   it('ES4: none nearby', async () => {
     list.mockResolvedValue(pageOf([]));
     await open();
@@ -169,6 +202,7 @@ describe('D12 Groups', () => {
       query.mine ? pageOf([]) : pageOf([group(2)], { next_cursor: 'c2', has_more: true }),
     );
     await open();
+    expect(screen.queryByTestId('groups.age')).toBeNull();
     await act(async () => useNetworkStore.setState({ online: false }));
     expect(screen.getByTestId('groups.age')).toHaveTextContent(
       /^Offline · showing chats as of |^Offline/,

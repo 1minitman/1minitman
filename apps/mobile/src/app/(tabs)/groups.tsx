@@ -1,4 +1,4 @@
-import { GROUP_TOPICS } from '@1minitman/contracts';
+import { GROUP_NAME_MAX, GROUP_TOPICS } from '@1minitman/contracts';
 import { Button, Skeleton, Text, TextField } from '@1minitman/ui-native';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
@@ -182,6 +182,8 @@ export default function GroupsScreen() {
             label={t('groups.search')}
             value={query}
             onChangeText={setQuery}
+            // The server takes at most a group name's length (GROUP_NAME_MAX) as `q`.
+            maxLength={GROUP_NAME_MAX}
             autoCorrect={false}
             returnKeyType="search"
             testID="es4-q"
