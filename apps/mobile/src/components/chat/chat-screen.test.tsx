@@ -64,6 +64,7 @@ const ROW: ConversationRow = {
   conversation_id: CID,
   kind: 'match',
   state: 'open',
+  match_id: null,
   other_user_id: OTHER,
   other_nickname: 'Amaka',
   other_photo_url: null,
