@@ -8,7 +8,7 @@ import { recordingLogger } from '../platform/test-support';
 import type { BuildOutcome, SiteDeployer } from '../site/deployer';
 import { contentSchedule } from './content-schedule';
 import { changedPaths, createSitePublish, MAX_PATHS, type Step } from './site-publish';
-import { siteRebuild } from './site-rebuild';
+import { createSiteRebuild, REBUILD_EVERY_HOURS, siteRebuild } from './site-rebuild';
 
 // MOD-15-WRK-01a on PostgreSQL (P-0853, TRX-627; exit test "Publish, failure and rollback
 // proven"; coordinator rulings of 22 Dec 2026). `site.publish` builds once for every queued run
@@ -35,12 +35,16 @@ const fakeDeployer = (
     smokeFails?: string[];
     rollbackFails?: boolean;
     triggerThrows?: boolean;
+    liveThrows?: boolean;
   } = {},
 ) => {
   const calls: string[] = [];
   let builds = 0;
   const deployer: SiteDeployer = {
-    liveDeployment: () => Promise.resolve(options.live === undefined ? 'dep-live' : options.live),
+    liveDeployment: () =>
+      options.liveThrows
+        ? Promise.reject(new Error('host API answered 503'))
+        : Promise.resolve(options.live === undefined ? 'dep-live' : options.live),
     triggerBuild: () => {
       calls.push('trigger');
       builds += 1;
@@ -115,10 +119,12 @@ describe.skipIf(!ready)('MOD-15-WRK-01a: site.publish, content.schedule, site.re
       await tx`SET LOCAL session_replication_role = replica`;
       const [row] = await tx<{ id: string }[]>`
         INSERT INTO site_pages (slug, locale, template, title, status, approved_by, publish_at,
-                                published_at)
+                                unpublish_at, published_at, archived_at)
         VALUES (${slug}, 'en', 'about', 'Synthetic', ${status}::content_status_t, ${admin}::uuid,
                 ${(extra.publish_at as string | undefined) ?? null}::timestamptz,
-                ${status === 'published' ? new Date().toISOString() : null}::timestamptz)
+                ${(extra.unpublish_at as string | undefined) ?? null}::timestamptz,
+                ${status === 'published' ? new Date().toISOString() : null}::timestamptz,
+                ${status === 'archived' ? new Date().toISOString() : null}::timestamptz)
         RETURNING id::text AS id`;
       pages.push(row!.id);
       return row!.id;
@@ -237,6 +243,50 @@ describe.skipIf(!ready)('MOD-15-WRK-01a: site.publish, content.schedule, site.re
     expect(failures.map((f) => f.jobId)).toEqual([refused, first]);
   });
 
+  test('an unpublished item is purged but not smoke-tested: its page is gone; live items and the home page are', async () => {
+    const gone = `/gone-${letters}`;
+    const kept = `/kept-${letters}`;
+    const ids = [
+      await queued('site_pages', await page(gone, 'archived')),
+      await queued('site_pages', await page(kept, 'published')),
+    ];
+    const fake = fakeDeployer();
+    await createSitePublish({ deployer: () => fake.deployer, onlyIds: ids }).handle(
+      {},
+      { database: worker, logger: recordingLogger() },
+    );
+    // RETURNING gives no order: compare each step's paths as a set.
+    const paths = (prefix: string) =>
+      fake.calls
+        .find((c) => c.startsWith(prefix))
+        ?.split(' ')
+        .slice(1)
+        .sort();
+    expect(fake.calls.map((c) => c.split(' ')[0])).toEqual(['trigger', 'wait', 'purge', 'smoke']);
+    expect(paths('purge')).toEqual(['/', gone, kept].sort());
+    expect(paths('smoke')).toEqual(['/', kept].sort());
+    for (const id of ids) expect((await run(id)).status).toBe('succeeded');
+  });
+
+  test('a failure before the deploy hook (the live deployment unreadable) fails the runs with job.failed and nothing to roll back', async () => {
+    const id = await queued();
+    const fake = fakeDeployer({ liveThrows: true });
+    const { notifier, failures } = recordingNotifier();
+    await createSitePublish({
+      deployer: () => fake.deployer,
+      notifier: () => notifier,
+      onlyIds: [id],
+    }).handle({}, { database: worker, logger: recordingLogger() });
+    expect(fake.calls).toEqual([]);
+    expect(await run(id)).toMatchObject({
+      status: 'failed',
+      error: 'The publish stopped: host API answered 503.',
+      steps: [],
+    });
+    expect((await run(id)).finished_at).not.toBeNull();
+    expect(failures).toEqual([{ job: 'site.publish', jobId: id, reason: 'run_failed' }]);
+  });
+
   test('Q2: with no deployer configured the runs stay queued, logged once, with no job.failed', async () => {
     const id = await queued();
     const { notifier, failures } = recordingNotifier();
@@ -330,5 +380,76 @@ describe.skipIf(!ready)('MOD-15-WRK-01a: site.publish, content.schedule, site.re
     await siteRebuild.handle({}, { database: worker, logger: recordingLogger() });
     await siteRebuild.handle({}, { database: worker, logger: recordingLogger() });
     expect(await queuedSite()).toEqual([{ trigger: 'rebuild' }]);
+  });
+
+  test('content.schedule: an archive alone (a scheduled unpublish) queues one site-wide run', async () => {
+    // Drain whatever else is due in the shared database, so only this page changes below.
+    await contentSchedule.handle({}, { database: worker, logger: recordingLogger() });
+    await clearQueued();
+    const pageId = await page(`/ending-${letters}`, 'published', { unpublish_at: at(-1) });
+    const logger = recordingLogger();
+    await contentSchedule.handle({}, { database: worker, logger });
+    const [row] = await owner<{ status: string }[]>`
+      SELECT status FROM site_pages WHERE id = ${pageId}::uuid`;
+    expect(row!.status).toBe('archived');
+    expect(logger.lines.find((l) => l.message === 'content schedule ran')?.fields).toMatchObject({
+      published: 0,
+      queued: true,
+    });
+    const site = await owner<{ trigger: string }[]>`
+      SELECT trigger FROM cms_publish_runs WHERE status = 'queued' AND entity_type = 'site'`;
+    expect([...site]).toEqual([{ trigger: 'schedule' }]);
+  });
+
+  /** A site build that succeeded just now: windows before it are already built. */
+  const builtNow = async () => {
+    const [done] = await owner<{ id: string }[]>`
+      INSERT INTO cms_publish_runs (entity_type, entity_id, version, status, started_at, finished_at)
+      VALUES ('site', 'site', 1, 'succeeded', now(), now()) RETURNING id::text AS id`;
+    runs.push(done!.id);
+  };
+  const rebuildReason = async (job = siteRebuild) => {
+    const logger = recordingLogger();
+    await job.handle({}, { database: worker, logger });
+    return logger.lines.find((l) => l.message === 'site rebuild checked')?.fields;
+  };
+  const queuedTriggers = async () => [
+    ...(await owner<
+      { trigger: string }[]
+    >`SELECT trigger FROM cms_publish_runs WHERE status = 'queued'`),
+  ];
+
+  test('site.rebuild: a section closing (visible_until passed) since the last build queues one run', async () => {
+    await clearQueued();
+    await builtNow();
+    const pageId = await page(`/closing-${letters}`, 'published');
+    await owner`INSERT INTO site_page_sections (page_id, position, inline_content, visible_from,
+                                                visible_until)
+                VALUES (${pageId}::uuid, 0, '{"kind": "page_header"}'::jsonb,
+                        now() - interval '1 hour', now())`;
+    expect(await rebuildReason()).toEqual({ reason: 'window', queued: true });
+    expect(await queuedTriggers()).toEqual([{ trigger: 'rebuild' }]);
+  });
+
+  test('site.rebuild: a window on a page that is not published queues nothing', async () => {
+    await clearQueued();
+    await builtNow();
+    const pageId = await page(`/draft-${letters}`, 'draft');
+    await owner`INSERT INTO site_page_sections (page_id, position, inline_content, visible_from)
+                VALUES (${pageId}::uuid, 0, '{"kind": "page_header"}'::jsonb, now())`;
+    expect(await rebuildReason()).toEqual({ reason: null, queued: false });
+    expect(await queuedTriggers()).toEqual([]);
+  });
+
+  test('site.rebuild: with no build succeeded within its day, one run is queued ("daily")', async () => {
+    await clearQueued();
+    await builtNow();
+    // The last build is older than a zero-hour "day"; no window passed after it.
+    expect(REBUILD_EVERY_HOURS).toBe(24);
+    expect(await rebuildReason(createSiteRebuild({ everyHours: 0 }))).toEqual({
+      reason: 'daily',
+      queued: true,
+    });
+    expect(await queuedTriggers()).toEqual([{ trigger: 'rebuild' }]);
   });
 });

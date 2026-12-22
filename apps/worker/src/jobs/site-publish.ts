@@ -14,7 +14,8 @@ import {
 // unpublish, a schedule, a rebuild or an applied settings change writes, migration 0250) and builds
 // the site once for all of them: trigger the deploy hook, wait for the build, purge the HTML and
 // Open Graph caches of the changed paths, record the sitemap (the build writes it), smoke-test the
-// changed paths. Every step is recorded in `steps` with its timing. On a failure the Pages
+// home page and the changed items still published (an unpublished page is purged, not
+// smoke-tested). Every step is recorded in `steps` with its timing. On a failure the Pages
 // deployment is rolled back to the one live before (never the database content: Q3), the runs are
 // `rolled_back` (or `failed` when the rollback fails too or there was nothing to roll back to)
 // with a short error, and `job.failed` goes to the Jobs page's holders.
@@ -52,7 +53,10 @@ export interface SitePublishOptions {
 
 interface Claimed {
   ids: string[];
+  /** Purged: every changed path, live or taken down. */
   paths: string[];
+  /** Smoke-tested: the home page and the changed items still published (an unpublished page is gone). */
+  live: string[];
 }
 
 /** The public path of a run's item, or null (site-wide runs, settings, items without a page). */
@@ -65,6 +69,17 @@ const PATH = sql`CASE r.entity_type
                          FROM stories x WHERE x.id::text = r.entity_id)
   WHEN 'careers_jobs' THEN (SELECT site_path(to_jsonb(x) ->> 'locale', '/careers/', x.slug)
                               FROM careers_jobs x WHERE x.id::text = r.entity_id)
+  END`;
+
+/** Whether a run's item is published now; true for runs without an item page (site-wide, settings). */
+const LIVE = sql`CASE r.entity_type
+  WHEN 'site_pages' THEN (SELECT x.status = 'published' FROM site_pages x WHERE x.id::text = r.entity_id)
+  WHEN 'journal_articles' THEN (SELECT x.status = 'published' FROM journal_articles x
+                                 WHERE x.id::text = r.entity_id)
+  WHEN 'stories' THEN (SELECT x.status = 'published' FROM stories x WHERE x.id::text = r.entity_id)
+  WHEN 'careers_jobs' THEN (SELECT x.status = 'published' FROM careers_jobs x
+                             WHERE x.id::text = r.entity_id)
+  ELSE true
   END`;
 
 /** The paths to purge and smoke-test: the home page and each changed item's, capped. */
@@ -110,12 +125,17 @@ export const createSitePublish = (options: SitePublishOptions = {}) => {
              FOR UPDATE SKIP LOCKED)
         UPDATE cms_publish_runs r SET status = 'running', started_at = now()
           FROM due WHERE r.id = due.id
-        RETURNING r.id::text AS id, ${PATH} AS path`)) as unknown as {
+        RETURNING r.id::text AS id, ${PATH} AS path, coalesce(${LIVE}, false) AS live`)) as unknown as {
         id: string;
         path: string | null;
+        live: boolean;
       }[];
       if (rows.length === 0) return null;
-      return { ids: rows.map((r) => r.id), paths: changedPaths(rows.map((r) => r.path)) };
+      return {
+        ids: rows.map((r) => r.id),
+        paths: changedPaths(rows.map((r) => r.path)),
+        live: changedPaths(rows.filter((r) => r.live).map((r) => r.path)),
+      };
     });
 
   const queuedCount = async (database: Database) => {
@@ -175,16 +195,22 @@ export const createSitePublish = (options: SitePublishOptions = {}) => {
     };
   };
 
-  /** The pipeline; resolves with the error that ended it, or null on success. */
+  /**
+   * The pipeline; resolves with the error that ended it (null on success), the deployment live
+   * before, and whether the deploy hook was called (before it, nothing changed on the host).
+   */
   const pipeline = async (
     deployer: SiteDeployer,
-    paths: readonly string[],
+    claimed: Claimed,
     steps: Step[],
     signal: AbortSignal | undefined,
-  ): Promise<{ error: string | null; previous: string | null }> => {
+  ): Promise<{ error: string | null; previous: string | null; deployed: boolean }> => {
     const step = stepper(steps);
-    const previous = await deployer.liveDeployment();
+    let previous: string | null = null;
+    let deployed = false;
     try {
+      previous = await deployer.liveDeployment();
+      deployed = true;
       const id = await step(
         'deploy',
         () => deployer.triggerBuild(),
@@ -205,32 +231,38 @@ export const createSitePublish = (options: SitePublishOptions = {}) => {
         return {
           error: outcome === 'timeout' ? 'The build timed out.' : 'The build failed.',
           previous,
+          deployed,
         };
       }
       await step(
         'purge',
-        () => deployer.purge(paths),
-        () => `${paths.length} paths`,
+        () => deployer.purge(claimed.paths),
+        () => `${claimed.paths.length} paths`,
       );
       await step(
         'sitemap',
         () => Promise.resolve(),
         () => 'written by the build',
       );
-      const failing = await step('smoke_test', () => deployer.smokeTest(paths));
+      const failing = await step('smoke_test', () => deployer.smokeTest(claimed.live));
       if (failing.length > 0) {
         steps[steps.length - 1] = {
           ...steps[steps.length - 1]!,
           status: 'failed',
           detail: short(`failed: ${failing.join(' ')}`),
         };
-        return { error: short(`The smoke test failed for ${failing.join(', ')}.`), previous };
+        return {
+          error: short(`The smoke test failed for ${failing.join(', ')}.`),
+          previous,
+          deployed,
+        };
       }
-      return { error: null, previous };
+      return { error: null, previous, deployed };
     } catch (error) {
       return {
         error: short(`The publish stopped: ${error instanceof Error ? error.message : 'error'}.`),
         previous,
+        deployed,
       };
     }
   };
@@ -253,16 +285,17 @@ export const createSitePublish = (options: SitePublishOptions = {}) => {
         return;
       }
       const steps: Step[] = [];
-      const { error, previous } = await pipeline(deployer, claimed.paths, steps, signal);
+      const { error, previous, deployed } = await pipeline(deployer, claimed, steps, signal);
       if (error === null) {
         await finish(database, claimed.ids, 'succeeded', steps, null);
         logger.info('site published', { runs: claimed.ids.length, paths: claimed.paths.length });
         return;
       }
       // Q3: the Pages deployment goes back to the one live before; the content is never touched.
+      // Before the deploy hook was called the live deployment is untouched: nothing to roll back.
       let status: 'failed' | 'rolled_back' = 'failed';
       let message = error;
-      if (previous) {
+      if (deployed && previous) {
         try {
           await stepper(steps)(
             'rollback',
@@ -273,7 +306,7 @@ export const createSitePublish = (options: SitePublishOptions = {}) => {
         } catch {
           message = short(`${error} The rollback failed too.`);
         }
-      } else {
+      } else if (deployed) {
         message = short(`${error} There was no earlier deployment to roll back to.`);
       }
       await finish(database, claimed.ids, status, steps, message);
