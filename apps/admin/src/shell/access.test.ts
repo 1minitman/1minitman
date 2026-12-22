@@ -78,6 +78,15 @@ describe('mayOpen', () => {
     expect(mayOpen(item, holdsFrom(me(['audit.read'])))).toBe(false);
     expect(mayOpen({ permission: null }, holdsFrom(me([])))).toBe(true);
   });
+  it('shows and opens Risk for an admin holding only network.read (A17, P-0795)', () => {
+    const paths = visibleNavigation(holdsFrom(me(['network.read']))).flatMap((group) =>
+      group.items.map((item) => item.to),
+    );
+    expect(paths).toContain('/safety/risk');
+    expect(pageAccess('/safety/risk', me(['network.read']))).toBe('open');
+    expect(pageAccess('/safety/risk', me(['cases.read']))).toBe('open');
+    expect(pageAccess('/safety/risk', me(['audit.read']))).toBe('denied');
+  });
 });
 
 describe('visibleNavigation', () => {
