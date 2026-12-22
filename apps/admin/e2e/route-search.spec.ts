@@ -17,6 +17,7 @@ const PERMISSIONS = [
   'support.tickets',
   'macros.manage',
   'help.manage',
+  'appeals.decide',
 ];
 
 /** A stray key, and the same bad value for keys the pages do filter on. */
@@ -35,6 +36,7 @@ const PAGES: { path: string; api: string }[] = [
   { path: '/support/feedback', api: '/admin/v1/feedback' },
   { path: '/support/help', api: '/admin/v1/help/articles' },
   { path: '/safety/rules', api: '/admin/v1/abuse-rules' },
+  { path: '/safety/appeals', api: '/admin/v1/appeals' },
 ];
 
 const listRequest = (page: Page, api: string) =>
