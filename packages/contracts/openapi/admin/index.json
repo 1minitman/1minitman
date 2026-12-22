@@ -21,6 +21,7 @@
     "paths-cases.json",
     "paths-catalogues.json",
     "paths-cms.json",
+    "paths-cms-collections.json",
     "paths-config.json",
     "paths-consent-receipts.json",
     "paths-email-suppressions.json",
