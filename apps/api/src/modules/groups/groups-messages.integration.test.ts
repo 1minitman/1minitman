@@ -1,8 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
 import { setMemberRoleForTest, withRemoteConfigForTest } from '@1minitman/db/test-support';
+import { GroupMessageReactionDataSchema } from '@1minitman/contracts';
 import postgres from 'postgres';
-import { postgresGroupsMessagesStore } from './index';
+import { createLogger } from '../../platform/logger';
+import { createGroupsMessages, groupMessagesCodec, postgresGroupsMessagesStore } from './index';
 
 // MOD-12-API-06 (P-0561; rules 10–14, 19, 20; GAP-MOD12-02, -17, -36, -40; TRX-345) on PostgreSQL
 // through the member login: 0158's definers. A post takes the client id first (a retry answers the
@@ -584,5 +586,75 @@ describe.skipIf(!memberUrl || !ownerUrl)('group messages through the member logi
       { postRule: 'admins', role: 'owner' },
       null,
     ]);
+  });
+
+  test('rule 20 and GAP-MOD12-41 (P-0834): a reaction sends each member of the audience their own counts, never to the actor, a member blocked with the sender or one with groups.enabled off; a failed publish never fails the reaction', async () => {
+    const host = await person();
+    const [viewer, reactor, other, quiet, cut] = [
+      await person(),
+      await person(),
+      await person(),
+      await person(),
+      await person(),
+    ];
+    const g = await group(host);
+    for (const m of [viewer, reactor, other, quiet, cut]) await join(g, m);
+    const m = idOf(await post(host, g, 'react to this'));
+    await block(viewer, reactor); // the viewer never counts the reactor's reaction
+    await block(host, cut); // cut is outside the sender's audience
+    const sent: [string, string, Record<string, unknown>][] = [];
+    const service = (publishFails = false) =>
+      createGroupsMessages({
+        store: s(),
+        flags: {
+          isOn: (_flag: string, context?: { userId?: string }) =>
+            Promise.resolve(context?.userId !== quiet),
+        },
+        entitlements: {
+          resolve: () => Promise.resolve({ entitlements: { 'groups.post': true } }),
+        } as never,
+        abuse: { evaluate: () => Promise.resolve({ blocked: false, matches: [] }) } as never,
+        limit: () => Promise.resolve({ outcome: 'allowed' }) as never,
+        publish: (userId, frame) => {
+          if (publishFails) return Promise.reject(new Error('down'));
+          sent.push([userId, frame.type, frame.data]);
+          return Promise.resolve();
+        },
+        codec: groupMessagesCodec(),
+        logger: createLogger('error'),
+      });
+    const outcome = await withRemoteConfigForTest(
+      { 'groups.reaction_set': ['👍'] },
+      async () => {
+        await service().react(reactor, g, m, '👍');
+        sent.length = 0;
+        await service().react(other, g, m, '👍');
+        const afterReact = [...sent];
+        sent.length = 0;
+        await service().unreact(other, g, m);
+        const afterUnreact = [...sent];
+        const failing = await service(true).react(other, g, m, '👍');
+        return { afterReact, afterUnreact, failing };
+      },
+      ownerUrl,
+    );
+    const byRecipient = (frames: typeof sent) =>
+      Object.fromEntries(frames.map(([userId, , data]) => [userId, data.reactions]));
+    expect(outcome.afterReact.every(([, type]) => type === 'group.message.reaction')).toBe(true);
+    for (const [, , data] of [...outcome.afterReact, ...outcome.afterUnreact]) {
+      expect(GroupMessageReactionDataSchema.safeParse(data).success).toBe(true);
+      expect(data).toMatchObject({ group_id: g, message_id: m });
+    }
+    expect(byRecipient(outcome.afterReact)).toEqual({
+      [host]: [{ emoji: '👍', count: 2 }],
+      [viewer]: [{ emoji: '👍', count: 1 }],
+      [reactor]: [{ emoji: '👍', count: 2 }],
+    });
+    expect(byRecipient(outcome.afterUnreact)).toEqual({
+      [host]: [{ emoji: '👍', count: 1 }],
+      [viewer]: [],
+      [reactor]: [{ emoji: '👍', count: 1 }],
+    });
+    expect(outcome.failing.message_id).toBe(m);
   });
 });

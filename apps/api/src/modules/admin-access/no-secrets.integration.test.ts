@@ -90,10 +90,11 @@ import { postgresSafetyRisk, registerRiskExecutors } from '../safety-risk';
 import { postgresAdminAnalytics } from '../analytics-admin';
 import { postgresIncidents } from '../network-incidents';
 import { createDetectionStore, createIpRuleReads } from '../network-rules';
+import { createTrafficStore } from '../network-traffic';
 import { postgresSafetyReports } from '../safety-reports';
 import { createCmsMediaService, postgresCmsSettingsStore, postgresCmsStore } from '../cms';
 import { createWaitlistAdminStore } from '../waitlist';
-import { createEscalations, postgresEscalationsStore } from '../meetups';
+import { createEscalations, postgresAdminEventsStore, postgresEscalationsStore } from '../meetups';
 import { createBadgeReviewModule } from '../verification';
 import { createSafetyAppealsModule } from '../safety-appeals';
 import { createLegalRepository } from '../legal-documents';
@@ -242,6 +243,8 @@ const A28_WRITES = Object.fromEntries(
 );
 const A28_MEDIA_WRITE =
   'a MOD-15 A28 media library write (P-0769): an upload URL needs a reason, the item’s rule 6 fields and the cms.media limits, a complete needs an uploading item with its file in storage, and an edit needs an existing item with its ETag, none of which the scan sends or creates; their answers carry media fields, usage and a presigned PUT only, never a stored key, a hash or session, factor or credential data (cms/media.integration.test.ts drives each to success); it answers here with 422, 428 or 503 (no storage)';
+const A18_MEETUP_WRITE =
+  'a MOD-13 A18 write (P-0849): an event cancel needs a group meet-up the scan does not create (404), a venue add needs a reason and a venue body the scan does not send (422), and a venue edit an If-Match and an existing venue (428 or 404); their answers carry event and venue fields only (a venue is a public place), never session, factor or credential data (meetups/admin-events.integration.test.ts drives each to success)';
 const A15_WRITE =
   'a MOD-13 A15 desk write: it needs a member’s open safety escalation, which the scan does not create; its answer is the queue row (no name, number, place, admin, session or factor data), and MOD-13’s own tests drive each to success (meetups/escalations.integration.test.ts); it answers here with 404';
 
@@ -448,6 +451,9 @@ export const NO_SUCCESS: Record<string, string> = {
   // P-0713: the reveal needs a reason and a request the scan does not make; it answers 404 or 422,
   // and its own tests check the unmasked answer is no-store and audited.
   'POST /privacy/requests/{id}/reveal': PRIVACY_REQUEST_WRITE,
+  'POST /events/{id}/cancel': A18_MEETUP_WRITE,
+  'POST /venues': A18_MEETUP_WRITE,
+  'PATCH /venues/{id}': A18_MEETUP_WRITE,
   'POST /escalations/{id}/acknowledge': A15_WRITE,
   'PATCH /escalations/{id}': A15_WRITE,
   'POST /escalations/{id}/assign': A15_WRITE,
@@ -782,6 +788,13 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
     // A23 revenue (MOD-10-API-10a): a range of dates, at most 366 days.
     if (path === '/reports/revenue') {
       return `?from=${day.toISOString().slice(0, 10)}&to=${now.toISOString().slice(0, 10)}`;
+    }
+    // MOD-17-API-03a (P-0844): the network reads take a range (at most network.max_range_days).
+    if (path === '/network/rollups' || path === '/network/samples') {
+      return `?from=${day.toISOString()}&to=${now.toISOString()}`;
+    }
+    if (path === '/network/top') {
+      return `?dimension=ip_prefix&from=${day.toISOString()}&to=${now.toISOString()}`;
     }
     if (path === '/search') return '?q=scan';
     if (path === '/saved-views') return '?module=A98';
@@ -1131,6 +1144,12 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
         scopesOf: (adminId: string, permission: string) =>
           adminScopes(database, adminId, permission),
       },
+      // MOD-13-API-10a (P-0849): A18 group events and venues on the real store.
+      adminEvents: {
+        events: postgresAdminEventsStore(database),
+        scopesOf: (adminId: string, permission: string) =>
+          adminScopes(database, adminId, permission),
+      },
       // MOD-16-API-02 (P-0592): A36 Consents on the real store.
       privacyConsents: createAdminConsentReads(database),
       consentReceiptReads: createAdminConsentReceiptReads(database),
@@ -1154,6 +1173,7 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       // MOD-17-API-04 (P-0773): IP rules on the real store.
       networkIpRules: createIpRuleReads(database),
       networkDetections: createDetectionStore(database),
+      networkTraffic: createTrafficStore(database),
       // P-0695 (GAP-MOD05-19): the A11 dialogs' options on the real store.
       memberSanctionOptions: postgresSanctionOptions({
         database,
@@ -2506,8 +2526,9 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
 
           // Every operation: reads with real ids (and with unknown well-formed ones, for the 404
           // bodies), the writes not yet driven to success with an empty body and unknown ids. The
-          // sign-out runs last; the stream is an open response with no body to wait for.
-          const skipped = ['GET /stream'];
+          // sign-out runs last; the streams are open responses with no body to wait for (the Live
+          // stream, P-0845, sends only sampled requests: prefixes, never a secret).
+          const skipped = ['GET /stream', 'GET /network/stream'];
           /** The steps that may set the session cookie (issue, renew or clear it). */
           const ISSUING = [
             'POST /auth/password',

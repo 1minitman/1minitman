@@ -121,6 +121,33 @@ describe('D10 details', () => {
     expect(screen.getByTestId('details.verified')).toBeOnTheScreen();
   });
 
+  it('the thread names the member (P-0837): their Spec, Report and Block, with no list row', async () => {
+    jest
+      .mocked(chatsCalls.conversations)
+      .mockResolvedValue({ items: [], next_cursor: null, has_more: false });
+    const TUNDE = '0190f0f0-0000-7000-8000-0000000000e9';
+    calls.page.mockResolvedValue(
+      pageOf([msg(1, OTHER)], {
+        other: { user_id: TUNDE, nickname: 'Tunde', photo_url: null, is_verified: false },
+      }),
+    );
+    jest.mocked(discoveryCalls.spec).mockResolvedValue({
+      user_id: TUNDE,
+      nickname: 'Tunde',
+      age: 31,
+      is_verified: false,
+    } as never);
+    await open();
+    expect(discoveryCalls.spec).toHaveBeenCalledWith(TUNDE);
+    expect(screen.getByTestId('details.member')).toHaveTextContent(/Tunde, 31/);
+    expect(screen.queryByTestId('details.verified')).toBeNull();
+    await fireEvent.press(screen.getByTestId('details.block'));
+    expect(mockRouter.push).toHaveBeenLastCalledWith({
+      pathname: '/block/[userId]',
+      params: { userId: TUNDE, surface: 'chat_actions', name: 'Tunde' },
+    });
+  });
+
   it('without the list row (GAP-MOD08-63): a placeholder, no Spec read, no Report or Block', async () => {
     jest
       .mocked(chatsCalls.conversations)

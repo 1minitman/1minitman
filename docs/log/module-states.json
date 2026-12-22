@@ -93,8 +93,8 @@
   "MOD-12": {
     "title": "Groups",
     "plan": "execution/1MM-EXE-MOD-12-GROUPS.md",
-    "state": "API in progress",
-    "since": "16 Dec 2026",
+    "state": "API gate passed",
+    "since": "22 Dec 2026",
     "openGaps": 5,
     "lastEntryBefore": "P-0005"
   },

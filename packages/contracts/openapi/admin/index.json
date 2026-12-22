@@ -26,6 +26,7 @@
     "paths-email-suppressions.json",
     "paths-entitlements.json",
     "paths-escalations.json",
+    "paths-events.json",
     "paths-exports.json",
     "paths-feedback.json",
     "paths-grants.json",
@@ -61,6 +62,7 @@
     "paths-stream.json",
     "paths-support.json",
     "paths-templates.json",
-    "paths-trials.json"
+    "paths-trials.json",
+    "paths-venues.json"
   ]
 }
