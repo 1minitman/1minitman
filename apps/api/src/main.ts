@@ -1143,6 +1143,8 @@ const memberConversationActions = createConversationActions({
   }),
   publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
   logger,
+  // P-0805 (GAP-MOD08-09): the owner's reaction set, read at each reaction; null while not set.
+  reactionSet: () => platformConfig.remoteConfig.get('chat.reaction_set'),
 });
 
 // MOD-08-API-06 (TRX-257): the chat send through send_message() (migration 0084).
