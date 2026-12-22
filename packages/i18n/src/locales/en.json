@@ -5232,5 +5232,7 @@
   "spec.prompt.play": "Play",
   "spec.prompt.stop": "Stop",
   "spec.prompt.playAnswer": "Play the voice answer to “{prompt}”",
-  "spec.prompt.stopAnswer": "Stop the voice answer to “{prompt}”"
+  "spec.prompt.stopAnswer": "Stop the voice answer to “{prompt}”",
+  "spec.clip": "{name}'s clip",
+  "spec.clipSeconds": "{name}'s clip, {seconds} s"
 }
