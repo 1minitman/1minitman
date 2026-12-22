@@ -953,6 +953,45 @@ describe.skipIf(!ready)('notifications.deliver', () => {
     );
   });
 
+  test('rule 23 (P-0774): the job logs no message body, no code and no token, whether a row is sent or left waiting', async () => {
+    const token = `tok-${crypto.randomUUID()}`;
+    const name = `Name${run}`;
+    const sent = await other('N91', { params: { name }, token });
+    const code = String(100000 + Math.floor(Math.random() * 899999));
+    const refused = await other('N97', { params: { code } });
+    const recording = createRecordingSenders();
+    const logger = recordingLogger();
+    let clock = 0;
+    const job = createNotificationsDeliver({
+      settings: () => ({
+        sender: recording.email,
+        smsSenders: { termii: recording.sms },
+        smsVendor: () => Promise.resolve('termii'),
+        cipher,
+        consoleOrigin: CONSOLE,
+        siteUrl: SITE,
+      }),
+      runMs: 2_000,
+      pollMs: 1,
+      now: () => (clock += 10),
+    });
+    await job.handle({}, { database: worker, logger });
+    expect(recording.emails.map((e) => e.idempotencyKey)).toContain(`notification:${sent}`);
+    // The code row is taken by the run (sent, or left waiting): either way its code is not logged.
+    expect(await state(refused)).toBeDefined();
+    const text = JSON.stringify(logger.lines);
+    for (const secret of [
+      token,
+      encodeURIComponent(token),
+      name,
+      code,
+      'to join',
+      '@example.test',
+    ]) {
+      expect({ secret, logged: text.includes(secret) }).toEqual({ secret, logged: false });
+    }
+  });
+
   test('the job drains due rows, polls, and logs counts and waiting templates once', async () => {
     const sent = await other('N91', { params: { name: 'K' }, token: 't' });
     const inApp = await memberRow('N98', 'in_app');

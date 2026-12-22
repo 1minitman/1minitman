@@ -376,7 +376,7 @@ describe.skipIf(!url)('template preview and test send on PostgreSQL', () => {
     expect((await call(editor, '/N83/preview', { params }, {}, unwiredApp)).status).toBe(503);
   });
 
-  test('test send: to the caller only, "[TEST]" subject, audited with the masked address', async () => {
+  test('rule 19: test send: to the caller only, "[TEST]" subject, audited with the masked address', async () => {
     const before = recording.emails.length;
     const res = await call(editor, '/N83/test-send', { locale: 'en', params, reason });
     expect(res.status).toBe(202);

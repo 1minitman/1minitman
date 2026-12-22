@@ -88,7 +88,7 @@
     "plan": "execution/1MM-EXE-MOD-11-NOTIFICATIONS-AND-COMMUNICATIONS.md",
     "state": "API in progress",
     "since": "6 Dec 2026",
-    "openGaps": 13
+    "openGaps": 10
   },
   "MOD-12": {
     "title": "Groups",
