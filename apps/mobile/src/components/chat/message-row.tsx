@@ -1,6 +1,7 @@
 import { Button, Text } from '@1minitman/ui-native';
 import { Pressable, View } from 'react-native';
 import { ImageGrid } from '@/components/chat/chat-images';
+import { EffectTag, effectName } from '@/components/chat/effects';
 import { VoicePlayer } from '@/components/chat/voice-note';
 import { fillMessage } from '@/lib/format';
 import { useTranslate } from '@/lib/i18n';
@@ -15,6 +16,8 @@ export interface PendingMessage {
   images?: readonly string[];
   /** An uploaded voice note (P-0863), sent as a voice message. */
   voice?: string;
+  /** A message effect (P-0836). */
+  effectKey?: string | null;
   /** `processing`: the API may still be getting a photo ready, so the send is tried again. */
   status: 'sending' | 'processing' | 'failed';
   error: string | null;
@@ -139,6 +142,12 @@ export const MessageRow = ({
           </Text>
         )}
       </Pressable>
+      {message.effect_key && !message.deleted_at ? (
+        <EffectTag
+          name={effectName(t, { key: message.effect_key })}
+          testID={`chat.effect.${message.id}`}
+        />
+      ) : null}
       {reactions.length > 0 ? (
         <View className="mt-1 flex-row gap-1" testID={`chat.reactions.${message.id}`}>
           {reactions.map((reaction) => (
