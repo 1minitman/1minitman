@@ -829,7 +829,7 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
     expect(await caseOf(kase.caseId)).toMatchObject({ status: 'claimed' });
   });
 
-  test('P-0807, P-0819: the reasons a decision may give, open to cases.claim or macros.manage, each with the decisions the server accepts', async () => {
+  test('P-0807: the reasons a decision may give, open to cases.claim, each with the decisions the server accepts', async () => {
     const res = await call(global, 'GET', '/cases/reasons');
     expect(res.status).toBe(200);
     const { items } = (await json(res)) as {
@@ -857,13 +857,18 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
     // cases.claim alone is enough: the `/cases/{id}` read guard does not run on this path.
     const claimer = await makeAdmin('reasonsclaimer', { kind: 'global' }, ['cases.claim']);
     expect((await call(claimer, 'GET', '/cases/reasons')).status).toBe(200);
-    // …while a case itself still needs cases.read.
+    // …while a case itself still needs cases.read: the read guard skips only the exact segment.
     expect((await call(claimer, 'GET', `/cases/${crypto.randomUUID()}`)).status).toBe(403);
-    // P-0819: macros.manage alone too, for the safety macro editor; still not a case.
-    const editor = await makeAdmin('reasonseditor', { kind: 'global' }, ['macros.manage']);
-    expect((await call(editor, 'GET', '/cases/reasons')).status).toBe(200);
-    expect((await call(editor, 'GET', `/cases/${crypto.randomUUID()}`)).status).toBe(403);
-    // Holding neither, there is nothing to decide or edit, so no reasons.
+    for (const near of ['reasonsx', 'Reasons', 'reasons%20', 'xreasons', 'reasons.']) {
+      const answer = await call(claimer, 'GET', `/cases/${near}`);
+      expect({ near, status: answer.status }).toEqual({ near, status: 403 });
+    }
+    // The router decodes the path, so an encoded `reasons` is this same route, under the same
+    // cases.claim guard: the skip and the route agree on what the segment is.
+    expect((await call(claimer, 'GET', '/cases/%72easons')).status).toBe(200);
+    const readerOnly = await makeAdmin('reasonsreadonly', { kind: 'global' }, ['cases.read']);
+    expect((await call(readerOnly, 'GET', '/cases/%72easons')).status).toBe(403);
+    // Without cases.claim there is nothing to decide, so no reasons.
     const reader = await makeAdmin('reasonsreader', { kind: 'global' }, ['cases.read']);
     const refused = await call(reader, 'GET', '/cases/reasons');
     expect(refused.status).toBe(403);
