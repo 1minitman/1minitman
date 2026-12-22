@@ -34,16 +34,19 @@ export const createShareLinksExpire = (options: ShareLinksExpireOptions = {}) =>
           async (tx) =>
             (
               await tx.execute(sql`
-                UPDATE meetup_shares SET revoked_at = now()
-                 WHERE id IN (
-                   SELECT s.id FROM meetup_shares s JOIN meetups m ON m.id = s.meetup_id
-                    WHERE s.revoked_at IS NULL
-                      AND (s.expires_at <= now() OR m.status = 'cancelled')
-                      AND (${scope}::uuid[] IS NULL OR s.id = ANY (${scope}::uuid[]))
-                    ORDER BY s.expires_at, s.id
-                    LIMIT ${batchSize}
-                      FOR UPDATE OF s SKIP LOCKED)
-                   AND revoked_at IS NULL
+                -- MATERIALIZED: the batch is taken once and exactly (the planner may not inline
+                -- and re-run the locking subquery; #786's CI finding).
+                WITH due AS MATERIALIZED (
+                  SELECT s.id FROM meetup_shares s JOIN meetups m ON m.id = s.meetup_id
+                   WHERE s.revoked_at IS NULL
+                     AND (s.expires_at <= now() OR m.status = 'cancelled')
+                     AND (${scope}::uuid[] IS NULL OR s.id = ANY (${scope}::uuid[]))
+                   ORDER BY s.expires_at, s.id
+                   LIMIT ${batchSize}
+                     FOR UPDATE OF s SKIP LOCKED)
+                UPDATE meetup_shares x SET revoked_at = now()
+                  FROM due
+                 WHERE x.id = due.id AND x.revoked_at IS NULL
                 RETURNING 1`)
             ).length,
         );
