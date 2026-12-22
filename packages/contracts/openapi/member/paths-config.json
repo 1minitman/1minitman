@@ -175,13 +175,24 @@
                     "pcm",
                     "fr"
                   ]
+                },
+                "emergency_number": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "emergency_number_verified": {
+                  "type": "boolean"
                 }
               },
               "required": [
                 "iso2",
                 "name_key",
                 "dial_code",
-                "default_locale"
+                "default_locale",
+                "emergency_number",
+                "emergency_number_verified"
               ]
             }
           },
