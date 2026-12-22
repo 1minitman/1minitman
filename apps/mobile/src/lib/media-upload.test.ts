@@ -1,6 +1,8 @@
 import { AppError, clientError } from './errors';
 import {
   checkFile,
+  isImageKind,
+  isPassThroughKind,
   limitsFromConfig,
   photoResize,
   RETRY_DELAYS_MS,
@@ -437,5 +439,48 @@ describe('voice_prompt: a recorded answer (P-0800)', () => {
       refusal: { reason: 'unavailable' },
     });
     expect(ports.requestUpload).not.toHaveBeenCalled();
+  });
+});
+
+describe('the messaging kinds (P-0817)', () => {
+  test('each keeps its own optional limits; a missing or malformed entry is dropped', () => {
+    const limits = limitsFromConfig({
+      'media.upload.mime_types': {
+        photo: ['image/jpeg'],
+        clip: ['video/mp4'],
+        chat_image: ['image/jpeg', 'image/heic'],
+        chat_voice: ['audio/mp4'],
+        voice_intro: 'audio/mp4',
+      },
+      'media.upload.max_bytes': {
+        photo: 15,
+        clip: 100,
+        chat_image: 15_728_640,
+        chat_voice: 2_097_152,
+        voice_intro: 2_097_152,
+      },
+    });
+    expect(limits?.mimeTypes.chat_image).toEqual(['image/jpeg', 'image/heic']);
+    expect(limits?.maxBytes.chat_image).toBe(15_728_640);
+    expect(limits?.mimeTypes.chat_voice).toEqual(['audio/mp4']);
+    expect(limits?.mimeTypes.voice_intro).toBeUndefined();
+    expect(limits?.maxBytes.voice_intro).toBeUndefined();
+  });
+
+  test('a chat image is an image: re-encoded and its metadata cut; voice notes are not', () => {
+    expect(isImageKind('chat_image')).toBe(true);
+    expect(isPassThroughKind('chat_image')).toBe(false);
+    expect(isImageKind('chat_voice')).toBe(false);
+    expect(isPassThroughKind('chat_voice')).toBe(true);
+    expect(isPassThroughKind('voice_intro')).toBe(true);
+  });
+
+  test('a chat image without its limits is unavailable, never sent', () => {
+    expect(
+      checkFile(
+        { uri: 'file:///x.jpg', kind: 'chat_image', mimeType: 'image/jpeg', bytes: 10 },
+        LIMITS,
+      ),
+    ).toEqual({ reason: 'unavailable' });
   });
 });

@@ -13,6 +13,8 @@ import { useHaptic } from '@/lib/haptics';
 import { messageOr, useTranslate } from '@/lib/i18n';
 import {
   INTRO_TEXT_MAX_DEFAULT,
+  INTRO_VOICE_MAX_DEFAULT,
+  IntroVoiceMaxSchema,
   RING_WARN_S,
   clock,
   introCalls,
@@ -23,6 +25,8 @@ import {
   type IntroSession,
 } from '@/lib/intros';
 import { useIntroSession } from '@/lib/use-intro-session';
+import { VoicePlayer, VoiceRecorder } from '@/components/chat/voice-note';
+import { MEDIA_WAITS_MS, mayBeProcessing } from '@/lib/thread';
 import { z } from 'zod';
 
 const TextMaxSchema = z.number().int().min(1).max(1000);
@@ -48,6 +52,20 @@ export default function IntroScreen() {
   const queryClient = useQueryClient();
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
+  const [voiceMode, setVoiceMode] = useState(false);
+  const mounted = useRef(true);
+  useEffect(
+    () => () => {
+      mounted.current = false;
+    },
+    [],
+  );
+  const [voiceLine, setVoiceLine] = useState<string | null>(null);
+  const voiceMaxS = useConfig(
+    'intro.voice_max_seconds',
+    IntroVoiceMaxSchema,
+    INTRO_VOICE_MAX_DEFAULT,
+  );
   const [sendError, setSendError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const warned = useRef(false);
@@ -167,6 +185,45 @@ export default function IntroScreen() {
     }
   };
 
+  // MF2: a voice note instead of text. It may still be processing when sent (GAP-MOD08-67), so the
+  // same note is sent again after a wait, a few times, then it is the member's to try again.
+  const sendVoice = async (mediaId: string) => {
+    setSending(true);
+    setSendError(null);
+    try {
+      for (let attempt = 0; ; attempt += 1) {
+        try {
+          const sent = await introCalls.sendVoice(data.id, mediaId);
+          queryClient.setQueryData<IntroSession>(introKey(data.id), (old) =>
+            old ? { ...old, messages: [...old.messages, sent] } : old,
+          );
+          setVoiceMode(false);
+          setVoiceLine(null);
+          return;
+        } catch (thrown) {
+          const error = toAppError(thrown);
+          const wait = MEDIA_WAITS_MS[attempt];
+          if (!mayBeProcessing(error)) {
+            setVoiceLine(null);
+            setSendError(messageOr(t, messageKeyFor(error), 'error.internal'));
+            if (error.reason === 'already_sent') void refetch();
+            return;
+          }
+          if (wait === undefined) {
+            setVoiceLine(t('intro.voice.stillProcessing'));
+            return;
+          }
+          setVoiceLine(t('intro.voice.processing'));
+          await new Promise((resolve) => setTimeout(resolve, wait));
+          // Left the screen while waiting: the note is not sent again.
+          if (!mounted.current) return;
+        }
+      }
+    } finally {
+      setSending(false);
+    }
+  };
+
   if (data.status === 'expired' || data.status === 'decided' || data.status === 'ended') {
     return frame(
       <>
@@ -212,14 +269,49 @@ export default function IntroScreen() {
       )}
       <View className="w-full gap-2" accessibilityLiveRegion="polite">
         <Text muted>{fillMessage(t('intro.theirs'), { name })}</Text>
-        <Text testID="intro.theirMessage">
-          {theirs?.body ?? fillMessage(t('intro.theirsPending'), { name })}
-        </Text>
+        {theirs?.kind === 'voice' ? (
+          <VoicePlayer
+            url={theirs.url}
+            durationMs={theirs.duration_ms}
+            label={fillMessage(t('intro.voice.theirs'), { name })}
+            testID="intro.theirVoice"
+          />
+        ) : (
+          <Text testID="intro.theirMessage">
+            {theirs?.body ?? fillMessage(t('intro.theirsPending'), { name })}
+          </Text>
+        )}
       </View>
       {mine ? (
         <View className="w-full gap-2">
           <Text muted>{t('intro.yours')}</Text>
-          <Text testID="intro.myMessage">{mine.body}</Text>
+          {mine.kind === 'voice' ? (
+            <VoicePlayer
+              url={mine.url}
+              durationMs={mine.duration_ms}
+              label={t('intro.voice.mine')}
+              testID="intro.myVoice"
+            />
+          ) : (
+            <Text testID="intro.myMessage">{mine.body}</Text>
+          )}
+        </View>
+      ) : voiceMode ? (
+        <View className="w-full gap-3">
+          <VoiceRecorder
+            kind="voice_intro"
+            capMs={voiceMaxS * 1000}
+            online={!sending}
+            testID="intro.voice"
+            onCancel={() => setVoiceMode(false)}
+            onUploaded={(mediaId) => void sendVoice(mediaId)}
+          />
+          {voiceLine ? (
+            <Text accessibilityLiveRegion="polite" testID="intro.voice.status">
+              {voiceLine}
+            </Text>
+          ) : null}
+          {sendError ? <ErrorText testID="intro.voice.error">{sendError}</ErrorText> : null}
         </View>
       ) : (
         <View className="w-full gap-3">
@@ -244,6 +336,12 @@ export default function IntroScreen() {
             testID="intro.send"
             disabled={sending || tooLong || length(text) === 0}
             onPress={() => void send()}
+          />
+          <Button
+            label={t('voice.record')}
+            variant="ghost"
+            testID="intro.voice.open"
+            onPress={() => setVoiceMode(true)}
           />
         </View>
       )}

@@ -6,7 +6,7 @@ import {
 } from '@1minitman/contracts';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useRef } from 'react';
-import type { z } from 'zod';
+import { z } from 'zod';
 import { api, parseResponse } from './api';
 
 /**
@@ -28,6 +28,10 @@ export const introKey = (sessionId: string) => ['intro', 'session', sessionId] a
 /** The socket events about one session; each carries `intro_session_id`. */
 export const INTRO_EVENTS = ['intro.opened', 'intro.started', 'intro.ended', 'intro.decided'];
 
+/** `intro.voice_max_seconds`: the seeded default (range 5–20). */
+export const INTRO_VOICE_MAX_DEFAULT = 20;
+export const IntroVoiceMaxSchema = z.number().int().min(5).max(20);
+
 /** `intro.text_max_chars`: the admin cap's documented default (range 1–1,000). */
 export const INTRO_TEXT_MAX_DEFAULT = 280;
 /** With reduced motion the ring steps every 10 s (`motion.duration.reduced-step`). */
@@ -46,6 +50,8 @@ export interface IntrosClient {
 export interface IntroCalls {
   open: (sessionId: string) => Promise<IntroSession>;
   sendText: (sessionId: string, body: string) => Promise<IntroMessage>;
+  /** MF2 (P-0863): one uploaded `voice_intro` note. */
+  sendVoice: (sessionId: string, mediaId: string) => Promise<IntroMessage>;
   decide: (sessionId: string, decision: IntroDecision) => Promise<IntroDecisionResult>;
   skip: (sessionId: string) => Promise<IntroSkipResult>;
 }
@@ -60,6 +66,16 @@ export const createIntroCalls = (client: IntrosClient): IntroCalls => ({
       IntroMessageSchema,
       (await client.POST('/v1/intros/{id}/message', { ...at(id), body: { kind: 'text', body } }))
         .data,
+    ),
+  sendVoice: async (id, mediaId) =>
+    parseResponse(
+      IntroMessageSchema,
+      (
+        await client.POST('/v1/intros/{id}/message', {
+          ...at(id),
+          body: { kind: 'voice', media_id: mediaId },
+        })
+      ).data,
     ),
   decide: async (id, decision) =>
     parseResponse(
