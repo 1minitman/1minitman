@@ -1000,6 +1000,7 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
           store: postgresGroupsAdminStore(database),
           publish: () => Promise.resolve(),
           logger: base.logger,
+          flags: { isOn: () => Promise.resolve(true) },
         }),
         scopesOf: (adminId: string, permission: string) =>
           adminScopes(database, adminId, permission),

@@ -1341,6 +1341,8 @@ const app = createApp({
         store: postgresGroupsAdminStore(adminDatabase),
         publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
         logger,
+        // Rule 1 is member-facing (P-0833): the frames wait while groups.enabled is off.
+        flags: platformConfig.flags,
       }),
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
     },

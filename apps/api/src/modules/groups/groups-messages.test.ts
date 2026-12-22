@@ -22,11 +22,19 @@ const M = '0190a5a0-0000-7000-8000-0000000000ee';
 const C = '0190a5a0-0000-7000-8000-0000000000ff';
 const AT = '2026-12-15T10:00:00.000000Z';
 const warnings: string[] = [];
+/** Every line any level writes, with its fields (rule 24). */
+const lines: string[] = [];
+const line =
+  (level: string) =>
+  (message: string, fields?: unknown): void => {
+    lines.push(JSON.stringify([level, message, fields ?? null]));
+    if (level === 'warn') warnings.push(message);
+  };
 const logger = {
-  debug: () => {},
-  info: () => {},
-  warn: (message: string) => warnings.push(message),
-  error: () => {},
+  debug: line('debug'),
+  info: line('info'),
+  warn: line('warn'),
+  error: line('error'),
   child: () => logger,
 } as unknown as Logger;
 const guards: MemberGuards = {
@@ -224,7 +232,7 @@ describe('the group message routes', () => {
     });
   });
 
-  test('a post refused: the post rule, the entitlement, the limits, the abuse rules and each definer refusal', async () => {
+  test('rules 10 and 12: a post refused: the post rule and the entitlement (rule 10), the limits, the abuse rules (rule 12) and each definer refusal', async () => {
     const refusals = await Promise.all(
       (
         [
@@ -265,6 +273,42 @@ describe('the group message routes', () => {
         [422, 'validation', null],
       ],
     });
+  });
+
+  test('rule 12: a body the abuse evaluator blocks is 422 safety_filter and never reaches the store; one over the limit is refused by the definer', async () => {
+    const blocked = appWith({}, { abuse: 'blocked' });
+    const [status, body] = await call(blocked.app, 'POST', `/groups/${G}/messages`, post);
+    expect({
+      status,
+      reason: body.reason,
+      stored: blocked.sentWith,
+      frames: blocked.published,
+    }).toEqual({ status: 422, reason: 'safety_filter', stored: [], frames: [] });
+    const long = appWith({ send: () => Promise.resolve({ ok: false, refusal: 'body length' }) });
+    expect((await call(long.app, 'POST', `/groups/${G}/messages`, post))[0]).toBe(422);
+    expect(long.published).toEqual([]);
+  });
+
+  test('rule 24: no message body reaches a log, on a post, a refusal or a store failure', async () => {
+    const SECRET = 'meet me at 14 Marina Road, ask for Ada';
+    const secret = { client_msg_id: C, body: SECRET };
+    lines.length = 0;
+    const ok = appWith({}, { abuse: 'warned' });
+    expect((await call(ok.app, 'POST', `/groups/${G}/messages`, secret))[0]).toBe(201);
+    const refused = appWith({}, { abuse: 'blocked' });
+    expect((await call(refused.app, 'POST', `/groups/${G}/messages`, secret))[0]).toBe(422);
+    const broken = appWith({
+      send: () =>
+        // A failed query names its parameters, the body among them.
+        Promise.reject(
+          Object.assign(new Error(`Failed query: select send_group_message params: ${SECRET}`), {
+            cause: { code: '40001' },
+          }),
+        ),
+    });
+    expect((await call(broken.app, 'POST', `/groups/${G}/messages`, secret))[0]).toBe(500);
+    expect(lines.length).toBeGreaterThan(0);
+    expect(lines.join('\n')).not.toContain(SECRET);
   });
 
   test('a frame that cannot be published, or an audience that cannot be read, never fails the post', async () => {
@@ -395,7 +439,7 @@ describe('the group message routes', () => {
     });
   });
 
-  test('the flag off is 404 feature_disabled; no service is 503; a malformed id is 422', async () => {
+  test('rule 1: the flag off is 404 feature_disabled; no service is 503; a malformed id is 422', async () => {
     expect([
       (await call(appWith({}, { on: false }).app, 'GET', `/groups/${G}/messages`))[0],
       (await call(appWith(null).app, 'POST', `/groups/${G}/read`, { last_read_message_id: M }))[0],

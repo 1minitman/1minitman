@@ -37,7 +37,7 @@ const card = {
   sortKey: '1797328800000000',
 };
 
-const serviceWith = (store: Partial<GroupsMessagesStore>) => {
+const serviceWith = (store: Partial<GroupsMessagesStore>, enabled = true) => {
   const published: [string, string][] = [];
   const calls: unknown[] = [];
   const full = {
@@ -59,6 +59,7 @@ const serviceWith = (store: Partial<GroupsMessagesStore>) => {
       return Promise.resolve();
     },
     logger,
+    flags: { isOn: () => Promise.resolve(enabled) },
   });
   return { service, published, calls };
 };
@@ -107,6 +108,20 @@ describe('postGroupSystemMessage', () => {
         ],
         [],
       ],
+    });
+  });
+
+  test('rule 1 (member-facing): with groups.enabled off the card is still written and read back, and no member gets a frame', async () => {
+    const off = serviceWith({}, false);
+    const posted = await off.service.postGroupSystemMessage(G, {
+      meetupId: MEETUP,
+      pinned: false,
+      actorId: ACTOR,
+    });
+    expect({ calls: off.calls, kind: posted.message.kind, published: off.published }).toEqual({
+      calls: [[ACTOR, G, MEETUP, false]],
+      kind: 'system',
+      published: [],
     });
   });
 
