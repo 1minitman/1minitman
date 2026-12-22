@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { GroupMessageReactionDataSchema } from '@1minitman/contracts';
 import { createMiddleware } from 'hono/factory';
 import type { MemberGuards } from '../../platform/auth/member';
 import type { AppEnv } from '../../platform/http/context';
@@ -77,10 +78,13 @@ interface Options {
   limit?: 'allowed' | 'limited' | 'refuse' | 'degraded';
   abuse?: 'clean' | 'blocked' | 'warned';
   publishFails?: boolean;
+  /** A member for whom `groups.enabled` is off (rule 1 per recipient); the caller stays on. */
+  offFor?: string;
 }
 
 const appWith = (store: Partial<GroupsMessagesStore> | null, options: Options = {}) => {
   const published: [string, string][] = [];
+  const frames: [string, Record<string, unknown>][] = [];
   const sentWith: unknown[] = [];
   const app = createRouter().basePath('/v1');
   app.use('*', requestContext(logger));
@@ -101,6 +105,7 @@ const appWith = (store: Partial<GroupsMessagesStore> | null, options: Options = 
     react: () => Promise.resolve({ ok: true, value: [{ emoji: '👍', count: 2, mine: true }] }),
     unreact: () => Promise.resolve({ ok: true, value: [] }),
     audience: () => Promise.resolve([ME, U]),
+    reactionFrames: () => Promise.resolve([]),
     postSystem: () =>
       Promise.resolve({ ok: true, value: { messageId: M, createdAt: AT, replayed: false } }),
     ...store,
@@ -114,7 +119,14 @@ const appWith = (store: Partial<GroupsMessagesStore> | null, options: Options = 
       : {
           messages: createGroupsMessages({
             store: full,
-            flags: { isOn: () => Promise.resolve(options.on ?? true) },
+            flags: {
+              isOn: (_flag: string, context?: { userId?: string }) =>
+                Promise.resolve(
+                  context?.userId !== undefined && context.userId === options.offFor
+                    ? false
+                    : (options.on ?? true),
+                ),
+            },
             entitlements: {
               resolve: () =>
                 Promise.resolve({
@@ -146,6 +158,7 @@ const appWith = (store: Partial<GroupsMessagesStore> | null, options: Options = 
             publish: (userId, frame) => {
               if (options.publishFails) return Promise.reject(new Error('down'));
               published.push([userId, frame.type]);
+              frames.push([userId, frame.data]);
               return Promise.resolve();
             },
             codec: groupMessagesCodec(),
@@ -153,7 +166,7 @@ const appWith = (store: Partial<GroupsMessagesStore> | null, options: Options = 
           }),
         }),
   });
-  return { app, published, sentWith };
+  return { app, published, frames, sentWith };
 };
 const call = async (
   app: ReturnType<typeof appWith>['app'],
@@ -437,6 +450,58 @@ describe('the group message routes', () => {
         [422, 'validation', null],
       ],
     });
+  });
+
+  test('rule 20 and GAP-MOD12-41 (P-0834): a reaction set or removed sends each recipient its own counts as group.message.reaction; none to a recipient with groups.enabled off; a frame failure never fails the reaction', async () => {
+    const W = '0190a5a0-0000-7000-8000-0000000000ff';
+    const reactionFrames = () =>
+      Promise.resolve([
+        { recipient: U, reactions: [{ emoji: '👍', count: 2 }] },
+        { recipient: W, reactions: [{ emoji: '👍', count: 1 }] },
+      ]);
+    const on = appWith({ reactionFrames });
+    await call(on.app, 'PUT', `/groups/${G}/messages/${M}/reaction`, { emoji: '👍' });
+    await call(on.app, 'DELETE', `/groups/${G}/messages/${M}/reaction`);
+    const frame = (userId: string, count: number): [string, Record<string, unknown>] => [
+      userId,
+      { group_id: G, message_id: M, reactions: [{ emoji: '👍', count }] },
+    ];
+    expect(on.frames).toEqual([frame(U, 2), frame(W, 1), frame(U, 2), frame(W, 1)]);
+    for (const [, data] of on.frames) {
+      expect(GroupMessageReactionDataSchema.safeParse(data).success).toBe(true);
+    }
+    expect(on.published.every(([, type]) => type === 'group.message.reaction')).toBe(true);
+    // Rule 1, member-facing: W has the flag off, so only U is told.
+    const off = appWith({ reactionFrames }, { offFor: W });
+    await call(off.app, 'PUT', `/groups/${G}/messages/${M}/reaction`, { emoji: '👍' });
+    expect(off.frames.map(([userId]) => userId)).toEqual([U]);
+    // A failed publish, or frames that cannot be read, still answer the reaction.
+    const down = appWith({ reactionFrames }, { publishFails: true });
+    const [downStatus] = await call(down.app, 'PUT', `/groups/${G}/messages/${M}/reaction`, {
+      emoji: '👍',
+    });
+    const unread = appWith({ reactionFrames: () => Promise.reject(new Error('db')) });
+    const [unreadStatus] = await call(unread.app, 'DELETE', `/groups/${G}/messages/${M}/reaction`);
+    expect([downStatus, unreadStatus, unread.frames]).toEqual([200, 204, []]);
+  });
+
+  test('rule 1, member-facing (P-0834): a post and a delete reach only the audience members with groups.enabled on; one with it off gets no group.message.new or .deleted frame', async () => {
+    const both = appWith({ audience: () => Promise.resolve([ME, U]) });
+    await call(both.app, 'POST', `/groups/${G}/messages`, post);
+    await call(both.app, 'DELETE', `/groups/${G}/messages/${M}`);
+    expect(both.published).toEqual([
+      [ME, 'group.message.new'],
+      [U, 'group.message.new'],
+      [ME, 'group.message.deleted'],
+      [U, 'group.message.deleted'],
+    ]);
+    const uOff = appWith({ audience: () => Promise.resolve([ME, U]) }, { offFor: U });
+    await call(uOff.app, 'POST', `/groups/${G}/messages`, post);
+    await call(uOff.app, 'DELETE', `/groups/${G}/messages/${M}`);
+    expect(uOff.published).toEqual([
+      [ME, 'group.message.new'],
+      [ME, 'group.message.deleted'],
+    ]);
   });
 
   test('rule 1: the flag off is 404 feature_disabled; no service is 503; a malformed id is 422', async () => {

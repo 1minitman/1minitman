@@ -5,6 +5,7 @@ import { sql } from 'drizzle-orm';
 import postgres from 'postgres';
 import { variantCardPhotoSigner } from '../discovery/infrastructure/card-ports';
 import type { VariantSigner } from '../member-profile/infrastructure/variant-signer';
+import type { OtherMemberRow } from './application/chat-ports';
 import { containsPattern, postgresChatReader, postgresChatSigner } from './index';
 
 // The chat reads on PostgreSQL (MOD-08-API-05, P-0449; rules 12 and 24; TRX-255), as the member, so
@@ -412,6 +413,87 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       expect(
         await postgresChatSigner(database, undefined).photo({ userId: ada, mediaId: photo }),
       ).toBeNull();
+    });
+
+    test('P-0837 (GAP-MOD08-63): the thread’s other member, nickname, main photo and verification while readable; a hidden, blocked or erased profile shows only the id', async () => {
+      const me = await member('Reader');
+      const ada = await member('Otherada');
+      await admin.db.execute(
+        sql`UPDATE users SET is_verified = true, verified_at = now() WHERE id = ${ada}::uuid`,
+      );
+      const [photo] = await admin.db.execute<{ id: string }>(sql`
+        INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status, face_match,
+                                  moderation_status)
+        VALUES (${ada}::uuid, 'photo', ${`p/${run}/${crypto.randomUUID()}`}, 'image/jpeg', 100,
+                'active', 'match', 'approved')
+        RETURNING id::text AS id`);
+      await admin.db.execute(sql`
+        INSERT INTO profile_media (user_id, media_id, kind, position, is_main)
+        VALUES (${ada}::uuid, ${photo!.id}::uuid, 'photo', 1, true)`);
+      const conv = await conversation(me, ada);
+      expect(await reader().other(me, conv)).toEqual({
+        matchId: null,
+        userId: ada,
+        nickname: 'Otherada',
+        mainPhotoMediaId: photo!.id,
+        isVerified: true,
+      });
+      // Ada reads me the same way; a stranger reads nothing.
+      expect((await reader().other(ada, conv))?.userId).toBe(me);
+      expect(await reader().other(await member('Stranger'), conv)).toBeNull();
+      const placeholder: OtherMemberRow = {
+        matchId: null,
+        userId: ada,
+        nickname: null,
+        mainPhotoMediaId: null,
+        isVerified: false,
+      };
+      await admin.db.execute(
+        sql`UPDATE profiles SET is_hidden = true WHERE user_id = ${ada}::uuid`,
+      );
+      expect(await reader().other(me, conv)).toEqual(placeholder);
+      await admin.db.execute(
+        sql`UPDATE profiles SET is_hidden = false WHERE user_id = ${ada}::uuid`,
+      );
+      await admin.db.execute(sql`
+        INSERT INTO blocks (blocker_id, blocked_id, surface) VALUES (${me}::uuid, ${ada}::uuid, 'chat_actions')`);
+      expect(await reader().other(me, conv)).toEqual(placeholder);
+      // Erased: the profile is gone (MOD-16 erasure removes it); only the id is left.
+      const bo = await member('Erasedbo');
+      const withBo = await conversation(me, bo);
+      await admin.db.execute(sql`DELETE FROM profiles WHERE user_id = ${bo}::uuid`);
+      expect(await reader().other(me, withBo)).toEqual({
+        matchId: null,
+        userId: bo,
+        nickname: null,
+        mainPhotoMediaId: null,
+        isVerified: false,
+      });
+    });
+
+    test('P-0837 (GAP-MOD08-64): a match chat carries its match id in the list and the thread’s read; a Direct Spec chat none', async () => {
+      const me = await member('Matcher');
+      const ada = await member('Matchada');
+      const [a, b] = me < ada ? [me, ada] : [ada, me];
+      const [m] = await admin.db.execute<{ id: string }>(sql`
+        INSERT INTO matches (user_a, user_b, kind, intro_expires_at)
+        VALUES (${a}::uuid, ${b}::uuid, 'match', now() + interval '1 day')
+        RETURNING id::text AS id`);
+      const [conv] = await admin.db.execute<{ id: string }>(sql`
+        INSERT INTO conversations (kind, user_a, user_b, match_id, state, last_message_at)
+        VALUES ('match', ${a}::uuid, ${b}::uuid, ${m!.id}::uuid, 'open', now())
+        RETURNING id::text AS id`);
+      await admin.db.execute(sql`
+        INSERT INTO conversation_participants (conversation_id, user_id)
+        VALUES (${conv!.id}::uuid, ${a}::uuid), (${conv!.id}::uuid, ${b}::uuid)`);
+      const direct = await conversation(me, await member('Directbo'), 'open', 5);
+      const listed = await reader().list(me, undefined, 10);
+      expect(Object.fromEntries(listed.map((r) => [r.conversationId, r.matchId]))).toEqual({
+        [conv!.id]: m!.id,
+        [direct]: null,
+      });
+      expect((await reader().other(me, conv!.id))?.matchId).toBe(m!.id);
+      expect((await reader().other(me, direct))?.matchId).toBeNull();
     });
   },
 );

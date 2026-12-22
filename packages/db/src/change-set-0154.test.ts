@@ -547,7 +547,8 @@ describe.skipIf(!ready)('migration 0154: the meet-up write paths', () => {
       none: 0,
       count: 1,
       ab: 'cancelled',
-      reason: 'unsafe_or_not_allowed',
+      // 0242 (P-0850): member_cancelled, so the other member never reads a block (MOD-09 rule 12).
+      reason: 'member_cancelled',
       other: 'proposed',
       event: 'scheduled',
     });

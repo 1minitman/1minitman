@@ -64,6 +64,7 @@ const ROW: ConversationRow = {
   conversation_id: CID,
   kind: 'match',
   state: 'open',
+  match_id: null,
   other_user_id: OTHER,
   other_nickname: 'Amaka',
   other_photo_url: null,
@@ -500,6 +501,47 @@ describe('D9 options', () => {
     expect(screen.getByTestId('chat.call').props.accessibilityLabel).toBe('Call Amaka');
     await fireEvent.press(screen.getByTestId('chat.call'));
     expect(mockRouter.push).toHaveBeenCalledWith(`/call/${CID}`);
+  });
+
+  it('Details opens D10, labelled with the name', async () => {
+    await open();
+    expect(screen.getByTestId('chat.details').props.accessibilityLabel).toBe(
+      'Chat details for Amaka',
+    );
+    await fireEvent.press(screen.getByTestId('chat.details'));
+    expect(mockRouter.push).toHaveBeenCalledWith(`/chat/${CID}/details`);
+  });
+
+  it('the thread names the other member (P-0837): name, verified mark, Report and Block, with no list row', async () => {
+    jest
+      .mocked(chatsCalls.conversations)
+      .mockResolvedValue({ items: [], next_cursor: null, has_more: false });
+    const TUNDE = '0190f0f0-0000-7000-8000-0000000000e9';
+    calls.page.mockResolvedValue(
+      pageOf([msg(2, OTHER)], {
+        other: { user_id: TUNDE, nickname: 'Tunde', photo_url: null, is_verified: true },
+      }),
+    );
+    await open();
+    expect(screen.getByRole('header')).toHaveTextContent('Tunde');
+    expect(screen.getByTestId('chat.verified')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('chat.options'));
+    await fireEvent.press(screen.getByTestId('chat.report'));
+    expect(mockRouter.push).toHaveBeenLastCalledWith({
+      pathname: '/report/[userId]',
+      params: { userId: TUNDE, context: 'chat_actions', name: 'Tunde' },
+    });
+  });
+
+  it('an unverified member has no verified mark', async () => {
+    calls.page.mockResolvedValue(
+      pageOf([msg(2, OTHER)], {
+        other: { user_id: OTHER, nickname: 'Amaka', photo_url: null, is_verified: false },
+      }),
+    );
+    await open();
+    expect(screen.getByRole('header')).toHaveTextContent('Amaka');
+    expect(screen.queryByTestId('chat.verified')).toBeNull();
   });
 
   it('without the row (GAP-MOD08-63) the name is a placeholder and there are no options', async () => {

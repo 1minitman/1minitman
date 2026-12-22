@@ -56,6 +56,7 @@ beforeEach(() => {
         conversation_id: CID,
         kind: 'match',
         state: 'open',
+        match_id: null,
         other_user_id: '0190f0f0-0000-7000-8000-0000000000e2',
         other_nickname: 'Tunde',
         other_photo_url: null,

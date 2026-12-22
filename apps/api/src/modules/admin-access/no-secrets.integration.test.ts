@@ -2515,8 +2515,9 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
 
           // Every operation: reads with real ids (and with unknown well-formed ones, for the 404
           // bodies), the writes not yet driven to success with an empty body and unknown ids. The
-          // sign-out runs last; the stream is an open response with no body to wait for.
-          const skipped = ['GET /stream'];
+          // sign-out runs last; the streams are open responses with no body to wait for (the Live
+          // stream, P-0845, sends only sampled requests: prefixes, never a secret).
+          const skipped = ['GET /stream', 'GET /network/stream'];
           /** The steps that may set the session cookie (issue, renew or clear it). */
           const ISSUING = [
             'POST /auth/password',

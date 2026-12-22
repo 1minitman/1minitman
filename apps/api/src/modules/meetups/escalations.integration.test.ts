@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import postgres from 'postgres';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
 import {
   adminMfaFactors,
@@ -394,7 +395,7 @@ describe.skipIf(!url)('A15 safety desk on PostgreSQL', () => {
     expect(await auditOf(inLagos)).toEqual([]);
   });
 
-  test('the row and the detail: the queue columns without a name, number or place; the cards with the last four digits only', async () => {
+  test('the row and the detail: the queue columns without a name, number or place; the cards with the last four digits only; rule 21: the country’s emergency number', async () => {
     // Long, distinctive sensitive values (P-0685): a check for them proves something.
     const memberPhone = phone('0001');
     const contactName = `Kemi Adeyemi-Okafor ${run}`;
@@ -505,7 +506,7 @@ describe.skipIf(!url)('A15 safety desk on PostgreSQL', () => {
     });
   });
 
-  test('acknowledge: sets acknowledged_at, appends acknowledged and writes escalation.acknowledge', async () => {
+  test('rule 23: acknowledge: sets acknowledged_at, appends acknowledged and writes escalation.acknowledge', async () => {
     published.length = 0;
     const id = await escalation(await member('NG', lagos), 'need_help', 4);
     const res = await call(nigeria, 'POST', `/escalations/${id}/acknowledge`, {
@@ -530,7 +531,49 @@ describe.skipIf(!url)('A15 safety desk on PostgreSQL', () => {
     expect((await call(nigeria, 'POST', `/escalations/${id}/acknowledge`, {})).status).toBe(422);
   });
 
-  test('a timeline step: a note writes escalation.note.add; a status step escalation.status.update', async () => {
+  test('rule 23: a timeline row is immutable: an update or a delete is refused (append-only trigger), for the admin login and the owner alike; the row is unchanged', async () => {
+    const id = await escalation(await member('NG', lagos), 'need_help', 4);
+    expect(
+      (await call(nigeria, 'POST', `/escalations/${id}/acknowledge`, { reason, note: 'On it' }))
+        .status,
+    ).toBe(200);
+    const refused = (statement: Promise<unknown>) =>
+      statement.then(
+        () => 'none',
+        (error: { code?: string; cause?: { code?: string } }) =>
+          error.cause?.code ?? error.code ?? 'thrown',
+      );
+    const owner = postgres(process.env.DATABASE_MIGRATION_URL ?? '', {
+      max: 1,
+      onnotice: () => {},
+    });
+    try {
+      for (const attempt of [
+        refused(
+          database.db.execute(sql`
+            UPDATE safety_escalation_updates SET note = 'rewritten' WHERE escalation_id = ${id}::uuid`),
+        ),
+        refused(
+          database.db.execute(sql`
+            DELETE FROM safety_escalation_updates WHERE escalation_id = ${id}::uuid`),
+        ),
+        refused(
+          owner`UPDATE safety_escalation_updates SET note = 'rewritten' WHERE escalation_id = ${id}::uuid`,
+        ),
+        refused(owner`DELETE FROM safety_escalation_updates WHERE escalation_id = ${id}::uuid`),
+      ]) {
+        expect(await attempt).toBe('42501');
+      }
+    } finally {
+      await owner.end();
+    }
+    expect(await timelineOf(id)).toEqual(['acknowledged']);
+    const [row] = await database.db.execute<{ note: string | null }>(sql`
+      SELECT note FROM safety_escalation_updates WHERE escalation_id = ${id}::uuid`);
+    expect(row!.note).toBe('On it');
+  });
+
+  test('rule 23: a timeline step: a note writes escalation.note.add; a status step escalation.status.update', async () => {
     published.length = 0;
     const id = await escalation(await member('NG', lagos), 'missed_checkin', 4);
     const step = (body: Json) => call(global, 'PATCH', `/escalations/${id}`, { reason, ...body });

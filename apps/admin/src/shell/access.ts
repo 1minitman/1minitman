@@ -1,5 +1,5 @@
 import type { AdminMe } from '@1minitman/contracts';
-import { NAVIGATION, type NavGroup } from './navigation';
+import { NAVIGATION, type NavGroup, type NavItem } from './navigation';
 import { findNavEntry } from './page-title';
 
 /**
@@ -15,12 +15,16 @@ export const holdsFrom = (me: Pick<AdminMe, 'permissions'> | undefined): Holds =
   return (key) => keys.has(key);
 };
 
+/** Whether the admin may open the item: every admin, its permission, or one it is also for. */
+export const mayOpen = (item: Pick<NavItem, 'permission' | 'alsoFor'>, holds: Holds): boolean =>
+  item.permission === null || holds(item.permission) || (item.alsoFor ?? []).some(holds);
+
 /** The groups and items this admin may open; a group left with no item is not shown. */
 export const visibleNavigation = (holds: Holds, groups: readonly NavGroup[] = NAVIGATION) =>
   groups
     .map((group) => ({
       ...group,
-      items: group.items.filter((item) => item.permission === null || holds(item.permission)),
+      items: group.items.filter((item) => mayOpen(item, holds)),
     }))
     .filter((group) => group.items.length > 0);
 
@@ -39,8 +43,7 @@ export const pageAccess = (
   const entry = findNavEntry(path);
   if (!entry) return 'open';
   if (me.roles.length === 0) return 'no-role';
-  const { permission } = entry.item;
-  return permission === null || holdsFrom(me)(permission) ? 'open' : 'denied';
+  return mayOpen(entry.item, holdsFrom(me)) ? 'open' : 'denied';
 };
 
 /** Where `/` takes this admin: the first page of the navigation they may open. */

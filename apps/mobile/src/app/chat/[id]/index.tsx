@@ -57,10 +57,11 @@ type Row = { pending: PendingMessage } | { message: Message };
  * reads the conversation up to its newest message; Gold sees "Seen" (rule 12). The other member's
  * typing shows as a line. Read-only shows the reason and closed says so (never why, rule 9) in place
  * of the composer; without `chat.full` the Black Badge line does (D15 is not built, GAP-MOD07-37).
- * The header's name and photo come from the chats list, and Report and Block need its row
- * (GAP-MOD08-63: the thread does not carry the other member; no verified mark until P-0837).
- * The call button shows only while `calls.enabled` is on and opens MF4 (P-0816). Not here:
- * effects (P-0836), calls themselves (after launch), presence, the safe-date bar, attachments (P-0817), D10.
+ * The header names the other member from the thread (`other`, P-0837) with the verified mark, and
+ * Report and Block act on them; the Chats list's row is only a fallback while the thread loads.
+ * "Details" opens D10 (P-0814). The call button shows only while `calls.enabled` is on and opens
+ * MF4 (P-0816). Not here: effects (P-0836), calls themselves (after launch), presence, the
+ * safe-date bar, attachments (P-0817).
  */
 export default function ChatScreen() {
   const t = useTranslate();
@@ -73,7 +74,8 @@ export default function ChatScreen() {
   const entitlements = useQuery({ queryKey: ENTITLEMENTS_KEY, queryFn: profileCalls.entitlements });
   const list = useQuery({ queryKey: CONVERSATIONS_KEY, queryFn: () => chatsCalls.conversations() });
   const row = list.data?.items.find((item) => item.conversation_id === id) ?? null;
-  const { thread, messages, participant, watermark, closed, typing } = useThread(id, me);
+  const { thread, messages, participant, watermark, closed, typing, other } = useThread(id, me);
+  const otherId = other?.user_id ?? row?.other_user_id ?? null;
   const textMax = useConfig('chat.message_max_chars', MessageMaxSchema, MESSAGE_MAX_DEFAULT);
   const reactionSet = useConfig('chat.reaction_set', ReactionSetSchema, [...REACTIONS_DEFAULT]);
 
@@ -91,7 +93,7 @@ export default function ChatScreen() {
   const typingStop = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const marked = useRef<string | null>(null);
 
-  const name = row?.other_nickname ?? t('chats.hiddenMember');
+  const name = other?.nickname ?? row?.other_nickname ?? t('chats.hiddenMember');
   const update = useCallback(
     (change: (data: ThreadData | undefined) => ThreadData | undefined) =>
       queryClient.setQueryData<ThreadData>(threadKey(id), change),
@@ -241,6 +243,15 @@ export default function ChatScreen() {
       <Text variant="title" className="flex-1" numberOfLines={1} accessibilityRole="header">
         {name}
       </Text>
+      {other?.is_verified ? (
+        <Text
+          className="text-fg-2"
+          accessibilityLabel={t('deck.card.verified')}
+          testID="chat.verified"
+        >
+          {t('deck.card.verifiedMark')}
+        </Text>
+      ) : null}
       {callsOn ? (
         <Button
           label={t('chat.call')}
@@ -250,7 +261,14 @@ export default function ChatScreen() {
           onPress={() => router.push(`/call/${id}`)}
         />
       ) : null}
-      {row ? (
+      <Button
+        label={t('chat.details')}
+        accessibilityLabel={fillMessage(t('chat.detailsFor'), { name })}
+        variant="ghost"
+        testID="chat.details"
+        onPress={() => router.push(`/chat/${id}/details`)}
+      />
+      {otherId ? (
         <Button
           label={t('chat.options')}
           accessibilityLabel={fillMessage(t('chat.optionsFor'), { name })}
@@ -262,7 +280,7 @@ export default function ChatScreen() {
     </View>
   );
   const optionsMenu =
-    options && row ? (
+    options && otherId ? (
       <View className="gap-2 border-b border-border px-4 py-3" testID="chat.optionsMenu">
         <Button
           label={fillMessage(t('chat.report'), { name })}
@@ -272,7 +290,7 @@ export default function ChatScreen() {
             setOptions(false);
             router.push({
               pathname: '/report/[userId]',
-              params: { userId: row.other_user_id, context: 'chat_actions', name },
+              params: { userId: otherId, context: 'chat_actions', name },
             });
           }}
         />
@@ -284,7 +302,7 @@ export default function ChatScreen() {
             setOptions(false);
             router.push({
               pathname: '/block/[userId]',
-              params: { userId: row.other_user_id, surface: 'chat_actions', name },
+              params: { userId: otherId, surface: 'chat_actions', name },
             });
           }}
         />

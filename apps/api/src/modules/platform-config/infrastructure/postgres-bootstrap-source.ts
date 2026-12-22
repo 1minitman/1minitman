@@ -6,7 +6,7 @@ import {
   maintenanceWindows,
   siteSettings,
 } from '@1minitman/db/schema';
-import { and, asc, desc, eq, gt, isNull, lte, or } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, isNull, lte, or, sql } from 'drizzle-orm';
 import type { BootstrapSource } from '../application/bootstrap';
 import type { MaintenanceWindowRow } from '../domain/bootstrap';
 
@@ -69,6 +69,9 @@ export const createPostgresBootstrapSource = (database: Database): BootstrapSour
         nameKey: countries.nameKey,
         dialCode: countries.dialCode,
         defaultLocale: countries.defaultLocale,
+        // MOD-13 rule 21 (P-0851): the same columns A15's detail reads.
+        emergencyNumber: countries.emergencyNumber,
+        emergencyNumberVerified: sql<boolean>`${countries.emergencyNumberVerifiedAt} IS NOT NULL`,
       })
       .from(countries)
       .orderBy(asc(countries.iso2)),
