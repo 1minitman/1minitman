@@ -13,6 +13,8 @@ import { AppError } from '@/lib/errors';
 import { useNetworkStore } from '@/lib/network';
 import { profileCalls } from '@/lib/profile';
 import { createEventBus } from '@/lib/realtime/event-bus';
+import { requestsCalls } from '@/lib/requests';
+import { inbox } from '@/lib/requests.test-support';
 import { threadCalls } from '@/lib/thread';
 
 // MOD-08-MOB-01 (P-0811): D8 and ES3 against a stand-in API and socket.
@@ -23,6 +25,10 @@ jest.mock('expo-router', () => ({
   useFocusEffect: (effect: () => void) => {
     mockFocus.effect = effect;
   },
+}));
+jest.mock('@/lib/requests', () => ({
+  ...jest.requireActual('@/lib/requests'),
+  requestsCalls: { list: jest.fn() },
 }));
 jest.mock('@/lib/chats', () => ({
   ...jest.requireActual('@/lib/chats'),
@@ -103,6 +109,9 @@ const open = async () => {
 };
 
 beforeEach(() => {
+  jest
+    .mocked(requestsCalls.list)
+    .mockResolvedValue({ items: [], next_cursor: null, has_more: false });
   jest.clearAllMocks();
   jest.useRealTimers();
   mockBus.clear();
@@ -266,6 +275,22 @@ test('coming back to the tab reads the fresh row again; the first focus does not
   await act(async () => mockFocus.effect?.());
   for (let i = 0; i < 3; i += 1) await act(() => new Promise((r) => setTimeout(r, 0)));
   expect(calls.freshMatches).toHaveBeenCalledTimes(2);
+});
+
+test('"Message requests" shows when either list has one, opens H7, and follows request events', async () => {
+  await open();
+  expect(screen.queryByTestId('chats.requests')).toBeNull();
+  jest
+    .mocked(requestsCalls.list)
+    .mockImplementation(async (list) =>
+      list === 'filtered'
+        ? { items: [inbox(1)], next_cursor: null, has_more: false }
+        : { items: [], next_cursor: null, has_more: false },
+    );
+  await act(async () => mockBus.emit('request.new', {}));
+  for (let i = 0; i < 3; i += 1) await act(() => new Promise((r) => setTimeout(r, 0)));
+  await fireEvent.press(screen.getByTestId('chats.requests'));
+  expect(mockRouter.push).toHaveBeenCalledWith('/messages/requests');
 });
 
 test('a row opens its thread (D9)', async () => {
