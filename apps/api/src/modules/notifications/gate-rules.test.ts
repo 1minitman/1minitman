@@ -29,6 +29,7 @@ const BADM = 'apps/api/src/modules/notifications/broadcasts-admin.integration.te
 const BDOM = 'apps/api/src/modules/notifications/domain/broadcasts.test.ts';
 const BFO = 'apps/worker/src/jobs/notifications-broadcasts.integration.test.ts';
 const DEL = 'apps/worker/src/jobs/notifications-deliver.integration.test.ts';
+const CS239 = 'packages/db/src/change-set-0239.test.ts';
 const GATE = 'packages/db/src/notifications-gate.test.ts';
 const LOGS = 'apps/api/src/modules/notifications/logs-admin.integration.test.ts';
 const MPI = 'apps/api/src/modules/notifications/member-preferences.integration.test.ts';
@@ -63,9 +64,11 @@ const GATE_RULES: Record<number, Row> = {
     ],
   },
   3: {
-    proof: [`${DEL} › in-app: the inbox row written without secrets, whatever the e-mail switch`],
-    pending: 'P-0831',
-    note: 'Four templates were seeded push-only (N10, N25, N33, N34); P-0831 (migration 0239) adds in_app, and its catalogue proof is cited here once it lands.',
+    proof: [
+      `${DEL} › in-app: the inbox row written without secrets, whatever the e-mail switch`,
+      // The four templates seeded push-only (N10, N25, N33, N34) list in_app since P-0831 (#817).
+      `${CS239} › rule 3: every template that can push also lists in_app, the four seeded push-only ones included`,
+    ],
   },
   4: {
     proof: [
@@ -198,7 +201,7 @@ const GATE_ITEMS: Record<string, { proof: string[]; pending?: string }> = {
 };
 
 /** What waits, and on which task: the gate is claimed when this is empty. */
-const PENDING: Record<number, string> = { 3: 'P-0831' };
+const PENDING: Record<number, string> = {};
 
 const ROOT = new URL('../../../../../', import.meta.url);
 
