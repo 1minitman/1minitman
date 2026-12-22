@@ -16,7 +16,13 @@ import { createEventBus } from '@/lib/realtime/event-bus';
 
 // MOD-08-MOB-01 (P-0811): D8 and ES3 against a stand-in API and socket.
 const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn() };
-jest.mock('expo-router', () => ({ useRouter: () => mockRouter }));
+const mockFocus: { effect: (() => void) | null } = { effect: null };
+jest.mock('expo-router', () => ({
+  useRouter: () => mockRouter,
+  useFocusEffect: (effect: () => void) => {
+    mockFocus.effect = effect;
+  },
+}));
 jest.mock('@/lib/chats', () => ({
   ...jest.requireActual('@/lib/chats'),
   chatsCalls: { conversations: jest.fn(), freshMatches: jest.fn() },
@@ -95,6 +101,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   jest.useRealTimers();
   mockBus.clear();
+  mockFocus.effect = null;
   mockPoll = false;
   for (const mock of [calls.conversations, calls.freshMatches, entitlements, mockRouter.push]) {
     mock.mockReset();
@@ -243,6 +250,17 @@ test('a socket event reads the list again; an intro event reads the fresh row ag
   for (let i = 0; i < 3; i += 1) await act(() => new Promise((r) => setTimeout(r, 0)));
   expect(calls.freshMatches).toHaveBeenCalledTimes(2);
   expect(calls.conversations).toHaveBeenCalledTimes(2);
+});
+
+test('coming back to the tab reads the fresh row again; the first focus does not', async () => {
+  await open();
+  expect(calls.freshMatches).toHaveBeenCalledTimes(1);
+  await act(async () => mockFocus.effect?.());
+  for (let i = 0; i < 3; i += 1) await act(() => new Promise((r) => setTimeout(r, 0)));
+  expect(calls.freshMatches).toHaveBeenCalledTimes(1);
+  await act(async () => mockFocus.effect?.());
+  for (let i = 0; i < 3; i += 1) await act(() => new Promise((r) => setTimeout(r, 0)));
+  expect(calls.freshMatches).toHaveBeenCalledTimes(2);
 });
 
 test('the Black Badge line shows without chat.full', async () => {
