@@ -25,6 +25,7 @@ import { PageHeader } from '../shell/page-header';
 import { contentStatusLabel, contentStatusTone, localeLabel } from '../support/help-ui';
 import { helpArticlesQuery, helpCategoriesQuery } from '../support/help-queries';
 import { supportCrumbs } from '../support/support-ui';
+import { useValidSearch } from '../lib/route-search';
 
 // Admin spec A27 `/support/help` (MOD-14-ADM, P-0743; MOD-14-API-04): every article row, one per
 // locale, most recently changed first, filtered by status, category and locale (URL parameters),
@@ -41,7 +42,7 @@ const PAGE_SIZE = 50;
 
 function HelpArticles() {
   const navigate = Route.useNavigate();
-  const search = Route.useSearch();
+  const search = useValidSearch(Route);
   const [cursors, setCursors] = useState<string[]>([]);
   const cursor = cursors.at(-1);
   const query = useQuery({

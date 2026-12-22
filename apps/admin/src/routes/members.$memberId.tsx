@@ -27,6 +27,7 @@ import { MemberActions } from '../members/action-dialogs';
 import { DuplicateDialog } from '../members/duplicate-dialog';
 import { SentNotices, useSent } from '../access/rbac-ui';
 import { availableActions } from '../lib/member-actions';
+import { useValidSearch } from '../lib/route-search';
 
 // Admin spec A10 `/members/{id}` (MOD-05-ADM-02, P-0689; MOD-05 plan §3.2 A10, §5). The header and
 // overview come with `GET /members/{id}` (the API writes `member.view`); each tab is read when it
@@ -62,7 +63,7 @@ function Member360Route() {
 }
 
 function Member360Page({ memberId }: { memberId: string }) {
-  const search = Route.useSearch();
+  const search = useValidSearch(Route);
   const navigate = Route.useNavigate();
   const { holds } = useHolds();
   const online = useOnline();

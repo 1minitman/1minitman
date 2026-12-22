@@ -1,6 +1,6 @@
 import { Button, Notice, StatusBadge } from '@1minitman/ui-web';
 import { useQuery } from '@tanstack/react-query';
-import { createFileRoute } from '@tanstack/react-router';
+import { Link, createFileRoute } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useHolds } from '../access/rbac-queries';
 import { LoadFailed, Loading } from '../access/rbac-ui';
@@ -10,6 +10,7 @@ import { CLAIM_REASON_SUGGESTIONS, claimState, subjectOf } from '../lib/case-que
 import { t, type MessageKey } from '../lib/i18n';
 import { problemOf } from '../lib/problem';
 import { ClaimReasonDialog } from '../review-queue/claim-dialog';
+import { PriorityValue } from '../review-queue/priority-value';
 import { SlaCell } from '../review-queue/sla-cell';
 import { useCaseClaims, type ClaimAction } from '../safety/case-claims';
 import { caseQuery1 } from '../safety/case-queries';
@@ -130,8 +131,29 @@ function CaseHeaderPage() {
               </span>
             ) : null}
           </dd>
+          {item.report ? (
+            <>
+              <dt className="text-fg-2">{t('admin.reports.report')}</dt>
+              <dd data-testid="case.report">
+                {holds('reports.read') && item.source_table === 'reports' && item.source_id ? (
+                  <Link
+                    to="/safety/reports/$reportId"
+                    params={{ reportId: item.source_id }}
+                    className="font-mono underline"
+                    data-testid="case.report_link"
+                  >
+                    {item.report.public_ref}
+                  </Link>
+                ) : (
+                  <span className="font-mono">{item.report.public_ref}</span>
+                )}
+              </dd>
+            </>
+          ) : null}
           <dt className="text-fg-2">{t('admin.cases.column_priority')}</dt>
-          <dd className="font-mono">{item.priority}</dd>
+          <dd>
+            <PriorityValue value={item.priority} testId="case.priority" />
+          </dd>
           <dt className="text-fg-2">{t('admin.cases.column_sla')}</dt>
           <dd>
             {item.status === 'decided' || item.status === 'closed' ? (

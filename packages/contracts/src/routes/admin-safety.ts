@@ -138,7 +138,7 @@ export const adminCaseReasonsRoute = createRoute({
   path: '/cases/reasons',
   summary: 'The reasons a case decision may give',
   description:
-    'P-0807 (TRX-582): the active `sanction` reason codes in `sort` order, each with `allowed_actions`, the decisions the server accepts with it (rule 15: a `minor` reason is never a warning, restriction or suspension; a restriction or suspension needs the reason’s member message; dismiss, escalate and ban take any). Open to a holder of `cases.claim` (a reviewer decides without `sanctions.manage`) or `macros.manage` (the safety macro editor, P-0819); either one. The ladder’s suggestion is not here (GAP-MOD09-89). A plain read, not audited.',
+    'P-0807 (TRX-582): the active `sanction` reason codes in `sort` order, each with `allowed_actions`, the decisions the server accepts with it (rule 15: a `minor` reason is never a warning, restriction or suspension; a restriction or suspension needs the reason’s member message; dismiss, escalate and ban take any). Open to a holder of `cases.claim` (a reviewer decides without `sanctions.manage`), `macros.manage` (the safety macro editor, P-0819) or `reports.action` (a report’s resolution code, P-0827, TRX-601); any one. The ladder’s suggestion is not here (GAP-MOD09-89). A plain read, not audited.',
   responses: {
     ...problemResponses(...READ),
     200: { description: 'The reasons.', content: body(AdminCaseReasonListSchema) },

@@ -7,6 +7,7 @@ import {
   type DeliverySettings,
   type Outcome,
 } from '../notifications/deliver';
+import { processResendEvents } from '../notifications/resend-events';
 import { checkReceipts, type ReceiptCounts } from '../notifications/receipts';
 import { type TrustedKind, type TrustedRenderer } from '../notifications/trusted-contacts';
 import { trustedContactsPass } from '../notifications/trusted-replies';
@@ -47,6 +48,8 @@ export interface DeliverJobDeps {
     render?: TrustedRenderer;
     templates?: Readonly<Record<TrustedKind, string | null>>;
   };
+  /** Tests only: the Resend event step (P-0828), to prove a failure there stops no mail. */
+  resendEvents?: typeof processResendEvents;
 }
 
 /** No template is seeded yet (GAP-MOD13-05): every trusted-contact text waits. */
@@ -142,6 +145,19 @@ export const createNotificationsDeliver = (deps: DeliverJobDeps) =>
           logger.warn('broadcasts left scheduled', { reason, count });
         }
       };
+      // P-0828 (MOD-11 rule 13): Resend bounces and complaints become suppressions before anything
+      // is sent. Isolated: a failure here is logged by kind and the run still sends.
+      try {
+        const resend = await (deps.resendEvents ?? processResendEvents)(
+          run,
+          () => Boolean(signal?.aborted) || now() >= end,
+        );
+        if (Object.keys(resend).length > 0) logger.info('resend events applied', resend);
+      } catch (error) {
+        logger.warn('resend events not applied', {
+          error: error instanceof Error ? error.name : 'unknown',
+        });
+      }
       try {
         await fanOut();
         await trusted();

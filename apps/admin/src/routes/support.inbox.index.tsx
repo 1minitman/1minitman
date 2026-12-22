@@ -28,6 +28,7 @@ import {
 import { PageHeader } from '../shell/page-header';
 import { queueQuery } from '../support/support-queries';
 import { channelLabel, statusLabel, supportCrumbs } from '../support/support-ui';
+import { useValidSearch } from '../lib/route-search';
 
 // Admin spec A27 `/support/inbox` (MOD-14-ADM, P-0741; MOD-14 plan §4.3 rules 10, 12): the tickets
 // the admin may see, highest priority then oldest first as the API orders them, filtered by
@@ -44,7 +45,7 @@ const PAGE_SIZE = 50;
 
 function Inbox() {
   const navigate = Route.useNavigate();
-  const search = Route.useSearch();
+  const search = useValidSearch(Route);
   const { names, admins, allowed: canListAdmins } = useAdminNames();
   const [cursors, setCursors] = useState<string[]>([]);
   const cursor = cursors.at(-1);

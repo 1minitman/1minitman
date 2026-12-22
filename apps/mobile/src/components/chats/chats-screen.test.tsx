@@ -1,0 +1,271 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { AccessibilityInfo } from 'react-native';
+import ChatsScreen from '@/app/(tabs)/chats';
+import { CONVERSATIONS_KEY, FRESH_MATCHES_KEY } from '@/lib/chats';
+import {
+  chatsCalls,
+  type ConversationRow,
+  type ConversationsPage,
+  type FreshMatch,
+} from '@/lib/chats';
+import { AppError } from '@/lib/errors';
+import { useNetworkStore } from '@/lib/network';
+import { profileCalls } from '@/lib/profile';
+import { createEventBus } from '@/lib/realtime/event-bus';
+
+// MOD-08-MOB-01 (P-0811): D8 and ES3 against a stand-in API and socket.
+const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn() };
+jest.mock('expo-router', () => ({ useRouter: () => mockRouter }));
+jest.mock('@/lib/chats', () => ({
+  ...jest.requireActual('@/lib/chats'),
+  chatsCalls: { conversations: jest.fn(), freshMatches: jest.fn() },
+}));
+jest.mock('@/lib/profile', () => ({
+  ...jest.requireActual('@/lib/profile'),
+  profileCalls: { entitlements: jest.fn() },
+}));
+const mockBus = createEventBus();
+let mockPoll: number | false = false;
+jest.mock('@/lib/realtime/realtime', () => ({
+  realtime: () => ({ bus: mockBus }),
+  useRealtimePoll: () => mockPoll,
+}));
+
+const calls = jest.mocked(chatsCalls);
+const entitlements = jest.mocked(profileCalls.entitlements);
+const NOW = Date.parse('2026-12-21T12:00:00.000Z');
+const row = (n: number, over: Partial<ConversationRow> = {}): ConversationRow => ({
+  conversation_id: `0190f0f0-0000-7000-8000-00000000c00${n}`,
+  kind: 'match',
+  state: 'open',
+  other_user_id: `0190f0f0-0000-7000-8000-00000000u00${n}`,
+  other_nickname: ['Amaka', 'Bisi', 'Chidi'][n - 1]!,
+  other_photo_url: null,
+  last_message_at: '2026-12-21T09:30:00.000Z',
+  last_message_preview: `Hello ${n}`,
+  unread_count: 0,
+  holds_slot: true,
+  muted: false,
+  read_only_reason: null,
+  ...over,
+});
+const pageOf = (items: ConversationRow[], extra: Partial<ConversationsPage> = {}) => ({
+  items,
+  next_cursor: null,
+  has_more: false,
+  ...extra,
+});
+const match = (n: number): FreshMatch =>
+  ({
+    id: `0190f0f0-0000-7000-8000-00000000m00${n}`,
+    kind: 'mutual',
+    status: 'active',
+    intro_session_id: null,
+    intro_expires_at: new Date(NOW + (5 * 60 + 20) * 60_000).toISOString(),
+    created_at: '2026-12-21T08:00:00.000Z',
+    intro_status: 'pending',
+    decide_by: null,
+    other: { user_id: 'u', nickname: 'Dayo', age: 29, photo_url: null },
+  }) as unknown as FreshMatch;
+const problem = (reason: string, status: number) =>
+  new AppError({
+    reason,
+    status,
+    requestId: 'req-1',
+    retry: 'backoff',
+    fields: [],
+    upsell: null,
+    until: null,
+    retryAfterSeconds: null,
+  });
+
+let client: QueryClient;
+const open = async () => {
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  await render(
+    <QueryClientProvider client={client}>
+      <ChatsScreen />
+    </QueryClientProvider>,
+  );
+  for (let i = 0; i < 3; i += 1) await act(() => new Promise((r) => setTimeout(r, 0)));
+};
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  jest.useRealTimers();
+  mockBus.clear();
+  mockPoll = false;
+  for (const mock of [calls.conversations, calls.freshMatches, entitlements, mockRouter.push]) {
+    mock.mockReset();
+  }
+  jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+  jest.spyOn(Date, 'now').mockReturnValue(NOW);
+  useNetworkStore.setState({ online: true });
+  calls.conversations.mockResolvedValue(pageOf([row(1), row(2, { unread_count: 3 })]));
+  calls.freshMatches.mockResolvedValue({ items: [], next_cursor: null, has_more: false });
+  entitlements.mockResolvedValue({
+    role: 'member',
+    plan: 'gold',
+    is_verified: false,
+    is_restricted: false,
+    entitlements: { 'chat.full': true },
+  } as never);
+});
+
+test('rows: name, last message, time, unread count, all read as one label', async () => {
+  await open();
+  expect(screen.getByTestId('screen.D8')).toBeOnTheScreen();
+  expect(screen.getByText('Amaka')).toBeOnTheScreen();
+  expect(screen.getByText('Hello 1')).toBeOnTheScreen();
+  expect(screen.getByTestId(`chats.unread.${row(2).conversation_id}`)).toHaveTextContent('3');
+  expect(
+    screen.getByTestId(`chats.row.${row(2).conversation_id}`).props.accessibilityLabel,
+  ).toMatch(/^Bisi, 3 unread, \d{2}:\d{2}$/);
+  expect(screen.queryByTestId('chats.upsell')).toBeNull();
+});
+
+test('hidden member, muted, read-only and no messages yet', async () => {
+  calls.conversations.mockResolvedValue(
+    pageOf([
+      row(1, { other_nickname: null }),
+      row(2, { muted: true }),
+      row(3, {
+        read_only_reason: 'plan_lapsed',
+        last_message_at: null,
+        last_message_preview: null,
+      }),
+    ]),
+  );
+  await open();
+  expect(screen.getByText('Member unavailable')).toBeOnTheScreen();
+  expect(screen.getByTestId(`chats.muted.${row(2).conversation_id}`)).toBeOnTheScreen();
+  expect(screen.getByText('Read only: your plan has ended')).toBeOnTheScreen();
+});
+
+test('fresh matches: hours left, opens the match; the row is hidden for a plan without intros', async () => {
+  calls.freshMatches.mockResolvedValue({ items: [match(1)], next_cursor: null, has_more: false });
+  await open();
+  expect(screen.getByText('5 h left')).toBeOnTheScreen();
+  await act(async () => fireEvent.press(screen.getByTestId(`chats.fresh.${match(1).id}`)));
+  expect(mockRouter.push).toHaveBeenCalledWith(`/match/${match(1).id}`);
+  await screen.unmount();
+  calls.freshMatches.mockResolvedValue(null);
+  await open();
+  expect(screen.queryByTestId('chats.fresh')).toBeNull();
+});
+
+test('ES3: nothing yet; or matches but no chats, under the fresh row', async () => {
+  calls.conversations.mockResolvedValue(pageOf([]));
+  await open();
+  expect(screen.getByTestId('chats.empty')).toHaveTextContent(/No matches yet/);
+  await screen.unmount();
+  calls.freshMatches.mockResolvedValue({ items: [match(1)], next_cursor: null, has_more: false });
+  await open();
+  expect(screen.getByTestId('chats.empty.matches')).toHaveTextContent(/No chats yet/);
+  expect(screen.getByTestId('chats.fresh')).toBeOnTheScreen();
+});
+
+test('error: says why and retries', async () => {
+  calls.conversations.mockRejectedValueOnce(problem('internal', 500));
+  await open();
+  expect(screen.getByTestId('chats.error')).toBeOnTheScreen();
+  await act(async () => fireEvent.press(screen.getByTestId('chats.retry')));
+  for (let i = 0; i < 3; i += 1) await act(() => new Promise((r) => setTimeout(r, 0)));
+  expect(screen.getByText('Amaka')).toBeOnTheScreen();
+});
+
+const twoPages = () =>
+  calls.conversations.mockImplementation(async (cursor) =>
+    cursor ? pageOf([row(3)]) : pageOf([row(1)], { next_cursor: 'k1', has_more: true }),
+  );
+
+test('load more appends the next page', async () => {
+  twoPages();
+  await open();
+  await act(async () => fireEvent.press(screen.getByTestId('chats.more')));
+  for (let i = 0; i < 3; i += 1) await act(() => new Promise((r) => setTimeout(r, 0)));
+  expect(calls.conversations).toHaveBeenLastCalledWith('k1');
+  expect(screen.getByText('Chidi')).toBeOnTheScreen();
+  expect(screen.queryByTestId('chats.more')).toBeNull();
+});
+
+test('load more is off while offline', async () => {
+  twoPages();
+  await open();
+  expect(screen.getByTestId('chats.more')).toBeEnabled();
+  await act(async () => useNetworkStore.setState({ online: false }));
+  expect(screen.getByTestId('chats.more')).toBeDisabled();
+});
+
+test('a conversation event after load more starts again from a fresh first page', async () => {
+  twoPages();
+  await open();
+  await act(async () => fireEvent.press(screen.getByTestId('chats.more')));
+  for (let i = 0; i < 3; i += 1) await act(() => new Promise((r) => setTimeout(r, 0)));
+  expect(screen.getByText('Chidi')).toBeOnTheScreen();
+  await act(async () => mockBus.emit('message.new', { message: {} }));
+  for (let i = 0; i < 3; i += 1) await act(() => new Promise((r) => setTimeout(r, 0)));
+  expect(calls.conversations).toHaveBeenLastCalledWith();
+  expect(screen.getByText('Amaka')).toBeOnTheScreen();
+  expect(screen.queryByText('Chidi')).toBeNull();
+  expect(screen.getByTestId('chats.more')).toBeOnTheScreen();
+});
+
+test('unread counts above 99 show as 99+', async () => {
+  calls.conversations.mockResolvedValue(
+    pageOf([row(1, { unread_count: 99 }), row(2, { unread_count: 100 })]),
+  );
+  await open();
+  expect(screen.getByTestId(`chats.unread.${row(1).conversation_id}`)).toHaveTextContent('99', {
+    exact: true,
+  });
+  expect(screen.getByTestId(`chats.unread.${row(2).conversation_id}`)).toHaveTextContent('99+', {
+    exact: true,
+  });
+});
+
+test('offline keeps the last list read, with its age', async () => {
+  await open();
+  await act(async () => useNetworkStore.setState({ online: false }));
+  expect(screen.getByText('Amaka')).toBeOnTheScreen();
+  expect(screen.getByTestId('chats.age')).toHaveTextContent(/^Offline · showing chats as of /);
+});
+
+test('a socket event reads the list again; an intro event reads the fresh row again', async () => {
+  await open();
+  expect(calls.conversations).toHaveBeenCalledTimes(1);
+  await act(async () => mockBus.emit('message.new', { message: {} }));
+  for (let i = 0; i < 3; i += 1) await act(() => new Promise((r) => setTimeout(r, 0)));
+  expect(calls.conversations).toHaveBeenCalledTimes(2);
+  expect(calls.freshMatches).toHaveBeenCalledTimes(1);
+  await act(async () => mockBus.emit('match.created', {}));
+  for (let i = 0; i < 3; i += 1) await act(() => new Promise((r) => setTimeout(r, 0)));
+  expect(calls.freshMatches).toHaveBeenCalledTimes(2);
+  expect(calls.conversations).toHaveBeenCalledTimes(2);
+});
+
+test('the Black Badge line shows without chat.full', async () => {
+  entitlements.mockResolvedValue({
+    role: 'member',
+    plan: 'basic',
+    is_verified: false,
+    is_restricted: false,
+    entitlements: { 'chat.full': false },
+  } as never);
+  await open();
+  expect(screen.getByTestId('chats.upsell')).toHaveTextContent(/Black Badge/);
+});
+
+test('both lists poll while the socket is down (P-0810), and not while it is open', async () => {
+  const interval = (key: readonly string[]) =>
+    client.getQueryCache().find({ queryKey: key })?.observers[0]?.options.refetchInterval;
+  mockPoll = 15_000;
+  await open();
+  expect(interval(CONVERSATIONS_KEY)).toBe(15_000);
+  expect(interval(FRESH_MATCHES_KEY)).toBe(15_000);
+  await screen.unmount();
+  mockPoll = false;
+  await open();
+  expect(interval(CONVERSATIONS_KEY)).toBe(false);
+});

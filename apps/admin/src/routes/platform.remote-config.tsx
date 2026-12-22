@@ -52,6 +52,7 @@ import {
 import { FlagPendingNotices, PendingBadge, platformCrumbs } from '../platform/flag-ui';
 import { PageHeader } from '../shell/page-header';
 import { useMediaQuery } from '../shell/use-media-query';
+import { useValidSearch } from '../lib/route-search';
 
 // Admin spec A31 `/platform/remote-config` (MOD-02-ADM-01b), board A31c: every key the apps and
 // the server read, with its raw value, and beside it the editor for the key chosen (`?key=`).
@@ -73,7 +74,7 @@ export const Route = createFileRoute('/platform/remote-config')({
 });
 
 function RemoteConfig() {
-  const { key } = Route.useSearch();
+  const { key } = useValidSearch(Route);
   const wide = useMediaQuery('(min-width: 1024px)');
   const { holds } = useHolds();
   const [cursor, setCursor] = useState<string>();

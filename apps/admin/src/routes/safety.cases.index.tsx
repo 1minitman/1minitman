@@ -31,12 +31,14 @@ import {
 import { t, type MessageKey } from '../lib/i18n';
 import { dataTableLabels } from '../lib/labels';
 import { ClaimReasonDialog } from '../review-queue/claim-dialog';
+import { PriorityValue, priorityOption } from '../review-queue/priority-value';
 import { QueueTabs } from '../review-queue/queue-tabs';
 import { SlaCell } from '../review-queue/sla-cell';
 import { useCaseClaims, type ClaimAction } from '../safety/case-claims';
 import { caseQueueQuery } from '../safety/case-queries';
 import { PageHeader } from '../shell/page-header';
 import { breadcrumbsFor } from '../shell/page-title';
+import { useValidSearch } from '../lib/route-search';
 
 // Admin spec A14 `/safety/cases` (MOD-09-ADM-01a, P-0788; MOD-09 plan §3.2, rules 13–15): one
 // queue of every case kind, as the API orders and scopes it (a queue-scoped reviewer sees their
@@ -59,7 +61,7 @@ const statusLabel = (status: string) => t(`admin.cases.status_${status}` as Mess
 function CaseQueue() {
   const navigate = Route.useNavigate();
   const go = useNavigate();
-  const search = Route.useSearch();
+  const search = useValidSearch(Route);
   const { me, holds } = useHolds();
   const myId = me?.admin.id;
   const canClaim = holds('cases.claim');
@@ -89,11 +91,7 @@ function CaseQueue() {
     {
       id: 'priority',
       header: t('admin.cases.column_priority'),
-      cell: (item) => (
-        <span className="font-mono font-bold" data-testid="cases.priority">
-          {item.priority}
-        </span>
-      ),
+      cell: (item) => <PriorityValue value={item.priority} testId="cases.priority" />,
     },
     {
       id: 'kind',
@@ -257,14 +255,14 @@ function CaseQueue() {
           {t('admin.cases.column_priority')}
           <Select
             value={search.priority === undefined ? '' : String(search.priority)}
-            frameClassName="w-24"
+            frameClassName="w-36"
             data-testid="cases.priority_filter"
             onChange={(event) => setFilter('priority', event.target.value)}
           >
             <option value="">{t('admin.cases.any')}</option>
             {CASE_PRIORITIES.map((value) => (
               <option key={value} value={value}>
-                {value}
+                {priorityOption(value)}
               </option>
             ))}
           </Select>
