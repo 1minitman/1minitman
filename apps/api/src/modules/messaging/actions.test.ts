@@ -251,10 +251,30 @@ describe('settings, reactions and delete', () => {
 
   test('P-0805 (GAP-MOD08-09): while chat.reaction_set is not set, any single emoji and nothing else; once set, only its emoji; nothing stored or told when refused', async () => {
     const unset = harness();
-    for (const emoji of ['👍', '❤️', '👍🏽', '👨‍👩‍👧', '🏴󠁧󠁢󠁥󠁮󠁧󠁿']) {
+    // Flags (a regional-indicator pair, and a tag sequence) and keycaps are single emoji too
+    // (coordinator, 22 Dec 2026).
+    for (const emoji of ['👍', '❤️', '👍🏽', '👨‍👩‍👧', '🏴󠁧󠁢󠁥󠁮󠁧󠁿', '🇳🇬', '1️⃣', '#⃣', '©️', '☝🏽']) {
       expect((await unset.actions.setReaction(ME, MSG, emoji)).emoji).toBe(emoji);
     }
-    for (const emoji of ['a', 'ok', '👍👍', '👍a', '1️⃣', '🇳🇬', ' ', '<b>']) {
+    // A lone regional indicator, a bare digit, a digit with only the variation selector, two
+    // flags, a text-presentation symbol without the selector, and any text.
+    for (const emoji of [
+      'a',
+      'ok',
+      '👍👍',
+      '👍a',
+      '🇳',
+      '1',
+      '1️',
+      '🇳🇬🇬🇭',
+      '🏽',
+      '\u200d👍',
+      '©',
+      '™',
+      '↔',
+      ' ',
+      '<b>',
+    ]) {
       // Storing would throw: a refusal must come before the store.
       const refused = harness({ setReaction: () => Promise.reject(new Error('stored')) });
       const problem = await problemOf(() => refused.actions.setReaction(ME, MSG, emoji));
