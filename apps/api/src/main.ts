@@ -284,6 +284,7 @@ import {
   createEscalations,
   escalationEvents,
   postgresEscalationsStore,
+  postgresAdminEventsStore,
   escalationReassigner,
 } from './modules/meetups';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
@@ -1359,6 +1360,10 @@ const app = createApp({
     },
     safetyDesk: {
       escalations: safetyDesk,
+      scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
+    },
+    adminEvents: {
+      events: postgresAdminEventsStore(adminDatabase),
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
     },
     badgeReview: {
