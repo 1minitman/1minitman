@@ -35,6 +35,7 @@ import { call, problemMessage, problemOf } from '../lib/problem';
 import { PageHeader } from '../shell/page-header';
 import { helpCategoriesQuery } from '../support/help-queries';
 import { supportCrumbs } from '../support/support-ui';
+import { useValidSearch } from '../lib/route-search';
 
 // Admin spec A27 `/support/help/categories` (MOD-14-ADM, P-0743; MOD-14-API-04): every help
 // category, active or not, in `sort` order, and an editor beside the list (`?edit=new`,
@@ -59,7 +60,7 @@ const helpCrumbs = (label: string) =>
 
 function HelpCategories() {
   const navigate = Route.useNavigate();
-  const search = Route.useSearch();
+  const search = useValidSearch(Route);
   const query = useQuery(helpCategoriesQuery);
   const rows = query.data?.items ?? [];
   const open = search.edit;

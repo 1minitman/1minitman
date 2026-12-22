@@ -13,6 +13,7 @@ import { setPendingSignIn } from '../lib/session';
 import { safeReturnPath } from '../lib/session-redirect';
 import { useOnline } from '../shell/use-online';
 import type { AdminSignInChallenge } from '@1minitman/contracts';
+import { useValidSearch } from '../lib/route-search';
 
 interface SignInSearch {
   next?: string;
@@ -92,7 +93,7 @@ const messageFor = (problem: ApiProblem): Message => {
 };
 
 function SignIn() {
-  const search = Route.useSearch();
+  const search = useValidSearch(Route);
   const navigate = useNavigate();
   const online = useOnline();
   const [email, setEmail] = useState('');

@@ -38,6 +38,7 @@ import { useCaseClaims, type ClaimAction } from '../safety/case-claims';
 import { caseQueueQuery } from '../safety/case-queries';
 import { PageHeader } from '../shell/page-header';
 import { breadcrumbsFor } from '../shell/page-title';
+import { useValidSearch } from '../lib/route-search';
 
 // Admin spec A14 `/safety/cases` (MOD-09-ADM-01a, P-0788; MOD-09 plan §3.2, rules 13–15): one
 // queue of every case kind, as the API orders and scopes it (a queue-scoped reviewer sees their
@@ -60,7 +61,7 @@ const statusLabel = (status: string) => t(`admin.cases.status_${status}` as Mess
 function CaseQueue() {
   const navigate = Route.useNavigate();
   const go = useNavigate();
-  const search = Route.useSearch();
+  const search = useValidSearch(Route);
   const { me, holds } = useHolds();
   const myId = me?.admin.id;
   const canClaim = holds('cases.claim');

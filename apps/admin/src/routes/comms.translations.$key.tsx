@@ -38,6 +38,7 @@ import {
 } from '../lib/translations';
 import { PageHeader } from '../shell/page-header';
 import { useMediaQuery } from '../shell/use-media-query';
+import { useValidSearch } from '../lib/route-search';
 
 // Admin spec A25 `/comms/translations/:key` (MOD-02-ADM-04b), board A25e: one key in one
 // language. The language is `?locale=` with a link per language (GAP-MOD02-131); a save is a
@@ -57,7 +58,7 @@ const crumbs = (key: string) => [
 
 function TranslationPage() {
   const { key } = Route.useParams();
-  const search = Route.useSearch();
+  const search = useValidSearch(Route);
   const valid = isTranslationKey(key);
   const query = useQuery({ ...translationQuery(key), enabled: valid });
   const entry = query.data ? pivot(query.data)[0] : undefined;

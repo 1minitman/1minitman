@@ -26,6 +26,7 @@ import { t } from '../lib/i18n';
 import { dataTableLabels } from '../lib/labels';
 import { adminName, grantActions, scopeText, type Grant } from '../lib/rbac';
 import { PageHeader } from '../shell/page-header';
+import { useValidSearch } from '../lib/route-search';
 
 // Admin spec A05 `/access/grants` (MOD-01-ADM-03a), board A05f. Every grant, newest first, by
 // admin and status (the filters the API serves). The admin's own grants say so instead of
@@ -44,7 +45,7 @@ export const Route = createFileRoute('/access/grants')({
 
 function Grants() {
   const { me } = useHolds();
-  const { grant: grantRole } = Route.useSearch();
+  const { grant: grantRole } = useValidSearch(Route);
   const navigate = Route.useNavigate();
   const canManage = useCanManage();
   const [drawer, setDrawer] = useState(grantRole !== undefined);

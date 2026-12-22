@@ -7,6 +7,7 @@ import { noticePagesQuery, noticesQuery, useMarkRead } from '../shell/console-qu
 import { NoticeList } from '../shell/notice-list';
 import { PageHeader } from '../shell/page-header';
 import { useOnline } from '../shell/use-online';
+import { useValidSearch } from '../lib/route-search';
 
 // `/notifications` (admin spec A04): every notice sent to the admin, newest first, All or
 // Unread, a page at a time. No board draws the page, so it takes the panel's own rows and
@@ -19,7 +20,7 @@ export const Route = createFileRoute('/notifications')({
 });
 
 function Notifications() {
-  const unreadOnly = Route.useSearch().unread === true;
+  const unreadOnly = useValidSearch(Route).unread === true;
   const navigate = useNavigate({ from: Route.fullPath });
   const online = useOnline();
   const pages = useInfiniteQuery(noticePagesQuery(unreadOnly));

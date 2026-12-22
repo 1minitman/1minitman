@@ -7,6 +7,7 @@ import { PageHeader } from '../shell/page-header';
 import { ArticleEditor } from '../support/article-editor';
 import { helpCategoriesQuery } from '../support/help-queries';
 import { supportCrumbs } from '../support/support-ui';
+import { useValidSearch } from '../lib/route-search';
 
 // Admin spec A27 `/support/help/articles/new` (MOD-14-ADM, P-0743): a new draft in one locale. "Add
 // a translation" opens it with the slug, category and locale of the language to add (decision (a),
@@ -32,7 +33,7 @@ export const Route = createFileRoute('/support/help/articles/new')({
 });
 
 function NewArticle() {
-  const search = Route.useSearch();
+  const search = useValidSearch(Route);
   const navigate = useNavigate();
   const categories = useQuery(helpCategoriesQuery);
   const title = t(search.slug ? 'admin.help.new_translation' : 'admin.help.new_article');
