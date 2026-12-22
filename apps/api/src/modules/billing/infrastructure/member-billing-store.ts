@@ -4,7 +4,7 @@ import type {
   CursorQuery,
   MemberBilling,
 } from '@1minitman/contracts';
-import { recordWebhookEvent, withMemberTx, type Database, type Tx } from '@1minitman/db';
+import { withMemberTx, type Database, type Tx } from '@1minitman/db';
 import { invoices, products, transactions } from '@1minitman/db/schema';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { defineKeysetList } from '../../../platform/pagination';
@@ -22,20 +22,7 @@ export interface MemberBillingStore {
   history(memberId: string, query: CursorQuery): Promise<BillingHistoryPage>;
   /** The storage key of the member's own rendered invoice; `null` while unrendered. */
   invoiceKey(memberId: string, invoiceId: string): Promise<{ key: string | null } | 'not_found'>;
-  /**
-   * BL1 "Restore purchases" (MOD-10-API-05b, P-0511; TRX-299): records the member's restore for
-   * `billing.sync`, at most once per member per clock hour (`recorded` false when this hour's was
-   * already recorded: it is not run again), and answers BL1 as it stands; `restricted` records
-   * nothing.
-   */
-  requestRestore(
-    memberId: string,
-  ): Promise<{ billing: MemberBilling; recorded: boolean } | 'restricted'>;
 }
-
-/** One restore per member per hour: the stored event id (`webhook_events` is unique on it). */
-export const restoreEventId = (memberId: string, at: Date) =>
-  `restore:${memberId}:${Math.floor(at.getTime() / 3_600_000)}`;
 
 /** The statuses that make a subscription live; `uq_subs_one_live` allows one such row per member. */
 const LIVE = ['trialing', 'active', 'grace', 'on_hold', 'cancelled', 'paused'] as const;
@@ -57,7 +44,7 @@ const rows = async <T>(tx: Tx, query: ReturnType<typeof sql>) =>
 
 export const createMemberBillingStore = (
   database: Database,
-  options: { environments: readonly ('production' | 'sandbox')[]; now?: () => Date },
+  options: { environments: readonly ('production' | 'sandbox')[] },
 ): MemberBillingStore => {
   // Sandbox rows (store sandbox, provider test mode) reach a member's reads only outside
   // production (GAP-MOD10-35): the summary's subscription and trial, the history and the receipt.
@@ -65,7 +52,7 @@ export const createMemberBillingStore = (
     options.environments.map((e) => sql`${e}`),
     sql`, `,
   );
-  const store: MemberBillingStore = {
+  return {
     billing: (memberId) =>
       withMemberTx(database, memberId, async (tx) => {
         const [me] = await rows<{ plan: 'free' | 'premium' | 'gold'; is_restricted: boolean }>(
@@ -251,23 +238,5 @@ export const createMemberBillingStore = (
         );
         return { key: row?.key ?? null };
       }),
-
-    requestRestore: async (memberId) => {
-      const billing = await store.billing(memberId);
-      if (billing === 'restricted') return 'restricted';
-      // The server names the member; the row's only power is a re-read of that member's record
-      // (P-0511). The webhook intake stores an outside RESTORE as ignored, so only these rows act.
-      const eventId = restoreEventId(memberId, (options.now ?? (() => new Date()))());
-      const stored = await recordWebhookEvent(database, {
-        provider: 'revenuecat',
-        eventId,
-        eventType: 'RESTORE',
-        signatureValid: true,
-        payload: { event: { id: eventId, type: 'RESTORE', app_user_id: memberId } },
-        status: 'received',
-      });
-      return { billing, recorded: stored !== null };
-    },
   };
-  return store;
 };

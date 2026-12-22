@@ -371,111 +371,8 @@ const recordSubscription = async (
   }
 };
 
-/** RevenueCat's `store` on a subscriber record (REST v1), in our terms. */
-const SUBSCRIBER_STORES: Record<string, 'app_store' | 'google_play'> = {
-  app_store: 'app_store',
-  play_store: 'google_play',
-};
-
-/** What a restore applied and what it left, by refusal code. */
-export interface RestoreOutcome {
-  restored: number;
-  skipped: string[];
-}
-
-/**
- * Restore (MOD-10-API-05b, P-0511; plan BL1 "Restore purchases"; TRX-299): the member's whole
- * RevenueCat record, re-read, applied through the same writes as an event. Each store subscription
- * we already hold for that product is refreshed (event `restored`); one we do not hold is left to
- * its webhook, since REST v1 gives no original transaction id to key it on (GAP-MOD10-54). Each
- * store Black Badge purchase is recorded as `NON_RENEWING_PURCHASE` would be. A refusal skips that
- * item only; every refusal is thrown before the item's first write.
- */
-export const restoreFromProvider = async (
-  tx: Tx,
-  member: string,
-  webhookId: string,
-  subscriber: ProviderSubscriber,
-  now: Date,
-  // P-0513: a restored trial is recorded under the same once-per-person key as its webhook.
-  trialIdentity: TrialIdentitySettings | null = null,
-): Promise<RestoreOutcome> => {
-  const outcome: RestoreOutcome = { restored: 0, skipped: [] };
-  const touched = new Set<'app_store' | 'google_play'>();
-  const attempt = async (provider: 'app_store' | 'google_play', write: () => Promise<void>) => {
-    try {
-      await write();
-      outcome.restored += 1;
-      touched.add(provider);
-    } catch (error) {
-      if (!(error instanceof BillingSyncRefusal)) throw error;
-      outcome.skipped.push(error.code);
-    }
-  };
-  for (const [productId, state] of Object.entries(subscriber.subscriptions)) {
-    const provider = SUBSCRIBER_STORES[state.store];
-    if (!provider) {
-      outcome.skipped.push('unsupported_store');
-      continue;
-    }
-    const [held] = await tx<{ id: string }[]>`
-      SELECT s.provider_subscription_id AS id
-        FROM subscriptions s JOIN prices p ON p.id = s.price_id
-       WHERE s.user_id = ${member}::uuid AND s.provider = ${provider}
-         AND p.provider_product_id = ${productId}
-       ORDER BY s.latest_event_at DESC NULLS LAST, s.id DESC
-       LIMIT 1`;
-    if (!held) {
-      outcome.skipped.push('not_held');
-      continue;
-    }
-    await attempt(provider, () =>
-      recordSubscription(
-        tx,
-        member,
-        provider,
-        webhookId,
-        { type: 'RESTORE', product_id: productId, original_transaction_id: held.id },
-        subscriber,
-        now,
-        trialIdentity,
-      ),
-    );
-  }
-  for (const [productId, purchases] of Object.entries(subscriber.purchases)) {
-    for (const purchase of purchases) {
-      const provider = SUBSCRIBER_STORES[purchase.store];
-      if (!provider) {
-        outcome.skipped.push('unsupported_store');
-        continue;
-      }
-      await attempt(provider, () =>
-        recordPurchase(
-          tx,
-          member,
-          provider,
-          {
-            type: 'NON_RENEWING_PURCHASE',
-            product_id: productId,
-            transaction_id: purchase.storeTransactionId,
-          },
-          subscriber,
-        ),
-      );
-    }
-  }
-  for (const provider of touched) {
-    await tx`
-      INSERT INTO billing_customers (user_id, provider, provider_customer_id, revenuecat_app_user_id)
-      VALUES (${member}::uuid, ${provider}, ${member}, ${member})
-      ON CONFLICT (user_id, provider) DO NOTHING`;
-  }
-  return outcome;
-};
-
 interface Claimed {
   id: string;
-  event_id: string;
   payload: { event?: RcEvent };
 }
 
@@ -514,7 +411,7 @@ const processOne = async (
   try {
     const result = await deps.database.sql.begin(async (tx) => {
       const [claimed] = await tx<(Claimed & { provider: Provider })[]>`
-        SELECT id::text AS id, event_id, provider, payload FROM webhook_events
+        SELECT id::text AS id, provider, payload FROM webhook_events
          WHERE provider = ANY(${[...providers]}::text[]) AND status = 'received' AND signature_valid
            -- A deferred event (a refund asked about again later, P-0519) waits for its time.
            AND received_at <= now()
@@ -576,35 +473,6 @@ const processOne = async (
       }
       const event = claimed.payload.event;
       if (!event?.type) throw new BillingSyncRefusal('unreadable_event');
-      if (event.type === 'RESTORE') {
-        // P-0511: only the member API's own rows act (`restore:<member>:<hour>`); the webhook
-        // intake stores an outside RESTORE as ignored, so it is never claimed.
-        if (!claimed.event_id.startsWith(`restore:${event.app_user_id ?? ''}:`)) {
-          throw new BillingSyncRefusal('unreadable_event');
-        }
-        member = await memberOf(tx, event.app_user_id);
-        const subscriber = await deps.revenueCat.subscriber(member);
-        const restore = subscriber
-          ? await restoreFromProvider(
-              tx,
-              member,
-              claimed.id,
-              subscriber,
-              now(),
-              deps.trialIdentity ?? null,
-            )
-          : { restored: 0, skipped: [] };
-        deps.logger.info('billing.sync restored a member', {
-          event: claimed.id,
-          restored: restore.restored,
-          skipped: restore.skipped,
-        });
-        await tx`
-          UPDATE webhook_events SET status = 'processed', processed_at = now(),
-                 attempts = attempts + 1
-           WHERE id = ${claimed.id}::uuid`;
-        return 'done' as const;
-      }
       // Q4 (coordinator, 14 Dec 2026): a transfer is recorded and left for an admin.
       if (event.type === 'TRANSFER') throw new BillingSyncRefusal('transfer_needs_admin');
       member = await memberOf(tx, event.app_user_id);

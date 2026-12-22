@@ -157,7 +157,7 @@ const GATE_RULES: Record<number, Row> = {
     proof: [
       `${PA} › run now: filed for the worker, once at a time, never for a job that forbids it`,
       `${PC}/domain/platform-admin.test.ts › only an active job that allows it, never a destructive one`,
-      'apps/worker/src/jobs/catalogue.integration.test.ts › rule 26: every catalogued cron has five fields, and no destructive job runs on demand',
+      'apps/worker/src/jobs/catalogue.integration.test.ts › every catalogued cron has five fields, and no destructive job runs on demand',
       `${SEEDS} › worker_jobs: none both destructive and runnable now`,
       // #166: the worker runs a filed request once, and re-checks the catalogue first.
       `${RUNS} › a run is sent once, with the request id as the job id, and audited`,

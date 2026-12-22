@@ -18,18 +18,6 @@ export const abuseSurfaceFor = (messageCount: number, earlyCount: number) =>
   messageCount < earlyCount ? ('message_early' as const) : ('message' as const);
 
 /**
- * The abuse surface of a message in its context, text or voice alike (rule 14; P-0804, ruled by
- * the coordinator 21 Dec 2026: voice is moderated exactly as text in the same place). An intro
- * message is an early chat (GAP-MOD08-21); a chat message by the conversation's count.
- */
-export const messageSurface = (
-  context: { intro: true } | { messageCount: number; earlyCount: number },
-) =>
-  'intro' in context
-    ? ('message_early' as const)
-    : abuseSurfaceFor(context.messageCount, context.earlyCount);
-
-/**
  * Rule 15: the failure row keeps a SHA-256 of the body, never the body. Unsalted: no server key
  * exists for an HMAC (GAP-MOD08-29).
  */

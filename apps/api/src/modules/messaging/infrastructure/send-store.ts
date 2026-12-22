@@ -22,14 +22,6 @@ export const postgresSendStore = (database: Database): SendStore => {
   const as = <T>(memberId: string, run: (tx: Tx) => Promise<T>) =>
     withMemberTx(database, memberId, run);
   return {
-    voiceTranscript: (memberId, mediaId) =>
-      as(memberId, async (tx) => {
-        const [row] = await tx.execute<{ transcript: string | null }>(sql`
-          SELECT transcript FROM media_assets
-           WHERE id = ${mediaId}::uuid AND user_id = ${memberId}::uuid AND kind = 'chat_voice'
-             AND deleted_at IS NULL`);
-        return row?.transcript ?? null;
-      }),
     context: (memberId, conversationId) =>
       as(memberId, async (tx): Promise<SendContext | null> => {
         const [row] = await tx.execute<{ other: string; message_count: number }>(sql`

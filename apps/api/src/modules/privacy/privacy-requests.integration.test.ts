@@ -521,30 +521,6 @@ describe.skipIf(!ready)('A36 privacy request register on PostgreSQL (MOD-16-API-
     expect((await call(bare, 'GET', '/privacy/requests')).status).toBe(403);
   });
 
-  test('rule 21: Complete without a note and Reject without a reason are 422, and the request is left as it was', async () => {
-    const { value } = await create({
-      kind: 'object',
-      contact_email: 'refused.synthetic@example.test',
-    });
-    const id = value.id as string;
-    const before = await json(await call(officer, 'GET', `/privacy/requests/${id}`));
-    for (const [action, body] of [
-      ['complete', {}],
-      ['complete', { note: '' }],
-      ['complete', { note: 'ok' }],
-      ['reject', {}],
-      ['reject', { reason: '' }],
-      ['reject', { reason: 'no' }],
-    ] as const) {
-      const res = await call(officer, 'POST', `/privacy/requests/${id}/${action}`, body);
-      expect([action, res.status]).toEqual([action, 422]);
-    }
-    const after = await json(await call(officer, 'GET', `/privacy/requests/${id}`));
-    expect(after.status).toBe(before.status);
-    expect(after.rejection_reason ?? null).toBeNull();
-    expect(await audits(id)).toEqual(['privacy.request.create']);
-  });
-
   test('P-0758 (GAP-MOD16-45): a withdrawal closes a live request with the reason in its notes; unbuilt exports go, a building one refuses', async () => {
     const member = await addMember();
     const exportsOf = async (requestId: string) =>

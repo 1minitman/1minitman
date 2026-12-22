@@ -188,8 +188,7 @@ describe('sections: open to and deal-breakers (P-0780)', () => {
       ),
     );
     expect(screen.getByTestId('p3.dealbreaker.drinking').props.disabled).toBe(true);
-    // The set's options load on their own query (P-0824): wait for the option, not only its set.
-    await press((await screen.findByTestId('p3.option.drinking.never')).props.testID);
+    await press('p3.option.drinking.never');
     expect(screen.getByTestId('p3.dealbreaker.drinking').props.disabled).toBe(false);
     await act(async () => {
       fireEvent(screen.getByTestId('p3.dealbreaker.drinking'), 'valueChange', true);

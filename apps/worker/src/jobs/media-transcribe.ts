@@ -13,19 +13,10 @@ export const MEDIA_TRANSCRIBE_JOB = 'media.transcribe' as const;
 export const TRANSCRIPTION_UNAVAILABLE = { transcription: 'unavailable' } as const;
 
 /**
- * The voice kinds transcribed: voice prompts (TRX-207), and since P-0804 intro voice notes and
- * chat voice notes. A messaging transcript is only stored here: it is checked with the abuse rules
- * at each send, on the surface the text there would get (send path, P-0804), and a voice note with
- * no transcript cannot be sent.
+ * Voice prompts waiting for a transcript: active, not deleted, none stored and no attempt marked
+ * unavailable. `media/transcribe-poller.ts` sends each as a job (TRX-207).
  */
-export const TRANSCRIBED_KINDS = ['voice_prompt', 'voice_intro', 'chat_voice'] as const;
-
-/**
- * Voice recordings waiting for a transcript: active, not deleted, none stored and no attempt
- * marked unavailable. `media/transcribe-poller.ts` sends each as a job (TRX-207).
- */
-export const UNTRANSCRIBED = sql`kind IN ('voice_prompt', 'voice_intro', 'chat_voice')
-  AND status = 'active' AND deleted_at IS NULL
+export const UNTRANSCRIBED = sql`kind = 'voice_prompt' AND status = 'active' AND deleted_at IS NULL
   AND transcript IS NULL AND NOT (moderation_labels ? 'transcription')`;
 
 // Sent by `media/transcribe-poller.ts` with `{ media_id }`, the asset id as its singleton key.
@@ -78,10 +69,15 @@ export const createMediaTranscribe = (deps: MediaTranscribeDeps) =>
           JOIN users u ON u.id = m.user_id
           LEFT JOIN prompt_answers pa ON pa.media_id = m.id AND pa.removed_at IS NULL
          WHERE m.id = ${mediaId}::uuid`)) as unknown as VoiceRow[];
-      const transcribed = (TRANSCRIBED_KINDS as readonly string[]).includes(row?.kind ?? '');
-      if (!row || row.deleted || !transcribed || row.status !== 'active') {
+      if (!row || row.deleted || row.kind !== 'voice_prompt' || row.status !== 'active') {
         logger.info('media.transcribe skipped', {
-          reason: !row ? 'missing' : row.deleted ? 'deleted' : !transcribed ? 'kind' : 'status',
+          reason: !row
+            ? 'missing'
+            : row.deleted
+              ? 'deleted'
+              : row.kind !== 'voice_prompt'
+                ? 'kind'
+                : 'status',
         });
         return;
       }

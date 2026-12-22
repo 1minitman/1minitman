@@ -17,7 +17,6 @@ const base: DecideInput = {
   durationMs: null,
   clipMaxSeconds: 30,
   voiceMaxSeconds: 20,
-  chatVoiceMaxSeconds: 60,
   face: 'match',
   moderation: 'approved',
   colourFilterDetected: false,
@@ -44,64 +43,13 @@ describe('decide (rules 9, 10, 13)', () => {
     expect(
       decide({ ...base, kind: 'voice_prompt', face: 'not_required', durationMs: 20_001 }).reason,
     ).toBe('too_long');
-    expect(
-      lengthLimitMs({
-        kind: 'clip',
-        clipMaxSeconds: 60,
-        voiceMaxSeconds: 20,
-        chatVoiceMaxSeconds: 60,
-      }),
-    ).toBe(30_000);
-    expect(
-      lengthLimitMs({
-        kind: 'voice_prompt',
-        clipMaxSeconds: 30,
-        voiceMaxSeconds: 99,
-        chatVoiceMaxSeconds: 60,
-      }),
-    ).toBe(20_000);
-    expect(
-      lengthLimitMs({
-        kind: 'photo',
-        clipMaxSeconds: 30,
-        voiceMaxSeconds: 20,
-        chatVoiceMaxSeconds: 60,
-      }),
-    ).toBeNull();
+    expect(lengthLimitMs({ kind: 'clip', clipMaxSeconds: 60, voiceMaxSeconds: 20 })).toBe(30_000);
+    expect(lengthLimitMs({ kind: 'voice_prompt', clipMaxSeconds: 30, voiceMaxSeconds: 99 })).toBe(
+      20_000,
+    );
+    expect(lengthLimitMs({ kind: 'photo', clipMaxSeconds: 30, voiceMaxSeconds: 20 })).toBeNull();
     // An unmeasured duration is not refused here (a real transcoder measures it).
     expect(decide({ ...base, kind: 'clip', durationMs: null }).status).toBe('active');
-  });
-
-  test('P-0804: the messaging kinds: voice_intro as a voice prompt (20 s schema), chat_voice under chat.voice_max_seconds; a rejected chat image records a hit, a flagged one opens a case', () => {
-    const voice = { ...base, face: 'not_required' as const };
-    expect(decide({ ...voice, kind: 'voice_intro', durationMs: 20_000 }).status).toBe('active');
-    expect(decide({ ...voice, kind: 'voice_intro', durationMs: 20_001 }).reason).toBe('too_long');
-    expect(
-      decide({ ...voice, kind: 'voice_intro', voiceMaxSeconds: 99, durationMs: 21_000 }).reason,
-    ).toBe('too_long');
-    expect(decide({ ...voice, kind: 'chat_voice', durationMs: 60_000 }).status).toBe('active');
-    expect(decide({ ...voice, kind: 'chat_voice', durationMs: 60_001 }).reason).toBe('too_long');
-    expect(
-      decide({ ...voice, kind: 'chat_voice', chatVoiceMaxSeconds: 90, durationMs: 80_000 }).status,
-    ).toBe('active');
-    expect(storableDuration('voice_intro', 21_000)).toBeNull();
-    expect(storableDuration('chat_voice', 80_000)).toBe(80_000);
-    // A chat image: rejected is unusable with one rule hit and no case; flagged is a case, no hit.
-    const image = { ...base, kind: 'chat_image' as const, face: 'not_required' as const };
-    expect(decide({ ...image, moderation: 'rejected' })).toMatchObject({
-      status: 'rejected',
-      cases: [],
-      abuseHit: true,
-    });
-    const flagged = decide({ ...image, moderation: 'flagged' });
-    expect(flagged).toMatchObject({ status: 'processing', cases: ['media_review'] });
-    expect(flagged.abuseHit).toBeUndefined();
-    expect(decide(image).status).toBe('active');
-    // A rejected profile photo or voice records no hit (only chat images, as ruled).
-    expect(decide({ ...base, moderation: 'rejected' }).abuseHit).toBeUndefined();
-    expect(
-      decide({ ...voice, kind: 'chat_voice', moderation: 'rejected' }).abuseHit,
-    ).toBeUndefined();
   });
 
   test('moderation rejected, or a photo with a colour filter, is rejected and loses its slot', () => {

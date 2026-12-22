@@ -1,6 +1,5 @@
 import {
   memberBillingHistoryRoute,
-  memberBillingRestoreRoute,
   memberBillingRoute,
   memberInvoicePdfRoute,
 } from '@1minitman/contracts/routes';
@@ -16,8 +15,6 @@ import type { MemberBillingStore } from '../infrastructure/member-billing-store'
 
 /** The rate-limit policy of the three read routes. */
 export const BILLING_READS_POLICY = 'billing.reads';
-/** Restore: 5 an hour per member (owner-approved; GAP-MOD10-37). */
-export const BILLING_RESTORE_POLICY = 'billing.restore';
 
 export interface MemberBillingRoutesDeps {
   guards: MemberGuards;
@@ -40,16 +37,6 @@ export const mountMemberBillingRoutes = (router: Router, deps: MemberBillingRout
     router.on('GET', path, member);
     router.on('GET', path, limited);
   }
-  router.on('POST', '/billing/restore', member);
-  router.on('POST', '/billing/restore', rateLimit(deps.rateLimits, BILLING_RESTORE_POLICY));
-
-  router.openapi(memberBillingRestoreRoute, async (c) => {
-    const outcome = await need(deps.billing).requestRestore(currentMember(c).memberId);
-    if (outcome === 'restricted') throw new ProblemError('restricted');
-    c.header('Cache-Control', 'no-store');
-    const restore = outcome.recorded ? ('requested' as const) : ('already_requested' as const);
-    return c.json({ restore, billing: outcome.billing }, 202);
-  });
 
   router.openapi(memberBillingRoute, async (c) => {
     const billing = await need(deps.billing).billing(currentMember(c).memberId);

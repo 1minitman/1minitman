@@ -75,9 +75,6 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('erasure.run', () => {
         await tx`SET LOCAL session_replication_role = replica`;
         if (users.length > 0) {
           await tx`DELETE FROM consent_records WHERE user_id = ANY (${lit(users)}::uuid[])`;
-          // Rule 18's payment rows (ON DELETE RESTRICT to the member).
-          await tx`DELETE FROM transactions WHERE user_id = ANY (${lit(users)}::uuid[])`;
-          await tx`DELETE FROM subscriptions WHERE user_id = ANY (${lit(users)}::uuid[])`;
         }
       });
       await owner.begin(async (tx) => {
@@ -324,94 +321,6 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('erasure.run', () => {
       failed: 0,
       media: 0,
       exports: 0,
-    });
-  });
-
-  test('rule 18: payment rows stay on the tombstone without their personal fields; the face fingerprint stays only when the deletion keeps it', async () => {
-    const [price] = await owner<{ id: string; product: number }[]>`
-      SELECT pr.id::text AS id, pr.product_id::int AS product FROM prices pr
-        JOIN products p ON p.id = pr.product_id
-       WHERE p.code = 'premium_monthly' AND pr.provider = 'flutterwave'
-       ORDER BY pr.version DESC LIMIT 1`;
-    // A bystander's device, so only erasure's billing step can clear the link (the member's own
-    // devices go with the member, which would null it through the foreign key).
-    const bystander = await member();
-    const [device] = await owner<{ id: string }[]>`
-      INSERT INTO devices (user_id, fingerprint_hash, platform, model)
-      VALUES (${bystander}::uuid, sha256(convert_to(${bystander}, 'UTF8')), 'android', 'Pixel 9')
-      RETURNING id::text AS id`;
-    const pay = async (userId: string) => {
-      const ref = crypto.randomUUID();
-      const [txn] = await owner<{ id: string }[]>`
-        INSERT INTO transactions (user_id, product_id, price_id, provider, provider_transaction_id,
-                                  idempotency_key, kind, status, amount_usd_cents, payment_method,
-                                  environment, card_last4, ip_country, device_id)
-        VALUES (${userId}::uuid, ${price!.product}::smallint, ${price!.id}::uuid, 'flutterwave',
-                ${`flw-${ref}`}, ${`erasure-${ref}`}, 'purchase', 'succeeded', 975, 'card', 'sandbox',
-                '4242', 'GH', ${device!.id}::uuid)
-        RETURNING id::text AS id`;
-      const [sub] = await owner<{ id: string }[]>`
-        INSERT INTO subscriptions (user_id, plan_code, price_id, provider, provider_subscription_id,
-                                   status, current_period_start, current_period_end, cancel_reason,
-                                   paused_reason)
-        VALUES (${userId}::uuid, 'premium', ${price!.id}::uuid, 'flutterwave', ${`s.${ref}`},
-                'lapsed', now() - interval '40 days', now() - interval '10 days', 'cost', 'suspension')
-        RETURNING id::text AS id`;
-      await owner`
-        INSERT INTO face_templates (user_id, vendor, vendor_template_ref_enc, dedupe_fingerprint)
-        VALUES (${userId}::uuid, 'synthetic', decode('00', 'hex'), sha256(convert_to(${ref}, 'UTF8')))`;
-      return { transactionId: txn!.id, subscriptionId: sub!.id };
-    };
-    const plain = await dueMember();
-    const banned = await dueMember();
-    // A live ban sets the flag (P-0797); here it is set by hand so the engine is proved alone.
-    await owner`UPDATE account_deletions SET keep_face_fingerprint = true
-                 WHERE id = ${banned.deletionId}::uuid`;
-    const rows = { plain: await pay(plain.userId), banned: await pay(banned.userId) };
-
-    const counts = await runErasure(worker, storage, {
-      onlyIds: [plain.deletionId, banned.deletionId],
-    });
-    expect(counts).toMatchObject({ executed: 2, held: 0, failed: 0 });
-
-    for (const [who, { userId }] of [
-      ['plain', plain],
-      ['banned', banned],
-    ] as const) {
-      const [txn] = await owner<Record<string, unknown>[]>`
-        SELECT user_id::text AS user_id, amount_usd_cents::int AS amount_usd_cents, card_last4,
-               ip_country, device_id
-          FROM transactions WHERE id = ${rows[who].transactionId}::uuid`;
-      expect({ ...txn }).toEqual({
-        user_id: userId,
-        amount_usd_cents: 975,
-        card_last4: null,
-        ip_country: null,
-        device_id: null,
-      });
-      const [sub] = await owner<Record<string, unknown>[]>`
-        SELECT user_id::text AS user_id, cancel_reason, paused_reason
-          FROM subscriptions WHERE id = ${rows[who].subscriptionId}::uuid`;
-      expect({ ...sub }).toEqual({ user_id: userId, cancel_reason: null, paused_reason: null });
-      // The member the rows point at is the pseudonymised tombstone.
-      const [tomb] = await owner<{ email: string; first_name: string }[]>`
-        SELECT email::text AS email, first_name FROM users WHERE id = ${userId}::uuid`;
-      expect({ ...tomb }).toEqual({
-        email: `erased-${userId}@erased.invalid`,
-        first_name: 'Erased',
-      });
-    }
-    const fingerprints = await owner<{ user_id: string; deleted: boolean; kept: boolean }[]>`
-      SELECT user_id::text AS user_id, deleted_at IS NOT NULL AS deleted,
-             dedupe_fingerprint IS NOT NULL AS kept
-        FROM face_templates WHERE user_id = ANY (${lit([plain.userId, banned.userId])}::uuid[])`;
-    expect(
-      Object.fromEntries(
-        fingerprints.map((f) => [f.user_id, { deleted: f.deleted, kept: f.kept }]),
-      ),
-    ).toEqual({
-      [plain.userId]: { deleted: true, kept: false },
-      [banned.userId]: { deleted: true, kept: true },
     });
   });
 

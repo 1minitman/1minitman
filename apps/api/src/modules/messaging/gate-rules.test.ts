@@ -30,8 +30,6 @@ const DEC = 'apps/api/src/modules/messaging/decision.integration.test.ts';
 const DSI = 'apps/api/src/modules/messaging/direct-specs.integration.test.ts';
 const DSU = 'apps/api/src/modules/messaging/direct-specs.test.ts';
 const INT = 'apps/api/src/modules/messaging/intro.integration.test.ts';
-const MPI = 'apps/worker/src/jobs/media-process.integration.test.ts';
-const MTI = 'apps/worker/src/jobs/media-transcribe.integration.test.ts';
 const MEDIA = 'apps/api/src/modules/member-profile/media.test.ts';
 const RL = 'apps/api/src/platform/rate-limit/rate-limit.integration.test.ts';
 const SEND = 'apps/api/src/modules/messaging/send.integration.test.ts';
@@ -62,13 +60,11 @@ const GATE_RULES: Record<number, Row> = {
     proof: [
       `${AUD} › MOD-08 rule 4: kept audio survives; unkept audio, its asset and its object in both media buckets are deleted`,
       `${CS74} › delete_after follows intro.audio_retention_days`,
-      `${MPI} › P-0804: voice_intro, chat_voice and chat_image are processed with no face check, no slot and no blur; an over-long voice intro is rejected`,
-      `${MTI} › P-0804: an intro or chat voice note gets its transcript stored and nothing else: no rule runs here (it is checked at each send), no hit, no answer`,
-      `${INT} › P-0804 (rule 14): an intro voice note is checked by its transcript as message_early at every send; blocked, warned, or with no transcript`,
       `${INT} › GAP-MOD08-58 (MOD-08 rule 4): an uploaded voice_intro that media.process has not handled (quarantine or processing, no duration, not moderated) is refused as an intro message`,
       `${MEDIA} › GAP-MOD08-58 (MOD-08 rule 4): the upload URL is the API’s only writer of media_assets, so an uploaded intro or chat asset exists only as media.process leaves it`,
     ],
-    note: 'The Opus encoding itself is the transcoder provider’s (GAP-MOD04-04, the placeholder GAP-MOD04-15), as for voice prompts; media.process stores its rendition as `review`.',
+    pending:
+      'P-0804 (GAP-MOD08-58): the Opus rendition and the transcript moderation of a voice intro. Carried: since P-0803 a voice intro can be uploaded, but media.process leaves it unprocessed and an unprocessed asset cannot be sent.',
   },
   5: {
     proof: [
@@ -205,7 +201,7 @@ const GATE_RULES: Record<number, Row> = {
 };
 
 /** What waits, and on which task: the gate is claimed when this is empty. */
-const PENDING: Record<number, string> = {};
+const PENDING: Record<number, string> = { 4: 'P-0804' };
 
 const ROOT = new URL('../../../../../', import.meta.url);
 

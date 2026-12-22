@@ -197,44 +197,6 @@ export interface components {
         DmKind: "direct_spec" | "group_member";
         /** @enum {string} */
         DmStatus: "pending" | "accepted" | "declined" | "blocked" | "expired" | "filtered";
-        MemberBilling: {
-            /** @enum {string} */
-            plan: "free" | "premium" | "gold";
-            banner: components["schemas"]["BillingBanner"];
-            subscription: components["schemas"]["MemberSubscription"];
-            payment_method: components["schemas"]["MemberPaymentMethod"];
-            trial: components["schemas"]["MemberTrial"];
-            /** Format: uri */
-            store_manage_url: string | null;
-        };
-        /** @enum {string} */
-        BillingBanner: "on_hold" | "grace" | "trial" | "cancelled_ends_soon" | "switching_down" | "active" | "none";
-        MemberSubscription: {
-            /** @enum {string} */
-            plan: "premium" | "gold";
-            /** @enum {string} */
-            status: "trialing" | "active" | "grace" | "on_hold" | "cancelled" | "paused";
-            billed_via: components["schemas"]["BilledVia"];
-            /** Format: date-time */
-            current_period_end: string;
-            cancel_at_period_end: boolean;
-            /** Format: date-time */
-            grace_ends_at: string | null;
-            /** Format: date-time */
-            trial_end: string | null;
-            /** @enum {string|null} */
-            scheduled_plan: "free" | "premium" | "gold" | null;
-            /** Format: date-time */
-            scheduled_change_at: string | null;
-        } | null;
-        /** @enum {string} */
-        BilledVia: "app_store" | "google_play" | "flutterwave";
-        MemberPaymentMethod: {
-            brand: string | null;
-            last4: string | null;
-            exp_month: number | null;
-            exp_year: number | null;
-        } | null;
         CallJoin: {
             call: components["schemas"]["Call"];
             room_token: string;
@@ -672,11 +634,6 @@ export interface components {
         };
         /** @enum {string} */
         CancelReason: "cost" | "met" | "few" | "break" | "unsafe" | "other";
-        BillingRestore: {
-            /** @enum {string} */
-            restore: "requested" | "already_requested";
-            billing: components["schemas"]["MemberBilling"];
-        };
         Block: {
             /** Format: uuid */
             id: string;
@@ -2030,6 +1987,44 @@ export interface components {
             /** Format: date-time */
             resolved_at: string | null;
         };
+        MemberBilling: {
+            /** @enum {string} */
+            plan: "free" | "premium" | "gold";
+            banner: components["schemas"]["BillingBanner"];
+            subscription: components["schemas"]["MemberSubscription"];
+            payment_method: components["schemas"]["MemberPaymentMethod"];
+            trial: components["schemas"]["MemberTrial"];
+            /** Format: uri */
+            store_manage_url: string | null;
+        };
+        /** @enum {string} */
+        BillingBanner: "on_hold" | "grace" | "trial" | "cancelled_ends_soon" | "switching_down" | "active" | "none";
+        MemberSubscription: {
+            /** @enum {string} */
+            plan: "premium" | "gold";
+            /** @enum {string} */
+            status: "trialing" | "active" | "grace" | "on_hold" | "cancelled" | "paused";
+            billed_via: components["schemas"]["BilledVia"];
+            /** Format: date-time */
+            current_period_end: string;
+            cancel_at_period_end: boolean;
+            /** Format: date-time */
+            grace_ends_at: string | null;
+            /** Format: date-time */
+            trial_end: string | null;
+            /** @enum {string|null} */
+            scheduled_plan: "free" | "premium" | "gold" | null;
+            /** Format: date-time */
+            scheduled_change_at: string | null;
+        } | null;
+        /** @enum {string} */
+        BilledVia: "app_store" | "google_play" | "flutterwave";
+        MemberPaymentMethod: {
+            brand: string | null;
+            last4: string | null;
+            exp_month: number | null;
+            exp_year: number | null;
+        } | null;
         BillingHistoryPage: {
             items: components["schemas"]["BillingHistoryItem"][];
             next_cursor: string | null;

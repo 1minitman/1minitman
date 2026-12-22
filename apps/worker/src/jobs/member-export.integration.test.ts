@@ -125,7 +125,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('member data exports', () 
     };
   };
 
-  test("rule 12: a member's archive: every file, opened by an independent reader; the other person only as a pseudonym", async () => {
+  test("a member's archive: every file, opened by an independent reader; the other person only as a pseudonym", async () => {
     const me = await member();
     const other = await member();
     const [low, high] = [me, other].sort() as [string, string];

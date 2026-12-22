@@ -22,11 +22,7 @@ import {
   createAccessTokens,
 } from '../../member-identity/infrastructure/token-access';
 import type { MemberBillingStore } from '../infrastructure/member-billing-store';
-import {
-  BILLING_READS_POLICY,
-  BILLING_RESTORE_POLICY,
-  mountMemberBillingRoutes,
-} from './member-billing-routes';
+import { BILLING_READS_POLICY, mountMemberBillingRoutes } from './member-billing-routes';
 
 // BL1, BL2 and the receipt link (MOD-10-API-05a) over a fake store and storage, behind the real
 // member guard. The store's SQL is proved in member-billing.integration.test.ts.
@@ -87,10 +83,6 @@ const fakes = (over: Partial<MemberBillingStore> = {}) => {
       calls.push(['invoiceKey', ...args]),
       Promise.resolve({ key: 'invoices/2026/R00001.pdf' })
     ),
-    requestRestore: (...args) => (
-      calls.push(['requestRestore', ...args]),
-      Promise.resolve({ billing: BILLING, recorded: true })
-    ),
     ...over,
   };
   const storage = {
@@ -102,11 +94,11 @@ const fakes = (over: Partial<MemberBillingStore> = {}) => {
   return { calls, signed, billing, storage };
 };
 
-/** `policy` (default `billing.reads`) at `max` a window, or no row (no limit). */
-const limits = (max?: number, policy = BILLING_READS_POLICY): RateLimits => {
+/** `billing.reads` at `max` a minute, or no row (no limit). */
+const limits = (max?: number): RateLimits => {
   const row = max
     ? ({
-        key: policy,
+        key: BILLING_READS_POLICY,
         scope: 'account',
         maxRequests: max,
         windowSeconds: 60,
@@ -117,7 +109,7 @@ const limits = (max?: number, policy = BILLING_READS_POLICY): RateLimits => {
     : undefined;
   return {
     policies: {
-      get: (key) => (key === policy ? row : undefined),
+      get: (key) => (key === BILLING_READS_POLICY ? row : undefined),
       reload: () => Promise.resolve(),
       loaded: true,
     },
@@ -243,61 +235,5 @@ describe('billing.reads', () => {
       expect(await reason(second)).toBe('rate_limited');
       expect(fake.calls).toHaveLength(1);
     }
-  });
-});
-
-describe('POST /v1/billing/restore (P-0511)', () => {
-  const post = (app: ReturnType<typeof appWith>, auth: string | null = bearer) =>
-    app.request('/v1/billing/restore', {
-      method: 'POST',
-      headers: auth ? { authorization: auth } : {},
-    });
-
-  test('records the restore for the signed-in member and answers 202 with BL1, never cached', async () => {
-    const fake = fakes();
-    const res = await post(appWith(fake));
-    expect(res.status).toBe(202);
-    expect(res.headers.get('cache-control')).toBe('no-store');
-    expect(await res.json()).toEqual({ restore: 'requested', billing: BILLING });
-    expect(fake.calls).toEqual([['requestRestore', MEMBER]]);
-  });
-
-  test('a restore already recorded this hour is answered already_requested, not run again', async () => {
-    const fake = fakes({
-      requestRestore: () => Promise.resolve({ billing: BILLING, recorded: false }),
-    });
-    const res = await post(appWith(fake));
-    expect(res.status).toBe(202);
-    expect(await res.json()).toEqual({ restore: 'already_requested', billing: BILLING });
-  });
-
-  test('403 restricted; 401 without a token; 503 without a store', async () => {
-    const restricted = fakes({ requestRestore: () => Promise.resolve('restricted') });
-    const res = await post(appWith(restricted));
-    expect(res.status).toBe(403);
-    expect(await reason(res)).toBe('restricted');
-    const fake = fakes();
-    expect((await post(appWith(fake), null)).status).toBe(401);
-    expect(fake.calls).toEqual([]);
-    expect((await post(appWith(null))).status).toBe(503);
-  });
-
-  test('billing.restore limits it per member: over the limit, 429 and nothing is recorded', async () => {
-    const fake = fakes();
-    const app = appWith(fake, 'active', true, limits(1, BILLING_RESTORE_POLICY));
-    expect((await post(app)).status).toBe(202);
-    const second = await post(app);
-    expect(second.status).toBe(429);
-    expect(await reason(second)).toBe('rate_limited');
-    expect(fake.calls).toHaveLength(1);
-    // The reads keep their own limit: the restore policy does not touch them.
-    expect((await get(app, '/me/billing')).status).toBe(200);
-  });
-
-  test('the reads limit does not apply to restore', async () => {
-    const fake = fakes();
-    const app = appWith(fake, 'active', true, limits(1));
-    expect((await post(app)).status).toBe(202);
-    expect((await post(app)).status).toBe(202);
   });
 });
