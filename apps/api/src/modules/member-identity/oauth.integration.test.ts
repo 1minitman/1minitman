@@ -92,6 +92,16 @@ const emailSender: CodeEmailSender = {
 let passwordHashOnce: Promise<string> | undefined;
 const sharedPasswordHash = () => (passwordHashOnce ??= hashPassword(PASSWORD));
 
+const banDevice = async (db: Database, hash: string) => {
+  await db.db.execute(sql`
+    INSERT INTO risk_devices (fingerprint_hash, banned_at, ban_reason)
+    VALUES (${Buffer.from(hash, 'hex')}, now(), 'Synthetic test ban')
+    ON CONFLICT (fingerprint_hash) DO UPDATE SET banned_at = now()`);
+  return () =>
+    db.db.execute(
+      sql`DELETE FROM risk_devices WHERE fingerprint_hash = ${Buffer.from(hash, 'hex')}`,
+    );
+};
 describe.skipIf(!ready)('Google and Apple sign-in through the routes (MOD-03-API-06a)', () => {
   let database: Database;
   let admin: Database;
@@ -323,6 +333,27 @@ describe.skipIf(!ready)('Google and Apple sign-in through the routes (MOD-03-API
     for (const key of redisKeys) await redis.del(key);
     redis.close();
     await Promise.all([database.close(), admin.close()]);
+  });
+
+  test('P-0864 (GAP-MOD09-68): a device banned in A17 is refused at OAuth sign-in as device_unavailable', async () => {
+    const deviceId = device();
+    const unban = await banDevice(admin, fingerprintHash(deviceId)!);
+    try {
+      // Its own test address, so the run's `login.ip` budget is left to the tests after it.
+      const ip = `198.19.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
+      redisKeys.add(`rl:login.ip:${ip}`).add(`lock:login.ip:${ip}`);
+      const res = await post(
+        '/auth/oauth/google',
+        { ...token('google', person()), intent: 'sign_in', device_id: deviceId },
+        'ios',
+        { 'cf-connecting-ip': ip },
+      );
+      const refused = { status: res.status, body: (await res.json()) as unknown };
+      expect(refused.status).toBe(403);
+      expect(JSON.stringify(refused.body)).toContain('device_unavailable');
+    } finally {
+      await unban();
+    }
   });
 
   test('sign-up with Google: the account at step 3, its identity, device and session', async () => {

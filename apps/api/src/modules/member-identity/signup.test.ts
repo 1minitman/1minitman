@@ -332,6 +332,7 @@ const harness = (
     },
   };
   const deps: EmailSignupDeps = {
+    deviceBans: { isBanned: () => Promise.resolve(false) },
     gate: {
       isOpen: (platform) => {
         calls.push(`gate ${platform}`);
