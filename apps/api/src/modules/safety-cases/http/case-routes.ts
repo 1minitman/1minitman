@@ -9,7 +9,7 @@ import {
   adminCaseReleaseRoute,
 } from '@1minitman/contracts/routes';
 import type { Context } from 'hono';
-import { currentAdmin, type AdminGuards } from '../../../platform/auth/admin';
+import { currentAdmin, requireAnyAdmin, type AdminGuards } from '../../../platform/auth/admin';
 import { ProblemError } from '../../../platform/errors';
 import type { AppEnv } from '../../../platform/http/context';
 import type { Router } from '../../../platform/http/router';
@@ -25,6 +25,8 @@ import type { CaseActor, SafetyCases } from '../application/ports';
 export const CASES_READ = 'cases.read';
 export const CASES_CLAIM = 'cases.claim';
 export const CASES_ASSIGN = 'cases.assign';
+/** P-0819: the safety macro editor picks a reason code and decision from the same list. */
+export const MACROS_MANAGE = 'macros.manage';
 /** `GET /cases/reasons` (P-0807), a fixed path under `/cases/:id`. */
 const CASE_REASONS_SEGMENT = 'reasons';
 
@@ -40,10 +42,16 @@ export interface CaseRoutesDeps {
 export const mountCaseRoutes = (router: Router, deps: CaseRoutesDeps): Router => {
   const guard = (permission: string) => deps.guards.requireAdmin(permission, { scoped: true });
   const write = (permission: string) => [guard(permission), idempotent(deps.idempotency)] as const;
-  // P-0807: deciding needs the reasons, so they are open to cases.claim alone. The path also
-  // matches `/cases/:id`, whose read guard skips it: each route runs its one permission's guard.
+  // P-0807: deciding needs the reasons, so they are open to cases.claim alone; P-0819: so is the
+  // safety macro editor, so macros.manage too (either one; cases.claim last, the route's
+  // documented permission: requireAnyAdmin answers the last refusal). The path also matches
+  // `/cases/:id`, whose read guard skips it: each route runs its own guard.
   const readGuard = guard(CASES_READ);
-  router.on('GET', '/cases/reasons', guard(CASES_CLAIM));
+  router.on(
+    'GET',
+    '/cases/reasons',
+    requireAnyAdmin(deps.guards, [MACROS_MANAGE, CASES_CLAIM], { scoped: true }),
+  );
   router.on('GET', '/cases', readGuard);
   router.on('GET', '/cases/:id', async (c, next) =>
     c.req.param('id') === CASE_REASONS_SEGMENT ? next() : readGuard(c, next),

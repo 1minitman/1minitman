@@ -8,7 +8,7 @@ import {
   adminSanctionReasonPatchRoute,
 } from '@1minitman/contracts/routes';
 import type { Context } from 'hono';
-import { currentAdmin, type AdminGuards } from '../../../platform/auth/admin';
+import { currentAdmin, requireAnyAdmin, type AdminGuards } from '../../../platform/auth/admin';
 import { expectedVersion, requireIfMatch, setETag } from '../../../platform/concurrency';
 import { ProblemError, type ProblemDetails } from '../../../platform/errors';
 import type { AppEnv } from '../../../platform/http/context';
@@ -20,7 +20,8 @@ import { MACROS_MANAGE, SANCTIONS_MANAGE } from '../domain/catalogue';
 
 // `/admin/v1/sanctions/reasons` (A17) and `/admin/v1/macros` (A14) (MOD-09-API-09c, P-0501;
 // TRX-290). Reason codes under `sanctions.manage`, every change an approval request (202); macros
-// read under `cases.read` and changed under `macros.manage`, each change audited.
+// read under `cases.read` or `macros.manage` (P-0819) and changed under `macros.manage`, each
+// change audited.
 
 const CASES_READ = 'cases.read';
 
@@ -45,7 +46,9 @@ export const mountCatalogueRoutes = (router: Router, deps: CatalogueRoutesDeps):
     requireIfMatch(),
     idempotent(deps.idempotency),
   );
-  router.on('GET', '/macros', deps.guards.requireAdmin(CASES_READ));
+  // P-0819: the safety macros page lists them under macros.manage too (either one; cases.read
+  // last, the route's documented permission: requireAnyAdmin answers the last refusal).
+  router.on('GET', '/macros', requireAnyAdmin(deps.guards, [MACROS_MANAGE, CASES_READ]));
   router.on('POST', '/macros', macros, idempotent(deps.idempotency));
   router.on('PATCH', '/macros/:id', macros, requireIfMatch(), idempotent(deps.idempotency));
   router.on('DELETE', '/macros/:id', macros, idempotent(deps.idempotency));

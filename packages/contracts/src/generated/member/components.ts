@@ -2159,7 +2159,7 @@ export interface components {
             appeal_until: string | null;
             appeal_reply_hours: number;
             credited_days: number;
-            actions: ("appeal" | "export" | "help" | "sign_out")[];
+            actions: ("appeal" | "export" | "help" | "sign_out" | "delete")[];
             age_check: components["schemas"]["AgeCheck"];
             warnings: {
                 /** Format: uuid */

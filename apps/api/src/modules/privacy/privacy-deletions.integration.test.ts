@@ -251,6 +251,8 @@ describe.skipIf(!ready)('member deletion, Keep and Erase now on PostgreSQL (MOD-
       }[]
     ).map((row) => row.params);
 
+  /** The account signals the deletion service sent: member and status (P-0801). */
+  const signals: [string, string][] = [];
   const memberRouter = (sessions: DeletionSessions) => {
     const guards = createMemberGuards({
       tokens: accessTokens,
@@ -270,6 +272,10 @@ describe.skipIf(!ready)('member deletion, Keep and Erase now on PostgreSQL (MOD-
         store: postgresMemberDeletionStore(member, (tx, input) => tokens.revoke(tx, input)),
         sessions,
         logger: createLogger('error'),
+        statusChanged: (memberId, status) => {
+          signals.push([memberId, status]);
+          return Promise.resolve();
+        },
       }),
     });
     app.route('/', v1);
@@ -555,7 +561,7 @@ describe.skipIf(!ready)('member deletion, Keep and Erase now on PostgreSQL (MOD-
     }
   });
 
-  test('rule 17: Keep restores the status and the profile; a profile hidden for another reason stays hidden', async () => {
+  test('rule 17: Keep restores the status and the profile, and the account signal names it; a profile hidden for another reason stays hidden', async () => {
     for (const [status, hidden] of [
       ['active', undefined],
       ['restricted', 'restricted'],
@@ -569,6 +575,11 @@ describe.skipIf(!ready)('member deletion, Keep and Erase now on PostgreSQL (MOD-
       const res = await keep(back);
       expect(res.status).toBe(204);
       expect(await deletionRow(id)).toMatchObject({ status: 'cancelled' });
+      // P-0801 (GAP-MOD16-33): the account signal names the status after each change.
+      expect(signals.filter(([m]) => m === id)).toEqual([
+        [id, 'deletion_pending'],
+        [id, status],
+      ]);
       expect(await account(id)).toEqual({
         status,
         deletion_scheduled_for: null,
