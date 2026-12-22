@@ -90,6 +90,7 @@ import { postgresSafetyRisk, registerRiskExecutors } from '../safety-risk';
 import { postgresAdminAnalytics } from '../analytics-admin';
 import { postgresIncidents } from '../network-incidents';
 import { createDetectionStore, createIpRuleReads } from '../network-rules';
+import { createTrafficStore } from '../network-traffic';
 import { postgresSafetyReports } from '../safety-reports';
 import { createCmsMediaService, postgresCmsSettingsStore, postgresCmsStore } from '../cms';
 import { createWaitlistAdminStore } from '../waitlist';
@@ -788,6 +789,13 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
     if (path === '/reports/revenue') {
       return `?from=${day.toISOString().slice(0, 10)}&to=${now.toISOString().slice(0, 10)}`;
     }
+    // MOD-17-API-03a (P-0844): the network reads take a range (at most network.max_range_days).
+    if (path === '/network/rollups' || path === '/network/samples') {
+      return `?from=${day.toISOString()}&to=${now.toISOString()}`;
+    }
+    if (path === '/network/top') {
+      return `?dimension=ip_prefix&from=${day.toISOString()}&to=${now.toISOString()}`;
+    }
     if (path === '/search') return '?q=scan';
     if (path === '/saved-views') return '?module=A98';
     // A17 related accounts are read per member; an unknown member answers 404.
@@ -1165,6 +1173,7 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       // MOD-17-API-04 (P-0773): IP rules on the real store.
       networkIpRules: createIpRuleReads(database),
       networkDetections: createDetectionStore(database),
+      networkTraffic: createTrafficStore(database),
       // P-0695 (GAP-MOD05-19): the A11 dialogs' options on the real store.
       memberSanctionOptions: postgresSanctionOptions({
         database,

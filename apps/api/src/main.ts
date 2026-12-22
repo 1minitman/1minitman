@@ -3,6 +3,7 @@ import {
   createIpRuleReads,
   registerIpRuleExecutors,
 } from './modules/network-rules';
+import { createTrafficStore } from './modules/network-traffic';
 import { createLiveSamplePublisher, createNetworkStream } from './modules/network-live';
 import { NETWORK_SAMPLES_CHANNEL } from './platform/realtime/channels';
 import { createIpRuleCheck, postgresIpRuleLoader } from './platform/ip-rules';
@@ -1342,6 +1343,7 @@ const app = createApp({
     networkIncidents: postgresIncidents(adminDatabase),
     networkIpRules: createIpRuleReads(adminDatabase),
     networkDetections: createDetectionStore(adminDatabase),
+    networkTraffic: createTrafficStore(adminDatabase),
     networkLive,
     safetyReports: {
       reports: safetyReports,
