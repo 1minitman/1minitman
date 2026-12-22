@@ -357,7 +357,7 @@ describe('the owner and admin routes', () => {
     });
   });
 
-  test('the flag off is 404 feature_disabled; no service is 503; a malformed id is 422', async () => {
+  test('rule 1: the flag off is 404 feature_disabled; no service is 503; a malformed id is 422', async () => {
     expect([
       (await call(appWith({}, { on: false }).app, 'GET', `/groups/${G}/pinned`)).status,
       (await call(appWith(null).app, 'DELETE', `/groups/${G}`)).status,

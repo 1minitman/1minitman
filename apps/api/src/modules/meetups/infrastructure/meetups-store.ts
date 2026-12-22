@@ -1,5 +1,6 @@
 import {
   answerCheckin,
+  recordMeetupFeedback,
   raiseEscalation,
   snoozeCheckin,
   cancelMeetup,
@@ -232,6 +233,8 @@ export const postgresMeetupsStore = (database: Database): MeetupsStore => {
       }),
     answerCheckin: (memberId, meetupId, response) =>
       as(memberId, (tx) => answerCheckin(tx, { actorId: memberId, meetupId, response })),
+    recordFeedback: (memberId, meetupId, feeling) =>
+      as(memberId, (tx) => recordMeetupFeedback(tx, { actorId: memberId, meetupId, feeling })),
     snoozeCheckin: (memberId, meetupId) =>
       as(memberId, (tx) => snoozeCheckin(tx, { actorId: memberId, meetupId })),
     checkin: (memberId, meetupId) => as(memberId, (tx) => ownCheckin(tx, memberId, meetupId)),

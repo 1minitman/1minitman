@@ -16,6 +16,8 @@ import {
   type GroupsReads,
   type GroupsWriter,
 } from './index';
+import { GroupDetailSchema } from '@1minitman/contracts';
+import { sampleOf } from '../../surfaces/contract-sample.test-support';
 
 // MOD-12-API-03 (P-0545; rules 2–5): POST /v1/groups with fakes. The flag, the Premium upsell,
 // the abuse rules on the name and each rule, the icon list (GAP-MOD12-26), the definer's limit
@@ -80,7 +82,10 @@ const appWith = (setup: Setup = {}) => {
     },
   };
   const reads = {
-    detail: (_member: string, id: string) => Promise.resolve({ id, status: 'pending_review' }),
+    // The contract's own group (P-0833: the 201 body matches GroupDetailSchema, so the response
+    // check records nothing for this route).
+    detail: (_member: string, id: string) =>
+      Promise.resolve({ ...sampleOf(GroupDetailSchema), id, status: 'pending_review' }),
   } as unknown as GroupsReads;
   const groups = createGroupsCreate({
     writer,
@@ -125,7 +130,9 @@ describe('POST /v1/groups', () => {
   test('created: 201 with the group read back; the input carries the defaults', async () => {
     const { app, created } = appWith();
     const res = await post(app, BODY);
-    expect([res.status, await res.json()]).toEqual([201, { id: GROUP, status: 'pending_review' }]);
+    const answer = (await res.json()) as { id: string; status: string };
+    expect([res.status, answer.id, answer.status]).toEqual([201, GROUP, 'pending_review']);
+    expect(GroupDetailSchema.safeParse(answer).success).toBe(true);
     expect(created).toEqual([
       {
         name: 'Lagos walkers',

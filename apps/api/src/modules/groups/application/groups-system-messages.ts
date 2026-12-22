@@ -1,7 +1,9 @@
 import { ProblemError } from '../../../platform/errors';
 import type { Logger } from '../../../platform/logger';
+import type { GroupsFlags } from './groups-ports';
 import {
   announceGroupFrame,
+  flagGatedPublish,
   groupMessageView,
   messagesProblemOf,
   type GroupMessageView,
@@ -31,6 +33,8 @@ export interface GroupSystemMessagesDeps {
   store: GroupsMessagesStore;
   publish: GroupPublish;
   logger: Logger;
+  /** Rule 1 (member-facing): no frame to a member while `groups.enabled` is off for them. */
+  flags: GroupsFlags;
 }
 
 /**
@@ -40,7 +44,8 @@ export interface GroupSystemMessagesDeps {
  * through `post_group_system_message()` (0171), in the actor's own transaction; one card per group
  * and meet-up, so a retry answers the first card (`replayed`). No unread count moves. A new card is
  * published as `group.message.new` to every active member (a card has no sender to be blocked
- * with); a replay is not. Refusals are thrown as the contract's problems: 404 `not_found` (the
+ * with), unless `groups.enabled` is off for that member (rule 1, member-facing: the card is
+ * still written); a replay is not. Refusals are thrown as the contract's problems: 404 `not_found` (the
  * group or meet-up), 403 `group_role_required` (the actor is not an active member, or is neither
  * the meet-up's creator nor an owner or admin), 409 `group_paused`.
  */
@@ -62,7 +67,8 @@ export const createGroupSystemMessages = (deps: GroupSystemMessagesDeps) => {
     if (!row) throw new ProblemError('not_found');
     const message = groupMessageView(row);
     if (!posted.value.replayed) {
-      await announceGroupFrame(deps, input.actorId, groupId, message.id, {
+      const publish = flagGatedPublish(deps.flags, deps.publish);
+      await announceGroupFrame({ ...deps, publish }, input.actorId, groupId, message.id, {
         type: 'group.message.new',
         data: { message },
       });

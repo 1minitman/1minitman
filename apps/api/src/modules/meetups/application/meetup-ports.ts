@@ -112,6 +112,12 @@ export interface MeetupsStore {
     response: 'ok' | 'need_help',
   ): Promise<MeetupWrite<string>>;
   snoozeCheckin(memberId: string, meetupId: string): Promise<MeetupWrite<string>>;
+  /** 0236 (rule 22): the member's private feedback, once, and its trust signal. */
+  recordFeedback(
+    memberId: string,
+    meetupId: string,
+    feeling: 'great' | 'ok' | 'noshow' | 'bad',
+  ): Promise<MeetupWrite<void>>;
   /** The member's own check-in for a meet-up, read under row security. */
   checkin(memberId: string, meetupId: string): Promise<CheckinRow | null>;
   /** 0161 `raise_escalation()`, in the member's transaction: their own only. */

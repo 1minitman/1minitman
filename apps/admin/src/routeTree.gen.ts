@@ -37,6 +37,7 @@ import { Route as PlatformRemoteConfigRouteImport } from './routes/platform.remo
 import { Route as PlatformVendorsRouteImport } from './routes/platform.vendors'
 import { Route as PlatformWebhooksRouteImport } from './routes/platform.webhooks'
 import { Route as SafetyMacrosRouteImport } from './routes/safety.macros'
+import { Route as SafetySanctionsRouteImport } from './routes/safety.sanctions'
 import { Route as SignInIndexRouteImport } from './routes/sign-in.index'
 import { Route as SignInMfaRouteImport } from './routes/sign-in.mfa'
 import { Route as SupportFeedbackRouteImport } from './routes/support.feedback'
@@ -57,6 +58,8 @@ import { Route as EngagementCataloguesIndexRouteImport } from './routes/engageme
 import { Route as PlatformFlagsIndexRouteImport } from './routes/platform.flags.index'
 import { Route as PlatformFlagsKeyRouteImport } from './routes/platform.flags.$key'
 import { Route as PlatformFlagsNewRouteImport } from './routes/platform.flags.new'
+import { Route as SafetyAppealsIndexRouteImport } from './routes/safety.appeals.index'
+import { Route as SafetyAppealsAppealIdRouteImport } from './routes/safety.appeals.$appealId'
 import { Route as SafetyCasesIndexRouteImport } from './routes/safety.cases.index'
 import { Route as SafetyCasesCaseIdRouteImport } from './routes/safety.cases.$caseId'
 import { Route as SafetyReportsIndexRouteImport } from './routes/safety.reports.index'
@@ -216,6 +219,11 @@ const SafetyMacrosRoute = SafetyMacrosRouteImport.update({
   path: '/safety/macros',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SafetySanctionsRoute = SafetySanctionsRouteImport.update({
+  id: '/safety/sanctions',
+  path: '/safety/sanctions',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SignInIndexRoute = SignInIndexRouteImport.update({
   id: '/sign-in/',
   path: '/sign-in/',
@@ -316,6 +324,16 @@ const PlatformFlagsKeyRoute = PlatformFlagsKeyRouteImport.update({
 const PlatformFlagsNewRoute = PlatformFlagsNewRouteImport.update({
   id: '/platform/flags/new',
   path: '/platform/flags/new',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SafetyAppealsIndexRoute = SafetyAppealsIndexRouteImport.update({
+  id: '/safety/appeals/',
+  path: '/safety/appeals/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SafetyAppealsAppealIdRoute = SafetyAppealsAppealIdRouteImport.update({
+  id: '/safety/appeals/$appealId',
+  path: '/safety/appeals/$appealId',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SafetyCasesIndexRoute = SafetyCasesIndexRouteImport.update({
@@ -441,6 +459,7 @@ export interface FileRoutesByFullPath {
   '/platform/vendors': typeof PlatformVendorsRoute
   '/platform/webhooks': typeof PlatformWebhooksRoute
   '/safety/macros': typeof SafetyMacrosRoute
+  '/safety/sanctions': typeof SafetySanctionsRoute
   '/sign-in/mfa': typeof SignInMfaRoute
   '/support/feedback': typeof SupportFeedbackRoute
   '/support/macros': typeof SupportMacrosRoute
@@ -455,6 +474,7 @@ export interface FileRoutesByFullPath {
   '/comms/translations/$key': typeof CommsTranslationsKeyRoute
   '/platform/flags/$key': typeof PlatformFlagsKeyRoute
   '/platform/flags/new': typeof PlatformFlagsNewRoute
+  '/safety/appeals/$appealId': typeof SafetyAppealsAppealIdRoute
   '/safety/cases/$caseId': typeof SafetyCasesCaseIdRoute
   '/safety/reports/$reportId': typeof SafetyReportsReportIdRoute
   '/safety/rules/$ruleId': typeof SafetyRulesRuleIdRoute
@@ -468,6 +488,7 @@ export interface FileRoutesByFullPath {
   '/comms/translations/': typeof CommsTranslationsIndexRoute
   '/engagement/catalogues/': typeof EngagementCataloguesIndexRoute
   '/platform/flags/': typeof PlatformFlagsIndexRoute
+  '/safety/appeals/': typeof SafetyAppealsIndexRoute
   '/safety/cases/': typeof SafetyCasesIndexRoute
   '/safety/reports/': typeof SafetyReportsIndexRoute
   '/safety/rules/': typeof SafetyRulesIndexRoute
@@ -509,6 +530,7 @@ export interface FileRoutesByTo {
   '/platform/vendors': typeof PlatformVendorsRoute
   '/platform/webhooks': typeof PlatformWebhooksRoute
   '/safety/macros': typeof SafetyMacrosRoute
+  '/safety/sanctions': typeof SafetySanctionsRoute
   '/sign-in/mfa': typeof SignInMfaRoute
   '/support/feedback': typeof SupportFeedbackRoute
   '/support/macros': typeof SupportMacrosRoute
@@ -523,6 +545,7 @@ export interface FileRoutesByTo {
   '/comms/translations/$key': typeof CommsTranslationsKeyRoute
   '/platform/flags/$key': typeof PlatformFlagsKeyRoute
   '/platform/flags/new': typeof PlatformFlagsNewRoute
+  '/safety/appeals/$appealId': typeof SafetyAppealsAppealIdRoute
   '/safety/cases/$caseId': typeof SafetyCasesCaseIdRoute
   '/safety/reports/$reportId': typeof SafetyReportsReportIdRoute
   '/safety/rules/$ruleId': typeof SafetyRulesRuleIdRoute
@@ -536,6 +559,7 @@ export interface FileRoutesByTo {
   '/comms/translations': typeof CommsTranslationsIndexRoute
   '/engagement/catalogues': typeof EngagementCataloguesIndexRoute
   '/platform/flags': typeof PlatformFlagsIndexRoute
+  '/safety/appeals': typeof SafetyAppealsIndexRoute
   '/safety/cases': typeof SafetyCasesIndexRoute
   '/safety/reports': typeof SafetyReportsIndexRoute
   '/safety/rules': typeof SafetyRulesIndexRoute
@@ -578,6 +602,7 @@ export interface FileRoutesById {
   '/platform/vendors': typeof PlatformVendorsRoute
   '/platform/webhooks': typeof PlatformWebhooksRoute
   '/safety/macros': typeof SafetyMacrosRoute
+  '/safety/sanctions': typeof SafetySanctionsRoute
   '/sign-in/mfa': typeof SignInMfaRoute
   '/support/feedback': typeof SupportFeedbackRoute
   '/support/macros': typeof SupportMacrosRoute
@@ -592,6 +617,7 @@ export interface FileRoutesById {
   '/comms/translations/$key': typeof CommsTranslationsKeyRoute
   '/platform/flags/$key': typeof PlatformFlagsKeyRoute
   '/platform/flags/new': typeof PlatformFlagsNewRoute
+  '/safety/appeals/$appealId': typeof SafetyAppealsAppealIdRoute
   '/safety/cases/$caseId': typeof SafetyCasesCaseIdRoute
   '/safety/reports/$reportId': typeof SafetyReportsReportIdRoute
   '/safety/rules/$ruleId': typeof SafetyRulesRuleIdRoute
@@ -605,6 +631,7 @@ export interface FileRoutesById {
   '/comms/translations/': typeof CommsTranslationsIndexRoute
   '/engagement/catalogues/': typeof EngagementCataloguesIndexRoute
   '/platform/flags/': typeof PlatformFlagsIndexRoute
+  '/safety/appeals/': typeof SafetyAppealsIndexRoute
   '/safety/cases/': typeof SafetyCasesIndexRoute
   '/safety/reports/': typeof SafetyReportsIndexRoute
   '/safety/rules/': typeof SafetyRulesIndexRoute
@@ -648,6 +675,7 @@ export interface FileRouteTypes {
     | '/platform/vendors'
     | '/platform/webhooks'
     | '/safety/macros'
+    | '/safety/sanctions'
     | '/sign-in/mfa'
     | '/support/feedback'
     | '/support/macros'
@@ -662,6 +690,7 @@ export interface FileRouteTypes {
     | '/comms/translations/$key'
     | '/platform/flags/$key'
     | '/platform/flags/new'
+    | '/safety/appeals/$appealId'
     | '/safety/cases/$caseId'
     | '/safety/reports/$reportId'
     | '/safety/rules/$ruleId'
@@ -675,6 +704,7 @@ export interface FileRouteTypes {
     | '/comms/translations/'
     | '/engagement/catalogues/'
     | '/platform/flags/'
+    | '/safety/appeals/'
     | '/safety/cases/'
     | '/safety/reports/'
     | '/safety/rules/'
@@ -716,6 +746,7 @@ export interface FileRouteTypes {
     | '/platform/vendors'
     | '/platform/webhooks'
     | '/safety/macros'
+    | '/safety/sanctions'
     | '/sign-in/mfa'
     | '/support/feedback'
     | '/support/macros'
@@ -730,6 +761,7 @@ export interface FileRouteTypes {
     | '/comms/translations/$key'
     | '/platform/flags/$key'
     | '/platform/flags/new'
+    | '/safety/appeals/$appealId'
     | '/safety/cases/$caseId'
     | '/safety/reports/$reportId'
     | '/safety/rules/$ruleId'
@@ -743,6 +775,7 @@ export interface FileRouteTypes {
     | '/comms/translations'
     | '/engagement/catalogues'
     | '/platform/flags'
+    | '/safety/appeals'
     | '/safety/cases'
     | '/safety/reports'
     | '/safety/rules'
@@ -784,6 +817,7 @@ export interface FileRouteTypes {
     | '/platform/vendors'
     | '/platform/webhooks'
     | '/safety/macros'
+    | '/safety/sanctions'
     | '/sign-in/mfa'
     | '/support/feedback'
     | '/support/macros'
@@ -798,6 +832,7 @@ export interface FileRouteTypes {
     | '/comms/translations/$key'
     | '/platform/flags/$key'
     | '/platform/flags/new'
+    | '/safety/appeals/$appealId'
     | '/safety/cases/$caseId'
     | '/safety/reports/$reportId'
     | '/safety/rules/$ruleId'
@@ -811,6 +846,7 @@ export interface FileRouteTypes {
     | '/comms/translations/'
     | '/engagement/catalogues/'
     | '/platform/flags/'
+    | '/safety/appeals/'
     | '/safety/cases/'
     | '/safety/reports/'
     | '/safety/rules/'
@@ -853,6 +889,7 @@ export interface RootRouteChildren {
   PlatformVendorsRoute: typeof PlatformVendorsRoute
   PlatformWebhooksRoute: typeof PlatformWebhooksRoute
   SafetyMacrosRoute: typeof SafetyMacrosRoute
+  SafetySanctionsRoute: typeof SafetySanctionsRoute
   SignInMfaRoute: typeof SignInMfaRoute
   SupportFeedbackRoute: typeof SupportFeedbackRoute
   SupportMacrosRoute: typeof SupportMacrosRoute
@@ -867,6 +904,7 @@ export interface RootRouteChildren {
   CommsTranslationsKeyRoute: typeof CommsTranslationsKeyRoute
   PlatformFlagsKeyRoute: typeof PlatformFlagsKeyRoute
   PlatformFlagsNewRoute: typeof PlatformFlagsNewRoute
+  SafetyAppealsAppealIdRoute: typeof SafetyAppealsAppealIdRoute
   SafetyCasesCaseIdRoute: typeof SafetyCasesCaseIdRoute
   SafetyReportsReportIdRoute: typeof SafetyReportsReportIdRoute
   SafetyRulesRuleIdRoute: typeof SafetyRulesRuleIdRoute
@@ -880,6 +918,7 @@ export interface RootRouteChildren {
   CommsTranslationsIndexRoute: typeof CommsTranslationsIndexRoute
   EngagementCataloguesIndexRoute: typeof EngagementCataloguesIndexRoute
   PlatformFlagsIndexRoute: typeof PlatformFlagsIndexRoute
+  SafetyAppealsIndexRoute: typeof SafetyAppealsIndexRoute
   SafetyCasesIndexRoute: typeof SafetyCasesIndexRoute
   SafetyReportsIndexRoute: typeof SafetyReportsIndexRoute
   SafetyRulesIndexRoute: typeof SafetyRulesIndexRoute
@@ -1092,6 +1131,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SafetyMacrosRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/safety/sanctions': {
+      id: '/safety/sanctions'
+      path: '/safety/sanctions'
+      fullPath: '/safety/sanctions'
+      preLoaderRoute: typeof SafetySanctionsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/sign-in/': {
       id: '/sign-in/'
       path: '/sign-in'
@@ -1230,6 +1276,20 @@ declare module '@tanstack/react-router' {
       path: '/platform/flags/new'
       fullPath: '/platform/flags/new'
       preLoaderRoute: typeof PlatformFlagsNewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/safety/appeals/': {
+      id: '/safety/appeals/'
+      path: '/safety/appeals'
+      fullPath: '/safety/appeals/'
+      preLoaderRoute: typeof SafetyAppealsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/safety/appeals/$appealId': {
+      id: '/safety/appeals/$appealId'
+      path: '/safety/appeals/$appealId'
+      fullPath: '/safety/appeals/$appealId'
+      preLoaderRoute: typeof SafetyAppealsAppealIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/safety/cases/': {
@@ -1389,6 +1449,7 @@ const rootRouteChildren: RootRouteChildren = {
   PlatformVendorsRoute: PlatformVendorsRoute,
   PlatformWebhooksRoute: PlatformWebhooksRoute,
   SafetyMacrosRoute: SafetyMacrosRoute,
+  SafetySanctionsRoute: SafetySanctionsRoute,
   SignInMfaRoute: SignInMfaRoute,
   SupportFeedbackRoute: SupportFeedbackRoute,
   SupportMacrosRoute: SupportMacrosRoute,
@@ -1403,6 +1464,7 @@ const rootRouteChildren: RootRouteChildren = {
   CommsTranslationsKeyRoute: CommsTranslationsKeyRoute,
   PlatformFlagsKeyRoute: PlatformFlagsKeyRoute,
   PlatformFlagsNewRoute: PlatformFlagsNewRoute,
+  SafetyAppealsAppealIdRoute: SafetyAppealsAppealIdRoute,
   SafetyCasesCaseIdRoute: SafetyCasesCaseIdRoute,
   SafetyReportsReportIdRoute: SafetyReportsReportIdRoute,
   SafetyRulesRuleIdRoute: SafetyRulesRuleIdRoute,
@@ -1416,6 +1478,7 @@ const rootRouteChildren: RootRouteChildren = {
   CommsTranslationsIndexRoute: CommsTranslationsIndexRoute,
   EngagementCataloguesIndexRoute: EngagementCataloguesIndexRoute,
   PlatformFlagsIndexRoute: PlatformFlagsIndexRoute,
+  SafetyAppealsIndexRoute: SafetyAppealsIndexRoute,
   SafetyCasesIndexRoute: SafetyCasesIndexRoute,
   SafetyReportsIndexRoute: SafetyReportsIndexRoute,
   SafetyRulesIndexRoute: SafetyRulesIndexRoute,

@@ -228,7 +228,12 @@ describe.skipIf(!memberUrl || !ownerUrl || !redisUrl)(
         codec: groupMessagesCodec(),
         logger,
       });
-      const cards = createGroupSystemMessages({ store, publish, logger });
+      const cards = createGroupSystemMessages({
+        store,
+        publish,
+        logger,
+        flags: { isOn: () => Promise.resolve(true) },
+      });
       let markers = 0;
       /** A marker to the blocked member after a step: once it is in, any frame before it would be. */
       const settle = async () => {

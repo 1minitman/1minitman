@@ -33,6 +33,7 @@ export * from './schemas/cms-blocks';
 export * from './schemas/cms-settings';
 export * from './schemas/admin-cms';
 export * from './schemas/admin-cms-settings';
+export * from './schemas/admin-cms-media';
 export * from './banned-terms';
 export * from './schemas/member-auth';
 export * from './schemas/member-recovery';

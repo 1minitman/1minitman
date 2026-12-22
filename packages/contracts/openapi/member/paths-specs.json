@@ -381,6 +381,10 @@
       "SpecProfilePrompt": {
         "type": "object",
         "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
           "position": {
             "type": "integer",
             "minimum": 1,
@@ -429,6 +433,7 @@
           }
         },
         "required": [
+          "id",
           "position",
           "prompt_id",
           "text_key",

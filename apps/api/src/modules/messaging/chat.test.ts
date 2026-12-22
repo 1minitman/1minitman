@@ -31,6 +31,7 @@ import {
 // fakes, and the routes, with every log line watched for a body or a search text.
 
 const ME = '0190a8a4-0000-7000-8000-000000000449';
+const MATCH = '0190a8a4-0000-7000-8000-00000000099a';
 const ADA = '0190a8a4-0000-7000-8000-000000000450';
 const CONV = '0190a8a4-0000-7000-8000-000000000451';
 const T = '2026-12-12T09:00:00.000000Z';
@@ -57,6 +58,7 @@ const signer: ChatSigner = {
 const chatRow = (i: number) => ({
   conversationId: `0190a8a4-0000-7000-8000-${String(1000 + i).padStart(12, '0')}`,
   kind: 'direct_spec',
+  matchId: null,
   state: 'open',
   otherUserId: ADA,
   otherNickname: i === 0 ? null : 'Ada',
@@ -94,6 +96,14 @@ const fakeReader = (over: Partial<ChatReader> = {}): { reader: ChatReader; calls
         },
       ]);
     },
+    other: () =>
+      Promise.resolve({
+        matchId: MATCH,
+        userId: ADA,
+        nickname: 'Ada',
+        mainPhotoMediaId: 'm-ada',
+        isVerified: true,
+      }),
     participant: () =>
       Promise.resolve({
         conversationId: CONV,
@@ -257,6 +267,36 @@ describe('the chat service', () => {
     expect((calls.find((c) => (c as unknown[])[0] === 'thread') as unknown[])[4]).toBe(
       THREAD_PAGE_SIZE + 1,
     );
+  });
+
+  test('P-0837 (GAP-MOD08-63): the thread names the other member for D9’s header, the photo signed; a hidden or blocked profile is the placeholder', async () => {
+    const shown = await service(fakeReader().reader).thread(ME, CONV, undefined);
+    // GAP-MOD08-64: the match id for D10's Unmatch; null for a Direct Spec chat.
+    expect(shown.match_id).toBe(MATCH);
+    expect(shown.other).toEqual({
+      user_id: ADA,
+      nickname: 'Ada',
+      photo_url: 'https://media.test/m-ada',
+      is_verified: true,
+    });
+    const veiled = fakeReader({
+      other: () =>
+        Promise.resolve({
+          matchId: null,
+          userId: ADA,
+          nickname: null,
+          mainPhotoMediaId: null,
+          isVerified: false,
+        }),
+    });
+    const direct = await service(veiled.reader).thread(ME, CONV, undefined);
+    expect(direct.match_id).toBeNull();
+    expect(direct.other).toEqual({
+      user_id: ADA,
+      nickname: null,
+      photo_url: null,
+      is_verified: false,
+    });
   });
 
   test('rule 12: a request hides the watermark even from Gold; no participant row is 404 for thread and media', async () => {

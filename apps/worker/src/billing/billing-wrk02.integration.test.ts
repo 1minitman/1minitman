@@ -283,7 +283,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('MOD-10-WRK-02 billing job
              AND purge_after IS NOT NULL`
       ).map((r) => r.id);
 
-    test('due extras above the limit are deleted; the main photo and the shown slots stay', async () => {
+    test('rule 10: due extras above the limit are deleted; the main photo and the shown slots stay', async () => {
       const m = await lapsedMember(true);
       setPurgeBatchForTest(1);
       const outcome = await runLapsePurge(worker, { onlyUsers: [m.user] });
@@ -405,7 +405,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('MOD-10-WRK-02 billing job
                      WHERE user_id = ${user}::uuid AND flow = 'gold' AND step = 'safety_briefing'`
       ).length === 1;
 
-    test('a Gold member whose tick expired sees GD3 again; a live tick and a non-Gold member do not', async () => {
+    test('rule 21: a Gold member whose tick expired sees GD3 again; a live tick and a non-Gold member do not', async () => {
       const expired = await member('SUPER');
       const live = await member('SUPER');
       const premium = await member('CLASSIC');
@@ -635,6 +635,26 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('MOD-10-WRK-02 billing job
         rendered: 0,
       });
       await s3.stop();
+    });
+
+    test('a charge not taken (failed, pending, requires_action) gets no receipt; a taken one does (#777 review)', async () => {
+      const user = await member();
+      for (const status of ['failed', 'pending', 'requires_action']) {
+        await charge(user, { status });
+      }
+      const taken = await charge(user, { status: 'succeeded' });
+      const outcome = await runInvoices(
+        {
+          database: worker,
+          storage: { ok: false, missing: ['R2_BUCKET_INVOICES'] },
+          numbering: true,
+        },
+        { onlyUsers: [user] },
+      );
+      expect(outcome).toMatchObject({ numbered: 1 });
+      const rows = await owner<{ transaction_id: string }[]>`
+        SELECT transaction_id::text AS transaction_id FROM invoices WHERE user_id = ${user}::uuid`;
+      expect(rows.map((r) => r.transaction_id)).toEqual([taken.id]);
     });
 
     test('numbering off (production) issues no number; no bucket renders nothing', async () => {

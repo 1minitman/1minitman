@@ -117,42 +117,6 @@ export const CONTRACT_VIOLATIONS: Record<string, string> = {
     'measured 16 Dec 2026 (P-0616 part a); triage pending: 200/201 body differs from its schema: route or fixture',
   'member POST /conversations/{id}/read 429 undeclared':
     'measured 16 Dec 2026 (P-0616 part a); triage pending: rate-limit 429 not declared on a rate-limited route: contract gap',
-  'member POST /groups 201 schema:city_id':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: 200/201 body differs from its schema: route or fixture',
-  'member POST /groups 201 schema:created_at':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: 200/201 body differs from its schema: route or fixture',
-  'member POST /groups 201 schema:description':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: 200/201 body differs from its schema: route or fixture',
-  'member POST /groups 201 schema:distance_km':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: 200/201 body differs from its schema: route or fixture',
-  'member POST /groups 201 schema:icon_key':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: 200/201 body differs from its schema: route or fixture',
-  'member POST /groups 201 schema:join_rule':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: 200/201 body differs from its schema: route or fixture',
-  'member POST /groups 201 schema:max_members':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: 200/201 body differs from its schema: route or fixture',
-  'member POST /groups 201 schema:member_count':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: 200/201 body differs from its schema: route or fixture',
-  'member POST /groups 201 schema:my':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: 200/201 body differs from its schema: route or fixture',
-  'member POST /groups 201 schema:name':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: 200/201 body differs from its schema: route or fixture',
-  'member POST /groups 201 schema:owner_id':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: 200/201 body differs from its schema: route or fixture',
-  'member POST /groups 201 schema:post_rule':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: 200/201 body differs from its schema: route or fixture',
-  'member POST /groups 201 schema:rename_requested_at':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: 200/201 body differs from its schema: route or fixture',
-  'member POST /groups 201 schema:review_note_key':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: 200/201 body differs from its schema: route or fixture',
-  'member POST /groups 201 schema:rules':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: 200/201 body differs from its schema: route or fixture',
-  'member POST /groups 201 schema:slug':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: 200/201 body differs from its schema: route or fixture',
-  'member POST /groups 201 schema:topic':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: 200/201 body differs from its schema: route or fixture',
-  'member POST /groups 201 schema:updated_at':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: 200/201 body differs from its schema: route or fixture',
   'member POST /intros/{id}/open 429 undeclared':
     'measured 16 Dec 2026 (P-0616 part a); triage pending: rate-limit 429 not declared on a rate-limited route: contract gap',
   'member POST /me/media/{id}/restore 409 code:media_not_ready':

@@ -116,6 +116,36 @@ describe.skipIf(!memberUrl || !ownerUrl)('group membership through the member lo
     });
   });
 
+  test('rule 17: leave sets left with its left_at and lowers the count once; a pending request withdrawn leaves the count alone', async () => {
+    const host = await person();
+    const [pub, ask] = [await group(host), await group(host, { joinRule: 'ask' })];
+    const me = await person();
+    const w = postgresGroupsMembershipWriter(database);
+    await w.join(me, pub);
+    await w.join(me, ask);
+    const before = [await count(pub), await count(ask)];
+    const left = await w.leave(me, pub);
+    const again = await w.leave(me, pub);
+    const withdrawn = await w.leave(me, ask);
+    const [row] = await owner<{ left_at: Date | null }[]>`
+      SELECT left_at FROM group_members WHERE group_id = ${pub} AND user_id = ${me}`;
+    expect({
+      before,
+      left: [result(left), result(again)],
+      withdrawn: result(withdrawn),
+      status: [await statusOf(pub, me), await statusOf(ask, me)],
+      leftAt: row!.left_at instanceof Date,
+      after: [await count(pub), await count(ask)],
+    }).toEqual({
+      before: [2, 1],
+      left: ['ok', 'ok'],
+      withdrawn: 'ok',
+      status: ['left', 'left'],
+      leftAt: true,
+      after: [1, 1],
+    });
+  });
+
   test('approve (count + 1, N32), decline (removed; may ask again), and the managers only', async () => {
     const host = await person();
     const ask = await group(host, { joinRule: 'ask' });

@@ -232,7 +232,7 @@ test.describe('command palette', () => {
     const palette = page.getByTestId('shell.palette');
     const input = palette.getByRole('combobox', { name: 'Search pages and actions' });
     await expect(input).toBeFocused();
-    await expect(palette.getByRole('option')).toHaveCount(55);
+    await expect(palette.getByRole('option')).toHaveCount(56);
     await input.fill('audit');
     await expect(palette.getByRole('option')).toHaveCount(1);
     await input.fill('re');
@@ -254,7 +254,7 @@ test.describe('command palette', () => {
     await opener.click();
     const palette = page.getByTestId('shell.palette');
     const status = palette.getByTestId('shell.palette.status');
-    await expect(status).toHaveText('Results: 55');
+    await expect(status).toHaveText('Results: 56');
     await palette.getByRole('combobox').fill('audit');
     await expect(status).toHaveText('Results: 1');
     await palette.getByRole('combobox').fill('zzzz');

@@ -151,7 +151,7 @@ describe.skipIf(!memberUrl || !ownerUrl)('group messages through the member logi
     });
   });
 
-  test('a post refused: outside the group, invite-only, paused, admins only, restricted, too long, blank, a reply elsewhere, a blocked owner', async () => {
+  test('rules 10–12: a post refused: outside the group, invite-only, paused, admins only (rule 10), restricted (rule 11), too long or blank (rule 12), a reply elsewhere, a blocked owner', async () => {
     const host = await person();
     const [member, outsider, restricted, admin, blockedOwner] = [
       await person(),
