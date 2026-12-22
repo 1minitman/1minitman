@@ -4,12 +4,16 @@ import {
   adminReasonOk,
   canDecide,
   decideBody,
+  draftFromMacro,
   draftProblems,
   emptyDraft,
+  fillNote,
+  macroUsable,
   offeredDecisions,
   reasonsFor,
   type AdminCaseDetail,
   type CaseReason,
+  type SafetyMacro,
 } from './case-decide';
 
 const reason = (over: Partial<CaseReason> & Pick<CaseReason, 'code'>): CaseReason => ({
@@ -165,5 +169,82 @@ describe('A14 decide panel (P-0789)', () => {
     expect(canDecide(item, '00000000-0000-4000-8000-000000000002')).toBe(false);
     expect(canDecide({ ...item, status: 'decided' }, me)).toBe(false);
     expect(canDecide({ ...item, pending_approval_id: 'x' } as never, me)).toBe(false);
+  });
+});
+
+const macro = (over: Partial<SafetyMacro>): SafetyMacro => ({
+  id: '0191a2b3-c4d5-7e6f-8a9b-9b0000000001',
+  domain: 'safety',
+  name: 'Harassment, first',
+  case_kinds: ['report'],
+  decision: 'suspend',
+  reason_code: 'harassment',
+  member_message_key: null,
+  duration_hours: 72,
+  restriction_scope: null,
+  note_template: 'Reported as {public_ref} about {nickname}',
+  is_active: true,
+  updated_at: '2026-12-20T10:00:00.000000Z',
+  ...over,
+});
+
+describe('safety macros in the decide panel (P-0790)', () => {
+  it('a macro is usable only when its reason still allows its decision, and a case can give it', () => {
+    expect(macroUsable(macro({}), REASONS)).toBe(true);
+    expect(macroUsable(macro({ decision: 'restrict', reason_code: 'minor' }), REASONS)).toBe(false);
+    expect(macroUsable(macro({ reason_code: 'gone' }), REASONS)).toBe(false);
+    expect(macroUsable(macro({ decision: 'approve_media' }), REASONS)).toBe(false);
+    expect(macroUsable(macro({ decision: null }), REASONS)).toBe(false);
+  });
+
+  it('the note fills {nickname} and {public_ref}: "Erased member" for an erased subject, empty off a report', () => {
+    const template = 'Reported as {public_ref} about {nickname}; {nickname} again';
+    expect(
+      fillNote(template, { nickname: 'Ada', erased: false, publicRef: 'R-1045' }, 'Erased member'),
+    ).toBe('Reported as R-1045 about Ada; Ada again');
+    expect(
+      fillNote(template, { nickname: 'Ada', erased: true, publicRef: null }, 'Erased member'),
+    ).toBe('Reported as  about Erased member; Erased member again');
+  });
+
+  it('a macro makes the draft, and the body names it; its own message wins over the reason’s', () => {
+    const draft = draftFromMacro(
+      macro({ member_message_key: 'sanction.message.custom' }),
+      'Reported as R-1045 about Ada',
+    );
+    expect(draft).toMatchObject({
+      decision: 'suspend',
+      reasonCode: 'harassment',
+      durationHours: '72',
+      scope: [],
+      macroId: '0191a2b3-c4d5-7e6f-8a9b-9b0000000001',
+    });
+    expect(draftProblems(draft, REASONS)).toEqual([]);
+    expect(decideBody(draft, REASONS, 'Checked the transcript')).toEqual({
+      decision: 'suspend',
+      reason_code: 'harassment',
+      member_message_key: 'sanction.message.custom',
+      note: 'Reported as R-1045 about Ada',
+      macro_id: '0191a2b3-c4d5-7e6f-8a9b-9b0000000001',
+      duration_hours: 72,
+      reason: 'Checked the transcript',
+    });
+  });
+
+  it('a macro’s message lets a reason without one act on the member; a restrict macro keeps its scope', () => {
+    const quiet = draftFromMacro(
+      macro({ decision: 'warn', reason_code: 'spam_quiet', member_message_key: 'm.k' }),
+      '',
+    );
+    expect(draftProblems(quiet, REASONS)).toEqual([]);
+    expect(quiet.durationHours).toBe('');
+    const restrict = draftFromMacro(
+      macro({ decision: 'restrict', restriction_scope: ['spotlight', 'discovery'] }),
+      '',
+    );
+    expect(decideBody(restrict, REASONS, 'Checked')).toMatchObject({
+      scope: ['discovery', 'spotlight'],
+      duration_hours: 72,
+    });
   });
 });

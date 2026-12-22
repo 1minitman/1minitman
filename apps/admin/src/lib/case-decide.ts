@@ -1,7 +1,8 @@
 import {
   type AdminCaseDetailSchema,
   type AdminCaseReasonSchema,
-  type CASE_DECISIONS,
+  type AdminMacroSchema,
+  CASE_DECISIONS,
   RESTRICTION_SCOPES,
 } from '@1minitman/contracts';
 import type { z } from 'zod';
@@ -18,6 +19,7 @@ export type AdminCaseDetail = z.infer<typeof AdminCaseDetailSchema>;
 export type CaseReason = z.infer<typeof AdminCaseReasonSchema>;
 export type CaseDecision = (typeof CASE_DECISIONS)[number];
 export type RestrictionScope = (typeof RESTRICTION_SCOPES)[number];
+export type SafetyMacro = z.infer<typeof AdminMacroSchema>;
 
 /** The decisions that act on the member: each sends the reason's member message (rule 15). */
 export const MEMBER_DECISIONS: ReadonlySet<CaseDecision> = new Set([
@@ -45,6 +47,10 @@ export interface DecideDraft {
   /** Asked for only after decide says the decision leaves the ladder. */
   offLadderReason: string;
   needsOffLadder: boolean;
+  /** P-0790: the macro the draft came from; dropped when the decision changes (GAP-MOD09-76). */
+  macroId: string | null;
+  /** The macro's own member message, when it sets one; else the reason's. */
+  macroMessageKey: string | null;
 }
 
 export const emptyDraft = (): DecideDraft => ({
@@ -55,6 +61,8 @@ export const emptyDraft = (): DecideDraft => ({
   note: '',
   offLadderReason: '',
   needsOffLadder: false,
+  macroId: null,
+  macroMessageKey: null,
 });
 
 /** The reasons a decision may give: those whose `allowed_actions` include it. */
@@ -80,7 +88,10 @@ export const draftProblems = (
   if (draft.decision === '') return ['decision'];
   const reason = reasonsFor(reasons, draft.decision).find((r) => r.code === draft.reasonCode);
   if (!reason) problems.push('reason_code');
-  else if (MEMBER_DECISIONS.has(draft.decision) && !reason.member_message_key) {
+  else if (
+    MEMBER_DECISIONS.has(draft.decision) &&
+    !(draft.macroMessageKey ?? reason.member_message_key)
+  ) {
     problems.push('no_member_message');
   }
   if (TIMED_DECISIONS.has(draft.decision) && draft.durationHours.trim() !== '') {
@@ -117,10 +128,11 @@ export const decideBody = (
   return {
     decision,
     reason_code: draft.reasonCode,
-    ...(MEMBER_DECISIONS.has(decision) && reason?.member_message_key
-      ? { member_message_key: reason.member_message_key }
+    ...(MEMBER_DECISIONS.has(decision) && (draft.macroMessageKey ?? reason?.member_message_key)
+      ? { member_message_key: draft.macroMessageKey ?? reason?.member_message_key }
       : {}),
     ...(note ? { note } : {}),
+    ...(draft.macroId ? { macro_id: draft.macroId } : {}),
     ...(TIMED_DECISIONS.has(decision) && draft.durationHours.trim() !== ''
       ? { duration_hours: Number(draft.durationHours.trim()) }
       : {}),
@@ -139,3 +151,44 @@ export const canDecide = (item: AdminCaseDetail, adminId: string | undefined) =>
   item.claimed_by?.admin_id === adminId &&
   item.status === 'claimed' &&
   !item.pending_approval_id;
+
+/**
+ * P-0790: a safety macro is usable here only if its decision is one a case can give and its
+ * reason still allows that decision (P-0807's list); a half-valid macro is never applied.
+ */
+export const macroUsable = (macro: SafetyMacro, reasons: readonly CaseReason[]): boolean => {
+  const decision = macro.decision as CaseDecision | null;
+  if (!decision || !(CASE_DECISIONS as readonly string[]).includes(decision)) return false;
+  return reasonsFor(reasons, decision).some((reason) => reason.code === macro.reason_code);
+};
+
+/** `{nickname}` and `{public_ref}` in a macro's note: "Erased member", empty off a report. */
+export const fillNote = (
+  template: string,
+  context: { nickname: string | null; erased: boolean; publicRef: string | null },
+  erasedLabel: string,
+): string =>
+  template
+    .split('{nickname}')
+    .join(context.erased ? erasedLabel : (context.nickname ?? ''))
+    .split('{public_ref}')
+    .join(context.publicRef ?? '');
+
+/**
+ * The draft a usable macro makes: its decision, reason, length, scope and filled note; its member
+ * message if it sets one. The reviewer's own reason is not part of a draft: they still type it.
+ */
+export const draftFromMacro = (macro: SafetyMacro, note: string): DecideDraft => ({
+  ...emptyDraft(),
+  decision: macro.decision as CaseDecision,
+  reasonCode: macro.reason_code ?? '',
+  durationHours:
+    macro.duration_hours !== null && TIMED_DECISIONS.has(macro.decision as CaseDecision)
+      ? String(macro.duration_hours)
+      : '',
+  scope:
+    macro.decision === 'restrict' && macro.restriction_scope ? [...macro.restriction_scope] : [],
+  note,
+  macroId: macro.id,
+  macroMessageKey: macro.member_message_key,
+});
