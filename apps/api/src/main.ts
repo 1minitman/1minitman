@@ -3,6 +3,7 @@ import {
   createIpRuleReads,
   registerIpRuleExecutors,
 } from './modules/network-rules';
+import { createTrafficStore } from './modules/network-traffic';
 import { createIpRuleCheck, postgresIpRuleLoader } from './platform/ip-rules';
 import { postgresIncidents } from './modules/network-incidents';
 import {
@@ -1331,6 +1332,7 @@ const app = createApp({
     networkIncidents: postgresIncidents(adminDatabase),
     networkIpRules: createIpRuleReads(adminDatabase),
     networkDetections: createDetectionStore(adminDatabase),
+    networkTraffic: createTrafficStore(adminDatabase),
     safetyReports: {
       reports: safetyReports,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
