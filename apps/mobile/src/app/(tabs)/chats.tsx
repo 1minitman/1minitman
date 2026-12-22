@@ -17,7 +17,6 @@ import {
 } from '@/lib/chats';
 import { messageKeyFor, toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
-import { useRefetchOnFocus } from '@/lib/intros';
 import { messageOr, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
@@ -58,8 +57,6 @@ export default function ChatsScreen() {
     refetchInterval: poll,
   });
   const entitlements = useQuery({ queryKey: ENTITLEMENTS_KEY, queryFn: profileCalls.entitlements });
-  // Back on the tab, the fresh row is read again; resume is the query client's (GAP-MOD08-59).
-  useRefetchOnFocus(fresh.refetch);
 
   // The socket's events read the lists again; a fresh first page drops the pages loaded after it.
   useEffect(() => {
