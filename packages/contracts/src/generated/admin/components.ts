@@ -114,6 +114,12 @@ export interface components {
         AdminSafetyReason: {
             reason: string;
         };
+        /** @enum {string} */
+        VenueCategory: "cafe" | "restaurant" | "gallery" | "park" | "mall" | "culture" | "other_public";
+        VenuePoint: {
+            latitude: number;
+            longitude: number;
+        };
         Health: {
             /** @enum {string} */
             status: "ok";
@@ -3556,6 +3562,57 @@ export interface components {
             trusted_contact_id?: string;
             reason: string;
         };
+        AdminMeetupEventsPage: {
+            items: components["schemas"]["AdminMeetupEvent"][];
+            next_cursor: string | null;
+        };
+        AdminMeetupEvent: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["MeetupKind"];
+            title: string;
+            cost_note: string | null;
+            /** Format: uuid */
+            created_by: string;
+            /** Format: uuid */
+            group_id: string | null;
+            venue: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                area: string | null;
+                category: components["schemas"]["VenueCategory"];
+                busy_hours_note: string | null;
+                location: components["schemas"]["VenuePoint"];
+            };
+            /** Format: date-time */
+            starts_at: string;
+            /** Format: date-time */
+            ends_at: string;
+            capacity: number | null;
+            join_rule: components["schemas"]["MeetupJoinRule"];
+            status: components["schemas"]["MeetupStatus"];
+            share_with_trusted: boolean;
+            /** Format: date-time */
+            invite_expires_at: string | null;
+            /** Format: date-time */
+            cancelled_at: string | null;
+            cancel_reason_code: components["schemas"]["MeetupCancelReason"];
+            going_count: number;
+        };
+        /** @enum {string} */
+        MeetupKind: "date" | "group";
+        /** @enum {string} */
+        MeetupJoinRule: "any_member" | "approve" | "verified_only";
+        /** @enum {string} */
+        MeetupStatus: "draft" | "proposed" | "accepted" | "new_time_suggested" | "scheduled" | "cancelled" | "completed" | "expired";
+        /** @enum {string|null} */
+        MeetupCancelReason: "unsafe_or_not_allowed" | "venue_unavailable" | "group_asked" | "group_removed" | "member_cancelled" | "other" | null;
+        AdminMeetupEventCancel: {
+            reason_code: components["schemas"]["MeetupCancelReason"];
+            note?: string;
+            reason: string;
+        };
         AdminExportPage: {
             items: components["schemas"]["AdminExport"][];
             next_cursor: string | null;
@@ -6870,6 +6927,87 @@ export interface components {
             /** Format: uuid */
             approver_id?: string;
         };
+        AdminNetworkRollups: {
+            /** Format: date-time */
+            from: string;
+            /** Format: date-time */
+            to: string;
+            /** @enum {string} */
+            bucket: "minute" | "hour" | "day";
+            /** @enum {string} */
+            group_by: "none" | "route" | "country" | "platform" | "status_class";
+            series: components["schemas"]["AdminNetworkRollupPoint"][];
+            totals: components["schemas"]["AdminNetworkRollupTotal"][];
+        };
+        /** @description Merged over minutes and groups: `p50_ms` is the requests-weighted mean of the minute medians (an approximation), `p95_ms` and `p99_ms` the highest minute value; none is an exact percentile of the range. */
+        AdminNetworkRollupPoint: {
+            requests: number;
+            errors: number;
+            rate_limited: number;
+            p50_ms: number | null;
+            p95_ms: number | null;
+            p99_ms: number | null;
+            /** Format: date-time */
+            bucket_start: string;
+            group: string | null;
+        };
+        /** @description Merged over minutes and groups: `p50_ms` is the requests-weighted mean of the minute medians (an approximation), `p95_ms` and `p99_ms` the highest minute value; none is an exact percentile of the range. */
+        AdminNetworkRollupTotal: {
+            requests: number;
+            errors: number;
+            rate_limited: number;
+            p50_ms: number | null;
+            p95_ms: number | null;
+            p99_ms: number | null;
+            group: string | null;
+        };
+        AdminNetworkSamplePage: {
+            items: components["schemas"]["AdminNetworkSample"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminNetworkSample: {
+            /** Format: date-time */
+            at: string;
+            method: string;
+            route_key: string;
+            status: number;
+            latency_ms: number;
+            platform: string | null;
+            app_version: string | null;
+            ip_prefix: string | null;
+            error_code: string | null;
+            country: string | null;
+            asn: number | null;
+            user_agent_family: string | null;
+        };
+        AdminNetworkTop: {
+            /** Format: date-time */
+            from: string;
+            /** Format: date-time */
+            to: string;
+            /** @enum {string} */
+            dimension: "ip_prefix" | "asn" | "country" | "route" | "user_agent";
+            items: components["schemas"]["AdminNetworkTopItem"][];
+        };
+        AdminNetworkTopItem: {
+            key: string;
+            requests: number;
+            errors: number;
+            rate_limited: number;
+            status_4xx: number;
+            status_5xx: number;
+            bytes_out: number;
+            risk: components["schemas"]["AdminNetworkRisk"];
+        };
+        AdminNetworkRisk: {
+            risky_ips: number;
+            max_risk_score: number | null;
+            any_vpn: boolean;
+            any_hosting: boolean;
+        } | null;
         AdminNetworkStreamEvent: {
             /** @enum {string} */
             type: "network.sample";
@@ -8519,6 +8657,47 @@ export interface components {
             converted_at: string | null;
             /** Format: date-time */
             cancelled_at: string | null;
+        };
+        AdminVenuesPage: {
+            items: components["schemas"]["AdminVenue"][];
+            next_cursor: string | null;
+        };
+        AdminVenue: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            area: string | null;
+            category: components["schemas"]["VenueCategory"];
+            busy_hours_note: string | null;
+            location: components["schemas"]["VenuePoint"];
+            google_place_id: string | null;
+            city_id: number | null;
+            tags: string[];
+            is_active: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        AdminVenueCreate: {
+            name: string;
+            area?: string;
+            city_id?: number;
+            category: components["schemas"]["VenueCategory"];
+            location: components["schemas"]["VenuePoint"];
+            busy_hours_note?: string;
+            google_place_id?: string;
+            reason: string;
+        };
+        AdminVenuePatch: {
+            name?: string;
+            area?: string | null;
+            city_id?: number | null;
+            category?: components["schemas"]["VenueCategory"];
+            location?: components["schemas"]["VenuePoint"];
+            busy_hours_note?: string | null;
+            is_active?: boolean;
+            reason: string;
         };
     };
     responses: never;

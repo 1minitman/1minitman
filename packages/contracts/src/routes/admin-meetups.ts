@@ -1,6 +1,6 @@
 import { createRoute } from '@hono/zod-openapi';
 import type { ProblemCode } from '../errors/registry';
-import { IdempotencyHeadersSchema } from '../schemas/headers';
+import { IdempotencyHeadersSchema, IfMatchHeadersSchema } from '../schemas/headers';
 import {
   AdminEscalationAcknowledgeSchema,
   AdminEscalationAssignSchema,
@@ -37,9 +37,10 @@ import { problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operation';
 // city); an escalation or event outside the admin's scope is 404. Every write takes an
 // Idempotency-Key and a reason (`safety.escalations` and `venues.manage` require one; an event
 // cancel is "+ reason") and writes its audit event. No route returns a precise location: a reveal
-// gives a number or the coarse area (rule 24). Not in the admin OpenAPI document until
-// MOD-13-API-09 and -10 mount them with their App. E rows (the P-0533 ruling, api-coordinator
-// 15 Dec 2026: MOD-01's admin gates walk every admin operation).
+// gives a number or the coarse area (rule 24). Each joins the admin OpenAPI document when its
+// handler task mounts it with its App. E row (the P-0533 ruling, api-coordinator 15 Dec 2026:
+// MOD-01's admin gates walk every admin operation): A15 by MOD-13-API-09, A18's events and venues
+// by MOD-13-API-10a (P-0849). `POST /venues/import` waits for the Places key (GAP-MOD13-30).
 
 const json = <T>(schema: T) => ({ content: { 'application/json': { schema } }, required: true });
 const body = <T>(schema: T) => ({ 'application/json': { schema } });
@@ -209,7 +210,7 @@ export const adminVenueDetailRoute = createRoute({
   request: { params: AdminVenueIdParamsSchema },
   responses: {
     ...problemResponses(...READ_PROBLEMS, 'not_found'),
-    200: { description: 'The venue.', content: body(AdminVenueSchema) },
+    200: { description: 'The venue, with its `ETag`.', content: body(AdminVenueSchema) },
   },
 });
 
@@ -223,7 +224,7 @@ export const adminVenueCreateRoute = createRoute({
   request: { headers: IdempotencyHeadersSchema, body: json(AdminVenueCreateSchema) },
   responses: {
     ...problemResponses(...WRITE_PROBLEMS),
-    201: { description: 'The venue.', content: body(AdminVenueSchema) },
+    201: { description: 'The venue, with its `ETag`.', content: body(AdminVenueSchema) },
   },
 });
 
@@ -233,15 +234,15 @@ export const adminVenuePatchRoute = createRoute({
   path: '/venues/{id}',
   summary: 'Edit or deactivate a venue (A18)',
   description:
-    '`is_active: false` deactivates (audit `venue.deactivate`); any other change is `venue.update`. Never `is_public_place` (rule 27).',
+    '`is_active: false` deactivates (audit `venue.deactivate`); any other change is `venue.update`. Never `is_public_place` (rule 27). `If-Match` carries the `ETag` of the read: 428 without it, 412 when the venue changed since.',
   request: {
     params: AdminVenueIdParamsSchema,
-    headers: IdempotencyHeadersSchema,
+    headers: IdempotencyHeadersSchema.extend(IfMatchHeadersSchema.shape),
     body: json(AdminVenuePatchSchema),
   },
   responses: {
-    ...problemResponses(...WRITE_PROBLEMS),
-    200: { description: 'The venue.', content: body(AdminVenueSchema) },
+    ...problemResponses(...WRITE_PROBLEMS, 'precondition_required', 'precondition_failed'),
+    200: { description: 'The venue, with its new `ETag`.', content: body(AdminVenueSchema) },
   },
 });
 

@@ -26,6 +26,8 @@ import {
 } from '../modules/groups';
 import {
   mountEscalationRoutes,
+  mountAdminEventsRoutes,
+  type AdminEvents,
   mountMeetupsRoutes,
   mountShareRoutes,
   type EscalationRoutesDeps,
@@ -225,6 +227,7 @@ import {
   type DetectionStore,
   type IpRuleReads,
 } from '../modules/network-rules';
+import { mountTrafficRoutes, type TrafficStore } from '../modules/network-traffic';
 import { mountNetworkStreamRoutes, type NetworkStream } from '../modules/network-live';
 import { mountRulePackRoutes, type RulePackSource } from '../modules/safety';
 import { mountTrialRoutes, type Trials } from '../modules/billing-trials';
@@ -480,6 +483,8 @@ export interface SurfaceDeps {
   networkIpRules?: IpRuleReads;
   /** MOD-17-API-04 (P-0781): detections and responses. Left out, the routes answer 503. */
   networkDetections?: DetectionStore;
+  /** MOD-17-API-03a (P-0844): the network reads. Left out, the routes answer 503. */
+  networkTraffic?: TrafficStore;
   /** MOD-17-API-03b (P-0845): the Live stream. Left out, the route answers 503. */
   networkLive?: NetworkStream;
   /**
@@ -496,6 +501,14 @@ export interface SurfaceDeps {
    */
   safetyDesk?: {
     escalations: Escalations;
+    scopesOf: EscalationRoutesDeps['scopesOf'];
+  };
+  /**
+   * MOD-13-API-10a (P-0849): A18 group events and venues. Left out, the routes exist and answer
+   * 503.
+   */
+  adminEvents?: {
+    events: AdminEvents;
     scopesOf: EscalationRoutesDeps['scopesOf'];
   };
   /**
@@ -1385,6 +1398,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       ...(deps.networkIpRules ? { reads: deps.networkIpRules } : {}),
       ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
     });
+    // MOD-17-API-03a (P-0844): the rollups, samples and top reads.
+    mountTrafficRoutes(router, {
+      guards: deps.auth.admin,
+      ...(deps.networkTraffic ? { traffic: deps.networkTraffic } : {}),
+    });
     // MOD-17-API-03b (P-0845): the Live stream of sampled requests.
     mountNetworkStreamRoutes(router, {
       guards: deps.auth.admin,
@@ -1411,6 +1429,13 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       idempotency: deps.idempotency,
       scopesOf: deps.safetyDesk?.scopesOf ?? noScopes,
       ...(deps.safetyDesk ? { escalations: deps.safetyDesk.escalations } : {}),
+    });
+    // MOD-13-API-10a (P-0849): A18 group events (list, cancel) and venues (list, read, add, edit).
+    mountAdminEventsRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      scopesOf: deps.adminEvents?.scopesOf ?? noScopes,
+      ...(deps.adminEvents ? { events: deps.adminEvents.events } : {}),
     });
     mountBadgeAdminRoutes(router, {
       guards: deps.auth.admin,

@@ -33,6 +33,7 @@ const FBI = 'apps/api/src/modules/meetups/feedback.integration.test.ts';
 const MU = 'apps/api/src/modules/meetups/meetups.test.ts';
 const MSI = 'apps/api/src/modules/meetups/meetups-store.integration.test.ts';
 const CON = 'packages/contracts/src/schemas/meetups.test.ts';
+const AEI = 'apps/api/src/modules/meetups/admin-events.integration.test.ts';
 
 const GATE_RULES: Record<number, Row> = {
   1: {
@@ -181,18 +182,22 @@ const GATE_RULES: Record<number, Row> = {
     ],
   },
   25: {
-    proof: [],
-    pending: "P-0849: A18's events list (MOD-13-API-10a); dates are never listed",
+    proof: [
+      `${AEI} › rule 25: the events list gives group meet-ups only, never a date, within the admin’s scopes`,
+    ],
   },
   26: {
-    proof: [],
+    proof: [
+      `${AEI} › rule 26: an admin cancel stores the admin, the reason code and the note, winds the event down (a pending proposal declined, a live share revoked, a scheduled check-in cancelled) and is audited with the members going; outside the scopes 404, once cancelled 409`,
+    ],
     pending:
-      "P-0849: A18's event cancel stores who and why and notifies the members (MOD-13-API-10a)",
+      "GAP-MOD13-06: rule 26's notify half is open: the members' notice of an admin cancel waits for the owner's wording (no placeholder copy, no inactive template); the members going are counted and audited (P-0849). The group's existing card shows the cancelled state",
   },
   27: {
-    proof: [`${CON} › venue writes can never say a venue is not a public place (rule 27)`],
-    pending:
-      'P-0849: the venue create and patch handlers (MOD-13-API-10a); the contract already refuses is_public_place false',
+    proof: [
+      `${CON} › venue writes can never say a venue is not a public place (rule 27)`,
+      `${AEI} › rule 27: a venue is always a public place: no is_public_place field is accepted, and the table’s CHECK refuses false`,
+    ],
   },
   28: {
     proof: [
@@ -224,9 +229,7 @@ const GATE_RULES: Record<number, Row> = {
 const PENDING: Record<number, string> = {
   11: 'GAP-MOD13-03',
   21: 'P-0851',
-  25: 'P-0849',
-  26: 'P-0849',
-  27: 'P-0849',
+  26: 'GAP-MOD13-06',
   29: 'P-0850',
 };
 
