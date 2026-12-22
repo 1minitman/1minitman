@@ -826,9 +826,6 @@ const variantSigner = exportsStorage
       ttlSeconds: () => platformConfig.remoteConfig.getOr('media.variant_url_ttl_seconds', 300),
     })
   : undefined;
-// P-0809 (TRX-584): chat attachments and intro voice notes, signed only for a member who may see
-// them (chat_media_variants(), migration 0230); null without storage. Photos wait for P-0825.
-const chatSigner = postgresChatSigner(database, variantSigner);
 // MOD-12-API-02/03: the Groups reads, shared by the create path's answer.
 const groupsReads = createGroupsReads({
   reader: postgresGroupsReader(database),
@@ -990,6 +987,10 @@ const pendingReplay = pendingReactionReplay(database, discovery.reactions, (erro
 // database, TRX-252), shared by the spec profile, the likes list and
 // the match views. Presence counts `online` only (TRX-238).
 const cardPhotoSigner = variantCardPhotoSigner(database, variantSigner);
+// P-0809 (TRX-584): chat attachments and intro voice notes, signed only for a member who may see
+// them (chat_media_variants(), migration 0230); P-0825 (TRX-599): the other member's shown main
+// photo through the cards' signer. Null without storage.
+const chatSigner = postgresChatSigner(database, variantSigner, cardPhotoSigner);
 const specConsent = databaseAppliedSpecConsent();
 const unreadBadge = redisUnreadBadge(redis);
 // The badge is a cached count: a failure to update it never fails the read (rule 23: no member data).
@@ -1436,7 +1437,7 @@ const app = createApp({
     // MOD-08-API-03 (TRX-247): intro open and message (one service, shared with the chat socket).
     memberIntros,
     // MOD-08-API-05 (TRX-255): the chat list and search, mounted; attachments signed (P-0809),
-    // photos wait for P-0825 (GAP-MOD08-62).
+    // shown photos signed (P-0825).
     memberGroups: groupsReads,
     memberGroupsMembership: createGroupsMembership({
       writer: postgresGroupsMembershipWriter(database),

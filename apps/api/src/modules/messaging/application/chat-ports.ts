@@ -11,8 +11,8 @@ export interface SignedMedia {
  * - `attachments`: chat attachments and intro voice notes, only those `viewerId` may see
  *   (`chat_media_variants()`, migration 0230, P-0809). The answer maps media id to URL; an id left
  *   out signs to null.
- * - `photo`: the other member's main photo (the chat list, search, the request card). Null until
- *   P-0825 (GAP-MOD08-62); the contract allows it.
+ * - `photo`: the other member's main photo (the chat list, search, the request card), only when
+ *   shown (P-0825); null otherwise, which the contract allows.
  */
 export interface ChatSigner {
   photo(input: { userId: string; mediaId: string }): Promise<string | null>;

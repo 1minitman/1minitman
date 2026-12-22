@@ -26,6 +26,10 @@ const mockShell: {
   barStyle?: { height: number; paddingTop: number };
 } = { screens: {} };
 
+// The socket has its own tests (P-0810).
+jest.mock('@/lib/realtime/realtime', () => ({
+  RealtimeProvider: ({ children }: { children: ReactNode }) => children,
+}));
 jest.mock('expo-router', () => {
   const Tabs = ({
     children,
