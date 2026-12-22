@@ -16,6 +16,7 @@ import { createRequestMetrics } from '../../platform/observability/request-metri
 import { testAppDeps } from '../../platform/observability/test-support';
 import { adminChannel, NETWORK_SAMPLES_CHANNEL } from '../../platform/realtime/channels';
 import { createMemoryRelay, type Relay } from '../../platform/realtime/relay';
+import type { AdminStreamFilter } from '../../platform/realtime/sse-hub';
 import { createAdminAccess, type AdminAccess } from '../admin-access';
 import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
 import { createLiveSamplePublisher, createNetworkStream } from './index';
@@ -109,7 +110,7 @@ describe.skipIf(!ready)('the Live stream on PostgreSQL sessions (MOD-17-API-03b)
   };
 
   /** The app with this relay, and a metrics recorder whose samples go through the publisher. */
-  const appWith = (relay: Relay, heartbeatMs = 50) => {
+  const appWith = (relay: Relay, heartbeatMs = 50, filter?: AdminStreamFilter) => {
     const publisher = createLiveSamplePublisher({
       relay,
       watchers: () => Promise.resolve(relay.channels().includes(NETWORK_SAMPLES_CHANNEL) ? 1 : 0),
@@ -119,7 +120,7 @@ describe.skipIf(!ready)('the Live stream on PostgreSQL sessions (MOD-17-API-03b)
     const metrics = createRequestMetrics({ random: () => 0, onSample: publisher.offer });
     const live = createNetworkStream({
       relay,
-      access: access.streamFilter,
+      access: filter ?? access.streamFilter,
       logger: quiet,
       heartbeatMs,
     });
@@ -329,6 +330,18 @@ describe.skipIf(!ready)('the Live stream on PostgreSQL sessions (MOD-17-API-03b)
       tx.execute(sql`DELETE FROM admin_role_permissions WHERE role_id = ${who.roleId}::uuid`),
     );
     expect(await ending).toBe(true);
+  });
+
+  test('rule 1 (#831 review): when the access check itself fails, the stream ends (fail closed)', async () => {
+    const failing: AdminStreamFilter = {
+      canReceive: () => Promise.reject(new Error('database down')),
+      isLast: () => false,
+    };
+    const setup = appWith(createMemoryRelay(quiet), 50, failing);
+    const res = await open(setup.app, '');
+    expect(res.status).toBe(200);
+    expect(await endsWithin(res, 2_000)).toBe(true);
+    expect(setup.live.streamCount()).toBe(0);
   });
 
   test('rule 1: the stream needs network.read; a relay that cannot subscribe is a 503, not an empty stream', async () => {
