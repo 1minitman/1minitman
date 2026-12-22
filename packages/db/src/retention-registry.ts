@@ -266,4 +266,14 @@ export const RETENTION_REGISTRY: readonly RetentionRule[] = [
     // `chat.client_ids_retention_days`), so its job is named (coordinator, 21 Dec 2026; P-0736).
     jobs: ['messages.purge'],
   }),
+  // Not a 1MM-DB-06 §5 row: group post idempotency keys (0134, GAP-MOD12-03), kept as
+  // message_client_ids are; `purge_messages()` deletes them on the same key since 0238 (P-0835).
+  {
+    id: 'group_message_client_ids',
+    data: 'group_message_client_ids',
+    keptFor: '7 days',
+    then: 'Deleted',
+    jobs: ['messages.purge'],
+    source: 'P-0835 (0134 comment, TRX-083; GAP-MOD12-14); not in 1MM-DB-06 §5',
+  },
 ];
