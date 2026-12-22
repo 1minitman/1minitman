@@ -11,6 +11,7 @@ import {
   trustedContactsListRoute,
   meetupCreateRoute,
   meetupDetailRoute,
+  meetupFeedbackRoute,
   meetupProposalRoute,
   meetupRsvpRoute,
   badgeLivenessResultRoute,
@@ -40,7 +41,8 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   // MOD-08-API-09
   // MOD-13-API-06 and -07 (MOD-13-API-01, P-0548); MOD-13-API-05 mounted the trusted contacts; MOD-13-API-02 mounted the venue search,
   // MOD-13-API-03 the meet-up create, read, answer, proposal and cancel, MOD-13-API-04 the
-  // check-in, snooze and help
+  // check-in, snooze and help, MOD-13-API-08 the feedback (P-0768). A meet-up route added to the
+  // contract before its handler lands here.
   ...MEETUP_MEMBER_ROUTES.filter(
     (route) =>
       !(
@@ -54,6 +56,7 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
           meetupCheckinRoute,
           meetupCheckinSnoozeRoute,
           safetyHelpRoute,
+          meetupFeedbackRoute,
           trustedContactsListRoute,
           trustedContactAddRoute,
           trustedContactRemoveRoute,

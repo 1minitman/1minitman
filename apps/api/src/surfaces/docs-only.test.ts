@@ -19,8 +19,7 @@ const EXPECTED = [
   // MOD-08-API-09
   // MOD-13-API-06 and -07 (MOD-13-API-01, P-0548); MOD-13-API-05 mounted the trusted contacts; MOD-13-API-02 mounted GET /v1/venues,
   // MOD-13-API-03 the meet-up create, read, answer, proposal and cancel, MOD-13-API-04 the
-  // check-in, snooze and help
-  'POST /v1/meetups/{id}/feedback',
+  // check-in, snooze and help, MOD-13-API-08 the feedback (P-0768)
 ];
 
 /** The docs-only public routes (MOD-13-API-01, P-0548). */
