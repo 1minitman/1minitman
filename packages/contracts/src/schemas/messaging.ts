@@ -241,6 +241,12 @@ export const IntroMessageSchema = z
     body: z.string().nullable(),
     media_id: z.uuid().nullable(),
     duration_ms: z.number().int().min(INTRO_VOICE_MIN_MS).max(INTRO_VOICE_CEILING_MS).nullable(),
+    /**
+     * The voice note's short-lived read URL and when it lapses (P-0809): null for text, and null
+     * when it cannot be signed (not processed, removed, or the members are blocked).
+     */
+    url: z.url().nullable(),
+    url_expires_at: z.iso.datetime().nullable(),
     created_at: z.iso.datetime(),
   })
   .openapi('IntroMessage');

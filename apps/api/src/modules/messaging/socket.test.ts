@@ -12,6 +12,7 @@ import {
 } from '../../platform/realtime/gateway';
 import { createMemoryRelay } from '../../platform/realtime/relay';
 import {
+  nullChatSigner,
   createMessageSender,
   messagingSocketEvents,
   registerMessagingSocketEvents,
@@ -271,7 +272,7 @@ describe('two gateway instances on one relay (the done-when)', () => {
     const sender = createMessageSender({
       store,
       reader,
-      signer: { sign: () => Promise.resolve(null) },
+      signer: nullChatSigner,
       entitlements,
       abuse: { evaluate: () => Promise.resolve({ matches: [], blocked: false }) },
       limit: () => Promise.resolve({ outcome: 'allowed' }),

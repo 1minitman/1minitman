@@ -87,6 +87,8 @@ const message = {
   body: 'Hi',
   media_id: null,
   duration_ms: null,
+  url: null,
+  url_expires_at: null,
   created_at: '2027-03-01T12:00:00.000Z',
 };
 

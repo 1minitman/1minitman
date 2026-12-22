@@ -1,12 +1,18 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { createDatabase, type Database } from '@1minitman/db';
+import { createDatabase, withMemberTx, type Database } from '@1minitman/db';
 import { withSharedTablesLock } from '@1minitman/db/test-support';
 import type { EntitlementResolver } from '@1minitman/entitlements';
 import { sql } from 'drizzle-orm';
 import { ProblemError } from '../../platform/errors';
 import { createLogger } from '../../platform/logger';
 import type { AbuseRuleEvaluator } from '../member-identity';
-import { createIntroService, type IntroPresence } from './index';
+import type { VariantSigner } from '../member-profile/infrastructure/variant-signer';
+import {
+  chatMediaSigning,
+  createIntroService,
+  postgresChatSigner,
+  type IntroPresence,
+} from './index';
 
 // Intro open and message on PostgreSQL as the member (MOD-08-API-03, P-0446, TRX-247; rules 1–3, 13,
 // 14), under the participant policies of TRX-243. Presence, frames, entitlements and the abuse
@@ -89,6 +95,15 @@ describe.skipIf(!memberUrl || !adminUrl)('intro open and message on PostgreSQL',
     },
   };
   const logger = createLogger('error');
+  // P-0809: a variant signer double; chat_media_variants() (0230) decides what reaches it.
+  const variants: VariantSigner = {
+    sign: ({ mediaId }) =>
+      Promise.resolve({
+        url: `https://media.test/${mediaId}`,
+        mime_type: 'audio/ogg',
+        expires_at: '2030-01-01T00:00:00.000Z',
+      }),
+  };
   let double = presenceDouble();
   const service = () =>
     createIntroService({
@@ -101,6 +116,7 @@ describe.skipIf(!memberUrl || !adminUrl)('intro open and message on PostgreSQL',
         return Promise.resolve();
       },
       logger,
+      signMedia: chatMediaSigning(variants),
     });
 
   beforeAll(() => {
@@ -510,6 +526,48 @@ describe.skipIf(!memberUrl || !adminUrl)('intro open and message on PostgreSQL',
       body: null,
       media_id: media,
       duration_ms: 8000,
+      // P-0809: signed for the sender through chat_media_variants() (0230).
+      url: `https://media.test/${media}`,
+      url_expires_at: '2030-01-01T00:00:00.000Z',
     });
+  });
+
+  test('P-0809: both members read the voice note with its URL; text has none; a member of no session signs nothing', async () => {
+    double = presenceDouble();
+    const i = await live();
+    const media = await voice(i.a);
+    await service().message(i.a, i.id, { kind: 'voice', media_id: media }, 'en');
+    await service().message(i.b, i.id, { kind: 'text', body: 'Hi there' }, 'en');
+    for (const reader of [i.a, i.b]) {
+      const messages = (await service().open(reader, i.id)).messages;
+      expect(messages.map((m) => [m.kind, m.url, m.url_expires_at])).toEqual([
+        ['voice', `https://media.test/${media}`, '2030-01-01T00:00:00.000Z'],
+        ['text', null, null],
+      ]);
+    }
+    // The definer, not the session read, decides: an outsider asking for the note gets nothing.
+    const outsider = await user();
+    const signed = await withMemberTx(database, outsider, (tx) =>
+      chatMediaSigning(variants)(tx, outsider, [media]),
+    );
+    expect(signed.size).toBe(0);
+  });
+
+  test('P-0809: the chat signer signs through the definer in the viewer’s own transaction; without storage nothing; photos wait for P-0825', async () => {
+    double = presenceDouble();
+    const i = await live();
+    const media = await voice(i.a);
+    await service().message(i.a, i.id, { kind: 'voice', media_id: media }, 'en');
+    const signer = postgresChatSigner(database, variants);
+    expect([...(await signer.attachments(i.b, [media, media]))]).toEqual([
+      [media, { url: `https://media.test/${media}`, expiresAt: '2030-01-01T00:00:00.000Z' }],
+    ]);
+    expect((await signer.attachments(await user(), [media])).size).toBe(0);
+    expect((await signer.attachments(i.b, [])).size).toBe(0);
+    expect((await postgresChatSigner(database, undefined).attachments(i.b, [media])).size).toBe(0);
+    // A rendition the variant signer cannot sign (still processing) is left out, never made up.
+    const unsigned = postgresChatSigner(database, { sign: () => Promise.resolve(null) });
+    expect((await unsigned.attachments(i.b, [media])).size).toBe(0);
+    expect(await signer.photo({ userId: i.a, mediaId: media })).toBeNull();
   });
 });

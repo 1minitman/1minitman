@@ -10,7 +10,9 @@ import {
 import type { EntitlementResolver } from '@1minitman/entitlements';
 import { sql } from 'drizzle-orm';
 import { ProblemError } from '../../../platform/errors';
+import type { SignedMedia } from '../application/chat-ports';
 import { messageSurface } from '../domain/send';
+import type { SignChatMedia } from './chat-media';
 import type { Logger } from '../../../platform/logger';
 import type { AbuseRuleEvaluator } from '../../member-identity';
 import {
@@ -72,6 +74,9 @@ export type IntroMessageView = {
   body: string | null;
   media_id: string | null;
   duration_ms: number | null;
+  /** The voice note's short-lived read URL (P-0809): null for text, or until it can be signed. */
+  url: string | null;
+  url_expires_at: string | null;
   created_at: string;
 };
 
@@ -129,6 +134,8 @@ export interface IntroServiceDeps {
   presence: IntroPresence;
   publish: PublishToUser;
   logger: Logger;
+  /** Signs a voice note for a member of its session (`chat_media_variants()`, P-0809). */
+  signMedia: SignChatMedia;
 }
 
 type SessionRow = {
@@ -182,10 +189,30 @@ const readSession = async (tx: Tx, memberId: string, sessionId: string): Promise
   return row;
 };
 
-const view = async (tx: Tx, memberId: string, row: SessionRow): Promise<IntroSessionView> => {
-  const messages = await tx.execute<IntroMessageView>(sql`
+/** A voice note's URL as the member reads it; null for text or when it is not signed. */
+const withUrl = <T extends { media_id: string | null }>(
+  message: T,
+  urls: ReadonlyMap<string, SignedMedia>,
+) => {
+  const signed = message.media_id ? urls.get(message.media_id) : undefined;
+  return { ...message, url: signed?.url ?? null, url_expires_at: signed?.expiresAt ?? null };
+};
+
+const view = async (
+  tx: Tx,
+  memberId: string,
+  row: SessionRow,
+  signMedia: SignChatMedia,
+): Promise<IntroSessionView> => {
+  const stored = await tx.execute<Omit<IntroMessageView, 'url' | 'url_expires_at'>>(sql`
     SELECT ${MESSAGE} FROM intro_messages WHERE intro_session_id = ${row.id}::uuid
      ORDER BY created_at, id`);
+  const urls = await signMedia(
+    tx,
+    memberId,
+    stored.flatMap((m) => (m.media_id ? [m.media_id] : [])),
+  );
+  const messages = stored.map((m) => withUrl(m, urls));
   const mine = sideOf(row, memberId) === 'a';
   return {
     id: row.id,
@@ -282,7 +309,7 @@ export const createIntroService = (deps: IntroServiceDeps): IntroService => {
           );
         }
         const row = await readSession(tx, memberId, sessionId);
-        return { opened, row, view: await view(tx, memberId, row) };
+        return { opened, row, view: await view(tx, memberId, row, deps.signMedia) };
       });
       const { row } = result;
       const frames: { userId: string; type: string; data: Record<string, unknown> }[] = [];
@@ -435,16 +462,20 @@ export const createIntroService = (deps: IntroServiceDeps): IntroService => {
           }
         }
         const m = sent.message;
-        return {
-          id: m.id,
-          intro_session_id: m.introSessionId,
-          sender_id: m.senderId,
-          kind: m.kind as IntroMessageView['kind'],
-          body: m.body,
-          media_id: m.mediaId,
-          duration_ms: m.durationMs,
-          created_at: new Date(m.createdAt).toISOString(),
-        };
+        const urls = await deps.signMedia(tx, memberId, m.mediaId ? [m.mediaId] : []);
+        return withUrl(
+          {
+            id: m.id,
+            intro_session_id: m.introSessionId,
+            sender_id: m.senderId,
+            kind: m.kind as IntroMessageView['kind'],
+            body: m.body,
+            media_id: m.mediaId,
+            duration_ms: m.durationMs,
+            created_at: new Date(m.createdAt).toISOString(),
+          },
+          urls,
+        );
       });
     },
 

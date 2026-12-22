@@ -11,6 +11,7 @@ import { createRouter } from '../../platform/http/router';
 import type { Logger } from '../../platform/logger';
 import type { AbuseRuleEvaluator } from '../member-identity';
 import {
+  nullChatSigner,
   abuseSurfaceFor,
   bodyHash,
   ChatStoreError,
@@ -121,7 +122,7 @@ const harness = (
   const sender = createMessageSender({
     store,
     reader,
-    signer: { sign: () => Promise.resolve(null) },
+    signer: nullChatSigner,
     entitlements,
     abuse: {
       evaluate: (check) => {
