@@ -19,6 +19,19 @@ jest.mock('@/lib/sentry', () => ({ reportError: jest.fn() }));
 const mockPlayer = { play: jest.fn(), pause: jest.fn(), seekTo: jest.fn(async () => {}) };
 const mockStatus = { playing: false };
 const mockSources: unknown[] = [];
+const mockVideo = { play: jest.fn(), pause: jest.fn(), muted: false, loop: true };
+const mockVideoSources: unknown[] = [];
+jest.mock('expo-video', () => {
+  const { View } = jest.requireActual('react-native');
+  return {
+    useVideoPlayer: (source: unknown, setup?: (player: typeof mockVideo) => void) => {
+      mockVideoSources.push(source);
+      setup?.(mockVideo);
+      return mockVideo;
+    },
+    VideoView: (props: Record<string, unknown>) => <View {...props} />,
+  };
+});
 jest.mock('expo-audio', () => ({
   useAudioPlayer: (source: unknown) => {
     mockSources.push(source);
@@ -94,6 +107,8 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockStatus.playing = false;
   mockSources.length = 0;
+  mockVideoSources.length = 0;
+  Object.assign(mockVideo, { muted: false, loop: true });
   for (const mock of [calls.spec, calls.hide, reactTo]) mock.mockReset();
   mockParams = { id: ID, tab: 'international' };
   entitlements.mockResolvedValue(plan(0));
@@ -299,6 +314,33 @@ describe('D4 a spec profile', () => {
     await fireEvent.press(await screen.findByTestId('spec.directSpec'));
     expect(mockRouter.push).toHaveBeenCalledWith(`/direct-spec/${ID}`);
     expect(screen.queryByTestId('spec.actions')).toBeNull();
+  });
+
+  it('the clip (P-0861): muted, never playing by itself, labelled with its length; none, nothing', async () => {
+    calls.spec.mockResolvedValue({
+      ...PROFILE,
+      clip: {
+        url: 'https://media.example.test/clip.mp4',
+        url_expires_at: '2026-12-22T13:00:00.000Z',
+        duration_ms: 12_400,
+      },
+    });
+    await open();
+    await screen.findByText('Amaka, 27');
+    expect(mockVideoSources).toContain('https://media.example.test/clip.mp4');
+    expect(mockVideo.muted).toBe(true);
+    expect(mockVideo.loop).toBe(false);
+    expect(mockVideo.play).not.toHaveBeenCalled();
+    expect(screen.getByTestId('spec.clip.video').props.nativeControls).toBe(true);
+    expect(screen.getByTestId('spec.clip.label')).toHaveTextContent("Amaka's clip, 13 s");
+    expect(screen.getByTestId('spec.clip.video').props.accessibilityLabel).toBe(
+      "Amaka's clip, 13 s",
+    );
+    await screen.unmount();
+    calls.spec.mockResolvedValue(PROFILE);
+    await open();
+    await screen.findByText('Amaka, 27');
+    expect(screen.queryByTestId('spec.clip')).toBeNull();
   });
 
   it('Block and Report open H4 and H3 for this person, from this surface (P-0750)', async () => {
