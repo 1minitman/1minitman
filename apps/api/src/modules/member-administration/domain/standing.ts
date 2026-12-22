@@ -42,15 +42,19 @@ export const appealWindowOpen = (createdAt: string, windowDays: number, now: Dat
   now.getTime() < appealUntil(createdAt, windowDays).getTime();
 
 /**
- * What H6 and AS1 offer (GAP-MOD05-02's allow-list): suspended and banned members can download
- * their data, get help and sign out; a restricted member gets help; `appeal` leads when allowed.
+ * What H6, AS1 and AS2 offer (GAP-MOD05-02's allow-list): suspended and banned members can
+ * download their data, get help and sign out; a restricted member gets help; active and restricted
+ * members may delete their account (AS2, P-0801; GAP-MOD16-33: `POST /v1/me/deletion` takes only
+ * those two, the others ask through a privacy request); `appeal` leads when allowed.
  */
 export const actionsFor = (status: AccountStatus, canAppeal: boolean): StandingAction[] => {
   const base: StandingAction[] =
     status === 'suspended' || status === 'banned'
       ? ['export', 'help', 'sign_out']
       : status === 'restricted'
-        ? ['help']
-        : [];
+        ? ['help', 'delete']
+        : status === 'active'
+          ? ['delete']
+          : [];
   return canAppeal ? ['appeal', ...base] : base;
 };
