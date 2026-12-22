@@ -235,6 +235,22 @@ describe.skipIf(!databaseTestsReady)('billing.disputes_sync and dispute decision
     expect((await dispute(cb.id))?.status).toBe('lost');
   });
 
+  test('rule 23 (P-0818): a lost dispute never restricts the member by itself: no restriction, the account as it was', async () => {
+    const a = await paid();
+    const cb = chargeback(a.flw, 'initiated');
+    only(cb.id);
+    await sync();
+    shown.set(cb.id, { ...cb, status: 'lost', dueDate: null });
+    await sync();
+    expect((await dispute(cb.id))?.status).toBe('lost');
+    const [restrictions] = await owner<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM account_restrictions WHERE user_id = ${a.user}::uuid`;
+    expect(restrictions!.n).toBe(0);
+    const [account] = await owner<{ status: string }[]>`
+      SELECT status::text AS status FROM users WHERE id = ${a.user}::uuid`;
+    expect(account!.status).toBe('active');
+  });
+
   test('an open dispute within a day of its due date alerts once; later or applied ones do not', async () => {
     const soon = chargeback((await paid()).flw, 'initiated', { dueDate: inHours(12) });
     const later = chargeback((await paid()).flw, 'initiated', { dueDate: inHours(72) });

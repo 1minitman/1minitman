@@ -174,7 +174,7 @@ describe.skipIf(!ready)('billing and revenue exports', () => {
     }
   });
 
-  test('A23 revenue: daily totals only, never a member row', async () => {
+  test('rule 16: A23 revenue: daily totals in US cents only, never a member row; the production view leaves sandbox out', async () => {
     const id = await queue('A23', 'revenue_daily', { ...RANGE, include_sandbox: true });
     await build();
     expect(await exportRow(id)).toMatchObject({
