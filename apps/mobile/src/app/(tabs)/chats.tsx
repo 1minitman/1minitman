@@ -1,4 +1,4 @@
-import { Button, Skeleton, Text } from '@1minitman/ui-native';
+import { Button, Skeleton, Text, TextField } from '@1minitman/ui-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
@@ -22,6 +22,7 @@ import { messageOr, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
 import { realtime, useRealtimePoll } from '@/lib/realtime/realtime';
+import { SEARCH_MIN, searchKey, threadCalls, type SearchHit } from '@/lib/thread';
 import { usePreferencesStore } from '@/stores/preferences';
 
 /**
@@ -32,9 +33,14 @@ import { usePreferencesStore } from '@/stores/preferences';
  * matches yet, or matches but no chats (under the fresh row). Offline keeps the last list read,
  * with its age; the ES5 banner says the rest. The socket refetches on its events and while it is
  * down the lists poll (P-0810). The Black Badge line shows without `chat.full`; its button waits
- * for D15. Not yet: opening a conversation (D9, P-0813), search (with D9), the requests entry
- * (H7, P-0815), presence (no event in the contract) and the groups row (MOD-12).
+ * for D15. A row opens its thread (D9, P-0813). Search (P-0813) finds names and messages across
+ * the member's conversations (`GET /v1/conversations/search`, from two characters, after a short
+ * pause); a hit opens its thread at the newest message. Not yet: the requests entry (H7, P-0815),
+ * presence (no event in the contract) and the groups row (MOD-12).
  */
+/** Search waits for a pause in typing before asking the API. */
+const SEARCH_PAUSE_MS = 300;
+
 export default function ChatsScreen() {
   const t = useTranslate();
   const locale = usePreferencesStore((state) => state.locale);
@@ -46,6 +52,18 @@ export default function ChatsScreen() {
   );
   const [moreFailed, setMoreFailed] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [query, setQuery] = useState('');
+  const [searched, setSearched] = useState('');
+  useEffect(() => {
+    const timer = setTimeout(() => setSearched(query.trim()), SEARCH_PAUSE_MS);
+    return () => clearTimeout(timer);
+  }, [query]);
+  const searching = searched.length >= SEARCH_MIN;
+  const search = useQuery({
+    queryKey: searchKey(searched),
+    queryFn: () => threadCalls.search(searched),
+    enabled: searching,
+  });
 
   const page = useQuery({
     queryKey: CONVERSATIONS_KEY,
@@ -98,7 +116,45 @@ export default function ChatsScreen() {
     }
   };
 
+  const results = () => {
+    if (search.isPending) {
+      return (
+        <View testID="chats.search.loading">
+          <Skeleton className="h-16 w-full rounded" />
+        </View>
+      );
+    }
+    if (search.error) {
+      return (
+        <ErrorText testID="chats.search.error">
+          {messageOr(t, messageKeyFor(toAppError(search.error)), 'error.internal')}
+        </ErrorText>
+      );
+    }
+    const hits = search.data?.items ?? [];
+    if (hits.length === 0) {
+      return (
+        <Text muted testID="chats.search.none">
+          {fillMessage(t('chats.search.none'), { query: searched })}
+        </Text>
+      );
+    }
+    return (
+      <View testID="chats.search.results">
+        {hits.map((hit) => (
+          <SearchRow
+            key={`${hit.conversation_id}.${hit.message_id ?? 'name'}`}
+            hit={hit}
+            now={search.dataUpdatedAt}
+            locale={locale}
+          />
+        ))}
+      </View>
+    );
+  };
+
   const conversations = () => {
+    if (searching) return results();
     if (page.isPending) {
       return (
         <View className="gap-3" testID="chats.loading">
@@ -178,7 +234,17 @@ export default function ChatsScreen() {
             {t('chats.upsell')}
           </Text>
         ) : null}
-        {matches.length > 0 ? (
+        <View className="mt-3">
+          <TextField
+            label={t('chats.search')}
+            value={query}
+            onChangeText={setQuery}
+            autoCorrect={false}
+            returnKeyType="search"
+            testID="chats-search"
+          />
+        </View>
+        {matches.length > 0 && !searching ? (
           <View className="mt-4 gap-2" testID="chats.fresh">
             <Text variant="label" muted>
               {t('chats.fresh')}
@@ -229,23 +295,59 @@ const FreshTile = ({ match, now }: { match: FreshMatch; now: number }) => {
   );
 };
 
+/** A search hit: the conversation's name and, for a message hit, the message and its time. */
+const SearchRow = ({ hit, now, locale }: { hit: SearchHit; now: number; locale: string }) => {
+  const t = useTranslate();
+  const router = useRouter();
+  const name = hit.other_nickname ?? t('chats.hiddenMember');
+  const time = hit.message_created_at ? rowTime(hit.message_created_at, now, locale) : null;
+  const label = [name, hit.message_preview, time].filter(Boolean).join(', ');
+  return (
+    <Pressable
+      className="min-h-16 justify-center gap-0.5 border-b border-border py-3"
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={() => router.push(`/chat/${hit.conversation_id}`)}
+      testID={`chats.hit.${hit.conversation_id}.${hit.message_id ?? 'name'}`}
+    >
+      <View className="flex-row items-center gap-2">
+        <Text className="flex-1 font-title" numberOfLines={1}>
+          {name}
+        </Text>
+        {time ? (
+          <Text variant="caption" muted>
+            {time}
+          </Text>
+        ) : null}
+      </View>
+      {hit.message_preview ? (
+        <Text variant="body-sm" muted numberOfLines={2}>
+          {hit.message_preview}
+        </Text>
+      ) : null}
+    </Pressable>
+  );
+};
+
 /**
  * A conversation: name (a placeholder when hidden or blocked), photo, last message, time, unread
- * count, muted, read-only. Read as one element with name, unread count and time (PLAN §6); it
- * becomes a button with D9 (P-0813).
+ * count, muted, read-only. A button read as one element with name, unread count and time
+ * (PLAN §6); it opens the thread (D9).
  */
 const ChatRow = ({ row, now, locale }: { row: ConversationRow; now: number; locale: string }) => {
   const t = useTranslate();
+  const router = useRouter();
   const name = row.other_nickname ?? t('chats.hiddenMember');
   const time = row.last_message_at ? rowTime(row.last_message_at, now, locale) : null;
   const unread =
     row.unread_count > 0 ? fillMessage(t('chats.unread'), { count: row.unread_count }) : null;
   const label = [name, unread, time].filter(Boolean).join(', ');
   return (
-    <View
+    <Pressable
       className="min-h-16 flex-row items-center gap-3 border-b border-border py-3"
-      accessible
+      accessibilityRole="button"
       accessibilityLabel={label}
+      onPress={() => router.push(`/chat/${row.conversation_id}`)}
       testID={`chats.row.${row.conversation_id}`}
     >
       <View className="h-12 w-12 overflow-hidden rounded-full bg-border">
@@ -292,6 +394,6 @@ const ChatRow = ({ row, now, locale }: { row: ConversationRow; now: number; loca
           ) : null}
         </View>
       </View>
-    </View>
+    </Pressable>
   );
 };
