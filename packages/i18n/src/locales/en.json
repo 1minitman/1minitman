@@ -5270,5 +5270,11 @@
   "intro.voice.theirs": "{name}'s voice note",
   "intro.voice.mine": "Your voice note",
   "intro.voice.processing": "Getting your voice note ready…",
-  "intro.voice.stillProcessing": "Your voice note is still being checked. Try again in a moment."
+  "intro.voice.stillProcessing": "Your voice note is still being checked. Try again in a moment.",
+  "chat.effect.open": "Add an effect",
+  "chat.effect.chosen": "Effect: {name}",
+  "chat.effect.none": "No effect",
+  "chat.effect.tag": "✨ {name}",
+  "chat.effect.generic": "Effect",
+  "chat.effect.refused": "That effect isn't available. Your message wasn't sent; send it again without it."
 }
