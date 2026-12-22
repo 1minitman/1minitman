@@ -50,6 +50,16 @@ const fromRow = (row: Row): MemberPrivacyRequest => ({
 
 const COLUMNS = sql`public_ref, kind::text AS kind, field, status, created_at, due_at, completed_at`;
 
+/** Every message along the error's `cause` chain: drizzle wraps the database error as its cause. */
+const messagesOf = (error: unknown): string => {
+  const out: string[] = [];
+  for (let e: unknown = error; e; e = (e as { cause?: unknown }).cause) {
+    const message = (e as { message?: unknown }).message;
+    if (typeof message === 'string') out.push(message);
+  }
+  return out.join('\n');
+};
+
 /**
  * The answer for a refusal of open_member_privacy_request(): P0001 is 409 `privacy_request_open`;
  * 55000 is a missing `privacy.sla_days` key (503) or an account state the guard let through just
@@ -61,7 +71,7 @@ export const privacyRequestRefusal = (error: unknown): ProblemError | null => {
     case 'P0001':
       return new ProblemError('privacy_request_open');
     case '55000':
-      return String((error as { message?: unknown }).message ?? '').includes('sla missing')
+      return messagesOf(error).includes('sla missing')
         ? new ProblemError('dependency_unavailable', { detail: 'privacy.sla_days is not set' })
         : new ProblemError('deletion_state');
     case '22023':

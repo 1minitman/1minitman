@@ -200,4 +200,15 @@ describe('the store refusals (migration 0233)', () => {
     expect(refusal('22023', 'field')).toBe('validation');
     expect(refusal('42501')).toBeUndefined();
   });
+
+  test("the database error inside drizzle's wrapper (its cause) is read too (reviewer, #794)", () => {
+    const wrapped = (message: string) =>
+      privacyRequestRefusal(
+        Object.assign(new Error('Failed query: select … params: …'), {
+          cause: Object.assign(new Error(message), { code: '55000' }),
+        }),
+      )?.code;
+    expect(wrapped('sla missing')).toBe('dependency_unavailable');
+    expect(wrapped('account state')).toBe('deletion_state');
+  });
 });

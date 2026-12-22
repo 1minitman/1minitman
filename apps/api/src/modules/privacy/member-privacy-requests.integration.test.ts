@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
+import { withRemoteConfigForTest } from '@1minitman/db/test-support';
 import { sql } from 'drizzle-orm';
 import { ProblemError } from '../../platform/errors';
 import { postgresMemberPrivacyRequests } from './index';
@@ -86,5 +87,15 @@ describe.skipIf(!ready)('member privacy requests on PostgreSQL (P-0802)', () => 
       UPDATE users SET status = 'deletion_pending', deletion_scheduled_for = now() + interval '14 days'
        WHERE id = ${id}::uuid`);
     expect(await codeOf(store.open(id, { kind: 'access', field: null }))).toBe('deletion_state');
+  });
+
+  test('a missing privacy.sla_days key is 503 dependency_unavailable and opens nothing (reviewer, #794)', async () => {
+    const store = postgresMemberPrivacyRequests(member);
+    const id = await addMember();
+    const code = await withRemoteConfigForTest({ 'privacy.sla_days.object': null }, () =>
+      codeOf(store.open(id, { kind: 'object', field: null })),
+    );
+    expect(code).toBe('dependency_unavailable');
+    expect(await store.list(id)).toEqual([]);
   });
 });
