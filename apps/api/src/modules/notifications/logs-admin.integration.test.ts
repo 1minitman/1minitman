@@ -317,7 +317,7 @@ describe.skipIf(!url)('the A26 log API on PostgreSQL', () => {
       expect(body.items.find((item) => item.id === rows.notObject)!.param_keys).toEqual([]);
     });
 
-    test('a window: from inclusive, to exclusive, at most 90 days back', async () => {
+    test('rule 20: a window: from inclusive, to exclusive, at most 90 days back', async () => {
       const wider = await logs(`from=${encodeURIComponent(ago(24 * 89))}&limit=100`);
       expect(ids(wider)).toContain(rows.yesterday);
       expect(ids(wider)).not.toContain(rows.ancient);

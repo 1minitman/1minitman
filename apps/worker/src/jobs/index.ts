@@ -81,6 +81,7 @@ import { placeholderTranscriber } from '../media/transcriber';
 import { deliverySettingsFromProcess } from '../notifications/settings';
 import { createNotificationsDeliver } from './notifications-deliver';
 import { partitionsEnsure } from './partitions-ensure';
+import { ipRollupsPurge } from './ip-rollups-purge';
 import { partitionsRetain } from './partitions-retain';
 import { restrictionsExpire } from './restrictions-expire';
 import { createVendorHealth } from './vendor-health';
@@ -164,6 +165,7 @@ export const jobs: JobDefinition[] = [
   quotaReset,
   partitionsEnsure,
   partitionsRetain,
+  ipRollupsPurge,
   // Settings are read when the job runs, so a worker without them still starts.
   createBackupsDump({
     settings: backupSettingsFromProcess,

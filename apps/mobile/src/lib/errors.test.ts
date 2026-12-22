@@ -6,6 +6,7 @@ import {
   messageKeyFor,
   shouldReport,
   toAppError,
+  withoutCause,
 } from './errors';
 
 const problem = (reason: string, status: number, extra: Record<string, unknown> = {}) => ({
@@ -54,6 +55,18 @@ describe('errorFromResponse', () => {
       errorFromResponse(422, problem('code_wrong', 422, { tries_left: 3 }), null).triesLeft,
     ).toBe(3);
     expect(errorFromResponse(410, problem('code_expired', 410), null).triesLeft).toBeNull();
+  });
+
+  it('carries a quota’s limit and use (P-0815), and null when the problem has none', () => {
+    const quota = errorFromResponse(
+      402,
+      problem('quota_exhausted', 402, { limit: 20, used: 20 }),
+      null,
+    );
+    expect([quota.limit, quota.used]).toEqual([20, 20]);
+    expect(withoutCause(Object.assign(quota, { cause: new Error('x') })).limit).toBe(20);
+    const none = errorFromResponse(410, problem('code_expired', 410), null);
+    expect([none.limit, none.used]).toEqual([null, null]);
   });
 
   it('treats a code from a newer API by status class and never crashes', () => {

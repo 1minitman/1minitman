@@ -7,6 +7,7 @@ import type {
   ChatRow,
   MediaRow,
   MessageRow,
+  OtherMemberRow,
   ParticipantRow,
   Position,
   SearchHitRow,
@@ -110,6 +111,7 @@ export const postgresChatReader = (database: Database): ChatReader => {
         const sortKey = sql`coalesce(v.last_message_at, 'epoch'::timestamptz)`;
         const found = await rows<{
           conversation_id: string;
+          match_id: string | null;
           kind: string;
           state: string;
           other_user_id: string;
@@ -126,6 +128,7 @@ export const postgresChatReader = (database: Database): ChatReader => {
           tx,
           sql`
           SELECT v.conversation_id::text AS conversation_id, v.kind::text AS kind,
+                 cv.match_id::text AS match_id,
                  v.state::text AS state, v.other_user_id::text AS other_user_id, v.other_nickname,
                  ${usablePhoto(sql`v.other_main_photo_id`)} AS photo,
                  ${iso(sql`v.last_message_at`)} AS last_message_at, v.last_message_preview,
@@ -133,6 +136,7 @@ export const postgresChatReader = (database: Database): ChatReader => {
                  coalesce(v.muted_until > now(), false) AS muted, v.read_only_reason,
                  ${micros(sortKey)} AS sort_key
             FROM v_chat_list v
+            JOIN conversations cv ON cv.id = v.conversation_id
            WHERE v.user_id = ${memberId}::uuid
              ${olderThan(sortKey, sql`v.conversation_id`, after)}
            ORDER BY ${sortKey} DESC, v.conversation_id DESC
@@ -141,6 +145,7 @@ export const postgresChatReader = (database: Database): ChatReader => {
         return found.map((r): ChatRow => ({
           conversationId: r.conversation_id,
           kind: r.kind,
+          matchId: r.match_id,
           state: r.state,
           otherUserId: r.other_user_id,
           otherNickname: r.other_nickname,
@@ -223,6 +228,41 @@ export const postgresChatReader = (database: Database): ChatReader => {
           sortKey: r.sort_key,
           sortId: r.sort_id,
         }));
+      }),
+
+    other: (memberId, conversationId) =>
+      as(memberId, async (tx) => {
+        const [row] = await rows<{
+          match_id: string | null;
+          user_id: string;
+          nickname: string | null;
+          photo: string | null;
+          is_verified: boolean;
+        }>(
+          tx,
+          sql`
+          -- P-0837: the profile join applies profiles_read (hidden, a block either way, erased),
+          -- as v_chat_list does; verification is shown only with a readable profile.
+          SELECT c.match_id::text AS match_id, o.id::text AS user_id, p.nickname,
+                 ${usablePhoto(sql`pm.media_id`)} AS photo,
+                 coalesce(p.user_id IS NOT NULL AND u.is_verified, false) AS is_verified
+            FROM conversation_participants cp
+            JOIN conversations c ON c.id = cp.conversation_id
+            CROSS JOIN LATERAL (SELECT CASE WHEN c.user_a = cp.user_id THEN c.user_b
+                                            ELSE c.user_a END AS id) o
+            LEFT JOIN profiles p ON p.user_id = o.id
+            LEFT JOIN profile_media pm ON pm.user_id = p.user_id AND pm.is_main
+            LEFT JOIN users u ON u.id = o.id
+           WHERE cp.conversation_id = ${conversationId}::uuid AND cp.user_id = ${memberId}::uuid`,
+        );
+        if (!row) return null;
+        return {
+          matchId: row.match_id,
+          userId: row.user_id,
+          nickname: row.nickname,
+          mainPhotoMediaId: row.photo,
+          isVerified: row.is_verified === true,
+        } satisfies OtherMemberRow;
       }),
 
     participant: (memberId, conversationId) =>

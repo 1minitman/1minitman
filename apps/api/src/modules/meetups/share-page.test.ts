@@ -86,7 +86,7 @@ const appWith = (page: SharePage | undefined, rateLimits = limits()) => {
 };
 
 describe('LG5: the trusted contact’s page', () => {
-  test('a live share: 200 with exactly the view’s fields, no-store, the hash looked up and one view counted', async () => {
+  test('rule 18: a live share: 200 with exactly the view’s fields, no-store, the hash looked up and one view counted', async () => {
     const { token, hash } = mintShareToken();
     const { store, seen } = fake(row());
     const res = await appWith(createSharePage({ store })).request(`/public/v1/share/${token}`);
@@ -111,7 +111,7 @@ describe('LG5: the trusted contact’s page', () => {
     expect(seen).toEqual({ view: [hash.toString('hex')], viewed: [hash.toString('hex')] });
   });
 
-  test('after a missed check-in: the kind, the member’s number and the coarse area the view gives', async () => {
+  test('rule 18: after a missed check-in: the kind, the member’s number and the coarse area the view gives', async () => {
     const { token } = mintShareToken();
     const { store } = fake(
       row({
@@ -164,7 +164,7 @@ describe('LG5: the trusted contact’s page', () => {
     expect(last!.headers.get('cache-control')).toBe('no-store');
   });
 
-  test('without the service the page answers 503; the token is never logged', async () => {
+  test('rule 28: without the service the page answers 503; the token is never logged', async () => {
     const { token } = mintShareToken();
     const res = await appWith(undefined).request(`/public/v1/share/${token}`);
     expect(res.status).toBe(503);

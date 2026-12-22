@@ -122,7 +122,7 @@ describe.skipIf(!memberUrl || !ownerUrl)('the newsletter on PostgreSQL', () => {
       (error: unknown) => (error as { code?: string }).code ?? 'error',
     );
 
-  test('sign-up → confirm → preferences → unsubscribe, with nothing stored in clear', async () => {
+  test('rule 21: sign-up → confirm → preferences → unsubscribe, with nothing stored in clear', async () => {
     await signup(1);
     expect(await row(1)).toMatchObject({
       status: 'pending',

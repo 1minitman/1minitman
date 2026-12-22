@@ -36,6 +36,8 @@ export const pageOf = (items: Message[], over: Partial<ThreadPage> = {}): Thread
     unread_count: 0,
     last_read_message_id: null,
   },
+  match_id: null,
+  other: null,
   items,
   next_before: null,
   read_watermark: null,

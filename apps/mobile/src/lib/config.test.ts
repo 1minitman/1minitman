@@ -87,7 +87,10 @@ describe('the start-up step (P-0714)', () => {
     expect(fetch).toHaveBeenCalledWith(expect.objectContaining({ signed: false }));
     expect(useConfigStore.getState()).toMatchObject({ source: 'network', config: CONFIG() });
     expect(kv.get(CONFIG_CACHE)).toMatchObject({ appVersion: appInfo.version, config: CONFIG() });
-    expect(useFlagsStore.getState().flags).toEqual({ 'groups.enabled': false });
+    expect(useFlagsStore.getState().flags).toEqual({
+      'groups.enabled': false,
+      'calls.enabled': false,
+    });
   });
 
   test('a failure with nothing cached is the start-up failure', async () => {
