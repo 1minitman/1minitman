@@ -72,6 +72,12 @@ export const AdminCmsMediaSchema = z
     expires_at: z.iso.datetime({ offset: true }).nullable(),
     archived_at: z.iso.datetime({ offset: true }).nullable(),
     status: z.enum(CMS_MEDIA_STATUSES),
+    /** P-0857 (0255): when `cms.media.process` made the renditions or re-checked the file. */
+    processed_at: z.iso.datetime({ offset: true }).nullable(),
+    /** Processing attempts so far; at 3 the job gives up until the item is re-queued. */
+    processing_attempts: z.int().min(0).max(3),
+    /** The last failure as a short code (`object_missing`, `signature_mismatch`, ...). */
+    last_error: z.string().nullable(),
     version: z.int().min(1),
     etag: z.string(),
     uploaded_by: z.uuid().nullable(),

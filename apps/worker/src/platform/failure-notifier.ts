@@ -53,3 +53,54 @@ export const postgresFailureNotifier = (database: Database): FailureNotifier => 
     return { notified: rows.length };
   },
 });
+
+/** P-0857 (TRX-631, ruling Q4): a library file's licence or consent expired under live content. */
+export const MEDIA_EXPIRED_TYPE = 'cms.media_expired';
+/** Who hears of an item with no active last editor: those who may publish it again. */
+export const MEDIA_EXPIRED_FALLBACK_PERMISSION = 'content.publish';
+
+export interface MediaExpiry {
+  entityType: string;
+  entityId: string;
+  mediaId: string;
+  /** `unpublished`: body use took the item down; `image_hidden`: a hero or Open Graph image. */
+  action: 'unpublished' | 'image_hidden';
+  /** The item's last editor (`updated_by`); null or inactive: every `content.publish` holder. */
+  editorId: string | null;
+}
+
+/**
+ * Writes the `cms.media_expired` notification [ADM A04]: to the item's last editor while active,
+ * else to every active `content.publish` holder. Ids only, never a file name. One per media, item
+ * and action, however often `media.expiry` finds it.
+ */
+export const notifyMediaExpired = async (
+  database: Database,
+  expiry: MediaExpiry,
+): Promise<{ notified: number }> => {
+  const dedupeKey = `${MEDIA_EXPIRED_TYPE}:${expiry.mediaId}:${expiry.entityType}:${expiry.entityId}:${expiry.action}`;
+  const body =
+    expiry.action === 'unpublished'
+      ? `Media ${expiry.mediaId} expired: ${expiry.entityType} ${expiry.entityId} was unpublished.`
+      : `Media ${expiry.mediaId} expired: ${expiry.entityType} ${expiry.entityId} shows no image until it is replaced.`;
+  const rows = await database.sql<{ admin_id: string }[]>`
+    WITH editor AS (
+      SELECT u.id FROM admin_users u
+       WHERE u.id = ${expiry.editorId}::uuid AND u.status = 'active'),
+    fallback AS (
+      SELECT DISTINCT u.id
+        FROM admin_users u
+        JOIN admin_user_roles ur ON ur.admin_id = u.id
+                                AND ur.revoked_at IS NULL
+                                AND (ur.expires_at IS NULL OR ur.expires_at > now())
+        JOIN admin_roles r ON r.id = ur.role_id AND r.archived_at IS NULL
+        JOIN admin_role_permissions rp ON rp.role_id = r.id
+                                      AND rp.permission_key = ${MEDIA_EXPIRED_FALLBACK_PERMISSION}
+       WHERE u.status = 'active' AND NOT EXISTS (SELECT 1 FROM editor))
+    INSERT INTO admin_notifications (admin_id, type, title, body, dedupe_key)
+    SELECT id, ${MEDIA_EXPIRED_TYPE}, ${expiry.entityType}, ${body}, ${dedupeKey}
+      FROM (SELECT id FROM editor UNION SELECT id FROM fallback) AS recipients
+    ON CONFLICT (admin_id, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING
+    RETURNING admin_id`;
+  return { notified: rows.length };
+};

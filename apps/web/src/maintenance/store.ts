@@ -17,6 +17,8 @@ type ConfigState = {
   settings: Readonly<Record<string, unknown>>;
   /** The public OAuth client ids (TRX-171); unset hides that provider's button. */
   oauth: ClientIds;
+  /** The feature flags (`flags` in the answer), such as `payments.flutterwave_web` (P-0903). */
+  flags: Readonly<Record<string, boolean>>;
 };
 
 let state: ConfigState = {
@@ -24,6 +26,7 @@ let state: ConfigState = {
   maintenance: { mode: 'none' },
   settings: {},
   oauth: { google: undefined, apple: undefined },
+  flags: {},
 };
 const listeners = new Set<() => void>();
 const set = (next: ConfigState) => {
@@ -67,6 +70,7 @@ export const readConfig = async (): Promise<boolean> => {
     maintenance: maintenanceOf(data.maintenance),
     settings: data.config,
     oauth: clientIdsOf(data.oauth),
+    flags: data.flags,
   });
   return true;
 };
