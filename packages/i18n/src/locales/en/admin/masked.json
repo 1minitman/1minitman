@@ -1,0 +1,6 @@
+{
+  "admin.masked.reveal": "Reveal",
+  "admin.masked.reveal_in_context": "Reveal {field}",
+  "admin.masked.revealed_note": "Revealed · reason logged",
+  "admin.masked.no_permission": "Hidden · ask a lead"
+}

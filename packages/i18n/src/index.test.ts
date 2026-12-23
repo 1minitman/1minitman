@@ -8,7 +8,7 @@ import {
   translate,
   type TemplateCode,
 } from './index';
-import en from './locales/en.json';
+import en from './locales/en';
 import fr from './locales/fr.json';
 import pcm from './locales/pcm.json';
 

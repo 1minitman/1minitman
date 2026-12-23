@@ -184,6 +184,23 @@
                 },
                 "emergency_number_verified": {
                   "type": "boolean"
+                },
+                "allows_international": {
+                  "type": "boolean"
+                },
+                "is_launch_market": {
+                  "type": "boolean"
+                },
+                "default_market_status": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "beta",
+                    "waitlist",
+                    null
+                  ]
                 }
               },
               "required": [
@@ -192,7 +209,10 @@
                 "dial_code",
                 "default_locale",
                 "emergency_number",
-                "emergency_number_verified"
+                "emergency_number_verified",
+                "allows_international",
+                "is_launch_market",
+                "default_market_status"
               ]
             }
           },
