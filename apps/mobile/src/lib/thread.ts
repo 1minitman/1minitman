@@ -108,28 +108,18 @@ export const IMAGES_MAX_DEFAULT = 10;
 export const ImagesMaxSchema = z.number().int().min(1).max(10);
 
 /**
- * Waits before each new try of a send whose images may still be processing (P-0817). The API
- * answers 422 `validation` on `attachments` both while an image is processing and when it can never
- * be sent (GAP-MOD08-67; P-0862 gives processing its own 409), so a few tries, then the member's.
+ * Waits before each new try of a send whose photos or voice note are still being processed
+ * (P-0817): the API answers 409 `media_not_ready` until they are (P-0862), so a few tries, then the
+ * member's.
  */
 export const MEDIA_WAITS_MS = [2_000, 4_000, 8_000, 16_000] as const;
 
 /**
- * A refusal that may only mean "not processed yet" (GAP-MOD08-67): 422 on a chat message's
- * `attachments`, or on an intro note's `media_id` (P-0863).
+ * A refusal that only means "not processed yet": 409 `media_not_ready` (P-0862), for a chat
+ * message's attachments or an intro note's `media_id`. Any other refusal, a 422 on the attachments
+ * included, is final and not tried again (P-0865).
  */
-export const mayBeProcessing = (error: {
-  reason: string;
-  fields: readonly { path: string; code: string }[];
-}) =>
-  // P-0862 (#838) answers 409 `media_not_ready` while processing; until it lands, the 422 below.
-  error.reason === 'media_not_ready' ||
-  (error.reason === 'validation' &&
-    error.fields.some(
-      (field) =>
-        (field.path.startsWith('attachments') || field.path === 'media_id') &&
-        (field.code === 'invalid_format' || field.code === 'not_allowed'),
-    ));
+export const mayBeProcessing = (error: { reason: string }) => error.reason === 'media_not_ready';
 
 export interface ThreadCalls {
   page: (conversationId: string, before?: string | null) => Promise<ThreadPage>;
