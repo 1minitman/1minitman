@@ -261,6 +261,39 @@ describe('H1B kept current and read', () => {
     expect(calls.read).not.toHaveBeenCalled();
   });
 
+  it("read once per new agent reply: not again on a refetch, nor after the member's own message", async () => {
+    // The ticket keeps one unread reply throughout, so only the newest agent reply can move it.
+    calls.tickets.mockResolvedValue([ticket({ unread: 1 })]);
+    await open();
+    expect(calls.read).toHaveBeenCalledTimes(1);
+    // A refetch with the same agent reply on top: no second read.
+    await act(async () => void (await client.invalidateQueries({ queryKey: ['support'] })));
+    await flush();
+    expect(calls.read).toHaveBeenCalledTimes(1);
+    // The member writes: their message is now the newest, still no read.
+    calls.messages.mockResolvedValue({
+      items: [msg(3, 'member'), msg(2, 'agent'), msg(1, 'member')],
+      next_cursor: null,
+    });
+    await write('Thanks');
+    expect(calls.read).toHaveBeenCalledTimes(1);
+    // A new agent reply: one more read.
+    calls.messages.mockResolvedValue({
+      items: [msg(4, 'agent'), msg(3, 'member'), msg(2, 'agent'), msg(1, 'member')],
+      next_cursor: null,
+    });
+    await act(() =>
+      mockBus.emit('support.message.new', {
+        ticket_id: TICKET,
+        message_id: msg(4, 'agent').id,
+        agent_display_name: 'Tobi',
+        created_at: '2026-12-23T12:00:00.000Z',
+      }),
+    );
+    await flush();
+    expect(calls.read).toHaveBeenCalledTimes(2);
+  });
+
   it('earlier messages load on request', async () => {
     calls.messages.mockImplementation(async (_ticket, cursor) =>
       cursor
