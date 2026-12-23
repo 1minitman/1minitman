@@ -167,8 +167,9 @@ export default function LikesScreen() {
 }
 
 /**
- * One like. A blurred one shows its kind and its blurred image only: a plain view, never a button,
- * with no id in a link or a label (rule 19). One that shows who opens their profile (P-0698).
+ * One like. A blurred one shows its kind and its blurred image only, with no id in a link or a
+ * label (rule 19): a plain view, except a "somewhat", which opens MF1's one-sided view ("Someone is
+ * curious", P-0884; it carries no id either). One that shows who opens their profile (P-0698).
  */
 const LikeTile = ({ item, index }: { item: LikeItem; index: number }) => {
   const t = useTranslate();
@@ -197,6 +198,19 @@ const LikeTile = ({ item, index }: { item: LikeItem; index: number }) => {
     </>
   );
   const frame = 'w-[47%] overflow-hidden rounded border border-border';
+  if (item.blurred && item.kind === 'somewhat') {
+    return (
+      <Pressable
+        className={frame}
+        accessibilityRole="button"
+        accessibilityLabel={fillMessage(t('likes.blurred'), { kind })}
+        onPress={() => router.push('/maybe')}
+        testID={`likes.item.${index}`}
+      >
+        {body}
+      </Pressable>
+    );
+  }
   if (item.blurred) {
     return (
       <View
