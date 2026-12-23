@@ -349,7 +349,12 @@ const ports = (status: string): MemberAuthPorts => ({
   tokens: {
     verify: (token) =>
       Promise.resolve(
-        token === 'good' ? { memberId: MEMBER, sessionId: 's', clientKind: 'app' } : null,
+        token === 'good'
+          ? { memberId: MEMBER, sessionId: 's', clientKind: 'app' }
+          : // P-0919: a billing web app session.
+            token === 'good-web'
+            ? { memberId: MEMBER, sessionId: 'w', clientKind: 'web' }
+            : null,
       ),
   },
   denyList: { isDenied: () => Promise.resolve(false) },
@@ -459,6 +464,31 @@ describe('the upgrade routes (P-0877)', () => {
       (await send(root, 'POST', '/pending-actions', { ...action, kind: 'wave' })).status,
       (await send(root, 'POST', '/pending-actions', { ...action, extra: 1 })).status,
     ]).toEqual([422, 422, 422, 422, 422]);
+  });
+
+  test("P-0919 (review of #888): over HTTP, a web session leaves a held plan's action open; an app session completes it", async () => {
+    const open = {
+      id: id(40),
+      kind: 'open_chat' as const,
+      gate: 'premium' as const,
+      target_user_id: id(41),
+      target_ref: null,
+      created_at: NOW.toISOString(),
+      expires_at: NOW.toISOString(),
+    };
+    const { service, writes } = fakeStore({
+      standing: () => Promise.resolve({ role: 'SUPER', verified: true }),
+      openPendingAction: () => Promise.resolve(open),
+    });
+    const root = app(service);
+    const web = await get(root, '?plan=premium', 'good-web');
+    expect(web.status).toBe(200);
+    expect(((await web.json()) as { pending_action: { kind: string } }).pending_action.kind).toBe(
+      'open_chat',
+    );
+    expect(writes).toEqual([]);
+    expect((await get(root, '?plan=premium')).status).toBe(200);
+    expect(writes).toEqual([`completed:${id(40)}`]);
   });
 });
 
