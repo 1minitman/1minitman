@@ -185,8 +185,8 @@ describe('D5 It’s a match', () => {
     expect(mockRouter.back).toHaveBeenCalled();
   });
 
-  it('a match is not a maybe: no Later', async () => {
-    match.mockResolvedValue(VIEW());
+  it('a match is not a maybe: no Later, even with an intro open', async () => {
+    match.mockResolvedValue(VIEW({ kind: 'match', intro_session_id: SID }));
     await open();
     expect(await screen.findByTestId('screen.D5')).toBeOnTheScreen();
     expect(screen.queryByTestId('maybe.later')).toBeNull();
