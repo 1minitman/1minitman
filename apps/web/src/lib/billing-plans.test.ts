@@ -10,11 +10,12 @@ const row = (prices: PlanRow['prices']): PlanRow => ({
 });
 
 describe('P-0905: the web price', () => {
-  it("is Flutterwave's monthly price; none while the plan has no chargeable web price", () => {
+  it("is Flutterwave's monthly price, not a Flutterwave one-off price; none while the plan has no chargeable web price", () => {
     expect(
       webPriceOf(
         row([
           { provider: 'app_store', amount_usd_cents: 999, interval: 'month' },
+          { provider: 'flutterwave', amount_usd_cents: 500, interval: 'none' },
           { provider: 'flutterwave', amount_usd_cents: 975, interval: 'month' },
         ]),
       ),
