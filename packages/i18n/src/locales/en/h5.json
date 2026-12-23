@@ -1,0 +1,14 @@
+{
+  "h5.title": "Blocked & hidden",
+  "h5.blocked": "BLOCKED",
+  "h5.blocked.empty": "You haven't blocked anyone.",
+  "h5.hidden": "HIDDEN",
+  "h5.hidden.empty": "You haven't hidden anyone.",
+  "h5.unknown": "Someone no longer shown",
+  "h5.unblock": "Unblock {name}",
+  "h5.unhide": "Unhide {name}",
+  "h5.unblocked": "{name} is unblocked",
+  "h5.unhidden": "{name} can show in My Specs again",
+  "h5.more": "Show more",
+  "h5.offline": "You need a connection to unblock or unhide someone."
+}

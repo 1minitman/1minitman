@@ -1,0 +1,17 @@
+{
+  "admin.idle.warning_title": "Still there?",
+  "admin.idle.warning_before": "You'll be signed out in",
+  "admin.idle.warning_after": "because the console has been idle.",
+  "admin.idle.minutes": "{minutes} minutes",
+  "admin.idle.one_minute": "1 minute",
+  "admin.idle.under_minute": "less than a minute",
+  "admin.idle.sign_out_now": "Sign out now",
+  "admin.idle.stay": "Stay signed in",
+  "admin.idle.stay_failed": "We couldn't keep you signed in. Try again.",
+  "admin.idle.ending_title": "This session is ending",
+  "admin.idle.ending_before": "Sessions end after a set time. This one ends in",
+  "admin.idle.ending_after": ". Save your work, then sign in again.",
+  "admin.idle.locked_title": "Locked for inactivity",
+  "admin.idle.locked_body": "You were idle for {minutes} minutes. Sign in again to carry on.",
+  "admin.idle.locked_body_plain": "The console was idle. Sign in again to carry on."
+}
