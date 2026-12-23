@@ -77,6 +77,12 @@ describe('the payouts CSV', () => {
     expect(splitCsv('a,"b\n')).toBeNull();
     expect(splitCsv('a,"b"c\n')).toBeNull();
     expect(errorsOf(`${HEADER}\na,"b`)).toEqual(['csv:invalid_format']);
+    // A quote that opens mid-field (it would otherwise read PO-"1" as 1), and anything after a
+    // closing quote, make the file malformed (review of #871).
+    expect(splitCsv('PO-"1",x\n')).toBeNull();
+    expect(errorsOf(csv(line({ provider_payout_id: 'PO-"1"' })))).toEqual(['csv:invalid_format']);
+    expect(errorsOf(csv(line({ amount_usd_cents: '10"0' })))).toEqual(['csv:invalid_format']);
+    expect(errorsOf(csv(line({ provider_payout_id: '"P1"x' })))).toEqual(['csv:invalid_format']);
   });
 
   test('the header must be the columns exactly, in order; no rows, or too many, is refused whole', () => {
