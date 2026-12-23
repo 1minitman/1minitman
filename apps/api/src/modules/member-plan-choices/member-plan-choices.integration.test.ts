@@ -301,4 +301,109 @@ describe.skipIf(!memberUrl || !ownerUrl)('member billing on PostgreSQL (MOD-10-A
       fewer: 'validation:required',
     });
   });
+
+  // P-0877 (TRX-652; GAP-MOD10-01): D15's steps and the paywall's pending action, on PostgreSQL.
+  /** Another member as discovery shows one: active. */
+  const activeMember = async () => {
+    const member = await newMember();
+    await owner`
+      UPDATE users SET status = 'active', first_name = 'Synthetic', onboarding_step = 10
+       WHERE id = ${member}`;
+    return member;
+  };
+  const openActions = async (member: string) =>
+    (
+      await owner<{ gate: string; kind: string; target: string | null; done: boolean }[]>`
+        SELECT gate, kind, target_user_id::text AS target, completed_at IS NOT NULL AS done
+          FROM pending_actions WHERE user_id = ${member} ORDER BY created_at`
+    ).map((row) => ({ ...row }));
+
+  test('P-0877: GET /v1/upgrade for a verified member: the flow’s steps from upgrade_progress, the first not done; an unverified member is refused', async () => {
+    const member = await newMember();
+    await setMemberRoleForTest(member, { role: 'ACTIVE' });
+    await owner`
+      INSERT INTO upgrade_progress (user_id, flow, step)
+      VALUES (${member}, 'premium', 'lifestyle'), (${member}, 'premium', 'preferences'),
+             (${member}, 'gold', 'international')`;
+    const premium = await billing.upgrade(member, 'premium');
+    expect([premium.held, premium.steps.map((s) => `${s.step}:${s.done}`), premium.next]).toEqual([
+      false,
+      ['lifestyle:true', 'career:false', 'preferences:true', 'media:false', 'pay:false'],
+      'career',
+    ]);
+    expect((await billing.upgrade(member, 'gold')).next).toBe('safety_briefing');
+    expect(await refusal(billing.upgrade(await newMember(), 'premium'))).toBe('entitlement');
+  });
+
+  test('P-0877: POST /v1/pending-actions records the gate’s action; a newer one replaces it; a blocked, inactive or own target is not found', async () => {
+    // Active, so naming oneself is refused as oneself, not as an inactive member (review of #861).
+    const member = await activeMember();
+    await setMemberRoleForTest(member, { role: 'ACTIVE' });
+    const zara = await activeMember();
+    const saved = await billing.recordPendingAction(member, {
+      kind: 'open_chat',
+      gate: 'premium',
+      target_user_id: zara,
+    });
+    expect(saved).toMatchObject({ kind: 'open_chat', gate: 'premium', target_user_id: zara });
+    await billing.recordPendingAction(member, {
+      kind: 'like',
+      gate: 'premium',
+      target_user_id: zara,
+    });
+    await billing.recordPendingAction(member, { kind: 'go_international', gate: 'gold' });
+    expect(await openActions(member)).toEqual([
+      { gate: 'premium', kind: 'like', target: zara, done: false },
+      { gate: 'gold', kind: 'go_international', target: null, done: false },
+    ]);
+    const blocker = await activeMember();
+    await owner`
+      INSERT INTO blocks (blocker_id, blocked_id, surface) VALUES (${blocker}, ${member}, 'spec_profile')`;
+    const gone = await activeMember();
+    await owner`UPDATE users SET status = 'suspended' WHERE id = ${gone}`;
+    const ask = (target: string) =>
+      refusal(
+        billing.recordPendingAction(member, {
+          kind: 'open_profile',
+          gate: 'premium',
+          target_user_id: target,
+        }),
+      );
+    const before = await openActions(member);
+    expect([await ask(blocker), await ask(gone), await ask(member)]).toEqual([
+      'not_found',
+      'not_found',
+      'not_found',
+    ]);
+    // Nothing stored for any of them: the open actions are as they were.
+    expect(await openActions(member)).toEqual(before);
+  });
+
+  test('P-0877: once the plan is held the open action is delivered once by GET /v1/upgrade; an expired one never is', async () => {
+    const member = await newMember();
+    await setMemberRoleForTest(member, { role: 'ACTIVE' });
+    const zara = await activeMember();
+    await billing.recordPendingAction(member, {
+      kind: 'open_chat',
+      gate: 'premium',
+      target_user_id: zara,
+    });
+    await billing.recordPendingAction(member, {
+      kind: 'direct_spec',
+      gate: 'gold',
+      target_user_id: zara,
+    });
+    await owner`
+      UPDATE pending_actions SET expires_at = now() - interval '1 minute'
+       WHERE user_id = ${member} AND gate = 'gold'`;
+    await setMemberRoleForTest(member, { role: 'SUPER', plan: 'gold' });
+    const first = await billing.upgrade(member, 'premium');
+    expect([first.held, first.steps, first.pending_action?.kind]).toEqual([true, [], 'open_chat']);
+    expect((await billing.upgrade(member, 'premium')).pending_action).toBeNull();
+    expect((await billing.upgrade(member, 'gold')).pending_action).toBeNull();
+    expect((await openActions(member)).map((a) => `${a.gate}:${a.done}`)).toEqual([
+      'premium:true',
+      'gold:false',
+    ]);
+  });
 });

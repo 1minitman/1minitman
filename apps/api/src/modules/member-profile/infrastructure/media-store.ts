@@ -2,7 +2,7 @@ import { withMemberTx, type Database, type Tx } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import { ProblemError } from '../../../platform/errors';
 import type { MediaAssetRow, MediaStore, MediaTx, NewUpload } from '../application/ports';
-import { readConfigValue, readMediaSlots } from './profile-store';
+import { readConfigValue, readMediaSlots, recordUpgradeSteps } from './profile-store';
 import { recomputeProfileStrength } from './strength';
 import type { VariantSigner } from './variant-signer';
 
@@ -61,6 +61,7 @@ export const mediaTx = (tx: Tx, memberId: string, signer?: VariantSigner): Media
   const member = sql`${memberId}::uuid`;
   return {
     config: (key) => readConfigValue(tx, key),
+    completeUpgradeSteps: (steps) => recordUpgradeSteps(tx, memberId, steps),
 
     async biometricConsentWithdrawn() {
       const [row] = await tx.execute<{ action: string }>(sql`

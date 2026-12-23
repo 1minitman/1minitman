@@ -58,9 +58,14 @@ describe.skipIf(!ready)('migration 0113: what MOD-10 rulings accept', () => {
   });
 
   test('TRX-080: one counter row; the app roles read and update it, never add or remove', async () => {
-    expect([...(await owner`SELECT id, next_number::int AS n FROM invoice_counter`)]).toEqual([
-      { id: true, n: 1 },
-    ]);
+    // One row. Its number starts at 1 and only moves on: the worker suite's invoices.render may
+    // have taken numbers on a shared database (P-0897), so it is checked as a whole number ≥ 1.
+    const counter = [
+      ...(await owner<{ id: boolean; n: number }[]>`
+      SELECT id, next_number::int AS n FROM invoice_counter`),
+    ];
+    expect(counter.map((row) => row.id)).toEqual([true]);
+    expect(Number.isInteger(counter[0]!.n) && counter[0]!.n >= 1).toBe(true);
     const held = await owner<{ role: string; privilege: string }[]>`
       SELECT r.role, p.privilege
         FROM (VALUES ('app_api'), ('app_admin_api'), ('app_worker')) r(role),
