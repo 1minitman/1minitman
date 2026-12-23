@@ -1,0 +1,9 @@
+{
+  "report.fake": "Fake profile or scam",
+  "report.harass": "Harassment or threats",
+  "report.minor": "May be under 18",
+  "report.money": "Asking for money",
+  "report.offline": "Something happened on a date",
+  "report.other": "Something else",
+  "report.photos": "Inappropriate photos"
+}

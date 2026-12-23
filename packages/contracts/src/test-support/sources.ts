@@ -1,5 +1,6 @@
 // Readers for the documents and migrations the contract tests compare the code against.
 import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repoFile = (path: string) => fileURLToPath(new URL(`../../../../${path}`, import.meta.url));
@@ -61,4 +62,27 @@ export const seededRateLimitPolicies = (): Set<string> => {
     for (const [, key] of (block ?? '').matchAll(/^\s*\('([^']+)'/gm)) keys.add(key ?? '');
   }
   return keys;
+};
+
+/**
+ * The English catalogue merged from its namespace files (P-0918, TRX-693: one file per namespace
+ * under `packages/i18n/src/locales/en/`). The contracts package does not depend on the i18n
+ * package, so it reads the files itself, as the i18n package's `readCatalogue('en')` does.
+ */
+export const readEnglishCatalogue = (): Record<string, string> => {
+  const root = repoFile('packages/i18n/src/locales/en');
+  const files: string[] = [];
+  const walk = (dir: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) walk(path);
+      else if (entry.name.endsWith('.json')) files.push(path);
+    }
+  };
+  walk(root);
+  const merged: Record<string, string> = {};
+  for (const file of files.sort()) {
+    Object.assign(merged, JSON.parse(readFileSync(file, 'utf8')) as Record<string, string>);
+  }
+  return merged;
 };

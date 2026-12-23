@@ -1,0 +1,23 @@
+{
+  "admin.permissions.title": "Permissions",
+  "admin.permissions.description": "Every permission in the console, what it needs before it runs, and which roles have it.",
+  "admin.permissions.area_label": "Area",
+  "admin.permissions.filter_label": "Filter permissions",
+  "admin.permissions.search": "Find a permission",
+  "admin.permissions.approval_filter": "Needs approval",
+  "admin.permissions.sensitive_filter": "Sensitive",
+  "admin.permissions.any": "Any",
+  "admin.permissions.yes": "Yes",
+  "admin.permissions.no": "No",
+  "admin.permissions.total": "Permissions in total: {count}",
+  "admin.permissions.caption": "{area} · permissions: {count} · sensitive: {sensitive}",
+  "admin.permissions.column_permission": "Permission",
+  "admin.permissions.column_sensitive": "Sensitive",
+  "admin.permissions.column_reason": "Reason",
+  "admin.permissions.column_approval": "Approval",
+  "admin.permissions.column_reauth": "Confirm it's you",
+  "admin.permissions.column_limit": "Can be limited to",
+  "admin.permissions.column_roles": "Roles",
+  "admin.permissions.no_match": "No permissions match these filters.",
+  "admin.permissions.load_failed": "We couldn't load the permissions."
+}

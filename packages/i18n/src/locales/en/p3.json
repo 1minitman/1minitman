@@ -1,0 +1,17 @@
+{
+  "p3.title": "Partner preferences",
+  "p3.meter": "YOUR MATCH POOL",
+  "p3.meter.relax": "Your pool is small. Try relaxing a filter.",
+  "p3.meter.unsaved": "Save to see the pool for your changes.",
+  "p3.meter.error": "We couldn't count your pool right now.",
+  "p3.languages": "LANGUAGES THEY SPEAK",
+  "p3.offline": "You need a connection to save your preferences.",
+  "p3.save": "Save preferences",
+  "p3.saved": "Preferences saved",
+  "p3.section": "Section",
+  "p3.option": "Option",
+  "p3.section.error": "We couldn't load these options.",
+  "p3.dealbreaker": "Deal-breaker",
+  "p3.dealbreaker.hint": "Only show people who match this.",
+  "p3.dealbreaker.locked": "Needs Premium"
+}
