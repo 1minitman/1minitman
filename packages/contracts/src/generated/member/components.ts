@@ -1677,6 +1677,21 @@ export interface components {
             can_be_dealbreaker: boolean;
             premium_only: boolean;
         };
+        LapseChoicesView: {
+            subscription_id: string;
+            /** Format: date-time */
+            lapse_at: string;
+            /** @enum {string} */
+            to_role: "BASIC" | "PENDING_REVIEW" | "ACTIVE" | "CLASSIC" | "SUPER";
+            limits: {
+                photos: number | null;
+                clips: number | null;
+                conversations: number | null;
+            };
+            choice: components["schemas"]["LapseChoices"];
+            /** Format: date-time */
+            hide_until: string | null;
+        };
         LapseChoices: {
             subscription_id: string;
             /** @enum {string} */
@@ -1687,7 +1702,7 @@ export interface components {
             hide_until: string;
             /** Format: date-time */
             saved_at: string;
-        };
+        } | null;
         LapseChoicesPut: {
             /** @description Photos and clips to keep; the main photo must be among them. */
             kept_media_ids: string[];

@@ -68,6 +68,8 @@ export interface MemberPlanChoicesTx {
   mainPhoto(): Promise<string | null>;
   /** The member's own open conversations (holding a chat slot) among `ids`. */
   ownOpenConversations(ids: readonly string[]): Promise<string[]>;
+  /** P-0900: the saved choice for this subscription, or null. */
+  savedLapseChoice(subscriptionId: string): Promise<LapseChoiceRow | null>;
   replaceLapseChoice(row: {
     subscriptionId: string;
     fromPlan: 'premium' | 'gold';

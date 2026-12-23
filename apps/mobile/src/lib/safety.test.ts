@@ -141,6 +141,43 @@ test('a group message report names its subject and its sender (P-0868)', async (
   expect(reportSubjectOf('message', MESSAGE)).toBeNull();
 });
 
+test('a group report names the group and no member (P-0869)', async () => {
+  const client = {
+    GET: jest.fn(),
+    POST: jest.fn(async () => ({ data: { public_ref: 'R-14', status: 'open' } })),
+    DELETE: jest.fn(),
+  };
+  const GROUP = '0190f0f0-0000-7000-8000-00000000a001';
+  await createReportCalls(client).report(
+    {
+      userId: null,
+      context: 'group_info',
+      reasonKey: 'harass',
+      details: null,
+      includeMessages: false,
+      alsoBlock: false,
+      screenshotIds: [],
+      subject: { type: 'group', id: GROUP },
+    },
+    'k',
+  );
+  expect(client.POST).toHaveBeenCalledWith(
+    '/v1/reports',
+    expect.objectContaining({
+      body: {
+        subject_type: 'group',
+        subject_id: GROUP,
+        context: 'group_info',
+        reason_key: 'harass',
+        include_messages: false,
+        also_block: false,
+        screenshot_media_ids: [],
+      },
+    }),
+  );
+  expect(reportSubjectOf('group', GROUP)).toEqual({ type: 'group', id: GROUP });
+});
+
 describe('H5 lists (P-0751)', () => {
   const page = (items: unknown[], cursor: string | null = null) => ({
     items,

@@ -1,5 +1,6 @@
 import {
   internationalPutRoute,
+  lapseChoicesGetRoute,
   lapseChoicesPutRoute,
   pendingActionPostRoute,
   safetyBriefingAckRoute,
@@ -32,6 +33,9 @@ export const mountMemberPlanChoicesRoutes = (
   router.use('/me/safety-briefing/ack', deps.guards.requireMember());
   router.use('/upgrade', deps.guards.requireMember());
   router.use('/pending-actions', deps.guards.requireMember());
+  router.openapi(lapseChoicesGetRoute, async (c) =>
+    c.json(await service().readLapseChoices(currentMember(c).memberId), 200),
+  );
   router.openapi(lapseChoicesPutRoute, async (c) =>
     c.json(await service().saveLapseChoices(currentMember(c).memberId, c.req.valid('json')), 200),
   );

@@ -36,7 +36,8 @@ export interface WebCheckoutStore {
   /**
    * Hands a cancel or a scheduled downgrade to `billing.sync` (P-0516): it stops the plan at
    * Flutterwave and records the change, so the two never disagree (coordinator, 14 Dec 2026).
-   * Once per subscription and kind.
+   * Once per request (P-0875): keyed on the member's `Idempotency-Key`, so a retry stores nothing
+   * new, while a cancel after an admin's resume is a new hand-off.
    */
   handOffChange(change: PlanChange): Promise<void>;
 }
@@ -57,8 +58,21 @@ export interface LivePlan {
 }
 
 export type PlanChange =
-  | { kind: 'cancel'; subscriptionId: string; memberId: string; reasons: CancelReason[] }
-  | { kind: 'downgrade'; subscriptionId: string; memberId: string; plan: 'premium' | 'gold' };
+  | {
+      kind: 'cancel';
+      subscriptionId: string;
+      memberId: string;
+      reasons: CancelReason[];
+      /** The member's `Idempotency-Key` for the request (P-0875). */
+      requestKey: string;
+    }
+  | {
+      kind: 'downgrade';
+      subscriptionId: string;
+      memberId: string;
+      plan: 'premium' | 'gold';
+      requestKey: string;
+    };
 
 export type CancelReason = 'cost' | 'met' | 'few' | 'break' | 'unsafe' | 'other';
 
@@ -95,10 +109,12 @@ export interface WebCheckout {
     memberId: string,
     txRef: string,
   ): Promise<{ tx_ref: string; status: 'pending' | 'succeeded' | 'failed' }>;
-  change(caller: Caller, plan: 'premium' | 'gold'): Promise<PlanChanged>;
+  /** `requestKey`: the request's `Idempotency-Key` (P-0875); absent, the call is its own request. */
+  change(caller: Caller, plan: 'premium' | 'gold', requestKey?: string): Promise<PlanChanged>;
   cancel(
     caller: Caller,
     reasons: CancelReason[],
+    requestKey?: string,
   ): Promise<{ cancel_at_period_end: true; ends_at: string }>;
   retryRenewal(caller: Caller): Promise<CheckoutStarted>;
 }
@@ -196,7 +212,7 @@ export const createWebCheckout = (deps: WebCheckoutDeps): WebCheckout => {
       return link(caller, client, email, webUrl, price, price.providerProductId);
     },
 
-    async change(caller, plan) {
+    async change(caller, plan, requestKey = crypto.randomUUID()) {
       const { client, email, webUrl } = await ready(caller);
       const live = await webPlan(caller.memberId);
       if (live.status === 'grace') throw new ProblemError('payment_declined');
@@ -221,6 +237,7 @@ export const createWebCheckout = (deps: WebCheckoutDeps): WebCheckout => {
           subscriptionId: live.id,
           memberId: caller.memberId,
           plan,
+          requestKey,
         });
         return downgraded(live, plan);
       }
@@ -265,7 +282,7 @@ export const createWebCheckout = (deps: WebCheckoutDeps): WebCheckout => {
       };
     },
 
-    async cancel(caller, reasons) {
+    async cancel(caller, reasons, requestKey = crypto.randomUUID()) {
       if (caller.clientKind !== 'web') throw new ProblemError('web_only');
       if (!deps.flutterwave()) throw new ProblemError('dependency_unavailable');
       const live = await webPlan(caller.memberId);
@@ -274,13 +291,18 @@ export const createWebCheckout = (deps: WebCheckoutDeps): WebCheckout => {
       if (live.status !== 'grace' && !live.cancelAtPeriodEnd && !live.flutterwaveActionable) {
         throw new ProblemError('dependency_unavailable');
       }
+      const answer = { cancel_at_period_end: true, ends_at: live.periodEnd.toISOString() } as const;
+      // Cancelled already (no downgrade waiting to become a cancel): the same answer, no new
+      // hand-off, now that each request is its own (P-0875).
+      if (live.cancelAtPeriodEnd && !live.scheduledPlan) return answer;
       await deps.store.handOffChange({
         kind: 'cancel',
         subscriptionId: live.id,
         memberId: caller.memberId,
         reasons: [...new Set(reasons)],
+        requestKey,
       });
-      return { cancel_at_period_end: true, ends_at: live.periodEnd.toISOString() };
+      return answer;
     },
 
     async retryRenewal(caller) {
