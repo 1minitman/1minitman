@@ -1,16 +1,20 @@
 import { enqueueNotification, type Database } from '@1minitman/db';
 import type { AppLocale } from '@1minitman/contracts';
 import { sql } from 'drizzle-orm';
+import { randomInt } from 'node:crypto';
 import type { FieldCipher } from '../../../platform/crypto';
 import { ProblemError } from '../../../platform/errors';
+import type { Logger } from '../../../platform/logger';
 import { addressHash, newToken, tokenHash } from '../../newsletter';
 
 // A website story share and a story partner's W08 link (MOD-15-API-09 part b, P-0913; TRX-688;
 // [WEB W27], [WEB §3.12]; rulings of api-coordinator, 23 Dec 2026). The member and public API
 // login holds nothing on `story_consents` (0155): migration 0261's `submit_story()` writes the
 // submission and both partners' consent rows, and `story_partner_token()` confirms or declines by
-// the token's hash. Addresses are sealed per consent row and hashed; the token is mailed (sealed
-// in the outbox row) and stored only as its hash. No address, name or token is ever logged.
+// the token's hash. Addresses are sealed per consent row and hashed; each partner's token is
+// mailed (W08, sealed in the outbox row) and stored only as its hash. While either address has a
+// pending link, nothing is written or sent and the answer is a decoy shaped like a real one (review
+// of #895, H2). No address, name or token is ever logged.
 
 /** The column each partner's address is sealed for, per consent row. */
 export const EMAIL_COLUMN = 'story_consents.email_enc';
@@ -33,11 +37,17 @@ export interface StoryShareInput {
 }
 
 export interface StoryStore {
-  /** The share's `W-n` reference; W08 is queued to partner 2 in the same transaction. */
-  share(input: StoryShareInput): Promise<{ reference: string }>;
+  /**
+   * The share's `W-n` reference; W08 is queued to each partner in the same transaction. A
+   * suppressed share answers a decoy reference, writes nothing and queues nothing.
+   */
+  share(input: StoryShareInput, logger: Pick<Logger, 'warn'>): Promise<{ reference: string }>;
   /** Confirms or declines by the W08 token; throws 404 or 410 for a token it cannot take. */
   partnerToken(token: string, action: 'confirm' | 'withdraw'): Promise<'confirmed' | 'withdrawn'>;
 }
+
+/** The answer to a suppressed share: shaped like a real reference (`contact_public_ref_seq`). */
+export const decoyReference = () => `W-${randomInt(100_001, 1_000_000)}`;
 
 const utf8 = (text: string) => new TextEncoder().encode(text);
 const bytes = (value: Uint8Array) => Buffer.from(value);
@@ -49,7 +59,7 @@ const isInvalid = (error: unknown) => {
 };
 
 export const postgresStoryStore = (database: Database, cipher: FieldCipher | null): StoryStore => ({
-  async share(input) {
+  async share(input, logger) {
     // Without a field key nothing could be sealed or sent: refused, as no partner could confirm.
     if (!cipher) throw new ProblemError('dependency_unavailable');
     const email1 = input.partner1Email.trim().toLowerCase();
@@ -63,7 +73,7 @@ export const postgresStoryStore = (database: Database, cipher: FieldCipher | nul
           p2: string;
         }[];
         const { id, p1, p2 } = ids!;
-        const token = newToken();
+        const tokens = { [p1]: newToken(), [p2]: newToken() };
         const payload = await cipher.encrypt(
           PAYLOAD_COLUMN,
           id,
@@ -88,32 +98,48 @@ export const postgresStoryStore = (database: Database, cipher: FieldCipher | nul
           locale: input.locale,
         };
         const [row] = (await tx.execute(sql`
-          SELECT reference FROM submit_story(
+          SELECT outcome, reference FROM submit_story(
             ${id}::uuid, ${p1}::uuid, ${p2}::uuid, ${JSON.stringify(body)}::text::jsonb,
             ${bytes(await cipher.encrypt(EMAIL_COLUMN, p1, utf8(email1)))}::bytea,
             ${bytes(await cipher.encrypt(EMAIL_COLUMN, p2, utf8(email2)))}::bytea,
             ${bytes(addressHash(email1))}::sha256_hash, ${bytes(addressHash(email2))}::sha256_hash,
-            ${bytes(tokenHash(token))}::sha256_hash, ${input.ipPrefix}::cidr,
-            ${bytes(payload)}::bytea)`)) as unknown as { reference: string }[];
-        await enqueueNotification(tx, {
-          templateCode: 'W08',
-          recipient: {
-            kind: 'story_partner',
-            channel: 'email',
-            // Sealed for the row's `recipient_ref_id` (partner 2's consent row), as delivery opens it.
-            addressEncrypted: await cipher.encrypt(RECIPIENT_COLUMN, p2, utf8(email2)),
-            addressHash: addressHash(email2),
-            sourceId: p2,
-          },
-          locale: input.locale,
-          params: {
-            token_enc: Buffer.from(await cipher.encrypt(TOKEN_COLUMN, p2, utf8(token))).toString(
-              'base64',
-            ),
-          },
-          dedupeKey: `story_partner_confirm:${p2}`,
-        });
-        return { reference: row!.reference };
+            ${bytes(tokenHash(tokens[p1]!))}::sha256_hash,
+            ${bytes(tokenHash(tokens[p2]!))}::sha256_hash, ${input.ipPrefix}::cidr,
+            ${bytes(payload)}::bytea)`)) as unknown as {
+          outcome: 'submitted' | 'suppressed';
+          reference: string | null;
+        }[];
+        if (row!.outcome === 'suppressed') {
+          // No metrics counter exists in the API yet: the warning is the count (no address).
+          logger.warn('story share suppressed: an address has a pending link', {
+            reason: 'story_invite_pending',
+          });
+          return { reference: decoyReference() };
+        }
+        for (const [partnerId, email] of [
+          [p1, email1],
+          [p2, email2],
+        ] as const) {
+          await enqueueNotification(tx, {
+            templateCode: 'W08',
+            recipient: {
+              kind: 'story_partner',
+              channel: 'email',
+              // Sealed for the row's `recipient_ref_id` (the partner's consent row), as delivery opens it.
+              addressEncrypted: await cipher.encrypt(RECIPIENT_COLUMN, partnerId, utf8(email)),
+              addressHash: addressHash(email),
+              sourceId: partnerId,
+            },
+            locale: input.locale,
+            params: {
+              token_enc: Buffer.from(
+                await cipher.encrypt(TOKEN_COLUMN, partnerId, utf8(tokens[partnerId]!)),
+              ).toString('base64'),
+            },
+            dedupeKey: `story_partner_confirm:${partnerId}`,
+          });
+        }
+        return { reference: row!.reference! };
       });
     } catch (error) {
       if (error instanceof ProblemError) throw error;

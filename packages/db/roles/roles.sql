@@ -574,7 +574,7 @@ GRANT EXECUTE ON FUNCTION submit_job_application(uuid, uuid, jsonb, uuid) TO app
 -- API only (the routes run the public pipelines first; story_consents stays out of app_api's
 -- reach, 0155).
 GRANT EXECUTE ON FUNCTION submit_story(uuid, uuid, uuid, jsonb, bytea, bytea, sha256_hash,
-  sha256_hash, sha256_hash, cidr, bytea) TO app_api;
+  sha256_hash, sha256_hash, sha256_hash, cidr, bytea) TO app_api;
 GRANT EXECUTE ON FUNCTION story_partner_token(sha256_hash, text) TO app_api;
 -- P-0856 (TRX-630, migration 0253): the website build's live content export and a signed preview
 -- link's draft, public keys only, member API only (the routes check the build token or the

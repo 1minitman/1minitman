@@ -2,13 +2,12 @@ import {
   publicStoryPartnerTokenRoute,
   publicStorySubmissionRoute,
 } from '@1minitman/contracts/routes';
-import { randomInt } from 'node:crypto';
 import { ProblemError } from '../../../platform/errors';
 import type { Router } from '../../../platform/http/router';
 import { ipPrefix } from '../../../platform/observability';
 import { clientIp } from '../../../platform/rate-limit';
 import { publicFormPipeline, publicTokenPipeline, type PublicFormDeps } from '../../public-forms';
-import type { StoryStore } from '../infrastructure/story-store';
+import { decoyReference, type StoryStore } from '../infrastructure/story-store';
 
 // `POST /public/v1/stories/submissions` and `POST /public/v1/stories/confirm` (MOD-15-API-09 part
 // b, P-0913; TRX-688; [WEB W27], [WEB §3.12]). The share runs the public form pipeline
@@ -25,7 +24,7 @@ export interface StoryRouteDeps {
 }
 
 /** The honeypot's 202 body, shaped like the route's own: a `W-n` reference. */
-const decoy = () => ({ reference: `W-${randomInt(100_001, 1_000_000)}` });
+const decoy = () => ({ reference: decoyReference() });
 
 export const mountStoryRoutes = (router: Router, deps: StoryRouteDeps) => {
   const store = () => {
@@ -37,23 +36,26 @@ export const mountStoryRoutes = (router: Router, deps: StoryRouteDeps) => {
 
   router.openapi(publicStorySubmissionRoute, async (c) => {
     const body = c.req.valid('json');
-    const { reference } = await store().share({
-      partner1Name: body.partner1_name,
-      partner1Email: body.partner1_email,
-      partner2Name: body.partner2_name,
-      partner2Email: body.partner2_email,
-      city: body.city,
-      howYouMet: body.how_you_met,
-      consents: {
-        text: body.consents.text,
-        photos: body.consents.photos,
-        firstNames: body.consents.first_names,
-        social: body.consents.social,
+    const { reference } = await store().share(
+      {
+        partner1Name: body.partner1_name,
+        partner1Email: body.partner1_email,
+        partner2Name: body.partner2_name,
+        partner2Email: body.partner2_email,
+        city: body.city,
+        howYouMet: body.how_you_met,
+        consents: {
+          text: body.consents.text,
+          photos: body.consents.photos,
+          firstNames: body.consents.first_names,
+          social: body.consents.social,
+        },
+        locale: body.locale,
+        // MOD-14 rule 21: only the truncated address is kept.
+        ipPrefix: ipPrefix(clientIp(c)),
       },
-      locale: body.locale,
-      // MOD-14 rule 21: only the truncated address is kept.
-      ipPrefix: ipPrefix(clientIp(c)),
-    });
+      c.get('logger'),
+    );
     c.header('Cache-Control', 'no-store');
     return c.json({ reference }, 202);
   });

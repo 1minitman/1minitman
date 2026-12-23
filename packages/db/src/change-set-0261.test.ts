@@ -17,18 +17,22 @@ afterAll(async () => {
 });
 
 const SUBMIT =
-  'submit_story(uuid, uuid, uuid, jsonb, bytea, bytea, sha256_hash, sha256_hash, sha256_hash, cidr, bytea)';
+  'submit_story(uuid, uuid, uuid, jsonb, bytea, bytea, sha256_hash, sha256_hash, sha256_hash, sha256_hash, cidr, bytea)';
 const TOKEN = 'story_partner_token(sha256_hash, text)';
 
 const sha = (text: string) => createHash('sha256').update(text, 'utf8').digest();
 
-/** One story share straight through the definer; answers its ids and partner 2's token. */
-const share = async (run: string) => {
+/**
+ * One story share straight through the definer; answers its ids, the outcome and each partner's
+ * token (`token` is partner 2's). `first` and `second` name the addresses (default: by `run`).
+ */
+const share = async (run: string, first = `ada.${run}`, second = `obi.${run}`) => {
   const [ids] = await owner<{ id: string; p1: string; p2: string }[]>`
     SELECT uuid_v7()::text AS id, uuid_v7()::text AS p1, uuid_v7()::text AS p2`;
+  const token1 = randomBytes(32).toString('base64url');
   const token = randomBytes(32).toString('base64url');
-  const [row] = await owner<{ reference: string }[]>`
-    SELECT reference FROM submit_story(${ids!.id}::uuid, ${ids!.p1}::uuid, ${ids!.p2}::uuid,
+  const [row] = await owner<{ outcome: string; reference: string | null }[]>`
+    SELECT outcome, reference FROM submit_story(${ids!.id}::uuid, ${ids!.p1}::uuid, ${ids!.p2}::uuid,
       ${JSON.stringify({
         partner1_name: 'Ada',
         partner1_email: `Ada.${run}@Example.test`,
@@ -37,9 +41,9 @@ const share = async (run: string) => {
         locale: 'en',
       })}::text::jsonb,
       ${Buffer.from('sealed-1')}, ${Buffer.from('sealed-2')},
-      ${sha(`ada.${run}@example.test`)}, ${sha(`obi.${run}@example.test`)},
-      ${sha(token)}, '198.51.100.0/24'::cidr, NULL)`;
-  return { ...ids!, token, reference: row!.reference };
+      ${sha(`${first}@example.test`)}, ${sha(`${second}@example.test`)},
+      ${sha(token1)}, ${sha(token)}, '198.51.100.0/24'::cidr, NULL)`;
+  return { ...ids!, token1, token, outcome: row!.outcome, reference: row!.reference };
 };
 
 const act = async (token: string, action: string) => {
@@ -98,6 +102,7 @@ describe.skipIf(!ready)('0261 · stories and investors (P-0913)', () => {
     const run = crypto.randomUUID().slice(0, 8);
     const story = await share(run);
     try {
+      expect(await act(story.token1, 'confirm')).toBe('confirmed');
       const code = await owner`
         UPDATE story_consents SET withdrawn_at = confirmed_at - interval '1 minute'
          WHERE id = ${story.p1}::uuid`
@@ -136,20 +141,20 @@ describe.skipIf(!ready)('0261 · stories and investors (P-0913)', () => {
     const malformed = await owner`
       SELECT * FROM submit_story(gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
         '{"partner1_name": 1}'::jsonb, '\\x00'::bytea, '\\x00'::bytea, ${sha('a')}, ${sha('b')},
-        ${sha('t')}, NULL, NULL)`
+        ${sha('t')}, ${sha('u')}, NULL, NULL)`
       .then(() => 'ok')
       .catch((error: { code?: string }) => error.code);
     expect(malformed).toBe('22023');
     const same = await owner`
       SELECT * FROM submit_story(gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
         ${JSON.stringify({ partner1_name: 'A', partner1_email: 'a@example.test', partner2_name: 'B', how_you_met: 'x', locale: 'en' })}::text::jsonb,
-        '\\x00'::bytea, '\\x00'::bytea, ${sha('a')}, ${sha('a')}, ${sha('t')}, NULL, NULL)`
+        '\\x00'::bytea, '\\x00'::bytea, ${sha('a')}, ${sha('a')}, ${sha('t')}, ${sha('u')}, NULL, NULL)`
       .then(() => 'ok')
       .catch((error: { code?: string }) => error.code);
     expect(same).toBe('22023');
   });
 
-  test('submit_story: the submission and both partners; partner 1 confirmed, partner 2 holding the token', async () => {
+  test('submit_story: the submission and both partners, each unconfirmed and holding its own token (H1)', async () => {
     const run = crypto.randomUUID().slice(0, 8);
     const story = await share(run);
     try {
@@ -166,10 +171,11 @@ describe.skipIf(!ready)('0261 · stories and investors (P-0913)', () => {
         message: 'At a friend’s wedding in Lagos.',
         retained: true,
       });
+      expect(story.outcome).toBe('submitted');
       expect(await consent(story.p1)).toEqual({
-        confirmed: true,
+        confirmed: false,
         withdrawn: false,
-        token: false,
+        token: true,
         partner_no: 1,
       });
       expect(await consent(story.p2)).toEqual({
@@ -180,6 +186,47 @@ describe.skipIf(!ready)('0261 · stories and investors (P-0913)', () => {
       });
     } finally {
       await cleanUp(story.id);
+    }
+  });
+
+  test('submit_story: an address with a pending link, as either partner, is suppressed and nothing is written (H2)', async () => {
+    const run = crypto.randomUUID().slice(0, 8);
+    const first = await share(run);
+    const again: { id: string }[] = [];
+    try {
+      for (const [one, two] of [
+        [`new1.${run}`, `obi.${run}`],
+        [`ada.${run}`, `new2.${run}`],
+        [`obi.${run}`, `new3.${run}`],
+      ] as const) {
+        const repeat = await share(crypto.randomUUID().slice(0, 8), one, two);
+        again.push(repeat);
+        expect({ outcome: repeat.outcome, reference: repeat.reference }).toEqual({
+          outcome: 'suppressed',
+          reference: null,
+        });
+      }
+      const [count] = await owner<{ submissions: number; consents: number }[]>`
+        SELECT (SELECT count(*)::int FROM contact_submissions
+                 WHERE id = ANY(${again.map((r) => r.id)}::uuid[])) AS submissions,
+               (SELECT count(*)::int FROM story_consents
+                 WHERE submission_id = ANY(${again.map((r) => r.id)}::uuid[])) AS consents`;
+      expect({ ...count }).toEqual({ submissions: 0, consents: 0 });
+      // Once neither link is pending (one declined, one confirmed), the addresses are free.
+      expect(await act(first.token, 'withdraw')).toBe('withdrawn');
+      expect(await act(first.token1, 'confirm')).toBe('confirmed');
+      const later = await share(crypto.randomUUID().slice(0, 8), `ada.${run}`, `obi.${run}`);
+      again.push(later);
+      expect(later.outcome).toBe('submitted');
+      // An expired link no longer holds its address either.
+      await owner`UPDATE story_consents SET created_at = now() - interval '7 days 1 minute'
+                   WHERE submission_id = ${later.id}::uuid`;
+      const after = await share(crypto.randomUUID().slice(0, 8), `ada.${run}`, `obi.${run}`);
+      again.push(after);
+      expect(after.outcome).toBe('submitted');
+    } finally {
+      await cleanUp(first.id);
+      for (const row of again) await cleanUp(row.id);
     }
   });
 

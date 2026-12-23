@@ -61,7 +61,7 @@ export const publicStorySubmissionRoute = createRoute({
   tags: ['Website'],
   summary: 'Share a couple’s story',
   description:
-    'A story share ([WEB W27]) through the public form pipeline (`story_submission`), stored as a contact submission of kind `story` with one consent row per partner. The partner sending the form, with its consent boxes ticked, confirms by sending it; the other gets W08 with a link to confirm or decline, good for `stories.confirm_token_days` (7, [WEB §3.12]). Photos are not taken yet (GAP-MOD15-30). Nothing is published from here: an editor writes the story. Answers the `W-n` reference only.',
+    'A story share ([WEB W27]) through the public form pipeline (`story_submission`), stored as a contact submission of kind `story` with one consent row per partner. Each partner gets W08 with their own link to confirm or decline, good for `stories.confirm_token_days` (7, [WEB §3.12]); neither is confirmed by sending the form. While either address already has a pending link, nothing is stored or sent and the answer is the same 202 with a reference shaped like a real one, so the form cannot be used to mail an address repeatedly or to learn whether it is in a story. Photos are not taken yet (GAP-MOD15-30). Nothing is published from here: an editor writes the story. Answers the `W-n` reference only.',
   security: NO_AUTH,
   [RATE_LIMIT_POLICY_EXTENSION]: 'public.forms',
   request: { body: json(StorySubmissionRequestSchema) },
@@ -75,7 +75,7 @@ export const publicStoryPartnerTokenRoute = createRoute({
   tags: ['Website'],
   summary: 'Confirm or decline a story with the token from W08',
   description:
-    'The story’s second partner confirms it, or declines it before confirming, or withdraws a confirmation (DN-18). A token no story holds, already withdrawn, or used to confirm already (for a second confirm) is 404 `not_found` (`token_invalid`); a token never confirmed and older than `stories.confirm_token_days` is 410 `expired` (`token_expired`). A decline records no confirmation.',
+    'A story’s partner confirms it, or declines it before confirming, or withdraws a confirmation (DN-18). A token no story holds, already withdrawn, or used to confirm already (for a second confirm) is 404 `not_found` (`token_invalid`); a token never confirmed and older than `stories.confirm_token_days` is 410 `expired` (`token_expired`). A decline records no confirmation.',
   security: NO_AUTH,
   [RATE_LIMIT_POLICY_EXTENSION]: 'public.forms',
   request: { body: json(StoryPartnerTokenRequestSchema) },

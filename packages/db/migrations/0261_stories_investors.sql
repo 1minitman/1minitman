@@ -1,8 +1,8 @@
 -- 0261 · MOD-15-API-09 part b (P-0913; TRX-688), as ruled by api-coordinator on 23 Dec 2026.
 -- Phase: expand; one config seed, one CHECK relaxed, one deep link, two functions.
 --
--- 1. `stories.confirm_token_days` = 7: how long the W08 link a story's second partner gets may
---    confirm or decline the story ([WEB §3.12]: story confirm links expire after 7 days).
+-- 1. `stories.confirm_token_days` = 7: how long the W08 link each partner of a story gets may
+--    confirm or decline it ([WEB §3.12]: story confirm links expire after 7 days).
 -- 2. `story_consents`: a partner may decline a story they never confirmed. The baseline CHECK
 --    `withdrawn_at IS NULL OR confirmed_at IS NOT NULL` would have made a decline record a
 --    confirmation that never happened (coordinator, Q5). It is replaced by
@@ -13,8 +13,12 @@
 -- 4. `submit_story(...)`: `POST /public/v1/stories/submissions` ([WEB W27]) as the member and
 --    public API login, which holds nothing on `story_consents` (0155). In one call: the
 --    submission (`contact_submissions`, kind `story`, reference `W-n`) and one consent row per
---    partner. Partner 1 sent the form with its consent boxes ticked, so confirms by submitting;
---    partner 2 holds the confirm token's hash and gets W08.
+--    partner, each unconfirmed and holding its own confirm token's hash: both partners get W08
+--    (review of #895, H1: it also proves the sender owns the first address). While either address
+--    already has a pending link (unconfirmed, not withdrawn, not expired), nothing is written and
+--    the answer is `suppressed`: the route answers as for any share and sends nothing (H2), so a
+--    public form cannot be used to mail one address again and again, nor tell whether an address
+--    is in a story.
 -- 5. `story_partner_token(hash, action)`: `POST /public/v1/stories/confirm`. `not_found` for a hash
 --    no row holds; `expired` when the row is older than `stories.confirm_token_days` and was never
 --    confirmed; `confirm` sets `confirmed_at` (once: a second confirm is `not_found`); `withdraw`
@@ -30,7 +34,8 @@
 --     remote_config would refuse the new row (as for 0007).
 --   * Safe to run a second time.
 --   * Down: DROP FUNCTION story_partner_token(sha256_hash, text); DROP FUNCTION submit_story(uuid,
---     uuid, uuid, jsonb, bytea, bytea, sha256_hash, sha256_hash, sha256_hash, cidr, bytea);
+--     uuid, uuid, jsonb, bytea, bytea, sha256_hash, sha256_hash, sha256_hash, sha256_hash, cidr,
+--     bytea);
 --     W08's deep link back to `/stories/confirm`; DROP CONSTRAINT ck_story_consents_withdrawn and
 --     re-add `CHECK (withdrawn_at IS NULL OR confirmed_at IS NOT NULL)` (only once no decline is
 --     stored); DELETE FROM remote_config WHERE key = 'stories.confirm_token_days'.
@@ -38,7 +43,7 @@
 -- 1 ------------------------------------------------------------------------------------------
 INSERT INTO remote_config (key, value, value_type, description, is_public, source_ref, min_value, max_value, unit, group_key) VALUES
   ('stories.confirm_token_days', '7', 'int',
-   'Days the story confirm link (W08) sent to a story''s second partner may confirm or decline it',
+   'Days the story confirm link (W08) sent to each partner of a story may confirm or decline it',
    false, 'TRX-688; P-0913; [WEB §3.12]', 1, 30, 'days', 'forms')
 ON CONFLICT (key) DO NOTHING;
 
@@ -76,16 +81,19 @@ CREATE OR REPLACE FUNCTION submit_story(
   p_id uuid, p_partner1_id uuid, p_partner2_id uuid, p_input jsonb,
   p_partner1_email_enc bytea, p_partner2_email_enc bytea,
   p_partner1_email_hash sha256_hash, p_partner2_email_hash sha256_hash,
-  p_token_hash sha256_hash, p_ip_prefix cidr, p_payload_enc bytea)
-RETURNS TABLE (reference text)
+  p_partner1_token_hash sha256_hash, p_partner2_token_hash sha256_hash,
+  p_ip_prefix cidr, p_payload_enc bytea)
+RETURNS TABLE (outcome text, reference text)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE
   v_reference text;
 BEGIN
   IF p_id IS NULL OR p_partner1_id IS NULL OR p_partner2_id IS NULL OR p_input IS NULL
      OR p_partner1_email_enc IS NULL OR p_partner2_email_enc IS NULL
-     OR p_partner1_email_hash IS NULL OR p_partner2_email_hash IS NULL OR p_token_hash IS NULL
+     OR p_partner1_email_hash IS NULL OR p_partner2_email_hash IS NULL
+     OR p_partner1_token_hash IS NULL OR p_partner2_token_hash IS NULL
      OR p_partner1_email_hash = p_partner2_email_hash
+     OR p_partner1_token_hash = p_partner2_token_hash
      OR p_id IN (p_partner1_id, p_partner2_id) OR p_partner1_id = p_partner2_id
      OR jsonb_typeof(p_input) <> 'object'
      OR jsonb_typeof(p_input -> 'partner1_name') <> 'string'
@@ -94,6 +102,16 @@ BEGIN
      OR jsonb_typeof(p_input -> 'how_you_met') <> 'string'
      OR jsonb_typeof(p_input -> 'locale') <> 'string' THEN
     RAISE EXCEPTION 'invalid' USING ERRCODE = '22023';
+  END IF;
+
+  -- H2: an address with a pending link gets no second one; nothing is written.
+  IF EXISTS (SELECT 1 FROM public.story_consents c
+              WHERE c.email_hash IN (p_partner1_email_hash, p_partner2_email_hash)
+                AND c.confirm_token_hash IS NOT NULL AND c.confirmed_at IS NULL
+                AND c.withdrawn_at IS NULL
+                AND c.created_at > now() - make_interval(days => config_int('stories.confirm_token_days', 7))) THEN
+    RETURN QUERY SELECT 'suppressed'::text, NULL::text;
+    RETURN;
   END IF;
 
   INSERT INTO public.contact_submissions
@@ -105,22 +123,21 @@ BEGIN
   RETURNING contact_submissions.reference INTO v_reference;
 
   INSERT INTO public.story_consents
-    (id, submission_id, partner_no, first_name, email_enc, email_hash, confirm_token_hash,
-     confirmed_at)
+    (id, submission_id, partner_no, first_name, email_enc, email_hash, confirm_token_hash)
   VALUES
     (p_partner1_id, p_id, 1, p_input ->> 'partner1_name', p_partner1_email_enc,
-     p_partner1_email_hash, NULL, now()),
+     p_partner1_email_hash, p_partner1_token_hash),
     (p_partner2_id, p_id, 2, p_input ->> 'partner2_name', p_partner2_email_enc,
-     p_partner2_email_hash, p_token_hash, NULL);
+     p_partner2_email_hash, p_partner2_token_hash);
 
-  RETURN QUERY SELECT v_reference;
+  RETURN QUERY SELECT 'submitted'::text, v_reference;
 END;
 $$;
 REVOKE ALL ON FUNCTION submit_story(uuid, uuid, uuid, jsonb, bytea, bytea, sha256_hash, sha256_hash,
-  sha256_hash, cidr, bytea) FROM PUBLIC;
+  sha256_hash, sha256_hash, cidr, bytea) FROM PUBLIC;
 COMMENT ON FUNCTION submit_story(uuid, uuid, uuid, jsonb, bytea, bytea, sha256_hash, sha256_hash,
-  sha256_hash, cidr, bytea) IS
-  'P-0913 (TRX-688, [WEB W27]): a website story share. Writes the contact_submissions row (kind story, W-n) and two story_consents rows: partner 1 (who sent the form, consent boxes ticked) confirmed now, partner 2 holding the W08 confirm token hash. Addresses arrive sealed and hashed; the two must differ. Member API only (the route runs the public form pipeline first).';
+  sha256_hash, sha256_hash, cidr, bytea) IS
+  'P-0913 (TRX-688, [WEB W27]; review of #895): a website story share. suppressed, writing nothing, while either address already has a pending W08 link (unconfirmed, not withdrawn, not expired); else writes the contact_submissions row (kind story, W-n) and two story_consents rows, each unconfirmed and holding its partner''s W08 token hash. Addresses arrive sealed and hashed; the two must differ. Member API only (the route runs the public form pipeline first).';
 
 -- 5 ------------------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION story_partner_token(p_hash sha256_hash, p_action text)
@@ -160,7 +177,7 @@ DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_api') THEN
     GRANT EXECUTE ON FUNCTION submit_story(uuid, uuid, uuid, jsonb, bytea, bytea, sha256_hash,
-      sha256_hash, sha256_hash, cidr, bytea) TO app_api;
+      sha256_hash, sha256_hash, sha256_hash, cidr, bytea) TO app_api;
     GRANT EXECUTE ON FUNCTION story_partner_token(sha256_hash, text) TO app_api;
   END IF;
 END $$;

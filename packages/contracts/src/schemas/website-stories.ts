@@ -5,8 +5,8 @@ import { PublicFormEnvelopeSchema } from './public-forms';
 /*
  * The website's investor enquiry and story share (MOD-15-API-09 part b, P-0913; TRX-688; [WEB §5.5],
  * [WEB W27], [WEB §3.12]; rulings of api-coordinator, 23 Dec 2026). Both run the public form
- * pipeline and are stored as `contact_submissions` (kind `investor`, kind `story`). A story's second
- * partner confirms or declines it by the token in W08; the first confirms by sending the form.
+ * pipeline and are stored as `contact_submissions` (kind `investor`, kind `story`). Each partner of a
+ * story confirms or declines it by their own token in W08 (review of #895, H1).
  */
 
 const EmailField = z.string().trim().min(3).max(254).pipe(z.email());
@@ -50,7 +50,7 @@ export const StorySubmissionRequestSchema = z
     partner1_email: EmailField,
     partner2_name: z.string().trim().min(1).max(40),
     partner2_email: EmailField.meta({
-      description: 'Gets W08, the link to confirm or decline the story. Not the sender’s address.',
+      description: 'Gets W08, a link to confirm or decline the story; so does `partner1_email`.',
     }),
     city: z.string().trim().min(1).max(80),
     how_you_met: z.string().trim().min(1).max(2000),
