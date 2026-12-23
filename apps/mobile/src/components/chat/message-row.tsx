@@ -1,10 +1,12 @@
 import { Button, Text } from '@1minitman/ui-native';
+import { useEffect, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { ImageGrid } from '@/components/chat/chat-images';
 import { EffectTag, effectName } from '@/components/chat/effects';
 import { VoicePlayer } from '@/components/chat/voice-note';
 import { fillMessage } from '@/lib/format';
 import { useTranslate } from '@/lib/i18n';
+import { canTryAgain, type SendFailure } from '@/lib/chat-outbox';
 import { reactionCounts, type Message } from '@/lib/thread';
 
 /** A message the member sent that the server has not taken yet, or refused. */
@@ -18,9 +20,16 @@ export interface PendingMessage {
   voice?: string;
   /** A message effect (P-0836). */
   effectKey?: string | null;
-  /** `processing`: the API may still be getting a photo ready, so the send is tried again. */
-  status: 'sending' | 'processing' | 'failed';
+  /**
+   * `processing`: the API may still be getting a photo ready, so the send is tried again.
+   * `queued`: written offline (or the connection was lost), waiting in the outbox (P-0883).
+   */
+  status: 'sending' | 'processing' | 'failed' | 'queued';
   error: string | null;
+  /** Why it failed, as ES6 shows it (`send_failure_t`, P-0883); absent means `other`. */
+  failure?: SendFailure | null;
+  /** `rate_limited`: when Try again may be pressed again (ms since the epoch). */
+  retryAt?: number | null;
 }
 
 const KIND_KEYS = {
@@ -179,16 +188,62 @@ export const MessageRow = ({
   );
 };
 
-/** A message on its way, or refused with the reason and Retry (no connection, 429, 5xx). */
+/** The seconds until `at`, counted down while the row is on screen; 0 once it has passed. */
+const useSecondsUntil = (at: number | null | undefined) => {
+  const left = () => (at ? Math.max(0, Math.ceil((at - Date.now()) / 1000)) : 0);
+  const [seconds, setSeconds] = useState(left);
+  useEffect(() => {
+    if (!at) return;
+    const timer = setInterval(() => {
+      const next = Math.max(0, Math.ceil((at - Date.now()) / 1000));
+      setSeconds(next);
+      if (next === 0) clearInterval(timer);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [at]);
+  return at ? seconds : left();
+};
+
+const FAILURE_KEYS = {
+  no_connection: 'chat.failed.noConnection',
+  blocked: 'chat.failed.blocked',
+  restricted: 'chat.failed.restricted',
+} as const;
+
+/**
+ * A message on its way, waiting offline, or not sent (ES6, P-0883): each state says so in words,
+ * never colour alone. Not sent: why (`send_failure_t`), Try again (not when blocked or restricted;
+ * after the wait when rate limited), See why (restricted, AS1) and Delete, always.
+ */
 export const PendingRow = ({
   pending,
   onRetry,
+  onDelete,
+  onSeeWhy,
 }: {
   pending: PendingMessage;
   onRetry: (pending: PendingMessage) => void;
+  onDelete?: (pending: PendingMessage) => void;
+  onSeeWhy?: () => void;
 }) => {
   const t = useTranslate();
   const failed = pending.status === 'failed';
+  const failure = pending.failure ?? 'other';
+  const wait = useSecondsUntil(failed && failure === 'rate_limited' ? pending.retryAt : null);
+  const status = (() => {
+    if (pending.status === 'queued') return t('chat.waiting');
+    if (pending.status === 'processing') {
+      return t(pending.voice ? 'chat.voice.processing' : 'chat.image.processing');
+    }
+    if (!failed) return t('chat.sending');
+    if (failure === 'rate_limited') {
+      return wait > 0
+        ? fillMessage(t('chat.failed.rateLimited'), { seconds: wait })
+        : t('chat.notSent');
+    }
+    if (failure in FAILURE_KEYS) return t(FAILURE_KEYS[failure as keyof typeof FAILURE_KEYS]);
+    return pending.error ?? t('chat.notSent');
+  })();
   return (
     <View className="items-end px-4 py-1" testID={`chat.pending.${pending.clientMsgId}`}>
       <View className="max-w-[85%] rounded-lg bg-inverse-bg px-3 py-2 opacity-70">
@@ -210,19 +265,36 @@ export const PendingRow = ({
         accessibilityLiveRegion="polite"
         testID={`chat.pending.status.${pending.clientMsgId}`}
       >
-        {failed
-          ? (pending.error ?? t('chat.notSent'))
-          : pending.status === 'processing'
-            ? t(pending.voice ? 'chat.voice.processing' : 'chat.image.processing')
-            : t('chat.sending')}
+        {status}
       </Text>
-      {failed ? (
-        <Button
-          label={t('common.retry')}
-          variant="ghost"
-          testID={`chat.retry.${pending.clientMsgId}`}
-          onPress={() => onRetry(pending)}
-        />
+      {failed || pending.status === 'queued' ? (
+        <View className="flex-row gap-2">
+          {failed && canTryAgain(failure) ? (
+            <Button
+              label={t('common.retry')}
+              variant="ghost"
+              disabled={wait > 0}
+              testID={`chat.retry.${pending.clientMsgId}`}
+              onPress={() => onRetry(pending)}
+            />
+          ) : null}
+          {failed && failure === 'restricted' && onSeeWhy ? (
+            <Button
+              label={t('chat.failed.seeWhy')}
+              variant="ghost"
+              testID={`chat.seeWhy.${pending.clientMsgId}`}
+              onPress={onSeeWhy}
+            />
+          ) : null}
+          {onDelete ? (
+            <Button
+              label={t('chat.delete')}
+              variant="ghost"
+              testID={`chat.discard.${pending.clientMsgId}`}
+              onPress={() => onDelete(pending)}
+            />
+          ) : null}
+        </View>
       ) : null}
     </View>
   );
