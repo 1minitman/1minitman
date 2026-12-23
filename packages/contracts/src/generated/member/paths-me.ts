@@ -130,7 +130,7 @@ export interface paths {
         };
         /**
          * The signed-in member
-         * @description Identity, status, role, plan, onboarding step and language. `deletion_scheduled_for` is present only while the account is `deletion_pending` (rule 26). `presence_pref` and `status_note` are the member’s own D2 status as `PUT /v1/me/status` answers it (GAP-MOD07-41).
+         * @description Identity, status, role, plan, onboarding step and language. `deletion_scheduled_for` is present only while the account is `deletion_pending` (rule 26). `presence_pref` and `status_note` are the member’s own D2 status as `PUT /v1/me/status` answers it (GAP-MOD07-41). `unread` carries the tab badges’ counts (TRX-035, P-0882): conversations with unread messages, new likes, unread activity and pending Direct Specs, each counted as its list counts; the app refreshes `/me` on the socket’s events.
          */
         get: {
             parameters: {
