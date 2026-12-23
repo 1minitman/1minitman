@@ -346,6 +346,11 @@ describe('BL7 the Premium trial', () => {
     await show(<Trial />);
     await fireEvent.press(screen.getByTestId('bl7.start'));
     expect(openURL).toHaveBeenCalledWith(WEB);
+    await screen.unmount();
+    // An address that is not https is treated as not set.
+    withWebApp('http://billing.example.test/');
+    await show(<Trial />);
+    expect(screen.queryByTestId('bl7.start')).toBeNull();
   });
 
   it('a web trial: its end, and Cancel trial through the API', async () => {
@@ -374,6 +379,20 @@ describe('BL7 the Premium trial', () => {
     expect(openURL).toHaveBeenCalledWith(WEB);
     await fireEvent.press(screen.getByTestId('bl7.cancel'));
     expect(openURL).toHaveBeenLastCalledWith(STORE);
+    expect(calls.cancelTrial).not.toHaveBeenCalled();
+  });
+
+  it('a store trial whose store link is not https opens nothing', async () => {
+    calls.trial.mockResolvedValue(eligibility({ trial: runningTrial(3 * DAY) }));
+    calls.billing.mockResolvedValue(
+      billing({
+        subscription: subscription({ status: 'trialing' }),
+        store_manage_url: 'http://apps.example.test/subs',
+      }),
+    );
+    await show(<Trial />);
+    await fireEvent.press(screen.getByTestId('bl7.cancel'));
+    expect(openURL).not.toHaveBeenCalled();
     expect(calls.cancelTrial).not.toHaveBeenCalled();
   });
 
