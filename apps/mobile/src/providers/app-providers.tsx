@@ -6,6 +6,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { session } from '@/lib/auth/session';
 import { useCatalogueSync } from '@/lib/catalogue-sync';
 import { useConfigRefresh } from '@/lib/config';
+import { registerChatSender } from '@/lib/chat-outbox';
 import { registerReactionSender } from '@/lib/discovery';
 import { registerHelpSenders } from '@/lib/help';
 import { registerLocaleSender } from '@/lib/language';
@@ -44,6 +45,8 @@ export const AppProviders = ({ children }: { children: ReactNode }) => {
     const stopLocale = registerLocaleSender();
     // D2's status saved offline (P-0716).
     const stopStatus = registerStatusSender();
+    // D9's text written offline (ES6, P-0883).
+    const stopChat = registerChatSender();
     return () => {
       stopNetwork();
       stopFocus();
@@ -52,6 +55,7 @@ export const AppProviders = ({ children }: { children: ReactNode }) => {
       stopHelp();
       stopLocale();
       stopStatus();
+      stopChat();
     };
   }, []);
 

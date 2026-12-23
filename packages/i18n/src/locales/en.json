@@ -5223,7 +5223,7 @@
   "chat.send": "Send",
   "chat.sending": "Sending…",
   "chat.notSent": "Not sent.",
-  "chat.offline": "You're offline. You can send messages when you're back online.",
+  "chat.offline": "You're offline. Messages you write send when you're back online.",
   "chat.closed": "This chat has ended.",
   "chat.upsell": "Upgrade to Premium to send messages.",
   "chat.unavailable": "This chat isn't available any more.",
@@ -5422,5 +5422,11 @@
   "groups.invite.skip.already_invited": "already invited",
   "groups.invite.skip.over_batch": "too many at once, try again",
   "groups.invite.skip.unavailable": "can't be invited",
-  "groups.invite.skip.declined_recently": "declined recently"
+  "groups.invite.skip.declined_recently": "declined recently",
+  "chat.waiting": "Waiting to send",
+  "chat.failed.noConnection": "Not sent. No connection.",
+  "chat.failed.blocked": "Not sent. This conversation isn't available any more.",
+  "chat.failed.restricted": "Not sent. Your account is restricted.",
+  "chat.failed.rateLimited": "Not sent. You're sending too fast. Try again in {seconds} s.",
+  "chat.failed.seeWhy": "See why"
 }
