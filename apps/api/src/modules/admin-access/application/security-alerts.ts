@@ -123,6 +123,14 @@ export interface SecurityAlertsDeps {
 
 type Refusal = { ok: false; code: ProblemCode; details?: Record<string, unknown> };
 
+/**
+ * Failed steps' alert rules running at once, across the server (P-0914; the coordinator's ruling
+ * on the #886 review, 23 Dec 2026).
+ */
+export const RUNS_MAX = 8;
+/** Keys (admin and address) whose failure waits for its alert rules; past it they are dropped. */
+export const PENDING_MAX = 1000;
+
 export const createSecurityAlerts = (deps: SecurityAlertsDeps) => {
   const now = deps.now ?? (() => new Date());
   const repo = deps.repository;
@@ -154,26 +162,50 @@ export const createSecurityAlerts = (deps: SecurityAlertsDeps) => {
    * A failed step's rules run off the answer's clock (rule 8; P-0914): awaiting them made a known
    * e-mail answer later than an unknown one, since only an admin's failures are counted and, past
    * the threshold, take an audited transaction with an advisory lock. The answer now waits for
-   * neither path's rules. One run per admin at a time (one for all unknown e-mails), so an attack
-   * cannot pile up transactions: failures arriving while it runs ask for one more run after it,
-   * with the latest of them, which re-reads the counts. None is lost, and an alert is raised once
-   * per window anyway.
+   * neither path's rules.
+   *
+   * They run keyed by the admin (or "no admin") and the caller's address, one run per key at a
+   * time, at most RUNS_MAX keys at once across the server. A failure arriving while its key waits
+   * or runs leaves the latest input for that key: the repeated-failure count is re-read by each
+   * run, and a failure from one address never replaces another's, so the spray rule sees every
+   * network (#886 review). The address is the finest network any `admin.alerts.prefix` makes, so
+   * keying by it never merges two of them. At most PENDING_MAX keys wait; past that a failure's
+   * rules are dropped and counted in a warning that names no admin or address.
    */
-  type Run = { done: Promise<void>; next: Parameters<SignInAlerts['afterFailure']>[0] | null };
-  const running = new Map<string, Run>();
-  const start = (key: string, input: Parameters<SignInAlerts['afterFailure']>[0]) => {
-    const run: Run = { done: Promise.resolve(), next: null };
-    run.done = guarded('after_failure', () => repo.afterFailure(input)).finally(() => {
-      running.delete(key);
-      if (run.next) start(key, run.next);
-    });
-    running.set(key, run);
+  type FailureInput = Parameters<SignInAlerts['afterFailure']>[0];
+  const pending = new Map<string, FailureInput>();
+  const active = new Map<string, Promise<void>>();
+  let dropped = 0;
+  const reportDropped = () => {
+    if (dropped === 0) return;
+    deps.logger?.warn('security alert rules dropped', { rule: 'after_failure', count: dropped });
+    dropped = 0;
+  };
+  const pump = () => {
+    for (const [key, input] of pending) {
+      if (active.size >= RUNS_MAX) return;
+      if (active.has(key)) continue;
+      pending.delete(key);
+      const run = guarded('after_failure', () => repo.afterFailure(input)).finally(() => {
+        active.delete(key);
+        if (active.size === 0 && pending.size === 0) reportDropped();
+        pump();
+      });
+      active.set(key, run);
+    }
   };
   const afterFailure: SignInAlerts['afterFailure'] = (input) => {
-    const key = input.adminId ?? 'no_admin';
-    const current = running.get(key);
-    if (current) current.next = input;
-    else start(key, input);
+    const key = `${input.adminId ?? 'no_admin'}|${input.caller.ip ?? ''}`;
+    if (pending.has(key) || pending.size < PENDING_MAX) {
+      pending.set(key, input);
+      pump();
+    } else {
+      // The first drop of a burst is said at once; the burst's total once the work is done.
+      if (dropped === 0) {
+        deps.logger?.warn('security alert rules dropped', { rule: 'after_failure', count: 1 });
+      }
+      dropped += 1;
+    }
     return Promise.resolve();
   };
 
@@ -187,12 +219,9 @@ export const createSecurityAlerts = (deps: SecurityAlertsDeps) => {
       timer = setTimeout(() => resolve('timeout'), timeoutMs);
     });
     try {
-      while (running.size > 0) {
-        const done = await Promise.race([
-          Promise.all([...running.values()].map((run) => run.done)),
-          timedOut,
-        ]);
-        if (done === 'timeout') return running.size;
+      while (active.size > 0 || pending.size > 0) {
+        const done = await Promise.race([Promise.all([...active.values()]), timedOut]);
+        if (done === 'timeout') return active.size + pending.size;
       }
       return 0;
     } finally {

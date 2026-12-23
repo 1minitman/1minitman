@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  PENDING_MAX,
+  RUNS_MAX,
   createSecurityAlerts,
   type AlertRow,
   type AlertsRepository,
@@ -155,6 +157,100 @@ describe('security alerts use case (MOD-01-API-09 (a))', () => {
     expect(await alerts.drain(1_000)).toBe(0);
     // x1, x2 and the unknown e-mails' first run side by side; the second unknown one after it.
     expect([calls, most]).toEqual([4, 3]);
+  });
+
+  test('two networks queued behind a run for one admin are both checked (#886 review)', async () => {
+    let release!: () => void;
+    const seen: (string | null)[] = [];
+    const alerts = createSecurityAlerts({
+      repository: fakeRepo({
+        afterFailure: async (input) => {
+          seen.push(input.caller.ip);
+          if (seen.length === 1) await new Promise<void>((resolve) => (release = resolve));
+          return [];
+        },
+      }),
+      state: noState,
+    });
+    const from = (ip: string) => ({ caller: { ...caller, ip }, adminId: 'x1' });
+    await alerts.signInAlerts.afterFailure(from('198.51.100.7'));
+    // While A's runs: A, then B, then A again (A's latest replaces only A's waiting one).
+    await alerts.signInAlerts.afterFailure(from('198.51.100.7'));
+    await alerts.signInAlerts.afterFailure(from('203.0.113.9'));
+    await alerts.signInAlerts.afterFailure(from('198.51.100.7'));
+    release();
+    expect(await alerts.drain(1_000)).toBe(0);
+    // B is another key, so it runs at once beside A; A's latest waits for A's run to end.
+    expect(seen).toEqual(['198.51.100.7', '203.0.113.9', '198.51.100.7']);
+  });
+
+  test(`at most ${RUNS_MAX} runs at once across 200 keys, and every key checked`, async () => {
+    let running = 0;
+    let most = 0;
+    const seen = new Set<string>();
+    const alerts = createSecurityAlerts({
+      repository: fakeRepo({
+        afterFailure: async (input) => {
+          running += 1;
+          most = Math.max(most, running);
+          await new Promise((resolve) => setTimeout(resolve, 2));
+          seen.add(`${input.adminId}|${input.caller.ip}`);
+          running -= 1;
+          return [];
+        },
+      }),
+      state: noState,
+    });
+    await Promise.all(
+      Array.from({ length: 200 }, (_, i) =>
+        alerts.signInAlerts.afterFailure({
+          caller: { ...caller, ip: `10.${Math.floor(i / 100)}.${i % 100}.1` },
+          adminId: i % 2 === 0 ? 'x1' : null,
+        }),
+      ),
+    );
+    expect(await alerts.drain(5_000)).toBe(0);
+    expect(most).toBe(RUNS_MAX);
+    expect(seen.size).toBe(200);
+  });
+
+  test(`past ${PENDING_MAX} waiting keys a failure's rules are dropped, counted, no ids or addresses`, async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let calls = 0;
+    const warnings: { message: string; fields: Record<string, unknown> | undefined }[] = [];
+    const alerts = createSecurityAlerts({
+      repository: fakeRepo({
+        afterFailure: async () => {
+          calls += 1;
+          await held;
+          return [];
+        },
+      }),
+      state: noState,
+      logger: { warn: (message, fields) => warnings.push({ message, fields }) },
+    });
+    const total = RUNS_MAX + PENDING_MAX + 5;
+    for (let i = 0; i < total; i++) {
+      await alerts.signInAlerts.afterFailure({
+        caller: { ...caller, ip: `10.${Math.floor(i / 250)}.${i % 250}.1` },
+        adminId: 'x1',
+      });
+    }
+    // The first drop is said at once.
+    expect(warnings).toEqual([
+      { message: 'security alert rules dropped', fields: { rule: 'after_failure', count: 1 } },
+    ]);
+    release();
+    expect(await alerts.drain(10_000)).toBe(0);
+    expect(calls).toBe(RUNS_MAX + PENDING_MAX);
+    // The burst's total once the work is done.
+    expect(warnings.at(-1)).toEqual({
+      message: 'security alert rules dropped',
+      fields: { rule: 'after_failure', count: 5 },
+    });
+    expect(JSON.stringify(warnings)).not.toContain('10.');
+    expect(JSON.stringify(warnings)).not.toContain('x1');
   });
 
   test('a viewer without admins.manage sees only their own alerts', async () => {
