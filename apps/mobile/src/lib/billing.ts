@@ -1,12 +1,14 @@
 import {
+  BILLING_BANNERS,
   BillingHistoryPageSchema,
   InvoicePdfLinkSchema,
   MemberBillingSchema,
   MemberTrialSchema,
   TrialEligibilitySchema,
 } from '@1minitman/contracts';
-import type { z } from 'zod';
+import { z } from 'zod';
 import { api, parseResponse } from './api';
+import { reportError } from './sentry';
 
 /**
  * Plan & billing on mobile (MOD-10-MOB-03 minus BL1 and restore, P-0899): the member's own billing
@@ -14,10 +16,27 @@ import { api, parseResponse } from './api';
  * (BL7), and where a change is made. A store plan is changed in the store (`store_manage_url`);
  * a web plan only on the billing web app (`billing.web_app_url`, P-0901; the API's Flutterwave
  * routes answer 403 `web_only` to the app, P-0593), so the "on the web" links hide while that
- * key is not set (coordinator, 23 Dec 2026). Store purchases, restore and BL1 come later.
+ * key is not set (coordinator, 23 Dec 2026). BL1 (P-0908) shows the banner. Store purchases and
+ * restore come with the store SDK.
  */
 
-export type MemberBilling = z.infer<typeof MemberBillingSchema>;
+/**
+ * `GET /v1/me/billing` as the app reads it: the banner as any text, so a state the server adds
+ * later cannot fail the whole read (BL1; coordinator, 23 Dec 2026). `knownBanner` says which.
+ */
+const MemberBillingReadSchema = MemberBillingSchema.extend({ banner: z.string() });
+export type MemberBilling = z.infer<typeof MemberBillingReadSchema>;
+export type BillingBanner = (typeof BILLING_BANNERS)[number];
+
+/**
+ * The banner when the app knows it; an unknown one shows no notice and is logged as an unknown
+ * kind (a new server state, not a fault in the member's data; coordinator, 23 Dec 2026).
+ */
+export const knownBanner = (banner: string): BillingBanner | null => {
+  if ((BILLING_BANNERS as readonly string[]).includes(banner)) return banner as BillingBanner;
+  reportError(new Error(`BL1: unknown billing banner kind (${banner.slice(0, 40)})`));
+  return null;
+};
 export type MemberSubscription = NonNullable<MemberBilling['subscription']>;
 export type BillingHistoryPage = z.infer<typeof BillingHistoryPageSchema>;
 export type BillingHistoryItem = BillingHistoryPage['items'][number];
@@ -53,7 +72,7 @@ export interface BillingCalls {
 
 export const createBillingCalls = (client: BillingClient): BillingCalls => ({
   billing: async () =>
-    parseResponse(MemberBillingSchema, (await client.GET('/v1/me/billing')).data),
+    parseResponse(MemberBillingReadSchema, (await client.GET('/v1/me/billing')).data),
   history: async (cursor) =>
     parseResponse(
       BillingHistoryPageSchema,
