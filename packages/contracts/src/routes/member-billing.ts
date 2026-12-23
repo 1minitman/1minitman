@@ -7,6 +7,8 @@ import {
   FlutterwaveSubscriptionStartSchema,
   PaymentReferenceQuerySchema,
   PaymentStatusSchema,
+  ProrationPreviewQuerySchema,
+  ProrationPreviewSchema,
   SubscriptionCancelSchema,
   SubscriptionChangeSchema,
 } from '../schemas/billing';
@@ -222,6 +224,34 @@ export const flutterwaveSubscriptionChangeRoute = createRoute({
   },
 });
 
+export const prorationPreviewRoute = createRoute({
+  ...member,
+  [RATE_LIMIT_POLICY_EXTENSION]: 'billing.reads',
+  method: 'get',
+  path: '/billing/proration-preview',
+  summary: 'What changing the web plan would cost now (GD5)',
+  description:
+    'P-0885: the same checks and amounts as `POST /billing/flutterwave/subscription/change`, ' +
+    'and nothing is started. An upgrade answers the unused credit, the new price and ' +
+    '`due_usd_cents` as of `as_of` (the credit shrinks as the period runs), and ' +
+    '`next_renewal_at` if paid now. A downgrade answers nothing due and `effective_at`, the end ' +
+    'of the paid period. The refusals are those of the change.',
+  request: { query: ProrationPreviewQuerySchema },
+  responses: {
+    ...problemResponses(
+      'validation',
+      ...memberGuardProblems(),
+      'web_only',
+      'payment_declined',
+      ...LIVE_PLAN,
+      'subscription_ending',
+      'rate_limited',
+      'dependency_unavailable',
+    ),
+    200: { description: 'The preview.', content: json(ProrationPreviewSchema) },
+  },
+});
+
 export const flutterwaveSubscriptionCancelRoute = createRoute({
   ...member,
   method: 'post',
@@ -286,6 +316,7 @@ export const MEMBER_BILLING_ROUTES = [
   flutterwaveSubscriptionRoute,
   flutterwavePaymentStatusRoute,
   flutterwaveSubscriptionChangeRoute,
+  prorationPreviewRoute,
   flutterwaveSubscriptionCancelRoute,
   flutterwavePaymentMethodRoute,
 ] as const;

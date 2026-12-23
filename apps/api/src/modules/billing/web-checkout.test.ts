@@ -97,6 +97,18 @@ const harness = (
       changes.push(change);
       return Promise.resolve();
     },
+    // The database's month arithmetic, as JS: one calendar month on, clamped to the month's end.
+    nextRenewal: (at) => {
+      const next = new Date(at);
+      const day = next.getUTCDate();
+      next.setUTCDate(1);
+      next.setUTCMonth(next.getUTCMonth() + 1);
+      const last = new Date(
+        Date.UTC(next.getUTCFullYear(), next.getUTCMonth() + 1, 0),
+      ).getUTCDate();
+      next.setUTCDate(Math.min(day, last));
+      return Promise.resolve(next);
+    },
     sessionDevice: (memberId, sessionId) =>
       Promise.resolve(
         memberId === MEMBER && sessionId === SESSION ? (over.device ?? null) : 'not-this-member',
@@ -379,6 +391,103 @@ describe('changing a web plan (P-0516)', () => {
     }
   });
 
+  test('P-0885: the preview of an upgrade is the change at the same instant, $9.75 − $1.67 = $8.08, and starts nothing', async () => {
+    const { checkout, links, changes } = harness({ prices: GOLD });
+    const preview = await checkout.preview(caller, 'gold');
+    expect(preview).toEqual({
+      plan: 'gold',
+      current_plan: 'premium',
+      kind: 'upgrade',
+      current_price_usd_cents: 250,
+      new_price_usd_cents: 975,
+      credit_usd_cents: 167,
+      due_usd_cents: 808,
+      as_of: '2026-12-11T00:00:00.000Z',
+      next_renewal_at: '2027-01-11T00:00:00.000Z',
+      effective_at: null,
+    });
+    expect([links, changes]).toEqual([[], []]);
+    // The change then charges exactly what the preview said.
+    const changed = await checkout.change(caller, 'gold');
+    expect([changed.due_usd_cents, changed.credit_usd_cents]).toEqual([
+      preview.due_usd_cents,
+      preview.credit_usd_cents,
+    ]);
+  });
+
+  test('P-0885: the preview of a downgrade has nothing due and takes effect at the period end; nothing is handed off', async () => {
+    const gold = { plan: 'gold' as const, priceUsdCents: 975 };
+    const { checkout, changes } = harness({ prices: GOLD, live: gold });
+    const downgrade = {
+      plan: 'premium',
+      current_plan: 'gold',
+      kind: 'downgrade',
+      current_price_usd_cents: 975,
+      new_price_usd_cents: 250,
+      credit_usd_cents: null,
+      due_usd_cents: null,
+      as_of: '2026-12-11T00:00:00.000Z',
+      next_renewal_at: null,
+      effective_at: '2026-12-31T00:00:00.000Z',
+    } as const;
+    expect(await checkout.preview(caller, 'premium')).toEqual(downgrade);
+    expect(changes).toEqual([]);
+    // The downgrade already scheduled is previewed again; no price set is no price, not a 503.
+    const scheduled = harness({
+      prices: {},
+      live: { ...gold, cancelAtPeriodEnd: true, scheduledPlan: 'premium' },
+    });
+    expect(await scheduled.checkout.preview(caller, 'premium')).toEqual({
+      ...downgrade,
+      new_price_usd_cents: null,
+    });
+  });
+
+  test('P-0885: the preview refuses what the change refuses, in the same order', async () => {
+    const cases: [Parameters<typeof harness>[0], 'premium' | 'gold', string][] = [
+      [{ live: null }, 'gold', 'not_found'],
+      [{ live: { provider: 'app_store' } }, 'gold', 'store_billed'],
+      [{ live: { status: 'grace' } }, 'gold', 'payment_declined'],
+      [{ live: { cancelAtPeriodEnd: true } }, 'gold', 'subscription_ending'],
+      [{}, 'premium', 'validation'],
+      // The Gold payment plan not loaded yet.
+      [{ prices: {} }, 'gold', 'dependency_unavailable'],
+      // A Gold price at or below the credit: nothing to pay.
+      [
+        {
+          prices: {
+            ...GOLD,
+            gold_monthly: { priceId: 'p-gm', amountUsdCents: 100, providerProductId: '902' },
+          },
+        },
+        'gold',
+        'validation',
+      ],
+      [
+        { live: { plan: 'gold', priceUsdCents: 975, flutterwaveActionable: false } },
+        'premium',
+        'dependency_unavailable',
+      ],
+      // The gates of `change` come first (coordinator, 23 Dec 2026).
+      [{ client: false }, 'gold', 'dependency_unavailable'],
+      [{ webUrl: null }, 'gold', 'dependency_unavailable'],
+      [{ facts: { email: null } }, 'gold', 'validation'],
+    ];
+    for (const [over, plan, code] of cases) {
+      const run = harness({ prices: GOLD, ...over });
+      expect([plan, await reasonOf(run.checkout.preview(caller, plan))]).toEqual([plan, code]);
+      expect(
+        [plan, await reasonOf(run.checkout.change(caller, plan))],
+        'change refuses the same',
+      ).toEqual([plan, code]);
+    }
+    expect(
+      await reasonOf(
+        harness({ prices: GOLD }).checkout.preview({ ...caller, clientKind: 'app' }, 'gold'),
+      ),
+    ).toBe('web_only');
+  });
+
   test('cancel is handed to billing.sync with the reasons once each; access to the period end', async () => {
     const { checkout, changes } = harness();
     expect(await checkout.cancel(caller, ['cost', 'few', 'cost'], 'key-1')).toEqual({
@@ -612,6 +721,7 @@ describe('routes', () => {
       change: () => Promise.reject(status),
       cancel: () => Promise.reject(status),
       retryRenewal: () => Promise.reject(status),
+      preview: () => Promise.reject(status),
     });
     const down = (await appWith(failing(new FlutterwaveQueryError(500)))) as unknown as Router;
     expect((await get(down)).status).toBe(502);
@@ -621,6 +731,36 @@ describe('routes', () => {
     expect((await get(off)).status).toBe(503);
     const other = (await appWith(failing(new Error('boom')))) as unknown as Router;
     expect((await get(other)).status).toBe(500);
+  });
+
+  test('P-0885: the proration preview over HTTP: 200 with the amounts; 422, 404, 409, 401', async () => {
+    const prices = {
+      premium_monthly: { priceId: 'p-pm', amountUsdCents: 250, providerProductId: '901' },
+      gold_monthly: { priceId: 'p-gm', amountUsdCents: 975, providerProductId: '902' },
+    };
+    const get = (a: Router, query: string, token: string | null = 'good') =>
+      a.request(`/v1/billing/proration-preview${query}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+    const app = (await appWith(harness({ prices }).checkout)) as unknown as Router;
+    const ok = await get(app, '?plan=gold');
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toMatchObject({
+      kind: 'upgrade',
+      credit_usd_cents: 167,
+      due_usd_cents: 808,
+      next_renewal_at: '2027-01-11T00:00:00.000Z',
+    });
+    expect((await get(app, '?plan=black_badge')).status).toBe(422);
+    expect((await get(app, '')).status).toBe(422);
+    expect((await get(app, '?plan=gold', null)).status).toBe(401);
+    const none = (await appWith(harness({ prices, live: null }).checkout)) as unknown as Router;
+    expect([(await get(none, '?plan=gold')).status]).toEqual([404]);
+    const store = (await appWith(
+      harness({ prices, live: { provider: 'app_store' } }).checkout,
+    )) as unknown as Router;
+    const refused = await get(store, '?plan=gold');
+    expect([refused.status, await reason(refused)]).toEqual([409, 'store_billed']);
   });
 
   // MOD-19-QA-followup-route-coverage-1 (P-0603, TRX-388): the three subscription routes against
@@ -635,6 +775,7 @@ describe('routes', () => {
       change: () => Promise.reject(error),
       cancel: () => Promise.reject(error),
       retryRenewal: () => Promise.reject(error),
+      preview: () => Promise.reject(error),
     });
     // 'good' is a web session, 'app' an app session (refused as web_only, P-0593), null none.
     const headers = (token: 'good' | 'app' | null) => ({
