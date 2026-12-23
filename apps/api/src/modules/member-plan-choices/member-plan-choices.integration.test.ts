@@ -336,7 +336,8 @@ describe.skipIf(!memberUrl || !ownerUrl)('member billing on PostgreSQL (MOD-10-A
   });
 
   test('P-0877: POST /v1/pending-actions records the gate’s action; a newer one replaces it; a blocked, inactive or own target is not found', async () => {
-    const member = await newMember();
+    // Active, so naming oneself is refused as oneself, not as an inactive member (review of #861).
+    const member = await activeMember();
     await setMemberRoleForTest(member, { role: 'ACTIVE' });
     const zara = await activeMember();
     const saved = await billing.recordPendingAction(member, {
@@ -368,11 +369,14 @@ describe.skipIf(!memberUrl || !ownerUrl)('member billing on PostgreSQL (MOD-10-A
           target_user_id: target,
         }),
       );
+    const before = await openActions(member);
     expect([await ask(blocker), await ask(gone), await ask(member)]).toEqual([
       'not_found',
       'not_found',
       'not_found',
     ]);
+    // Nothing stored for any of them: the open actions are as they were.
+    expect(await openActions(member)).toEqual(before);
   });
 
   test('P-0877: once the plan is held the open action is delivered once by GET /v1/upgrade; an expired one never is', async () => {
