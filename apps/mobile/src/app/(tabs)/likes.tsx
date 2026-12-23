@@ -44,9 +44,10 @@ export default function LikesScreen() {
   const router = useRouter();
   // D7F's filter (P-0909) applies to the received likes, for this session.
   const applied = useLikesFilterStore((state) => state.filter);
-  const filter = direction === 'received' ? applied : null;
   const entitlements = useQuery({ queryKey: ENTITLEMENTS_KEY, queryFn: profileCalls.entitlements });
   const canFilter = entitlements.data?.entitlements[LIKES_FILTER_ENTITLEMENT] === true;
+  // Only with the entitlement: a plan that lapsed mid-session reads unfiltered, never refused.
+  const filter = direction === 'received' && canFilter ? applied : null;
   const page = useQuery({
     queryKey: likesKey(direction, filter),
     queryFn: () => likesCalls.page(direction, undefined, filter),

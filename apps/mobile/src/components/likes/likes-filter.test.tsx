@@ -93,6 +93,17 @@ describe('D7 entry', () => {
     expect(screen.getByText('Member 1, 30')).toBeOnTheScreen();
   });
 
+  it('a filter left from earlier is not read with once the entitlement is gone', async () => {
+    jest.mocked(profileCalls.entitlements).mockResolvedValue(plan(false));
+    useLikesFilterStore.setState({ filter: { sort: 'near', kinds: ['like'] } });
+    await show(<LikesScreen />);
+    expect(calls.page).toHaveBeenLastCalledWith('received', undefined, null);
+    expect(calls.page).not.toHaveBeenCalledWith('received', undefined, {
+      sort: 'near',
+      kinds: ['like'],
+    });
+  });
+
   it('without likes.sort_filter: the lock in words, no button (no D15 yet)', async () => {
     jest.mocked(profileCalls.entitlements).mockResolvedValue(plan(false));
     await show(<LikesScreen />);
