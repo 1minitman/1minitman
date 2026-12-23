@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type { AppError } from '../errors';
 
 /**
@@ -21,6 +22,13 @@ export const NICKNAME_MAX = 20;
 
 /** Characters as people see them: code points, as the API and `char_length()` count. */
 export const charCount = (value: string): number => Array.from(value).length;
+
+/**
+ * `auth.password_min_length` (public config, P-0714): the minimum E5 draws and checks before the
+ * server does (GAP-MOD03-93). Unknown or not a sane number, E5 skips the rule and the API's
+ * `too_short` answers instead (1MM-STD-21 §1 rule 4).
+ */
+export const PasswordMinLengthSchema = z.number().int().min(1).max(256).nullable();
 
 /** Whole seconds from `now` until an ISO time; 0 once it has passed or when it can't be read. */
 export const secondsUntil = (iso: string | null, now: number): number => {

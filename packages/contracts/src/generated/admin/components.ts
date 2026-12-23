@@ -1632,6 +1632,26 @@ export interface components {
             /** Format: date-time */
             explained_at: string;
         };
+        AdminSubscriptionAction: {
+            /** Format: uuid */
+            subscription_id: string;
+            /** @enum {string} */
+            action: "cancel" | "resume" | "pause" | "unpause" | "change";
+            /** @enum {string} */
+            status: "requested";
+            /** Format: uuid */
+            hand_off_id: string;
+            /** Format: date-time */
+            requested_at: string;
+        };
+        AdminSubscriptionChange: {
+            reason: string;
+            /**
+             * @description The plan from the period end: a lower plan than the current one.
+             * @enum {string}
+             */
+            plan: "premium" | "gold";
+        };
         AdminBillingExport: {
             /** @enum {string} */
             kind: "transactions" | "subscriptions" | "invoices";
@@ -2662,6 +2682,53 @@ export interface components {
             visible_from?: string | null;
             /** Format: date-time */
             visible_until?: string | null;
+        };
+        AdminCmsPreviewLink: {
+            token: string;
+            path: string;
+            /** Format: date-time */
+            expires_at: string;
+        };
+        AdminCmsPreviewLinkCreate: {
+            reason: string;
+            /** @enum {string} */
+            entity_type: "site_pages" | "site_blocks" | "stories" | "careers_jobs" | "press_items" | "help_articles" | "legal_documents" | "faqs" | "journal_articles";
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+        };
+        AdminCmsPublishRunList: {
+            items: components["schemas"]["AdminCmsPublishRun"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+            deployer: {
+                configured: boolean;
+                notice: string | null;
+            };
+        };
+        AdminCmsPublishRun: {
+            /** Format: uuid */
+            id: string;
+            entity_type: string;
+            entity_id: string;
+            version: number;
+            /** @enum {string} */
+            status: "queued" | "running" | "succeeded" | "failed" | "rolled_back";
+            /** @enum {string} */
+            trigger: "publish" | "unpublish" | "schedule" | "rebuild" | "settings";
+            steps: unknown[];
+            error: string | null;
+            /** Format: uuid */
+            started_by: string | null;
+            /** Format: date-time */
+            queued_at: string;
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            finished_at: string | null;
         };
         AdminCmsMediaUpload: {
             /** Format: uuid */

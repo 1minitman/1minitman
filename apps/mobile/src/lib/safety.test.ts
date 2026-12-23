@@ -4,6 +4,7 @@ import {
   createListCalls,
   createReportCalls,
   reportContextOf,
+  reportSubjectOf,
 } from './safety';
 
 jest.mock('./sentry', () => ({ reportError: jest.fn() }));
@@ -101,6 +102,80 @@ test('a person report: the body as the API takes it, with the key and the screen
   });
   expect(reportContextOf('block_sheet')).toBe('block_sheet');
   expect(reportContextOf('nowhere')).toBeNull();
+});
+
+test('a group message report names its subject and its sender (P-0868)', async () => {
+  const client = {
+    GET: jest.fn(),
+    POST: jest.fn(async () => ({ data: { public_ref: 'R-13', status: 'open' } })),
+    DELETE: jest.fn(),
+  };
+  const MESSAGE = '0190f0f0-0000-7000-8000-00000000c003';
+  await createReportCalls(client).report(
+    {
+      userId: USER,
+      context: 'chat_actions',
+      reasonKey: 'harass',
+      details: null,
+      includeMessages: true,
+      alsoBlock: false,
+      screenshotIds: [],
+      subject: { type: 'group_message', id: MESSAGE },
+    },
+    'k',
+  );
+  expect(client.POST).toHaveBeenCalledWith(
+    '/v1/reports',
+    expect.objectContaining({
+      body: expect.objectContaining({
+        subject_type: 'group_message',
+        subject_id: MESSAGE,
+        reported_user_id: USER,
+        context: 'chat_actions',
+      }),
+    }),
+  );
+  expect(reportSubjectOf('group_message', MESSAGE)).toEqual({ type: 'group_message', id: MESSAGE });
+  expect(reportSubjectOf('group_message', '')).toBeNull();
+  expect(reportSubjectOf('group_message', undefined)).toBeNull();
+  expect(reportSubjectOf('message', MESSAGE)).toBeNull();
+});
+
+test('a group report names the group and no member (P-0869)', async () => {
+  const client = {
+    GET: jest.fn(),
+    POST: jest.fn(async () => ({ data: { public_ref: 'R-14', status: 'open' } })),
+    DELETE: jest.fn(),
+  };
+  const GROUP = '0190f0f0-0000-7000-8000-00000000a001';
+  await createReportCalls(client).report(
+    {
+      userId: null,
+      context: 'group_info',
+      reasonKey: 'harass',
+      details: null,
+      includeMessages: false,
+      alsoBlock: false,
+      screenshotIds: [],
+      subject: { type: 'group', id: GROUP },
+    },
+    'k',
+  );
+  expect(client.POST).toHaveBeenCalledWith(
+    '/v1/reports',
+    expect.objectContaining({
+      body: {
+        subject_type: 'group',
+        subject_id: GROUP,
+        context: 'group_info',
+        reason_key: 'harass',
+        include_messages: false,
+        also_block: false,
+        screenshot_media_ids: [],
+      },
+    }),
+  );
+  expect(reportSubjectOf('group', GROUP)).toEqual({ type: 'group', id: GROUP });
 });
 
 describe('H5 lists (P-0751)', () => {

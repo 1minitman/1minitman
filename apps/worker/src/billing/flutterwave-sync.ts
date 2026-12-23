@@ -7,7 +7,12 @@ import {
 import type { FlutterwaveSubscriptionControl } from '@1minitman/billing';
 import type postgres from 'postgres';
 import { BillingSyncRefusal, memberOf, termsAcceptedAt } from './sync-common';
-import { applyPause, applyResume, markErasureCancelled } from './web-billing-handoffs';
+import {
+  applyPause,
+  applyResume,
+  applyUncancel,
+  markErasureCancelled,
+} from './web-billing-handoffs';
 
 // `billing.sync` for Flutterwave (MOD-10-API-04a, P-0512; plan §4.1, rules 1, 3, 4, 19; TRX-302;
 // GAP-MOD10-48). A stored Flutterwave event (the webhook, or the verify route's hand-off) names
@@ -102,6 +107,8 @@ export const applyFlutterwave = async (
   // by request_web_billing_handoff() (0127). An erasure cancels as a member's cancel does.
   if (payload.source === 'pause') return applyPause(tx, client, payload.data ?? {});
   if (payload.source === 'resume') return applyResume(tx, control, payload.data ?? {});
+  // P-0875: an A19 admin's resume of a cancel or a scheduled downgrade.
+  if (payload.source === 'uncancel') return applyUncancel(tx, control, payload.data ?? {});
   if (payload.source === 'erasure_cancel') {
     const member = await applyPlanChange(tx, client, 'cancel', {
       ...(payload.data ?? {}),
@@ -278,6 +285,9 @@ export interface StoredFlutterwaveEvent {
     plan?: unknown;
     provider_subscription_id?: unknown;
     customer_email?: unknown;
+    /** Who asked: `admin:<id>` for an A19 action (P-0875), MOD-05 or MOD-16 for theirs. */
+    requested_by?: unknown;
+    paused_reason?: unknown;
   };
 }
 
@@ -446,7 +456,7 @@ const applyPlanChange = async (
     await tx`
       INSERT INTO subscription_events (subscription_id, event, from_plan, occurred_at, details)
       VALUES (${held.id}::uuid, 'cancel_scheduled', ${held.plan}, now(),
-              ${JSON.stringify({ store: 'flutterwave', reasons })}::jsonb)`;
+              ${JSON.stringify({ store: 'flutterwave', reasons, requested_by: data.requested_by ?? null })}::jsonb)`;
     return member;
   }
   const plan = data.plan === 'premium' || data.plan === 'gold' ? data.plan : null;
@@ -459,7 +469,7 @@ const applyPlanChange = async (
   await tx`
     INSERT INTO subscription_events (subscription_id, event, from_plan, to_plan, occurred_at, details)
     VALUES (${held.id}::uuid, 'downgrade_scheduled', ${held.plan}, ${plan}, now(),
-            ${JSON.stringify({ store: 'flutterwave', effective_at: held.ends })}::jsonb)`;
+            ${JSON.stringify({ store: 'flutterwave', effective_at: held.ends, requested_by: data.requested_by ?? null })}::jsonb)`;
   return member;
 };
 
@@ -485,4 +495,5 @@ const applyStop = async (
   return data.member_id;
 };
 
-const CANCEL_REASONS = new Set(['cost', 'met', 'few', 'break', 'unsafe', 'other']);
+// `admin_request`: an A19 admin's cancel (P-0875; migration 0254).
+const CANCEL_REASONS = new Set(['cost', 'met', 'few', 'break', 'unsafe', 'other', 'admin_request']);
