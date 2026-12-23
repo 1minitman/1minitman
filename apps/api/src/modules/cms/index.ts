@@ -44,3 +44,17 @@ export {
   type LinkChecker,
 } from './infrastructure/link-checker';
 export { checkLink, isPublicAddress, type LinkCheckPorts } from './domain/link-check';
+// MOD-15-API-07 (P-0856): the build's content export, preview links and the publish runs list.
+export {
+  DEPLOYER_NOT_CONFIGURED,
+  mountCmsPublicContentRoutes,
+  mountCmsPublishingAdminRoutes,
+  type CmsPublicContentDeps,
+  type CmsPublishingAdminDeps,
+} from './http/publishing-routes';
+export {
+  postgresPublicContentStore,
+  type PublicContentStore,
+} from './infrastructure/public-content-store';
+export { postgresPublishingStore, type PublishingStore } from './infrastructure/publishing-store';
+export { isBuildToken, signPreviewToken, verifyPreviewToken } from './domain/preview-token';

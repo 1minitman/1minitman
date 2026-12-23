@@ -168,7 +168,7 @@ export const VoiceRecorder = ({
 
 /**
  * A voice note to play (P-0863): Play and Stop, never by itself; its length when known (an intro
- * note has it; a chat note does not yet, GAP-MOD08-67). No address (not ready, or removed) says so.
+ * note's `duration_ms`, or a chat note attachment's since P-0862). No address (not ready, or removed) says so.
  */
 export const VoicePlayer = ({
   url,

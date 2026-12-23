@@ -1,5 +1,6 @@
 import type { MEDIA_PROCESS_JOB, MediaProcessJob } from '@1minitman/contracts';
 import type { ProfileChange } from '../domain/profile';
+import type { UpgradeStepRef } from '../domain/upgrade-steps';
 import type { StrengthInputs, StrengthPlan } from '@1minitman/db';
 
 /** One member's profile row with its languages, as stored. */
@@ -47,6 +48,8 @@ export interface ProfileTx {
   mediaSlots(): Promise<MediaSlotRow[]>;
   promptPositions(): Promise<number[]>;
   upgradeProgress(): Promise<{ premium: string[]; gold: string[] }>;
+  /** Records upgrade flow steps as done, once each (P-0877). */
+  completeUpgradeSteps(steps: readonly UpgradeStepRef[]): Promise<void>;
   strengthInputs(plan: StrengthPlan): Promise<StrengthInputs>;
   config(key: string): Promise<unknown>;
   knownLanguages(codes: readonly string[]): Promise<Set<string>>;
@@ -89,6 +92,8 @@ export interface NewUpload {
  */
 export interface MediaTx {
   config(key: string): Promise<unknown>;
+  /** Records upgrade flow steps as done, once each (P-0877). */
+  completeUpgradeSteps(steps: readonly UpgradeStepRef[]): Promise<void>;
   /**
    * The newest `biometric` consent record is a withdrawal (rule 7: refused when withdrawn). No
    * record at all is not a withdrawal: MOD-06 asks for the grant only after a main photo (P-0671).

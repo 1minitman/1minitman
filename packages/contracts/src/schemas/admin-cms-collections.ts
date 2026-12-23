@@ -4,6 +4,7 @@ import { CMS_CONTENT_STATUSES, cmsWorkflowColumns } from './admin-cms';
 import { CMS_FAQ_TOPICS, isHttpsUrl } from './cms-blocks';
 import { CMS_LOCALES } from './cms-settings';
 import { CursorQuerySchema, cursorPage } from './pagination';
+import { IsoCountrySchema } from './primitives';
 import { boundedText } from './text';
 
 /*
@@ -374,3 +375,320 @@ export const AdminCmsAuthorListQuerySchema = CursorQuerySchema.extend({
 
 export const AdminCmsAuthorPageSchema =
   cursorPage(AdminCmsAuthorSchema).openapi('AdminCmsAuthorList');
+
+// Stories, careers and investors (MOD-15-API-06b, P-0855; TRX-629; plan §4.1, rules 8, 12 and 17;
+// coordinator rulings of 23 Dec 2026) ---------------------------------------------------------
+
+/** `stories.consent_scopes` CHECK [SQL]: what both partners agreed may be shown. */
+export const CMS_STORY_CONSENT_SCOPES = ['text', 'photos', 'first_names', 'social'] as const;
+
+export const AdminCmsStorySchema = z
+  .object({
+    id: Uuid,
+    slug: z.string(),
+    locale: Locale,
+    title: z.string(),
+    body_md: z.string(),
+    image_id: Uuid.nullable(),
+    couple_display_names: z.string().nullable(),
+    city: z.string().nullable(),
+    met_year: z.int().nullable(),
+    pull_quote: z.string().nullable(),
+    photo_ids: z.array(Uuid),
+    tags: z.array(z.string()),
+    seo: z.record(z.string(), z.unknown()),
+    consent_ref: z.string().nullable().meta({
+      description: "The couple's signed release; set by the consent flow, never by an editor.",
+    }),
+    both_consented_at: Instant.nullable(),
+    consent_status: z.enum(['active', 'withdrawn']),
+    consented_locales: z.array(Locale).meta({
+      description: 'The locales the couple agreed to; a story publishes only in one of them (Q1).',
+    }),
+    consent_scopes: z.array(z.enum(CMS_STORY_CONSENT_SCOPES)),
+    approved_text_version: z.int().nullable().meta({
+      description:
+        'The text version both partners approved. An edit of the title, the body or the pull quote clears it; publishing needs it, with each partner having approved that version (Q2).',
+    }),
+    withdrawn_at: Instant.nullable(),
+    created_by: Uuid.nullable(),
+    created_at: Instant,
+    ...cmsWorkflowColumns(true),
+  })
+  .openapi('AdminCmsStory');
+
+const storyFields = {
+  title: boundedText({ min: 3, max: 70 }),
+  body_md: boundedText({ min: 1, max: 6000, multiline: true }),
+  image_id: Uuid.nullable(),
+  couple_display_names: boundedText({ min: 1, max: 80 }).nullable(),
+  city: boundedText({ min: 1, max: 80 }).nullable(),
+  met_year: z.int().min(1900).max(2100).nullable(),
+  pull_quote: boundedText({ min: 1, max: 120 }).nullable(),
+  photo_ids: z
+    .array(Uuid)
+    .max(3)
+    .refine((ids) => new Set(ids).size === ids.length, { message: 'A photo once' }),
+  tags: articleFields.tags,
+  seo: AdminCmsSeoSchema,
+  translation_group_id: Uuid.nullable(),
+  fallback_to_en: z.boolean(),
+};
+
+export const AdminCmsStoryCreateSchema = z
+  .object({
+    slug: ItemSlug,
+    locale: Locale,
+    ...z.object(storyFields).partial().shape,
+    title: storyFields.title,
+    body_md: storyFields.body_md,
+    reason: AdminReasonSchema,
+  })
+  .strict()
+  .openapi('AdminCmsStoryCreate');
+
+export const AdminCmsStoryPatchSchema = z
+  .object({
+    slug: ItemSlug.optional(),
+    ...z.object(storyFields).partial().shape,
+    reason: AdminReasonSchema,
+  })
+  .strict()
+  .openapi('AdminCmsStoryPatch');
+
+export const AdminCmsStoryListQuerySchema = CursorQuerySchema.extend({
+  status: z.enum(CMS_CONTENT_STATUSES).optional(),
+  city: boundedText({ min: 1, max: 80 }).optional(),
+  locale: Locale.optional(),
+});
+
+export const AdminCmsStoryPageSchema = cursorPage(AdminCmsStorySchema).openapi('AdminCmsStoryList');
+
+/** One partner's confirmation of a story, as the consent panel shows it: never an email. */
+export const AdminCmsStoryConsentSchema = z
+  .object({
+    id: Uuid,
+    partner_no: z.int(),
+    first_name: z.string(),
+    confirmed_at: Instant.nullable(),
+    text_approved_version: z.int().nullable(),
+    withdrawn_at: Instant.nullable(),
+    created_at: Instant,
+  })
+  .openapi('AdminCmsStoryConsent');
+
+export const AdminCmsStoryConsentListSchema = z
+  .object({ items: z.array(AdminCmsStoryConsentSchema) })
+  .openapi('AdminCmsStoryConsentList');
+
+// Careers --------------------------------------------------------------------------------------
+
+/** `careers_jobs` CHECKs [SQL]. */
+export const CMS_JOB_EMPLOYMENT_TYPES = [
+  'full_time',
+  'part_time',
+  'contract',
+  'internship',
+] as const;
+export const CMS_JOB_REMOTE_POLICIES = ['onsite', 'hybrid', 'remote'] as const;
+export const CMS_JOB_SALARY_PERIODS = ['year', 'month', 'hour'] as const;
+export const CMS_JOB_APPLY_METHODS = ['internal_form', 'external_url'] as const;
+
+export const AdminCmsJobSchema = z
+  .object({
+    id: Uuid,
+    slug: z.string(),
+    title: z.string(),
+    team: z.string(),
+    location: z.string(),
+    employment_type: z.enum(CMS_JOB_EMPLOYMENT_TYPES),
+    remote_policy: z.enum(CMS_JOB_REMOTE_POLICIES).nullable(),
+    description_md: z.string(),
+    summary: z.string().nullable(),
+    responsibilities: z.array(z.string()).nullable(),
+    requirements: z.array(z.string()).nullable(),
+    nice_to_have: z.array(z.string()).nullable(),
+    benefits: z.array(z.string()).nullable(),
+    hiring_process: z.array(z.string()).nullable(),
+    salary_min: z.int().nullable(),
+    salary_max: z.int().nullable(),
+    salary_currency: z.string().nullable(),
+    salary_period: z.enum(CMS_JOB_SALARY_PERIODS).nullable(),
+    city: z.string().nullable(),
+    country: z.string().nullable(),
+    applicant_countries: z.array(z.string()),
+    apply_method: z.enum(CMS_JOB_APPLY_METHODS),
+    external_url: z.string().nullable(),
+    hiring_manager_email: z.string().nullable().meta({
+      description: 'Internal only: never on the website.',
+    }),
+    apply_email: z.string().nullable(),
+    closes_at: Instant.nullable().meta({
+      description:
+        'A job publishes only with a closing time still ahead (rule 12, Q4); scheduling needs it after `publish_at`.',
+    }),
+    seo: z.record(z.string(), z.unknown()),
+    created_by: Uuid.nullable(),
+    created_at: Instant,
+    ...cmsWorkflowColumns(false),
+  })
+  .openapi('AdminCmsJob');
+
+const JobList = z.array(boundedText({ min: 1, max: 300 })).max(20);
+
+const jobFields = {
+  title: boundedText({ min: 3, max: 80 }),
+  team: boundedText({ min: 1, max: 80 }),
+  location: boundedText({ min: 1, max: 120 }),
+  employment_type: z.enum(CMS_JOB_EMPLOYMENT_TYPES),
+  remote_policy: z.enum(CMS_JOB_REMOTE_POLICIES).nullable(),
+  description_md: boundedText({ min: 1, max: 20000, multiline: true }),
+  summary: boundedText({ min: 1, max: 200, multiline: true }).nullable(),
+  responsibilities: JobList.nullable(),
+  requirements: JobList.nullable(),
+  nice_to_have: JobList.nullable(),
+  benefits: JobList.nullable(),
+  hiring_process: JobList.nullable(),
+  salary_min: z.int().min(0).max(2_000_000_000).nullable(),
+  salary_max: z.int().min(0).max(2_000_000_000).nullable(),
+  salary_currency: z
+    .string()
+    .regex(/^[A-Z]{3}$/)
+    .nullable(),
+  salary_period: z.enum(CMS_JOB_SALARY_PERIODS).nullable(),
+  city: boundedText({ min: 1, max: 80 }).nullable(),
+  country: IsoCountrySchema.nullable(),
+  applicant_countries: z
+    .array(IsoCountrySchema)
+    .max(250)
+    .refine((codes) => new Set(codes).size === codes.length, { message: 'A country once' }),
+  apply_method: z.enum(CMS_JOB_APPLY_METHODS),
+  external_url: HttpsUrl.nullable(),
+  hiring_manager_email: z.email().max(254).nullable(),
+  apply_email: z.email().max(254).nullable(),
+  closes_at: Instant.nullable(),
+  seo: AdminCmsSeoSchema,
+};
+
+export const AdminCmsJobCreateSchema = z
+  .object({
+    slug: ItemSlug,
+    ...z.object(jobFields).partial().shape,
+    title: jobFields.title,
+    team: jobFields.team,
+    location: jobFields.location,
+    employment_type: jobFields.employment_type,
+    description_md: jobFields.description_md,
+    reason: AdminReasonSchema,
+  })
+  .strict()
+  .openapi('AdminCmsJobCreate');
+
+export const AdminCmsJobPatchSchema = z
+  .object({
+    slug: ItemSlug.optional(),
+    ...z.object(jobFields).partial().shape,
+    reason: AdminReasonSchema,
+  })
+  .strict()
+  .openapi('AdminCmsJobPatch');
+
+export const AdminCmsJobListQuerySchema = CursorQuerySchema.extend({
+  status: z.enum(CMS_CONTENT_STATUSES).optional(),
+  team: boundedText({ min: 1, max: 80 }).optional(),
+});
+
+export const AdminCmsJobPageSchema = cursorPage(AdminCmsJobSchema).openapi('AdminCmsJobList');
+
+// Investor documents ---------------------------------------------------------------------------
+
+/** `investor_documents.kind` and `.visibility` CHECKs [SQL]. */
+export const CMS_INVESTOR_KINDS = [
+  'update',
+  'deck',
+  'report',
+  'faq',
+  'financials',
+  'cap_table',
+  'dd_pack',
+] as const;
+export const CMS_INVESTOR_VISIBILITIES = ['public', 'gated'] as const;
+
+/**
+ * The kinds that carry figures, published only after a finance sign-off (rule 17; coordinator
+ * ruling Q5 of 23 Dec 2026).
+ */
+export const CMS_INVESTOR_FIGURE_KINDS = [
+  'financials',
+  'cap_table',
+  'report',
+  'deck',
+  'dd_pack',
+] as const;
+
+export const AdminCmsInvestorDocumentSchema = z
+  .object({
+    id: Uuid,
+    kind: z.enum(CMS_INVESTOR_KINDS),
+    visibility: z.enum(CMS_INVESTOR_VISIBILITIES).meta({
+      description:
+        'A gated document has no public URL; its file and attachments must be internal-only media (rule 17, Q6).',
+    }),
+    title: z.string(),
+    summary: z.string().nullable(),
+    doc_date: z.iso.date().nullable(),
+    body_md: z.string().nullable(),
+    file_id: Uuid.nullable(),
+    attachment_ids: z.array(Uuid),
+    legal_review_ref: z.string().nullable(),
+    finance_signoff_by: Uuid.nullable().meta({
+      description:
+        'Who signed off its figures (`content.finance_signoff`); any edit clears it. Kinds with figures publish only with it (rule 17).',
+    }),
+    slug: z.string().nullable(),
+    seo: z.record(z.string(), z.unknown()),
+    created_by: Uuid.nullable(),
+    created_at: Instant,
+    ...cmsWorkflowColumns(false),
+  })
+  .openapi('AdminCmsInvestorDocument');
+
+const investorFields = {
+  visibility: z.enum(CMS_INVESTOR_VISIBILITIES),
+  title: boundedText({ min: 1, max: 200 }),
+  summary: boundedText({ min: 1, max: 500, multiline: true }).nullable(),
+  doc_date: z.iso.date().nullable(),
+  body_md: boundedText({ min: 1, max: 20000, multiline: true }).nullable(),
+  file_id: Uuid.nullable(),
+  attachment_ids: z
+    .array(Uuid)
+    .max(10)
+    .refine((ids) => new Set(ids).size === ids.length, { message: 'An attachment once' }),
+  legal_review_ref: boundedText({ min: 1, max: 120 }).nullable(),
+  slug: ItemSlug.nullable(),
+  seo: AdminCmsSeoSchema,
+};
+
+export const AdminCmsInvestorDocumentCreateSchema = z
+  .object({
+    kind: z.enum(CMS_INVESTOR_KINDS),
+    ...z.object(investorFields).partial().shape,
+    title: investorFields.title,
+    reason: AdminReasonSchema,
+  })
+  .strict()
+  .openapi('AdminCmsInvestorDocumentCreate');
+
+export const AdminCmsInvestorDocumentPatchSchema = z
+  .object({ ...z.object(investorFields).partial().shape, reason: AdminReasonSchema })
+  .strict()
+  .openapi('AdminCmsInvestorDocumentPatch');
+
+export const AdminCmsInvestorDocumentListQuerySchema = CursorQuerySchema.extend({
+  status: z.enum(CMS_CONTENT_STATUSES).optional(),
+  kind: z.enum(CMS_INVESTOR_KINDS).optional(),
+});
+
+export const AdminCmsInvestorDocumentPageSchema = cursorPage(
+  AdminCmsInvestorDocumentSchema,
+).openapi('AdminCmsInvestorDocumentList');

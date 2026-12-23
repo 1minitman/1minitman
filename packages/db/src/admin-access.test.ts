@@ -248,7 +248,9 @@ describe.skipIf(!ready)('admin access schema (migration 0009) and seed', () => {
     // 91: 0102 (P-0490, GAP-MOD09-45) adds age_checks.view_document.
     // 92: 0186 (P-0524) adds billing.reconcile.
     // 93: 0221 (P-0757) adds privacy.rectify.
-    expect(count?.n).toBe(93);
+    // 94: 0252 (P-0855) adds content.finance_signoff.
+    // 95: 0254 (P-0875) adds billing.subscriptions.
+    expect(count?.n).toBe(95);
   });
 
   test('MOD-01 section 3.1: the admin-access permissions carry their flags and seeded holders', async () => {

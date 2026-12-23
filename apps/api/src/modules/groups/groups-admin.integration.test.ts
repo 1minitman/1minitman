@@ -174,6 +174,23 @@ describe.skipIf(!adminUrl || !ownerUrl || !memberUrl)(
       });
     });
 
+    test('P-0887: a row names its city (city_name), null without one', async () => {
+      const ng = await person('NG');
+      const inCity = await group(ng, { city: ngCity });
+      const noCity = await group(ng);
+      const [city] = await owner<{ name: string }[]>`SELECT name FROM cities WHERE id = ${ngCity}`;
+      const rows = (
+        (await s().list(global, { status: 'pending_review', has_reports: undefined } as never)) as {
+          items: { id: string; city_id: number | null; city_name: string | null }[];
+        }
+      ).items.filter((i) => i.id === inCity || i.id === noCity);
+      expect(
+        Object.fromEntries(
+          rows.map((r) => [r.id === inCity ? 'inCity' : 'noCity', [r.city_id, r.city_name]]),
+        ),
+      ).toEqual({ inCity: [ngCity, city!.name], noCity: [null, null] });
+    });
+
     test("0179: a staff pause is staff's to lift; the owner's own pause stays the owner's", async () => {
       const ownerId = await person();
       const g = await group(ownerId, { status: 'active' });

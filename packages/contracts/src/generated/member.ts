@@ -32,6 +32,7 @@ import type { paths as paths_media } from './member/paths-media';
 import type { paths as paths_meetups } from './member/paths-meetups';
 import type { paths as paths_messages } from './member/paths-messages';
 import type { paths as paths_options } from './member/paths-options';
+import type { paths as paths_pending_actions } from './member/paths-pending-actions';
 import type { paths as paths_plans } from './member/paths-plans';
 import type { paths as paths_prompts } from './member/paths-prompts';
 import type { paths as paths_reactions } from './member/paths-reactions';
@@ -41,6 +42,7 @@ import type { paths as paths_safety } from './member/paths-safety';
 import type { paths as paths_specs } from './member/paths-specs';
 import type { paths as paths_spotlight } from './member/paths-spotlight';
 import type { paths as paths_support } from './member/paths-support';
+import type { paths as paths_upgrade } from './member/paths-upgrade';
 import type { paths as paths_venues } from './member/paths-venues';
 import type { paths as paths_verification } from './member/paths-verification';
 
@@ -73,6 +75,7 @@ export interface paths
     paths_meetups,
     paths_messages,
     paths_options,
+    paths_pending_actions,
     paths_plans,
     paths_prompts,
     paths_reactions,
@@ -82,6 +85,7 @@ export interface paths
     paths_specs,
     paths_spotlight,
     paths_support,
+    paths_upgrade,
     paths_venues,
     paths_verification {}
 export type { components };

@@ -185,7 +185,7 @@ export default function IntroScreen() {
     }
   };
 
-  // MF2: a voice note instead of text. It may still be processing when sent (GAP-MOD08-67), so the
+  // MF2: a voice note instead of text. While it is still being processed (409 `media_not_ready`), the
   // same note is sent again after a wait, a few times, then it is the member's to try again.
   const sendVoice = async (mediaId: string) => {
     setSending(true);

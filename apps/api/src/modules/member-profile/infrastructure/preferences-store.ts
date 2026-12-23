@@ -10,6 +10,7 @@ import type { StrengthPlan } from '../application/ports';
 import type { CountQuery, PreferencesStore } from '../application/preferences-ports';
 import type { Catalogue, CatalogueSet, SetWrite } from '../domain/options';
 import type { PreferencesDocument, PreferencesWrite } from '../domain/preferences';
+import { recordUpgradeSteps } from './profile-store';
 
 // PostgreSQL side of answers, preferences and the pool count (MOD-04-API-02, P-0385). Every
 // function runs inside the caller's member transaction (`withMemberTx`); the answer and preference
@@ -307,6 +308,7 @@ export const postgresPreferencesStore = (database: Database): PreferencesStore =
         replaceAnswers: (writes) => replaceAnswers(tx, memberId, writes),
         answers: () => readAnswers(tx, memberId),
         writePreferences: (write) => writePreferences(tx, memberId, write),
+        completeUpgradeSteps: (steps) => recordUpgradeSteps(tx, memberId, steps),
         preferences: () => readPreferences(tx, memberId),
         dealbreakerOptions: () => dealbreakerOptions(tx, memberId),
         countMatches: (query) => countMatches(tx, memberId, query),

@@ -245,6 +245,23 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       });
     });
 
+    test('P-0877: a premium section answered completes P1 (premium lifestyle), a basic one does not; saved preferences complete P3', async () => {
+      const stepsOf = async (member: string) =>
+        (
+          await admin.db.execute<{ step: string }>(sql`
+            SELECT flow::text || ':' || step AS step FROM upgrade_progress
+             WHERE user_id = ${member}::uuid ORDER BY step`)
+        ).map((row) => row.step);
+      const member = await person({ verified: true });
+      await service.saveAnswers(member, { [SMOKING]: ['never'] });
+      expect(await stepsOf(member)).toEqual([]);
+      await service.saveAnswers(member, { [DRINKING]: ['never'] });
+      await service.saveAnswers(member, { [DRINKING]: ['never'] }); // again: still one step
+      expect(await stepsOf(member)).toEqual(['premium:lifestyle']);
+      await service.savePreferences(member, prefs({ age_min: 25 }));
+      expect(await stepsOf(member)).toEqual(['premium:lifestyle', 'premium:preferences']);
+    });
+
     test('savePreferences replaces the whole document, children included', async () => {
       const id = await seeker({ verified: true });
       const saved = await service.savePreferences(

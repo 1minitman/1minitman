@@ -197,6 +197,9 @@ export const mod05Restrictions = (deps: CaseRestrictionDeps): RestrictionPort =>
         ...(request.offLadderReason !== undefined
           ? { offLadderReason: request.offLadderReason }
           : {}),
+        ...(request.restrictionSource !== undefined
+          ? { restrictionSource: request.restrictionSource }
+          : {}),
       };
       const reason = request.note ?? `Case ${request.caseId}`;
       if (request.action === 'warn') {
