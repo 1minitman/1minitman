@@ -78,9 +78,9 @@
   "MOD-10": {
     "title": "Billing, plans and entitlements",
     "plan": "execution/1MM-EXE-MOD-10-BILLING-PLANS-AND-ENTITLEMENTS.md",
-    "state": "API in progress",
-    "since": "14 Dec 2026",
-    "openGaps": 12,
+    "state": "API gate passed",
+    "since": "23 Dec 2026",
+    "openGaps": 19,
     "lastEntryBefore": "P-0005"
   },
   "MOD-11": {

@@ -29,6 +29,8 @@ const CASE: AdminCase = {
   source_table: 'reports',
   source_id: '0193f1a2-0000-7000-8000-0000000000d1',
   report: { public_ref: 'R-1042', reason_key: 'harassment', severity: 4 },
+  dispute: null,
+  suggestion: null,
   claimed_by: null,
   claimed_at: null,
   decision: null,

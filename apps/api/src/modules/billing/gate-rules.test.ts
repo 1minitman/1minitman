@@ -28,6 +28,7 @@ const BJ = 'apps/worker/src/billing/billing-jobs.integration.test.ts';
 const CS115 = 'packages/db/src/change-set-0115.test.ts';
 const CS125 = 'packages/db/src/change-set-0125.test.ts';
 const CS232 = 'packages/db/src/change-set-0232.test.ts';
+const CSN = 'apps/api/src/modules/safety-cases/case-sanctions.integration.test.ts';
 const DSP = 'apps/worker/src/billing/disputes.integration.test.ts';
 const EXB = 'apps/worker/src/jobs/exports-billing.integration.test.ts';
 const FWS = 'apps/worker/src/billing/flutterwave-sync.integration.test.ts';
@@ -36,6 +37,7 @@ const MPC = 'apps/api/src/modules/member-plan-choices/member-plan-choices.integr
 const MPCS = 'packages/contracts/src/schemas/member-plan-choices.test.ts';
 const PLI = 'apps/api/src/modules/billing-plans/plans.integration.test.ts';
 const RCS = 'apps/worker/src/billing/revenuecat-sync.integration.test.ts';
+const SCI = 'apps/api/src/modules/safety-cases/safety-cases.integration.test.ts';
 const RED = 'packages/redaction/src/telemetry.test.ts';
 const REF = 'apps/api/src/modules/billing/refunds.integration.test.ts';
 const RES = 'packages/entitlements/src/resolver.test.ts';
@@ -197,8 +199,18 @@ const GATE_RULES: Record<number, Row> = {
   23: {
     proof: [
       `${DSP} › rule 23 (P-0818): a lost dispute never restricts the member by itself: no restriction, the account as it was`,
+      // The suggestion (P-0870, TRX-645; GAP-MOD10-100, the owner's decision of 23 Dec 2026): a
+      // chargeback review case in the A14 queue, confirmed or dismissed by a moderator.
+      `${DSP} › rule 23 (P-0870): a lost dispute opens one chargeback review case for its member; nothing is applied`,
+      `${DSP} › rule 23 (P-0870): the case is due after billing.chargeback_case_sla_minutes; a won or open dispute opens none`,
+      `${DSP} › rule 23 (P-0870): a lost dispute with no case yet gets one at the next run, even with Flutterwave unset; an erased member gets none`,
+      `${DSP} › rule 23 (P-0870): a decision Flutterwave already shows lost records it and opens the case, once`,
+      `${SCI} › rule 23 (P-0870): a chargeback review case lists on A14 with the dispute’s ids and amount and the suggested chargeback restriction; a report case has neither`,
+      `${SCI} › rule 23 (P-0870): a moderator confirms the suggestion through the normal sanction path, sourced chargeback; a report case’s restriction is the moderator’s`,
+      `${SCI} › rule 23 (P-0870): dismissing a chargeback review case applies nothing`,
+      `${CSN} › rule 23 (P-0870): a restriction confirmed on a chargeback review case is sourced chargeback; a suspension there stays the moderator’s`,
     ],
-    note: 'Its other half, "suggests a restriction", has no surface in the sources (no table, queue item or console element): GAP-MOD10-100, open, the owner to date it. A moderator can apply a chargeback-sourced restriction by hand meanwhile.',
+    note: 'The case SLA is a proposed 24 hours until the owner sets it (GAP-MOD10-102, not blocking). The A14 console view of the dispute and the suggestion is admin-client’s P-0872.',
   },
 };
 
