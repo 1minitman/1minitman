@@ -6,7 +6,9 @@ import ChatScreen from '@/app/chat/[id]';
 import { CONVERSATIONS_KEY, chatsCalls, type ConversationRow } from '@/lib/chats';
 import { useConfigStore } from '@/lib/config';
 import { AppError } from '@/lib/errors';
+import { registerChatSender, useChatOutboxStore } from '@/lib/chat-outbox';
 import { useNetworkStore } from '@/lib/network';
+import { outbox } from '@/lib/outbox';
 import { useFlagsStore } from '@/stores/flags';
 import { profileCalls } from '@/lib/profile';
 import { effectsCalls } from '@/lib/effects';
@@ -27,7 +29,7 @@ jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn(), getStringAsync: 
 jest.mock('@/lib/sentry', () => ({ reportError: jest.fn() }));
 let mockIds = 0;
 jest.mock('@/lib/id', () => ({
-  uuidv7: () => `0190f0f0-0000-7000-8000-00000000k${(mockIds += 1)}`,
+  uuidv7: () => `0190f0f0-0000-7000-8000-${String((mockIds += 1)).padStart(12, '0')}`,
 }));
 jest.mock('@/lib/thread', () => ({
   ...jest.requireActual('@/lib/thread'),
@@ -309,7 +311,7 @@ describe('D9 sending', () => {
     await type('  Hello there ');
     await sendNow();
     const sent = {
-      clientMsgId: '0190f0f0-0000-7000-8000-00000000k1',
+      clientMsgId: '0190f0f0-0000-7000-8000-000000000001',
       body: 'Hello there',
       replyTo: msg(2, OTHER).id,
     };
@@ -338,7 +340,7 @@ describe('D9 sending', () => {
     await open();
     await type('Hi');
     await sendNow();
-    const key = '0190f0f0-0000-7000-8000-00000000k1';
+    const key = '0190f0f0-0000-7000-8000-000000000001';
     expect(screen.getByTestId(`chat.pending.status.${key}`)).not.toHaveTextContent('Sending…');
     await fireEvent.press(screen.getByTestId(`chat.retry.${key}`));
     await flush();
@@ -355,7 +357,7 @@ describe('D9 sending', () => {
     await sendNow();
     expect(screen.getByTestId('d9-msg').props.value).toBe('something');
     expect(screen.getByTestId('d9-msg.error')).toBeOnTheScreen();
-    expect(screen.queryByTestId('chat.retry.0190f0f0-0000-7000-8000-00000000k1')).toBeNull();
+    expect(screen.queryByTestId('chat.retry.0190f0f0-0000-7000-8000-000000000001')).toBeNull();
     await flush();
     expect(calls.send).toHaveBeenCalledTimes(1);
   });
@@ -367,6 +369,14 @@ describe('D9 sending', () => {
     await sendNow();
     expect(screen.getByTestId('chat.closed')).toHaveTextContent('This chat has ended.');
     expect(screen.queryByTestId('d9-msg')).toBeNull();
+    // ES6 blocked (P-0883): the same words as closed, never a block; Delete, no Try again.
+    const key = '0190f0f0-0000-7000-8000-000000000001';
+    expect(screen.getByTestId(`chat.pending.status.${key}`)).toHaveTextContent(
+      "Not sent. This conversation isn't available any more.",
+    );
+    expect(screen.queryByTestId(`chat.retry.${key}`)).toBeNull();
+    await fireEvent.press(screen.getByTestId(`chat.discard.${key}`));
+    expect(screen.queryByTestId(`chat.pending.${key}`)).toBeNull();
     await screen.unmount();
     await open();
     expect(screen.getByTestId('d9-msg')).toBeOnTheScreen();
@@ -394,14 +404,6 @@ describe('D9 sending', () => {
     expect(screen.queryByTestId('d9-msg')).toBeNull();
   });
 
-  it('offline: nothing is queued, Send is off and it says why', async () => {
-    await open();
-    await act(async () => useNetworkStore.setState({ online: false }));
-    await type('Hi');
-    expect(screen.getByTestId('chat.offline')).toBeOnTheScreen();
-    expect(screen.getByTestId('chat.send')).toBeDisabled();
-  });
-
   it('over chat.message_max_chars the field says so and Send is off', async () => {
     await open();
     await type('x'.repeat(2001));
@@ -418,6 +420,153 @@ describe('D9 sending', () => {
     expect(mockSend).toHaveBeenCalledWith('typing.start', { conversation_id: CID });
     await sendNow();
     expect(mockSend).toHaveBeenLastCalledWith('typing.stop', { conversation_id: CID });
+  });
+});
+
+describe('D9 ES6 and the chat outbox (P-0883)', () => {
+  const KEY = '0190f0f0-0000-7000-8000-000000000001';
+  let stopSender: () => void = () => undefined;
+  beforeEach(() => {
+    outbox.clear();
+    outbox.setMember(ME);
+    useChatOutboxStore.setState({ dropped: [] });
+    stopSender = registerChatSender(outbox, calls);
+  });
+  afterEach(() => {
+    stopSender();
+    outbox.clear();
+  });
+  const lost = () =>
+    new AppError({
+      reason: 'no_connection',
+      status: null,
+      requestId: null,
+      retry: 'backoff',
+      fields: [],
+      upsell: null,
+      until: null,
+      retryAfterSeconds: null,
+    });
+
+  it('offline: a text waits in the outbox and goes once, with its id, when back online', async () => {
+    await open();
+    await act(async () => useNetworkStore.setState({ online: false }));
+    await type('Hi');
+    expect(screen.getByTestId('chat.offline')).toHaveTextContent(/send when you're back online/);
+    await sendNow();
+    expect(calls.send).not.toHaveBeenCalled();
+    expect(screen.getByTestId(`chat.pending.status.${KEY}`)).toHaveTextContent('Waiting to send');
+    expect(screen.getByTestId('d9-msg').props.value).toBe('');
+    calls.send.mockResolvedValue({ message: msg(3, ME, { body: 'Hi' }), replayed: false });
+    calls.page.mockResolvedValue(pageOf([msg(3, ME, { body: 'Hi' }), msg(2, OTHER), msg(1, ME)]));
+    await act(async () => useNetworkStore.setState({ online: true }));
+    await act(async () => void (await outbox.flush()));
+    await flush();
+    expect(calls.send).toHaveBeenCalledTimes(1);
+    expect(calls.send.mock.calls[0]).toEqual([
+      CID,
+      { clientMsgId: KEY, body: 'Hi', replyTo: null, effectKey: null },
+    ]);
+    expect(screen.queryByTestId(`chat.pending.${KEY}`)).toBeNull();
+    expect(screen.getByTestId(`chat.msg.${msg(3, ME).id}`)).toBeOnTheScreen();
+  });
+
+  it('a send that lost the connection waits too; Delete takes it out unsent', async () => {
+    // The connection is gone: the send and the outbox's own try both fail, and it stays queued.
+    calls.send.mockRejectedValue(lost());
+    await open();
+    await type('Hi');
+    await sendNow();
+    expect(screen.getByTestId(`chat.pending.status.${KEY}`)).toHaveTextContent('Waiting to send');
+    expect(outbox.pending()).toHaveLength(1);
+    expect(outbox.pending()[0]!.id).toBe(KEY);
+    await fireEvent.press(screen.getByTestId(`chat.discard.${KEY}`));
+    await flush();
+    expect(outbox.pending()).toHaveLength(0);
+    expect(screen.queryByTestId(`chat.pending.${KEY}`)).toBeNull();
+    const tries = calls.send.mock.calls.length;
+    await act(async () => void (await outbox.flush()));
+    expect(calls.send).toHaveBeenCalledTimes(tries);
+  });
+
+  it('offline with photos chosen, Send is off (photos need the network)', async () => {
+    await open();
+    await fireEvent.press(screen.getByTestId('chat.image.add'));
+    await act(async () => mockUpload.onDone?.({ media_id: 'm1' }));
+    await act(async () => useNetworkStore.setState({ online: false }));
+    expect(screen.getByTestId('chat.send')).toBeDisabled();
+  });
+
+  it('restricted: says so, See why opens AS1, no Try again, Delete', async () => {
+    calls.send.mockRejectedValue(problem('restricted', 403));
+    await open();
+    await type('Hi');
+    await sendNow();
+    expect(screen.getByTestId(`chat.pending.status.${KEY}`)).toHaveTextContent(
+      'Not sent. Your account is restricted.',
+    );
+    expect(screen.queryByTestId(`chat.retry.${KEY}`)).toBeNull();
+    await fireEvent.press(screen.getByTestId(`chat.seeWhy.${KEY}`));
+    expect(mockRouter.push).toHaveBeenCalledWith('/account/restricted');
+    expect(screen.getByTestId(`chat.discard.${KEY}`)).toBeOnTheScreen();
+  });
+
+  it('rate limited: Try again waits out the wait, counted down', async () => {
+    calls.send.mockRejectedValue(
+      new AppError({
+        reason: 'rate_limited',
+        status: 429,
+        requestId: 'req-1',
+        retry: 'after',
+        fields: [],
+        upsell: null,
+        until: null,
+        retryAfterSeconds: 1,
+      }),
+    );
+    await open();
+    await type('Hi');
+    await sendNow();
+    expect(screen.getByTestId(`chat.pending.status.${KEY}`)).toHaveTextContent(
+      "Not sent. You're sending too fast. Try again in 1 s.",
+    );
+    expect(screen.getByTestId(`chat.retry.${KEY}`)).toBeDisabled();
+    jest.mocked(Date.now).mockReturnValue(NOW + 1_100);
+    await act(() => new Promise((r) => setTimeout(r, 1_100)));
+    expect(screen.getByTestId(`chat.pending.status.${KEY}`)).toHaveTextContent('Not sent.');
+    expect(screen.getByTestId(`chat.retry.${KEY}`)).toBeEnabled();
+  });
+
+  it('other: Try again with the same id, or Delete', async () => {
+    calls.send.mockRejectedValueOnce(problem('internal', 500));
+    await open();
+    await type('Hi');
+    await sendNow();
+    expect(screen.getByTestId(`chat.retry.${KEY}`)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId(`chat.discard.${KEY}`));
+    expect(screen.queryByTestId(`chat.pending.${KEY}`)).toBeNull();
+    expect(calls.send).toHaveBeenCalledTimes(1);
+  });
+
+  it('a waiting text the server then refuses for good comes back with why, Try again and Delete', async () => {
+    await open();
+    await act(async () => useNetworkStore.setState({ online: false }));
+    await type('Hi');
+    await sendNow();
+    calls.send.mockRejectedValueOnce(problem('validation', 422));
+    await act(async () => useNetworkStore.setState({ online: true }));
+    await act(async () => void (await outbox.flush()));
+    await flush();
+    expect(screen.getByTestId(`chat.pending.status.${KEY}`)).not.toHaveTextContent(
+      'Waiting to send',
+    );
+    expect(outbox.pending()).toHaveLength(0);
+    calls.send.mockResolvedValue({ message: msg(3, ME, { body: 'Hi' }), replayed: false });
+    await fireEvent.press(screen.getByTestId(`chat.retry.${KEY}`));
+    await flush();
+    expect(calls.send).toHaveBeenLastCalledWith(CID, expect.objectContaining({ clientMsgId: KEY }));
+    expect(useChatOutboxStore.getState().dropped).toEqual([]);
+    expect(screen.queryByTestId(`chat.pending.${KEY}`)).toBeNull();
   });
 });
 
